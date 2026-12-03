@@ -53,6 +53,35 @@ pub fn present(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Valu
     )
 }
 
+/// The word an int32-or-absent value (`undefined` or `null`) holds where it is absent: an int32 is held sign-extended
+/// to a word, and this word is no sign-extended int32. Its low half is 0, so ToInt32 of the value (0 for `undefined`
+/// and `null`) and its truthiness read the low half alone.
+pub const ABSENT_INT32: i64 = i64::MIN;
+
+/// Whether an int32-or-absent word (`ABSENT_INT32`) holds an int32.
+pub fn optional_present(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
+    builder.ins().icmp_imm_s(IntCC::NotEqual, word, ABSENT_INT32)
+}
+
+/// An int32-or-absent word as the Number it reads as: its int32, or NaN for `undefined` (and for `null` where an
+/// operator that reads `null` as NaN never sees one, `ops::numeric`).
+pub fn optional_number(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
+    let int32 = builder.ins().ireduce(ir::types::I32, word);
+    let number = builder.ins().fcvt_from_sint(ir::types::F64, int32);
+    let nan = builder.ins().f64const(f64::NAN);
+    let present = optional_present(builder, word);
+    builder.ins().select(present, number, nan)
+}
+
+/// A binary64 that holds an int32 or NaN for an absent value as the int32-or-absent word (`ABSENT_INT32`).
+pub fn optional_of_number(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value {
+    let int32 = builder.ins().fcvt_to_sint_sat(ir::types::I32, number);
+    let word = builder.ins().sextend(ir::types::I64, int32);
+    let absent = builder.ins().iconst(ir::types::I64, ABSENT_INT32);
+    let present = present(builder, number);
+    builder.ins().select(present, word, absent)
+}
+
 /// An int32 as the 64-bit integer an edge row's ABI takes.
 /// `undefined`'s word where a word holds it among objects and `null` (0): apart from `null`'s, so a strict equality
 /// tells them apart, and on the first page, so a field access through it faults as through `null`.

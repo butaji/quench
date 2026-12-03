@@ -23,12 +23,14 @@ pub use element_grow::ElementGrow;
 use element_grow::{store_past_length, write_element};
 
 /// The representation a closed register holds its value in, which its Static fact names: an int32 as
-/// `i32`, a binary64 as `f64`, an object's address (or 0 for `null`) as a word, a boolean as a byte; a
-/// value the build knows, or one no single word holds, is no register word at all (`Static`).
+/// `i32`, a binary64 as `f64`, an int32 or `undefined`/`null` as a word (`Optional`: the int32 sign-extended, absent
+/// `closed_code::ABSENT_INT32`), an object's address (or 0 for `null`) as a word, a boolean as a byte; a value the
+/// build knows, or one no single word holds, is no register word at all (`Static`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rep {
     Int32,
     Float64,
+    Optional,
     Word,
     Byte,
     Static,
@@ -419,11 +421,7 @@ impl<H: Homes> ClosedFrame<'_, H> {
             return Some(());
         }
         let (record, place, widen) = self.slot_record(stage)?;
-        let value = if widen {
-            stage.i32_to_f64(value)
-        } else {
-            value
-        };
+        let value = if widen { widened(stage, value, place.held) } else { value };
         staged::sealed::write(stage, record, place, value);
         Some(())
     }
@@ -494,7 +492,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     fn register_type(&self, register: Register) -> Option<quench_runtime::typed_ir::Type> {
         match self.homes.fact(register) {
             Rep::Int32 => Some(quench_runtime::typed_ir::Type::INT32),
-            Rep::Float64 => Some(quench_runtime::typed_ir::Type::NUMBER),
+            Rep::Float64 | Rep::Optional => Some(quench_runtime::typed_ir::Type::NUMBER),
             Rep::Word | Rep::Static => self.homes.proven_type(register),
             Rep::Byte => None,
         }
@@ -543,6 +541,11 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         match self.operand(stage, Operand::register(register))? {
             (word, Rep::Byte) => Some(word),
             (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
+            // An absent int32's word has a low half of 0 (`closed_code::ABSENT_INT32`), so the low half decides.
+            (word, Rep::Optional) => {
+                let int32 = stage.builder.ins().ireduce(ir::types::I32, word);
+                Some(stage.ne_imm(int32, 0u64))
+            }
             (number, Rep::Float64) => Some(quench_runtime::staged::number_machine::number_truthy(
                 stage, number,
             )),
@@ -608,11 +611,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         value: ir::Value,
     ) -> Option<()> {
         let write = self.plans.element_write?;
-        let value = if write.widen {
-            stage.i32_to_f64(value)
-        } else {
-            value
-        };
+        let value = if write.widen { widened(stage, value, write.place.held) } else { value };
         staged::sealed::write(stage, array, write.place, value);
         if let Some(kept) = write.kept {
             stage.builder.def_var(kept, value)
@@ -867,11 +866,12 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<ir::Value> {
         let store = self.plans.element_store?;
         let array = self.word(stage, base);
-        let (word, _) = self.operand(stage, Operand::register(value))?;
-        let word = if store.widen {
-            stage.i32_to_f64(word)
-        } else {
-            word
+        let (word, rep) = self.operand(stage, Operand::register(value))?;
+        let word = match (rep, store.place.held) {
+            // An int32-or-absent value in a binary64 element is the Number it reads as.
+            (Rep::Optional, staged::sealed::Held::Float64) => closed_code::optional_number(stage.builder, word),
+            _ if store.widen => widened(stage, word, store.place.held),
+            _ => word,
         };
         if let Some(step) = store.step {
             return self.stepped_store(stage, step, store.place, word);
@@ -967,7 +967,7 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         };
         match (left, right) {
             (Rep::Int32, Rep::Int32) => Some(PairFact::Number(staged::Domain::Int32)),
-            (Rep::Int32 | Rep::Float64, Rep::Int32 | Rep::Float64) => {
+            (Rep::Int32 | Rep::Float64 | Rep::Optional, Rep::Int32 | Rep::Float64 | Rep::Optional) => {
                 Some(PairFact::Number(staged::Domain::Float64))
             }
             (Rep::Word, Rep::Word) | (Rep::Byte, Rep::Byte) => Some(PairFact::Identity),
@@ -1001,6 +1001,8 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         let word = match self.operand(stage, operand)? {
             (word, Rep::Int32) => word,
             (word, Rep::Float64) => quench_runtime::staged::int32::int32_of_double(stage, word),
+            // ToInt32 of `undefined` and `null` is 0, the low half of their word (`closed_code::ABSENT_INT32`).
+            (word, Rep::Optional) => stage.builder.ins().ireduce(ir::types::I32, word),
             _ => return None,
         };
         Some(Int32::by_fact(word, IntFact::int32_home()))
@@ -1015,6 +1017,7 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         let word = match self.operand(stage, operand)? {
             (word, Rep::Int32) => stage.i32_to_f64(word),
             (word, Rep::Float64) => word,
+            (word, Rep::Optional) => closed_code::optional_number(stage.builder, word),
             _ => return None,
         };
         Some(Float64::by_fact(word, NumberFact::float64_home()))
@@ -1083,6 +1086,15 @@ pub fn number(
     match step {
         staged::Step::Value(word) if !residue && !has_predecessor(builder, miss) => Ok(word),
         _ => Err(Residue),
+    }
+}
+
+/// An int32 `value` as a place of `held` keeps it where the place is wider: a binary64 place its Number, a word place
+/// (an int32-or-absent's, `Rep::Optional`) its int32 sign-extended.
+fn widened(stage: &mut Emit<'_, '_>, value: ir::Value, held: staged::sealed::Held) -> ir::Value {
+    match held {
+        staged::sealed::Held::Word => closed_code::sign_extended(stage.builder, value),
+        _ => stage.i32_to_f64(value),
     }
 }
 

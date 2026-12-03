@@ -251,10 +251,20 @@ impl Emitter<'_, '_> {
         }
         let place = super::object_emit::place((1 + slot) * super::heap::FIELD_BYTES, &kind)?;
         let stores = traits.has(Traits::CAPTURE_STORE) || traits.has(Traits::STORES_LOCAL_SLOT);
-        let widen = stores
-            && kinds::register(state, instruction.register_a())?.held_rank()
-                == Some(kinds::RANK_INT32)
-            && kind.held_rank() == Some(kinds::RANK_NUMBER);
+        // An int32 stored to a wider slot widens to its word (`closed::widened`); an int32-or-absent word is no
+        // binary64's.
+        let stored = match stores {
+            true => kinds::register(state, instruction.register_a())?.held_rank(),
+            false => None,
+        };
+        let widen = match (stored, kind.held_rank()) {
+            (Some(from), Some(to)) if from == to => false,
+            (Some(kinds::RANK_INT32), Some(_)) => true,
+            (Some(kinds::RANK_OPTIONAL), Some(_)) => {
+                return Err(format!("an int32-or-absent value stored to a slot of {kind:?}"));
+            }
+            _ => false,
+        };
         // The entry's record is static: its address, with no links to walk.
         let (record, links) = match function == self.module.analysis.facts.entry {
             true => (self.record_of(function), 0),
@@ -554,7 +564,7 @@ impl Emitter<'_, '_> {
                     || (matches!(value, Val::Boolean | Val::Bool(_)) && field == Val::Boolean)
                     || (value.string() && field == Val::Str)
             }
-            // `undefined` or `null` in an int32-or-absent field is its NaN (`absent_store`).
+            // `undefined` or `null` in an int32-or-absent field is its absent word (`converted_store`).
             _ => super::emit::absent(&value) && matches!(field, Val::Optional(..) | Val::NumberOptional(_)),
         };
         if !holds {
@@ -564,7 +574,8 @@ impl Emitter<'_, '_> {
     }
 
     /// The register a named store writes from into a field that holds its value in another form, and that form's
-    /// word and representation: `undefined` or `null` in an int32-or-absent field (`Val::Optional`) is NaN, a string
+    /// word and representation: an int32, `undefined` or `null` in an int32-or-absent field (`Val::Optional`) is its
+    /// word (`closed_code::ABSENT_INT32` where absent), `undefined` or `null` in a `NumberOptional` field NaN, a string
     /// in a field of strings (`Val::Str`) its string value. The store's row reads that word for the register
     /// (`Homes::read`).
     pub(super) fn converted_store(
@@ -576,7 +587,8 @@ impl Emitter<'_, '_> {
             return Ok(None);
         }
         let value = kinds::register(state, instruction.register_a())?;
-        if !super::emit::absent(&value) && !(value.string() && value != Val::Str) {
+        let int32 = value.held_rank() == Some(kinds::RANK_INT32);
+        if !super::emit::absent(&value) && !(value.string() && value != Val::Str) && !int32 {
             return Ok(None);
         }
         let target = match super::heap::written_object(instruction) {
@@ -586,10 +598,23 @@ impl Emitter<'_, '_> {
         if target.class().is_none() && !matches!(target, Val::Union(..)) {
             return Ok(None);
         }
-        let (_, field) = self.field_of(&target, instruction.atom_index())?;
+        let field = match self.field_of(&target, instruction.atom_index()) {
+            Ok((_, field)) => field,
+            Err(_) if int32 => return Ok(None),
+            Err(error) => return Err(error),
+        };
         let register = instruction.register_a();
         Ok(match field {
-            Val::Optional(..) | Val::NumberOptional(_) => Some((
+            // An int32-or-absent field holds an int32 sign-extended, `undefined` and `null` as the absent word.
+            Val::Optional(..) => {
+                let word = match self.read(usize::from(register), &value) {
+                    Held::Number(int32, kinds::RANK_INT32) => code::sign_extended(self.b, int32),
+                    _ => code::constant(self.b, ir::types::I64, code::ABSENT_INT32),
+                };
+                Some((usize::from(register), word, Rep::Optional))
+            }
+            _ if int32 => None,
+            Val::NumberOptional(_) => Some((
                 usize::from(register),
                 code::number(self.b, f64::NAN),
                 Rep::Float64,

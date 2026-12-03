@@ -557,8 +557,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 word,
             )));
         }
-        // `undefined` or `null` an int32 kind joins is NaN (`Val::Optional`).
-        if matches!(want, Val::Optional(..) | Val::NumberOptional(_)) && absent(have) {
+        // `undefined` or `null` an int32 kind joins is its absent word (`Val::Optional`), a Number kind's NaN.
+        if matches!(want, Val::Optional(..)) && absent(have) {
+            return Ok(Held::Number(
+                code::constant(self.b, types::I64, code::ABSENT_INT32),
+                super::kinds::RANK_OPTIONAL,
+            ));
+        }
+        if matches!(want, Val::NumberOptional(_)) && absent(have) {
             return Ok(Held::Number(code::number(self.b, f64::NAN), RANK_NUMBER));
         }
         // A boolean the build knows, joined with others, is its byte.
@@ -1271,6 +1277,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (Held::Number(value, from), Some(RANK_INT32)) if from == RANK_INT32 => {
                 (Edge::ArrayPush, code::sign_extended(self.b, value))
             }
+            // An int32-or-absent value is its word (`kinds::RANK_OPTIONAL`).
+            (Held::Number(value, from), Some(rank @ super::kinds::RANK_OPTIONAL)) => {
+                (Edge::ArrayPush, self.widen(value, from, rank))
+            }
             (Held::Number(value, from), Some(rank)) => {
                 (Edge::ArrayPushNumber, self.widen(value, from, rank))
             }
@@ -1405,7 +1415,8 @@ fn leaders(code: &[WideInstruction]) -> Vec<bool> {
     leaders
 }
 
-/// Whether `kind` is `undefined` or `null` alone, which an `Optional` holds as NaN.
+/// Whether `kind` is `undefined` or `null` alone, which an `Optional` holds as its absent word
+/// (`closed_code::ABSENT_INT32`), a `NumberOptional` as NaN.
 pub(super) fn absent(kind: &Val) -> bool {
     matches!(kind, Val::Undefined | Val::Null | Val::Nullish(None))
 }
