@@ -126,7 +126,7 @@ pub enum ElementAt {
     /// The element at the index of a growing array, whose record holds its values' address at `values`: the
     /// element at that index of those values, at `element`.
     Through {
-        values: staged::sealed::Place,
+        values: ValuesAt,
         element: staged::sealed::Place,
     },
     Known(ir::Value, Rep),
@@ -140,8 +140,24 @@ pub enum ElementAt {
         index: ir::Value,
         present: ir::Value,
         absent: ir::Value,
-        through: Option<staged::sealed::Place>,
+        through: Option<ValuesAt>,
     },
+}
+
+/// Where a growing array's values pointer is: the word its record holds, read at the access, or the value the
+/// caller already holds (a pointer it keeps in a variable, current on every path to the access).
+#[derive(Debug, Clone, Copy)]
+pub enum ValuesAt {
+    Record(staged::sealed::Place),
+    Held(ir::Value),
+}
+
+/// The values pointer of the growing array `array` at `values`: its record's word, or the value the caller holds.
+fn values_word(stage: &mut Emit<'_, '_>, array: ir::Value, values: ValuesAt) -> ir::Value {
+    match values {
+        ValuesAt::Record(place) => staged::sealed::read(stage, array, place),
+        ValuesAt::Held(value) => value,
+    }
 }
 
 /// A slot of an environment record (`ClosedPlans::slot`): the record `links` parent links out from `record` (each
@@ -174,9 +190,9 @@ pub struct ElementWrite {
 pub struct ElementStore {
     pub place: staged::sealed::Place,
     pub widen: bool,
-    /// A growing array's store (its record's place of its values' address): the element at the key among those
-    /// values, which the caller's edge made room for (a key past the array's length grows it).
-    pub through: Option<staged::sealed::Place>,
+    /// A growing array's store (its values' address, read after the caller's edge made room for the key): the
+    /// element at the key among those values (a key past the array's length grows it).
+    pub through: Option<ValuesAt>,
 }
 
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
@@ -705,7 +721,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 let array = self.word(stage, base);
                 let address = match through {
                     Some(values) => {
-                        let values = staged::sealed::read(stage, array, values);
+                        let values = values_word(stage, array, values);
                         let address = staged::sealed::element(stage, values, index);
                         stage.select(present, address, array)
                     }
@@ -719,7 +735,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 let (index, Rep::Int32) = self.operand(stage, key)? else {
                     return None;
                 };
-                let values = staged::sealed::read(stage, array, values);
+                let values = values_word(stage, array, values);
                 let address = staged::sealed::element(stage, values, index);
                 Some(staged::sealed::read(stage, address, element))
             }
@@ -746,7 +762,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             word
         };
         let elements = match store.through {
-            Some(values) => staged::sealed::read(stage, array, values),
+            Some(values) => values_word(stage, array, values),
             None => array,
         };
         let address = staged::sealed::element(stage, elements, index);

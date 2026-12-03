@@ -752,7 +752,7 @@ impl Emitter<'_, '_> {
         this: Option<ir::Value>,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        self.note_call();
+        self.note_call(None);
         let callee = self
             .module
             .analysis

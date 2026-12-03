@@ -3,7 +3,8 @@
 //! as `this`; a comparison's value is a byte; an array literal is its words, each read at the
 //! index the build fixes (`ops::static_index`) with no bounds test.
 use super::emit::{Emitter, Held};
-use super::heap::{FIELD_BYTES, GROWN_VALUES, GROWN_WORDS};
+use super::array_cache::growing_base;
+use super::heap::{FIELD_BYTES, GROWN_WORDS};
 use super::kinds::{self, RANK_INT32, RANK_NUMBER, Val};
 use super::lower::{Edge, Key};
 use super::ops;
@@ -389,6 +390,16 @@ impl Emitter<'_, '_> {
         true
     }
 
+    /// The header words of the growing array an element row reads or stores through are the variables its table key
+    /// holds current at `at`, loaded here where the key is not current (`header_emit`).
+    fn ensure_growing_base(&mut self, at: usize, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
+        if let Some(register) = growing_base(&self.module.analysis.facts, state, instruction) {
+            let array = self.register_pointer(state, register)?;
+            self.ensure_header(at, register, array);
+        }
+        Ok(())
+    }
+
     /// The plan of an indexed read of an array literal at the index the build fixes (`ops::static_index`): the
     /// variable it stays in, or its sealed word; an argument of `process.argv` is the host's (`argument_plan`).
     pub(super) fn element_plan(
@@ -397,6 +408,7 @@ impl Emitter<'_, '_> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<ClosedPlans, String> {
+        self.ensure_growing_base(at, state, instruction)?;
         if instruction.op().stores_element() {
             return self.element_store_plan(at, state, instruction);
         }
@@ -441,10 +453,13 @@ impl Emitter<'_, '_> {
             let site = (function, pc);
             let element = place(0, &self.module.analysis.facts.values(site))?;
             let at = match self.module.analysis.facts.grown(site) {
-                Some(_) => ElementAt::Through {
-                    values: sealed::Place::word(GROWN_VALUES, sealed::Held::Word),
-                    element,
-                },
+                Some(_) => {
+                    let base = instruction.operand_b().register_index().ok_or("an array of no register")?;
+                    ElementAt::Through {
+                        values: self.values_of(state, base)?,
+                        element,
+                    }
+                }
                 None => ElementAt::Indexed(element),
             };
             return Ok(ClosedPlans {
@@ -568,24 +583,15 @@ impl Emitter<'_, '_> {
             }
         };
         // A literal's length is its count, Static; a growing array's, its record's length word.
+        let base = instruction.operand_b().register_index();
         let length = match (grown, fixed) {
             (false, Some(length)) => code::constant(self.b, ir::types::I32, length as i64),
-            (true, _) => {
-                let array = instruction
-                    .operand_b()
-                    .register_index()
-                    .ok_or("an array of no register")?;
-                let kind = kinds::register(state, array)?;
-                let Held::Pointer(array) = self.read(usize::from(array), &kind) else {
-                    return Err("an element read of no array".into());
-                };
-                quench_layers::engine::closed::field_read(
-                    self.b,
-                    array,
-                    sealed::Place::word(super::heap::GROWN_LENGTH, sealed::Held::Int32),
-                )
-            }
+            (true, _) => self.length_of(state, base.ok_or("an array of no register")?)?,
             (false, None) => return Err("an element read of no literal".into()),
+        };
+        let through = match grown {
+            true => Some(self.values_of(state, base.ok_or("an array of no register")?)?),
+            false => None,
         };
         let slot = usize::from(
             instruction
@@ -608,7 +614,7 @@ impl Emitter<'_, '_> {
                 index,
                 present,
                 absent,
-                through: grown.then_some(sealed::Place::word(GROWN_VALUES, sealed::Held::Word)),
+                through,
             }),
             ..ClosedPlans::default()
         })
@@ -634,18 +640,14 @@ impl Emitter<'_, '_> {
         let key = kinds::register(state, instruction.register_c())?;
         let key_register = instruction.register_c();
         if grown && (shared || !trails::in_bounds(state, &self.kinds.relations[at], key_register, site)) {
-            let array = kinds::register(state, instruction.register_b())?;
-            let Held::Pointer(array) = self.read(usize::from(instruction.register_b()), &array)
-            else {
-                return Err("an element store into no array".into());
-            };
+            let array = self.register_pointer(state, instruction.register_b())?;
             let Held::Number(key, RANK_INT32) =
                 self.read(usize::from(instruction.register_c()), &key)
             else {
                 return Err("an element store at no int32 key".into());
             };
             let absent = self.hole_word(&element)?;
-            self.reserve_past_length(array, key, absent);
+            self.reserve_past_length(instruction.register_b(), array, key, absent);
         }
         let kind = kinds::register(state, instruction.register_a())?;
         let widen = match (kind.held_rank(), element.held_rank()) {
@@ -657,11 +659,15 @@ impl Emitter<'_, '_> {
                 ));
             }
         };
+        let through = match grown {
+            true => Some(self.values_of(state, instruction.register_b())?),
+            false => None,
+        };
         Ok(ClosedPlans {
             element_store: Some(closed::ElementStore {
                 place: place(0, &element)?,
                 widen,
-                through: grown.then_some(sealed::Place::word(GROWN_VALUES, sealed::Held::Word)),
+                through,
             }),
             ..ClosedPlans::default()
         })

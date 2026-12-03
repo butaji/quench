@@ -341,6 +341,9 @@ pub(super) enum Key {
     This,
     /// The object pointer `this.F` holds as a field a store made available (`field_cache`), by atom.
     Field(u32),
+    /// The values pointer and the length word of the growing array a register holds (`array_cache`), by register.
+    GrownValues(u16),
+    GrownLength(u16),
     /// A boolean in a frame slot.
     Boolean(usize),
     /// Element `index` of the array literal at `pc`, built once per entry of this function: the
@@ -379,6 +382,7 @@ impl Variables {
                 Key::Boolean(_) => types::I8,
                 Key::Element(_, _, rank) if rank != POINTER_ELEMENT => rank_type(rank),
                 Key::Element(..) => pointer,
+                Key::GrownLength(_) => types::I32,
                 Key::Bytes(_)
                 | Key::Length(_)
                 | Key::PieceBytes(..)
@@ -386,6 +390,7 @@ impl Variables {
                 | Key::Pointer(_)
                 | Key::This
                 | Key::Field(_)
+                | Key::GrownValues(_)
                 | Key::Mark
                 | Key::Environment
                 | Key::Record => pointer,
@@ -426,6 +431,7 @@ fn emit_with(
     let mut emitter = super::emit::Emitter::new(module, data, &mut builder, index, kinds)?;
     if !forwarding {
         emitter.fields = super::field_cache::FieldCache::off(emitter.code.len());
+        emitter.arrays = super::array_cache::ArrayCache::off(emitter.code.len());
     }
     let provenance = emitter.run()?;
     builder.finalize(module.frontend);

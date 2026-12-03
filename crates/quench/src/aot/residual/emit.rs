@@ -48,6 +48,8 @@ pub(super) struct Emitter<'a, 'f> {
     pub(super) vars: Variables,
     /// The fields of `this` a store makes available to the reads after it (`field_cache`).
     pub(super) fields: super::field_cache::FieldCache,
+    /// The header words of growing arrays a residual function's element rows read, by register (`array_cache`).
+    pub(super) arrays: super::array_cache::ArrayCache,
     /// Whether a call was emitted at a pc the field table does not kill at (`note_call`); the function then fails.
     pub(super) call_unkilled: bool,
     edges: Vec<Option<ir::FuncRef>>,
@@ -55,6 +57,9 @@ pub(super) struct Emitter<'a, 'f> {
     scratch: std::cell::RefCell<kinds::Out>,
     /// The pc of the instruction being lowered: a call there is protected where a handler's range holds it.
     pub(super) at: usize,
+    /// Whether the function's entry is being emitted: its edge calls run before any instruction, when no field or array
+    /// is held yet, so the tables need not kill at them.
+    entering: bool,
     provenance: Provenance,
 }
 
@@ -92,6 +97,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let catches = !module.program.function(bodies.origin(index)).handlers.is_empty();
         let this_object = matches!(kinds.this, Val::Object(_) | Val::Ref(_));
         let fields = super::field_cache::FieldCache::of(&code, &kinds.states, this_object, catches);
+        let arrays = super::array_cache::ArrayCache::of(
+            &code,
+            &kinds.states,
+            &module.analysis.facts,
+            &module.program.superinstructions,
+            catches,
+        );
         // A handler starts a block: the landing of each call its range protects jumps there.
         for handler in &module.program.function(bodies.origin(index)).handlers {
             if let Some(leader) = leaders.get_mut(handler.target as usize) {
@@ -115,6 +127,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             blocks,
             vars: Variables::new(module.pointer),
             fields,
+            arrays,
             call_unkilled: false,
             edges: vec![None; EDGES.len()],
             scratch: std::cell::RefCell::new(kinds::Out {
@@ -123,6 +136,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }),
             provenance: Provenance::default(),
             at: 0,
+            entering: true,
             skipped: None,
         })
     }
@@ -139,6 +153,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             let zero = code::constant(self.b, self.module.pointer, 0);
             self.b.def_var(var, zero);
         }
+        self.define_header_entry();
         if self.index == self.module.analysis.entry {
             self.edge_call(Edge::IgnoreSigpipe, &[]);
             // A program that catches registers its site table, which a throw reads for the handler (`unwind`).
@@ -160,6 +175,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .flatten()
             .ok_or("an empty function")?;
         code::jump(self.b, first, &[]);
+        self.entering = false;
         for pc in 0..self.code.len() {
             if self.kinds.states[pc].is_none() || self.skipped == Some(pc) {
                 continue;
@@ -587,18 +603,30 @@ impl<'a, 'f> Emitter<'a, 'f> {
         super::register_emit::widen(self.b, value, from, to)
     }
 
-    /// Calls the edge row `edge` with `arguments`: its results.
-    /// Notes a call the emitter makes at the instruction being emitted: the field table must kill at it.
-    pub(super) fn note_call(&mut self) {
+    /// Notes a call the emitter makes at the instruction being emitted (`edge`, or `None` for a function call): the field
+    /// and array tables must kill at it. A call of a function runs guest code, so both must; a push or pop writes an
+    /// array; a growth edge writes its array alone, which its store kills at (`array_cache`).
+    pub(super) fn note_call(&mut self, edge: Option<Edge>) {
+        if self.entering {
+            return;
+        }
         // An allocation (a closure, an array, an object literal) runs no guest code and writes only what it makes.
         let allocates = quench_runtime::staged::Allocation::decode(self.code[self.at], &[]).is_some();
-        if !allocates && !self.fields.kills_at(self.at) {
+        let (fields, arrays) = match edge {
+            None => (true, true),
+            Some(Edge::ArrayReserve) => (false, false),
+            Some(Edge::ArrayPush | Edge::ArrayPushNumber | Edge::ArrayPop) => (true, true),
+            Some(_) => (true, false),
+        };
+        let killed = (!fields || self.fields.kills_at(self.at)) && (!arrays || self.arrays.kills_at(self.at));
+        if !allocates && !killed {
             self.call_unkilled = true;
         }
     }
 
+    /// Calls the edge row `edge` with `arguments`: its results.
     pub(super) fn edge_call(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
-        self.note_call();
+        self.note_call(Some(edge));
         let index = edge as usize;
         let callee = match self.edges[index] {
             Some(callee) => callee,
