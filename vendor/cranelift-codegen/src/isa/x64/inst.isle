@@ -1291,6 +1291,10 @@
 
 ;;;; Helpers for Querying Enabled ISA Extensions ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; Quench: whether `value` is an instruction result used only here, so its register dies at this use.
+(decl pure lone_value (Value) bool)
+(extern constructor lone_value lone_value)
+
 (decl pure has_avx512vl () bool)
 (extern constructor has_avx512vl has_avx512vl)
 

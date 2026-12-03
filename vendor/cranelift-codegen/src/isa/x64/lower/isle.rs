@@ -468,6 +468,14 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
     }
 
     #[inline]
+    fn lone_value(&mut self, value: Value) -> bool {
+        matches!(
+            self.lower_ctx.get_value_as_source_or_const(value).inst,
+            crate::machinst::InputSourceInst::UniqueUse(..)
+        )
+    }
+
+    #[inline]
     fn has_avx512vl(&mut self) -> bool {
         self.backend.x64_flags.has_avx512vl()
     }

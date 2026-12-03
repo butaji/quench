@@ -2776,6 +2776,11 @@
 (rule 1 (lower (fadd $F64X2 (sinkable_load_128 x) y))
       (x64_addpd y x))
 
+;; Quench: SSE writes its first operand, so a commutative operation whose first operand stays live and whose
+;; second dies here takes them swapped, writing the dying one in place instead of copying the live one first.
+(rule 2 (lower (fadd $F32 x y)) (if-let false (lone_value x)) (if-let true (lone_value y)) (x64_addss y x))
+(rule 2 (lower (fadd $F64 x y)) (if-let false (lone_value x)) (if-let true (lone_value y)) (x64_addsd y x))
+
 ;; Rules for `fsub` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule (lower (fsub $F32 x y))
@@ -2808,6 +2813,10 @@
       (x64_mulps y x))
 (rule 1 (lower (fmul $F64X2 (sinkable_load_128 x) y))
       (x64_mulpd y x))
+
+;; Quench: as for `fadd`, the dying operand is the one written.
+(rule 2 (lower (fmul $F32 x y)) (if-let false (lone_value x)) (if-let true (lone_value y)) (x64_mulss y x))
+(rule 2 (lower (fmul $F64 x y)) (if-let false (lone_value x)) (if-let true (lone_value y)) (x64_mulsd y x))
 
 ;; Rules for `fdiv` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

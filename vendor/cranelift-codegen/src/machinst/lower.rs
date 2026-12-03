@@ -186,6 +186,11 @@ pub struct Lower<'func, I: VCodeInst> {
     /// sentinel.
     side_effect_inst_entry_colors: SecondaryMap<Inst, InstColor>,
 
+    /// Quench: the side-effecting instructions whose exit color is their entry color: loads defined not to trap,
+    /// which commute with one another, so one may sink into its user past others (`addsd (mem)`), while stores,
+    /// calls and trapping instructions still bump the color and fence them.
+    quiet_loads: crate::entity::EntitySet<Inst>,
+
     /// Current color as we scan during lowering. While we are lowering an
     /// instruction, this is equal to the color *at entry to* the instruction.
     cur_scan_entry_color: Option<InstColor>,
@@ -478,13 +483,17 @@ impl<'func, I: VCodeInst> Lower<'func, I> {
         let mut cur_color = 0;
         let mut block_end_colors = SecondaryMap::with_default(InstColor::new(0));
         let mut side_effect_inst_entry_colors = SecondaryMap::with_default(InstColor::new(0));
+        let mut quiet_loads = crate::entity::EntitySet::new();
         for bb in f.layout.blocks() {
             cur_color += 1;
             for inst in f.layout.block_insts(bb) {
                 let side_effect = has_lowering_side_effect(f, inst);
 
                 trace!("bb {} inst {} has color {}", bb, inst, cur_color);
-                if side_effect {
+                if side_effect && !must_lower_even_if_unused(f, inst) {
+                    side_effect_inst_entry_colors[inst] = InstColor::new(cur_color);
+                    quiet_loads.insert(inst);
+                } else if side_effect {
                     side_effect_inst_entry_colors[inst] = InstColor::new(cur_color);
                     trace!(" -> side-effecting; incrementing color for next inst");
                     cur_color += 1;
@@ -504,6 +513,7 @@ impl<'func, I: VCodeInst> Lower<'func, I> {
             sret_reg,
             block_end_colors,
             side_effect_inst_entry_colors,
+            quiet_loads,
             value_ir_uses,
             value_lowered_uses: SecondaryMap::default(),
             opportunistic_defs: FxHashMap::default(),
@@ -1458,6 +1468,17 @@ fn compute_use_states(
     // their uses, and so on, depending on how deep a lowering rule
     // matches.
     while let Some(value) = multiple_stack.pop() {
+        // Quench: float arithmetic is never matched through by a consumer's lowering (no backend fuses it into
+        // another instruction, which would change rounding), so however often its result is used, it is lowered
+        // once, into its own register, and its operands keep their own counts (a load used once still sinks).
+        if let ValueDef::Result(inst, _) = f.dfg.value_def(value) {
+            if matches!(
+                f.dfg.insts[inst].opcode(),
+                crate::ir::Opcode::Fadd | crate::ir::Opcode::Fsub | crate::ir::Opcode::Fmul | crate::ir::Opcode::Fdiv
+            ) {
+                continue;
+            }
+        }
         for u in uses(value).into_iter().flatten() {
             mark_use(u, &mut multiple_stack);
         }
@@ -1682,7 +1703,7 @@ impl<'func, I: VCodeInst> Lower<'func, I> {
                     if self.cur_scan_entry_color.is_some()
                         && self.value_ir_uses[val] == ValueUseState::Once
                         && self.num_outputs(src_inst) == 1
-                        && src_entry_color.get() + 1 == self.cur_scan_entry_color.unwrap().get()
+                        && self.exit_color(src_inst) == self.cur_scan_entry_color.unwrap()
                     {
                         InputSourceInst::UniqueUse(src_inst, 0)
                     } else {
@@ -1753,6 +1774,12 @@ impl<'func, I: VCodeInst> Lower<'func, I> {
         self.ir_insts.push(mach_inst);
     }
 
+    /// The color after the side-effecting `inst`: its entry color, plus one unless it is a quiet load.
+    fn exit_color(&self, inst: Inst) -> InstColor {
+        let entry = self.side_effect_inst_entry_colors[inst].get();
+        InstColor::new(entry + u32::from(!self.quiet_loads.contains(inst)))
+    }
+
     /// Indicate that the side-effect of an instruction has been sunk to the
     /// current scan location. This should only be done with the instruction's
     /// original results are not used (i.e., `put_input_in_regs` is not invoked
@@ -1767,7 +1794,7 @@ impl<'func, I: VCodeInst> Lower<'func, I> {
         }
 
         let sunk_inst_entry_color = self.side_effect_inst_entry_colors[ir_inst];
-        let sunk_inst_exit_color = InstColor::new(sunk_inst_entry_color.get() + 1);
+        let sunk_inst_exit_color = self.exit_color(ir_inst);
         assert!(sunk_inst_exit_color == self.cur_scan_entry_color.unwrap());
         self.cur_scan_entry_color = Some(sunk_inst_entry_color);
         self.inst_sunk.insert(ir_inst);
