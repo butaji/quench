@@ -196,9 +196,32 @@ pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Opti
     (equal || unequal).then_some(unequal)
 }
 
+/// Whether a relation (`<`, `<=`, `>`, `>=`) compares `null` with a Number: ToNumber reads `null` as 0, so the
+/// relation is the Number one with `null` an int32 zero (`numeric_pair`, `register_emit`).
+pub(super) fn null_relation(operator: u32, left: &Val, right: &Val) -> bool {
+    let relational = [
+        B::LessThan,
+        B::LessEqualThan,
+        B::GreaterThan,
+        B::GreaterEqualThan,
+    ]
+    .iter()
+    .any(|op| *op as u32 == operator);
+    let number = |kind: &Val| matches!(kind, Val::Number | Val::Int(_));
+    relational && matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other))
+}
+
 pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, String> {
     if *left == Val::Unset || *right == Val::Unset {
         return Ok(0);
+    }
+    if null_relation(operator, left, right) {
+        let (left, right) = numeric_pair(operator, left, right);
+        return left
+            .rank()
+            .zip(right.rank())
+            .map(|(a, b)| a.max(b))
+            .ok_or_else(|| format!("a comparison of {left:?} and {right:?}"));
     }
     if left.is_pointer() || right.is_pointer() {
         return super::heap::pointer_comparison(operator, left, right);
@@ -257,6 +280,12 @@ pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
 /// as they are and `+` adds (`undefined` NaN). An equality of an int32-or-absent and a Number is the binary64
 /// comparison too: `undefined` and `null` equal no Number, strictly or loosely, as their NaN equals none.
 pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val) {
+    // A relation's `null` is the int32 zero ToNumber reads it as (`null_relation`).
+    if null_relation(operator, left, right) {
+        let zero = Val::Int(IntRange::singleton(0));
+        let convert = |kind: &Val| if *kind == Val::Null { zero.clone() } else { kind.clone() };
+        return (convert(left), convert(right));
+    }
     let (left, right) = (numeric(operator, left), numeric(operator, right));
     let equalities = [
         B::StrictEquality,

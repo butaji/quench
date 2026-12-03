@@ -3,7 +3,8 @@
 //! Moves, constants, jumps and returns are the staged rows run over these homes (`closed::step`); the
 //! residual keeps only where each register lives and realizes the control a row ends in.
 use super::emit::{Emitter, Held};
-use super::kinds::{RANK_INT32, RANK_NUMBER, Val};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, Val};
+use super::ops;
 use super::lower::{Key, Variables};
 use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
 use quench_layers::engine::closed_code::{
@@ -21,19 +22,24 @@ pub(super) use code::UNDEFINED_WORD;
 /// loose equality.
 fn loosely(instruction: WideInstruction) -> bool {
     use oxc_ast::ast::BinaryOperator as B;
-    use quench_runtime::bytecode::{FieldLayout, ImmediateRole, InstructionField, Traits};
+    use quench_runtime::bytecode::Traits;
+    instruction.op().traits().has(Traits::TRUTHINESS_JUMP)
+        || binary_operator_of(instruction).is_some_and(|operator| {
+            operator == B::Equality as u32 || operator == B::Inequality as u32
+        })
+}
+
+/// The binary operator `instruction` applies to its two operands (`operand_b`, `operand_c`), if it has one.
+fn binary_operator_of(instruction: WideInstruction) -> Option<u32> {
+    use quench_runtime::bytecode::{FieldLayout, ImmediateRole, InstructionField};
     let op = instruction.op();
-    let operator = if op.field_layout(InstructionField::A) == FieldLayout::BinaryOperator {
+    if op.field_layout(InstructionField::A) == FieldLayout::BinaryOperator {
         Some(instruction.binary_operator_field())
     } else if op.immediate_role() == ImmediateRole::BinaryOperator {
         Some(instruction.binary_operator())
     } else {
         None
-    };
-    op.traits().has(Traits::TRUTHINESS_JUMP)
-        || operator.is_some_and(|operator| {
-            operator == B::Equality as u32 || operator == B::Inequality as u32
-        })
+    }
 }
 
 /// `held`'s word and the representation it is in.
@@ -139,6 +145,8 @@ struct Registers<'v> {
     converted: Option<(usize, ir::Value, Rep)>,
     /// Whether the step reads its operands loosely (`loosely`): `undefined`'s word reads as `null`'s.
     loose: bool,
+    /// Whether the step relates a `null` operand to a Number, which reads `null` as the int32 zero (`ops::null_relation`).
+    null_zero: bool,
 }
 
 impl Registers<'_> {
@@ -191,6 +199,9 @@ impl Homes for Registers<'_> {
         let kind = self.before.get(slot)?;
         // `null`'s word is 0, `undefined`'s `UNDEFINED_WORD`, which a loose read takes as 0.
         match kind {
+            Val::Null if self.null_zero => {
+                return Some((code::constant(builder, ir::types::I32, 0), Rep::Int32));
+            }
             Val::Null => return Some((code::constant(builder, self.pointer, 0), Rep::Word)),
             Val::Undefined => {
                 let word = if self.loose { 0 } else { UNDEFINED_WORD };
@@ -303,6 +314,7 @@ impl Emitter<'_, '_> {
     ) -> Result<bool, String> {
         let program = self.module.program;
         let loose = loosely(instruction);
+        let null_zero = self.null_zero(state, instruction);
         let constant_at = |index: usize| match program.constants.get(index)? {
             Constant::Number(number) => Some(quench_runtime::staged::Constant::untyped(
                 quench_runtime::Value::number(*number),
@@ -350,6 +362,7 @@ impl Emitter<'_, '_> {
             record,
             converted,
             loose,
+            null_zero,
         };
         let stepped =
             closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| {
@@ -393,6 +406,21 @@ impl Emitter<'_, '_> {
     }
 
     /// Realizes the control a row ended in at `pc`.
+    /// Whether `instruction` relates a `null` operand to a Number, which reads `null` as the int32 zero (`ops::null_relation`).
+    fn null_zero(&self, state: &[Val], instruction: WideInstruction) -> bool {
+        let Some(operator) = binary_operator_of(instruction) else {
+            return false;
+        };
+        let cx = self.context();
+        let (Ok(left), Ok(right)) = (
+            kinds::operand(&cx, state, instruction.operand_b()),
+            kinds::operand(&cx, state, instruction.operand_c()),
+        ) else {
+            return false;
+        };
+        ops::null_relation(operator, &left, &right)
+    }
+
     fn flow(
         &mut self,
         pc: usize,
