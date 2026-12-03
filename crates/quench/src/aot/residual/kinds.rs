@@ -1032,13 +1032,13 @@ fn analyze_bodies(
         };
         let prior = functions.clone();
         for index in 0..functions.len() {
-            let Some(current) = functions[index].clone() else {
+            let Some(current) = functions[index].as_ref() else {
                 continue;
             };
             let solved = solve(
                 (program, &bodies),
                 index,
-                &current,
+                current,
                 &functions,
                 &facts,
                 &mut out,

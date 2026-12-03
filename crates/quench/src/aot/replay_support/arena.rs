@@ -66,28 +66,39 @@ unsafe fn start() {
 /// The capacity, in values, of a growing array's first values: a run of small pushes grows it a few times.
 const FIRST_CAPACITY: usize = 4;
 
+/// Moves the values of the growing array `array` to a fresh arena block of `room` words, where its length (its
+/// values' count) is kept; answers the block. The old values stay in the arena until their region releases.
+///
+/// # Safety
+/// `array` is a growing array's record of three words, and its values hold `length` words of `capacity`; the run's
+/// one thread owns the arena.
+unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
+    unsafe {
+        let (length, values) = (*array, *array.add(1) as *mut u64);
+        let moved = quench_arena_allocate(room * 8) as *mut u64;
+        // Word by word: the support object links no `memcpy`.
+        for at in 0..length {
+            *moved.add(at) = *values.add(at);
+        }
+        *array.add(1) = moved as usize;
+        *array.add(2) = room;
+        moved
+    }
+}
+
 /// Appends the value word `value` to the growing array whose record is at `array` (its length, the address of its
 /// values, their capacity: `residual::heap::GROWN_*`), moving its values to twice the room where they are full, and
 /// answers its new length. The values live in the arena: no function that owns its objects pushes
 /// (`residual::heap::mark_regions`), so no release frees them while the array lives.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_array_push(array: *mut usize, value: u64) -> u32 {
-    // SAFETY: `array` is a growing array's record of three words, and its values hold `length` words of
-    // `capacity`; the run's one thread owns the arena.
+    // SAFETY: as `move_values`'s; the run's one thread owns the arena.
     unsafe {
-        let (length, values, capacity) = (*array, *array.add(1) as *mut u64, *array.add(2));
+        let (length, capacity) = (*array, *array.add(2));
         let values = if length == capacity {
-            let room = (capacity * 2).max(FIRST_CAPACITY);
-            let moved = quench_arena_allocate(room * 8) as *mut u64;
-            // Word by word: the support object links no `memcpy`.
-            for at in 0..length {
-                *moved.add(at) = *values.add(at);
-            }
-            *array.add(1) = moved as usize;
-            *array.add(2) = room;
-            moved
+            move_values(array, (capacity * 2).max(FIRST_CAPACITY))
         } else {
-            values
+            *array.add(1) as *mut u64
         };
         *values.add(length) = value;
         *array = length + 1;
@@ -113,14 +124,26 @@ pub extern "C" fn quench_array_pop(array: *mut usize, absent: u64) -> u64 {
 
 /// Makes room in the growing array `array` for a store at `key`: a key past its length grows it to `key + 1` values,
 /// those between `absent` (the word its kind holds `undefined` as, a hole's value). The store itself is the row's.
+/// The room is the key's exactly where it is past the array's capacity, or twice the capacity where that is more:
+/// `new Array(n)` takes its `n` holes in one block, and a run of stores past the end doubles.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64) {
     let key = key as usize;
-    // SAFETY: as `quench_array_push`'s.
+    // SAFETY: as `move_values`'s; the run's one thread owns the arena.
     unsafe {
-        while *array <= key {
-            quench_array_push(array, absent);
+        let (length, capacity) = (*array, *array.add(2));
+        if key < length {
+            return;
         }
+        let values = if key >= capacity {
+            move_values(array, (key + 1).max(capacity * 2).max(FIRST_CAPACITY))
+        } else {
+            *array.add(1) as *mut u64
+        };
+        for at in length..=key {
+            *values.add(at) = absent;
+        }
+        *array = key + 1;
     }
 }
 
