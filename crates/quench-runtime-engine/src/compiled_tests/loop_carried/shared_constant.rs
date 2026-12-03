@@ -1,7 +1,5 @@
 use super::*;
 
-
-
 /// Emits both shared-constant loops, one per arm, each with its own header and body.
 fn emit_constant_arms(
     builder: &mut FunctionBuilder<'_>,
@@ -46,6 +44,21 @@ fn shared_constant_blocks(
 // HAND-WRITTEN [emits machine code by hand]
 // Why: hand-emits one constant arm that jumps from the header into the body.
 // Delete by: the constant row's Emit projection through compiled/emit_machine should own this arm.
+/// Leaves the loop at `exit` with `previous` when the stop flag `flag` is set, else enters `body`.
+pub(super) fn branch_on_stop(
+    builder: &mut FunctionBuilder<'_>,
+    (exit, body): (ir::Block, ir::Block),
+    previous: ir::Value,
+    flag: ir::Value,
+) {
+    let stop = builder
+        .ins()
+        .atomic_load(types::I8, MemFlagsData::trusted(), flag);
+    builder
+        .ins()
+        .brif(stop, exit, &[previous.into()], body, &[]);
+}
+
 fn shared_constant_arm(
     builder: &mut FunctionBuilder<'_>,
     ty: ir::Type,
@@ -58,12 +71,7 @@ fn shared_constant_arm(
     builder.switch_to_block(header);
     let previous = builder.block_params(header)[0];
     let count = builder.block_params(header)[1];
-    let stop = builder
-        .ins()
-        .atomic_load(types::I8, MemFlagsData::trusted(), args[3]);
-    builder
-        .ins()
-        .brif(stop, exit, &[previous.into()], body, &[]);
+    branch_on_stop(builder, (exit, body), previous, args[3]);
     builder.switch_to_block(body);
     let feedback = builder.ins().iconst(ty, FEEDBACK as i64);
     let next = if arm == 0 {
@@ -172,4 +180,3 @@ fn assert_shared_constant_results(
         }
     }
 }
-

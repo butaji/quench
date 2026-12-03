@@ -1,3 +1,4 @@
+use super::shared_constant::branch_on_stop;
 use super::*;
 
 /// The blocks of the shared-update loop, created in the order the loop lays them out.
@@ -12,8 +13,6 @@ struct SharedUpdateBlocks {
     latch: ir::Block,
     exit: ir::Block,
 }
-
-
 
 /// Creates the shared-update loop's blocks, in the order the loop lays them out.
 fn create_shared_update_blocks(builder: &mut FunctionBuilder<'_>) -> SharedUpdateBlocks {
@@ -43,12 +42,7 @@ fn shared_update_loop(
     builder.switch_to_block(blocks.header);
     let previous = builder.block_params(blocks.header)[0];
     let count = builder.block_params(blocks.header)[1];
-    let stop = builder
-        .ins()
-        .atomic_load(types::I8, MemFlagsData::trusted(), args[4]);
-    builder
-        .ins()
-        .brif(stop, blocks.exit, &[previous.into()], blocks.body, &[]);
+    branch_on_stop(builder, (blocks.exit, blocks.body), previous, args[4]);
     builder.switch_to_block(blocks.body);
     let shifted = builder.ins().ushr_imm_u(previous, 1);
     let low = builder.ins().band_imm_u(previous, 1);
@@ -223,4 +217,3 @@ fn assert_shared_update_results(
         }
     }
 }
-
