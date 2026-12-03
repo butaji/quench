@@ -22,6 +22,7 @@ mod kinds;
 mod lower;
 #[path = "residual/memory.rs"]
 mod memory;
+mod grow_emit;
 mod object_emit;
 #[path = "residual/builtins.rs"]
 mod builtins;

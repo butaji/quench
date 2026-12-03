@@ -644,9 +644,8 @@ impl Emitter<'_, '_> {
             else {
                 return Err("an element store at no int32 key".into());
             };
-            let key = code::sign_extended(self.b, key);
             let absent = self.hole_word(&element)?;
-            self.edge_call(Edge::ArrayReserve, &[array, key, absent]);
+            self.reserve_past_length(array, key, absent);
         }
         let kind = kinds::register(state, instruction.register_a())?;
         let widen = match (kind.held_rank(), element.held_rank()) {

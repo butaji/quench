@@ -132,6 +132,11 @@ pub fn jump(builder: &mut FunctionBuilder<'_>, block: ir::Block, arguments: &[ir
     builder.ins().jump(block, &arguments);
 }
 
+/// Goes to `then` where `test` is not zero, else to `otherwise`.
+pub fn branch(builder: &mut FunctionBuilder<'_>, test: ir::Value, then: ir::Block, otherwise: ir::Block) {
+    builder.ins().brif(test, then, &[], otherwise, &[]);
+}
+
 /// Returns `values` from the function.
 pub fn ret(builder: &mut FunctionBuilder<'_>, values: &[ir::Value]) {
     builder.ins().return_(values);
