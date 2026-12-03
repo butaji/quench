@@ -83,7 +83,7 @@ pub(crate) fn emit_number_to_int32(
         return *integer;
     }
     let mut stage = object_slots::emit(builder);
-    let (int32, exact) = quench_runtime::staged::value::truncate_int32(&mut stage, number);
+    let (int32, exact) = quench_runtime::staged::int32::truncate_int32(&mut stage, number);
     stage.guard(exact, exit);
     int32
 }

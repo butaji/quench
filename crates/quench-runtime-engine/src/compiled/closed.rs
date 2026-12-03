@@ -948,7 +948,7 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         }
     }
     /// ToInt32 of an operand by its Static fact: an int32 as itself, a binary64 by the total conversion
-    /// (`staged::value::to_int32_total`), which leaves nowhere.
+    /// (`staged::int32::int32_of_double`), which leaves nowhere.
     fn int32_operand(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -957,7 +957,7 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<Int32<ir::Value>> {
         let word = match self.operand(stage, operand)? {
             (word, Rep::Int32) => word,
-            (word, Rep::Float64) => quench_runtime::staged::value::to_int32_total(stage, word),
+            (word, Rep::Float64) => quench_runtime::staged::int32::int32_of_double(stage, word),
             _ => return None,
         };
         Some(Int32::by_fact(word, IntFact::int32_home()))
