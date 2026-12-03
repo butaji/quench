@@ -5,7 +5,7 @@
 //! makes the program not residual, and the compile keeps its engine image.
 use super::trails::{self, LeTable};
 use quench_runtime::ResidualProgram;
-use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, Traits, ValueStep, WideInstruction};
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use std::rc::Rc;
@@ -234,6 +234,7 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
     // literal of that size needs, and a chain of joins still ends, the thresholds being finite.
     let (low, high) = THRESHOLDS.with(|thresholds| {
         let thresholds = thresholds.borrow();
+        let thresholds = &thresholds[usize::from(LATE_WIDENING.with(std::cell::Cell::get))];
         (
             thresholds
                 .iter()
@@ -923,9 +924,13 @@ const MOST_ROUNDS: usize = 64;
 const EXACT_ARGUMENT_ROUNDS: usize = 4;
 
 std::thread_local! {
-    /// The int32 constants of the program under analysis, sorted: the thresholds a widening bound stops at
-    /// (`widened`), set by `analyze` for its run.
-    static THRESHOLDS: std::cell::RefCell<Vec<i64>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The thresholds a widening bound stops at (`widened`), sorted, set by `analyze` for its run: every int32
+    /// constant of the program, and the ones it compares a value with (`compared_constants`), which the late rounds of
+    /// a solve keep (`LATE_WIDENING`).
+    static THRESHOLDS: std::cell::RefCell<[Vec<i64>; 2]> = const { std::cell::RefCell::new([Vec::new(), Vec::new()]) };
+    /// Whether the solve under way has run `tier_policy::RESIDUAL_THRESHOLD_ROUNDS` rounds past the last one that
+    /// reached a new function: its widening stops only at compared constants.
+    static LATE_WIDENING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The atoms of the names the program reads that no binding of the engine's realm holds (`super::unbound`), set
     /// by `analyze` for its run: a read of one raises its ReferenceError, and `typeof` of one is `"undefined"`.
     static UNBOUND: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -944,23 +949,43 @@ pub(super) fn raises_unbound(instruction: WideInstruction) -> bool {
         && unbound(instruction.atom_index())
 }
 
+/// The int32 constants `program` compares a value with (an operand of a comparison jump): where a counter's growth
+/// stops being proved, so the thresholds a widening bound stops at (`widened`). A constant the program only computes
+/// with bounds nothing, and a bound that stopped at it would only cost the solve a round per constant.
+fn compared_constants(program: &ResidualProgram) -> Vec<i64> {
+    (0..program.function_count())
+        .flat_map(|index| program.function(index).instructions().collect::<Vec<_>>())
+        .filter(|instruction| instruction.op().value_step() == Some(ValueStep::CompareJump))
+        .flat_map(|instruction| [instruction.operand_b(), instruction.operand_c()])
+        .filter(|operand| operand.kind() == Some(OperandKind::Constant))
+        .filter_map(|operand| match program.constants.get(usize::from(operand.payload())) {
+            Some(Constant::Number(number)) if is_int32(*number) => Some(*number as i64),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Sets `THRESHOLDS` for a run over `program`: its int32 constants, and those it compares with.
+fn set_thresholds(program: &ResidualProgram) {
+    let all = program.constants.iter().filter_map(|constant| match constant {
+        Constant::Number(number) if is_int32(*number) => Some(*number as i64),
+        _ => None,
+    });
+    let thresholds = [all.collect(), compared_constants(program)].map(|mut list: Vec<i64>| {
+        list.sort_unstable();
+        list.dedup();
+        list
+    });
+    THRESHOLDS.with(|cell| *cell.borrow_mut() = thresholds);
+}
+
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`bodies::Bodies::unfolded`), where that solution holds. `stdin_alone` is the build-time proof
 /// that standard input is the program's sole pending source (`stdin_lines`).
 pub(super) fn analyze(program: &mut ResidualProgram, stdin_alone: bool) -> Result<Analysis, String> {
     super::stdin_lines::begin(stdin_alone);
-    let mut thresholds: Vec<i64> = program
-        .constants
-        .iter()
-        .filter_map(|constant| match constant {
-            Constant::Number(number) if is_int32(*number) => Some(*number as i64),
-            _ => None,
-        })
-        .collect();
-    thresholds.sort_unstable();
-    thresholds.dedup();
-    THRESHOLDS.with(|cell| *cell.borrow_mut() = thresholds);
+    set_thresholds(program);
     // The names the program reads that the residual does not hold (`ops::host_name`): the engine's realm, asked once
     // at this edge, proves which of them no binding holds.
     let mut read: Vec<u32> = (0..program.function_count())
@@ -1010,7 +1035,10 @@ pub(super) fn analyze(program: &mut ResidualProgram, stdin_alone: bool) -> Resul
         Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
         None => first,
     };
-    Ok(unfold_rounds(program, solved))
+    let solved = unfold_rounds(program, solved);
+    // The joins past the solve (the emitter's) stop at thresholds again.
+    LATE_WIDENING.with(|cell| cell.set(false));
+    Ok(solved)
 }
 
 /// `solved`, with its calls unfolded and the spliced bodies solved again, round by round. Each round unfolds the calls
@@ -1060,7 +1088,9 @@ fn analyze_bodies(
         Some(FunctionKinds::called(params, Val::Undefined));
     let mut facts = super::heap::Facts::new(bodies.count(), bodies.classes(), entry);
     super::stdin_lines::link(program, entry, &mut facts);
+    let mut reach = Reach::default();
     for round in 0..MOST_ROUNDS {
+        reach.observe(round, functions.iter().flatten().count());
         let mut out = Out {
             calls: Vec::new(),
             facts: facts.clone(),
@@ -1110,6 +1140,25 @@ fn analyze_bodies(
         }
     }
     Err("the kinds did not settle".into())
+}
+
+/// The functions a solve has reached and the round that last reached a new one: the late rounds
+/// (`LATE_WIDENING`) start `tier_policy::RESIDUAL_THRESHOLD_ROUNDS` past it.
+#[derive(Default)]
+struct Reach {
+    functions: usize,
+    since: usize,
+}
+
+impl Reach {
+    /// Notes that round `round` starts with `functions` reached, and sets whether it is a late one.
+    fn observe(&mut self, round: usize, functions: usize) {
+        if functions != self.functions {
+            (self.functions, self.since) = (functions, round);
+        }
+        let late = round - self.since >= quench_runtime::vm::tier_policy::RESIDUAL_THRESHOLD_ROUNDS;
+        LATE_WIDENING.with(|cell| cell.set(late));
+    }
 }
 
 /// The parameters of `function` no register homes (`unfold::parameter_homes`): each is the local slot of its index.

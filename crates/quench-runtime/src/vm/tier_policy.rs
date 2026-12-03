@@ -77,6 +77,14 @@ pub struct Stitch {
 /// `checkPriorityAdd`). Bounded: a site's code grows by at most one callee bound per round.
 pub const RESIDUAL_UNFOLD_ROUNDS: usize = 2;
 
+/// The rounds a residual whole-program solve (`aot::residual::kinds`) runs past the last one that reached a new
+/// function before its integer joins stop only at the constants the program compares with, not at every constant
+/// (delayed widening with thresholds: Blanchet et al., "A static analyzer for large safety-critical software", PLDI
+/// 2003). A counter that steps one constant a round otherwise takes a round per constant of the program, each solving
+/// every function: navier-stokes' stock program took 141 rounds and 4.4 s. Two rounds already keep richards' fields
+/// bounded into their literals; four leave a margin.
+pub const RESIDUAL_THRESHOLD_ROUNDS: usize = 4;
+
 /// Parts per thousand, the unit of a prior's share.
 pub const PER_MILLE: u64 = 1000;
 
