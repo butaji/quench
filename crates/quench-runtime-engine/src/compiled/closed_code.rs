@@ -145,6 +145,38 @@ pub fn sign_extended(builder: &mut FunctionBuilder<'_>, int32: ir::Value) -> ir:
     builder.ins().sextend(ir::types::I64, int32)
 }
 
+/// The int64 `value` plus `by`.
+pub fn offset(builder: &mut FunctionBuilder<'_>, value: ir::Value, by: i64) -> ir::Value {
+    builder.ins().iadd_imm_s(value, by)
+}
+
+/// The int64 `first` less `second`.
+pub fn difference(builder: &mut FunctionBuilder<'_>, first: ir::Value, second: ir::Value) -> ir::Value {
+    builder.ins().isub(first, second)
+}
+
+/// The int64 tests `first` and `second` both hold (each is 0 or 1).
+pub fn conjoin(builder: &mut FunctionBuilder<'_>, first: ir::Value, second: ir::Value) -> ir::Value {
+    builder.ins().band(first, second)
+}
+
+/// Whether every key `base + low` and `base + reach + high` lies in `0..length` (int64 words, signed): the entry
+/// guard of an access whose key advances by `reach` over the loop's iterations (`reach` 0 where it does not).
+pub fn keys_within(
+    builder: &mut FunctionBuilder<'_>,
+    base: ir::Value,
+    reach: ir::Value,
+    (low, high): (i64, i64),
+    length: ir::Value,
+) -> ir::Value {
+    let first = builder.ins().iadd_imm_s(base, low);
+    let far = builder.ins().iadd(base, reach);
+    let far = builder.ins().iadd_imm_s(far, high);
+    let from_start = builder.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, first, 0);
+    let before_end = builder.ins().icmp(IntCC::SignedLessThan, far, length);
+    builder.ins().band(from_start, before_end)
+}
+
 /// Goes to `block` with `arguments`.
 pub fn jump(builder: &mut FunctionBuilder<'_>, block: ir::Block, arguments: &[ir::Value]) {
     let arguments: Vec<ir::BlockArg> = arguments.iter().copied().map(ir::BlockArg::Value).collect();

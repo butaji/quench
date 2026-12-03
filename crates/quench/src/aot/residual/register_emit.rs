@@ -558,7 +558,7 @@ impl Emitter<'_, '_> {
         let branch = *self.code.get(at)?;
         let conditional = matches!(branch.op(), Op::JumpFalse | Op::JumpTrue)
             && branch.register_a() == result;
-        (conditional && self.handler(at).is_none()).then_some(at)
+        (conditional && self.handler(at).is_none() && !self.is_copy_head(at)).then_some(at)
     }
 
     /// Whether a reached instruction other than `from` jumps to `to`, so `to` keeps a predecessor when `from` falls

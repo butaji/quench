@@ -406,7 +406,7 @@ impl Emitter<'_, '_> {
             _ => return self.argument_plan(at, state, instruction),
         };
         let (function, pc) = site;
-        if shared {
+        if shared && !self.guarded(at) {
             let key = kinds::operand(&self.context(), state, instruction.operand_c())?;
             return match key {
                 Val::Int(_) | Val::Number | Val::Real(..) => self.unbounded_element_plan(at, instruction, site, &key),
@@ -414,9 +414,10 @@ impl Emitter<'_, '_> {
             };
         }
         // An index the relations of this point bound below the literal's length (`trails::in_bounds`).
-        let bounded = instruction.operand_c().register_index().is_some_and(|key| {
-            trails::in_bounds(state, &self.kinds.relations[at], key, (function, pc))
-        });
+        let bounded = self.guarded(at)
+            || instruction.operand_c().register_index().is_some_and(|key| {
+                trails::in_bounds(state, &self.kinds.relations[at], key, (function, pc))
+            });
         // A key that is an int32 in the literal's bounds or absent reads its element or `undefined` (`Val::Optional`).
         if let Ok(key @ Val::Optional(range, _)) =
             kinds::operand(&self.context(), state, instruction.operand_c())
@@ -657,7 +658,7 @@ impl Emitter<'_, '_> {
         (site, shared): ((u32, u32), bool),
         element: &Val,
     ) -> Result<Option<closed::ElementGrow>, String> {
-        if !shared && trails::in_bounds(state, &self.kinds.relations[at], instruction.register_c(), site) {
+        if self.guarded(at) || (!shared && trails::in_bounds(state, &self.kinds.relations[at], instruction.register_c(), site)) {
             return Ok(None);
         }
         let array = kinds::register(state, instruction.register_b())?;

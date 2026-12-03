@@ -22,6 +22,9 @@ mod kinds;
 mod loop_access;
 #[path = "residual/loop_forms.rs"]
 mod loop_forms;
+mod loop_copy;
+mod loop_guard;
+mod loop_version;
 #[path = "residual/lower.rs"]
 mod lower;
 #[path = "residual/memory.rs"]

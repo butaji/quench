@@ -56,6 +56,9 @@ pub(super) struct Emitter<'a, 'f> {
     /// The pc of the instruction being lowered: a call there is protected where a handler's range holds it.
     pub(super) at: usize,
     provenance: Provenance,
+    /// The loops emitted twice (`loop_copy`), and the copy whose fast span is being emitted.
+    pub(super) copies: Vec<super::loop_copy::Copy>,
+    pub(super) active: Option<usize>,
 }
 
 /// Where a residual's instructions came from (the pure-win certificate, measured on the output): lowered by
@@ -98,12 +101,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 *leader = true;
             }
         }
-        let blocks = kinds
+        let blocks: Vec<Option<ir::Block>> = kinds
             .states
             .iter()
             .zip(&leaders)
             .map(|(state, leader)| (state.is_some() && *leader).then(|| b.create_block()))
             .collect();
+        let copies = super::loop_copy::build(b, &blocks, super::loop_version::plan(module, kinds));
         Ok(Self {
             module,
             data,
@@ -127,6 +131,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             provenance: Provenance::default(),
             at: 0,
             skipped: None,
+            copies,
+            active: None,
         })
     }
 
@@ -156,12 +162,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.b.def_var(var, mark);
         }
         self.environment_record()?;
-        let first = self
-            .blocks
-            .first()
-            .copied()
-            .flatten()
-            .ok_or("an empty function")?;
+        let first = self.edge_block(None, 0).ok_or("an empty function")?;
         code::jump(self.b, first, &[]);
         for pc in 0..self.code.len() {
             if self.kinds.states[pc].is_none() || self.skipped == Some(pc) {
@@ -171,6 +172,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.enter_block(block, pc);
             }
             self.instruction(pc)?;
+        }
+        for copy in 0..self.copies.len() {
+            self.emit_copy(copy)?;
         }
         if self.call_unkilled {
             return Err(format!("function {} calls where its field table does not kill", self.index));
@@ -227,7 +231,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     // HAND-WRITTEN [op JumpBinaryFalse; dispatches per opcode or row]
     // Why: chooses folded, row or fallback emission by hand for each instruction, instead of asking the row.
     // Delete by: the emit projection of the staged row, through the emit driver (compiled/emit_machine), should choose the path.
-    fn instruction(&mut self, pc: usize) -> Result<(), String> {
+    pub(super) fn instruction(&mut self, pc: usize) -> Result<(), String> {
         self.at = pc;
         let state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
@@ -295,14 +299,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// Goes from the instruction at `from` to `to`, widening what `to`'s kinds widen.
     pub(super) fn jump(&mut self, from: usize, to: usize) -> Result<(), String> {
         let after = self.after(from)?;
-        self.enter(&after, to)
+        self.enter(&after, Some(from), to)
     }
 
-    /// Goes to the instruction at `to` with the kinds `after`, widening what `to`'s kinds widen.
-    fn enter(&mut self, after: &[Val], to: usize) -> Result<(), String> {
+    /// Goes from `from` (`None` at the entry) to the instruction at `to` with the kinds `after`, widening what `to`'s kinds
+    /// widen. A leader is entered through its block (`edge_block`); any other instruction goes on in the current one.
+    fn enter(&mut self, after: &[Val], from: Option<usize>, to: usize) -> Result<(), String> {
+        let block = self.edge_block(from, to);
         self.convert(after, to)?;
-        // A leader is entered through its block; any other instruction goes on in the current one.
-        if let Some(block) = self.blocks[to] {
+        if let Some(block) = block {
             code::jump(self.b, block, &[]);
         }
         Ok(())
@@ -415,7 +420,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 }
             }
         }
-        self.enter(&caught, handler.target as usize)
+        self.enter(&caught, Some(pc), handler.target as usize)
     }
 
     /// The null object a field read or write at `pc` faults on, where its own function catches: the unwinder passes
@@ -646,7 +651,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// Continues at `block`, the leader of the instruction at `pc`. A handler's block is entered only by a throwing
     /// call, which may have grown the arrays a register holds, so it reloads their headers (`reload_headers_at`).
-    fn enter_block(&mut self, block: ir::Block, pc: usize) {
+    pub(super) fn enter_block(&mut self, block: ir::Block, pc: usize) {
         self.b.switch_to_block(block);
         let handler = self
             .module

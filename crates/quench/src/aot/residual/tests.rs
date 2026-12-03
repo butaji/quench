@@ -155,6 +155,12 @@ fn loop_access_growing_loops_have_none() {
     assert!(only_summary(loops_of("loop_grows.js", "push")).is_none());
 }
 
+/// A loop that stores the captured variable its test reads has no summary.
+#[test]
+fn loop_access_captured_store_has_none() {
+    assert!(only_summary(loops_of("loop_captured_store.js", "resize")).is_none());
+}
+
 /// A store at the counter has a summary, and a loop that calls has none.
 #[test]
 fn loop_access_store_at_counter_and_calls() {
