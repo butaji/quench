@@ -30,7 +30,7 @@ pub(super) fn transfer(
         return constant_load_flow(types, instruction, constants);
     }
     // A comparison jump: a nullish test of it folds to its edge (`nullish_comparison`).
-    let compares = matches!(operation, Some(Operation::CompareJump { .. }));
+    let compares = quench_runtime::staged::meaning_facts::is_compare_jump_operation(operation);
     if let Some(flow) = value_flow(types, instruction, constants, operation) {
         return flow;
     }
@@ -49,7 +49,9 @@ pub(super) fn transfer(
         {
             Flow::To(instruction.jump_target() as usize)
         }
-        Some(Operation::CompareJump { .. }) => compare_jump(types, instruction, constants),
+        _ if quench_runtime::staged::meaning_facts::is_compare_jump_operation(operation) => {
+            compare_jump(types, instruction, constants)
+        }
         _ => untracked_flow(types, instruction, operation, written, native_calls),
     }
 }
@@ -65,34 +67,34 @@ pub(super) fn value_flow(
     constants: &[Constant],
     operation: Option<&Operation<u64, ()>>,
 ) -> Option<Flow> {
-    Some(match operation {
-        Some(Operation::LoadConst { .. }) => {
-            let ty = constants
-                .get(instruction.constant_index())
-                .map_or(Type::ANY, constant_type);
-            set(types, instruction.result_register(), ty);
-            Flow::Next
-        }
-        Some(Operation::Move { .. }) => {
-            let source = types
-                .get(usize::from(instruction.register_b()))
-                .copied()
-                .unwrap_or(Type::ANY);
-            set(types, instruction.result_register(), source);
-            Flow::Next
-        }
-        // A dense switch's case slot: an int32 from 0 to its count, or the operand leaves.
-        Some(Operation::Number(NumberOperation::IntCase { destination, .. })) => {
-            set(types, *destination, Type::INT32);
-            Flow::Next
-        }
-        Some(Operation::Number(NumberOperation::IncDec { .. })) => {
-            // The operand is proved int32 or the instruction leaves.
-            ranges::step(types, instruction);
-            Flow::Next
-        }
-        _ => return None,
-    })
+    if quench_runtime::staged::meaning_facts::is_load_const_operation(operation) {
+        let ty = constants
+            .get(instruction.constant_index())
+            .map_or(Type::ANY, constant_type);
+        set(types, instruction.result_register(), ty);
+        return Some(Flow::Next);
+    }
+    if quench_runtime::staged::meaning_facts::is_move_operation(operation) {
+        let source = types
+            .get(usize::from(instruction.register_b()))
+            .copied()
+            .unwrap_or(Type::ANY);
+        set(types, instruction.result_register(), source);
+        return Some(Flow::Next);
+    }
+    // A dense switch's case slot: an int32 from 0 to its count, or the operand leaves.
+    if let Some(destination) =
+        quench_runtime::staged::meaning_facts::int_case_destination(operation)
+    {
+        set(types, destination, Type::INT32);
+        return Some(Flow::Next);
+    }
+    if quench_runtime::staged::meaning_facts::is_number_inc_dec_operation(operation) {
+        // The operand is proved int32 or the instruction leaves.
+        ranges::step(types, instruction);
+        return Some(Flow::Next);
+    }
+    None
 }
 
 /// The flow of a comparison jump, with the operands it proves Numbers when they are relations.
@@ -165,14 +167,10 @@ fn fallthrough_forgets_shapes(
     instruction: WideInstruction,
     operation: Option<&Operation<u64, ()>>,
 ) -> bool {
-    !(matches!(
-        operation,
-        Some(Operation::GetField { .. } | Operation::SetField { .. })
-    )) && !(Operation::<u64, ()>::is_nop(instruction)
-        // merge: HEAD keeps an element read of a frame local's base (`ElementReadOperand`) too.
-        || matches!(operation, Some(Operation::LoadThis { .. } | Operation::LoadCapture { .. }
-            | Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }
-            | Operation::ElementWrite { .. })))
+    !quench_runtime::staged::meaning_facts::is_field_operation(operation)
+        && !(Operation::<u64, ()>::is_nop(instruction)
+            // merge: HEAD keeps an element read of a frame local's base (`ElementReadOperand`) too.
+            || quench_runtime::staged::meaning_facts::keeps_object_shape_operation(operation))
 }
 
 /// Continues the analysis past an instruction that may change an object's shape (`forget`): no
@@ -199,8 +197,8 @@ pub(super) fn unary_transfer(
     let op = instruction.op();
     match operation {
         // A Number is its own ToNumeric; an untyped operand is taken for an int32 and tested once.
-        Some(Operation::Number(NumberOperation::ToNumeric { .. }))
-            if !instruction.returns_from_frame() =>
+        _ if quench_runtime::staged::meaning_facts::is_to_numeric_operation(operation)
+            && !instruction.returns_from_frame() =>
         {
             Some(to_numeric_transfer(types, instruction))
         }
@@ -217,7 +215,12 @@ pub(super) fn unary_transfer(
             Some(numeric_unary_transfer(types, instruction))
         }
         // A null or undefined operand leaves; the operand's type is unchanged.
-        Some(Operation::RequireObjectCoercible { .. }) => Some(Flow::Next),
+        _ if quench_runtime::staged::meaning_facts::is_require_object_coercible_operation(
+            operation,
+        ) =>
+        {
+            Some(Flow::Next)
+        }
         _ => None,
     }
 }

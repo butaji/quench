@@ -11,7 +11,7 @@ use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold::{self, Body, Site, Unfolded};
 use quench_runtime::bytecode::{
     ConstructArguments, ControlFlowLayout, FieldBase, FieldLookup, FieldSite, ImmediateLayout,
-    ImmediateRole, Initialized, InitializedSlot, Op, Register, ResidualProgram, Traits,
+    ImmediateRole, Initialized, InitializedSlot, Register, ResidualProgram, Traits,
     WideInstruction, RETURN_REGISTER,
 };
 use quench_runtime::compile::aot_facts::truncated;
@@ -494,17 +494,19 @@ fn splice(
 
 /// Whether `function` may be spliced: it catches nothing (its handlers' ranges name its own pcs) and has no branch table.
 fn spliceable(program: &ResidualProgram, analysis: &Analysis, function: u32) -> bool {
-    program.function(analysis.bodies.origin(function)).handlers.is_empty()
-        && !analysis
-            .bodies
-            .code(function)
-            .iter()
-            .any(|instruction| instruction.op().control_flow_layout() == ControlFlowLayout::BranchTable)
+    program
+        .function(analysis.bodies.origin(function))
+        .handlers
+        .is_empty()
+        && !analysis.bodies.code(function).iter().any(|instruction| {
+            instruction.op().control_flow_layout() == ControlFlowLayout::BranchTable
+        })
 }
 
 /// Whether `code` makes a call: the calls an unfolding exposes to the next round.
 fn makes_call(code: &[WideInstruction]) -> bool {
-    code.iter().any(|instruction| instruction.op() == Op::Call)
+    code.iter()
+        .any(|instruction| quench_runtime::staged::meaning_residual::is_call_opcode(*instruction))
 }
 
 /// A call `splice` unfolds: its callee, the site it unfolds at, and whether the call returns its value (the

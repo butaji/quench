@@ -16,12 +16,7 @@ pub(super) fn heads(text: &Text<'_>) -> Vec<usize> {
     add(text.entry);
     for (pc, instruction) in text.instructions.iter().enumerate() {
         let layout = instruction.op().control_flow_layout();
-        if layout.jumps()
-            || quench_runtime::staged::meaning::means(
-                instruction,
-                quench_runtime::staged::meaning::Meaning::CompareJump,
-            )
-        {
+        if layout.jumps() || quench_runtime::staged::meaning_facts::is_compare_jump(*instruction) {
             add(instruction.jump_target() as usize);
         }
         if layout == ControlFlowLayout::ConditionalJump {

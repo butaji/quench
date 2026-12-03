@@ -107,7 +107,9 @@ mod decode;
 pub(crate) mod frame_arm;
 pub mod meaning;
 pub(crate) mod meaning_dispatch;
+pub mod meaning_facts;
 pub mod meaning_fast;
+pub mod meaning_residual;
 pub use callout::{CallOut, OperandValues};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};

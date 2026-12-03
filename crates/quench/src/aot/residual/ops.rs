@@ -1,15 +1,17 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
 use super::builtins;
-use std::borrow::Cow;
-use std::sync::LazyLock;
 use super::kinds::{
     Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
 use super::reals;
 use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
-use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::bytecode::{Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::staged::meaning_residual::{
+    is_binary_opcode, is_get_field_opcode, is_get_index_opcode, is_inc_dec_opcode,
+    is_load_const_opcode, is_load_this_opcode, is_move_opcode, is_unary_opcode,
+};
 use quench_runtime::staged::{
     Allocation, Domain, NegativeZero, NumberOperation, Overflow, numeric,
 };
@@ -17,6 +19,8 @@ use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::native_rows::math_function_rows;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
+use std::borrow::Cow;
+use std::sync::LazyLock;
 
 /// The staged Number operation a numeric `Binary` is (`staged::numeric::binary_operation`, the one
 /// decode every tier takes), with the domain and overflow its operands' kinds decide, and the kind it
@@ -121,7 +125,11 @@ pub(super) fn number(
 /// The Number a `/` of an int32 range by a nonzero constant is, as the interval it lies in (`Val::Real`): division by a
 /// constant is monotone and binary64 rounding is too, so the rounded endpoints bound every quotient. A divisor of
 /// nonzero divisor's sign decides whether `-0` is a quotient (`negative_zero`).
-fn quotient(operation: NumberArithmetic, (left, _): (&Val, &Val), constants: [Option<f64>; 2]) -> Option<Val> {
+fn quotient(
+    operation: NumberArithmetic,
+    (left, _): (&Val, &Val),
+    constants: [Option<f64>; 2],
+) -> Option<Val> {
     if operation != NumberArithmetic::Divide {
         return None;
     }
@@ -130,7 +138,13 @@ fn quotient(operation: NumberArithmetic, (left, _): (&Val, &Val), constants: [Op
     let (low, high) = (dividend.min as f64 / divisor, dividend.max as f64 / divisor);
     // `-0` is the quotient of 0 by a negative divisor, and of no other integer; a positive divisor's endpoints are `+0`.
     let negative_zero = divisor < 0.0 && dividend.min <= 0 && dividend.max >= 0;
-    let zero = |value: f64| if value == 0.0 && !negative_zero { 0.0 } else { value };
+    let zero = |value: f64| {
+        if value == 0.0 && !negative_zero {
+            0.0
+        } else {
+            value
+        }
+    };
     Some(Val::real(
         super::kinds::total_min(zero(low), zero(high)),
         super::kinds::total_max(zero(low), zero(high)),
@@ -239,8 +253,14 @@ fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val>
 /// (never `undefined`, nor an `Optional` that may hold it). Null equals only `null` and `undefined`, so `==` and `===`
 /// are false and their negations true; the relations convert `null` to 0 and are left to their own rows.
 pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Option<bool> {
-    let number = |kind: &Val| matches!(kind, Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_));
-    let null_number = matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other));
+    let number = |kind: &Val| {
+        matches!(
+            kind,
+            Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_)
+        )
+    };
+    let null_number =
+        matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other));
     if !null_number {
         return None;
     }
@@ -260,7 +280,12 @@ pub(super) fn null_relation(operator: u32, left: &Val, right: &Val) -> bool {
     ]
     .iter()
     .any(|op| *op as u32 == operator);
-    let number = |kind: &Val| matches!(kind, Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_));
+    let number = |kind: &Val| {
+        matches!(
+            kind,
+            Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_)
+        )
+    };
     relational && matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other))
 }
 
@@ -336,7 +361,13 @@ pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val)
     // A relation's `null` is the int32 zero ToNumber reads it as (`null_relation`).
     if null_relation(operator, left, right) {
         let zero = Val::Int(IntRange::singleton(0));
-        let convert = |kind: &Val| if *kind == Val::Null { zero.clone() } else { kind.clone() };
+        let convert = |kind: &Val| {
+            if *kind == Val::Null {
+                zero.clone()
+            } else {
+                kind.clone()
+            }
+        };
         return (convert(left), convert(right));
     }
     let (left, right) = (numeric(operator, left), numeric(operator, right));
@@ -384,7 +415,7 @@ pub(super) fn constant_number(cx: &Context<'_>, operand: Operand) -> Option<f64>
 }
 
 /// The value `instruction` at `pc` defines in its result register.
-// HAND-WRITTEN [op Binary; op IncDec; op LoadConst; op LoadThis; op Move; op Unary; dispatches per opcode or row]
+// HAND-WRITTEN [dispatches per opcode or row]
 // Why: matches each value opcode by hand to pick its residual form, deciding the value meaning here.
 // Delete by: a residual emit projection per row, through the emit driver in compiled/emit_machine, should replace this match.
 pub(super) fn value(
@@ -453,21 +484,23 @@ pub(super) fn value(
         _ => {}
     }
     Ok(match instruction.op() {
-        Op::LoadConst => constant(cx.program, instruction.constant_index()),
-        Op::Move => register(state, instruction.register_b())?,
-        Op::Unary => unary(
+        _ if is_load_const_opcode(instruction) => {
+            constant(cx.program, instruction.constant_index())
+        }
+        _ if is_move_opcode(instruction) => register(state, instruction.register_b())?,
+        _ if is_unary_opcode(instruction) => unary(
             instruction.unary_operator(),
             register(state, instruction.register_b())?,
         )?,
-        Op::IncDec => inc_dec(state, instruction)?,
+        _ if is_inc_dec_opcode(instruction) => inc_dec(state, instruction)?,
         // The specialized numeric rows (`NumericAdd`, `NumericMultiply`) are `Binary` of their operator.
-        Op::Binary => binary(cx, pc, instruction, state)?,
+        _ if is_binary_opcode(instruction) => binary(cx, pc, instruction, state)?,
         _ if quench_runtime::staged::meaning::is_numeric_add(instruction)
             || quench_runtime::staged::meaning::is_numeric_multiply(instruction) =>
         {
             binary(cx, pc, instruction, state)?
         }
-        Op::LoadThis => cx.this.clone(),
+        _ if is_load_this_opcode(instruction) => cx.this.clone(),
         _ => host_value(cx, state, rels, instruction)?,
     })
 }
@@ -509,7 +542,7 @@ fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Resul
 
 /// The value of a read of the host: a global name, a field of a host object, or an element of
 /// `process.argv`.
-// HAND-WRITTEN [op GetField; op GetIndex; dispatches per opcode or row]
+// HAND-WRITTEN [dispatches per opcode or row]
 // Why: matches LoadName, GetField, LoadCapture and GetIndex by hand to route host reads in the residual.
 // Delete by: each staged row should answer its own host read; a reads query on the staged row in staged/effects.rs replaces the match.
 fn host_value(
@@ -520,8 +553,8 @@ fn host_value(
 ) -> Result<Val, String> {
     match instruction.op() {
         _ if instruction.op().loads_name() => load_name(cx, instruction),
-        Op::GetField => field(cx, instruction, state),
-        Op::GetIndex => element(cx, state, rels, instruction),
+        _ if is_get_field_opcode(instruction) => field(cx, instruction, state),
+        _ if is_get_index_opcode(instruction) => element(cx, state, rels, instruction),
         _ if quench_runtime::staged::meaning::is_get_async_iterator(instruction) => {
             super::stdin_lines::async_iterator(&register(state, instruction.register_b())?)
         }
@@ -856,7 +889,6 @@ pub(super) fn masked_within(cx: &Context<'_>, site: (u32, u32), range: IntRange)
 /// The index a register operand holds where the build fixes it: the register's only writer in
 /// the function is a constant load of a whole number (its kind, an int32 where it is read, rules
 /// out the paths that skip the load), so an element read at it needs no bounds test.
-// HAND-WRITTEN [op LoadConst]
 // Why: finds the LoadConst writer of a register by hand to recover a static index.
 // Delete by: a writes query on the staged row (staged/effects.rs) should answer the writer, not a scan of instructions here.
 pub(super) fn static_index(cx: &Context<'_>, operand: Operand) -> Option<usize> {
@@ -875,10 +907,10 @@ pub(super) fn static_index(cx: &Context<'_>, operand: Operand) -> Option<usize> 
         return None;
     };
     match (
-        writer.op(),
+        is_load_const_opcode(writer),
         cx.program.constants.get(writer.constant_index()),
     ) {
-        (Op::LoadConst, Some(quench_runtime::bytecode::Constant::Number(number)))
+        (true, Some(quench_runtime::bytecode::Constant::Number(number)))
             if *number >= 0.0 && *number == number.trunc() =>
         {
             Some(*number as usize)
@@ -920,7 +952,10 @@ pub(super) fn bounded<'s>(
 /// The relation a comparison jump's branch holds, `low < high` (or `<=` where not `strict`) between its two operands:
 /// the comparison's own where the branch is not `taken`, else its complement (`high <= low`, or `<`), where the
 /// comparison fails. `None` for an operator that is no relation.
-pub(super) fn relation(instruction: WideInstruction, taken: bool) -> Option<(Operand, Operand, bool)> {
+pub(super) fn relation(
+    instruction: WideInstruction,
+    taken: bool,
+) -> Option<(Operand, Operand, bool)> {
     let operator = instruction.binary_operator_field();
     let (b, c) = (instruction.operand_b(), instruction.operand_c());
     let (low, high, strict) = match operator {
@@ -1170,7 +1205,9 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
         (Val::Argument, op) if op == U::UnaryPlus as u32 => Ok(Val::Number),
         (value, op) if op == U::UnaryPlus as u32 && value.rank().is_some() => Ok(value),
         // `-undefined` is NaN, a Number, as `-` of an `undefined` element's NaN is (`NumberOptional`'s own read).
-        (value, op) if op == U::UnaryNegation as u32 && value.numeric_or_undefined() => Ok(Val::Number),
+        (value, op) if op == U::UnaryNegation as u32 && value.numeric_or_undefined() => {
+            Ok(Val::Number)
+        }
         // `~` of an int32 is an int32 (ToInt32 is the identity on it): `-x - 1` over its range.
         (value, op)
             if op == U::BitwiseNot as u32

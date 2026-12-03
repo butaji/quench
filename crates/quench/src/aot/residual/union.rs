@@ -5,9 +5,10 @@
 //! call picks its callee by the object's class word among direct calls: no lookup, no cache, no
 //! miss path. A class whose objects flow into a union carries its class in its first word
 //! (`tagged`); the rest keep their layout.
-use super::heap::{FIELD_BYTES, Facts};
-use super::kinds::{Analysis, Context, FunctionKinds, Val, register};
-use quench_runtime::bytecode::{FieldBase, FieldLookup, Op, Register, WideInstruction};
+use super::heap::{Facts, FIELD_BYTES};
+use super::kinds::{register, Analysis, Context, FunctionKinds, Val};
+use quench_runtime::bytecode::{FieldBase, FieldLookup, Register, WideInstruction};
+use quench_runtime::staged::meaning_residual::is_get_field_opcode;
 use std::rc::Rc;
 
 /// The join of objects of classes `a` and `b`: one class's object, or their union.
@@ -103,7 +104,6 @@ pub(super) fn targets(
 
 /// Whether the straight run of instructions before the call at `pc` reads method `atom` of the
 /// call's receiver into its callee and then writes neither, with no jump into the run.
-// HAND-WRITTEN [op GetField]
 // Why: matches the GetField opcode and its field lookup by hand to see whether a method read feeds the call.
 // Delete by: a reads-by-call query on the staged row (staged/effects.rs) should answer this, replacing the opcode match.
 fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom: u32) -> bool {
@@ -114,7 +114,7 @@ fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom
         at -= 1;
         let read = code[at];
         if read.written_registers().any(|written| written == callee) {
-            return read.op() == Op::GetField
+            return is_get_field_opcode(read)
                 && matches!(read.field_lookup(), Some(FieldLookup::Atom { atom: read_atom, base, .. })
                 if read_atom == atom && base != FieldBase::THIS && base.register_index().is_some_and(|base| {
                     base == receiver || copies(code, &entered, at, base, receiver)
