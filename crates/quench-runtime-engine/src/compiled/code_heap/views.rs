@@ -40,6 +40,24 @@ impl Views {
         if write == libc::MAP_FAILED {
             return Err("code region reservation failed".into());
         }
+        let exec = Self::exec_view(write, bytes);
+        // SAFETY: the alias just created, `bytes` long.
+        if exec == libc::MAP_FAILED
+            || unsafe { libc::mprotect(exec, bytes, libc::PROT_READ | libc::PROT_EXEC) } != 0
+        {
+            // SAFETY: the mapping created above, not yet shared.
+            unsafe { libc::munmap(write, bytes) };
+            return Err("code region alias failed".into());
+        }
+        Ok(Self {
+            exec: exec.cast(),
+            write: write.cast(),
+        })
+    }
+
+    /// The executable view of the `write` mapping of `bytes`: a remap near this executable's text where the system
+    /// grants it, else anywhere, else an alias of the same pages through a memfd.
+    fn exec_view(write: *mut libc::c_void, bytes: usize) -> *mut libc::c_void {
         // The executable view sits within a rel32 displacement of the executable's own code, so a
         // body's PC-relative call or load of a helper or static (an image's REL32 hole, a stencil's
         // call) reaches it: a non-PIE executable's text is near address zero, an anonymous mapping near the top.
@@ -63,18 +81,7 @@ impl Views {
             // SAFETY: a fresh memfd sized to the region; the result is checked.
             exec = unsafe { Self::alias_through_memfd(write, bytes, near) };
         }
-        // SAFETY: the alias just created, `bytes` long.
-        if exec == libc::MAP_FAILED
-            || unsafe { libc::mprotect(exec, bytes, libc::PROT_READ | libc::PROT_EXEC) } != 0
-        {
-            // SAFETY: the mapping created above, not yet shared.
-            unsafe { libc::munmap(write, bytes) };
-            return Err("code region alias failed".into());
-        }
-        Ok(Self {
-            exec: exec.cast(),
-            write: write.cast(),
-        })
+        exec
     }
 
     /// A free span of `bytes` within a rel32 displacement of this executable's code, reserved
