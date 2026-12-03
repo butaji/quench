@@ -51,20 +51,30 @@ impl Emitter<'_, '_> {
             };
             self.write(slot, kind, held);
         }
-        // A parameter no register homes is its local slot's (`kinds::unhomed`).
+        self.copy_unhomed();
+        Ok(())
+    }
+
+    /// Copies each parameter no register homes into its local slot (`kinds::unhomed`). Every value is read before
+    /// any local is written: a local slot can be another parameter's entry key (`registers` may be below the
+    /// parameter count).
+    fn copy_unhomed(&mut self) {
         let function = self
             .module
             .program
             .function(self.module.analysis.bodies.origin(self.index));
-        for argument in kinds::unhomed(function) {
-            let argument = usize::from(argument);
-            let Some(kind) = self.kinds.params.get(argument).cloned() else {
-                continue;
-            };
-            let held = self.read(argument, &kind);
+        let copies: Vec<(usize, Val, Held)> = kinds::unhomed(function)
+            .into_iter()
+            .filter_map(|argument| {
+                let argument = usize::from(argument);
+                let kind = self.kinds.params.get(argument).cloned()?;
+                let held = self.read(argument, &kind);
+                Some((argument, kind, held))
+            })
+            .collect();
+        for (argument, kind, held) in copies {
             self.write(self.registers + argument, &kind, held);
         }
-        Ok(())
     }
 
     /// The byte offset and kind of field `atom` of an object of kind `object` (one class, or a union whose classes
@@ -232,32 +242,10 @@ impl Emitter<'_, '_> {
         instruction: WideInstruction,
     ) -> Result<Option<SlotAt>, String> {
         let traits = instruction.op().traits();
-        let facts = &self.module.analysis.facts;
-        let (function, slot, links) =
-            if traits.has(Traits::CAPTURE_LOAD) || traits.has(Traits::CAPTURE_STORE) {
-                let scopes = super::heap::scopes(facts, self.index, instruction.capture_depth());
-                let Some(target) = scopes.last().copied() else {
-                    return Err("a capture of no known environment".into());
-                };
-                (
-                    target,
-                    usize::from(instruction.capture_slot()),
-                    instruction.capture_depth(),
-                )
-            } else if (traits.has(Traits::ENV_LOCAL_ACCESS) || traits.has(Traits::ENV_LOCAL_LOAD))
-                && facts.boxed.get(self.index as usize) == Some(&true)
-            {
-                let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
-                (self.index, slot, 0)
-            } else {
-                return Ok(None);
-            };
-        let kind = facts
-            .env
-            .get(function as usize)
-            .and_then(|locals| locals.get(slot))
-            .cloned()
-            .unwrap_or(Val::Unset);
+        let Some((function, slot, links)) = self.env_slot(instruction)? else {
+            return Ok(None);
+        };
+        let kind = self.env_kind(function, slot);
         if kind.whole() {
             return Ok(Some(SlotAt::Known));
         }
@@ -268,7 +256,7 @@ impl Emitter<'_, '_> {
                 == Some(kinds::RANK_INT32)
             && kind.held_rank() == Some(kinds::RANK_NUMBER);
         // The entry's record is static: its address, with no links to walk.
-        let (record, links) = match function == facts.entry {
+        let (record, links) = match function == self.module.analysis.facts.entry {
             true => (self.record_of(function), 0),
             false if links == 0 && function == self.index => (self.record_of(function), 0),
             false => {
