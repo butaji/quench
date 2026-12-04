@@ -1290,8 +1290,7 @@ fn enter_calls(
     for call in calls.iter().cloned() {
         enter(functions, call, (program, bodies, facts), splits, exact)?;
     }
-    group_clashing(functions, &calls, (program, bodies, facts), splits);
-    group_by_count(&calls, (program, bodies, facts), splits);
+    group_sites(functions, &calls, (program, bodies, facts), splits);
     reset_uncalled(functions, entry, &called);
     let after = super::reuse::signatures(functions);
     for (at, _) in before.iter().zip(&after).enumerate().filter(|(_, (a, b))| a != b) {
@@ -1425,17 +1424,19 @@ fn fold_kinds(kinds: &[Val], this: &Val, arguments: &[Val]) -> Option<Vec<Val>> 
         .collect()
 }
 
-/// A group of split sites: its callee, its kinds (`this`, then the arguments), and its first site.
-type Group = (u32, Vec<Val>, (u32, u32));
+/// A group of split sites: its callee, the argument count its sites pass (0 where the callee reads no arguments), its
+/// kinds (`this`, then the arguments), and its first site.
+type Group = (u32, usize, Vec<Val>, (u32, u32));
 
-/// The group a call of `callee` joins: the first of its callee's groups whose kinds the call folds into without `Top`,
-/// widened by the call; else a new group the call starts. Returns the group's first site.
+/// The group a call of `callee` joins: the first of its callee's groups that passes the call's count and whose kinds
+/// the call folds into without `Top`, widened by the call; else a new group the call starts. The count is part of the
+/// key, so a group never mixes counts. Returns the group's first site.
 fn join_group(
     groups: &mut Vec<Group>,
-    (callee, this, arguments, site): (u32, &Val, &[Val], (u32, u32)),
+    (callee, count, this, arguments, site): (u32, usize, &Val, &[Val], (u32, u32)),
 ) -> (u32, u32) {
-    let joined = groups.iter_mut().find_map(|(group, kinds, first)| {
-        if *group != callee {
+    let joined = groups.iter_mut().find_map(|(group, passed, kinds, first)| {
+        if *group != callee || *passed != count {
             return None;
         }
         let folded = fold_kinds(kinds, this, arguments)?;
@@ -1444,42 +1445,9 @@ fn join_group(
     });
     joined.unwrap_or_else(|| {
         let kinds = std::iter::once(this.clone()).chain(arguments.iter().cloned()).collect();
-        groups.push((callee, kinds, site));
+        groups.push((callee, count, kinds, site));
         site
     })
-}
-
-/// Regroups the split sites of each callee whose parameters or `this` joined to `Top` this round: a site joins the first
-/// group of its callee whose kinds it joins with to no `Top`, else starts one. The callee then runs as one copy per
-/// group rather than one per site, so a constructor whose call sites mix kinds takes a few copies (`Specialized`).
-fn group_clashing(
-    functions: &[Option<FunctionKinds>],
-    calls: &[Call],
-    (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
-    splits: &mut Vec<super::bodies::Specialized>,
-) {
-    let clashing = |callee: u32| {
-        functions.get(callee as usize).and_then(Option::as_ref).is_some_and(|known| {
-            known.params.iter().chain([&known.this]).any(|kind| *kind == Val::Top)
-        })
-    };
-    let mut groups: Vec<Group> = Vec::new();
-    let mut grouped: Vec<super::bodies::Specialized> = Vec::new();
-    for (callee, arguments, this, site) in calls {
-        let Some((caller, pc)) = *site else { continue };
-        if !clashing(*callee) || !copyable((program, bodies, facts), caller, *callee) {
-            continue;
-        }
-        let group = join_group(&mut groups, (*callee, this, arguments, (caller, pc)));
-        grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group });
-    }
-    let regrouped: Vec<u32> = grouped.iter().map(|split| split.callee).collect();
-    splits.retain(|split| !regrouped.contains(&split.callee));
-    for split in grouped {
-        if !splits.contains(&split) {
-            splits.push(split);
-        }
-    }
 }
 
 /// Whether `callee`'s code reads its arguments (`ArgumentsLength`, `ArgumentGet`), so its count is a fact of each copy.
@@ -1490,31 +1458,36 @@ fn reads_arguments(bodies: &super::bodies::Bodies, callee: u32) -> bool {
         .any(|instruction| matches!(instruction.op(), Op::ArgumentsLength | Op::ArgumentGet))
 }
 
-/// Splits the call sites of a callee that reads its arguments and whose calls pass several counts: the sites of one
-/// count share one copy of the callee, whose count is then static (`Argc::Count`). Each group's first site names it.
-fn group_by_count(
+/// Regroups the split sites of each callee that needs them this round: one whose parameters or `this` joined to `Top`
+/// (its sites join by kinds), and one that reads its arguments and whose calls pass several counts (its sites join by
+/// count, and by kinds within a count). A site joins the first group of its callee that holds its count and whose kinds
+/// fold with its own without `Top`, else starts one. The callee then runs as one copy per group (`Specialized`).
+fn group_sites(
+    functions: &[Option<FunctionKinds>],
     calls: &[Call],
     (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
     splits: &mut Vec<super::bodies::Specialized>,
 ) {
+    let clashing = |callee: u32| {
+        functions.get(callee as usize).and_then(Option::as_ref).is_some_and(|known| {
+            known.params.iter().chain([&known.this]).any(|kind| *kind == Val::Top)
+        })
+    };
     let varies = |callee: u32| {
         let mut counts = calls.iter().filter(|call| call.0 == callee).map(|call| call.1.len());
         counts.next().is_some_and(|first| counts.any(|count| count != first))
     };
-    let mut firsts: Vec<(u32, usize, (u32, u32))> = Vec::new();
+    let mut groups: Vec<Group> = Vec::new();
     let mut grouped: Vec<super::bodies::Specialized> = Vec::new();
-    for (callee, arguments, _, site) in calls {
+    for (callee, arguments, this, site) in calls {
         let Some((caller, pc)) = *site else { continue };
-        if !reads_arguments(bodies, *callee) || !varies(*callee) || !copyable((program, bodies, facts), caller, *callee) {
+        let reads = reads_arguments(bodies, *callee);
+        let needed = clashing(*callee) || (reads && varies(*callee));
+        if !needed || !copyable((program, bodies, facts), caller, *callee) {
             continue;
         }
-        let group = match firsts.iter().find(|(f, count, _)| f == callee && *count == arguments.len()) {
-            Some((.., first)) => *first,
-            None => {
-                firsts.push((*callee, arguments.len(), (caller, pc)));
-                (caller, pc)
-            }
-        };
+        let count = if reads { arguments.len() } else { 0 };
+        let group = join_group(&mut groups, (*callee, count, this, arguments, (caller, pc)));
         grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group });
     }
     let regrouped: Vec<u32> = grouped.iter().map(|split| split.callee).collect();
