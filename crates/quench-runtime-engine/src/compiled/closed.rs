@@ -410,6 +410,24 @@ impl<H: Homes> ClosedFrame<'_, H> {
         }
         self.homes.read(stage.builder, operand)
     }
+    /// Whether `operand` is a direct object or `null` by its type: a register the frame types so, or a constant
+    /// `null` or `undefined` (its word, as a compare reads it).
+    fn object_or_null(&self, operand: Operand) -> bool {
+        if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant) {
+            return self
+                .context
+                .constant_at
+                .and_then(|at| at(usize::from(operand.payload())))
+                .is_some_and(|constant| constant.value.is_null() || constant.value.is_undefined());
+        }
+        let Some(register) = operand.register_index() else {
+            return false;
+        };
+        self.homes.proven_type(register).is_some_and(|ty| {
+            ty.is_subtype(quench_runtime::typed_ir::Type::DIRECT_OBJECT_FAMILY)
+                || ty.is_subtype(quench_runtime::typed_ir::Type::NULLABLE_DIRECT_OBJECT)
+        })
+    }
     /// The word of a register a row reads, or residue (and a placeholder) where no word holds it.
     /// The record holding the planned environment slot (`SlotAt::Sealed`), out `links` parent links, and its place.
     fn slot_record(
@@ -993,6 +1011,12 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         }
     }
 
+    /// Two direct objects or `null`s by their types (`object_or_null`): their words compare by identity.
+    fn identity_typed(&mut self, _stage: &mut Emit<'_, '_>, operands: [Operand; 2]) -> bool {
+        operands
+            .into_iter()
+            .all(|operand| self.object_or_null(operand))
+    }
     /// Two numbers compare in int32 where both are, else in binary64; two addresses (or `null`) or two
     /// booleans by their words: all by the operands' Static representations.
     fn static_operands(
