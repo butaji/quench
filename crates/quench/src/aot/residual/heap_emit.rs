@@ -654,7 +654,8 @@ impl Emitter<'_, '_> {
         window: RegisterWindow,
     ) -> Result<Held, String> {
         let (class, record) = match kinds::register(state, callee)? {
-            Val::Closure(class) => (class, None),
+            // A site with a copy of its own builds an object of the copy's class (`heap::construct`).
+            Val::Closure(class) => (self.module.analysis.bodies.callee(self.index, pc, class), None),
             // A bound closure's construction passes its maker's record, as its call does (`Emitter::called`).
             Val::Bound(function) => {
                 let Held::Pointer(record) =
@@ -707,14 +708,17 @@ impl Emitter<'_, '_> {
             let place = super::object_emit::place(offset, &kind)?;
             quench_layers::engine::closed::field_write(self.b, object, place, null);
         }
-        let body = self.module.analysis.bodies.callee(self.index, pc, class);
+        let body = match record {
+            None => class,
+            Some(_) => self.module.analysis.bodies.callee(self.index, pc, class),
+        };
         self.call_function(state, body, record, Some(object), window)?;
         Ok(Held::Pointer(object))
     }
 
     /// `new Error(message)` (`heap::construct`): an error record (`unwind::ERROR_WORDS`): its class word, then its
     /// message's bytes and length, which the text rows build from the message's pieces (`print::Sink::Text`).
-    fn failure(
+    pub(super) fn failure(
         &mut self,
         pc: usize,
         state: &[Val],

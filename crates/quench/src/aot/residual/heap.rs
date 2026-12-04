@@ -126,10 +126,15 @@ impl Facts {
         locals[slot] = locals[slot].join(value);
     }
 
-    /// Joins `value` into field `atom` of `class`, which gains the field at its end.
+    /// Joins `value` into field `atom` of `class`, which gains the field at its end. A concatenation is stored as the
+    /// string value it makes (`Emitter::converted_store`): a field holds one word, not its captured pieces.
     pub(super) fn store_field(&mut self, class: u32, atom: u32, value: &Val) {
         let Some(fields) = self.classes.get_mut(class as usize) else {
             return;
+        };
+        let value = &match value {
+            Val::Concat(_) => Val::Str,
+            value => value.clone(),
         };
         match fields.iter_mut().find(|(field, _)| *field == atom) {
             Some((_, kind)) => *kind = kind.join(value),
@@ -660,7 +665,10 @@ pub(super) fn construct(
     let arguments = (0..window.count)
         .map(|at| register(state, window.base + at))
         .collect::<Result<Vec<_>, _>>()?;
+    // A site with a copy of its own builds objects of the copy's class: the site's field kinds stay apart from the
+    // constructor's other sites' (allocation-site precision), and its prototype is the constructor's (`kinds`).
     let body = cx.bodies.callee(cx.function, pc, class);
+    let class = if site.is_some() { body } else { class };
     calls.push((body, arguments, Val::Object(class), site));
     Ok(Val::Object(class))
 }
@@ -770,13 +778,19 @@ pub(super) fn store_field(
         Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => {
             facts.store_method(facts.prototype(class), instruction.atom_index(), &value)
         }
-        // A prototype's `null` is the field's start in every object of the class (`Facts::defaults`).
+        // A prototype's `null` is the field's start in every object of the class (`Facts::defaults`), and of every class
+        // whose prototype it is (a construction site's copy, `kinds::analyze_bodies`).
         Val::Prototype(class) if value == Val::Null => {
             let atom = instruction.atom_index();
-            facts.store_field(class, atom, &value);
-            if let Some(defaults) = facts.defaults.get_mut(class as usize) {
-                if !defaults.contains(&atom) {
-                    defaults.push(atom);
+            let sharing: Vec<u32> = (0..facts.classes.len() as u32)
+                .filter(|at| *at == class || facts.protos.get(*at as usize) == Some(&Val::Prototype(class)))
+                .collect();
+            for at in sharing {
+                facts.store_field(at, atom, &value);
+                if let Some(defaults) = facts.defaults.get_mut(at as usize) {
+                    if !defaults.contains(&atom) {
+                        defaults.push(atom);
+                    }
                 }
             }
         }

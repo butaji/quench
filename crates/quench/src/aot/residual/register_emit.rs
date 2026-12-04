@@ -442,6 +442,16 @@ impl Emitter<'_, '_> {
             constant_at: Some(&constant_at),
             method_sites: &[],
         };
+        // ToString of a string value is the value itself (rule 1: its fact is `Val::Str`), so the part is a copy.
+        if instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::UnaryOperator
+            && [quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING, quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE]
+                .contains(&instruction.unary_operator())
+            && kinds::register(state, instruction.register_b())? == Val::Str
+        {
+            let held = self.read(usize::from(instruction.register_b()), &Val::Str);
+            self.write(usize::from(instruction.result_register()), &Val::Str, held);
+            return self.jump(pc, pc + 1).map(|()| true);
+        }
         let plans = self.plans(pc, state, instruction)?;
         // A capture store into a slot every store fills with a whole value (`SlotAt::Known`, `heap_emit::slot_plan`)
         // writes nothing at run time: its reads fold to that value, and the value is no word to hold.

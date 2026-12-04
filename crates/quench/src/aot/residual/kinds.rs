@@ -1185,6 +1185,13 @@ fn analyze_bodies(
     *functions.get_mut(entry as usize).ok_or("no module body")? =
         Some(FunctionKinds::called(params, Val::Undefined));
     let mut facts = super::heap::Facts::new(bodies.count(), bodies.classes(), entry);
+    // A construction site's copy of a constructor builds a class of its own (`heap::construct`), whose prototype is
+    // the constructor's: the copy is the same closure.
+    for (copy, origin) in bodies.site_copies() {
+        if let Some(proto) = facts.protos.get_mut(copy as usize) {
+            *proto = Val::Prototype(origin);
+        }
+    }
     super::stdin_lines::link(program, entry, &mut facts);
     let mut reach = Reach::default();
     let mut reuse = super::reuse::Reuse::default();
@@ -1314,6 +1321,14 @@ fn enter(
     exact: bool,
 ) -> Result<bool, String> {
     super::stdin_lines::passed(arguments.iter().chain([&this]))?;
+    // A concatenation passes as the string value it makes (`Emitter::conform`): a parameter holds one word.
+    let arguments: Vec<Val> = arguments
+        .iter()
+        .map(|argument| match argument {
+            Val::Concat(_) => Val::Str,
+            argument => argument.clone(),
+        })
+        .collect();
     let slot = functions
         .get_mut(callee as usize)
         .ok_or("a call to no function")?;
@@ -1334,7 +1349,9 @@ fn enter(
         (Some(Val::Closure(a)), Some(Val::Closure(b))) => a != b,
         (None | Some(Val::Unset | Val::Top), _) | (_, None | Some(Val::Unset | Val::Top)) => false,
         // A join the old analysis left at `Top` (an array union is that join, of several sites) splits the callee.
-        _ => matches!(joined, Val::Top | Val::Arrays(_)),
+        // So does one that makes a Number parameter maybe `null` (a placeholder object's), which a relation could not
+        // read as a Number: the placeholder's construction builds a class of its own.
+        _ => matches!(joined, Val::Top | Val::Arrays(_) | Val::NumberOptional(true)),
     };
     let clashes = params
         .iter()

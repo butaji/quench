@@ -122,6 +122,11 @@ impl Bodies {
         self.origin[function as usize] as usize
     }
 
+    /// Each call-site copy (`Specialized`) and the program function it copies: one closure, so one prototype.
+    pub(super) fn site_copies(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.clones.iter().enumerate().map(|(at, clone)| ((self.own + at) as u32, clone.callee))
+    }
+
     /// The function a call at (`caller`, `pc`) of `callee` runs: the site's copy where it has one.
     pub(super) fn callee(&self, caller: u32, pc: usize, callee: u32) -> u32 {
         self.clones

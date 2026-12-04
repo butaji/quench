@@ -1318,7 +1318,8 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         }
         // An error's ToString (`Error.prototype.toString`): its text, built where the concatenation captures it
         // (`Emitter::error_text`).
-        Val::Failure => vec![Piece::Value {
+        // A string value: its bytes past its length word (`Emitter::capture`).
+        Val::Str | Val::Failure => vec![Piece::Value {
             pc: pc as u32,
             side,
             kind: Val::Bytes,
@@ -1524,6 +1525,15 @@ pub(super) fn call(
             }
         }
         Val::Unset => Ok(Val::Unset),
+        // `Error(message)` called as a function makes the error `new Error(message)` makes (`heap::construct`).
+        Val::Constructor(Intrinsic::Error | Intrinsic::TypeError | Intrinsic::RangeError) if arguments.len() <= 1 => {
+            match arguments.first() {
+                None => Ok(Val::Failure),
+                Some(Val::Unset) => Ok(Val::Unset),
+                Some(message) if printable(message).is_ok() => Ok(Val::Failure),
+                Some(message) => Err(format!("an error of the message {message:?}")),
+            }
+        }
         callee => super::stdin_lines::call(cx, &callee, &arguments),
     }
 }

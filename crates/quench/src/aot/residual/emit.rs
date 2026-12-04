@@ -1039,6 +1039,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
     pub(super) fn capture(&mut self, pc: u32, side: u8, held: Held, kind: &Val) {
         let held = match (held, kind) {
             (Held::Pointer(error), Val::Failure) => self.error_text(error),
+            (Held::Pointer(string), Val::Str) => {
+                let length = quench_layers::engine::closed::field_read(self.b, string, sealed::Place::word(0, sealed::Held::Word));
+                Held::Bytes(code::string_bytes(self.b, string), length)
+            }
             (held, _) => held,
         };
         match held {
@@ -1135,6 +1139,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 )),
                 kind => Err(format!("a charCodeAt of {kind:?}")),
             },
+            // `Error(message)` called, not constructed: the error record `new Error(message)` makes (`ops::call`).
+            Val::Constructor(
+                intrinsic @ (kinds::Intrinsic::Error | kinds::Intrinsic::TypeError | kinds::Intrinsic::RangeError),
+            ) => Ok(Held::Pointer(self.failure(pc, state, intrinsic, window)?)),
             // `String(value)`: the value captured as its text's one part (`ops::call`).
             Val::Constructor(kinds::Intrinsic::String) => {
                 if window.count > 0 {
