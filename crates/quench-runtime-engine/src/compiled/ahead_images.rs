@@ -211,11 +211,7 @@ fn holder_dependencies(
 /// Whether `unit` may enter another body through the VM's call: a call of any form or a construction
 /// that it neither inlines (a call whose frame the unit holds runs in the body; its alternatives' last
 /// leaves at the call, as any guard does) nor calls through a proven record (`proven`).
-// HAND-WRITTEN [Meaning Call; Meaning Construct; Meaning MethodCall; dispatches per opcode or row]
-// Why: tests Call, Construct and MethodCall rows by hand to see whether a call crosses into another body.
-// Delete by: an edge fact minted at publish for cross-body calls replaces this per-row check.
 fn crosses_bodies(unit: &lane_unit::Unit, proven: impl Fn(usize) -> bool) -> bool {
-    use quench_runtime::staged::meaning::{Meaning, means};
     let inlined = |unit_pc: usize| {
         let site = match unit.origins.get(unit_pc) {
             Some(Origin::Caller(pc)) => (None, *pc),
@@ -230,11 +226,7 @@ fn crosses_bodies(unit: &lane_unit::Unit, proven: impl Fn(usize) -> bool) -> boo
         .iter()
         .enumerate()
         .any(|(unit_pc, instruction)| {
-            !inlined(unit_pc)
-                && !proven(unit_pc)
-                && [Meaning::Call, Meaning::MethodCall, Meaning::Construct]
-                    .into_iter()
-                    .any(|meaning| means(*instruction, meaning))
+            !inlined(unit_pc) && !proven(unit_pc) && quench_runtime::staged::meaning::enters_body(*instruction)
         })
 }
 
