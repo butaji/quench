@@ -913,12 +913,15 @@ pub(super) fn called(
 /// The highest tag a record's low bits hold (`closed_code::CLOSURE_TAG_MASK`): a bound closure's tag is in them.
 const TAG_LIMIT: i64 = quench_layers::engine::closed_code::CLOSURE_TAG_MASK;
 
-/// The members of each closure set `functions`' kinds or the heap's holds.
-fn closure_sets(functions: &[Option<FunctionKinds>], facts: &super::heap::Facts) -> Vec<Vec<u32>> {
-    let mut sets: Vec<Vec<u32>> = Vec::new();
+/// The members of each closure set `functions`' kinds or the heap's holds, and whether the set may be absent.
+fn closure_sets(
+    functions: &[Option<FunctionKinds>],
+    facts: &super::heap::Facts,
+) -> Vec<(Vec<u32>, bool)> {
+    let mut sets: Vec<(Vec<u32>, bool)> = Vec::new();
     let mut add = |kind: &Val| {
-        if let Val::Closures(members, _) = kind {
-            sets.push(members.to_vec());
+        if let Val::Closures(members, absent) = kind {
+            sets.push((members.to_vec(), *absent));
         }
     };
     for known in functions.iter().flatten() {
@@ -938,10 +941,17 @@ fn closure_tags(
     facts: &super::heap::Facts,
 ) -> Result<Vec<(u32, u32)>, String> {
     let sets = closure_sets(functions, facts);
-    let mut members: Vec<u32> = sets.iter().flatten().copied().collect();
+    let mut members: Vec<u32> = sets.iter().flat_map(|(set, _)| set.iter().copied()).collect();
     members.sort_unstable();
     members.dedup();
-    let order = tag_order(members, &sets, facts)?;
+    // A set that may be absent is never called (a call tests its absence first, `call_closures` reads only present
+    // sets), so only the present sets decode tags: a present set narrowed out of it is the one that does.
+    let decoded: Vec<Vec<u32>> = sets
+        .into_iter()
+        .filter(|(_, absent)| !absent)
+        .map(|(set, _)| set)
+        .collect();
+    let order = tag_order(members, &decoded, facts)?;
     let mut tags: Vec<(u32, u32)> = order
         .into_iter()
         .enumerate()
@@ -951,12 +961,12 @@ fn closure_tags(
     Ok(tags)
 }
 
-/// The functions in tag order (`closure_tags`). Past the tag bits, the functions a bound one shares a set with take the
-/// first tags, as do the bound ones (a record's bits carry them, and a set decodes its members' tags by those bits);
-/// the rest follow, whose words are their tags whole, in sets of no bound one.
+/// The functions in tag order (`closure_tags`). Past the tag bits, the functions a bound one shares a present set
+/// (`decoded`) with take the first tags, as do the bound ones (a record's bits carry them, and a set decodes its
+/// members' tags by those bits); the rest follow, whose words are their tags whole, in sets of no bound one.
 fn tag_order(
     members: Vec<u32>,
-    sets: &[Vec<u32>],
+    decoded: &[Vec<u32>],
     facts: &super::heap::Facts,
 ) -> Result<Vec<u32>, String> {
     if members.len() as i64 <= TAG_LIMIT {
@@ -967,7 +977,7 @@ fn tag_order(
         .copied()
         .filter(|function| facts.bound(*function))
         .collect();
-    for set in sets
+    for set in decoded
         .iter()
         .filter(|set| set.iter().any(|f| facts.bound(*f)))
     {
