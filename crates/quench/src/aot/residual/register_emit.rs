@@ -257,11 +257,15 @@ impl Homes for Registers<'_> {
             .map_or(Rep::Static, |kind| self.fact_of(kind))
     }
     /// A non-null object's address (an instance, an error record) is a direct object's; a text or concatenation
-    /// the build holds whole is a string.
+    /// the build holds whole is a string. A union of classes is direct objects, which a nullable one reads as
+    /// `null` or an object only where the row reads loosely (`read`): the word of a strict read may be `undefined`.
     fn proven_type(&self, register: Register) -> Option<quench_runtime::typed_ir::Type> {
         use quench_runtime::typed_ir::Type;
         match self.before.get(usize::from(register))? {
-            Val::Object(_) | Val::Failure => Some(Type::DIRECT_OBJECT_FAMILY),
+            Val::Object(_) | Val::Failure | Val::Union(_, false) => {
+                Some(Type::DIRECT_OBJECT_FAMILY)
+            }
+            Val::Union(_, true) if self.loose => Some(Type::NULLABLE_DIRECT_OBJECT),
             Val::Text(_) | Val::Concat(_) => {
                 Some(Type::language(quench_runtime::ValueType::String))
             }

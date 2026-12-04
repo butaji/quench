@@ -166,8 +166,7 @@ impl Emitter<'_, '_> {
         signatures
             && params
             && a.this.is_pointer() == b.this.is_pointer()
-            // The call's value is taken as `first` returns it: a return kind that fixes its value (`Bool(true)`, a
-            // constant) must be the same kind, so the returns must be equal, not merely held alike.
+            && held_alike(&a.returns, &b.returns)
             && a.returns == b.returns
             && !self.module.analysis.facts.bound(function)
             && !landing

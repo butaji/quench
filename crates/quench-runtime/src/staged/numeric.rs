@@ -200,6 +200,13 @@ pub trait NumericFrame<S: Stage>:
     ) -> Option<super::compare::PairFact> {
         None
     }
+    /// Whether an equality's two operands are each a direct object or `null` by their types, so that
+    /// comparing their words by identity decides it (a value's `==` as a jump's `static_operands` does).
+    /// A frame that keeps no such types answers `false`.
+    #[cfg(not(stencil_build))]
+    fn identity_typed(&mut self, _stage: &mut S, _operands: [Operand; 2]) -> bool {
+        false
+    }
 
     /// Whether a store row its plan leaves takes the VM's store in place (`CallOut::StoreField`,
     /// `StoreElement`). A frame that keeps declining answers `false`, and the row stays unresolved.
@@ -1084,8 +1091,42 @@ fn relation_value<S: NumericStage, F: NumericFrame<S>>(
     relation: NumberRelation,
     domain: Domain,
 ) -> Step<S::Word, F::Control> {
+    // An equality of two direct objects or `null`s by their types is their words' identity.
+    #[cfg(not(stencil_build))]
+    if matches!(relation, NumberRelation::Equal | NumberRelation::NotEqual)
+        && frame.identity_typed(stage, [left, right])
+    {
+        return identical_value(stage, frame, destination, [left, right], relation);
+    }
     let Some(holds) = relation_holds(stage, frame, left, right, relation, domain) else {
         return Step::Unresolved;
+    };
+    let (value, fact) = frame.boolean(stage, holds);
+    frame.write(stage, destination, value, fact);
+    Step::Value(value)
+}
+
+/// The Boolean of an equality (`NotEqual` for `!=`, `!==`) of two operands the frame types as direct objects or
+/// `null` (`NumericFrame::identity_typed`): their words compare exactly, so no word needs a Number or the VM.
+#[cfg(not(stencil_build))]
+fn identical_value<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    [left, right]: [Operand; 2],
+    relation: NumberRelation,
+) -> Step<S::Word, F::Control> {
+    let (Some(left_word), Some(right_word)) = (
+        frame.operand_word(stage, left),
+        frame.operand_word(stage, right),
+    ) else {
+        return Step::Unresolved;
+    };
+    let same = stage.eq(left_word, right_word);
+    let holds = if relation == NumberRelation::NotEqual {
+        stage.not(same)
+    } else {
+        same
     };
     let (value, fact) = frame.boolean(stage, holds);
     frame.write(stage, destination, value, fact);
