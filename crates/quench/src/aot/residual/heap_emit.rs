@@ -540,12 +540,29 @@ impl Emitter<'_, '_> {
         if let Some(read) = self.absent_union_read(&kind, slot, &result, atom)? {
             return Ok(FieldAt::Known(Some(read)));
         }
+        if let Some(value) = self.singleton_field(&kind, &result) {
+            return Ok(FieldAt::Known(Some((value, Rep::Int32))));
+        }
         let (offset, field) = self.field_of(&kind, atom)?;
         // A field every write fills with one value the build holds whole folds, as its stores do.
         if field.whole() {
             return Ok(FieldAt::Known(None));
         }
         Ok(FieldAt::Sealed(super::object_emit::place(offset, &field)?))
+    }
+
+    /// The integer a read of a field of a plain object gives where the read's `result` is one integer: the field's kind
+    /// joins every store of its class (`Facts::classes`), so each store writes that integer, and an object (not `null`)
+    /// cannot throw the read, so the read needs no load.
+    fn singleton_field(&mut self, kind: &Val, result: &Val) -> Option<ir::Value> {
+        let (Val::Object(_), Val::Int(range)) = (kind, result) else {
+            return None;
+        };
+        if range.min != range.max {
+            return None;
+        }
+        let value = i32::try_from(range.min).ok()?;
+        Some(code::constant(self.b, ir::types::I32, i64::from(value)))
     }
 
     /// Where a named store goes: its field's place, where the value's kind is one the field holds; a
