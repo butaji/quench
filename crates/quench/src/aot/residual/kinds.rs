@@ -1233,10 +1233,14 @@ fn analyze_bodies(
             calls: Vec::new(),
             facts: facts.clone(),
         };
+        // A copy makes no closure, so it takes the maker of the function it copies (`Facts::bound`, `scopes`).
+        for (copy, origin) in bodies.copy_origins() {
+            out.facts.parents[copy] = facts.parents[origin];
+        }
         let prior = functions.clone();
         solve_round((program, &bodies), &mut functions, &facts, &mut out, &mut reuse)?;
         let calls = std::mem::take(&mut out.calls);
-        enter_calls((program, &bodies, entry), &mut functions, calls, (splits, round < EXACT_ARGUMENT_ROUNDS), &mut reuse)?;
+        enter_calls((program, &bodies, entry, &out.facts), &mut functions, calls, (splits, round < EXACT_ARGUMENT_ROUNDS), &mut reuse)?;
         let mut changed = functions != prior;
         super::union::link_arrays(&functions, &mut out.facts);
         changed |= out.facts != facts;
@@ -1275,7 +1279,7 @@ struct Reach {
 /// Enters each of a round's `calls` (`enter`, with exact arguments where `exact`) and resets the functions none of
 /// them called (`reset_uncalled`), telling `reuse` of each signature that changed.
 fn enter_calls(
-    (program, bodies, entry): (&ResidualProgram, &super::bodies::Bodies, u32),
+    (program, bodies, entry, facts): (&ResidualProgram, &super::bodies::Bodies, u32, &super::heap::Facts),
     functions: &mut [Option<FunctionKinds>],
     calls: Vec<Call>,
     (splits, exact): (&mut Vec<super::bodies::Specialized>, bool),
@@ -1284,10 +1288,10 @@ fn enter_calls(
     let before = super::reuse::signatures(functions);
     let called: Vec<u32> = calls.iter().map(|call| call.0).collect();
     for call in calls.iter().cloned() {
-        enter(functions, call, (program, bodies), splits, exact)?;
+        enter(functions, call, (program, bodies, facts), splits, exact)?;
     }
-    group_clashing(functions, &calls, (program, bodies), splits);
-    group_by_count(&calls, (program, bodies), splits);
+    group_clashing(functions, &calls, (program, bodies, facts), splits);
+    group_by_count(&calls, (program, bodies, facts), splits);
     reset_uncalled(functions, entry, &called);
     let after = super::reuse::signatures(functions);
     for (at, _) in before.iter().zip(&after).enumerate().filter(|(_, (a, b))| a != b) {
@@ -1349,7 +1353,7 @@ pub(super) fn unhomed(function: &quench_runtime::bytecode::Function) -> Vec<u16>
 fn enter(
     functions: &mut [Option<FunctionKinds>],
     (callee, arguments, this, site): Call,
-    (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
+    (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
     splits: &mut Vec<super::bodies::Specialized>,
     exact: bool,
 ) -> Result<bool, String> {
@@ -1383,7 +1387,7 @@ fn enter(
         || differs(&known.this.join(&this), Some(&known.this), Some(&this));
     if let (true, Some((caller, pc))) = (clashes, site) {
         let split = super::bodies::Specialized { caller, pc, callee, group: (caller, pc) };
-        if copyable(program, bodies, caller, callee) && !splits.contains(&split) {
+        if copyable((program, bodies, facts), caller, callee) && !splits.contains(&split) {
             splits.push(split);
         }
     }
@@ -1397,14 +1401,13 @@ fn enter(
 /// Whether a call of `callee` from `caller` may run as a copy of the callee (`Specialized`): a program function that is
 /// not the caller itself, and may be copied (`Bodies::specializable`).
 fn copyable(
-    program: &ResidualProgram,
-    bodies: &super::bodies::Bodies,
+    (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
     caller: u32,
     callee: u32,
 ) -> bool {
     caller != callee
         && (callee as usize) < program.function_count()
-        && bodies.specializable(program, callee)
+        && bodies.specializable(program, callee, facts)
 }
 
 /// The kinds a group of calls holds once one more call joins it: `this`, then the arguments (`undefined` past the
@@ -1452,7 +1455,7 @@ fn join_group(
 fn group_clashing(
     functions: &[Option<FunctionKinds>],
     calls: &[Call],
-    (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
+    (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
     splits: &mut Vec<super::bodies::Specialized>,
 ) {
     let clashing = |callee: u32| {
@@ -1464,7 +1467,7 @@ fn group_clashing(
     let mut grouped: Vec<super::bodies::Specialized> = Vec::new();
     for (callee, arguments, this, site) in calls {
         let Some((caller, pc)) = *site else { continue };
-        if !clashing(*callee) || !copyable(program, bodies, caller, *callee) {
+        if !clashing(*callee) || !copyable((program, bodies, facts), caller, *callee) {
             continue;
         }
         let group = join_group(&mut groups, (*callee, this, arguments, (caller, pc)));
@@ -1491,7 +1494,7 @@ fn reads_arguments(bodies: &super::bodies::Bodies, callee: u32) -> bool {
 /// count share one copy of the callee, whose count is then static (`Argc::Count`). Each group's first site names it.
 fn group_by_count(
     calls: &[Call],
-    (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
+    (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
     splits: &mut Vec<super::bodies::Specialized>,
 ) {
     let varies = |callee: u32| {
@@ -1502,7 +1505,7 @@ fn group_by_count(
     let mut grouped: Vec<super::bodies::Specialized> = Vec::new();
     for (callee, arguments, _, site) in calls {
         let Some((caller, pc)) = *site else { continue };
-        if !reads_arguments(bodies, *callee) || !varies(*callee) || !copyable(program, bodies, caller, *callee) {
+        if !reads_arguments(bodies, *callee) || !varies(*callee) || !copyable((program, bodies, facts), caller, *callee) {
             continue;
         }
         let group = match firsts.iter().find(|(f, count, _)| f == callee && *count == arguments.len()) {
