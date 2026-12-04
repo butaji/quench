@@ -158,6 +158,14 @@ pub(crate) fn make_inlined_view(
     {
         return None;
     }
+    // An activation window keeps its locals after its registers, and readers address them past the
+    // function's own register count (`window_bodies::activation_window`, `operands_and_in_place`).
+    // The unit's registers grow that count, so its activations would hold the locals where the
+    // readers do not look: a function with a window keeps its own view.
+    // SAFETY: `original` is a live view of the running program.
+    if unsafe { &*original }.environment_window.is_some() {
+        return None;
+    }
     let targets = |caller: u32, pc: u32| -> Vec<crate::compiled::CallTarget> {
         leaf_targets_in_lane(cx, code, function, caller, pc)
     };
