@@ -6,7 +6,9 @@
 //! graph, and whether it reads `this`. Whether a call returns its value is the splicer's, not the decision's.
 use super::kinds::{Analysis, Val};
 use quench_runtime::bitset::BitSet;
-use quench_runtime::bytecode::{FieldBase, FieldLookup, ResidualProgram, Traits, WideInstruction};
+use quench_runtime::bytecode::{
+    FieldBase, FieldLookup, ImmediateLayout, ResidualProgram, Traits, WideInstruction,
+};
 use quench_runtime::staged::meaning;
 use quench_runtime::vm::tier_policy;
 
@@ -116,15 +118,48 @@ fn on_cycle(graph: &[Vec<usize>], start: usize) -> bool {
 }
 
 /// Whether every instruction of a body is one the unfolding renames: a `this` or named-field store (`this` and its
-/// stores, by their traits), and the inlinable ops other than a capture read (which needs the callee's environment).
+/// stores, by their traits), and the inlinable ops. A capture read unfolds where it reads the program's own scope
+/// (`entry_captures`, per site).
 fn unfolds(code: &[WideInstruction]) -> bool {
     code.iter().all(|instruction| {
         let traits = instruction.op().traits();
         traits.has(Traits::THIS_LEAF)
             || traits.has(Traits::THIS_FIELD_STORE)
             || traits.has(Traits::NAMED_FIELD_WRITE)
-            || traits.has(Traits::INLINABLE) && !traits.has(Traits::CAPTURE_LOAD)
+            || traits.has(Traits::INLINABLE)
     })
+}
+
+/// `callee`'s code with each capture read at the depth `caller` reads the same binding by, for its unfolding into
+/// `caller`; `None` where a read names a scope other than the program's own. The program's scope is made once, so
+/// every function that reaches it reaches the one environment: the read is the same binding from either frame.
+pub(super) fn entry_captures(analysis: &Analysis, caller: u32, callee: u32) -> Option<Vec<WideInstruction>> {
+    let entry = analysis.entry;
+    let depth_of = |function: u32| {
+        let mut frame = analysis.facts.parents.get(function as usize).copied().flatten();
+        let mut depth = 0usize;
+        while let Some(scope) = frame {
+            if scope == entry {
+                return Some(depth);
+            }
+            depth += 1;
+            frame = analysis.facts.parents.get(scope as usize).copied().flatten();
+        }
+        None
+    };
+    let mut caller_depth = None;
+    let mut code = analysis.bodies.code(callee).to_vec();
+    for instruction in &mut code {
+        if !instruction.op().traits().has(Traits::CAPTURE_LOAD) {
+            continue;
+        }
+        let depth = usize::from(instruction.capture_depth());
+        (depth_of(callee)? == depth).then_some(())?;
+        let at = *caller_depth.get_or_insert(depth_of(caller)?);
+        let imm = ImmediateLayout::capture_immediate(at, instruction.capture_slot());
+        *instruction = WideInstruction::new(instruction.op(), instruction.a(), instruction.b(), instruction.c(), imm);
+    }
+    Some(code)
 }
 
 /// Whether a body names `this`: a `this` read or `this` field store, or a field of the `this` base.

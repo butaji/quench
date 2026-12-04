@@ -131,8 +131,6 @@ pub(crate) struct Node {
     started: Option<Instant>,
     duration_ms: f64,
     failure: Option<report::Failure>,
-    cancelled: bool,  // AUDIT(TOD-2543 #3) open work order (do it, then delete this comment; never delete it unfixed): make cancelled a variant of run::Step::Finished (Finished{cancelled}) and delete this field.
-    finished: bool,  // AUDIT(TOD-2543 #3) open work order (do it, then delete this comment; never delete it unfixed): delete this field; derive finished from step == Step::Finished at every reader.
     context: Option<RootId>,
     completion: Option<RootId>,
     build: Option<RootId>,
@@ -173,8 +171,6 @@ impl Node {
             started: None,
             duration_ms: 0.0,
             failure: None,
-            cancelled: false,
-            finished: false,
             context: None,
             completion: None,
             build: None,

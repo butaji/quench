@@ -580,7 +580,7 @@ fn splice(
         let Some(planned) = call_site(facts, state, *instruction, top) else {
             continue;
         };
-        if let Some(done) = unfold_planned(program, analysis, &planned) {
+        if let Some(done) = unfold_planned(program, analysis, function, &planned) {
             top += done.registers;
             let call = analysis.bodies.site(function, pc);
             let sites = unfolded_sites(analysis, &planned, &done, call);
@@ -712,11 +712,13 @@ fn call_site(
 fn unfold_planned(
     program: &ResidualProgram,
     analysis: &Analysis,
+    caller: u32,
     planned: &Planned,
 ) -> Option<Unfolded> {
     let homes = unfold::parameter_homes(program.function(analysis.bodies.origin(planned.callee)));
+    let code = inline::entry_captures(analysis, caller, planned.callee)?;
     let body = Body {
-        code: analysis.bodies.code(planned.callee),
+        code: &code,
         registers: analysis.bodies.registers(planned.callee) as u16,
         homes: &homes,
     };

@@ -4,6 +4,7 @@
 //! format holding only its root; the GC profiler and coverage report nothing collected.
 
 use crate::modules::js::{Context, arg, call_method, get, is_undefined, methods, node_state, put};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -226,17 +227,6 @@ pub(crate) fn warn_experimental_once(
     Ok(())
 }
 
-fn coded_error(c: &mut Context<'_>, message: &str, code: &'static str) -> RootedError {
-    let error = c.error_rooted(message).and_then(|error| {
-        super::node_errors_shared_vm::decorate_error(c, error, code)?; // AUDIT(TOD-2544 #18) open work order (do it, then delete this comment; never delete it unfixed): delete this wrapper; call throw_coded(class, code, message) over node_errors_shared_vm/codes.rs
-        Ok(error)
-    });
-    match error {
-        Ok(error) => c.throw(error),
-        Err(error) => error,
-    }
-}
-
 /// `getHeapStatistics()`.
 pub(crate) fn get_heap_statistics(
     c: &mut Context<'_>,
@@ -457,10 +447,11 @@ pub(crate) fn write_heap_snapshot(
     };
     if let Err(error) = std::fs::write(&filename, EMPTY_HEAP_SNAPSHOT) {
         let message = format!("{error}, open '{filename}'");
-        return Err(coded_error(
+        return Err(throw_coded(
             c,
-            &message,
+            ErrorClass::Error,
             crate::modules::codes::HEAP_SNAPSHOT_FAILED,
+            &message,
         ));
     }
     Ok(c.string_rooted(&filename))
@@ -535,10 +526,11 @@ pub(crate) fn not_building_snapshot(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    Err(coded_error(
+    Err(throw_coded(
         c,
-        NOT_BUILDING_SNAPSHOT,
+        ErrorClass::Error,
         crate::modules::codes::NOT_BUILDING_SNAPSHOT,
+        NOT_BUILDING_SNAPSHOT,
     ))
 }
 

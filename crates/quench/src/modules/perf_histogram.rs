@@ -6,6 +6,7 @@
 //! buffer, the `Map` its `percentiles` refills, whether it records, and for an event loop
 //! delay histogram its enabled state, timer and resolution.
 use super::hdr_histogram::{FIGURES, Histogram, buffer_len};
+use super::node_errors_shared_vm::{ErrorClass, throw_coded};
 use super::perf_hooks::{
     Method, api, api_member, attach_slot, class, define_getter, define_inspect, define_methods,
     illegal_constructor, inspect_as, invalid_this, out_of_range, plain_object, slot,
@@ -404,9 +405,9 @@ pub(crate) fn record(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> 
         match bigint_i64(c, value)? {
             (value, true) if value >= 1 => value,
             _ => {
-                return Err(super::perf_hooks::coded_error(
+                return Err(throw_coded(
                     c,
-                    true,
+                    ErrorClass::RangeError,
                     crate::modules::codes::OUT_OF_RANGE,
                     "value is out of range",
                 ));

@@ -8,6 +8,7 @@
 use crate::host::NodeHost;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, arg, functions, node_state};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use quench_runtime::{
     BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, RootId, RootedError,
     SerializerDelegate, SharedWireInput, Value, ValueDeserializer, ValueSerializer, WireInput,
@@ -524,8 +525,10 @@ pub(crate) fn deserializer(
     construct_call_required(c, "Deserializer")?;
     let view = arg(c, args, 0);
     let Some(bytes) = view_bytes(c, view)? else {
-        return Err(invalid_argument(
+        return Err(throw_coded(
             c,
+            ErrorClass::TypeError,
+            crate::modules::codes::INVALID_ARG_TYPE,
             "buffer must be a TypedArray or a DataView",
         ));
     };
@@ -558,21 +561,6 @@ pub(crate) fn view_bytes(
     } else {
         None
     })
-}
-
-fn invalid_argument(c: &mut Context<'_>, message: &str) -> RootedError {
-    let error = c.type_error_rooted(message).and_then(|error| {
-        super::node_errors_shared_vm::decorate_type_error(
-            c, // AUDIT(TOD-2544 #18) open work order (do it, then delete this comment; never delete it unfixed): delete this wrapper; call throw_coded(class, code, message) over node_errors_shared_vm/codes.rs
-            error,
-            crate::modules::codes::INVALID_ARG_TYPE,
-        )?;
-        Ok(error)
-    });
-    match error {
-        Ok(error) => c.throw(error),
-        Err(error) => error,
-    }
 }
 
 /// Release what the handles of collected serializers and deserializers root.
@@ -730,7 +718,12 @@ pub(crate) fn transfer_array_buffer(
         c.serializer_transfer_array_buffer(serializer, id, buffer)
     })?;
     if !accepted {
-        return Err(invalid_argument(c, "arrayBuffer must be an ArrayBuffer"));
+        return Err(throw_coded(
+            c,
+            ErrorClass::TypeError,
+            crate::modules::codes::INVALID_ARG_TYPE,
+            "arrayBuffer must be an ArrayBuffer",
+        ));
     }
     Ok(c.undefined())
 }
@@ -779,8 +772,10 @@ pub(crate) fn write_raw_bytes(
     let output = serializer_output(c, receiver)?;
     let view = arg(c, args, 0);
     let Some(bytes) = view_bytes(c, view)? else {
-        return Err(invalid_argument(
+        return Err(throw_coded(
             c,
+            ErrorClass::TypeError,
+            crate::modules::codes::INVALID_ARG_TYPE,
             "source must be a TypedArray or a DataView",
         ));
     };
@@ -835,8 +830,10 @@ pub(crate) fn receive_array_buffer(
         c.deserializer_transfer_array_buffer(deserializer, id, buffer)
     })?;
     if !accepted {
-        return Err(invalid_argument(
+        return Err(throw_coded(
             c,
+            ErrorClass::TypeError,
+            crate::modules::codes::INVALID_ARG_TYPE,
             "arrayBuffer must be an ArrayBuffer or SharedArrayBuffer",
         ));
     }
