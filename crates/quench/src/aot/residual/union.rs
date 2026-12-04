@@ -93,11 +93,17 @@ pub(super) fn load_field(
 
 /// The join of the kinds of the fields `atom` the classes hold, each class's own (`Facts::field`).
 fn own_fields(facts: &Facts, classes: &[u32], atom: u32) -> Val {
-    classes.iter().fold(Val::Unset, |kind, class| {
-        facts
-            .field(*class, atom)
-            .map_or(kind.clone(), |(_, field)| kind.join(field))
-    })
+    let held = classes
+        .iter()
+        .any(|class| facts.field(*class, atom).is_some());
+    classes
+        .iter()
+        .fold(Val::Unset, |kind, class| match facts.field(*class, atom) {
+            Some((_, field)) => kind.join(field),
+            // A class lacking the field reads `undefined` where it has no field of it on its chain (`split_field`).
+            None if held && !facts.inherits_field(*class, atom) => kind.join(&Val::Undefined),
+            None => kind,
+        })
 }
 
 /// Whether `class` reads `atom` as a method or as no field on its chain: a class with no method (`targets`' `Throws`)
@@ -456,7 +462,8 @@ pub(super) fn align_fields(facts: &mut Facts, functions: &[Option<FunctionKinds>
         .collect();
     unions.sort_unstable();
     unions.dedup();
-    let misaligned: Vec<Vec<u32>> = unions
+    let units = align_units(facts, &unions);
+    let misaligned: Vec<Vec<u32>> = units
         .iter()
         .filter(|classes| !aligned(facts, classes))
         .cloned()
@@ -471,9 +478,43 @@ pub(super) fn align_fields(facts: &mut Facts, functions: &[Option<FunctionKinds>
             lead(facts, *class, &shared);
         }
     }
-    if unions.iter().any(|classes| !aligned(facts, classes)) {
+    if units.iter().any(|classes| !aligned(facts, classes)) {
         *facts = before;
     }
+}
+
+/// The groups of classes a field must sit at one index in: each union, and each set of two or more of a union's classes
+/// that hold a field only some of the union's classes hold (`split_field`), sorted and deduplicated.
+fn align_units(facts: &Facts, unions: &[Vec<u32>]) -> Vec<Vec<u32>> {
+    let mut units = unions.to_vec();
+    for classes in unions {
+        for atom in held_atoms(facts, classes) {
+            let holders: Vec<u32> = classes
+                .iter()
+                .copied()
+                .filter(|class| facts.field(*class, atom).is_some())
+                .collect();
+            if holders.len() >= 2 && holders.len() < classes.len() {
+                units.push(holders);
+            }
+        }
+    }
+    units.sort_unstable();
+    units.dedup();
+    units
+}
+
+/// The atoms any of the `classes` holds a field of, sorted.
+fn held_atoms(facts: &Facts, classes: &[u32]) -> Vec<u32> {
+    let mut atoms: Vec<u32> = classes
+        .iter()
+        .filter_map(|class| facts.classes.get(*class as usize))
+        .flatten()
+        .map(|(atom, _)| *atom)
+        .collect();
+    atoms.sort_unstable();
+    atoms.dedup();
+    atoms
 }
 
 /// Whether every field the `classes` share sits at one index in each of them.
@@ -562,5 +603,17 @@ impl Analysis {
         (one_place && alike(&kinds, &kind))
             .then_some((offset, kind))
             .ok_or_else(|| SPLIT_FIELDS.to_string())
+    }
+
+    /// The classes of a union that hold field `atom` and those that lack it and read `undefined` for it: no method, and
+    /// no field of it on their prototype chain. `None` where every class holds it, or no class does.
+    pub(super) fn split_field(&self, classes: &[u32], atom: u32) -> Option<(Vec<u32>, Vec<u32>)> {
+        let (holders, absent): (Vec<u32>, Vec<u32>) = classes
+            .iter()
+            .partition(|class| self.facts.field(**class, atom).is_some());
+        let undefined = absent.iter().all(|class| {
+            self.facts.method(*class, atom).is_none() && !self.facts.inherits_field(*class, atom)
+        });
+        (!holders.is_empty() && !absent.is_empty() && undefined).then_some((holders, absent))
     }
 }

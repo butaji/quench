@@ -513,6 +513,9 @@ impl Emitter<'_, '_> {
         {
             return Ok(FieldAt::Known(None));
         }
+        if let Some(read) = self.absent_union_read(&kind, slot, &result, atom)? {
+            return Ok(FieldAt::Known(Some(read)));
+        }
         let (offset, field) = self.field_of(&kind, atom)?;
         // A field every write fills with one value the build holds whole folds, as its stores do.
         if field.whole() {

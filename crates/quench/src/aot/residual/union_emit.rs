@@ -108,6 +108,87 @@ impl Emitter<'_, '_> {
         self.throw(pc, record)
     }
 
+    /// The value of a named read of field `atom` through a union whose classes partly lack it (`Analysis::split_field`),
+    /// where `result` is the read's kind: `None` where no class lacks it. The holders' load is `absent_field`'s.
+    pub(super) fn absent_union_read(
+        &mut self,
+        kind: &Val,
+        slot: Option<usize>,
+        result: &Val,
+        atom: u32,
+    ) -> Result<Option<(ir::Value, closed::Rep)>, String> {
+        let (Val::Union(classes, _), Some(slot)) = (kind, slot) else {
+            return Ok(None);
+        };
+        let Some((holders, _)) = self.module.analysis.split_field(classes, atom) else {
+            return Ok(None);
+        };
+        let (offset, field) = self.module.analysis.field_place(&holders, atom)?;
+        let int32 = field.held_rank() == Some(kinds::RANK_INT32);
+        let absent_kind = match (result, &field) {
+            (Val::Optional(..), _) if int32 => true,
+            (Val::NumberOptional(_), field)
+                if field.held_rank() == Some(kinds::RANK_NUMBER)
+                    || matches!(field, Val::NumberOptional(_)) =>
+            {
+                false
+            }
+            _ => return Err(format!("a union's field of {field:?} read as {result:?}")),
+        };
+        let Held::Pointer(object) = self.read(slot, kind) else {
+            return Err("a union's field read of no object".into());
+        };
+        let place = super::object_emit::place(offset, &field)?;
+        Ok(Some(self.absent_field(
+            object,
+            &holders,
+            place,
+            absent_kind,
+        )))
+    }
+
+    /// A read of field `atom` through a union whose `absent` classes lack it (`Analysis::split_field`): the `holders`
+    /// load the field at `place` by the object's class word, the others read `undefined`: the NaN of a `NumberOptional`
+    /// field, or the absent word of an int32-or-absent one (`int32`). The two join at a block.
+    pub(super) fn absent_field(
+        &mut self,
+        object: ir::Value,
+        holders: &[u32],
+        place: sealed::Place,
+        int32: bool,
+    ) -> (ir::Value, closed::Rep) {
+        let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
+        let ty = if int32 { types::I64 } else { types::F64 };
+        let merge = self.b.create_block();
+        self.b.append_block_param(merge, ty);
+        let holder = self.b.create_block();
+        let absent = self.b.create_block();
+        let arms: Vec<(u32, ir::Block)> = holders.iter().map(|class| (*class, holder)).collect();
+        code::dispatch(self.b, word, &arms, absent);
+        self.b.switch_to_block(holder);
+        let value = closed::field_read(self.b, object, place);
+        let value = if int32 {
+            code::sign_extended(self.b, value)
+        } else {
+            value
+        };
+        code::jump(self.b, merge, &[value]);
+        self.b.switch_to_block(absent);
+        let none = if int32 {
+            code::constant(self.b, types::I64, code::ABSENT_INT32)
+        } else {
+            code::number(self.b, f64::NAN)
+        };
+        code::jump(self.b, merge, &[none]);
+        self.b.switch_to_block(merge);
+        let rep = if int32 {
+            closed::Rep::Optional
+        } else {
+            closed::Rep::Float64
+        };
+        (self.b.block_params(merge)[0], rep)
+    }
+
     /// A call of the closure set the callee register holds: one direct call per function, picked by the tag of
     /// the set's word (`Val::Closures`), each with its record, the word's address, where its maker keeps one.
     pub(super) fn call_closures(
