@@ -174,7 +174,7 @@ fn triple_rewrite(
             rule.pattern
                 .iter()
                 .zip(window.iter())
-                .all(|(set, instruction)| set[instruction.op() as usize])
+                .all(|(set, instruction)| set.contains(instruction.op() as usize))
         })
         .find_map(|rule| (rule.replacement)(head, middle, tail, live_after))
 }
@@ -192,7 +192,9 @@ fn pair_rewrite(
     let live_after = live.get(second_pc + 1).copied().unwrap_or(RegisterSet::MAX);
     rules
         .iter()
-        .filter(|rule| rule.first[first.op() as usize] && rule.second == second_instruction.op())
+        .filter(|rule| {
+            rule.first.contains(first.op() as usize) && rule.second == second_instruction.op()
+        })
         .find_map(|rule| (rule.replacement)(first, second_instruction, live_after))
 }
 

@@ -418,14 +418,8 @@ const PARALLEL_MARK_STACK_SIZE_BYTES: usize = 256 * 1024;
 const PARALLEL_SWEEP_SLAB_BATCH_SIZE: usize = 8;
 
 /// The word and bit of slot `index` in a bit-per-slot vector (`Heap::marks`, `Heap::aged`,
-/// `Heap::remembered_marks`).
-#[inline(always)]  // AUDIT(TOD-2541 #29) open work order (do it, then delete this comment; never delete it unfixed): Make slot_bit the one word/bit derivation, owned by bitset.rs with u64::BITS; every bit-per-slot site calls it.
-fn slot_bit(index: usize) -> (usize, u64) {
-    (
-        index / u64::BITS as usize,
-        1_u64 << (index % u64::BITS as usize),
-    )
-}
+/// `Heap::remembered_marks`, `heap/weak.rs`, `heap/snapshot.rs`, `heap/access/remembered.rs`).
+pub(crate) use crate::bitset::slot_bit;
 
 #[inline(always)]
 fn mark_word_if_new(word: &AtomicU64, mask: u64) -> bool {
@@ -2168,8 +2162,8 @@ impl Heap {
         }
         #[cfg(feature = "profile-memory")]
         self.profile_allocation(Value::heap(index as u32));
-        if index / 64 == self.marks.len() {
-            self.marks.push(AtomicU64::new(0));  // AUDIT(TOD-2541 #29) open work order (do it, then delete this comment; never delete it unfixed): Replace index / 64 with slot_bit(index).0 or the bitset.rs word count; no literal 64.
+        if slot_bit(index).0 == self.marks.len() {
+            self.marks.push(AtomicU64::new(0));
         }
         if track_young {
             self.young.insert(index);
@@ -3955,18 +3949,20 @@ impl Heap {
         ephemerons.newly_marked(value, cell, |target| mark_bits.is_marked(target), work);
     }
 
-    #[inline(always)]  // AUDIT(TOD-2541 #29) open work order (do it, then delete this comment; never delete it unfixed): Route this word/bit read through slot_bit (bitset.rs) instead of index / 64 and index % 64 literals.
+    #[inline(always)]
     fn marked(marks: &[AtomicU64], index: usize) -> bool {
-        marks[index / 64].load(Ordering::Relaxed) & (1 << (index % 64)) != 0
+        let (word, mask) = slot_bit(index);
+        marks[word].load(Ordering::Relaxed) & mask != 0
     }
     #[inline(always)]
     fn mark_serial(marks: &[AtomicU64], index: usize) -> bool {
-        let mask = 1_u64 << (index % u64::BITS as usize);
-        mark_word_if_new(&marks[index / u64::BITS as usize], mask)
+        let (word, mask) = slot_bit(index);
+        mark_word_if_new(&marks[word], mask)
     }
-    #[cfg(debug_assertions)]  // AUDIT(TOD-2541 #29) open work order (do it, then delete this comment; never delete it unfixed): Route this debug word/bit read through slot_bit (bitset.rs) instead of index / 64 and index % 64 literals.
+    #[cfg(debug_assertions)]
     fn marked_words(marks: &[u64], index: usize) -> bool {
-        marks[index / 64] & (1 << (index % 64)) != 0
+        let (word, mask) = slot_bit(index);
+        marks[word] & mask != 0
     }
     #[cfg(debug_assertions)]
     fn snapshot_marks(marks: &[AtomicU64]) -> Vec<u64> {
