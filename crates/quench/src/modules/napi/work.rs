@@ -257,12 +257,17 @@ struct SendWork(*mut AsyncWork);
 // SAFETY: the item outlives its execution; the pool thread only runs `execute`.
 unsafe impl Send for SendWork {}
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lifecycle {
+    Open,
+    Closed { aborted: bool },
+}
+
 /// Queue state shared with producer threads.
 struct ThreadsafeState {
     queue: VecDeque<usize>,
     threads: usize,
-    closing: bool, // AUDIT(TOD-2543 #15) open work order (do it, then delete this comment; never delete it unfixed): replace closing/aborted with enum Lifecycle { Open, Closed { aborted: bool } }; delete closing.
-    aborted: bool, // AUDIT(TOD-2543 #15) open work order (do it, then delete this comment; never delete it unfixed): move this field into the Closed variant of the new Open | Closed{aborted} enum; delete it here.
+    lifecycle: Lifecycle,
     /// A wake event is queued and not yet drained.
     signalled: bool,
 }
@@ -435,7 +440,7 @@ node_api! {
                 call_js,
                 finalize: Finalizer { callback: finalize_callback, data: finalize_data, hint: context },
                 max_queue,
-                state: Mutex::new(ThreadsafeState { queue: VecDeque::new(), threads, closing: false, aborted: false, signalled: false }),
+                state: Mutex::new(ThreadsafeState { queue: VecDeque::new(), threads, lifecycle: Lifecycle::Open, signalled: false }),
                 space: Condvar::new(),
                 referenced: Cell::new(true),
                 events: env.events.clone(),
@@ -456,7 +461,7 @@ node_api! {
         let Ok(function) = threadsafe(function) else { return Status::InvalidArg };
         let mut state = function.lock();
         loop {
-            if state.closing || state.threads == 0 {
+            if matches!(state.lifecycle, Lifecycle::Closed { .. }) || state.threads == 0 {
                 return Status::Closing;
             }
             if function.max_queue == 0 || state.queue.len() < function.max_queue {
@@ -475,7 +480,7 @@ node_api! {
     fn napi_acquire_threadsafe_function(function: *mut ThreadsafeFunction) -> Status {
         let Ok(function) = threadsafe(function) else { return Status::InvalidArg };
         let mut state = function.lock();
-        if state.closing {
+        if matches!(state.lifecycle, Lifecycle::Closed { .. }) {
             return Status::Closing;
         }
         state.threads += 1;
@@ -491,10 +496,11 @@ node_api! {
         state.threads -= 1;
         // napi_tsfn_abort (1) closes the function at once and refuses further calls.
         if mode == 1 {
-            state.closing = true;
-            state.aborted = true;
+            state.lifecycle = Lifecycle::Closed { aborted: true };
+        } else if state.threads == 0 && state.lifecycle == Lifecycle::Open {
+            state.lifecycle = Lifecycle::Closed { aborted: false };
         }
-        if state.threads == 0 || state.aborted {
+        if matches!(state.lifecycle, Lifecycle::Closed { .. }) {
             function.space.notify_all();
             function.signal(&mut state);
         }
@@ -571,7 +577,11 @@ fn run_threadsafe(
         state.signalled = false;
         let items: Vec<usize> = state.queue.drain(..).collect();
         tsfn.space.notify_all();
-        (items, state.threads == 0 || state.aborted, state.aborted)
+        let (finished, aborted) = match state.lifecycle {
+            Lifecycle::Open => (false, false),
+            Lifecycle::Closed { aborted } => (true, aborted),
+        };
+        (items, finished, aborted)
     };
     let mut items = items.into_iter();
     if !aborted {

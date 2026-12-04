@@ -31,7 +31,20 @@ pub(super) enum Step {
     Children,
     AfterEach(usize),
     After(usize),
-    Finished,
+    Finishing,
+    Finished {
+        cancelled: bool,
+    },
+}
+
+impl Step {
+    pub(super) fn is_finished(self) -> bool {
+        matches!(self, Self::Finished { .. })
+    }
+
+    pub(super) fn is_cancelled(self) -> bool {
+        matches!(self, Self::Finished { cancelled: true })
+    }
 }
 
 /// The step after `step` for a node of `kind`: the order of Node's `run()`.
@@ -48,7 +61,7 @@ fn next(kind: Kind, step: Step) -> Step {
         (Kind::Root, Step::Pending) => Step::OwnBefore(0),
         (_, Step::OwnBefore(_)) => Step::Children,
         (_, Step::Children) => Step::After(0),
-        _ => Step::Finished,
+        _ => Step::Finishing,
     }
 }
 
@@ -216,7 +229,7 @@ fn reaction_target(c: &mut Context<'_>) -> Result<Option<NodeId>, RootedError> {
         .unwrap_or_default() as u32;
     Ok(with_state(c, |state| {
         let node = &mut state.tree[id];
-        let current = !node.finished && node.awaiting == token;
+        let current = !node.step.is_finished() && node.awaiting == token;
         if current {
             node.awaiting += 1;
         }
@@ -357,11 +370,11 @@ fn complete(
 /// Advance node `id` until it suspends or finishes.
 fn drive(c: &mut Context<'_>, id: NodeId) -> Result<(), RootedError> {
     loop {
-        let (kind, step, finished) = with_state(c, |state| {
+        let (kind, step) = with_state(c, |state| {
             let node = &state.tree[id];
-            (node.kind, node.step, node.finished)
+            (node.kind, node.step)
         });
-        if finished {
+        if step.is_finished() {
             return Ok(());
         }
         match step {
@@ -452,7 +465,8 @@ fn drive(c: &mut Context<'_>, id: NodeId) -> Result<(), RootedError> {
                     _ => with_state(c, |state| state.tree[id].step = next(kind, step)),
                 }
             }
-            Step::Finished => return finish(c, id),
+            Step::Finishing => return finish(c, id),
+            Step::Finished { .. } => return Ok(()),
             step => {
                 let (list, owner) = with_state(c, |state| hooks(state, id, step));
                 let position = index(step).unwrap_or_default();
@@ -524,11 +538,10 @@ pub(crate) fn timed_out(
         .rooted_value(data)
         .and_then(|value| value.as_number())
         .unwrap_or_default() as NodeId;
-    let (step, finished, timeout, timer) = with_state(c, |state| {
+    let (step, timeout, timer) = with_state(c, |state| {
         let node = &mut state.tree[id];
         (
             node.step,
-            node.finished,
             node.timeout.unwrap_or_default(),
             node.timer.take(),
         )
@@ -536,14 +549,13 @@ pub(crate) fn timed_out(
     if let Some(timer) = timer {
         c.release_root(timer);
     }
-    if finished || step != Step::Body {
+    if step.is_finished() || step != Step::Body {
         return Ok(c.undefined());
     }
     let failed = with_state(c, |state| state.tree[id].failure.is_some());
     if !failed {
         let message = format!("test timed out after {}ms", super::report::number(timeout));
         fail(c, id, FailureType::TestTimeout, Cause::Message(message))?;
-        with_state(c, |state| state.tree[id].cancelled = true);
     }
     with_state(c, |state| {
         let node = &mut state.tree[id];
@@ -667,17 +679,16 @@ pub(crate) fn resume(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Roo
 /// Start the next child of `id` if none is running: a test's subtests run as `t.test`
 /// registers them, a suite's and the root's at their children step.
 pub(super) fn pump(c: &mut Context<'_>, id: NodeId) -> Result<(), RootedError> {
-    let (kind, step, finished, running, next_child) = with_state(c, |state| {
+    let (kind, step, running, next_child) = with_state(c, |state| {
         let node = &state.tree[id];
         (
             node.kind,
             node.step,
-            node.finished,
             node.running_child,
             node.children.get(node.started_children).copied(),
         )
     });
-    if finished || running.is_some() {
+    if step.is_finished() || running.is_some() {
         return Ok(());
     }
     match kind {
@@ -743,8 +754,8 @@ fn finish(c: &mut Context<'_>, id: NodeId) -> Result<(), RootedError> {
     }
     let (parent, completion, mock, held) = with_state(c, |state| {
         let node = &mut state.tree[id];
-        node.finished = true;
-        node.step = Step::Finished;
+        let cancelled = node.failure.as_ref().is_some_and(failure::is_cancellation);
+        node.step = Step::Finished { cancelled };
         node.duration_ms = node.started.map_or(0.0, |started| {
             started.elapsed().as_secs_f64() * MILLISECONDS_PER_SECOND
         });
@@ -805,7 +816,10 @@ fn finish(c: &mut Context<'_>, id: NodeId) -> Result<(), RootedError> {
 /// Node's `#cancel` then `postRun` for an unfinished node.
 fn cancel(c: &mut Context<'_>, id: NodeId, message: &str) -> Result<(), RootedError> {
     let (finished, started) = with_state(c, |state| {
-        (state.tree[id].finished, state.tree[id].started.is_some())
+        (
+            state.tree[id].step.is_finished(),
+            state.tree[id].started.is_some(),
+        )
     });
     if finished {
         return Ok(());
@@ -818,7 +832,6 @@ fn cancel(c: &mut Context<'_>, id: NodeId, message: &str) -> Result<(), RootedEr
             FailureType::CancelledByParent,
             Cause::Message(message.to_owned()),
         )?;
-        with_state(c, |state| state.tree[id].cancelled = true);
     }
     if !started {
         with_state(c, |state| start(state, id));
@@ -840,7 +853,7 @@ pub(crate) fn process_error(
         while let Some(child) = state.tree[current].running_child {
             current = child;
         }
-        (current != ROOT && !state.tree[current].finished).then_some(current)
+        (current != ROOT && !state.tree[current].step.is_finished()).then_some(current)
     });
     match running {
         Some(id) => {
@@ -874,7 +887,10 @@ pub(crate) fn before_exit(
     let (step, children) = with_state(c, |state| {
         (state.tree[ROOT].step, state.tree[ROOT].children.clone())
     });
-    if matches!(step, Step::After(_) | Step::Finished) {
+    if matches!(
+        step,
+        Step::After(_) | Step::Finishing | Step::Finished { .. }
+    ) {
         return Ok(c.undefined());
     }
     with_state(c, |state| state.draining = true);
@@ -898,14 +914,14 @@ fn report_of(state: &State, id: NodeId) -> super::report::TestReport {
         },
         directive: node.directive.clone(),
         passed: node.failure.is_none(),
-        cancelled: node.cancelled,
+        cancelled: node.step.is_cancelled(),
         duration_ms: node.duration_ms,
         location: node.location.clone(),
         failure: node.failure.clone(),
         children: node
             .children
             .iter()
-            .filter(|child| state.tree[**child].finished && !state.tree[**child].filtered)
+            .filter(|child| state.tree[**child].step.is_finished() && !state.tree[**child].filtered)
             .map(|child| report_of(state, *child))
             .collect(),
         diagnostics: node.diagnostics.clone(),

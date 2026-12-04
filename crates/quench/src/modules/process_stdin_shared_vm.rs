@@ -9,13 +9,20 @@ mod platform {
     use crate::modules::tty_shared_vm::READ_CHUNK_BYTES;
 
     #[derive(Default)]
+    enum Stdin {
+        #[default]
+        Idle,
+        Wanted,
+        InFlight(std::io::Result<Vec<u8>>),
+        Ended,
+    }
+
+    #[derive(Default)]
     pub(crate) struct State {
         stream: Option<RootId>,
         pump: Option<RootId>,
-        requested: bool,  // AUDIT(TOD-2543 #23) open work order (do it, then delete this comment; never delete it unfixed): replace requested/ended/pending with one enum Stdin { Idle, Wanted, InFlight(pending), Ended } and delete these bools.
-        ended: bool,
+        phase: Stdin,
         referenced: bool,
-        pending: Option<std::io::Result<Vec<u8>>>,
     }
 
     impl State {
@@ -30,18 +37,16 @@ mod platform {
             let Self {
                 stream,
                 pump,
-                requested,
-                ended,
+                phase,
                 referenced,
-                pending,
             } = self;
             crate::host::startup_snapshot::require_quiescent(
-                !ended && pending.is_none(),
+                matches!(phase, Stdin::Idle | Stdin::Wanted),
                 "stdin input",
             )?;
             stream.write(writer)?;
             pump.write(writer)?;
-            requested.write(writer)?;
+            matches!(phase, Stdin::Wanted).write(writer)?;
             referenced.write(writer)
         }
         pub(crate) fn read_snapshot(
@@ -51,7 +56,12 @@ mod platform {
             use crate::host::startup_snapshot::HostSnap;
             self.stream = HostSnap::read(reader)?;
             self.pump = HostSnap::read(reader)?;
-            self.requested = HostSnap::read(reader)?;
+            let requested: bool = HostSnap::read(reader)?;
+            self.phase = if requested {
+                Stdin::Wanted
+            } else {
+                Stdin::Idle
+            };
             self.referenced = HostSnap::read(reader)?;
             Ok(())
         }
@@ -154,7 +164,13 @@ mod platform {
         _: RootId,
         _: &[RootId],
     ) -> Result<RootId, RootedError> {
-        node_state(context).borrow_mut().stdin.requested = true;
+        {
+            let shared = node_state(context);
+            let mut state = shared.borrow_mut();
+            if matches!(state.stdin.phase, Stdin::Idle) {
+                state.stdin.phase = Stdin::Wanted;
+            }
+        }
         // A build-time evaluation saves the run at its wait for this read (`aot::prefix`): the
         // Buffer constructor every chunk is delivered through is built now, into the saved
         // runtime, not on the image's first chunk.
@@ -169,7 +185,13 @@ mod platform {
         receiver: RootId,
         args: &[RootId],
     ) -> Result<RootId, RootedError> {
-        node_state(context).borrow_mut().stdin.requested = false;  // AUDIT(TOD-2543 #23) open work order (do it, then delete this comment; never delete it unfixed): pause only maps Wanted to Idle and leaves InFlight and Ended untouched; no mid-flight request clearing.
+        {
+            let shared = node_state(context);
+            let mut state = shared.borrow_mut();
+            if matches!(state.stdin.phase, Stdin::Wanted) {
+                state.stdin.phase = Stdin::Idle;
+            }
+        }
         let operation = context.host_function_data()?;
         context.call_rooted(operation, receiver, args)
     }
@@ -193,9 +215,7 @@ mod platform {
         {
             let shared = node_state(context);
             let mut state = shared.borrow_mut();
-            state.stdin.ended = true;
-            state.stdin.requested = false;
-            state.stdin.pending = None;
+            state.stdin.phase = Stdin::Ended;
         }
         let undefined = context.undefined();
         let error = args.first().copied().unwrap_or(undefined);
@@ -206,14 +226,14 @@ mod platform {
     }
 
     pub(crate) fn has_work(state: &State) -> bool {
-        state.requested && !state.ended && state.referenced
+        matches!(state.phase, Stdin::Wanted) && state.referenced
     }
 
     pub(crate) fn poll(runtime: &mut Runtime<NodeHost>) -> Result<bool, String> {
         let state = runtime.host_mut().shared_state();
         let callback = {
             let state = state.borrow();
-            if !state.stdin.requested || state.stdin.ended {
+            if !matches!(state.stdin.phase, Stdin::Wanted) {
                 return Ok(false);
             }
             state.stdin.pump
@@ -260,11 +280,7 @@ mod platform {
             }
             break Err(error);
         };
-        {
-            let mut state = state.borrow_mut();
-            state.stdin.requested = false;
-            state.stdin.pending = Some(pending);
-        }
+        state.borrow_mut().stdin.phase = Stdin::InFlight(pending);
         let callback = runtime.root(
             runtime
                 .rooted_value(callback)
@@ -282,6 +298,20 @@ mod platform {
         Ok(true)
     }
 
+    fn take_in_flight(
+        context: &mut NativeContext<'_>,
+    ) -> Result<std::io::Result<Vec<u8>>, RootedError> {
+        let shared = node_state(context);
+        let mut state = shared.borrow_mut();
+        match std::mem::replace(&mut state.stdin.phase, Stdin::Idle) {
+            Stdin::InFlight(pending) => Ok(pending),
+            other => {
+                state.stdin.phase = other;
+                Err(RootedError::host("stdin completion has no pending input"))
+            }
+        }
+    }
+
     pub(crate) fn pump(
         context: &mut NativeContext<'_>,
         _: RootId,
@@ -291,19 +321,14 @@ mod platform {
         let key = context.string_rooted("destroyed");
         let destroyed = context.get_property_rooted(stream, key)?;
         if context.truthy_rooted(destroyed)? {
-            node_state(context).borrow_mut().stdin.ended = true;
+            node_state(context).borrow_mut().stdin.phase = Stdin::Ended;
             return Ok(context.undefined());
         }
-        let pending = node_state(context)
-            .borrow_mut()
-            .stdin
-            .pending
-            .take()
-            .ok_or_else(|| RootedError::host("stdin completion has no pending input"))?;
+        let pending = take_in_flight(context)?;
         let bytes = match pending {
             Ok(bytes) => bytes,
             Err(error) => {
-                node_state(context).borrow_mut().stdin.ended = true;
+                node_state(context).borrow_mut().stdin.phase = Stdin::Ended;
                 let code = error.raw_os_error().map(|errno| {
                     super::super::util_system_error_shared_vm::system_error_name(-f64::from(errno))
                 });
@@ -326,7 +351,7 @@ mod platform {
             }
         };
         let value = if bytes.is_empty() {
-            node_state(context).borrow_mut().stdin.ended = true;
+            node_state(context).borrow_mut().stdin.phase = Stdin::Ended;
             context.null()
         } else {
             // One copy of the bytes, in a Uint8Array's store, which `Buffer.from(arrayBuffer)`

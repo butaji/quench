@@ -44,6 +44,11 @@ impl FailureType {
     }
 }
 
+pub(super) fn is_cancellation(failure: &Failure) -> bool {
+    failure.failure_type == FailureType::TestTimeout.tag()
+        || failure.failure_type == FailureType::CancelledByParent.tag()
+}
+
 /// What failed: a value the test threw (or rejected with), or the runner's own message.
 pub(super) enum Cause {
     Thrown(RootId),
