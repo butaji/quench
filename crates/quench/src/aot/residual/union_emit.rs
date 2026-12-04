@@ -26,12 +26,21 @@ const TABLE_CLASSES: usize = 3;
 const TABLE_SPAN: u32 = 64;
 
 /// The value a class lacking a union's field reads, where the field's place holds an int32-or-absent word, a
-/// Number (NaN), or an object word (`undefined`'s word).
+/// Number (NaN), or an object word (`Word`: `undefined`'s word of the field's kind).
 #[derive(Clone, Copy, PartialEq)]
 enum Absent {
     Int32,
     Nan,
-    Word,
+    Word(i64),
+}
+
+/// `undefined`'s word in a pointer kind that may hold it: a closure set's absent member is its word 0 (`conform_absent`),
+/// else `UNDEFINED_WORD`, which `Nullish` and `Union` read it as.
+fn undefined_word(kind: &Val) -> i64 {
+    match kind {
+        Val::Closures(_, true) => 0,
+        _ => UNDEFINED_WORD,
+    }
 }
 
 impl Emitter<'_, '_> {
@@ -240,8 +249,10 @@ impl Emitter<'_, '_> {
             {
                 Absent::Nan
             }
-            // An object class's field of the class its `Nullish` names: the others' `undefined` is its word.
-            (Val::Nullish(Some(class)), Val::Object(held)) if held == class => Absent::Word,
+            // A pointer field whose read joins `undefined` in: the classes lacking it read `undefined` as the kind does.
+            (result, field) if field.is_pointer() && field.join(&Val::Undefined) == *result => {
+                Absent::Word(undefined_word(result))
+            }
             _ => return Err(format!("a union's field of {field:?} read as {result:?}")),
         };
         let Held::Pointer(object) = self.read(slot, kind) else {
@@ -258,8 +269,8 @@ impl Emitter<'_, '_> {
 
     /// A read of field `atom` through a union whose `absent` classes lack it (`Analysis::split_field`): the `holders`
     /// load the field at `place` by the object's class word, the others read `undefined` as `absent` says: the absent
-    /// word of an int32-or-absent field, the NaN of a `NumberOptional` one, or `undefined`'s word among objects. The two
-    /// join at a block.
+    /// word of an int32-or-absent field, the NaN of a `NumberOptional` one, or `undefined`'s word of a pointer kind. The
+    /// two join at a block.
     fn absent_field(
         &mut self,
         object: ir::Value,
@@ -271,7 +282,7 @@ impl Emitter<'_, '_> {
         let (ty, rep) = match absent {
             Absent::Int32 => (types::I64, closed::Rep::Optional),
             Absent::Nan => (types::F64, closed::Rep::Float64),
-            Absent::Word => (self.module.pointer, closed::Rep::Word),
+            Absent::Word(_) => (self.module.pointer, closed::Rep::Word),
         };
         let merge = self.b.create_block();
         self.b.append_block_param(merge, ty);
@@ -291,7 +302,7 @@ impl Emitter<'_, '_> {
         let none = match absent {
             Absent::Int32 => code::constant(self.b, types::I64, code::ABSENT_INT32),
             Absent::Nan => code::number(self.b, f64::NAN),
-            Absent::Word => code::constant(self.b, self.module.pointer, UNDEFINED_WORD),
+            Absent::Word(bits) => code::constant(self.b, self.module.pointer, bits),
         };
         code::jump(self.b, merge, &[none]);
         self.b.switch_to_block(merge);
