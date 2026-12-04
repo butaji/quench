@@ -583,6 +583,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::NumberOptional(_) if absent(have) => {
                 Some(Held::Number(code::number(self.b, f64::NAN), RANK_NUMBER))
             }
+            // `undefined`, like `null`, is a closure set's absent member, its word 0: a set that may be absent is
+            // called only where a test has cleared it (`Val::closures`), and a strict equality declines
+            // (`heap::pointer_comparison`).
+            Val::Closures(_, true) if *have == Val::Undefined => Some(Held::Pointer(
+                code::constant(self.b, self.module.pointer, 0),
+            )),
             _ => None,
         }
     }
@@ -592,7 +598,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     fn conform_closures(&mut self, held: Held, have: &Val) -> Result<Held, String> {
         let pointer = self.module.pointer;
         Ok(match (have, held) {
-            (Val::Closures(..), held) => held,
+            (Val::Closures(..) | Val::Nullish(None), held) => held,
             (Val::Null | Val::Unset, _) => Held::Pointer(code::constant(self.b, pointer, 0)),
             (Val::Closure(function), _) => {
                 let tag = self.module.analysis.closure_tag(*function)?;

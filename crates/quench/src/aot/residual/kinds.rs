@@ -541,14 +541,15 @@ impl Val {
         }
     }
 
-    /// The functions a closure kind may be, and whether it may be `null`: `null` itself is none, maybe `null`.
+    /// The functions a closure kind may be, and whether it may be absent: `null` or `undefined` itself is none, and
+    /// is absent (a closure set's word 0 holds either, as `nullable_objects` reads both alike).
     pub(super) fn closures(&self) -> Option<(&[u32], bool)> {
         match self {
             Self::Closure(function) | Self::Bound(function) => {
                 Some((std::slice::from_ref(function), false))
             }
-            Self::Closures(functions, null) => Some((functions, *null)),
-            Self::Null => Some((&[], true)),
+            Self::Closures(functions, absent) => Some((functions, *absent)),
+            Self::Null | Self::Undefined | Self::Nullish(None) => Some((&[], true)),
             _ => None,
         }
     }
@@ -595,8 +596,10 @@ impl Val {
             }
             // A method read of one class's object a round before its receiver joined into a union read the class's
             // closure: the union's method (`Val::Method`) is above it, the closure the receiver's class picks.
+            // An `undefined` (or a maybe-`undefined` object) joins no method read: its call would not test the absence.
             (Self::Method(atom), other) | (other, Self::Method(atom))
-                if other.closures().is_some() =>
+                if other.closures().is_some()
+                    && !matches!(other, Self::Undefined | Self::Nullish(None)) =>
             {
                 Self::Method(*atom)
             }
