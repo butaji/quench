@@ -2,6 +2,7 @@
 //! ends and destroys the sockets queued, then delivers the transport's events to the public
 //! `net` objects and native stream handles that own them.
 
+use crate::host::node_host::NetServerPhase;
 use crate::host::shared_vm::marked_operation;
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::buffer_codec::latin1_text;
@@ -71,7 +72,7 @@ pub(crate) fn poll(
                 let closed_server = socket.parent_server.and_then(|server_id| {
                     let closed = host.net_servers.get_mut(&server_id).is_some_and(|server| {
                         server.connections.remove(&socket_id);
-                        server.closing && server.connections.is_empty()
+                        server.phase == NetServerPhase::Closing && server.connections.is_empty()
                     });
                     closed
                         .then(|| {
@@ -671,19 +672,18 @@ fn emit_net_server_events(
             .net_servers
             .iter_mut()
             .filter_map(|(id, server)| {
-                if server.listening_pending {
-                    server.listening_pending = false;
-                    Some((*id, server.root))
-                } else {
-                    None
-                }
+                (server.phase == NetServerPhase::PendingListen).then(|| {
+                    server.phase = NetServerPhase::Listening;
+                    (*id, server.root)
+                })
             })
             .collect::<Vec<_>>();
         let ids = host
             .net_servers
             .iter()
             .filter_map(|(id, server)| {
-                (server.closing && server.connections.is_empty()).then_some(*id)
+                (server.phase == NetServerPhase::Closing && server.connections.is_empty())
+                    .then_some(*id)
             })
             .collect::<Vec<_>>();
         let closed = ids

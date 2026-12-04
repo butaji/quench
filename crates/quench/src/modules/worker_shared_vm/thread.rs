@@ -33,13 +33,23 @@ struct Exit {
     pub(crate) error: Option<Failure>,
 }
 
-#[derive(Default)]  // AUDIT(TOD-2543 #40) open work order (do it, then delete this comment; never delete it unfixed): replace online with enum Lifecycle { Starting, Online, Exited{exit} } carrying output and failure per phase; delete the online bool.
+enum Lifecycle {
+    Starting { failure: Option<Failure> },
+    Online { failure: Option<Failure> },
+    Exited { exit: Option<Exit> },
+}
+
+impl Default for Lifecycle {
+    fn default() -> Self {
+        Self::Starting { failure: None }
+    }
+}
+
+#[derive(Default)]
 struct ControlState {
-    online: bool,
+    lifecycle: Lifecycle,
     /// Bytes the worker wrote to stdout (`false`) or stderr (`true`), not yet delivered.
     output: std::collections::VecDeque<(bool, Vec<u8>)>,
-    failure: Option<Failure>,
-    exit: Option<Exit>,
 }
 
 /// The lifecycle a worker thread shares with its parent.
@@ -57,11 +67,15 @@ impl WorkerControl {
     }
 
     pub(crate) fn set_online(&self) {
-        self.lock().online = true;
+        let mut state = self.lock();
+        if let Lifecycle::Starting { failure } = &mut state.lifecycle {
+            let failure = failure.take();
+            state.lifecycle = Lifecycle::Online { failure };
+        }
     }
 
     pub(crate) fn is_online(&self) -> bool {
-        self.lock().online
+        !matches!(self.lock().lifecycle, Lifecycle::Starting { .. })
     }
 
     /// The next output chunk, or the exit once all output has been delivered.
@@ -75,17 +89,24 @@ impl WorkerControl {
         if !state.output.is_empty() {
             return None;
         }
-        state.exit.as_mut().and_then(|exit| exit.error.take())
+        match &mut state.lifecycle {
+            Lifecycle::Exited { exit: Some(exit) } => exit.error.take(),
+            _ => None,
+        }
     }
 
     /// The exit code, once all output and the fatal exception have been delivered.
     pub(crate) fn take_exit(&self) -> Option<i32> {
         let mut state = self.lock();
-        if !state.output.is_empty() || state.exit.as_ref().is_some_and(|exit| exit.error.is_some())
-        {
+        if !state.output.is_empty() {
             return None;
         }
-        state.exit.take().map(|exit| exit.code)
+        match &mut state.lifecycle {
+            Lifecycle::Exited { exit } if exit.as_ref().is_some_and(|exit| exit.error.is_none()) => {
+                exit.take().map(|exit| exit.code)
+            }
+            _ => None,
+        }
     }
 
     pub(crate) fn write_output(&self, stderr: bool, bytes: Vec<u8>) {
@@ -101,12 +122,20 @@ impl WorkerControl {
     }
 
     fn record_failure(&self, failure: Failure) {
-        self.lock().failure.get_or_insert(failure);
+        match &mut self.lock().lifecycle {
+            Lifecycle::Starting { failure: stored } | Lifecycle::Online { failure: stored } => {
+                stored.get_or_insert(failure);
+            }
+            Lifecycle::Exited { .. } => {}
+        }
     }
 
     fn finish(&self, outcome: Result<SharedCompletion, String>) {
         let mut state = self.lock();
-        let failure = state.failure.take();
+        let failure = match &mut state.lifecycle {
+            Lifecycle::Starting { failure } | Lifecycle::Online { failure } => failure.take(),
+            Lifecycle::Exited { .. } => None,
+        };
         let (code, error) = match outcome {
             Ok(SharedCompletion::Completed) => (0, None),
             Ok(SharedCompletion::GuestExit { code }) => (code, None),
@@ -121,8 +150,9 @@ impl WorkerControl {
         };
         // A worker that came up ran JavaScript; one that failed earlier still reports online
         // first, as Node emits 'online' before 'error' and 'exit'.
-        state.online = true;
-        state.exit = Some(Exit { code, error });
+        state.lifecycle = Lifecycle::Exited {
+            exit: Some(Exit { code, error }),
+        };
     }
 }
 

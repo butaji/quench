@@ -338,12 +338,18 @@ pub(crate) struct NetSocket {
     pub(crate) write_callbacks: std::collections::VecDeque<quench_runtime::RootId>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NetServerPhase {
+    PendingListen,
+    Listening,
+    Closing,
+}
+
 pub(crate) struct NetServer {
     pub(crate) root: quench_runtime::RootId,
     pub(crate) listener: u64,
     pub(crate) connections: std::collections::HashSet<u64>,
-    pub(crate) closing: bool, // AUDIT(TOD-2543 #40) open work order (do it, then delete this comment; never delete it unfixed): replace closing and listening_pending with enum NetServerPhase { PendingListen, Listening, Closing }.
-    pub(crate) listening_pending: bool,
+    pub(crate) phase: NetServerPhase,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)] // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): fold exit and terminal facts into this one lifecycle enum (Running, Exited{code,signal}, Closing, Closed) and delete the separate flags.
