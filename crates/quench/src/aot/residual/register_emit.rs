@@ -447,7 +447,9 @@ impl Emitter<'_, '_> {
             method_sites: &[],
         };
         // The arguments rows are the emitter's own (`Emitter::value`): the closed frame keeps no slot for them.
-        if matches!(instruction.op(), quench_runtime::bytecode::Op::ArgumentsLength | quench_runtime::bytecode::Op::ArgumentGet) {
+        if quench_runtime::staged::meaning_residual::is_arguments_length_opcode(instruction)
+            || quench_runtime::staged::meaning_residual::is_argument_get_opcode(instruction)
+        {
             return Ok(false);
         }
         let plans = self.plans(pc, state, instruction)?;

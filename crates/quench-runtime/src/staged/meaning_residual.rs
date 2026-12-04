@@ -64,6 +64,16 @@ pub fn is_jump_binary_false_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_jump_binary_false()
 }
 
+/// Whether `instruction` is an `ArgumentsLength` record (the count the function's calls pass).
+pub fn is_arguments_length_opcode(instruction: WideInstruction) -> bool {
+    super::meaning::means(instruction, super::meaning::Meaning::ArgumentsLength)
+}
+
+/// Whether `instruction` is an `ArgumentGet` record (an `arguments[i]` read).
+pub fn is_argument_get_opcode(instruction: WideInstruction) -> bool {
+    super::meaning::means(instruction, super::meaning::Meaning::ArgumentGet)
+}
+
 /// Whether `instruction` is a `Return` record.
 pub fn is_return_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_return()

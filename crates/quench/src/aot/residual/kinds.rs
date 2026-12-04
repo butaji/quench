@@ -5,11 +5,12 @@
 //! makes the program not residual, and the compile keeps its engine image.
 use super::trails::{self, LeTable};
 use quench_runtime::bytecode::{
-    Constant, Op, Operand, OperandKind, Traits, ValueStep, WideInstruction,
+    Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::meaning_residual::{
-    is_call_opcode, is_construct_opcode, is_define_array_element_opcode, is_jump_opcode,
-    is_load_const_opcode, is_make_closure_opcode, is_return_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_call_opcode, is_construct_opcode,
+    is_define_array_element_opcode, is_jump_opcode, is_load_const_opcode, is_make_closure_opcode,
+    is_return_opcode,
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
@@ -1452,10 +1453,9 @@ fn join_group(
 
 /// Whether `callee`'s code reads its arguments (`ArgumentsLength`, `ArgumentGet`), so its count is a fact of each copy.
 fn reads_arguments(bodies: &super::bodies::Bodies, callee: u32) -> bool {
-    bodies
-        .code(callee)
-        .iter()
-        .any(|instruction| matches!(instruction.op(), Op::ArgumentsLength | Op::ArgumentGet))
+    bodies.code(callee).iter().any(|instruction| {
+        is_arguments_length_opcode(*instruction) || is_argument_get_opcode(*instruction)
+    })
 }
 
 /// Regroups the split sites of each callee that needs them this round: one whose parameters or `this` joined to `Top`

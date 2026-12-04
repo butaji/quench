@@ -16,6 +16,7 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::staged::meaning;
+use quench_runtime::staged::meaning_residual;
 use quench_runtime::staged::sealed;
 use quench_runtime::staged::{
     Arguments, Callee, Domain, Invocation, NumberOperation, Operation, Overflow, Receiver,
@@ -708,13 +709,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
             _ if Operation::<u64, ()>::number_of(instruction).is_some() => {
                 return Err("a Number row of no numbers".into());
             }
-            Op::ArgumentsLength => match self.kinds.argc {
-                Argc::Count(count) => {
-                    Held::Number(code::constant(self.b, types::I32, count as i64), RANK_INT32)
-                }
-                _ => return Err("an arguments length of a function no single count reaches".into()),
-            },
-            Op::ArgumentGet => self.argument_get(state, instruction)?,
+            _ if meaning_residual::is_arguments_length_opcode(instruction) => {
+                let Argc::Count(count) = self.kinds.argc else {
+                    return Err("an arguments length of a function no single count reaches".into());
+                };
+                Held::Number(code::constant(self.b, types::I32, count as i64), RANK_INT32)
+            }
+            _ if meaning_residual::is_argument_get_opcode(instruction) => {
+                self.argument_get(state, instruction)?
+            }
             _ => Held::Known,
         })
     }

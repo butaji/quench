@@ -7,10 +7,11 @@ use super::kinds::{
 use super::reals;
 use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
-use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::bytecode::{Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::meaning_residual::{
-    is_binary_opcode, is_get_field_opcode, is_get_index_opcode, is_inc_dec_opcode,
-    is_load_const_opcode, is_load_this_opcode, is_move_opcode, is_unary_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_binary_opcode, is_get_field_opcode,
+    is_get_index_opcode, is_inc_dec_opcode, is_load_const_opcode, is_load_this_opcode,
+    is_move_opcode, is_unary_opcode,
 };
 use quench_runtime::staged::{
     Allocation, Domain, NegativeZero, NumberOperation, Overflow, numeric,
@@ -501,8 +502,8 @@ pub(super) fn value(
             binary(cx, pc, instruction, state)?
         }
         _ if is_load_this_opcode(instruction) => cx.this.clone(),
-        _ if instruction.op() == Op::ArgumentsLength => arguments_length(cx)?,
-        _ if instruction.op() == Op::ArgumentGet => argument_get(cx, state, instruction)?,
+        _ if is_arguments_length_opcode(instruction) => arguments_length(cx)?,
+        _ if is_argument_get_opcode(instruction) => argument_get(cx, state, instruction)?,
         _ => host_value(cx, state, rels, instruction)?,
     })
 }
