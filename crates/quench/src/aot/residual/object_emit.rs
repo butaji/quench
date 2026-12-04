@@ -48,7 +48,7 @@ impl Emitter<'_, '_> {
     }
 
     /// `bytes` for the object the instruction at `pc` builds. A function that owns its objects
-    /// (`heap::mark_regions`: none outlives its return) and builds this one at most once per
+    /// (`regions::mark_regions`: none outlives its return) and builds this one at most once per
     /// entry keeps it in its frame (lifetime = the activation, no arena call), whose address is
     /// one `lea` at each use rather than a register held across calls; others take the arena.
     pub(super) fn allocate(&mut self, pc: usize, bytes: usize) -> ir::Value {

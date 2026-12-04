@@ -89,7 +89,7 @@ unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
 /// Appends the value word `value` to the growing array whose record is at `array` (its length, the address of its
 /// values, their capacity: `residual::heap::GROWN_*`), moving its values to twice the room where they are full, and
 /// answers its new length. The values live in the arena: no function that owns its objects pushes
-/// (`residual::heap::mark_regions`), so no release frees them while the array lives.
+/// (`residual::regions::mark_regions`), so no release frees them while the array lives.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_array_push(array: *mut usize, value: u64) -> u32 {
     // SAFETY: as `move_values`'s; the run's one thread owns the arena.
