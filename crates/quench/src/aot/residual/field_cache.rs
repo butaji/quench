@@ -6,7 +6,7 @@
 //! (the must-analysis guarantees it).
 use super::kinds::Val;
 use quench_runtime::bitset::BitSet;
-use quench_runtime::bytecode::{ControlFlowLayout, FieldLookup, Traits, WideInstruction};
+use quench_runtime::bytecode::{ControlFlowLayout, Traits, WideInstruction};
 
 /// The table of one function: its forwarded fields (`keys`, by atom) and the available set on entry to each pc.
 pub(super) struct FieldCache {
@@ -128,13 +128,11 @@ fn marks(stores: &[Option<Store>]) -> (Vec<u32>, Vec<Option<usize>>, Vec<Option<
 /// The named field store at `pc`, if it is one: its atom, and whether it stores an object pointer to `this`.
 fn store(code: &[WideInstruction], states: &[Option<Vec<Val>>], pc: usize) -> Option<Store> {
     let instruction = code[pc];
-    let FieldLookup::Atom { atom, .. } = instruction.field_lookup()? else {
-        return None;
-    };
     let traits = instruction.op().traits();
     if !(traits.has(Traits::THIS_FIELD_STORE) || traits.has(Traits::NAMED_FIELD_WRITE)) {
         return None;
     }
+    let atom = instruction.atom_index();
     // A `this` store names its object by its op (its base is unused).
     let this_store = traits.has(Traits::THIS_FIELD_STORE);
     let kind = states[pc]

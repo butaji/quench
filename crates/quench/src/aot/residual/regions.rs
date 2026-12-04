@@ -4,7 +4,6 @@
 use super::heap::{Facts, written_object};
 use super::kinds::{FunctionKinds, Val};
 use quench_runtime::bytecode::{ImmediateRole, Traits, WideInstruction};
-use quench_runtime::staged::meaning_residual::is_get_field_opcode;
 
 /// Marks each function that owns the objects it and its callees allocate: one that constructs,
 /// whose parameters, `this` and return carry no object, so nothing it allocates is reachable
@@ -53,13 +52,15 @@ fn outlives(instruction: WideInstruction, state: &[Val], after: Option<&Option<V
 /// Whether `instruction` stores an object where it outlives the activation: an environment a capture writes, a
 /// closure's or an intrinsic's own field.
 fn stored_outside(instruction: WideInstruction, state: &[Val], facts: &Facts) -> bool {
-    let stored = state.get(usize::from(instruction.register_a())).is_some_and(holds_object);
-    stored
-        && (instruction.op().traits().has(Traits::CAPTURE_STORE)
-            || (instruction.op().field_store().is_some()
-                && written_object(instruction)
-                    .and_then(|object| state.get(usize::from(object)))
-                    .is_some_and(|target| facts.record(target).is_some())))
+    let stores_outside = instruction.op().traits().has(Traits::CAPTURE_STORE)
+        || (instruction.op().field_store().is_some()
+            && written_object(instruction)
+                .and_then(|object| state.get(usize::from(object)))
+                .is_some_and(|target| facts.record(target).is_some()));
+    stores_outside
+        && state
+            .get(usize::from(instruction.register_a()))
+            .is_some_and(holds_object)
 }
 
 /// Whether `instruction` reads an object that outlives the activation: one a global binding or a capture holds, or
@@ -71,14 +72,21 @@ fn reaches_outside(
     after: Option<&Option<Vec<Val>>>,
     facts: &Facts,
 ) -> bool {
+    let reads_record = matches!(
+        super::heap::field_lookup_if_role(instruction),
+        Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. })
+            if base
+                .register_index()
+                .and_then(|register| state.get(usize::from(register)))
+                .is_some_and(|target| facts.record(target).is_some())
+    );
     let loads_outside = instruction.op().loads_name()
         || instruction.op().traits().has(Traits::CAPTURE_LOAD)
-        || (is_get_field_opcode(instruction)
-            && state.get(usize::from(instruction.register_b())).is_some_and(|target| facts.record(target).is_some()));
+        || reads_record;
     loads_outside
-        && after
-            .and_then(Option::as_ref)
-            .and_then(|after| after.get(usize::from(instruction.register_a())))
+        && instruction
+            .defined_register()
+            .and_then(|reg| after.and_then(Option::as_ref)?.get(usize::from(reg)))
             .is_some_and(holds_object)
 }
 

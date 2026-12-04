@@ -359,7 +359,7 @@ fn copy_source(cx: &Context<'_>, pc: usize, key: u16) -> Option<usize> {
         .iter()
         .enumerate()
         .rev()
-        .find(|(_, instruction)| instruction.result_register() == key)?;
+        .find(|(_, instruction)| instruction.defined_register() == Some(key))?;
     let copies = meaning::is_move(*def) || meaning::is_inc_dec(*def) || meaning::is_to_numeric(*def);
     copies.then(|| usize::from(def.register_b()))
 }

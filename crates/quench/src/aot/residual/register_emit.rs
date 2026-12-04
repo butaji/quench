@@ -505,7 +505,7 @@ impl Emitter<'_, '_> {
             Some(Stepped::Value) if returning => self
                 .returned(&after, instruction.result_register())
                 .map(|()| true),
-            Some(Stepped::Value) => self.value_flow(pc, instruction.result_register()).map(|()| true),
+            Some(Stepped::Value) => self.value_flow(pc, instruction.defined_register()).map(|()| true),
             Some(Stepped::Control(flow)) => self.flow(pc, state, instruction, flow).map(|()| true),
             Some(Stepped::Call(site)) => {
                 let held = self.called(pc, state, instruction, site)?;
@@ -576,8 +576,8 @@ impl Emitter<'_, '_> {
     /// Realizes the jump after the value a row defined at `pc` into `result`. Where that jump leads to a conditional on
     /// `result`, the conditional is emitted here, in the value's own block (`fused`): its test reads the value the row
     /// produced, so a comparison branches without a boolean joined from its predecessors.
-    fn value_flow(&mut self, pc: usize, result: Register) -> Result<(), String> {
-        let Some(at) = self.fused(pc, result) else {
+    fn value_flow(&mut self, pc: usize, result: Option<Register>) -> Result<(), String> {
+        let Some(at) = result.and_then(|result| self.fused(pc, result)) else {
             return self.jump(pc, pc + 1);
         };
         let after = self.after(pc)?;

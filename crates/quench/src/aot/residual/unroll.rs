@@ -186,8 +186,11 @@ fn plan(
     (head, latch): (usize, usize),
 ) -> Option<Plan> {
     let test = code[head];
+    if !is_jump_binary_false_opcode(test) || shape.guarded {
+        return None;
+    }
     let exit = usize::try_from(test.jump_target()).ok()?;
-    if !is_jump_binary_false_opcode(test) || exit != latch + 1 || shape.guarded {
+    if exit != latch + 1 {
         return None;
     }
     let holds = comparison(test.binary_operator_field())?;

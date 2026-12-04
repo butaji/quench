@@ -140,7 +140,7 @@ impl Emitter<'_, '_> {
         }
         // The base's home: a register, or a local (a fused local read) past the registers.
         let registers = self.registers;
-        let base = match instruction.field_lookup() {
+        let base = match super::heap::field_lookup_if_role(instruction) {
             Some(FieldLookup::Atom { base, .. }) => base
                 .register_index()
                 .map(usize::from)
@@ -381,8 +381,7 @@ impl Emitter<'_, '_> {
             }
             // The async iterator of the interface's lines is the build's whole (`stdin_lines::async_iterator`).
             Some(Decoder::Names)
-                if self.after(pc)?.get(usize::from(instruction.result_register()))
-                    == Some(&Val::LineIterator) =>
+                if instruction.defined_register().is_some() && self.after(pc)?.get(usize::from(instruction.result_register())) == Some(&Val::LineIterator) =>
             {
                 return Ok(ClosedPlans::default());
             }

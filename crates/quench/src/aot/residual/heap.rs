@@ -495,6 +495,15 @@ pub(super) fn this_fields(code: &[WideInstruction]) -> Vec<u32> {
     atoms
 }
 
+/// The field lookup carried by `instruction` when its opcode has `ImmediateRole::FieldLookup`.
+pub(super) fn field_lookup_if_role(
+    instruction: WideInstruction,
+) -> Option<quench_runtime::bytecode::FieldLookup> {
+    (instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup)
+        .then(|| instruction.field_lookup())
+        .flatten()
+}
+
 /// The field of `this` that `instruction` reads or writes by name.
 pub(super) fn this_atom(instruction: WideInstruction) -> Option<u32> {
     if instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
@@ -502,7 +511,7 @@ pub(super) fn this_atom(instruction: WideInstruction) -> Option<u32> {
             .is_none()
             .then(|| instruction.atom_index());
     }
-    match instruction.field_lookup()? {
+    match field_lookup_if_role(instruction)? {
         quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }
             if base == quench_runtime::bytecode::FieldBase::THIS =>
         {

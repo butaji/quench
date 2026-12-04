@@ -7,7 +7,7 @@ use super::kinds::{self, Context, Val};
 use super::loop_forms::{self, Body, Form, Forms};
 use oxc_ast::ast::BinaryOperator;
 use quench_runtime::bytecode::{
-    ControlFlowLayout, Function, Traits, ValueStep, WideInstruction,
+    ControlFlowLayout, Function, Register, Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::meaning;
 
@@ -255,12 +255,13 @@ fn counter(
 ) -> Option<Counter> {
     let test = (head..=latch).find(|&pc| !meaning::is_load_capture(code[pc]))?;
     let instruction = code[test];
-    let exit = usize::try_from(instruction.jump_target()).ok()?;
-    let exits_past_latch = test < latch && exit > latch;
-    if !exits_past_latch
-        || instruction.op().value_step() != Some(ValueStep::CompareJump)
+    if instruction.op().value_step() != Some(ValueStep::CompareJump)
         || instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump
     {
+        return None;
+    }
+    let exit = usize::try_from(instruction.jump_target()).ok()?;
+    if !(test < latch && exit > latch) {
         return None;
     }
     let adjust = comparison_adjust(instruction.binary_operator_field())?;
@@ -402,6 +403,19 @@ fn accesses(
     Some(found)
 }
 
+fn index_registers(instruction: WideInstruction) -> Option<(Register, Register)> {
+    if instruction.op().stores_element() {
+        Some((instruction.register_b(), instruction.register_c()))
+    } else if meaning::is_get_index(instruction) {
+        Some((
+            instruction.operand_b().register_index()?,
+            instruction.operand_c().register_index()?,
+        ))
+    } else {
+        None
+    }
+}
+
 /// The access of `instruction` at `pc` to an array the body holds unchanged, at an int key that is a form of a head
 /// advancing by 0 or 1 per iteration.
 fn access(
@@ -412,8 +426,7 @@ fn access(
 ) -> Option<Access> {
     let forms = body.at(pc)?;
     let state = states.get(pc)?.as_deref()?;
-    let array = instruction.register_b();
-    let key = instruction.operand_c().register_index()?;
+    let (array, key) = index_registers(instruction)?;
     if !matches!(
         state.get(usize::from(array)),
         Some(Val::Array(..) | Val::Arrays(_))

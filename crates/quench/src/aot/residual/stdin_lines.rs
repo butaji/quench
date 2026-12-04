@@ -357,7 +357,7 @@ impl Emitter<'_, '_> {
 
 /// The frame slot of a named field read's base: its register, or the local past the `registers`; `None` for `this`.
 pub(super) fn base_slot(instruction: WideInstruction, registers: usize) -> Option<usize> {
-    let Some(FieldLookup::Atom { base, .. }) = instruction.field_lookup() else {
+    let Some(FieldLookup::Atom { base, .. }) = super::heap::field_lookup_if_role(instruction) else {
         return None;
     };
     base.register_index()
