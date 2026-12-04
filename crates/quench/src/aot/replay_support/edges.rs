@@ -181,8 +181,8 @@ pub(super) fn integer_digits(value: i64, put_digits: impl FnOnce(&[u8])) {
 }
 
 /// The text an error's message is built in (`quench_text_*`): arena bytes, its length and capacity, moved to a
-/// larger block as it fills.
-static mut TEXT: (*mut u8, usize, usize) = (core::ptr::null_mut(), 0, 0);
+/// larger block as it fills. The collector reads its block's word as a root.
+pub(super) static mut TEXT: (*mut u8, usize, usize) = (core::ptr::null_mut(), 0, 0);
 /// The capacity of a message's first block.
 const TEXT_FIRST_BYTES: usize = 64;
 
@@ -202,7 +202,7 @@ fn text_append(bytes: &[u8]) {
             capacity = (2 * capacity)
                 .max(length + bytes.len())
                 .max(TEXT_FIRST_BYTES);
-            let grown = super::arena::quench_arena_allocate(capacity);
+            let grown = super::arena::grow_allocate(capacity);
             if length > 0 {
                 core::ptr::copy_nonoverlapping(at, grown, length);
             }
@@ -251,13 +251,12 @@ pub unsafe extern "C" fn quench_text_end(length: *mut usize) -> *const u8 {
 const STRING_LENGTH_BYTES: usize = 8;
 
 /// Ends the text as a string value: an arena copy of its length word then its bytes (`kinds::Val::Str`).
-#[unsafe(no_mangle)]
-pub extern "C" fn quench_text_string() -> *const u8 {
+pub(super) extern "C" fn text_string() -> *const u8 {
     // SAFETY: the run's one thread owns the text, whose `written` bytes are at `at`; the copy has room for them past
     // its length word.
     unsafe {
         let (at, written, _) = TEXT;
-        let string = super::arena::quench_arena_allocate(STRING_LENGTH_BYTES + written);
+        let string = super::arena::arena_allocate(STRING_LENGTH_BYTES + written);
         string.cast::<usize>().write_unaligned(written);
         if written > 0 {
             core::ptr::copy_nonoverlapping(at, string.add(STRING_LENGTH_BYTES), written);
@@ -291,8 +290,7 @@ pub extern "C" fn quench_math_pow(base: f64, exponent: f64) -> f64 {
 ///
 /// # Safety
 /// `length` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn quench_number_fixed(
+pub(super) unsafe extern "C" fn number_fixed(
     value: f64,
     digits: i32,
     length: *mut usize,
@@ -312,8 +310,7 @@ pub unsafe extern "C" fn quench_number_fixed(
 ///
 /// # Safety
 /// `length` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn quench_number_precision(
+pub(super) unsafe extern "C" fn number_precision(
     value: f64,
     digits: i32,
     length: *mut usize,
@@ -473,7 +470,7 @@ pub extern "C" fn quench_text_number(value: f64) {
 /// `length` must be writable.
 unsafe fn arena_text(text: &[u8], written: usize, length: *mut usize) -> *const u8 {
     let bytes = text.get(..written).unwrap_or_default();
-    let copy = super::arena::quench_arena_allocate(bytes.len());
+    let copy = super::arena::arena_allocate(bytes.len());
     // SAFETY: the arena gives `bytes.len()` writable bytes at `copy`; `length` is the caller's.
     unsafe {
         core::ptr::copy_nonoverlapping(bytes.as_ptr(), copy, bytes.len());

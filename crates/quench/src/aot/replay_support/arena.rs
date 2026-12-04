@@ -1,7 +1,8 @@
-//! The object arena of a residual image (`aot::residual`): objects are bumped off the program
-//! break, and a function whose objects cannot outlive it (`residual::kinds::Analysis::regions`)
-//! marks the arena at entry and releases back to the mark at each return, so allocation is a
-//! bump and freeing a store, and the peak is the live objects', as in C that frees each one.
+//! The object arena of a residual image (`aot::residual`). A function whose objects cannot outlive it
+//! (`residual::regions::mark_regions`) marks the region arena at entry and releases back to the mark at each return:
+//! what it and its callees allocate meanwhile is bumped off the program break, and freeing it is a store. Every other
+//! object lives in the collected heap (`collector`), which frees it once nothing reaches it, so the peak is the live
+//! objects', as in C that frees each one.
 
 /// The bytes the break grows by at least, so a run of small objects grows it once per chunk.
 const CHUNK_BYTES: usize = 1 << 16;
@@ -12,16 +13,37 @@ const ALIGNMENT: usize = 8;
 /// which aborts (128 + SIGABRT).
 pub(super) const OUT_OF_MEMORY: i32 = 134;
 
-/// The next free byte and the end of the arena's memory.
+/// The region arena's start, its next free byte and the end of its memory.
+static mut BASE: usize = 0;
 static mut TOP: usize = 0;
 static mut END: usize = 0;
+/// The regions open: how many marks no release has closed. A throw past a region's return leaves one open until a
+/// release back to the arena's start, which no open region can have taken a mark above; meanwhile what is allocated
+/// stays in the region arena, which the collector reads as roots, and an outer release frees it only where it was
+/// allocated within that region.
+static mut OPEN: usize = 0;
 
-/// `bytes` of arena memory, aligned; the process ends where the system gives no more.
-#[unsafe(no_mangle)]
-pub extern "C" fn quench_arena_allocate(bytes: usize) -> *mut u8 {
+/// `bytes` of memory for a new object, aligned: the region arena's inside an open region (where the break moves
+/// contiguously), else the collected heap's, which may collect first; the process ends where the system gives no
+/// more.
+pub(super) extern "C" fn arena_allocate(bytes: usize) -> *mut u8 {
+    allocate_in(bytes, true)
+}
+
+/// `bytes` of memory to grow a buffer into, as `arena_allocate`'s but never collecting (`lower::Edge::collects`).
+pub(super) fn grow_allocate(bytes: usize) -> *mut u8 {
+    allocate_in(bytes, false)
+}
+
+/// `bytes` of memory, aligned, the collected heap's collecting first where `collects` and its budget is spent.
+#[inline(always)]
+fn allocate_in(bytes: usize, collects: bool) -> *mut u8 {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
+        if !super::system::CONTIGUOUS || OPEN == 0 {
+            return super::collector::allocate(size, collects);
+        }
         if TOP + size > END {
             refill(size);
         }
@@ -31,16 +53,14 @@ pub extern "C" fn quench_arena_allocate(bytes: usize) -> *mut u8 {
     }
 }
 
-/// Grows the arena by at least `size` bytes past its top.
+/// Grows the region arena by at least `size` bytes past its top.
 ///
 /// # Safety
 /// The run's one thread owns the arena.
+#[cold]
+#[inline(never)]
 unsafe fn refill(size: usize) {
     unsafe {
-        if !super::system::CONTIGUOUS {
-            TOP = super::system::grow(0);
-            END = TOP;
-        }
         start();
         let want = TOP + size.max(CHUNK_BYTES);
         END = super::system::grow(want);
@@ -50,24 +70,31 @@ unsafe fn refill(size: usize) {
     }
 }
 
-/// Starts the arena at the program break, once.
+/// Starts the region arena at the program break, once.
 ///
 /// # Safety
 /// The run's one thread owns the arena.
 unsafe fn start() {
     unsafe {
         if END == 0 {
-            TOP = super::system::grow(0);
+            BASE = super::system::grow(0);
+            TOP = BASE;
             END = TOP;
         }
     }
+}
+
+/// The region arena's live bytes, which the collector reads as roots: an object there may hold a heap object.
+pub(super) fn live_range() -> (usize, usize) {
+    // SAFETY: the run's one thread owns the arena.
+    unsafe { (BASE, TOP) }
 }
 
 /// The capacity, in values, of a growing array's first values: a run of small pushes grows it a few times.
 const FIRST_CAPACITY: usize = 4;
 
 /// Moves the values of the growing array `array` to a fresh arena block of `room` words, where its length (its
-/// values' count) is kept; answers the block. The old values stay in the arena until their region releases.
+/// values' count) is kept; answers the block. The old values stay until nothing reaches them (`collector`).
 ///
 /// # Safety
 /// `array` is a growing array's record of three words, and its values hold `length` words of `capacity`; the run's
@@ -75,7 +102,7 @@ const FIRST_CAPACITY: usize = 4;
 unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
     unsafe {
         let (length, values) = (*array, *array.add(1) as *mut u64);
-        let moved = quench_arena_allocate(room * 8) as *mut u64;
+        let moved = grow_allocate(room * 8) as *mut u64;
         // Word by word: the support object links no `memcpy`.
         for at in 0..length {
             *moved.add(at) = *values.add(at);
@@ -153,23 +180,26 @@ pub extern "C" fn quench_array_push_number(array: *mut usize, value: f64) -> u32
     quench_array_push(array, value.to_bits())
 }
 
-/// The arena's top, which `quench_arena_release` returns to.
+/// Opens a region: the region arena's top, which `quench_arena_release` returns to.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_arena_mark() -> usize {
     // SAFETY: the run's one thread owns the arena.
     unsafe {
         start();
+        OPEN += 1;
         TOP
     }
 }
 
-/// Frees every object allocated since `mark` was taken.
+/// Closes a region: frees every object allocated in the region arena since `mark` was taken.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_arena_release(mark: usize) {
     // SAFETY: the run's one thread owns the arena; memory past a mark in one region stays mapped.
     unsafe {
-        if super::system::CONTIGUOUS {
-            TOP = mark;
-        }
+        TOP = mark;
+        OPEN = match mark == BASE {
+            true => 0,
+            false => OPEN.saturating_sub(1),
+        };
     }
 }

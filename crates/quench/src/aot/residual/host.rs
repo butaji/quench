@@ -3,8 +3,12 @@
 //! calls, its arguments the guest's, and its arena one reserved region.
 #[path = "../replay_support/arena.rs"]
 mod arena;
+#[path = "../replay_support/collector.rs"]
+mod collector;
 #[path = "../replay_support/edges.rs"]
 mod edges;
+#[path = "../replay_support/frames.rs"]
+mod frames;
 #[path = "../replay_support/number_string.rs"]
 mod number_string;
 #[path = "../../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
@@ -80,7 +84,7 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         ),
         (
             "quench_arena_allocate",
-            arena::quench_arena_allocate as *const () as usize,
+            frames::quench_arena_allocate as *const () as usize,
         ),
         (
             "quench_arena_mark",
@@ -112,13 +116,13 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         ),
         (
             "quench_number_fixed",
-            edges::quench_number_fixed as *const () as usize,
+            frames::quench_number_fixed as *const () as usize,
         ),
         (
             "quench_number_precision",
-            edges::quench_number_precision as *const () as usize,
+            frames::quench_number_precision as *const () as usize,
         ),
-        ("quench_sites", unwind::quench_sites as *const () as usize),
+        ("quench_sites", frames::quench_sites as *const () as usize),
         ("quench_throw", unwind::quench_throw as *const () as usize),
         (
             "quench_text_begin",
@@ -146,7 +150,7 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         ),
         (
             "quench_text_string",
-            edges::quench_text_string as *const () as usize,
+            frames::quench_text_string as *const () as usize,
         ),
         (
             "quench_array_pop",

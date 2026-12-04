@@ -76,6 +76,8 @@ impl FunctionBuilderContext {
         status.clear();
         variables.clear();
         safepoints.clear();
+        safepoints.quiet_calls.clear();
+        safepoints.held_slots.clear();
         safepoints.make_alias_region = None;
     }
 
@@ -569,6 +571,28 @@ impl<'a> FunctionBuilder<'a> {
         self.func_ctx.ssa.stack_map_values_mut().insert(val);
     }
 
+    /// Quench: declares that the call `inst` can never collect, so it is no safepoint: no needs-stack-map value is
+    /// spilled around it and it has no stack map.
+    pub fn declare_call_cannot_collect(&mut self, inst: ir::Inst) {
+        self.func_ctx.safepoints.quiet_calls.insert(inst);
+    }
+
+    /// Quench: whether the function has a safepoint: a call no `declare_call_cannot_collect` named.
+    pub fn has_safepoint(&self) -> bool {
+        self.func.layout.blocks().any(|block| {
+            self.func.layout.block_insts(block).any(|inst| {
+                self.func.dfg.insts[inst].opcode().is_safepoint()
+                    && !self.func_ctx.safepoints.quiet_calls.contains(inst)
+            })
+        })
+    }
+
+    /// Quench: declares that the `words` pointer-sized words of the frame slot `slot` are read by a collector at
+    /// every safepoint of the function: each word is an entry of every stack map.
+    pub fn declare_slot_needs_stack_map(&mut self, slot: StackSlot, words: u32) {
+        self.func_ctx.safepoints.held_slots.push((slot, words));
+    }
+
     /// Creates a jump table in the function, to be used by [`br_table`](InstBuilder::br_table) instructions.
     pub fn create_jump_table(&mut self, data: JumpTableData) -> JumpTable {
         self.func.create_jump_table(data)
@@ -738,7 +762,7 @@ impl<'a> FunctionBuilder<'a> {
         // If we have any values that need inclusion in stack maps, then we need
         // to run our pass to spill those values to the stack at safepoints and
         // generate stack maps.
-        if !self.func_ctx.ssa.stack_map_values().is_empty() {
+        if !self.func_ctx.ssa.stack_map_values().is_empty() || !self.func_ctx.safepoints.held_slots.is_empty() {
             self.func_ctx.safepoints.run(
                 &mut self.func,
                 self.func_ctx.ssa.stack_map_values(),

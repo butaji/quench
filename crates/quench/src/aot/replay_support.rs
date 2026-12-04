@@ -29,10 +29,14 @@ mod system;
 
 #[path = "replay_support/arena.rs"]
 mod arena;
+#[path = "replay_support/collector.rs"]
+mod collector;
 #[path = "../modules/readline_rules.rs"]
 mod readline_rules;
 #[path = "replay_support/edges.rs"]
 mod edges;
+#[path = "replay_support/frames.rs"]
+mod frames;
 #[path = "replay_support/number_string.rs"]
 mod number_string;
 /// Standard input's lines, which only a residual image reads (`aot::residual`, bare targets alone).

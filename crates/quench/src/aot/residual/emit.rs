@@ -5,7 +5,6 @@ use super::kinds::{self, Context, FunctionKinds, RANK_INT32, RANK_NUMBER, Val};
 use super::lower::{EDGES, Edge, Key, Module, Variables};
 use super::builtins;
 use super::ops;
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, Rep};
 use quench_layers::engine::closed_code::{
     self as code,
@@ -51,7 +50,7 @@ pub(super) struct Emitter<'a, 'f> {
     pub(super) fields: super::field_cache::FieldCache,
     /// Whether a call was emitted at a pc the field table does not kill at (`note_call`); the function then fails.
     pub(super) call_unkilled: bool,
-    edges: Vec<Option<ir::FuncRef>>,
+    pub(super) edges: Vec<Option<ir::FuncRef>>,
     /// What `after` hands `kinds::transfer` to gather, which the lowering drops.
     scratch: std::cell::RefCell<kinds::Out>,
     /// The pc of the instruction being lowered: a call there is protected where a handler's range holds it.
@@ -150,12 +149,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.b.def_var(var, zero);
         }
         if self.index == self.module.analysis.entry {
-            self.edge_call(Edge::IgnoreSigpipe, &[]);
-            // A program that catches registers its site table, which a throw reads for the handler (`unwind`).
-            if self.module.caught.iter().any(|caught| *caught) {
-                let table = self.data.sites(self.b, self.module.pointer);
-                self.edge_call(Edge::Sites, &[table]);
-            }
+            self.entry_edges();
         }
         if self.kinds.region {
             let mark = self.edge_call(Edge::ArenaMark, &[])[0];
@@ -617,51 +611,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
         super::register_emit::widen(self.b, value, from, to)
     }
 
-    /// Calls the edge row `edge` with `arguments`: its results.
     /// Notes a call the emitter makes at the instruction being emitted: the field table must kill at it.
     pub(super) fn note_call(&mut self) {
         // An allocation (a closure, an array, an object literal) runs no guest code and writes only what it makes.
         let allocates = quench_runtime::staged::Allocation::decode(self.code[self.at], &[]).is_some();
         if !allocates && !self.fields.kills_at(self.at) {
             self.call_unkilled = true;
-        }
-    }
-
-    /// Calls the edge row `edge` with `arguments`: its results, and the headers reload after the call.
-    pub(super) fn edge_call(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
-        self.note_call();
-        let callee = self.edge_callee(edge);
-        let results = code::call(self.b, callee, arguments);
-        self.reload_headers();
-        results
-    }
-
-    /// The function reference of the edge row `edge`, imported into this function on first use.
-    pub(super) fn edge_callee(&mut self, edge: Edge) -> ir::FuncRef {
-        let index = edge as usize;
-        match self.edges[index] {
-            Some(callee) => callee,
-            None => {
-                let (_, params, returns) = EDGES[index];
-                let name = self
-                    .b
-                    .func
-                    .declare_imported_user_function(ir::UserExternalName::new(
-                        NATIVE_FUNCTION_NAMESPACE,
-                        index as u32,
-                    ));
-                let signature = self
-                    .b
-                    .import_signature(self.module.signature(params, returns));
-                let callee = self.b.import_function(ir::ExtFuncData {
-                    name: ir::ExternalName::user(name),
-                    signature,
-                    colocated: true,
-                    patchable: false,
-                });
-                self.edges[index] = Some(callee);
-                callee
-            }
         }
     }
 

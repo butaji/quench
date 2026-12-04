@@ -123,12 +123,18 @@ impl Emitter<'_, '_> {
                 let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
                 let table = self.data.table(self.b, entries, self.module.pointer);
                 let signature = self.b.import_signature(signature);
-                let result = code::table_call(self.b, (table, lowest), word, signature, &arguments);
+                let collects = self.targets_collect(targets);
+                let result = code::table_call(self.b, (table, lowest), word, (signature, collects), &arguments);
                 self.reload_headers();
                 self.call_held(first, &result)?
             }
         };
         self.conform(held, &self.returns_of(first), returns).map(Some)
+    }
+
+    /// Whether a call of any of `targets` may collect (`collects`).
+    fn targets_collect(&self, targets: &[Target]) -> bool {
+        targets.iter().any(|target| matches!(target, Target::Call(_, function) if self.collects(*function)))
     }
 
     /// The first method, the table's module function indices (one per class from the lowest class on) and the lowest

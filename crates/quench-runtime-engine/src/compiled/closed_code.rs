@@ -8,20 +8,10 @@ use crate::ext_traits::*;
 use cranelift_codegen::ir::{InstBuilder, condcodes::IntCC};
 use cranelift_frontend::FunctionBuilder;
 
-/// The code generator's entities a driver names: values, blocks, types, signatures, declarations.
-pub mod ir {
-    pub use cranelift_codegen::ir::immediates::Imm64;
-    pub use cranelift_codegen::ir::{
-        AbiParam, Block, BlockArg, ExtFuncData, ExternalName, FuncRef, Function, GlobalValue,
-        GlobalValueData, Signature, StackSlot, StackSlotData, StackSlotKind, Type,
-        UserExternalName, UserFuncName, Value, types,
-    };
-    pub use cranelift_codegen::isa::{CallConv, TargetFrontendConfig, TargetIsa};
-}
-/// The function builder a driver holds: its blocks and variables, and no instruction builder.
-pub mod frontend {
-    pub use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
-}
+pub mod frontend;
+pub mod ir;
+mod safepoints;
+pub use safepoints::{declare_roots, quiet_call};
 
 /// The integer constant `bits` of type `ty` (an int32, a word, a byte).
 pub fn constant(builder: &mut FunctionBuilder<'_>, ty: ir::Type, bits: i64) -> ir::Value {
@@ -255,8 +245,17 @@ pub fn call(
     callee: ir::FuncRef,
     arguments: &[ir::Value],
 ) -> Vec<ir::Value> {
-    let call = builder.ins().call(callee, arguments);
+    let call = call_site(builder, callee, arguments);
     builder.inst_results(call).to_vec()
+}
+
+/// The call instruction of `callee` with `arguments`.
+fn call_site(
+    builder: &mut FunctionBuilder<'_>,
+    callee: ir::FuncRef,
+    arguments: &[ir::Value],
+) -> cranelift_codegen::ir::Inst {
+    builder.ins().call(callee, arguments)
 }
 
 /// Calls `callee` where a handler protects the call (`try_call`): the call site names `landing` in the image's
@@ -380,12 +379,13 @@ pub fn dispatch(
 }
 
 /// Calls the function a class set's dispatch table `table` (one address per class from `lowest` on) holds for the
-/// class word `word` (the set is exact, so the word indexes an entry): one load and one indirect call.
+/// class word `word` (the set is exact, so the word indexes an entry): one load and one indirect call, a safepoint
+/// where `collects`.
 pub fn table_call(
     builder: &mut FunctionBuilder<'_>,
     (table, lowest): (ir::Value, i64),
     word: ir::Value,
-    signature: cranelift_codegen::ir::SigRef,
+    (signature, collects): (cranelift_codegen::ir::SigRef, bool),
     arguments: &[ir::Value],
 ) -> Vec<ir::Value> {
     let pointer = builder.func.dfg.value_type(table);
@@ -397,6 +397,9 @@ pub fn table_call(
     let bias = i32::try_from(lowest * bytes).unwrap_or(i32::MAX);
     let callee = builder.ins().load(pointer, flags, entry, -bias);
     let call = builder.ins().call_indirect(signature, callee, arguments);
+    if !collects {
+        builder.declare_call_cannot_collect(call);
+    }
     builder.inst_results(call).to_vec()
 }
 

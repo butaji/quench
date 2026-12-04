@@ -1,12 +1,78 @@
-//! The calls of known functions in a residual function: a direct call's arguments, as each parameter of the callee
-//! holds them, and its value, as its return holds it.
+//! The calls of a residual function: its edge rows (`lower::EDGES`) and the known functions it calls, a direct call's
+//! arguments, as each parameter of the callee holds them, and its value, as its return holds it.
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
+use super::lower::{EDGES, Edge};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::RegisterWindow;
 
+/// Bytes of the stack slot an argument's length is read from: the length is a 64-bit count.
+const LENGTH_SLOT_BYTES: u32 = 8;
+/// The alignment of that slot as a power of two: 2^3 bytes, a 64-bit word.
+const LENGTH_SLOT_ALIGN_SHIFT: u8 = 3;
+
 impl Emitter<'_, '_> {
+    /// The entry's first calls: SIGPIPE ignored, then the site table, which a throw reads for the handler (`unwind`)
+    /// and the collector for each frame's roots, with the image's root table (`collector`).
+    pub(super) fn entry_edges(&mut self) {
+        self.edge_call(Edge::IgnoreSigpipe, &[]);
+        let table = self.data.sites(self.b, self.module.pointer);
+        let roots = self.data.roots(self.b, self.module.pointer);
+        self.edge_call(Edge::Sites, &[table, roots]);
+    }
+
+    /// The address of a frame slot an edge row writes a text's length into (an out parameter).
+    pub(super) fn length_slot(&mut self) -> ir::Value {
+        let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
+            ir::StackSlotKind::ExplicitSlot,
+            LENGTH_SLOT_BYTES,
+            LENGTH_SLOT_ALIGN_SHIFT,
+        ));
+        code::slot_address(self.b, self.module.pointer, slot)
+    }
+
+    /// Calls the edge row `edge` with `arguments`: its results, and the headers reload after the call.
+    pub(super) fn edge_call(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
+        self.note_call();
+        let callee = self.edge_callee(edge);
+        let results = match edge.collects() {
+            true => code::call(self.b, callee, arguments),
+            false => code::quiet_call(self.b, callee, arguments),
+        };
+        self.reload_headers();
+        results
+    }
+
+    /// The function reference of the edge row `edge`, imported into this function on first use.
+    pub(super) fn edge_callee(&mut self, edge: Edge) -> ir::FuncRef {
+        let index = edge as usize;
+        match self.edges[index] {
+            Some(callee) => callee,
+            None => {
+                let (_, params, returns) = EDGES[index];
+                let name = self
+                    .b
+                    .func
+                    .declare_imported_user_function(ir::UserExternalName::new(
+                        NATIVE_FUNCTION_NAMESPACE,
+                        index as u32,
+                    ));
+                let signature = self
+                    .b
+                    .import_signature(self.module.signature(params, returns));
+                let callee = self.b.import_function(ir::ExtFuncData {
+                    name: ir::ExternalName::user(name),
+                    signature,
+                    colocated: true,
+                    patchable: false,
+                });
+                self.edges[index] = Some(callee);
+                callee
+            }
+        }
+    }
+
     /// A call of a known function with the registers of `window` and, for a constructor, its object.
     pub(super) fn call_function(
         &mut self,
@@ -36,12 +102,20 @@ impl Emitter<'_, '_> {
         // A call whose callee raises nothing (`kinds::FunctionKinds::throws`) needs no handler record.
         let throws = self.callee(function)?.throws != Val::Unset;
         let handler = self.handler(self.at).filter(|_| throws);
+        // A callee that never collects (`collects`) makes the call no safepoint: nothing is spilled around it.
+        let collects = self.collects(function);
         let result = match handler {
             Some(handler) => self.protected_call(callee_ref, &arguments, handler)?,
-            None => code::call(self.b, callee_ref, &arguments),
+            None if collects => code::call(self.b, callee_ref, &arguments),
+            None => code::quiet_call(self.b, callee_ref, &arguments),
         };
         self.reload_headers();
         self.call_held(function, &result)
+    }
+
+    /// Whether a call of `function` may collect (`collects`): it is then a safepoint.
+    pub(super) fn collects(&self, function: u32) -> bool {
+        self.module.collects.borrow().get(function as usize).copied().unwrap_or(true)
     }
 
     /// `function`'s index among the module's functions and its signature.

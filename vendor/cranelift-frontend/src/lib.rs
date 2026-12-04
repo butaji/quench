@@ -167,8 +167,14 @@ extern crate std;
 
 #[cfg(not(feature = "std"))]
 use hashbrown::{HashMap, HashSet};
+/// Quench: a fixed hasher, so a function compiles in the same instructions on every run (the embedder measures
+/// compilation in exact instruction counts).
 #[cfg(feature = "std")]
-use std::collections::{HashMap, HashSet};
+type FixedState = core::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
+#[cfg(feature = "std")]
+type HashMap<K, V> = std::collections::HashMap<K, V, FixedState>;
+#[cfg(feature = "std")]
+type HashSet<K> = std::collections::HashSet<K, FixedState>;
 
 pub use crate::frontend::{FuncInstBuilder, FunctionBuilder, FunctionBuilderContext};
 pub use crate::switch::Switch;

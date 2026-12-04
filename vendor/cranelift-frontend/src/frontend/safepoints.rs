@@ -409,6 +409,7 @@ impl LivenessAnalysis {
         &mut self,
         func: &mut Function,
         stack_map_values: &EntitySet<ir::Value>,
+        quiet_calls: &EntitySet<ir::Inst>,
         block_index: usize,
         record_safepoints: RecordSafepoints,
     ) {
@@ -450,7 +451,7 @@ impl LivenessAnalysis {
             // 3. If this instruction is a safepoint and we've been
             // asked to record safepoints, then do so.
             let opcode = func.dfg.insts[inst].opcode();
-            if record_safepoints == RecordSafepoints::Yes && opcode.is_safepoint() {
+            if record_safepoints == RecordSafepoints::Yes && opcode.is_safepoint() && !quiet_calls.contains(inst) {
                 self.record_safepoint(func, inst);
             }
 
@@ -491,7 +492,12 @@ impl LivenessAnalysis {
     }
 
     /// Run the liveness analysis on the given function.
-    pub fn run(&mut self, func: &mut Function, stack_map_values: &EntitySet<ir::Value>) {
+    pub fn run(
+        &mut self,
+        func: &mut Function,
+        stack_map_values: &EntitySet<ir::Value>,
+        quiet_calls: &EntitySet<ir::Inst>,
+    ) {
         self.clear();
         self.post_order.extend(self.dfs.post_order_iter(func));
         self.reserve_capacity(func);
@@ -530,7 +536,7 @@ impl LivenessAnalysis {
             // Process the block to compute its live-in set, but do not record
             // safepoints yet, as we haven't yet processed loop back edges (see
             // below).
-            self.process_block(func, stack_map_values, block_index, RecordSafepoints::No);
+            self.process_block(func, stack_map_values, quiet_calls, block_index, RecordSafepoints::No);
 
             // The live-in set for a block is the set of values that are still
             // live after the block's instructions have been processed.
@@ -553,7 +559,7 @@ impl LivenessAnalysis {
         // each safepoint instruction in each block, backwards from the block's
         // live-out set.
         for block_index in 0..self.post_order.len() {
-            self.process_block(func, stack_map_values, block_index, RecordSafepoints::Yes);
+            self.process_block(func, stack_map_values, quiet_calls, block_index, RecordSafepoints::Yes);
 
             debug_assert_eq!(
                 self.currently_live, self.live_ins[block_index],
@@ -643,6 +649,14 @@ pub(super) struct SafepointSpiller {
     liveness: LivenessAnalysis,
     stack_slots: StackSlots,
 
+    /// Quench: the calls the embedder declared can never collect (`FunctionBuilder::declare_call_cannot_collect`):
+    /// no safepoint, so no value is spilled around them and they have no stack map.
+    pub(super) quiet_calls: EntitySet<ir::Inst>,
+
+    /// Quench: the frame slots the embedder declared hold words a collector reads at every safepoint
+    /// (`FunctionBuilder::declare_slot_needs_stack_map`): each slot and its count of pointer-sized words.
+    pub(super) held_slots: Vec<(ir::StackSlot, u32)>,
+
     /// Optional embedder callback used to assign an alias region to the loads
     /// and stores emitted when spilling and reloading values that are live
     /// across safepoints.
@@ -662,6 +676,8 @@ impl SafepointSpiller {
         let SafepointSpiller {
             liveness,
             stack_slots,
+            quiet_calls: _,
+            held_slots: _,
             make_alias_region: _,
         } = self;
         liveness.clear();
@@ -684,7 +700,7 @@ impl SafepointSpiller {
         );
 
         self.clear();
-        self.liveness.run(func, stack_map_values);
+        self.liveness.run(func, stack_map_values, &self.quiet_calls);
         self.rewrite(func, pointer_type);
 
         log::trace!(
@@ -731,7 +747,7 @@ impl SafepointSpiller {
     ///
     /// This will additionally assign stack slots to needs-stack-map values, if
     /// no such assignment has already been made.
-    fn rewrite_safepoint(&mut self, func: &mut Function, inst: ir::Inst) {
+    fn rewrite_safepoint(&mut self, func: &mut Function, inst: ir::Inst, pointer_type: ir::Type) {
         log::trace!(
             "rewriting:   found safepoint: {inst:?}: {}",
             func.dfg.display_inst(inst)
@@ -762,6 +778,18 @@ impl SafepointSpiller {
                     offset: 0,
                 },
             );
+        }
+        for (slot, words) in &self.held_slots {
+            for word in 0..*words {
+                func.dfg.append_user_stack_map_entry(
+                    inst,
+                    ir::UserStackMapEntry {
+                        ty: pointer_type,
+                        slot: *slot,
+                        offset: word * pointer_type.bytes(),
+                    },
+                );
+            }
         }
     }
 
@@ -944,7 +972,7 @@ impl SafepointSpiller {
                 // map entries for the needs-stack-map values that are live
                 // across it.
                 if self.liveness.safepoints.contains_key(&inst) {
-                    self.rewrite_safepoint(func, inst);
+                    self.rewrite_safepoint(func, inst, pointer_type);
 
                     // If this safepoint is also a branch (i.e. a `try_call`),
                     // then values it passes along its edges must be reloaded

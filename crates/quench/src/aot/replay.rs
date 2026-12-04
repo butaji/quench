@@ -12,7 +12,7 @@ use quench_layers::engine::closed_code::{
     ir::{self, AbiParam, types},
 };
 use quench_layers::engine::{
-    NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction, NativeFunctionAddress,
+    NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeDataAddress, NativeFunction, NativeFunctionAddress,
     emit_native_module_for,
 };
 use quench_runtime::vm::jit_backend::NativeTarget;
@@ -236,6 +236,8 @@ pub(super) struct Data {
     cells: Vec<Option<u32>>,
     /// The record the image's site table fills (`sites`), once its functions are compiled.
     pub(super) sites: Option<u32>,
+    /// The record of the image's root table (`roots`), which `finish_roots` fills once every cell is named.
+    roots: Option<u32>,
     /// The global value of each record in the function `symbols_of` names (`symbol`): one per record and
     /// function, so each use's address is the same instruction, which the optimizer merges.
     symbols: Vec<Option<ir::GlobalValue>>,
@@ -329,6 +331,51 @@ impl Data {
             (records.len() - 1) as u32
         });
         self.symbol(builder, index, pointer)
+    }
+
+    /// The address of the image's root table: a count, then each writable record's start and end
+    /// (`collector::quench_heap_start`), which `finish_roots` fills once the entry's functions name every cell.
+    pub(crate) fn roots(&mut self, builder: &mut FunctionBuilder<'_>, pointer: ir::Type) -> ir::Value {
+        let records = &mut self.records;
+        let index = *self.roots.get_or_insert_with(|| {
+            records.push(NativeData {
+                name: "quench_residual_roots".to_owned(),
+                bytes: Vec::new(),
+                alignment: std::mem::size_of::<u64>() as u64,
+                writable: false,
+                function_addresses: Vec::new(),
+                data_addresses: Vec::new(),
+            });
+            (records.len() - 1) as u32
+        });
+        self.symbol(builder, index, pointer)
+    }
+
+    /// Fills the root table (`roots`) with every writable record's start and end.
+    pub(crate) fn finish_roots(&mut self) {
+        /// Words of a range in the root table: its start and end.
+        const RANGE_WORDS: usize = 2;
+        let Some(table) = self.roots else { return };
+        let word = std::mem::size_of::<u64>();
+        let cells: Vec<(u32, usize)> = self
+            .records
+            .iter()
+            .enumerate()
+            .filter(|(_, record)| record.writable)
+            .map(|(index, record)| (index as u32, record.bytes.len()))
+            .collect();
+        let mut bytes = vec![0; word * (1 + RANGE_WORDS * cells.len())];
+        bytes[..word].copy_from_slice(&(cells.len() as u64).to_ne_bytes());
+        let mut addresses = Vec::new();
+        for (at, (data, length)) in cells.into_iter().enumerate() {
+            let offset = (word * (1 + RANGE_WORDS * at)) as u32;
+            addresses.push(NativeDataAddress { offset, data, addend: 0 });
+            addresses.push(NativeDataAddress { offset: offset + word as u32, data, addend: length as i64 });
+        }
+        if let Some(record) = self.records.get_mut(table as usize) {
+            record.bytes = bytes;
+            record.data_addresses = addresses;
+        }
     }
 
     /// The address of the image's site table (`jit_backend::code_sites`), a record the link fills once every function
