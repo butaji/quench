@@ -685,19 +685,22 @@ impl Emitter<'_, '_> {
             }
             callee => return Err(format!("a construction of {callee:?}")),
         };
-        let object = self.allocate(pc, self.module.analysis.object_bytes(class));
-        self.tag(object, class);
+        // The object is the class of the copy that runs (`heap::construct`), whose origin's prototype holds its defaults.
+        let bodies = &self.module.analysis.bodies;
+        let body = bodies.callee(self.index, pc, class);
+        let object = self.allocate(pc, self.module.analysis.object_bytes(body));
+        self.tag(object, body);
         // The fields its prototype holds `null` for start as `null` (`heap::Facts::defaults`).
         let facts = &self.module.analysis.facts;
         let defaults = facts
             .defaults
-            .get(class as usize)
+            .get(bodies.origin(body))
             .into_iter()
             .flatten()
-            .filter_map(|atom| facts.field(class, *atom))
+            .filter_map(|atom| facts.field(body, *atom))
             .map(|(index, kind)| {
                 (
-                    self.module.analysis.field_offset(class, index),
+                    self.module.analysis.field_offset(body, index),
                     kind.clone(),
                 )
             })
@@ -707,7 +710,6 @@ impl Emitter<'_, '_> {
             let place = super::object_emit::place(offset, &kind)?;
             quench_layers::engine::closed::field_write(self.b, object, place, null);
         }
-        let body = self.module.analysis.bodies.callee(self.index, pc, class);
         self.call_function(state, body, record, Some(object), window)?;
         Ok(Held::Pointer(object))
     }

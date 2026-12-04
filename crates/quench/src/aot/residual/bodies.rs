@@ -139,6 +139,12 @@ impl Bodies {
         self.origin[function as usize] as usize
     }
 
+    /// Each specialized copy (`copies`, not the closures a copy makes) with the program function it copies.
+    pub(super) fn copy_origins(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        (self.own..self.own + self.copies.len())
+            .map(|function| (function, self.origin(function as u32)))
+    }
+
     /// The function a call at (`caller`, `pc`) of `callee` runs: the site's copy where it has one.
     pub(super) fn callee(&self, caller: u32, pc: usize, callee: u32) -> u32 {
         let Some(site) = self.clones.iter().find(|clone| {

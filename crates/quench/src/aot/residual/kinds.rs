@@ -1199,6 +1199,7 @@ fn analyze_bodies(
     *functions.get_mut(entry as usize).ok_or("no module body")? =
         Some(FunctionKinds::called(params, Val::Undefined));
     let mut facts = super::heap::Facts::new(bodies.count(), bodies.classes(), entry);
+    super::heap::share_prototypes(&mut facts, bodies.copy_origins());
     super::stdin_lines::link(program, entry, &mut facts);
     let mut reach = Reach::default();
     let mut reuse = super::reuse::Reuse::default();
