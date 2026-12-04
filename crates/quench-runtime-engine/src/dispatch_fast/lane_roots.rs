@@ -210,6 +210,7 @@ impl Vm {
         registers.set_env(Value::DELETED);
         registers.set_capture(std::ptr::null());
         let tiers_run = self.tiers_run_in_lanes();
+        let ahead_rebinds = self.programs.ahead_images(program, code).is_some();
         let (views, constants) = self.programs.lane_tables(program);
         let (views, constants) = (std::ptr::from_ref(views), std::ptr::from_ref(constants));
         LaneContext {
@@ -235,6 +236,7 @@ impl Vm {
             script_calls,
             script_constructs,
             tiers_run,
+            ahead_rebinds,
             // `script_calls` starts on only where `inline_calls` is.
             returns_script_frame: false,
             instance: Value::DELETED,

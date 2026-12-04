@@ -222,16 +222,23 @@ pub(crate) unsafe fn body_call_status(context: u64, call_pc: u64) -> (u64, bool)
 /// With `body-leave` tracing, names a body helper's call that did not complete in place.
 fn note_call_status(cx: *mut LaneContext, helper: &str, call_pc: u64, status: u64) {
     if status != LANE_CALL_COMPLETED && quench_runtime::trace::Channel::BodyLeave.on() {
-        let why = if status == LANE_CALL_MISSED {
-            super::lane_body_stats::take_decline()
-        } else {
-            ""
-        };
-        eprintln!(
-            "QUENCH_CALL_STATUS helper={helper} function={} pc={call_pc} status={status} why={why}",
-            running_function_in_lane(cx)
-        );
+        trace_call_status(cx, helper, call_pc, status);
     }
+}
+
+/// `note_call_status`'s line, kept out of the helpers' frames: only a traced run reaches it.
+#[cold]
+#[inline(never)]
+fn trace_call_status(cx: *mut LaneContext, helper: &str, call_pc: u64, status: u64) {
+    let why = if status == LANE_CALL_MISSED {
+        super::lane_body_stats::take_decline()
+    } else {
+        ""
+    };
+    eprintln!(
+        "QUENCH_CALL_STATUS helper={helper} function={} pc={call_pc} status={status} why={why}",
+        running_function_in_lane(cx)
+    );
 }
 
 /// `body_call_helper` with the context of the running body, which a native callee's frame made the
@@ -262,7 +269,10 @@ fn body_call(cx: *mut LaneContext, call: &BodyCall) -> (u64, bool) {
     let Some(target) = body_call_target_in_lane(cx, vm, callee, call.link()) else {
         return super::native_calls::body_native_call_in_lane(cx, call, callee, receiver);
     };
-    super::proven_callees::rebind_body_call(cx, vm, call.argc(), target);
+    // SAFETY: the context is the running lane's.
+    if unsafe { (*cx).ahead_rebinds } {
+        super::proven_callees::rebind_body_call(cx, vm, call.argc(), target);
+    }
     // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
     unsafe {
         crate::compiled::direct_callee::rebind_region_call(cx, vm, call.ip, call.argc(), &*target)
@@ -705,14 +715,34 @@ fn body_activate_in_lane(
     if record_late_call(cx, call.ip, target, call.argc()) {
         return miss(unsafe { vm(cx) }, Miss::Callee);
     }
-    let refused = || miss(unsafe { vm(cx) }, Miss::NoActivationRoom);
     let registers = if how.plain {
         call.push_plain(cx, target, this, constructs)
-    } else if how.keeping {
+    } else {
+        match activate_form_in_lane(cx, call, target, this, constructs, how) {
+            Some(registers) => registers,
+            None => return miss(unsafe { vm(cx) }, Miss::NoActivationRoom),
+        }
+    };
+    body_run_in_lane(cx, call, target, this, constructs, registers)
+}
+
+/// `body_activate_in_lane`'s keeping and environment forms, outlined so that the plain form, which every
+/// helper call of a body's ordinary call makes, keeps a small frame: the activation's registers, or `None`
+/// where the form's room refused it.
+#[inline(never)]
+fn activate_form_in_lane(
+    cx: *mut LaneContext,
+    call: &BodyCall,
+    target: &ScriptCallTarget,
+    this: Value,
+    constructs: bool,
+    how: CallActivation<bool>,
+) -> Option<Registers> {
+    if how.keeping {
         // The activation the lane's own call makes where values are kept or gathered.
         let mut gathered = Gathered::new();
         let arguments = call.kept(&mut gathered);
-        match activate_keeping_in_lane::<false>(
+        return activate_keeping_in_lane::<false>(
             cx,
             call.registers,
             call.ip,
@@ -721,30 +751,26 @@ fn body_activate_in_lane(
             this,
             constructs,
             None,
-        ) {
-            Ok(pushed) => pushed.0,
-            Err(_) => return refused(),
-        }
-    } else {
-        debug_assert!(
-            how.environment,
-            "activation_form admits one of the three forms"
-        );
-        // SAFETY: the call's values are registers of the running function.
-        let values = unsafe { call.values() };
-        match activate_environment_in_lane(
-            cx,
-            call.registers,
-            call.ip,
-            target,
-            &values,
-            (this, constructs),
-        ) {
-            Ok(pushed) => pushed.0,
-            Err(_) => return refused(),
-        }
-    };
-    body_run_in_lane(cx, call, target, this, constructs, registers)
+        )
+        .ok()
+        .map(|pushed| pushed.0);
+    }
+    debug_assert!(
+        how.environment,
+        "activation_form admits one of the three forms"
+    );
+    // SAFETY: the call's values are registers of the running function.
+    let values = unsafe { call.values() };
+    activate_environment_in_lane(
+        cx,
+        call.registers,
+        call.ip,
+        target,
+        &values,
+        (this, constructs),
+    )
+    .ok()
+    .map(|pushed| pushed.0)
 }
 
 /// The run of the activation a body's call pushed at `registers` by the target's own body, warmed

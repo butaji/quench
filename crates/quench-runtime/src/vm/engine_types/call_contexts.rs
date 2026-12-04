@@ -127,6 +127,10 @@ pub struct LaneContext {
     /// execution mode, memory policy and JIT mode hold for the whole run, so a call reads this
     /// instead of asking the policy again.
     pub tiers_run: bool,
+    /// Whether the run's program has a loaded ahead-of-time image, which is what a body call's rebind of
+    /// an image record serves (`proven_callees::rebind_body_call`). Decided once when the run starts: a
+    /// program with no image has no record to rebind, so its calls skip the rebind.
+    pub ahead_rebinds: bool,
     /// Whether a return completes a script frame the run entered from a Wasm export
     /// (`lane_return_script_frame`): script calls on and inline calls off, kept by
     /// `lane_set_script_calls`, which every switch of the two makes after setting

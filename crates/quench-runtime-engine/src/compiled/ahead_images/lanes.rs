@@ -253,10 +253,7 @@ impl Vm {
             || quench_runtime::trace::Channel::AotLanes.on())
             && quench_runtime::trace::Channel::BodyLeave.on()
         {
-            eprintln!(
-                "QUENCH_REBIND function={function} pc={pc} callee={} {why}",
-                target.function
-            );
+            trace_rebind(function, pc, target.function, why);
         }
     }
 
@@ -355,10 +352,9 @@ impl Vm {
     }
 }
 
-
-
-
-
-
-
-
+/// `rebind_ahead_call`'s trace line: only a traced run reaches it, so it is kept out of the helpers' frames.
+#[cold]
+#[inline(never)]
+fn trace_rebind(function: u32, pc: u32, callee: u32, why: &str) {
+    eprintln!("QUENCH_REBIND function={function} pc={pc} callee={callee} {why}");
+}
