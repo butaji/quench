@@ -40,9 +40,12 @@ pub(super) struct Bodies {
     /// The program function each function is: itself, or for a specialized copy past the program's own, the one
     /// it copies (`Specialized`).
     origin: Vec<u32>,
-    /// The specialized copies: each call site (caller, pc) whose callee runs as its own copy, the function past the
-    /// program's own at its index; the copies of the closures they make follow.
+    /// The specialized copies: each call site (caller, pc) whose callee runs as its own copy of its group
+    /// (`Specialized::group`), the function past the program's own at its index; the copies of the closures they make
+    /// follow.
     clones: Vec<Specialized>,
+    /// The distinct copies of `clones`, one per (callee, group), in index order (`callee` past the program's own).
+    copies: Vec<Specialized>,
     /// The program's own functions.
     own: usize,
     /// Whether the last unfolding spliced a callee that makes a call: its call is a new call site the next round may
@@ -54,13 +57,25 @@ pub(super) struct Bodies {
 pub(super) type ProgramPc = (u32, u32);
 
 /// A call site whose arguments' kinds differ from the callee's other calls' (`kinds::Out::splits`): the callee
-/// runs there as a copy of its own, specialized to the site's kinds (Futamura: one residual per Static input),
-/// rather than one function whose parameters join to no kind.
+/// runs there as a copy of its own, specialized to the kinds of its group, rather than one function whose parameters
+/// join to no kind. The sites of one group share the copy; `group` is the first site of the group, which names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Specialized {
     pub(super) caller: u32,
     pub(super) pc: u32,
     pub(super) callee: u32,
+    pub(super) group: (u32, u32),
+}
+
+/// The distinct copies `sites` need: one per (callee, group).
+pub(super) fn copies_of(sites: &[Specialized]) -> Vec<Specialized> {
+    let mut copies: Vec<Specialized> = Vec::new();
+    for site in sites {
+        if !copies.iter().any(|copy| (copy.callee, copy.group) == (site.callee, site.group)) {
+            copies.push(*site);
+        }
+    }
+    copies
 }
 
 impl Bodies {
@@ -70,8 +85,9 @@ impl Bodies {
         let own = program.function_count();
         let field_sites: Vec<FieldSite> = program.field_sites.iter().copied().collect();
         let body = |index: u32| body_of(program, &field_sites, index);
+        let copies = copies_of(clones);
         let mut origin: Vec<u32> = (0..own as u32)
-            .chain(clones.iter().map(|clone| clone.callee))
+            .chain(copies.iter().map(|copy| copy.callee))
             .collect();
         let (mut code, mut sites): (Vec<Vec<WideInstruction>>, Vec<Vec<ProgramPc>>) =
             origin.iter().map(|index| body(*index)).unzip();
@@ -92,6 +108,7 @@ impl Bodies {
             origin: origin.clone(),
             sites,
             clones: clones.to_vec(),
+            copies,
             own,
             exposes_calls: false,
             literals: literals(&code),
@@ -124,11 +141,14 @@ impl Bodies {
 
     /// The function a call at (`caller`, `pc`) of `callee` runs: the site's copy where it has one.
     pub(super) fn callee(&self, caller: u32, pc: usize, callee: u32) -> u32 {
-        self.clones
+        let Some(site) = self.clones.iter().find(|clone| {
+            (clone.caller, clone.pc as usize, clone.callee) == (caller, pc, callee)
+        }) else {
+            return callee;
+        };
+        self.copies
             .iter()
-            .position(|clone| {
-                (clone.caller, clone.pc as usize, clone.callee) == (caller, pc, callee)
-            })
+            .position(|copy| (copy.callee, copy.group) == (site.callee, site.group))
             .map_or(callee, |at| (self.own + at) as u32)
     }
 
