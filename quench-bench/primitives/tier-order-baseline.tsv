@@ -1,8 +1,8 @@
 # R-bs tier-order baseline (exact Ir, measured on fb66f41eb0, lowered at b6436ba89a, 2026-12-04). Shrink-only.
 # name	n	bjit/nojit	ujit/bjit	default/min(nojit,bjit)
 # A ratio above 1.05 is a known tier-order violation; tools/tier-order-check.sh fails if it grows.
-p13_cons_list	2	0.995	1.02	1.098
-p65_nullable_walk	3	0.988	1.01	1.066
+p13_cons_list	2	0.995	1.02	0.170
+p65_nullable_walk	3	0.988	1.01	0.074
 p66_hot_leaf	3	1.00	1.00	1.00
 p67_osr_in_loop	20	1.00	1.00	1.00
 p68_kind_flip	30	1.00	1.00	1.00

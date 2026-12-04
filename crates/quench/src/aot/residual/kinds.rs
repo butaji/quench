@@ -1318,7 +1318,13 @@ fn solve_round(
             continue;
         }
         let first = out.calls.len();
-        let solved = solve((program, bodies), index, current, functions, facts, out)?;
+        let mut solved = solve((program, bodies), index, current, functions, facts, out)?;
+        // A late round widens what a function answers against its last answer, as it widens its joins: a recursion
+        // whose result grows a step a round (`1 + f(tail)`) would otherwise never settle.
+        if LATE_WIDENING.with(std::cell::Cell::get) {
+            solved.returns = current.returns.join(&solved.returns);
+            solved.throws = current.throws.join(&solved.throws);
+        }
         // The solve read the signatures as they stood before its own: a change of its own is one it did not read.
         let signed = (&solved.returns, &solved.throws) != (&current.returns, &current.throws);
         reuse.keep(index, (facts, bodies.captures(index as u32)), &solved, out.calls[first..].to_vec());
