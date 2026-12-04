@@ -199,12 +199,7 @@ impl Emitter<'_, '_> {
         }
         let words = 1 + facts.env.get(self.index as usize).map_or(0, Vec::len);
         let bound = facts.bound(self.index);
-        let size = code::constant(
-            self.b,
-            self.module.pointer,
-            (words * super::heap::FIELD_BYTES) as i64,
-        );
-        let record = self.edge_call(Edge::ArenaAllocate, &[size])[0];
+        let record = self.arena_object(words * super::heap::FIELD_BYTES);
         let maker = match bound {
             true => {
                 let var = self.vars.get(self.b, Key::Environment);

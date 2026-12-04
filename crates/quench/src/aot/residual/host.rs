@@ -34,6 +34,12 @@ mod utf8;
 
 use std::sync::OnceLock;
 
+/// The collected heap's class of a new object of `bytes` (`collector::small_class`), which a site of static size
+/// passes the bump row (`arena::quench_arena_bump`).
+pub(super) fn allocation_class(bytes: usize) -> Option<usize> {
+    collector::small_class(bytes, true)
+}
+
 /// The guest's arguments after its entry (`process.argv.slice(2)`).
 static ARGUMENTS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
 
@@ -49,7 +55,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 32] = [
+    let rows: [(&str, usize); 33] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -85,6 +91,10 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         (
             "quench_arena_allocate",
             frames::quench_arena_allocate as *const () as usize,
+        ),
+        (
+            "quench_arena_bump",
+            arena::quench_arena_bump as *const () as usize,
         ),
         (
             "quench_arena_mark",
