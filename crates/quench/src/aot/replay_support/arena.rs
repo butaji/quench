@@ -60,6 +60,27 @@ fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
     }
 }
 
+/// `bytes` of memory for a new object of the collected heap's class `class` (`collector::small_class`, which the
+/// site's compile read off its static size), where neither arena must grow: the region arena's next bytes inside an
+/// open region, else the class's next free cell. Null where the arena or the class's run is spent: the site then
+/// calls `quench_arena_allocate`, which may collect. This row never collects, so its call is no safepoint.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_arena_bump(bytes: usize, class: usize) -> *mut u8 {
+    // SAFETY: the run's one thread owns the arena.
+    unsafe {
+        if !super::system::CONTIGUOUS || OPEN == 0 {
+            return super::collector::bump(class);
+        }
+        let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
+        if TOP + size > END {
+            return core::ptr::null_mut();
+        }
+        let object = TOP;
+        TOP += size;
+        object as *mut u8
+    }
+}
+
 /// Grows the region arena by at least `size` bytes past its top.
 ///
 /// # Safety

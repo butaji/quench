@@ -47,8 +47,30 @@ impl Emitter<'_, '_> {
             self.b.declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
             return code::slot_address(self.b, self.module.pointer, slot);
         }
-        let size = code::constant(self.b, self.module.pointer, bytes as i64);
-        self.edge_call(Edge::ArenaAllocate, &[size])[0]
+        self.arena_object(bytes)
+    }
+
+    /// `bytes` of arena memory for a new object: the bump row with the class its static size takes, where neither
+    /// arena must grow (`arena::quench_arena_bump`), else the allocating row, which may collect. The class is the
+    /// size's fact, read when the site compiles, so the run neither computes it nor enters the collecting stub.
+    pub(super) fn arena_object(&mut self, bytes: usize) -> ir::Value {
+        let pointer = self.module.pointer;
+        let size = code::constant(self.b, pointer, bytes as i64);
+        let Some(class) = super::host::allocation_class(bytes) else {
+            return self.edge_call(Edge::ArenaAllocate, &[size])[0];
+        };
+        let class = code::constant(self.b, pointer, class as i64);
+        let bumped = self.edge_call(Edge::ArenaBump, &[size, class])[0];
+        let (have, grow, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let object = self.b.append_block_param(done, pointer);
+        code::branch(self.b, bumped, have, grow);
+        self.b.switch_to_block(have);
+        code::jump(self.b, done, &[bumped]);
+        self.b.switch_to_block(grow);
+        let grown = self.edge_call(Edge::ArenaAllocate, &[size])[0];
+        code::jump(self.b, done, &[grown]);
+        self.b.switch_to_block(done);
+        object
     }
 
     /// The address of element `index` of the array literal at `site`, and the element's kind.

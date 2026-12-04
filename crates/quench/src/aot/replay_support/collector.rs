@@ -156,11 +156,9 @@ pub(super) fn allocate(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
     // SAFETY: the run's one thread owns the heap.
     unsafe {
         let heap = &mut *core::ptr::addr_of_mut!(HEAP);
-        let words = (bytes + WORD_BYTES - 1) >> WORD_SHIFT;
-        let Some(class) = CLASS_OF.get(words).map(|class| usize::from(*class)) else {
-            return heap.large(words << WORD_SHIFT, collects, scanned);
+        let Some(class) = small_class(bytes, scanned) else {
+            return heap.large(((bytes + WORD_BYTES - 1) >> WORD_SHIFT) << WORD_SHIFT, collects, scanned);
         };
-        let class = if scanned { class } else { class + CLASSES };
         let cursor = heap.cursor.as_mut_ptr().add(class);
         if *cursor >= *heap.end.as_ptr().add(class) {
             heap.refill(class, collects);
@@ -168,6 +166,34 @@ pub(super) fn allocate(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
         let cell = *cursor;
         *cursor = cell + class_bytes(class);
         clear(cell, class_bytes(class));
+        cell as *mut u8
+    }
+}
+
+/// The class index (either half of `KINDS`) an object of `bytes` takes, where it is small: what `allocate` reads at
+/// run time, which a site whose size is static knows when it is compiled (`arena::quench_arena_bump`).
+#[inline(always)]
+pub(super) fn small_class(bytes: usize, scanned: bool) -> Option<usize> {
+    let words = (bytes + WORD_BYTES - 1) >> WORD_SHIFT;
+    let class = usize::from(*CLASS_OF.get(words)?);
+    Some(if scanned { class } else { class + CLASSES })
+}
+
+/// The next cell of `class` where its cursor has one, zeroed (`clear`), else null: `allocate`'s fast path, which
+/// never collects.
+#[inline(always)]
+pub(super) fn bump(class: usize) -> *mut u8 {
+    // SAFETY: the run's one thread owns the heap; `class` is a class index.
+    unsafe {
+        let heap = &mut *core::ptr::addr_of_mut!(HEAP);
+        let cursor = heap.cursor.as_mut_ptr().add(class);
+        let size = class_bytes(class);
+        if *cursor >= *heap.end.as_ptr().add(class) {
+            return core::ptr::null_mut();
+        }
+        let cell = *cursor;
+        *cursor = cell + size;
+        clear(cell, size);
         cell as *mut u8
     }
 }
