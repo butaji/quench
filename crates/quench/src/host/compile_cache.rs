@@ -41,15 +41,21 @@ pub(crate) struct CompileCache {
     build: u64,
 }
 
+/// The user's cache directory (`XDG_CACHE_HOME` when non-empty, else `$HOME/.cache`).
+pub(crate) fn cache_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_CACHE_HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|home| !home.is_empty())
+                .map(|home| PathBuf::from(home).join(DEFAULT_CACHE_HOME))
+        })
+}
+
 impl CompileCache {
     pub(crate) fn from_environment() -> Self {
-        let directory = std::env::var_os("XDG_CACHE_HOME") // AUDIT(TOD-2544 #8) open work order (do it, then delete this comment; never delete it unfixed): replace this lookup with the one shared cache_home(); its empty-string rule is settled there
-            .filter(|home| !home.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(DEFAULT_CACHE_HOME))
-            })
-            .map(|home| home.join(CACHE_SUBDIRECTORY));
+        let directory = cache_home().map(|home| home.join(CACHE_SUBDIRECTORY));
         let build = build_identity();
         Self {
             directory: build.and(directory),
