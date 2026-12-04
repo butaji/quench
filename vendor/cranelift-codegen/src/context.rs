@@ -406,7 +406,12 @@ impl Context {
         crate::conditional_xor::run(&mut self.func);
         self.compute_cfg();
         self.compute_domtree();
-        if crate::known_branch::run(&mut self.func, &self.cfg, &self.domtree) {
+        let threaded = crate::known_branch::thread(&mut self.func, &self.cfg);
+        if threaded {
+            self.compute_cfg();
+            self.compute_domtree();
+        }
+        if crate::known_branch::run(&mut self.func, &self.cfg, &self.domtree) || threaded {
             self.compute_cfg();
             self.compute_domtree();
             self.eliminate_unreachable_code(fisa)?;
