@@ -1215,19 +1215,28 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// A call of a Math row (`builtins::math_row`): its Number operands (an Int's, widened), the row emitted by
-    /// `closed_math::math_row` over the Emit stage, its result a Number.
+    /// `closed_math::math_row` over the Emit stage, its result a Number, or an int32 for `Math.imul`, whose operands
+    /// are their ToInt32 (an int32 as it is).
     fn math_row_call(
         &mut self,
         state: &[Val],
         call: quench_runtime::staged::call_native::MathCall,
         window: RegisterWindow,
     ) -> Result<Held, String> {
+        let int32_operands = matches!(call, quench_runtime::staged::call_native::MathCall::Imul);
         let mut operands = Vec::with_capacity(usize::from(window.count));
         for at in 0..window.count {
             let register = window.base + at;
             let kind = kinds::register(state, register)?;
             match self.read(usize::from(register), &kind) {
-                Held::Number(value, rank) => operands.push(self.widen(value, rank, RANK_NUMBER)),
+                Held::Number(value, RANK_INT32) if int32_operands => operands.push(value),
+                Held::Number(value, rank) => {
+                    let number = self.widen(value, rank, RANK_NUMBER);
+                    operands.push(match int32_operands {
+                        true => quench_layers::engine::closed_math::int32_of_number(self.b, number),
+                        false => number,
+                    });
+                }
                 _ => return Err(format!("a Math row of {kind:?}")),
             }
         }
@@ -1235,6 +1244,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         match row {
             Some((quench_runtime::staged::numeric::Domain::Float64, word)) => {
                 Ok(Held::Number(word, RANK_NUMBER))
+            }
+            Some((quench_runtime::staged::numeric::Domain::Int32, word)) => {
+                Ok(Held::Number(word, RANK_INT32))
             }
             _ => Err("a Math row the staged rows do not cover".into()),
         }
