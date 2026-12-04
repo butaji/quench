@@ -61,8 +61,16 @@ impl Emitter<'_, '_> {
         let (key, value) = match held {
             Held::Number(value, rank) => (Key::Argument(slot, rank), value),
             Held::Pointer(value) => (Key::Argument(slot, super::lower::POINTER_ELEMENT), value),
+            Held::Bytes(bytes, length) => {
+                self.save_var(Key::ArgumentBytes(slot), bytes);
+                return self.save_var(Key::ArgumentLength(slot), length);
+            }
             _ => return,
         };
+        self.save_var(key, value);
+    }
+
+    fn save_var(&mut self, key: Key, value: ir::Value) {
         let var = self.vars.get(self.b, key);
         self.b.def_var(var, value);
     }

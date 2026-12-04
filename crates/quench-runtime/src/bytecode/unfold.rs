@@ -85,6 +85,12 @@ pub fn constant_capture(instruction: WideInstruction, constant: u32) -> Option<W
         .then(|| WideInstruction::new(Op::LoadConst, instruction.result_register(), 0, 0, constant))
 }
 
+/// The load of program constant `constant` into `register`: an unrolled iteration sets its counter with it, so each
+/// read of the counter in the iteration is a constant there.
+pub fn constant_load(register: Register, constant: u32) -> WideInstruction {
+    WideInstruction::new(Op::LoadConst, register, 0, 0, constant)
+}
+
 /// `instruction`, a closure's making, as the making of a closure of `function`: the same closure of a copy of its
 /// function (a maker specialized to one site makes its own copy of each closure it makes). `None` for any other
 /// instruction.

@@ -332,6 +332,9 @@ pub(super) enum Key {
     /// The parameter at positional argument `usize` on entry, saved for an `arguments` read (`Emitter::save_argument`),
     /// by rank (`POINTER_ELEMENT` for a pointer).
     Argument(usize, u8),
+    /// The bytes and the length of a text parameter at positional argument `usize` on entry, saved the same way.
+    ArgumentBytes(usize),
+    ArgumentLength(usize),
     /// The arena mark of a function that owns its objects.
     Mark,
     /// A bound closure's maker's environment record, its first parameter (`Facts::bound`).
@@ -387,6 +390,7 @@ impl Variables {
                 Key::Element(..) => pointer,
                 Key::Argument(_, rank) if rank != POINTER_ELEMENT => rank_type(rank),
                 Key::Argument(..) => pointer,
+                Key::ArgumentBytes(_) | Key::ArgumentLength(_) => pointer,
                 Key::GrownLength(_) => types::I32,
                 Key::GrownValues(_) => pointer,
                 Key::Bytes(_)

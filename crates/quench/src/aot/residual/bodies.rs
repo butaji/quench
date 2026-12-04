@@ -46,6 +46,8 @@ pub(super) struct Bodies {
     clones: Vec<Specialized>,
     /// The distinct copies of `clones`, one per (callee, group), in index order (`callee` past the program's own).
     copies: Vec<Specialized>,
+    /// Per function, the argument count its calls all pass when they pass one (`unroll::Shape`): a copy's count.
+    argc: Vec<Option<u16>>,
     /// The program's own functions.
     own: usize,
     /// Whether the last unfolding spliced a callee that makes a call: its call is a new call site the next round may
@@ -65,6 +67,8 @@ pub(super) struct Specialized {
     pub(super) pc: u32,
     pub(super) callee: u32,
     pub(super) group: (u32, u32),
+    /// The argument count the copy's calls pass, when the callee reads its arguments (`group`'s count); else `None`.
+    pub(super) argc: Option<u16>,
 }
 
 /// The distinct copies `sites` need: one per (callee, group).
@@ -86,6 +90,11 @@ impl Bodies {
         let field_sites: Vec<FieldSite> = program.field_sites.iter().copied().collect();
         let body = |index: u32| body_of(program, &field_sites, index);
         let copies = copies_of(clones);
+        // The program's own functions have no count; a copy's is its group's, and a closure's copy (past the copies) none.
+        let argc: Vec<Option<u16>> = std::iter::repeat(None)
+            .take(own)
+            .chain(copies.iter().map(|copy| copy.argc))
+            .collect();
         let mut origin: Vec<u32> = (0..own as u32)
             .chain(copies.iter().map(|copy| copy.callee))
             .collect();
@@ -111,6 +120,7 @@ impl Bodies {
             copies,
             own,
             exposes_calls: false,
+            argc,
             literals: literals(&code),
             truncated: code.iter().map(|code| truncated(code)).collect(),
             index: code.iter().map(|code| Index::of(code)).collect(),
@@ -290,6 +300,36 @@ impl Bodies {
             bodies.index = bodies.code.iter().map(|code| Index::of(code)).collect();
         }
         any.then_some(bodies)
+    }
+
+    /// These bodies with each loop whose trip count is static unrolled (`unroll`): a function that changes gets its sites,
+    /// truncation and index again, and the literals are those of the code it now has.
+    pub(super) fn unrolled(mut self, program: &mut ResidualProgram) -> Self {
+        for function in 0..self.code.len() {
+            let shape = self.shape(program, function);
+            let unrolled = super::unroll::unrolled(
+                program,
+                &self.code[function],
+                &self.sites[function],
+                shape,
+            );
+            if let Some((code, sites)) = unrolled {
+                self.truncated[function] = truncated(&code);
+                self.index[function] = Index::of(&code);
+                self.code[function] = code;
+                self.sites[function] = sites;
+            }
+        }
+        self.literals = literals(&self.code);
+        self
+    }
+
+    fn shape(&self, program: &ResidualProgram, function: usize) -> super::unroll::Shape {
+        super::unroll::Shape {
+            registers: self.registers[function],
+            argc: self.argc.get(function).copied().flatten(),
+            guarded: !program.function(self.origin[function] as usize).handlers.is_empty(),
+        }
     }
 
     /// These bodies with each call `analysis` names a small leaf closure at unfolded; `None` where no call unfolds.
@@ -485,8 +525,25 @@ fn threaded(mut code: Vec<WideInstruction>) -> Vec<WideInstruction> {
     code
 }
 
-/// The site (function, pc) of each object literal of `code`, in program order: an object literal, or a construction
-/// of no arguments, which is one where it constructs the intrinsic `Object` (`heap::construct`).
+/// Whether `instruction` makes an object literal: an object literal, or a construction of no arguments, which is one
+/// where it constructs the intrinsic `Object` (`heap::construct`).
+pub(super) fn is_literal(instruction: WideInstruction) -> bool {
+    if instruction.op().immediate_layout() == ImmediateLayout::ConstructCountAndFlags
+        && matches!(instruction.construct_arguments(), ConstructArguments::Registers(window) if window.count == 0)
+    {
+        return true;
+    }
+    let Some((_, allocation)) = Allocation::decode(instruction, &[]) else {
+        return false;
+    };
+    allocation.inline_empty() == Some(InlineEmpty::Object)
+        || matches!(
+            allocation,
+            Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. }
+        )
+}
+
+/// The site (function, pc) of each object literal of `code`, in program order (`is_literal`).
 fn literals(code: &[Vec<WideInstruction>]) -> Vec<(u32, u32)> {
     code.iter()
         .enumerate()
@@ -494,18 +551,7 @@ fn literals(code: &[Vec<WideInstruction>]) -> Vec<(u32, u32)> {
             code.iter()
                 .enumerate()
                 .filter_map(move |(pc, instruction)| {
-                    if instruction.op().immediate_layout() == ImmediateLayout::ConstructCountAndFlags
-                        && matches!(instruction.construct_arguments(), ConstructArguments::Registers(window) if window.count == 0)
-                    {
-                        return Some((function as u32, pc as u32));
-                    }
-                    let (_, allocation) = Allocation::decode(*instruction, &[])?;
-                    let object = allocation.inline_empty() == Some(InlineEmpty::Object)
-                        || matches!(
-                            allocation,
-                            Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. }
-                        );
-                    object.then_some((function as u32, pc as u32))
+                    is_literal(*instruction).then_some((function as u32, pc as u32))
                 })
         })
         .collect()
@@ -695,7 +741,7 @@ fn starts_of(unfolded: &[Option<(Vec<WideInstruction>, Vec<ProgramPc>)>]) -> Vec
 }
 
 /// `instruction` with its jump target (its immediate, where it is a jump) moved by `target`.
-fn retargeted(instruction: WideInstruction, target: &dyn Fn(u32) -> u32) -> WideInstruction {
+pub(super) fn retargeted(instruction: WideInstruction, target: &dyn Fn(u32) -> u32) -> WideInstruction {
     match instruction.op().immediate_role() {
         ImmediateRole::JumpTarget => WideInstruction::new(
             instruction.op(),

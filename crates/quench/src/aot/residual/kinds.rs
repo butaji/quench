@@ -1130,7 +1130,7 @@ pub(super) fn analyze(
     let mut clones: Vec<super::bodies::Specialized> = Vec::new();
     let first = loop {
         let mut splits = Vec::new();
-        let bodies = super::bodies::Bodies::of(program, &clones);
+        let bodies = super::bodies::Bodies::of(program, &clones).unrolled(program);
         match analyze_bodies(program, bodies, &mut splits) {
             Ok(analysis) => break analysis,
             Err(reason) => {
@@ -1386,7 +1386,7 @@ fn enter(
         .any(|(at, joined)| differs(joined, known.params.get(at), arguments.get(at)))
         || differs(&known.this.join(&this), Some(&known.this), Some(&this));
     if let (true, Some((caller, pc))) = (clashes, site) {
-        let split = super::bodies::Specialized { caller, pc, callee, group: (caller, pc) };
+        let split = super::bodies::Specialized { caller, pc, callee, group: (caller, pc), argc: None };
         if copyable((program, bodies, facts), caller, callee) && !splits.contains(&split) {
             splits.push(split);
         }
@@ -1488,7 +1488,8 @@ fn group_sites(
         }
         let count = if reads { arguments.len() } else { 0 };
         let group = join_group(&mut groups, (*callee, count, this, arguments, (caller, pc)));
-        grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group });
+        let argc = reads.then(|| arguments.len() as u16);
+        grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group, argc });
     }
     let regrouped: Vec<u32> = grouped.iter().map(|split| split.callee).collect();
     splits.retain(|split| !regrouped.contains(&split.callee));

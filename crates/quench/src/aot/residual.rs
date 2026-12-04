@@ -5,6 +5,7 @@
 //! with that support object alone (`strict::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
 mod bodies;
+mod unroll;
 mod capture_slots;
 mod collects;
 #[path = "residual/emit.rs"]
