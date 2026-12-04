@@ -271,7 +271,7 @@ fn link(
     for (record, at) in records.iter().zip(&layout.data) {
         mapping.write(*at, &record.bytes);
     }
-    write_function_addresses(records, &layout, &mapping)?;
+    write_addresses(records, &layout, &mapping)?;
     if let Some(table) = sites.and_then(|at| layout.data.get(at)) {
         for (offset, function) in &site_addresses {
             let address = layout.addresses[*function as usize];
@@ -299,9 +299,9 @@ fn link(
     Ok(mapping)
 }
 
-/// Writes each record's function addresses (a dispatch table's entries) at their offsets, as the system linker resolves
-/// them in an image file.
-fn write_function_addresses(records: &[NativeData], layout: &Layout, mapping: &Mapping) -> Result<(), String> {
+/// Writes each record's function addresses (a dispatch table's entries) and record addresses (the root table's
+/// starts and ends) at their offsets, as the system linker resolves them in an image file.
+fn write_addresses(records: &[NativeData], layout: &Layout, mapping: &Mapping) -> Result<(), String> {
     for (record, at) in records.iter().zip(&layout.data) {
         for entry in &record.function_addresses {
             let address = layout
@@ -309,6 +309,11 @@ fn write_function_addresses(records: &[NativeData], layout: &Layout, mapping: &M
                 .get(entry.function as usize)
                 .copied()
                 .ok_or("a record's address of no function")?;
+            mapping.write(at + entry.offset as usize, &address.to_ne_bytes());
+        }
+        for entry in &record.data_addresses {
+            let target = layout.data.get(entry.data as usize).ok_or("a record's address of no record")?;
+            let address = mapping.address(*target).wrapping_add_signed(entry.addend);
             mapping.write(at + entry.offset as usize, &address.to_ne_bytes());
         }
     }

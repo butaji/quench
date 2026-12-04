@@ -1,10 +1,14 @@
 //! The call sites of compiled functions, as a residual image's site table holds them (`aot::residual::unwind`):
 //! for each function its span (its code's bytes, and whether it keeps a frame record), then each call site that
-//! catches: its return address's offset, its handler's and the stack pointer's distance below the frame pointer.
+//! catches or may collect: its return address's offset, its handler's, the stack pointer's distance below the frame
+//! pointer and the count of its roots, then one entry per root: its frame slot's offset from the stack pointer at the
+//! call (Cranelift's stack map), which the collector reads (`collector`).
 use cranelift_codegen::{CompiledCode, MachExceptionHandler};
 
 /// The first word of a span entry (`unwind::SPAN`), and a site's handler where it catches nothing.
 pub const SPAN: u32 = u32::MAX;
+/// The first word of a root entry (`unwind::ROOT`): its second is a frame slot's offset from the call's stack pointer.
+pub const ROOT: u32 = u32::MAX - 1;
 /// The bytes of the table's header (the entry count) and of one entry (a function's address and four words).
 pub const HEADER_BYTES: usize = 8;
 pub const ENTRY_BYTES: usize = 24;
@@ -17,6 +21,9 @@ pub struct CodeSites {
     /// Each catching call site: its return address's offset, its handler's offset, and the stack pointer's
     /// distance below the frame pointer at the call.
     pub sites: Vec<(u32, u32, u32)>,
+    /// Each call site that may collect: its return address's offset, the stack pointer's distance below the frame
+    /// pointer at the call, and its roots' frame slots, as offsets from that stack pointer.
+    pub roots: Vec<(u32, u32, Vec<u32>)>,
 }
 
 impl CodeSites {
@@ -36,7 +43,14 @@ impl CodeSites {
             }
             sites.push((site.ret_addr, target.as_offset(), site.frame_offset?));
         }
+        let roots = compiled
+            .buffer
+            .user_stack_maps()
+            .iter()
+            .map(|(ret, frame, map)| (*ret, *frame, map.entries().map(|(_, offset)| offset).collect()))
+            .collect();
         Some(Self {
+            roots,
             bytes: u32::try_from(compiled.code_buffer().len()).ok()?,
             framed: compiled
                 .buffer
@@ -50,29 +64,38 @@ impl CodeSites {
 /// The site table of `functions` (each a function's declaration index and its sites): its bytes, with each entry's
 /// function address 0, and where each address goes (the byte offset, the function's declaration index).
 pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) {
-    let count: usize = functions
-        .iter()
-        .map(|(_, sites)| 1 + sites.sites.len())
-        .sum();
-    let mut bytes = Vec::with_capacity(HEADER_BYTES + count * ENTRY_BYTES);
-    bytes.extend_from_slice(&(count as u64).to_ne_bytes());
-    let mut addresses = Vec::with_capacity(count);
-    let mut entry = |bytes: &mut Vec<u8>, function: u32, words: [u32; 4]| {
-        addresses.push((bytes.len() as u32, function));
+    let mut entries: Vec<(Option<u32>, [u32; 4])> = Vec::new();
+    for (function, sites) in functions {
+        entries.push((Some(*function), [SPAN, sites.bytes, u32::from(sites.framed), 0]));
+        function_entries(*function, sites, &mut entries);
+    }
+    let mut bytes = Vec::with_capacity(HEADER_BYTES + entries.len() * ENTRY_BYTES);
+    bytes.extend_from_slice(&(entries.len() as u64).to_ne_bytes());
+    let mut addresses = Vec::with_capacity(entries.len());
+    for (function, words) in entries {
+        if let Some(function) = function {
+            addresses.push((bytes.len() as u32, function));
+        }
         bytes.extend_from_slice(&0u64.to_ne_bytes());
         for word in words {
             bytes.extend_from_slice(&word.to_ne_bytes());
         }
-    };
-    for (function, sites) in functions {
-        entry(
-            &mut bytes,
-            *function,
-            [SPAN, sites.bytes, u32::from(sites.framed), 0],
-        );
-        for (ret, handler, frame) in &sites.sites {
-            entry(&mut bytes, *function, [*ret, *handler, *frame, 0]);
-        }
     }
     (bytes, addresses)
+}
+
+/// The call sites of `function` (`sites`), in order of their return addresses: each a site entry, then its roots.
+fn function_entries(function: u32, sites: &CodeSites, entries: &mut Vec<(Option<u32>, [u32; 4])>) {
+    let mut rets: Vec<u32> = sites.sites.iter().map(|site| site.0).chain(sites.roots.iter().map(|root| root.0)).collect();
+    rets.sort_unstable();
+    rets.dedup();
+    for ret in rets {
+        let site = sites.sites.iter().find(|site| site.0 == ret);
+        let (handler, frame) = site.map_or((SPAN, 0), |site| (site.1, site.2));
+        let root = sites.roots.iter().find(|root| root.0 == ret);
+        let frame = root.map_or(frame, |root| root.1);
+        let slots = root.map_or(&[][..], |root| &root.2[..]);
+        entries.push((Some(function), [ret, handler, frame, slots.len() as u32]));
+        entries.extend(slots.iter().map(|slot| (None, [ROOT, *slot, 0, 0])));
+    }
 }

@@ -6,6 +6,7 @@
 //! analysis keeps falls back to the engine image, and the report names why.
 mod bodies;
 mod capture_slots;
+mod collects;
 #[path = "residual/emit.rs"]
 mod emit;
 mod field_cache;

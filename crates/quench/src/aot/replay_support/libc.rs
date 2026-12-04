@@ -14,12 +14,33 @@ unsafe extern "C" {
     fn sbrk(increment: isize) -> usize;
     fn _exit(status: i32) -> !;
     fn clock_gettime(clock: i32, time: *mut i64) -> i32;
+    fn mmap(address: usize, length: usize, protection: i32, flags: i32, fd: i32, offset: i64) -> usize;
 }
 
 /// Ends the process with `status`.
 pub(super) fn exit(status: i32) -> ! {
     // SAFETY: `_exit` reads only the status.
     unsafe { _exit(status) }
+}
+
+/// `mmap`'s protection and flags for a private anonymous reservation the kernel backs as it is touched.
+const PROT_READ_WRITE: i32 = 0x3;
+const MAP_PRIVATE: i32 = 0x2;
+#[cfg(target_vendor = "apple")]
+const MAP_ANONYMOUS: i32 = 0x1000;
+#[cfg(not(target_vendor = "apple"))]
+const MAP_ANONYMOUS: i32 = 0x20;
+/// What `mmap` answers where it refuses.
+const MAP_FAILED: usize = usize::MAX;
+
+/// Reserves `bytes` of private memory the kernel backs as it is touched: its address, null where the system refuses.
+pub(super) fn reserve(bytes: usize) -> *mut u8 {
+    // SAFETY: a fresh private anonymous mapping, which nothing else addresses.
+    let address = unsafe { mmap(0, bytes, PROT_READ_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) };
+    match address == MAP_FAILED {
+        true => core::ptr::null_mut(),
+        false => address as *mut u8,
+    }
 }
 
 /// Whether `grow` extends one region: `sbrk` may hand out memory past another allocator's.

@@ -13,24 +13,10 @@ use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Constant, RegisterWindow, WideInstruction};
 use quench_runtime::staged::{Allocation, sealed};
 
-/// Bytes of the stack slot an argument's length is read from: the length is a 64-bit count.
-const LENGTH_SLOT_BYTES: u32 = 8;
-/// The alignment of that slot as a power of two: 2^3 bytes, a 64-bit word.
-const LENGTH_SLOT_ALIGN_SHIFT: u8 = 3;
 /// The alignment of an object in a frame slot as a power of two: a word, its fields' unit.
 const WORD_ALIGN_SHIFT: u8 = 3;
 
 impl Emitter<'_, '_> {
-    /// The address of a frame slot an edge row writes a text's length into (an out parameter).
-    pub(super) fn length_slot(&mut self) -> ir::Value {
-        let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            LENGTH_SLOT_BYTES,
-            LENGTH_SLOT_ALIGN_SHIFT,
-        ));
-        code::slot_address(self.b, self.module.pointer, slot)
-    }
-
     /// `process.argv[index]`: the edge row's bytes and length.
     fn argument(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let (Held::Number(index, rank), _) = self.operand(state, instruction.operand_c())? else {
@@ -58,6 +44,7 @@ impl Emitter<'_, '_> {
                 bytes as u32,
                 WORD_ALIGN_SHIFT,
             ));
+            self.b.declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
             return code::slot_address(self.b, self.module.pointer, slot);
         }
         let size = code::constant(self.b, self.module.pointer, bytes as i64);

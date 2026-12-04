@@ -22,7 +22,9 @@ pub(crate) const ERROR_WORDS: usize = 3;
 
 /// One entry: a function's span (`first` is `SPAN`: `second` its code's bytes, `third` 1 where it keeps a frame
 /// record, 0 for a leaf that runs on its caller's), or a call site (`first` its return address's offset, `second`
-/// its handler's offset or `NO_HANDLER`, `third` the stack pointer's distance below the frame pointer there).
+/// its handler's offset or `NO_HANDLER`, `third` the stack pointer's distance below the frame pointer there, `fourth`
+/// the count of root entries after it), or a root (`function` 0, so it names no pc; `second` a frame slot's offset from
+/// the stack pointer at the call site before it).
 #[repr(C)]
 pub(crate) struct Entry {
     pub(crate) function: usize,
@@ -70,6 +72,23 @@ impl Table {
                 && pc >= entry.function
                 && pc < entry.function + entry.second as usize
         })
+    }
+
+    /// Whether `pc` is in the image's code.
+    pub(crate) fn holds(&self, pc: usize) -> bool {
+        self.span(pc).is_some()
+    }
+
+    /// The call site whose return address is `pc`: the stack pointer's distance below the frame pointer there, and
+    /// its root entries; `None` for a call no site entry names.
+    pub(crate) fn roots(&self, pc: usize) -> Option<(usize, &[Entry])> {
+        let at = self
+            .entries
+            .iter()
+            .position(|entry| entry.first != SPAN && entry.function + entry.first as usize == pc)?;
+        let site = self.entries.get(at)?;
+        let roots = self.entries.get(at + 1..at + 1 + site.fourth as usize)?;
+        Some((site.third as usize, roots))
     }
 
     /// Where a throw from the call whose return address is `pc`, in the frame whose frame pointer is `fp`, resumes:
@@ -127,11 +146,15 @@ impl Table {
 /// The site table the image's entry registered (`register`), 0 before.
 static mut SITES: usize = 0;
 
-/// Registers the image's site table, which its entry passes as it starts (`lower::Edge::Sites`).
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn quench_sites(table: usize) {
+/// Registers the image's site table, which its entry passes as it starts (`lower::Edge::Sites`, `frames`).
+pub(crate) fn register(table: usize) {
     // SAFETY: the run's one thread registers the table once, before any throw.
     unsafe { SITES = table };
+}
+
+/// The site table registered.
+pub(crate) fn registered() -> Table {
+    table()
 }
 
 /// The site table registered.

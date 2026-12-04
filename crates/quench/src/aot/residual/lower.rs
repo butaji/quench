@@ -46,7 +46,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 32] = [
     ("quench_math_pow", &[T::F64, T::F64], &[T::F64]),
     ("quench_number_fixed", &[T::F64, T::I32, T::P], &[T::P]),
     ("quench_number_precision", &[T::F64, T::I32, T::P], &[T::P]),
-    ("quench_sites", &[T::P], &[]),
+    ("quench_sites", &[T::P, T::P], &[]),
     ("quench_throw", &[T::P], &[]),
     ("quench_text_begin", &[], &[]),
     ("quench_text_bytes", &[T::P, T::P], &[]),
@@ -83,7 +83,8 @@ pub(super) enum Edge {
     MathPow,
     NumberFixed,
     NumberPrecision,
-    /// Registers the image's site table (`unwind::register`).
+    /// Registers the image's site table (`unwind::register`) and the collector's roots: the entry's frame, which
+    /// the row reads, and the image's root table (`frames::quench_sites`).
     Sites,
     /// Throws an error record (`unwind::throw`): it returns to a handler, never to its call.
     Throw,
@@ -105,6 +106,15 @@ pub(super) enum Edge {
     InputLine,
 }
 
+impl Edge {
+    /// Whether the edge row may collect (`replay_support::collector`): it makes a new object, so a call of it is a
+    /// safepoint. A row that only grows a buffer (an array's values, a message's text) allocates without collecting:
+    /// what growth leaves behind is at most what the buffer holds, and the next new object collects it.
+    pub(super) const fn collects(self) -> bool {
+        matches!(self, Edge::ArenaAllocate | Edge::NumberFixed | Edge::NumberPrecision | Edge::TextString)
+    }
+}
+
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
     [types::I32, types::I64, types::F64][usize::from(rank)]
@@ -122,9 +132,8 @@ pub(super) struct Module<'a> {
     pub(super) pointer: ir::Type,
     pub(super) entry_path: Vec<u8>,
     pub(super) frontend: ir::TargetFrontendConfig,
-    /// Per function, whether a protected call (`try_call`) calls it: its convention is then Cranelift's `tail`,
-    /// whose exceptional return restores no register, so an unwinder resumes the handler with its frame alone.
-    pub(super) caught: Vec<bool>,
+    /// Per function, whether it may collect (`collects`): true until it is emitted and found not to.
+    pub(super) collects: std::cell::RefCell<Vec<bool>>,
 }
 
 impl Module<'_> {
@@ -206,41 +215,6 @@ impl Module<'_> {
     }
 }
 
-/// Per function, whether a call a handler protects may run it (`Module::caught`).
-fn caught_callees(program: &ResidualProgram, analysis: &Analysis) -> Vec<bool> {
-    let mut caught = vec![false; analysis.functions.len()];
-    for (index, kinds) in analysis.functions.iter().enumerate() {
-        let Some(kinds) = kinds else { continue };
-        let function = program.function(analysis.bodies.origin(index as u32));
-        if function.handlers.is_empty() {
-            continue;
-        }
-        let cx = super::kinds::Context {
-            program,
-            bodies: &analysis.bodies,
-            functions: &analysis.functions,
-            registers: analysis.bodies.registers(index as u32),
-            function: index as u32,
-            this: &kinds.this,
-            facts: &analysis.facts,
-        };
-        for (pc, instruction) in analysis.bodies.code(index as u32).iter().enumerate() {
-            let Some(Some(state)) = kinds.states.get(pc) else {
-                continue;
-            };
-            if super::kinds::handler(function, pc).is_none() {
-                continue;
-            }
-            for callee in super::kinds::called(&cx, state, pc, *instruction).unwrap_or_default() {
-                if let Some(flag) = caught.get_mut(callee as usize) {
-                    *flag = true;
-                }
-            }
-        }
-    }
-    caught
-}
-
 /// The object of `program`, whose kinds are `analysis`; `entry_path` is `process.argv[1]`.
 pub(super) fn object(
     program: &ResidualProgram,
@@ -281,7 +255,7 @@ pub(super) fn functions(
         pointer: isa.pointer_type(),
         entry_path: entry_path.as_bytes().to_vec(),
         frontend: isa.frontend_config(),
-        caught: caught_callees(program, analysis),
+        collects: std::cell::RefCell::new(vec![true; analysis.functions.len()]),
     };
     let reached: Vec<(u32, &FunctionKinds)> = analysis
         .functions
@@ -301,24 +275,34 @@ pub(super) fn functions(
         })
         .collect();
     let mut data = crate::aot::replay::Data::default();
-    let mut context = FunctionBuilderContext::new();
-    let mut provenance = Provenance::default();
-    for (index, kinds) in &reached {
-        let (function, emitted) =
-            emit_function(&module, &mut data, &mut context, *index, kinds)?;
-        provenance += emitted;
-        let symbol = if *index == analysis.entry {
-            "main".to_owned()
-        } else {
-            format!("quench_residual_function_{index}")
-        };
-        functions.push(NativeFunction::Definition {
-            name: symbol,
-            function,
-        });
-    }
+    let (defined, provenance) = define_functions(&module, &mut data, &reached)?;
+    functions.extend(defined);
+    data.finish_roots();
     let sites = data.sites.map(|index| index as usize);
     Ok((functions, data.records, sites, provenance))
+}
+
+/// The definitions of `reached`, in its order, emitted callees first (`collects::order`), and where their
+/// instructions came from.
+fn define_functions(
+    module: &Module<'_>,
+    data: &mut crate::aot::replay::Data,
+    reached: &[(u32, &FunctionKinds)],
+) -> Result<(Vec<NativeFunction>, Provenance), String> {
+    let mut context = FunctionBuilderContext::new();
+    let mut provenance = Provenance::default();
+    let mut defined: Vec<Option<NativeFunction>> = (0..reached.len()).map(|_| None).collect();
+    for at in super::collects::order(module.program, module.analysis, reached) {
+        let (index, kinds) = reached[at];
+        let (function, emitted) = emit_function(module, data, &mut context, index, kinds)?;
+        provenance += emitted;
+        let name = match index == module.analysis.entry {
+            true => "main".to_owned(),
+            false => format!("quench_residual_function_{index}"),
+        };
+        defined[at] = Some(NativeFunction::Definition { name, function });
+    }
+    Ok((defined.into_iter().flatten().collect(), provenance))
 }
 
 /// A variable's key: a frame slot (a register, then an environment local) and the numeric
@@ -449,6 +433,10 @@ fn emit_with(
         emitter.fields = super::field_cache::FieldCache::off(emitter.code.len());
     }
     let provenance = emitter.run()?;
+    quench_layers::engine::closed_code::declare_roots(&mut builder, module.pointer);
+    if let Some(collects) = module.collects.borrow_mut().get_mut(index as usize) {
+        *collects = builder.has_safepoint();
+    }
     builder.finalize(module.frontend);
     Ok((function, provenance))
 }
