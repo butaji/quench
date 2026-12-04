@@ -39,6 +39,7 @@ mod builtins;
 #[path = "residual/ops.rs"]
 mod ops;
 mod reals;
+mod regions;
 mod reuse;
 #[path = "residual/print.rs"]
 mod print;

@@ -1210,7 +1210,7 @@ fn analyze_bodies(
         }
         if !changed {
             super::stdin_lines::confined(program, &bodies, &functions, &facts)?;
-            super::heap::mark_regions(&bodies, &mut functions, &facts);
+            super::regions::mark_regions(&bodies, &mut functions, &facts);
             let tagged = super::union::tagged(&functions, &facts);
             let closure_tags = closure_tags(&functions, &facts)?;
             return Ok(Analysis {
