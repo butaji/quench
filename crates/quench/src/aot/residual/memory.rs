@@ -271,6 +271,7 @@ fn link(
     for (record, at) in records.iter().zip(&layout.data) {
         mapping.write(*at, &record.bytes);
     }
+    write_function_addresses(records, &layout, &mapping)?;
     if let Some(table) = sites.and_then(|at| layout.data.get(at)) {
         for (offset, function) in &site_addresses {
             let address = layout.addresses[*function as usize];
@@ -296,6 +297,22 @@ fn link(
     mapping.write(trailer + std::mem::size_of::<u64>(), &main.to_ne_bytes());
     mapping.seal(writable..trailer)?;
     Ok(mapping)
+}
+
+/// Writes each record's function addresses (a dispatch table's entries) at their offsets, as the system linker resolves
+/// them in an image file.
+fn write_function_addresses(records: &[NativeData], layout: &Layout, mapping: &Mapping) -> Result<(), String> {
+    for (record, at) in records.iter().zip(&layout.data) {
+        for entry in &record.function_addresses {
+            let address = layout
+                .addresses
+                .get(entry.function as usize)
+                .copied()
+                .ok_or("a record's address of no function")?;
+            mapping.write(at + entry.offset as usize, &address.to_ne_bytes());
+        }
+    }
+    Ok(())
 }
 
 /// Compiles each definition and places it after the last, resolving each import to its edge row.

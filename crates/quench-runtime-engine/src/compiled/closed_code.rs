@@ -379,6 +379,27 @@ pub fn dispatch(
     builder.ins().jump(last, &[]);
 }
 
+/// Calls the function a class set's dispatch table `table` (one address per class from `lowest` on) holds for the
+/// class word `word` (the set is exact, so the word indexes an entry): one load and one indirect call.
+pub fn table_call(
+    builder: &mut FunctionBuilder<'_>,
+    (table, lowest): (ir::Value, i64),
+    word: ir::Value,
+    signature: cranelift_codegen::ir::SigRef,
+    arguments: &[ir::Value],
+) -> Vec<ir::Value> {
+    let pointer = builder.func.dfg.value_type(table);
+    let bytes = i64::from(pointer.bytes());
+    // The lowest class's bias is the load's displacement, so the address is one `table + word * 8 - bias` operand.
+    let offset = builder.ins().imul_imm_s(word, bytes);
+    let entry = builder.ins().iadd(table, offset);
+    let flags = cranelift_codegen::ir::MemFlagsData::trusted().with_readonly().with_can_move();
+    let bias = i32::try_from(lowest * bytes).unwrap_or(i32::MAX);
+    let callee = builder.ins().load(pointer, flags, entry, -bias);
+    let call = builder.ins().call_indirect(signature, callee, arguments);
+    builder.inst_results(call).to_vec()
+}
+
 /// The word of a closure set's member (`tag` in 1..8): the record address `word` (8-aligned, 0 for a closure with no
 /// record) with the member's tag in its low bits.
 pub fn tagged(builder: &mut FunctionBuilder<'_>, word: ir::Value, tag: i64) -> ir::Value {

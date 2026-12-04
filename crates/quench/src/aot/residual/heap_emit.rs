@@ -5,7 +5,6 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Intrinsic, Val};
 use super::lower::{Edge, Key};
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, SlotAt, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{
@@ -792,107 +791,10 @@ impl Emitter<'_, '_> {
         record
     }
 
-    /// A call of a known function with the registers of `window` and, for a constructor, its object.
-    pub(super) fn call_function(
-        &mut self,
-        state: &[Val],
-        function: u32,
-        environment: Option<ir::Value>,
-        this: Option<ir::Value>,
-        window: RegisterWindow,
-    ) -> Result<Held, String> {
-        self.note_call();
-        let callee = self
-            .module
-            .analysis
-            .functions
-            .get(function as usize)
-            .and_then(Option::as_ref)
-            .ok_or("a call of an unreached function")?;
-        let (index, signature) = self
-            .module
-            .declared
-            .get(function as usize)
-            .cloned()
-            .flatten()
-            .ok_or("a call of an undeclared function")?;
-        if self.module.analysis.facts.bound(function) != environment.is_some() {
-            return Err("a call of a bound closure without its record".into());
-        }
-        let mut arguments: Vec<ir::Value> = environment
-            .into_iter()
-            .chain(this.filter(|_| callee.this.is_pointer()))
-            .collect();
-        for (at, param) in callee.params.iter().enumerate() {
-            if param.held_rank().is_none()
-                && !param.is_pointer()
-                && *param != Val::Boolean
-                && !param.held_pair()
-            {
-                continue;
-            }
-            let held = match window.count > at as u16 {
-                true => {
-                    let kind = kinds::register(state, window.base + at as u16)?;
-                    let held = self.read(usize::from(window.base) + at, &kind);
-                    self.conform(held, &kind, param)?
-                }
-                false => Held::Known,
-            };
-            match (held, param.held_rank()) {
-                (Held::Number(value, from), Some(rank)) => {
-                    arguments.push(self.widen(value, from, rank))
-                }
-                (Held::Pointer(value) | Held::Boolean(value), None) => arguments.push(value),
-                (Held::Bytes(bytes, length), None) => arguments.extend([bytes, length]),
-                // `undefined` (a missing argument) is the absent word of an int32-or-absent parameter (`optional_word`).
-                (Held::Known, Some(kinds::RANK_OPTIONAL)) => arguments.push(code::constant(
-                    self.b,
-                    ir::types::I64,
-                    code::ABSENT_INT32,
-                )),
-                _ => return Err(format!("a parameter of {param:?} passed another kind")),
-            }
-        }
-        let name = self
-            .b
-            .func
-            .declare_imported_user_function(ir::UserExternalName::new(
-                NATIVE_FUNCTION_NAMESPACE,
-                index,
-            ));
-        let signature = self.b.import_signature(signature);
-        let callee_ref = self.b.import_function(ir::ExtFuncData {
-            name: ir::ExternalName::user(name),
-            signature,
-            colocated: true,
-            patchable: false,
-        });
-        // A call whose callee raises nothing (`kinds::FunctionKinds::throws`) needs no handler record.
-        let handler = self
-            .handler(self.at)
-            .filter(|_| callee.throws != Val::Unset);
-        let result = match handler {
-            Some(handler) => self.protected_call(callee_ref, &arguments, handler)?,
-            None => code::call(self.b, callee_ref, &arguments),
-        };
-        self.reload_headers();
-        if let [bytes, length] = result[..] {
-            return Ok(Held::Bytes(bytes, length));
-        }
-        let result = result.first().copied();
-        Ok(match (callee.returns.held_rank(), result) {
-            (Some(rank), Some(value)) => Held::Number(value, rank),
-            (None, Some(value)) if callee.returns.is_pointer() => Held::Pointer(value),
-            (None, Some(value)) if callee.returns == Val::Boolean => Held::Boolean(value),
-            _ => Held::Known,
-        })
-    }
-
     /// A call a handler protects: Cranelift's `try_call`, whose call site names the handler's landing in the site
     /// table (`unwind`), which takes the error the throw passes and goes to the handler (`Emitter::catch`). The call's
     /// results, where it returns.
-    fn protected_call(
+    pub(super) fn protected_call(
         &mut self,
         callee: ir::FuncRef,
         arguments: &[ir::Value],
@@ -919,3 +821,4 @@ fn slot_widen(stored: Option<u8>, slot: Option<u8>, kind: &Val) -> Result<bool, 
         _ => false,
     })
 }
+
