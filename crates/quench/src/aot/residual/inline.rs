@@ -166,9 +166,11 @@ pub(super) fn entry_captures(analysis: &Analysis, caller: u32, callee: u32) -> O
 fn reads_this(code: &[WideInstruction]) -> bool {
     code.iter().any(|instruction| {
         let traits = instruction.op().traits();
-        traits.has(Traits::THIS_LEAF) || traits.has(Traits::THIS_FIELD_STORE) || matches!(
-            instruction.field_lookup(),
-            Some(FieldLookup::Atom { base, .. }) if base == FieldBase::THIS
-        )
+        traits.has(Traits::THIS_LEAF)
+            || traits.has(Traits::THIS_FIELD_STORE)
+            || matches!(
+                super::heap::field_lookup_if_role(*instruction),
+                Some(FieldLookup::Atom { base, .. }) if base == FieldBase::THIS
+            )
     })
 }

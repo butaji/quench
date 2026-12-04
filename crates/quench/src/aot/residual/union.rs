@@ -186,6 +186,9 @@ pub(super) fn not_callable(
     pc: usize,
     instruction: WideInstruction,
 ) -> bool {
+    if instruction.op().control_flow_layout() != quench_runtime::bytecode::ControlFlowLayout::Call {
+        return false;
+    }
     let Some(Val::Method(atom)) = state.get(usize::from(instruction.register_b())) else {
         return false;
     };

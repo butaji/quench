@@ -1898,7 +1898,7 @@ pub(super) fn transfer(
     // A read of a field through another reference than `this` may read `this`'s: what the activation stored there is
     // published first (`heap::this_home`).
     if let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, .. }) =
-        instruction.field_lookup()
+        super::heap::field_lookup_if_role(instruction)
     {
         if super::heap::this_atom(instruction).is_none()
             && super::heap::this_home(cx, atom).is_some()

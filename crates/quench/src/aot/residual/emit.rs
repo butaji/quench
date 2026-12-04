@@ -255,12 +255,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (Held::Known, true) => self.provenance.folded += 1,
             _ => self.hand(instruction),
         }
-        let after = self.after(pc)?;
-        if returning {
-            return self.ret(value, &after[usize::from(instruction.result_register())]);
+        if let Some(result) = instruction.defined_register() {
+            let after = self.after(pc)?;
+            let result = usize::from(result);
+            if returning {
+                return self.ret(value, &after[result]);
+            }
+            self.write(result, &after[result], value);
         }
-        let result = usize::from(instruction.result_register());
-        self.write(result, &after[result], value);
         self.jump(pc, pc + 1)
     }
 
@@ -448,7 +450,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.b.switch_to_block(absent);
         // The engine's message (`object_get::species_diagnostics`, `object_assignment`): the object's `null` or
         // `undefined` by its word, and the field's name.
-        let (verb, gerund, atom) = match instruction.field_lookup() {
+        let (verb, gerund, atom) = match super::heap::field_lookup_if_role(instruction) {
             Some(quench_runtime::bytecode::FieldLookup::Atom { atom, .. }) => {
                 ("read", "reading", atom)
             }
@@ -910,11 +912,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<Option<ClosedPlans>, String> {
-        let result = self
-            .after(pc)?
-            .get(usize::from(instruction.result_register()))
-            .cloned();
-        if !matches!(result, Some(Val::Concat(_))) {
+        let Some(result) = instruction.defined_register() else {
+            return Ok(None);
+        };
+        if !matches!(self.after(pc)?.get(usize::from(result)), Some(Val::Concat(_))) {
             return Ok(None);
         }
         for (side, operand) in [
@@ -940,10 +941,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<Option<ClosedPlans>, String> {
+        if instruction.op().immediate_role() != ImmediateRole::UnaryOperator {
+            return Ok(None);
+        }
         let operator = instruction.unary_operator();
-        if instruction.op().immediate_role() != ImmediateRole::UnaryOperator
-            || (operator != quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING
-                && operator != quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE)
+        if operator != quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING
+            && operator != quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE
         {
             return Ok(None);
         }

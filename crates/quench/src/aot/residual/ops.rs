@@ -1090,17 +1090,18 @@ pub(super) fn set_narrowed(
     state[usize::from(register)] = kind;
 }
 
+fn unchanged_between(range: &[WideInstruction], a: u16, b: u16) -> bool {
+    !range
+        .iter()
+        .any(|i| i.written_registers().any(|w| w == a || w == b))
+}
+
 /// The registers that hold `register`'s value at the comparison at `pc`: each a register copy (the catalog's
 /// register-copy column) of it, or that it copies, in the block before `pc` (no jump lands between), with
 /// neither register written again before the comparison.
 pub(super) fn register_copies(cx: &Context<'_>, pc: usize, register: u16) -> Vec<u16> {
     let code = cx.bodies.code(cx.function);
     let lands = |at: usize| cx.bodies.lands(cx.function, at);
-    let writes = |range: &[WideInstruction], r: u16| {
-        range
-            .iter()
-            .any(|instruction| instruction.written_registers().any(|written| written == r))
-    };
     let mut copies = Vec::new();
     let mut at = pc;
     while at > 0 && !lands(at) {
@@ -1108,23 +1109,22 @@ pub(super) fn register_copies(cx: &Context<'_>, pc: usize, register: u16) -> Vec
         let instruction = code[at];
         let copy = instruction.op().copies_register();
         let later = &code[at + 1..pc];
-        if instruction
-            .written_registers()
-            .any(|written| written == register)
-        {
+        if instruction.written_registers().any(|w| w == register) {
             // A copy into the register: its source holds the value too, where neither is written since.
-            let from = instruction.register_b();
-            if copy && from != register && !writes(later, from) && !writes(later, register) {
+            if let Some(from) = copy
+                .then(|| instruction.register_b())
+                .filter(|&from| from != register && unchanged_between(later, from, register))
+            {
                 copies.push(from);
             }
             break;
         }
         // A copy of the register into another: that one holds the value, where it is not written since.
-        if copy && instruction.register_b() == register {
-            let to = instruction.result_register();
-            if !writes(later, to) && !writes(later, register) {
-                copies.push(to);
-            }
+        if copy
+            && instruction.register_b() == register
+            && unchanged_between(later, instruction.result_register(), register)
+        {
+            copies.push(instruction.result_register());
         }
     }
     copies
@@ -1155,7 +1155,7 @@ pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option
             return (!rewritten).then_some(home);
         }
         // A read of `this`'s field is kept in its home (`heap::this_home`) until a store of the field or a call.
-        if instruction.result_register() == register && !traits.has(Traits::OWN_FIELD_WRITE) {
+        if instruction.defined_register() == Some(register) && !traits.has(Traits::OWN_FIELD_WRITE) {
             if let Some(atom) = super::heap::this_atom(instruction) {
                 let home = super::heap::this_home(cx, atom)?;
                 let rewritten = code[at + 1..pc].iter().any(|later| {
@@ -1172,7 +1172,7 @@ pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option
             });
             return (!rewritten).then_some(cx.registers + slot);
         }
-        if instruction.result_register() == register
+        if instruction.written_registers().any(|written| written == register)
             || instruction.op().control_flow_layout()
                 != quench_runtime::bytecode::ControlFlowLayout::Fallthrough
         {

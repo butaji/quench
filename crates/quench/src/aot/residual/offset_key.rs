@@ -16,7 +16,7 @@ impl Emitter<'_, '_> {
         let def = (0..at)
             .rev()
             .take_while(|pc| !self.module.analysis.bodies.lands(self.index, pc + 1))
-            .find(|pc| code[*pc].result_register() == key)?;
+            .find(|pc| code[*pc].defined_register() == Some(key))?;
         let state = self.kinds.states.get(def)?.as_ref()?;
         let (source, constant) = self.sum_of(state, code[def], key)?;
         let cx = self.context();
