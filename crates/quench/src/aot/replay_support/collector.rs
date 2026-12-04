@@ -31,12 +31,30 @@ const CLASS_BYTES: [usize; CLASSES] = [
     1536, 2048,
 ];
 const CLASSES: usize = 25;
+/// The size classes twice over: those past `CLASSES` hold objects with no pointer in them (a string's bytes), whose
+/// words the marking does not read.
+const KINDS: usize = 2 * CLASSES;
+/// The cell bytes of each class of `KINDS`: `CLASS_BYTES` twice over.
+static KIND_BYTES: [usize; KINDS] = kind_bytes();
+
+/// `CLASS_BYTES` twice over.
+const fn kind_bytes() -> [usize; KINDS] {
+    let mut table = [0; KINDS];
+    let mut kind = 0;
+    while kind < KINDS {
+        table[kind] = CLASS_BYTES[kind % CLASSES];
+        kind += 1;
+    }
+    table
+}
 /// The largest object a size class holds; a larger one takes a span of pages.
 const SMALL_MOST: usize = 2048;
 /// The page kinds past the class indices: a page of the pool, a large object's first page and one of its others.
 const PAGE_POOLED: u8 = 0xff;
 const PAGE_LARGE: u8 = 0xfe;
 const PAGE_SPANNED: u8 = 0xfd;
+/// A large object's first page, where the object holds no pointer.
+const PAGE_LARGE_BYTES: u8 = 0xfc;
 /// The heap's reservation: address space only, backed as it is touched. Where the system refuses that much (strict
 /// overcommit, or under valgrind) half of it is asked for, down to `LEAST_HEAP_BYTES`.
 const HEAP_BYTES: usize = 1 << 35;
@@ -47,6 +65,9 @@ const LEAST_BUDGET: usize = 1 << 20;
 const ENTRY_WORDS: usize = 2;
 /// Words of the mark bitmap that cover one page.
 const PAGE_MARK_WORDS: usize = PAGE_BYTES / WORD_BYTES / BITMAP_WORD_BITS;
+
+/// The sweep: free runs and the pool rebuilt from the marks.
+mod sweep;
 
 /// The collector's state: the reservation and its tables, the free lists and the roots. One thread owns it.
 struct Heap {
@@ -63,11 +84,11 @@ struct Heap {
     /// The mark stack: at most one entry per heap object, as each is pushed once.
     stack: *mut usize,
     /// Each class's free cells, linked through their first word, and the pool's pages, linked the same way.
-    free: [usize; CLASSES],
+    free: [usize; KINDS],
     pool: usize,
     /// Each class's cells not yet handed out of the page it carves: the next one and the end.
-    cursor: [usize; CLASSES],
-    end: [usize; CLASSES],
+    cursor: [usize; KINDS],
+    end: [usize; KINDS],
     /// Bytes handed out since the last collection (the free cells its sweep left, which allocation reuses first, then
     /// each page taken), and the bytes that start the next one.
     taken: usize,
@@ -87,10 +108,10 @@ static mut HEAP: Heap = Heap {
     spans: core::ptr::null_mut(),
     marks: core::ptr::null_mut(),
     stack: core::ptr::null_mut(),
-    free: [0; CLASSES],
+    free: [0; KINDS],
     pool: 0,
-    cursor: [0; CLASSES],
-    end: [0; CLASSES],
+    cursor: [0; KINDS],
+    end: [0; KINDS],
     taken: 0,
     budget: LEAST_BUDGET,
     live: 0,
@@ -128,28 +149,24 @@ const fn class_of() -> [u8; SMALL_MOST / WORD_BYTES + 1] {
 
 /// `bytes` of heap memory, collecting first where `collects` and the budget is spent: its class's first free cell,
 /// else the next cell of the page it carves. Word-aligned and zeroed (`clear`); the process ends where the system
-/// gives no more.
+/// gives no more. Where `scanned` is false the object never holds a pointer, so its class is one the marking does not
+/// read past its mark.
 #[inline(always)]
-pub(super) fn allocate(bytes: usize, collects: bool) -> *mut u8 {
+pub(super) fn allocate(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
     // SAFETY: the run's one thread owns the heap.
     unsafe {
         let heap = &mut *core::ptr::addr_of_mut!(HEAP);
         let words = (bytes + WORD_BYTES - 1) >> WORD_SHIFT;
         let Some(class) = CLASS_OF.get(words).map(|class| usize::from(*class)) else {
-            return heap.large(words << WORD_SHIFT, collects);
+            return heap.large(words << WORD_SHIFT, collects, scanned);
         };
-        let list = heap.free.as_mut_ptr().add(class);
-        let mut cell = *list;
-        if cell != 0 {
-            *list = *(cell as *const usize);
-        } else {
-            let cursor = heap.cursor.as_mut_ptr().add(class);
-            if *cursor >= *heap.end.as_ptr().add(class) {
-                heap.refill(class, collects);
-            }
-            cell = *cursor;
-            *cursor = cell + class_bytes(class);
+        let class = if scanned { class } else { class + CLASSES };
+        let cursor = heap.cursor.as_mut_ptr().add(class);
+        if *cursor >= *heap.end.as_ptr().add(class) {
+            heap.refill(class, collects);
         }
+        let cell = *cursor;
+        *cursor = cell + class_bytes(class);
         clear(cell, class_bytes(class));
         cell as *mut u8
     }
@@ -186,8 +203,8 @@ impl Heap {
         }
     }
 
-    /// Refills `class`'s cursor: with the first cell a collection frees where the budget is spent, else with a page
-    /// to carve.
+    /// Refills `class`'s cursor: with its next run of free cells, else with the first a collection frees where the
+    /// budget is spent, else with a page to carve.
     ///
     /// # Safety
     /// The run's one thread owns the heap.
@@ -198,14 +215,12 @@ impl Heap {
             if self.base == 0 {
                 self.reserve();
             }
+            if self.take_run(class) {
+                return;
+            }
             if collects && self.taken >= self.budget {
                 self.collect();
-                let list = self.free.as_mut_ptr().add(class);
-                if *list != 0 {
-                    let cell = *list;
-                    *list = *(cell as *const usize);
-                    *self.cursor.as_mut_ptr().add(class) = cell;
-                    *self.end.as_mut_ptr().add(class) = cell + class_bytes(class);
+                if self.take_run(class) {
                     return;
                 }
             }
@@ -214,6 +229,24 @@ impl Heap {
             let size = class_bytes(class);
             *self.cursor.as_mut_ptr().add(class) = page;
             *self.end.as_mut_ptr().add(class) = page + cells(size) * size;
+        }
+    }
+
+    /// Whether `class`'s cursor now carves its next run of free cells, taken off its list.
+    ///
+    /// # Safety
+    /// The run's one thread owns the heap.
+    unsafe fn take_run(&mut self, class: usize) -> bool {
+        unsafe {
+            let list = self.free.as_mut_ptr().add(class);
+            let run = *list;
+            if run == 0 {
+                return false;
+            }
+            *list = *(run as *const usize);
+            *self.cursor.as_mut_ptr().add(class) = run;
+            *self.end.as_mut_ptr().add(class) = *(run as *const usize).add(1);
+            true
         }
     }
 
@@ -253,7 +286,7 @@ impl Heap {
     /// The run's one thread owns the heap.
     #[cold]
     #[inline(never)]
-    unsafe fn large(&mut self, bytes: usize, collects: bool) -> *mut u8 {
+    unsafe fn large(&mut self, bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
         unsafe {
             let pages = (bytes + PAGE_BYTES - 1) >> PAGE_SHIFT;
             if self.base == 0 {
@@ -265,7 +298,7 @@ impl Heap {
             self.taken += pages << PAGE_SHIFT;
             let start = self.take_span(pages);
             let first = self.page_index(start);
-            *self.kinds.add(first) = PAGE_LARGE;
+            *self.kinds.add(first) = if scanned { PAGE_LARGE } else { PAGE_LARGE_BYTES };
             *self.spans.add(first) = pages as u32;
             for page in first + 1..first + pages {
                 *self.kinds.add(page) = PAGE_SPANNED;
@@ -340,7 +373,7 @@ impl Heap {
             if word < self.base || word >= self.top {
                 return depth;
             }
-            let Some((object, bytes)) = self.object_at(word) else { return depth };
+            let Some((object, bytes, scanned)) = self.object_at(word) else { return depth };
             let bit = (object - self.base) >> WORD_SHIFT;
             let slot = self.marks.add(bit / BITMAP_WORD_BITS);
             let mask = 1u64 << (bit % BITMAP_WORD_BITS);
@@ -349,6 +382,9 @@ impl Heap {
             }
             *slot |= mask;
             self.live += bytes;
+            if !scanned {
+                return depth;
+            }
             let entry = self.stack.add(depth * ENTRY_WORDS);
             *entry = object;
             *entry.add(1) = bytes;
@@ -356,126 +392,31 @@ impl Heap {
         }
     }
 
-    /// The start and bytes of the object holding `address`, a heap address: none in a pooled page or past a page's
-    /// last cell.
+    /// The start and bytes of the object holding `address`, a heap address, and whether it may hold pointers: none in
+    /// a pooled page or past a page's last cell.
     ///
     /// # Safety
     /// `address` is between the heap's base and top; the run's one thread owns the heap.
-    unsafe fn object_at(&self, address: usize) -> Option<(usize, usize)> {
+    unsafe fn object_at(&self, address: usize) -> Option<(usize, usize, bool)> {
         unsafe {
-            let page = self.page_index(address);
+            let mut page = self.page_index(address);
+            let mut kind = *self.kinds.add(page);
+            if kind == PAGE_SPANNED {
+                page = *self.spans.add(page) as usize;
+                kind = *self.kinds.add(page);
+            }
             let page_start = self.base + (page << PAGE_SHIFT);
-            match *self.kinds.add(page) {
+            match kind {
                 PAGE_POOLED => None,
-                PAGE_LARGE => Some((page_start, (*self.spans.add(page) as usize) << PAGE_SHIFT)),
-                PAGE_SPANNED => {
-                    let first = *self.spans.add(page) as usize;
-                    Some((self.base + (first << PAGE_SHIFT), (*self.spans.add(first) as usize) << PAGE_SHIFT))
+                PAGE_LARGE | PAGE_LARGE_BYTES => {
+                    Some((page_start, (*self.spans.add(page) as usize) << PAGE_SHIFT, kind == PAGE_LARGE))
                 }
                 class => {
-                    let size = *CLASS_BYTES.get(usize::from(class))?;
+                    let size = class_bytes(usize::from(class));
                     let cell = (address - page_start).checked_div(size)?;
-                    (cell < cells(size)).then_some((page_start + cell * size, size))
+                    (cell < cells(size)).then_some((page_start + cell * size, size, usize::from(class) < CLASSES))
                 }
             }
-        }
-    }
-
-    /// Rebuilds the free lists and the pool from the marks, and clears the marks.
-    ///
-    /// # Safety
-    /// The run's one thread owns the heap.
-    unsafe fn sweep(&mut self) {
-        unsafe {
-            self.free = [0; CLASSES];
-            self.cursor = [0; CLASSES];
-            self.end = [0; CLASSES];
-            self.pool = 0;
-            let pages = self.page_index(self.top);
-            let mut page = 0;
-            while page < pages {
-                page += match *self.kinds.add(page) {
-                    PAGE_POOLED => self.pool_pages(page, 1),
-                    PAGE_LARGE => self.sweep_large(page),
-                    class => self.sweep_page(page, usize::from(class)),
-                };
-            }
-        }
-    }
-
-    /// Whether the object at `object` is marked; clears its mark.
-    ///
-    /// # Safety
-    /// `object` is a heap address; the run's one thread owns the heap.
-    unsafe fn take_mark(&mut self, object: usize) -> bool {
-        unsafe {
-            let bit = (object - self.base) >> WORD_SHIFT;
-            let slot = self.marks.add(bit / BITMAP_WORD_BITS);
-            let mask = 1u64 << (bit % BITMAP_WORD_BITS);
-            let marked = *slot & mask != 0;
-            *slot &= !mask;
-            marked
-        }
-    }
-
-    /// Sweeps the large object at page `first`: kept where marked, else its pages pooled. Its span in pages.
-    ///
-    /// # Safety
-    /// `first` is a large object's first page; the run's one thread owns the heap.
-    unsafe fn sweep_large(&mut self, first: usize) -> usize {
-        unsafe {
-            let pages = *self.spans.add(first) as usize;
-            let start = self.base + (first << PAGE_SHIFT);
-            if self.take_mark(start) {
-                return pages;
-            }
-            self.pool_pages(first, pages)
-        }
-    }
-
-    /// Puts `pages` pages from `first` in the pool: their count.
-    ///
-    /// # Safety
-    /// The pages are heap pages no live object holds; the run's one thread owns the heap.
-    unsafe fn pool_pages(&mut self, first: usize, pages: usize) -> usize {
-        unsafe {
-            for page in first..first + pages {
-                let start = self.base + (page << PAGE_SHIFT);
-                *self.kinds.add(page) = PAGE_POOLED;
-                *(start as *mut usize) = self.pool;
-                self.pool = start;
-            }
-            pages
-        }
-    }
-
-    /// Sweeps a page of `class`: each dead cell onto the free list, or the whole page pooled where none lives (its
-    /// marks all clear). One page.
-    ///
-    /// # Safety
-    /// `page` is a page of `class`; the run's one thread owns the heap.
-    unsafe fn sweep_page(&mut self, page: usize, class: usize) -> usize {
-        unsafe {
-            let size = class_bytes(class);
-            let start = self.base + (page << PAGE_SHIFT);
-            let marks = self.marks.add(page * PAGE_MARK_WORDS);
-            if core::slice::from_raw_parts(marks, PAGE_MARK_WORDS).iter().all(|word| *word == 0) {
-                return self.pool_pages(page, 1);
-            }
-            let list = self.free.as_mut_ptr().add(class);
-            let mut free = *list;
-            let mut at = cells(size) * size;
-            while at >= size {
-                at -= size;
-                let cell = start + at;
-                if !self.take_mark(cell) {
-                    *(cell as *mut usize) = free;
-                    free = cell;
-                    self.taken += size;
-                }
-            }
-            *list = free;
-            1
         }
     }
 }
@@ -493,9 +434,9 @@ pub(super) unsafe fn clear(cell: usize, size: usize) {
     }
 }
 
-/// The cell bytes of class `class`, a class index.
+/// The cell bytes of class `class`, a class index (either half of `KINDS`).
 fn class_bytes(class: usize) -> usize {
-    CLASS_BYTES.get(class).copied().unwrap_or(SMALL_MOST)
+    KIND_BYTES.get(class).copied().unwrap_or(SMALL_MOST)
 }
 
 /// The cells of `size` bytes a page holds.

@@ -268,6 +268,7 @@ fn build_replay_support() {
     println!("cargo:rerun-if-changed=src/modules/readline_rules.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/number_format.rs");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/number_shortest.rs");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let status = compile_replay_support(&out);
     assert!(

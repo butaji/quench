@@ -411,14 +411,15 @@ impl<H: Homes> ClosedFrame<'_, H> {
         self.homes.read(stage.builder, operand)
     }
     /// Whether `operand` is a direct object or `null` by its type: a register the frame types so, or a constant
-    /// `null` or `undefined` (its word, as a compare reads it).
+    /// `null`. A constant `undefined` is another word, which a loose equality reads as `null`
+    /// (`staged::compare::loosely_nullish`), so its compare is no words' identity.
     fn object_or_null(&self, operand: Operand) -> bool {
         if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant) {
             return self
                 .context
                 .constant_at
                 .and_then(|at| at(usize::from(operand.payload())))
-                .is_some_and(|constant| constant.value.is_null() || constant.value.is_undefined());
+                .is_some_and(|constant| constant.value.is_null());
         }
         let Some(register) = operand.register_index() else {
             return false;

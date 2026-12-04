@@ -202,7 +202,7 @@ fn text_append(bytes: &[u8]) {
             capacity = (2 * capacity)
                 .max(length + bytes.len())
                 .max(TEXT_FIRST_BYTES);
-            let grown = super::arena::grow_allocate(capacity);
+            let grown = super::arena::grow_allocate(capacity, false);
             if length > 0 {
                 core::ptr::copy_nonoverlapping(at, grown, length);
             }
@@ -256,7 +256,7 @@ pub(super) extern "C" fn text_string() -> *const u8 {
     // its length word.
     unsafe {
         let (at, written, _) = TEXT;
-        let string = super::arena::arena_allocate(STRING_LENGTH_BYTES + written);
+        let string = super::arena::bytes_allocate(STRING_LENGTH_BYTES + written);
         string.cast::<usize>().write_unaligned(written);
         if written > 0 {
             core::ptr::copy_nonoverlapping(at, string.add(STRING_LENGTH_BYTES), written);
@@ -324,15 +324,8 @@ pub(super) unsafe extern "C" fn number_precision(
     unsafe { arena_text(&text, written, length) }
 }
 
-/// The most bytes `Number::toString` writes: a sign, 17 digits, `0.` and five zeros, or `e-324`.
-const NUMBER_TEXT_BYTES: usize = 32;
-/// The largest exponent `Number::toString` writes without exponential notation (step 6 and 7: `n` at most 21).
-const PLAIN_EXPONENT_MAX: i32 = 21;
-/// The smallest exponent it writes as `0.` and zeros (step 8: `n` above -6).
-const PLAIN_EXPONENT_MIN: i32 = -6;
-
-/// `Number::toString(value)` (ECMA-262 6.1.6.1.20) in `text`: its byte count, the shortest digits (`number_string`)
-/// laid out by the exponent's range: integer, fraction, `0.` and zeros, or exponential.
+/// `Number::toString(value)` (ECMA-262 6.1.6.1.20) in `text`: its byte count, the shortest digits laid out by the
+/// point's position (`number_shortest`, the engine's own).
 fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) -> usize {
     let words: &[u8] = match value {
         value if value.is_nan() => b"NaN",
@@ -340,112 +333,25 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
         value if value == f64::NEG_INFINITY => b"-Infinity",
         0.0 => b"0",
         value => {
-            let written = super::number_string::shortest(value, text);
-            let mut laid = [0u8; NUMBER_TEXT_BYTES];
-            let count = lay_out(text.get(..written).unwrap_or_default(), &mut laid);
-            if let (Some(head), Some(laid)) = (text.get_mut(..count), laid.get(..count)) {
-                head.copy_from_slice(laid);
+            let (digits, count, point) = super::number_shortest::shortest(value);
+            let mut at = 0;
+            let mut put = |piece: &[u8]| {
+                if let Some(slot) = text.get_mut(at..at + piece.len()) {
+                    slot.copy_from_slice(piece);
+                    at += piece.len();
+                }
+            };
+            if value < 0.0 {
+                put(b"-");
             }
-            return count;
+            super::number_shortest::lay_out(digits.get(..count).unwrap_or_default(), point, &mut put);
+            return at;
         }
     };
     if let Some(head) = text.get_mut(..words.len()) {
         head.copy_from_slice(words);
     }
     words.len()
-}
-
-/// Lays out `precise`, a `toPrecision` text (fixed or exponential), as `Number::toString` writes its digits `s` and
-/// exponent `n` (the value is `0.s * 10^n`): its byte count in `out`.
-fn lay_out(precise: &[u8], out: &mut [u8; NUMBER_TEXT_BYTES]) -> usize {
-    let negative = precise.first() == Some(&b'-');
-    let body = if negative {
-        precise.get(1..).unwrap_or_default()
-    } else {
-        precise
-    };
-    let (mantissa, exponent) = match body.iter().position(|byte| *byte == b'e') {
-        Some(at) => (body.get(..at).unwrap_or_default(), body.get(at + 1..)),
-        None => (body, None),
-    };
-    let mut digits = [0u8; NUMBER_TEXT_BYTES];
-    let (mut count, mut whole) = (0usize, None);
-    for byte in mantissa {
-        match byte {
-            b'.' => whole = Some(count),
-            digit if digit.is_ascii_digit() => {
-                if let Some(slot) = digits.get_mut(count) {
-                    *slot = *digit;
-                    count += 1;
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut n = whole.unwrap_or(count) as i32;
-    if let Some(exponent) = exponent {
-        let (sign, magnitude) = match exponent.first() {
-            Some(b'-') => (-1i32, exponent.get(1..).unwrap_or_default()),
-            Some(b'+') => (1, exponent.get(1..).unwrap_or_default()),
-            _ => (1, exponent),
-        };
-        let value = magnitude.iter().fold(0i32, |value, digit| {
-            value
-                .wrapping_mul(DECIMAL_BASE as i32)
-                .wrapping_add(i32::from(digit.wrapping_sub(b'0')))
-        });
-        n = sign.wrapping_mul(value).wrapping_add(1);
-    }
-    let lead = digits
-        .get(..count)
-        .unwrap_or_default()
-        .iter()
-        .take_while(|digit| **digit == b'0')
-        .count();
-    n = n.wrapping_sub(lead as i32);
-    let mut s = digits.get(lead..count).unwrap_or_default();
-    while let [rest @ .., b'0'] = s {
-        s = rest;
-    }
-    let k = s.len() as i32;
-    let mut at = 0;
-    let mut put = |bytes: &[u8]| {
-        for byte in bytes {
-            if let Some(slot) = out.get_mut(at) {
-                *slot = *byte;
-                at += 1;
-            }
-        }
-    };
-    if negative {
-        put(b"-");
-    }
-    if k <= n && n <= PLAIN_EXPONENT_MAX {
-        put(s);
-        (k..n).for_each(|_| put(b"0"));
-    } else if 0 < n && n <= PLAIN_EXPONENT_MAX {
-        put(s.get(..n as usize).unwrap_or_default());
-        put(b".");
-        put(s.get(n as usize..).unwrap_or_default());
-    } else if PLAIN_EXPONENT_MIN < n && n <= 0 {
-        put(b"0.");
-        (n..0).for_each(|_| put(b"0"));
-        put(s);
-    } else {
-        let (first, rest) = (
-            s.get(..1).unwrap_or_default(),
-            s.get(1..).unwrap_or_default(),
-        );
-        put(first);
-        if !rest.is_empty() {
-            put(b".");
-            put(rest);
-        }
-        let exponent = i64::from(n) - 1;
-        put(if exponent < 0 { b"e-" } else { b"e+" });
-        integer_digits(exponent.abs(), |digits| put(digits));
-    }
-    at
 }
 
 /// Appends `Number::toString(value)` to the line.
@@ -470,7 +376,7 @@ pub extern "C" fn quench_text_number(value: f64) {
 /// `length` must be writable.
 unsafe fn arena_text(text: &[u8], written: usize, length: *mut usize) -> *const u8 {
     let bytes = text.get(..written).unwrap_or_default();
-    let copy = super::arena::arena_allocate(bytes.len());
+    let copy = super::arena::bytes_allocate(bytes.len());
     // SAFETY: the arena gives `bytes.len()` writable bytes at `copy`; `length` is the caller's.
     unsafe {
         core::ptr::copy_nonoverlapping(bytes.as_ptr(), copy, bytes.len());

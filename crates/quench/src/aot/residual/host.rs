@@ -9,8 +9,8 @@ mod collector;
 mod edges;
 #[path = "../replay_support/frames.rs"]
 mod frames;
-#[path = "../replay_support/number_string.rs"]
-mod number_string;
+#[path = "../../../../quench-runtime/src/number_shortest.rs"]
+mod number_shortest;
 #[path = "../../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
 #[allow(dead_code)]
 mod fdlibm_exponential;

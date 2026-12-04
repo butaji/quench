@@ -37,8 +37,8 @@ mod readline_rules;
 mod edges;
 #[path = "replay_support/frames.rs"]
 mod frames;
-#[path = "replay_support/number_string.rs"]
-mod number_string;
+#[path = "../../../quench-runtime/src/number_shortest.rs"]
+mod number_shortest;
 /// Standard input's lines, which only a residual image reads (`aot::residual`, bare targets alone).
 #[cfg(all(
     target_os = "linux",
