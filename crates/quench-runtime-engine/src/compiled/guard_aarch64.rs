@@ -78,9 +78,9 @@ pub(crate) fn support() -> Option<&'static GuardSupport> {
         .get_or_init(|| {
             // Linux installs with the same SA_NODEFER as the x86-64 guard handler.
             #[cfg(target_os = "macos")]
-            let flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+            let flags = libc::SA_SIGINFO;
             #[cfg(target_os = "linux")]
-            let flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
+            let flags = libc::SA_SIGINFO | libc::SA_NODEFER;
             super::install_guard_signals(
                 &[
                     (libc::SIGSEGV, &PREVIOUS_SEGV),

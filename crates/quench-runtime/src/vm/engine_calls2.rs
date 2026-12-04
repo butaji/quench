@@ -136,4 +136,19 @@ pub mod signatures {
     pub type quench_engine2_fn_reserve_lane_scratch = fn(usize) -> ();
     #[allow(non_camel_case_types)]
     pub type quench_engine2_fn_is_call_rejection = fn(u16) -> bool;
+
+    const _: signatures::quench_engine2_aheadimages_compile = quench_engine2_aheadimages_compile;
+    const _: signatures::quench_engine2_aheadimages_compile_wasm =
+        quench_engine2_aheadimages_compile_wasm;
+    const _: signatures::quench_engine2_laneview_invalidate_shape_bindings =
+        quench_engine2_laneview_invalidate_shape_bindings;
+    const _: signatures::quench_engine2_fn_function_candidate =
+        quench_engine2_fn_function_candidate;
+    const _: signatures::quench_engine2_fn_pays_native_entry = quench_engine2_fn_pays_native_entry;
+    const _: signatures::quench_engine2_fn_subscribe_stable = quench_engine2_fn_subscribe_stable;
+    const _: signatures::quench_engine2_fn_ahead_program_fingerprint =
+        quench_engine2_fn_ahead_program_fingerprint;
+    const _: signatures::quench_engine2_fn_reserve_lane_scratch =
+        quench_engine2_fn_reserve_lane_scratch;
+    const _: signatures::quench_engine2_fn_is_call_rejection = quench_engine2_fn_is_call_rejection;
 }

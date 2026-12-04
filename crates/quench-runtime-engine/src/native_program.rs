@@ -396,5 +396,5 @@ unsafe fn quench_engine_native_from_linked_image(
     // SAFETY: the caller's contract.
     unsafe { <NativeJsProgram as NativeJsProgramOps1>::from_linked_image(program, image) }
 }
-const _: unsafe fn(ResidualProgram, *const u8) -> Result<NativeJsProgram, String> =
+const _: quench_runtime::vm::engine_types::NativeFromLinkedImageHook =
     quench_engine_native_from_linked_image;

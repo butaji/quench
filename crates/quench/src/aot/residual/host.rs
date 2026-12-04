@@ -7,30 +7,30 @@ mod arena;
 mod collector;
 #[path = "../replay_support/edges.rs"]
 mod edges;
-#[path = "../replay_support/frames.rs"]
-mod frames;
-#[path = "../replay_support/number_string.rs"]
-mod number_string;
 #[path = "../../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
 #[allow(dead_code)]
 mod fdlibm_exponential;
-/// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
-#[path = "../../modules/readline_rules.rs"]
-mod readline_rules;
-#[path = "../../../../quench-runtime/src/number_format.rs"]
-#[allow(dead_code)]
-mod number_format;
-#[path = "../replay_support/number_text.rs"]
-mod number_text;
+#[path = "../replay_support/frames.rs"]
+mod frames;
 /// Standard input's lines (`residual::stdin_lines`), which the edge row `quench_input_line` returns.
 #[path = "../replay_support/input.rs"]
 mod input;
-#[path = "../replay_support/utf8.rs"]
-mod utf8;
+#[path = "../../../../quench-runtime/src/number_format.rs"]
+#[allow(dead_code)]
+mod number_format;
+#[path = "../replay_support/number_string.rs"]
+mod number_string;
+#[path = "../replay_support/number_text.rs"]
+mod number_text;
+/// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
+#[path = "../../modules/readline_rules.rs"]
+mod readline_rules;
 /// Where a throw resumes, as the support object resumes it.
 #[path = "unwind.rs"]
 #[allow(dead_code)]
 pub(super) mod unwind;
+#[path = "../replay_support/utf8.rs"]
+mod utf8;
 
 use std::sync::OnceLock;
 
@@ -371,5 +371,51 @@ mod system {
             true => std::ptr::null_mut(),
             false => base.cast(),
         }
+    }
+}
+
+#[cfg(all(
+    test,
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod tests {
+    use super::unwind::context;
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn verify_ucontext_offsets() {
+        let uc = std::mem::MaybeUninit::<libc::ucontext_t>::zeroed();
+        let base = uc.as_ptr() as usize;
+        // SAFETY: computing field offsets within a zeroed `ucontext_t` without reading values.
+        let greg = |index: libc::c_int| unsafe {
+            let gregs = &raw const (*uc.as_ptr()).uc_mcontext.gregs;
+            (gregs
+                .cast::<u8>()
+                .add((index as usize) * core::mem::size_of::<libc::greg_t>()) as usize)
+                - base
+        };
+        assert_eq!(greg(libc::REG_RBP), context::FP);
+        assert_eq!(greg(libc::REG_RSP), context::SP);
+        assert_eq!(greg(libc::REG_RIP), context::PC);
+        assert_eq!(greg(libc::REG_RAX), context::PAYLOAD);
+        assert_eq!(context::LINK, None);
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    #[test]
+    fn verify_ucontext_offsets() {
+        let uc = std::mem::MaybeUninit::<libc::ucontext_t>::zeroed();
+        let base = uc.as_ptr() as usize;
+        // SAFETY: computing field offsets within a zeroed `ucontext_t` without reading values.
+        let reg = |index: usize| unsafe {
+            let regs = &raw const (*uc.as_ptr()).uc_mcontext.regs;
+            (regs.cast::<u8>().add(index * core::mem::size_of::<u64>()) as usize) - base
+        };
+        assert_eq!(reg(29), context::FP);
+        assert_eq!(reg(31), context::SP);
+        assert_eq!(reg(32), context::PC);
+        assert_eq!(reg(0), context::PAYLOAD);
+        assert_eq!(context::LINK, Some(reg(30)));
     }
 }
