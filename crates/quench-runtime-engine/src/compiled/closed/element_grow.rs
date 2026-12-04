@@ -26,7 +26,7 @@ pub(super) fn write_element(
     word: ir::Value,
 ) {
     let address = staged::sealed::element(stage, elements, index);
-    staged::sealed::write(stage, address, place, word);
+    staged::sealed::write_element(stage, address, place, word);
 }
 
 /// A growing array's store of `word` at `index`, whose key lies past the length word where `grow` says: a key inside

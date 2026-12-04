@@ -318,6 +318,12 @@ impl TraceState {
         writer.write_all(b"]}")?;
         writer.flush()
     }
+
+    pub(crate) fn reset_cached_vm_roots(&mut self) {
+        self.enabled.clear();
+        self.category_buffers.clear();
+        self.events.clear();
+    }
 }
 
 impl Drop for TraceState {

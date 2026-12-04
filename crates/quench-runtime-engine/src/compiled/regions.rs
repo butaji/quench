@@ -23,6 +23,23 @@ pub(crate) fn flags(access: Access) -> MemFlagsData {
     }
 }
 
+/// The first user id of a field word's region (`Region::Fields`): past every `Region`'s number.
+const FIELD_REGIONS: u32 = 1 << 16;
+
+/// The flags of `access` at byte `offset` of its base: a field word's region is its offset
+/// (`Region::Fields`), declared in `function` where first used; any other access is `flags`.
+pub(crate) fn flags_at(function: &mut ir::Function, access: Access, offset: i32) -> MemFlagsData {
+    if access.region != Region::Fields {
+        return flags(access);
+    }
+    declare_regions(function);
+    let region = function.dfg.alias_regions.insert(AliasRegionData {
+        user_id: FIELD_REGIONS + offset as u32,
+        description: format!("Field{offset}").into(),
+    });
+    flags(access).with_alias_region(Some(region))
+}
+
 /// Declares every region in `function` unless it already names its own (the Wasm tier numbers
 /// its regions itself), so that `flags` handles are valid.
 pub(crate) fn declare_regions(function: &mut ir::Function) {

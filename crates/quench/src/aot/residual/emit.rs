@@ -1402,7 +1402,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let between = code::nonzero_or(self.b, index, separator_length, none);
         self.edge_call(Edge::TextBytes, &[separator_bytes, between]);
         let at = quench_layers::engine::closed::element(self.b, values, index);
-        let string = quench_layers::engine::closed::field_read(self.b, at, word(0));
+        let string = quench_layers::engine::closed::element_read(self.b, at, word(0));
         let count = quench_layers::engine::closed::field_read(self.b, string, word(0));
         let bytes = code::string_bytes(self.b, string);
         self.edge_call(Edge::TextBytes, &[bytes, count]);

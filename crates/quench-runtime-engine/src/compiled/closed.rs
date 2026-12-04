@@ -393,7 +393,7 @@ impl<H: Homes> ClosedFrame<'_, H> {
             return None;
         };
         let address = staged::sealed::element(stage, array, index);
-        Some(staged::sealed::read(stage, address, place))
+        Some(staged::sealed::read_element(stage, address, place))
     }
 
     /// `operand`'s word and representation: a register's from its home, a constant's by its value.
@@ -474,7 +474,7 @@ impl<H: Homes> ClosedFrame<'_, H> {
             return None;
         };
         let address = staged::sealed::element_signed(stage, step.address, index);
-        staged::sealed::write(stage, address, place, word);
+        staged::sealed::write_element(stage, address, place, word);
         Some(word)
     }
 }
@@ -639,7 +639,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<()> {
         let write = self.plans.element_write?;
         let value = if write.widen { widened(stage, value, write.place.held) } else { value };
-        staged::sealed::write(stage, array, write.place, value);
+        staged::sealed::write_element(stage, array, write.place, value);
         if let Some(kept) = write.kept {
             stage.builder.def_var(kept, value)
         }
@@ -797,13 +797,13 @@ fn optional_element(
 ) -> ir::Value {
     let Some(values) = through else {
         let address = staged::sealed::element(stage, array, index);
-        let word = staged::sealed::read(stage, address, element);
+        let word = staged::sealed::read_element(stage, address, element);
         let absent = absent.materialize(stage.builder);
         return stage.select(present, word, absent);
     };
     element_or_absent(stage, present, absent, |stage| {
         let address = staged::sealed::element(stage, values, index);
-        staged::sealed::read(stage, address, element)
+        staged::sealed::read_element(stage, address, element)
     })
 }
 /// The word a planned read takes where `present` holds, else `absent`: one branch on `present`, the element loaded
@@ -845,7 +845,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             ElementAt::Known(word, _) => Some(word),
             ElementAt::Sealed(place) => {
                 let array = self.word(stage, base);
-                Some(staged::sealed::read(stage, array, place))
+                Some(staged::sealed::read_element(stage, array, place))
             }
             ElementAt::Indexed(place) => {
                 let array = self.word(stage, base);
@@ -863,7 +863,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                     return None;
                 };
                 let address = staged::sealed::element_signed(stage, step.address, index);
-                Some(staged::sealed::read(stage, address, element))
+                Some(staged::sealed::read_element(stage, address, element))
             }
             ElementAt::Optional {
                 element,
@@ -1378,6 +1378,25 @@ pub fn wide_unit(
     index: ir::Value,
 ) -> ir::Value {
     staged::code_units::wide_unit(&mut stage(builder), units, index)
+}
+
+/// The element at `place` past `address` (`staged::sealed::read_element`).
+pub fn element_read(
+    builder: &mut FunctionBuilder<'_>,
+    address: ir::Value,
+    place: staged::sealed::Place,
+) -> ir::Value {
+    staged::sealed::read_element(&mut stage(builder), address, place)
+}
+
+/// Writes `value` to the element at `place` past `address` (`staged::sealed::write_element`).
+pub fn element_write(
+    builder: &mut FunctionBuilder<'_>,
+    address: ir::Value,
+    place: staged::sealed::Place,
+    value: ir::Value,
+) {
+    staged::sealed::write_element(&mut stage(builder), address, place, value)
 }
 
 /// The address of the word at the non-negative int32 `index` of the words at `base` (`staged::sealed::element`).

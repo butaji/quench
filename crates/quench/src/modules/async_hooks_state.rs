@@ -187,6 +187,15 @@ impl SharedAsyncHooksState {
         }
     }
 
+    pub(crate) fn reset_cached_vm_roots(&mut self) {
+        *self = Self::new(self.identity.clone());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn identity(&self) -> &AsyncIdentity {
+        &self.identity
+    }
+
     pub(crate) fn tracks_promise_lifecycle_resources(&self) -> bool {
         self.registry.tracks_promise_lifecycle_resources() || self.observes_promise_hooks()
     }

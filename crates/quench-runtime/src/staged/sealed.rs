@@ -41,27 +41,50 @@ impl Place {
     }
 }
 
-/// The field at `place` of `record`.
+/// The field at `place` of `record`: a field word's region is its place (`Region::Fields`).
 #[inline(always)]
 pub fn read<S: Stage>(stage: &mut S, record: S::Word, place: Place) -> S::Word {
-    let at = Region::ObjectSlots.mutable();
-    match place.held {
-        Held::Int32 => stage.load_i32(at, record, place.offset),
-        Held::Float64 => stage.load_f64(at, record, place.offset),
-        Held::Word => stage.load_u64(at, record, place.offset),
-        Held::Byte => stage.load_u8(at, record, place.offset),
-    }
+    load(stage, Region::Fields, record, place)
 }
 
 /// Writes `value` to the field at `place` of `record`.
 #[inline(always)]
 pub fn write<S: Stage>(stage: &mut S, record: S::Word, place: Place, value: S::Word) {
-    let at = Region::ObjectSlots.mutable();
+    store(stage, Region::Fields, record, place, value)
+}
+
+/// The element at `place` past `address` (an array's word, by a computed index or by its constant
+/// one): every element word is in one region, apart from field words, since an index can reach any.
+#[inline(always)]
+pub fn read_element<S: Stage>(stage: &mut S, address: S::Word, place: Place) -> S::Word {
+    load(stage, Region::ObjectSlots, address, place)
+}
+
+/// Writes `value` to the element at `place` past `address` (`read_element`).
+#[inline(always)]
+pub fn write_element<S: Stage>(stage: &mut S, address: S::Word, place: Place, value: S::Word) {
+    store(stage, Region::ObjectSlots, address, place, value)
+}
+
+#[inline(always)]
+fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place) -> S::Word {
+    let at = region.mutable();
     match place.held {
-        Held::Int32 => stage.store_u32(at, record, place.offset, value),
-        Held::Float64 => stage.store_f64(at, record, place.offset, value),
-        Held::Word => stage.store_u64(at, record, place.offset, value),
-        Held::Byte => stage.store_u8(at, record, place.offset, value),
+        Held::Int32 => stage.load_i32(at, base, place.offset),
+        Held::Float64 => stage.load_f64(at, base, place.offset),
+        Held::Word => stage.load_u64(at, base, place.offset),
+        Held::Byte => stage.load_u8(at, base, place.offset),
+    }
+}
+
+#[inline(always)]
+fn store<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place, value: S::Word) {
+    let at = region.mutable();
+    match place.held {
+        Held::Int32 => stage.store_u32(at, base, place.offset, value),
+        Held::Float64 => stage.store_f64(at, base, place.offset, value),
+        Held::Word => stage.store_u64(at, base, place.offset, value),
+        Held::Byte => stage.store_u8(at, base, place.offset, value),
     }
 }
 

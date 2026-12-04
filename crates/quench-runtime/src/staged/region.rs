@@ -43,6 +43,9 @@ pub enum Region {
     /// The dispatch's record-reservation bases: set when a native run is entered, and a
     /// reservation never moves while the run executes.
     RecordBases,
+    /// A sealed record's field word (`sealed::read`, `sealed::write`): its region is its byte offset
+    /// in the record, so a field of one word never aliases a field of another, whatever the record.
+    Fields,
 }
 
 /// Whether any operation can change the memory an access reads while compiled code runs.
@@ -79,6 +82,7 @@ impl Region {
         Self::Constants,
         Self::Invalidation,
         Self::RecordBases,
+        Self::Fields,
     ];
 
     // Inlined into every `Concrete` read: an access tag the interpreter ignores must cost nothing,
