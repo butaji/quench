@@ -19,7 +19,7 @@ mod operation_index;
 pub(crate) use catalog::BOOTSTRAP_ABI;
 use catalog::{BESIDE_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS, global_operations};
 pub use catalog::{OPERATION_CALLBACK_PATHS, OPERATION_CALLBACKS};
-pub(crate) use import_location::referrer_location;
+pub(crate) use import_location::{Specifier, referrer_location};
 pub(crate) mod esm_wasm;
 pub(crate) use commonjs::source_kind;
 

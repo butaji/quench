@@ -8,32 +8,38 @@ use quench_runtime::{ModuleLoadError, ModuleLoadErrorKind};
 use std::path::{Path, PathBuf};
 use url::Url;
 
-/// How a specifier names its module, read from its text.
-#[derive(Clone, Copy)]
-enum Form {
+/// How a module specifier names its target, read from its text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Specifier {
     /// `file:...`, case-insensitively.
     FileUrl,
-    /// `./`, `../` or an absolute path: a URL relative to the referrer's.
+    /// A filesystem-absolute path (starting with `/` or platform-absolute).
+    Absolute,
+    /// `.`, `..`, `./...`, or `../...`.
     Relative,
-    /// Anything else, which the resolver finds.
+    /// Anything else (a package name or builtin).
     Bare,
 }
 
 const FILE_SCHEME: &str = "file:";
 
-fn form(specifier: &str) -> Form {
-    if specifier
-        .get(..FILE_SCHEME.len())
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(FILE_SCHEME))
-    {
-        Form::FileUrl
-    } else if specifier.starts_with("./")
-        || specifier.starts_with("../")
-        || Path::new(specifier).is_absolute()
-    {
-        Form::Relative
-    } else {
-        Form::Bare
+impl Specifier {
+    pub(crate) fn classify(specifier: &str) -> Self {
+        if specifier
+            .get(..FILE_SCHEME.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(FILE_SCHEME))
+        {
+            Self::FileUrl
+        } else if specifier.starts_with('/') || Path::new(specifier).is_absolute() {
+            Self::Absolute
+        } else if matches!(specifier, "." | "..")
+            || specifier.starts_with("./")
+            || specifier.starts_with("../")
+        {
+            Self::Relative
+        } else {
+            Self::Bare
+        }
     }
 }
 
@@ -63,17 +69,24 @@ fn is_synthetic(referrer: &str, url: Option<&Url>) -> bool {
 /// The file URL a specifier names (none for a bare one); `base` yields the referrer's URL.
 fn specifier_url(
     specifier: &str,
-    form: Form,
+    kind: Specifier,
     base: impl FnOnce() -> Result<Url, ModuleLoadError>,
 ) -> Result<Option<Url>, ModuleLoadError> {
-    match form {
-        Form::FileUrl => Ok(Some(
+    match kind {
+        Specifier::FileUrl => Ok(Some(
             Url::parse(specifier).map_err(|error| error.to_string())?,
         )),
-        Form::Relative => Ok(Some(
+        Specifier::Absolute => Ok(Some(
             base()?.join(specifier).map_err(|error| error.to_string())?,
         )),
-        Form::Bare => Ok(None),
+        Specifier::Relative
+            if specifier.starts_with("./") || specifier.starts_with("../") =>
+        {
+            Ok(Some(
+                base()?.join(specifier).map_err(|error| error.to_string())?,
+            ))
+        }
+        Specifier::Relative | Specifier::Bare => Ok(None),
     }
 }
 
@@ -189,7 +202,7 @@ impl NodeHost {
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .to_path_buf();
-        let file_url = specifier_url(specifier, form(specifier), || {
+        let file_url = specifier_url(specifier, Specifier::classify(specifier), || {
             referrer_url(referrer_file_url, &referrer_path)
         })?;
         let path = match &file_url {
