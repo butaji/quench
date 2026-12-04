@@ -45,11 +45,13 @@ pub use scratch::{
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, UnsafeCell};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 mod filing;
+mod remote;
 use filing::PageState;
+use remote::{free_remote, is_quiescent};
 
 /// One allocator page: the unit a size class takes and returns.
 pub const PAGE_BYTES: usize = 4096;
@@ -115,9 +117,11 @@ struct Page {
     /// Blocks freed back to this page by its owner.
     free: *mut FreeBlock,
     /// Offset of the first never-used block.
-    bump: u32,
+    bump: u16,
     /// Blocks handed out and not freed back to the owner (remote frees count until merged).
-    used: u32,
+    used: u16,
+    /// Remote frees currently pushing onto `remote_free` or linking onto `owner.remote_pages`.
+    remote_inflight: AtomicU32,
     class: u8,
     state: PageState,
     /// Linked into the owner's `remote_pages`, so another remote free need not link it.
@@ -224,7 +228,9 @@ struct ThreadExit;
 
 impl Drop for ThreadExit {
     fn drop(&mut self) {
-        let heap = HEAP.replace(ptr::null_mut());
+        let heap = HEAP
+            .try_with(|h| h.replace(ptr::null_mut()))
+            .unwrap_or(ptr::null_mut());
         if !heap.is_null() {
             with_abandoned(|head| {
                 // SAFETY: the exiting thread no longer uses its heap.
@@ -349,10 +355,12 @@ fn take_chunk() -> Option<usize> {
     if base == 0 {
         return None;
     }
-    let offset = REGION_NEXT.fetch_add(CHUNK_BYTES, Ordering::Relaxed);
-    if offset >= REGION_LEN.load(Ordering::Relaxed) {
-        return None;
-    }
+    let len = REGION_LEN.load(Ordering::Relaxed);
+    let offset = REGION_NEXT
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |offset| {
+            (offset < len).then(|| offset + CHUNK_BYTES)
+        })
+        .ok()?;
     let chunk = base + offset;
     // SAFETY: a chunk of the reservation no heap has taken; pages fault in on first touch.
     let protected = unsafe {
@@ -382,7 +390,7 @@ pub fn release_empty_pages() {
 #[inline(always)]
 pub fn owns(block: *const u8) -> bool {
     // A block of the reservation reached this thread after its length was stored.
-    let base = REGION_BASE.load(Ordering::Relaxed);
+    let base = REGION_BASE.load(Ordering::Acquire);
     base != 0 && (block as usize).wrapping_sub(base) < REGION_LEN.load(Ordering::Relaxed)
 }
 
@@ -403,7 +411,7 @@ impl QuenchAlloc {
         if dump::DUMPING.load(Ordering::Relaxed) {
             return;
         }
-        ENABLED.store(true, Ordering::Relaxed);
+        ENABLED.store(true, Ordering::Release);
     }
 
     fn small_class(layout: Layout) -> Option<usize> {
@@ -416,7 +424,7 @@ impl QuenchAlloc {
     /// Whether a block this allocator does not own stays the system allocator's when resized to
     /// `new_layout`: no small class takes it and no scratch region does.
     fn system_keeps(block: *mut u8, new_layout: Layout) -> bool {
-        let moves_here = ENABLED.load(Ordering::Relaxed) && Self::small_class(new_layout).is_some();
+        let moves_here = ENABLED.load(Ordering::Acquire) && Self::small_class(new_layout).is_some();
         !moves_here && !scratch::owns(block) && !scratch::applies(new_layout)
     }
 
@@ -510,40 +518,19 @@ impl Heap {
         }
     }
 
-    /// Merges the blocks other threads freed to this heap's pages.
-    unsafe fn collect_remote(&mut self) {
-        let mut page = self.remote_pages.swap(ptr::null_mut(), Ordering::Acquire);
-        while !page.is_null() {
-            // SAFETY: queued pages are this heap's; the queue link is read before the page
-            // may be queued again.
-            unsafe {
-                let next = (*page).remote_next.load(Ordering::Relaxed);
-                // Cleared before the blocks are taken: a free pushed after the swap below
-                // queues the page again.
-                (*page).remote_queued.store(false, Ordering::SeqCst);
-                let mut block = (*page).remote_free.swap(ptr::null_mut(), Ordering::SeqCst);
-                if !block.is_null() {
-                    while !block.is_null() {
-                        let following = (*block).next;
-                        (*block).next = (*page).free;
-                        (*page).free = block;
-                        (*page).used -= 1;
-                        block = following;
-                    }
-                    self.settle(page);
-                }
-                page = next;
-            }
-        }
-    }
-
     unsafe fn new_page(&mut self) -> *mut Page {
         self.taken += 1;
-        if !self.empty.is_null() {
-            let page = self.empty;
-            // SAFETY: empty pages are linked through `next`.
-            self.empty = unsafe { (*page).next };
-            return page;
+        let mut link: *mut *mut Page = &mut self.empty;
+        // SAFETY: empty pages are linked through `next`.
+        unsafe {
+            while !(*link).is_null() {
+                let page = *link;
+                if is_quiescent(page) {
+                    *link = (*page).next;
+                    return page;
+                }
+                link = &mut (*page).next;
+            }
         }
         if self.decommitted_len > 0 {
             self.decommitted_len -= 1;
@@ -574,8 +561,9 @@ unsafe fn init_page(page: *mut Page, class: usize, owner: *mut Heap) {
     unsafe {
         page.write(Page {
             free: ptr::null_mut(),
-            bump: PAGE_HEADER_BYTES as u32,
+            bump: PAGE_HEADER_BYTES as u16,
             used: 0,
+            remote_inflight: AtomicU32::new(0),
             class: class as u8,
             state: PageState::Full,
             remote_queued: AtomicBool::new(false),
@@ -585,40 +573,6 @@ unsafe fn init_page(page: *mut Page, class: usize, owner: *mut Heap) {
             remote_free: AtomicPtr::new(ptr::null_mut()),
             remote_next: AtomicPtr::new(ptr::null_mut()),
         });
-    }
-}
-
-/// Frees a block of a page another heap owns: the block joins the page's `remote_free`, and
-/// the page its owner's `remote_pages` unless it is queued already.
-unsafe fn free_remote(page: *mut Page, block: *mut u8) {
-    // SAFETY: the block is allocated from `page`, whose owner heap outlives its pages.
-    unsafe {
-        let free = block.cast::<FreeBlock>();
-        let mut head = (*page).remote_free.load(Ordering::Relaxed);
-        loop {
-            (*free).next = head;
-            match (*page).remote_free.compare_exchange_weak(
-                head,
-                free,
-                Ordering::SeqCst,
-                Ordering::Relaxed,
-            ) {
-                Ok(_) => break,
-                Err(actual) => head = actual,
-            }
-        }
-        if (*page).remote_queued.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        let pages = &(*(*page).owner).remote_pages;
-        let mut head = pages.load(Ordering::Relaxed);
-        loop {
-            (*page).remote_next.store(head, Ordering::Relaxed);
-            match pages.compare_exchange_weak(head, page, Ordering::Release, Ordering::Relaxed) {
-                Ok(_) => break,
-                Err(actual) => head = actual,
-            }
-        }
     }
 }
 
@@ -666,7 +620,7 @@ unsafe fn take_block(page: *mut Page, class: usize) -> *mut u8 {
         if bump + size > PAGE_BYTES {
             return ptr::null_mut();
         }
-        (*page).bump = (bump + size) as u32;
+        (*page).bump = (bump + size) as u16;
         (*page).used += 1;
         page.cast::<u8>().add(bump)
     }
@@ -677,7 +631,7 @@ unsafe impl GlobalAlloc for QuenchAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // The switch first, and the enabled path out of line: until the switch is on, a
         // request costs one load and a jump to the system allocator, with no frame of its own.
-        if ENABLED.load(Ordering::Relaxed) {
+        if ENABLED.load(Ordering::Acquire) {
             // SAFETY: forwarded unchanged.
             return unsafe { Self::alloc_enabled(layout) };
         }
@@ -690,7 +644,7 @@ unsafe impl GlobalAlloc for QuenchAlloc {
 
     #[inline]
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        if ENABLED.load(Ordering::Relaxed) {
+        if ENABLED.load(Ordering::Acquire) {
             let block = scratch::alloc_for(layout);
             if !block.is_null() {
                 // SAFETY: the block holds at least `layout.size()` bytes.
@@ -720,7 +674,7 @@ unsafe impl GlobalAlloc for QuenchAlloc {
     #[inline]
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
         // Until the switch is on, no block is this allocator's.
-        if ENABLED.load(Ordering::Relaxed) && owns(block) {
+        if ENABLED.load(Ordering::Acquire) && owns(block) {
             // SAFETY: a block in this allocator's pages came from `alloc`, which took it
             // from its page.
             unsafe { free(block) };
@@ -738,7 +692,7 @@ unsafe impl GlobalAlloc for QuenchAlloc {
     #[inline]
     unsafe fn realloc(&self, block: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         let owned = owns(block);
-        if !owned && !ENABLED.load(Ordering::Relaxed) && outside_dump(block) {
+        if !owned && !ENABLED.load(Ordering::Acquire) && outside_dump(block) {
             // SAFETY: the system allocator's block, and it serves every request.
             return unsafe { System.realloc(block, layout, new_size) };
         }

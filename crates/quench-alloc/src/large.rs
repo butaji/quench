@@ -81,8 +81,21 @@ impl Slot {
     }
 }
 
+#[cfg(test)]
+static DROPPED_ON_EXIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if !self.is_empty() {
+            #[cfg(test)]
+            DROPPED_ON_EXIT.fetch_add(1, Ordering::Relaxed);
+            self.release();
+        }
+    }
+}
+
 thread_local! {
-    static KEPT: [Slot; SLOTS] = const { [const { Slot::empty() }; SLOTS] };
+    static KEPT: [Slot; SLOTS] = [const { Slot::empty() }; SLOTS];
     /// Whether this thread's collections age its kept blocks (`age`). A thread that never
     /// collects (a code generator's) would keep its blocks for good, so it keeps none.
     static AGES: Cell<bool> = const { Cell::new(false) };
@@ -383,5 +396,18 @@ mod tests {
         assert!(!keep(second, layout(size)), "two would exceed the bound");
         free(second, size);
         drain();
+    }
+
+    #[test]
+    fn kept_blocks_are_released_when_a_thread_exits() {
+        let before = DROPPED_ON_EXIT.load(Ordering::Relaxed);
+        std::thread::spawn(|| {
+            recurring(LARGE_MIN_BYTES);
+            let block = system_block(LARGE_MIN_BYTES);
+            assert!(keep(block, layout(LARGE_MIN_BYTES)));
+        })
+        .join()
+        .unwrap();
+        assert!(DROPPED_ON_EXIT.load(Ordering::Relaxed) > before);
     }
 }

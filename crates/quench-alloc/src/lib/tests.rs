@@ -283,3 +283,55 @@ fn frees_go_to_the_allocator_that_holds_the_block() {
         allocator.dealloc(here, layout);
     }
 }
+
+fn page_list_used(mut page: *mut Page) -> usize {
+    let mut used = 0;
+    while !page.is_null() {
+        // SAFETY: `page` is an initialized page in this heap's list.
+        used += unsafe { (*page).used as usize };
+        page = unsafe { (*page).next };
+    }
+    used
+}
+
+fn heap_used_blocks(heap: &Heap) -> usize {
+    let current: usize = heap
+        .current
+        .iter()
+        .filter(|page| !page.is_null())
+        .map(|page| unsafe { (**page).used as usize })
+        .sum();
+    let partial: usize = heap.partial.iter().map(|&head| page_list_used(head)).sum();
+    current + partial + page_list_used(heap.empty)
+}
+
+#[test]
+fn concurrent_remote_frees_do_not_race_with_release_and_reuse() {
+    const STRESS_CLASS: usize = 4;
+    const ROUNDS: usize = 32;
+    const BATCH_BLOCKS: usize = 256;
+    let mut owner = Box::new(Heap::empty());
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<usize>>();
+    let worker = std::thread::spawn(move || {
+        while let Ok(batch) = rx.recv() {
+            for addr in batch {
+                let block = addr as *mut u8;
+                unsafe { free_remote(page_of(block), block) };
+            }
+        }
+    });
+    let mut now = Instant::now();
+    for _ in 0..ROUNDS {
+        let batch: Vec<usize> = (0..BATCH_BLOCKS)
+            .map(|_| unsafe { owner.allocate(STRESS_CLASS) } as usize)
+            .collect();
+        assert!(batch.iter().all(|&addr| addr != 0));
+        tx.send(batch).unwrap();
+        now += PURGE_DELAY;
+        unsafe { owner.release_empty(now) };
+    }
+    drop(tx);
+    worker.join().unwrap();
+    unsafe { owner.collect_remote() };
+    assert_eq!(heap_used_blocks(&owner), 0);
+}

@@ -7,7 +7,7 @@
 //! bounded by the dump's size; a page of it the run never touches is never resident.
 
 use std::alloc::Layout;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 
 /// The arena's address: below the fixed reservations (`fixed_space`), above a no-PIE
 /// executable and its heap.
@@ -107,11 +107,10 @@ pub(crate) fn note_free(block: *const u8, size: usize) {
     // Blocks start on a granule (`alloc` aligns to 16); a partial last granule stays.
     let first = (block as usize - DUMP_BASE) / GRANULE;
     let last = first + size / GRANULE;
-    let bits = FREED_BASE as *mut u8;
     for granule in first..last {
-        // SAFETY: the bitmap covers the whole arena and only this thread writes it while it
-        // frees (the dumping process's allocations are serialized by its single worker).
-        unsafe { *bits.add(granule / BITS_PER_BYTE) |= 1 << (granule % BITS_PER_BYTE) };
+        // SAFETY: the bitmap covers the whole arena; atomic byte updates avoid data races across threads.
+        let byte = unsafe { &*(FREED_BASE as *const AtomicU8).add(granule / BITS_PER_BYTE) };
+        byte.fetch_or(1 << (granule % BITS_PER_BYTE), Ordering::Relaxed);
     }
 }
 
@@ -138,8 +137,10 @@ pub fn freed_granules(page: usize) -> [u64; PAGE_BITMAP_WORDS] {
 /// bytes in two dumps whose earlier phases differ and are stored once (`aot::image_dump`).
 pub fn align_dump_phase() {
     if DUMPING.load(Ordering::Relaxed) {
-        let top = TOP.load(Ordering::Relaxed);
-        TOP.store(top.next_multiple_of(PHASE_ALIGN), Ordering::Relaxed);
+        let _ = TOP.try_update(Ordering::Relaxed, Ordering::Relaxed, |top| {
+            let aligned = top.next_multiple_of(PHASE_ALIGN);
+            (aligned <= DUMP_BASE + DUMP_BYTES).then_some(aligned)
+        });
     }
 }
 
@@ -152,7 +153,9 @@ pub(crate) fn alloc(layout: Layout) -> *mut u8 {
     let mut top = TOP.load(Ordering::Relaxed);
     loop {
         let start = top.next_multiple_of(align);
-        let end = start + layout.size().max(1);
+        let Some(end) = start.checked_add(layout.size().max(1)) else {
+            return std::ptr::null_mut();
+        };
         if end > DUMP_BASE + DUMP_BYTES {
             return std::ptr::null_mut();
         }
