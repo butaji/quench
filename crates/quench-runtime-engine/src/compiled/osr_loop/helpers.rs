@@ -104,9 +104,8 @@ pub(crate) fn loads_define(
     definitions.peek().is_some()
         && definitions.all(|definition| {
             load(*definition)
-                || (matches!(
-                    crate::compiled::decoded(*definition),
-                    Some(quench_runtime::staged::Operation::Move { .. })
+                || (quench_runtime::staged::meaning_facts::is_move_operation(
+                    crate::compiled::decoded(*definition).as_ref(),
                 ) && moved_from_load(instructions, definition.register_b(), load, followed))
         })
 }

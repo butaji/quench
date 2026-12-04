@@ -3,7 +3,8 @@
 //! tier already holds, so the semantics own every variant the facts tier looks at.
 
 use super::meaning::{Meaning, means};
-use super::{NumberOperation, Operation};
+use super::protocol_classes::ClassStep;
+use super::{NumberOperation, Operation, Passing, Protocol};
 use crate::bytecode::{Register, WideInstruction};
 
 /// Whether `instruction` denotes a comparison jump (`CompareJump`, `JumpBinaryFalse`).
@@ -98,4 +99,56 @@ pub fn element_write_value<W, P>(operation: Option<&Operation<W, P>>) -> Option<
         Some(Operation::ElementWrite { value, .. }) => Some(*value),
         _ => None,
     }
+}
+
+/// Whether the decoded `operation` is an unconditional jump (`Jump`).
+pub fn is_jump_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::Jump))
+}
+
+/// Whether the decoded `operation` stores a named field (`SetField`).
+pub fn is_set_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::SetField { .. }))
+}
+
+/// Whether the decoded `operation` stores a named field into a register receiver, not `this`.
+pub fn is_register_set_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::SetField { base: Some(_), .. }))
+}
+
+/// Whether the decoded `operation` stores an element (`ElementWrite`).
+pub fn is_element_write_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::ElementWrite { .. }))
+}
+
+/// Whether the decoded `operation` loads a capture (`LoadCapture`).
+pub fn is_load_capture_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::LoadCapture { .. }))
+}
+
+/// Whether the decoded `operation` stores a capture (`StoreCapture`).
+pub fn is_store_capture_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::StoreCapture { .. }))
+}
+
+/// Whether the decoded `operation` is a call spreading a rest parameter (`SpreadCall` with `Passing::Rest`).
+pub fn is_rest_spread_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(Operation::SpreadCall {
+            passing: Passing::Rest,
+            ..
+        })
+    )
+}
+
+/// Whether the decoded `operation` names a function (`SetFunctionName`, a class protocol step).
+pub fn is_set_function_name_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(Operation::Protocol {
+            step: Protocol::Class(ClassStep::SetFunctionName { .. }),
+            ..
+        })
+    )
 }

@@ -541,14 +541,15 @@ impl Val {
         }
     }
 
-    /// The functions a closure kind may be, and whether it may be `null`: `null` itself is none, maybe `null`.
+    /// The functions a closure kind may be, and whether it may be absent: `null` or `undefined` itself is none, and
+    /// is absent (a closure set's word 0 holds either, as `nullable_objects` reads both alike).
     pub(super) fn closures(&self) -> Option<(&[u32], bool)> {
         match self {
             Self::Closure(function) | Self::Bound(function) => {
                 Some((std::slice::from_ref(function), false))
             }
-            Self::Closures(functions, null) => Some((functions, *null)),
-            Self::Null => Some((&[], true)),
+            Self::Closures(functions, absent) => Some((functions, *absent)),
+            Self::Null | Self::Undefined | Self::Nullish(None) => Some((&[], true)),
             _ => None,
         }
     }
@@ -595,8 +596,10 @@ impl Val {
             }
             // A method read of one class's object a round before its receiver joined into a union read the class's
             // closure: the union's method (`Val::Method`) is above it, the closure the receiver's class picks.
+            // An `undefined` (or a maybe-`undefined` object) joins no method read: its call would not test the absence.
             (Self::Method(atom), other) | (other, Self::Method(atom))
-                if other.closures().is_some() =>
+                if other.closures().is_some()
+                    && !matches!(other, Self::Undefined | Self::Nullish(None)) =>
             {
                 Self::Method(*atom)
             }
@@ -1098,7 +1101,8 @@ pub(super) fn analyze(
             Ok(analysis) => break analysis,
             Err(reason) => {
                 splits.retain(|split| !clones.contains(split));
-                if splits.is_empty() || clones.len() + splits.len() > MOST_COPIES {
+                let copies = super::bodies::copies_of(&clones).len() + super::bodies::copies_of(&splits).len();
+                if splits.is_empty() || copies > MOST_COPIES {
                     return Err(reason);
                 }
                 clones.extend(splits);
@@ -1245,9 +1249,10 @@ fn enter_calls(
 ) -> Result<(), String> {
     let before = super::reuse::signatures(functions);
     let called: Vec<u32> = calls.iter().map(|call| call.0).collect();
-    for call in calls {
+    for call in calls.iter().cloned() {
         enter(functions, call, (program, bodies), splits, exact)?;
     }
+    group_clashing(functions, &calls, (program, bodies), splits);
     reset_uncalled(functions, entry, &called);
     let after = super::reuse::signatures(functions);
     for (at, _) in before.iter().zip(&after).enumerate().filter(|(_, (a, b))| a != b) {
@@ -1342,12 +1347,8 @@ fn enter(
         .any(|(at, joined)| differs(joined, known.params.get(at), arguments.get(at)))
         || differs(&known.this.join(&this), Some(&known.this), Some(&this));
     if let (true, Some((caller, pc))) = (clashes, site) {
-        let split = super::bodies::Specialized { caller, pc, callee };
-        if caller != callee
-            && (callee as usize) < program.function_count()
-            && bodies.specializable(program, callee)
-            && !splits.contains(&split)
-        {
+        let split = super::bodies::Specialized { caller, pc, callee, group: (caller, pc) };
+        if copyable(program, bodies, caller, callee) && !splits.contains(&split) {
             splits.push(split);
         }
     }
@@ -1355,6 +1356,91 @@ fn enter(
     let changed = params != known.params || this != known.this;
     (known.params, known.this) = (params, this);
     Ok(changed)
+}
+
+/// Whether a call of `callee` from `caller` may run as a copy of the callee (`Specialized`): a program function that is
+/// not the caller itself, and may be copied (`Bodies::specializable`).
+fn copyable(
+    program: &ResidualProgram,
+    bodies: &super::bodies::Bodies,
+    caller: u32,
+    callee: u32,
+) -> bool {
+    caller != callee
+        && (callee as usize) < program.function_count()
+        && bodies.specializable(program, callee)
+}
+
+/// The kinds a group of calls holds once one more call joins it: `this`, then the arguments (`undefined` past the
+/// last), each joined with the call's own; `None` where a kind joins to `Top`.
+fn fold_kinds(kinds: &[Val], this: &Val, arguments: &[Val]) -> Option<Vec<Val>> {
+    let kind = |at: usize| match at {
+        0 => this,
+        at => arguments.get(at - 1).unwrap_or(&Val::Undefined),
+    };
+    (0..kinds.len().max(arguments.len() + 1))
+        .map(|at| {
+            let joined = kinds.get(at).unwrap_or(&Val::Undefined).join(kind(at));
+            (joined != Val::Top).then_some(joined)
+        })
+        .collect()
+}
+
+/// A group of split sites: its callee, its kinds (`this`, then the arguments), and its first site.
+type Group = (u32, Vec<Val>, (u32, u32));
+
+/// The group a call of `callee` joins: the first of its callee's groups whose kinds the call folds into without `Top`,
+/// widened by the call; else a new group the call starts. Returns the group's first site.
+fn join_group(
+    groups: &mut Vec<Group>,
+    (callee, this, arguments, site): (u32, &Val, &[Val], (u32, u32)),
+) -> (u32, u32) {
+    let joined = groups.iter_mut().find_map(|(group, kinds, first)| {
+        if *group != callee {
+            return None;
+        }
+        let folded = fold_kinds(kinds, this, arguments)?;
+        *kinds = folded;
+        Some(*first)
+    });
+    joined.unwrap_or_else(|| {
+        let kinds = std::iter::once(this.clone()).chain(arguments.iter().cloned()).collect();
+        groups.push((callee, kinds, site));
+        site
+    })
+}
+
+/// Regroups the split sites of each callee whose parameters or `this` joined to `Top` this round: a site joins the first
+/// group of its callee whose kinds it joins with to no `Top`, else starts one. The callee then runs as one copy per
+/// group rather than one per site, so a constructor whose call sites mix kinds takes a few copies (`Specialized`).
+fn group_clashing(
+    functions: &[Option<FunctionKinds>],
+    calls: &[Call],
+    (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
+    splits: &mut Vec<super::bodies::Specialized>,
+) {
+    let clashing = |callee: u32| {
+        functions.get(callee as usize).and_then(Option::as_ref).is_some_and(|known| {
+            known.params.iter().chain([&known.this]).any(|kind| *kind == Val::Top)
+        })
+    };
+    let mut groups: Vec<Group> = Vec::new();
+    let mut grouped: Vec<super::bodies::Specialized> = Vec::new();
+    for (callee, arguments, this, site) in calls {
+        let Some((caller, pc)) = *site else { continue };
+        if !clashing(*callee) || !copyable(program, bodies, caller, *callee) {
+            continue;
+        }
+        let group = join_group(&mut groups, (*callee, this, arguments, (caller, pc)));
+        grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group });
+    }
+    let regrouped: Vec<u32> = grouped.iter().map(|split| split.callee).collect();
+    splits.retain(|split| !regrouped.contains(&split.callee));
+    for split in grouped {
+        if !splits.contains(&split) {
+            splits.push(split);
+        }
+    }
 }
 
 /// The function a CommonJS wrapper's program makes and returns as its module body

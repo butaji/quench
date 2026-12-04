@@ -6,7 +6,7 @@
 use super::kinds::{Call, Context, Intrinsic, Val, operand, register};
 use super::trails::{self, LeTable};
 use oxc_ast::ast::BinaryOperator as B;
-use quench_runtime::bytecode::{ConstructArguments, Traits, WideInstruction};
+use quench_runtime::bytecode::{ConstructArguments, Operand, Traits, WideInstruction};
 use quench_runtime::typed_ir::IntRange;
 use std::borrow::Cow;
 
@@ -1072,7 +1072,21 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
     .any(|op| *op as u32 == operator);
     // `undefined` and `null` are words apart, which a loose equality reads as one (`register_emit::UNDEFINED_WORD`).
     let word = |kind: &Val| kind.is_pointer() || *kind == Val::Undefined;
-    (equality && word(left) && word(right))
+    // A closure set that may be absent holds `null` and `undefined` alike, as 0: a strict equality of it with a value
+    // that may be absent too cannot tell them apart, so it declines.
+    let absent_set = |kind: &Val| matches!(kind, Val::Closures(_, true));
+    let maybe_absent = |kind: &Val| {
+        matches!(
+            kind,
+            Val::Null | Val::Undefined | Val::Nullish(_) | Val::Ref(_) | Val::Union(_, true)
+        ) || absent_set(kind)
+    };
+    let strict = operator == B::StrictEquality as u32 || operator == B::StrictInequality as u32;
+    let blurred = strict
+        && (absent_set(left) || absent_set(right))
+        && maybe_absent(left)
+        && maybe_absent(right);
+    (equality && word(left) && word(right) && !blurred)
         .then_some(super::kinds::RANK_POINTER)
         .ok_or_else(|| format!("comparison operator {operator} of {left:?} and {right:?}"))
 }
@@ -1096,7 +1110,7 @@ pub(super) fn narrowed<'s>(
     if !quench_runtime::staged::meaning_residual::is_jump_binary_false_opcode(instruction) {
         return Some(Cow::Borrowed(state));
     }
-    comparison_narrowed(cx, state, instruction, taken)
+    comparison_narrowed(cx, state, (pc, instruction), taken)
 }
 
 /// `state` on the edge `taken` of a truthiness branch the register's kind does not decide: a maybe-null word is an
@@ -1136,8 +1150,9 @@ fn maybe_null_narrowed<'s>(
 ) -> Cow<'s, [Val]> {
     let truthy = instruction.op().traits().has(Traits::JUMPS_ON_TRUE) == taken;
     let narrow = match (kind, truthy) {
-        (Some(Val::Ref(_) | Val::Closures(_, true)), false) => Val::Null,
+        (Some(Val::Ref(_)), false) => Val::Null,
         (Some(Val::Ref(class) | Val::Nullish(Some(class))), true) => Val::Object(class),
+        // A closure set that may be absent is not a closure on its falsy edge, where `undefined` may still be it.
         (Some(Val::Closures(functions, true)), true) => Val::Closures(functions, false),
         (Some(kind), _) => kind,
         (None, _) => return Cow::Borrowed(state),
@@ -1154,7 +1169,7 @@ fn maybe_null_narrowed<'s>(
 fn comparison_narrowed<'s>(
     cx: &Context<'_>,
     state: &'s [Val],
-    instruction: WideInstruction,
+    (pc, instruction): (usize, WideInstruction),
     taken: bool,
 ) -> Option<Cow<'s, [Val]>> {
     let operator = instruction.binary_operator_field();
@@ -1176,13 +1191,35 @@ fn comparison_narrowed<'s>(
     // A strict test against `null` leaves `undefined` on its not-null edge (`register_emit::UNDEFINED_WORD`).
     let loose = operator == B::Equality as u32 || operator == B::Inequality as u32;
     let sides = [instruction.operand_b(), instruction.operand_c()];
-    let kinds = [left, right];
-    let mut state = Cow::Borrowed(state);
+    null_narrowed(
+        cx,
+        pc,
+        Cow::Borrowed(state),
+        (&sides, &[left, right]),
+        (not_null, loose),
+    )
+}
+
+/// `state` with each operand a `null` is compared with narrowed on the edge where it is `null` or not (`not_null`),
+/// `None` where the test decides that the edge is never taken.
+fn null_narrowed<'s>(
+    cx: &Context<'_>,
+    pc: usize,
+    mut state: Cow<'s, [Val]>,
+    (sides, kinds): (&[Operand; 2], &[Val; 2]),
+    (not_null, loose): (bool, bool),
+) -> Option<Cow<'s, [Val]>> {
     for (at, side) in sides.iter().enumerate() {
         if kinds[1 - at] != Val::Null {
             continue;
         }
         match (&kinds[at], not_null) {
+            // A loose test against `null` leaves a closure set's absent word only where it holds a closure.
+            (Val::Closures(functions, true), true) if loose => {
+                let closures = Val::Closures(functions.clone(), false);
+                let register = side.register_index()?;
+                super::ops::set_narrowed(cx, pc, state.to_mut(), register, closures);
+            }
             (Val::Null, true) | (Val::Object(_), false) => return None,
             (Val::Undefined, not_null) if not_null == loose => return None,
             (Val::Nullish(Some(class)), true) if loose => {

@@ -90,15 +90,11 @@ pub(crate) fn frozen_globals(program: &ResidualProgram) -> FrozenValues {
 /// Whole-program prototype values: a field the root stores exactly once with an
 /// immediate (a constructor's `prototype.k = <immediate>`), folded at each read and
 /// guarded there. Accessor definitions are outside this analysis.
-// HAND-WRITTEN [Operation SetField]
-// Why: matches SetField and SetFieldStrict by hand to find stores to a register receiver that freeze a field.
-// Delete by: a store query on the staged SetField row (staged/property_write.rs) answers the receiver test, replacing this match.
 pub(crate) fn frozen_fields(program: &ResidualProgram) -> FrozenValues {
     // A store to a register receiver (`SetField`, `SetFieldStrict`); a store to `this` is not one.
     let field_store = |instruction: WideInstruction| {
-        matches!(
-            crate::compiled::decoded(instruction),
-            Some(quench_runtime::staged::Operation::SetField { base: Some(_), .. })
+        quench_runtime::staged::meaning_facts::is_register_set_field_operation(
+            crate::compiled::decoded(instruction).as_ref(),
         )
     };
     let counts = atom_store_counts(program, field_store);

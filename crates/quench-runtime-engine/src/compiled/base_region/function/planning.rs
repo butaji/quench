@@ -225,12 +225,12 @@ fn body_kernel_heads(
 ) -> Vec<u32> {
     let code: Vec<_> = function.instructions().collect();
     let jump = |word: quench_runtime::bytecode::WideInstruction| {
-        matches!(
+        quench_runtime::staged::meaning_facts::is_jump_operation(
             quench_runtime::staged::Operation::<(), ()>::decode(
                 word,
-                quench_runtime::staged::DecodeContext::EMPTY
-            ),
-            Some(quench_runtime::staged::Operation::Jump)
+                quench_runtime::staged::DecodeContext::EMPTY,
+            )
+            .as_ref(),
         )
     };
     code.iter()

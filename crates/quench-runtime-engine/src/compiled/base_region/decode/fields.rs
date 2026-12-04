@@ -359,14 +359,10 @@ fn own_slot_load(
 }
 
 /// Whether `instruction` is a field store a row makes (`field_store_row`).
-// HAND-WRITTEN [Operation SetField]
-// Why: matches a SetField row and its field store test by hand to decide whether a row stores a field.
-// Delete by: a stores query on the staged SetField row replaces this match; the field store row owns the answer.
 pub(crate) fn stores_field(known: Known, instruction: WideInstruction) -> bool {
     instruction.result_flags() == 0
-        && matches!(
-            crate::compiled::decoded(instruction),
-            Some(quench_runtime::staged::Operation::SetField { .. })
+        && quench_runtime::staged::meaning_facts::is_set_field_operation(
+            crate::compiled::decoded(instruction).as_ref(),
         )
         && field_store_row(known, instruction).is_some()
 }

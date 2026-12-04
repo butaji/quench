@@ -179,9 +179,8 @@ fn jumps_at(cx: *mut LaneContext, function: u32, pc: u32) -> bool {
                 .map(|packed| body.widened(*packed))
         })
         .is_some_and(|instruction| {
-            matches!(
-                crate::compiled::decoded(instruction),
-                Some(quench_runtime::staged::Operation::Jump)
+            quench_runtime::staged::meaning_facts::is_jump_operation(
+                crate::compiled::decoded(instruction).as_ref(),
             )
         })
 }

@@ -47,19 +47,10 @@ impl Name {
 }
 
 /// The naming `instruction` runs where its site recorded one that a row may hold.
-// HAND-WRITTEN [Operation Protocol]
-// Why: matches a SetFunctionName protocol row by hand to read its name transition and checks the result flags itself
-// Delete by: a decode of the staged protocol row with Operation decode should give the naming, with result flags checked by the row
 pub(crate) fn of(known: Known, instruction: WideInstruction) -> Option<Name> {
     let names = known.names?;
-    if !matches!(
-        crate::compiled::decoded(instruction),
-        Some(quench_runtime::staged::Operation::Protocol {
-            step: quench_runtime::staged::Protocol::Class(
-                quench_runtime::staged::protocol_classes::ClassStep::SetFunctionName { .. }
-            ),
-            ..
-        })
+    if !quench_runtime::staged::meaning_facts::is_set_function_name_operation(
+        crate::compiled::decoded(instruction).as_ref(),
     ) || instruction.result_flags() != 0
     {
         return None;
