@@ -3,7 +3,7 @@
 //! loads (`ldr xN, word ; b past ; word`). An absolute word in `__text` is legal on x86-64 and
 //! on ELF AArch64, where a word relocation fills it, but Mach-O AArch64 forbids the relocation
 //! and the image is linked by ld64. Each such word therefore becomes `adrp xN, page ; add xN,
-//! xN, offset`, with the two relocations a linker fills (`Arm64Page21`, `Arm64PageOff12`) and no
+//! xN, offset`, with the two relocations a linker fills (`Aarch64AdrPrelPgHi21`, `Aarch64AddAbsLo12Nc`) and no
 //! absolute word left behind. The register the load wrote is the one the pair writes, so the
 //! code after the word reads exactly what it did.
 //!
@@ -30,12 +30,12 @@ pub(crate) fn rewrite(code: &mut RelocatableCode) -> Result<(), String> {
             let [page, offset] = page_reference(&mut code.code, relocation.offset)?;
             relocations.push(Relocation {
                 offset: page,
-                kind: Reloc::Arm64Page21,
+                kind: Reloc::Aarch64AdrPrelPgHi21,
                 ..*relocation
             });
             relocations.push(Relocation {
                 offset,
-                kind: Reloc::Arm64PageOff12,
+                kind: Reloc::Aarch64AddAbsLo12Nc,
                 ..*relocation
             });
         }
