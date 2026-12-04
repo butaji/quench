@@ -262,9 +262,8 @@ fn staged_operation(
 // Why: checks the ElementWrite operation to decide whether an instruction writes a local register.
 // Delete by: a writes query on the staged row (staged/effects.rs) should answer, with no opcode match here.
 fn writes_local(instruction: WideInstruction) -> bool {
-    let stores = matches!(
-        staged_operation(instruction),
-        Some(quench_runtime::staged::Operation::ElementWrite { .. })
+    let stores = quench_runtime::staged::meaning_facts::is_element_write_operation(
+        staged_operation(instruction).as_ref(),
     );
     !stores
         && !quench_runtime::staged::does_nothing(instruction.op())

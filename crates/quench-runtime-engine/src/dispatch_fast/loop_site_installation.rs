@@ -102,12 +102,12 @@ pub(super) fn install_loop_sites<'live>(
     let mut sites: Vec<(usize, LoopSite)> = (0..records.len())
         .filter(|pc| {
             records[*pc].handler == backward
-                && matches!(
+                && quench_runtime::staged::meaning_facts::is_jump_operation(
                     quench_runtime::staged::Operation::<(), ()>::decode(
                         decoded[*pc],
-                        quench_runtime::staged::DecodeContext::EMPTY
-                    ),
-                    Some(quench_runtime::staged::Operation::Jump)
+                        quench_runtime::staged::DecodeContext::EMPTY,
+                    )
+                    .as_ref(),
                 )
                 && !fused_into(records, &table_entries, *pc)
         })

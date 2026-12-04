@@ -40,9 +40,8 @@ pub(crate) fn split_stored_captures(
     let stored: std::collections::BTreeSet<u16> = instructions
         .iter()
         .filter(|instruction| {
-            matches!(
-                Operation::<(), ()>::decode(**instruction, DecodeContext::EMPTY),
-                Some(Operation::StoreCapture { .. })
+            quench_runtime::staged::meaning_facts::is_store_capture_operation(
+                Operation::<(), ()>::decode(**instruction, DecodeContext::EMPTY).as_ref(),
             ) && instruction.capture_depth() == 0
         })
         .map(|instruction| instruction.capture_slot())

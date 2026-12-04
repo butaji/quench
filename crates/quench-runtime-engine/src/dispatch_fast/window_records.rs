@@ -26,7 +26,7 @@ pub(crate) fn window_record(function: &Function, instruction: WideInstruction) -
         return WindowRecord::Eval;
     }
     // A closure's immediate names its function; a clone's is its plan, which the row reads
-    // (`staged::Operation::CloneEnv`).
+    // (`staged::clones_environment`).
     if quench_runtime::staged::makes_closure(op) || quench_runtime::staged::clones_environment(op) {
         return WindowRecord::Local(instruction.imm());
     }

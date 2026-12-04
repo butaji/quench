@@ -114,10 +114,9 @@ pub(super) fn native_operation_fallback_kind(
     if meaning_compiled::is_jump_binary_false(instruction) {
         return branch_fallback_kind(vm, frame, instruction);
     }
-    // merge: `is_capture_read` does not exist on the staged Operation; match the decoded LoadCapture instead.
-    if matches!(
-        quench_runtime::staged::Operation::<u64, ()>::of(instruction),
-        Some(quench_runtime::staged::Operation::LoadCapture { .. })
+    // merge: `is_capture_read` does not exist on the staged Operation; the decoded LoadCapture is asked instead.
+    if quench_runtime::staged::meaning_facts::is_load_capture_operation(
+        quench_runtime::staged::Operation::<u64, ()>::of(instruction).as_ref(),
     ) {
         return capture_fallback_kind(vm, frame, instruction);
     }
