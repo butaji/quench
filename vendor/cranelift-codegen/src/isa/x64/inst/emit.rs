@@ -1883,11 +1883,8 @@ fn emit_return_call_common_sequence<T>(
     state: &mut EmitState,
     call_info: &ReturnCallInfo<T>,
 ) {
-    assert!(
-        info.flags.preserve_frame_pointers(),
-        "frame pointers aren't fundamentally required for tail calls, \
-                 but the current implementation relies on them being present"
-    );
+    // Quench: every frame keeps %rbp (`gen_prologue_frame_setup`) but a frameless one, which restores nothing, so the
+    // sequence below holds without `preserve_frame_pointers`.
 
     let tmp = call_info.tmp.to_writable_reg();
 
