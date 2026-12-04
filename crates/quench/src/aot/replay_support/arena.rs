@@ -107,6 +107,10 @@ unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
         for at in 0..length {
             *moved.add(at) = *values.add(at);
         }
+        // The words past the values: the marking reads them, so none may keep an earlier object's address.
+        for at in length..room {
+            *moved.add(at) = 0;
+        }
         *array.add(1) = moved as usize;
         *array.add(2) = room;
         moved
@@ -145,7 +149,11 @@ pub extern "C" fn quench_array_pop(array: *mut usize, absent: u64) -> u64 {
             return absent;
         }
         *array = length - 1;
-        *(*array.add(1) as *const u64).add(length - 1)
+        let slot = (*array.add(1) as *mut u64).add(length - 1);
+        let value = *slot;
+        // A popped value stays alive only while the array's caller holds it.
+        *slot = 0;
+        value
     }
 }
 
