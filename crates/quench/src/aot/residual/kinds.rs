@@ -1628,7 +1628,10 @@ fn solve(
         &current.this,
         cx.bodies.this_fields(cx.function),
     ));
-    for (slot, param) in entry.iter_mut().zip(params) {
+    // Only the declared parameters take a register: the arguments past them (a function that reads `arguments`) are
+    // read by `ArgumentGet` alone, and must not overwrite the locals and captures past the registers.
+    let declared = usize::from(function.params);
+    for (slot, param) in entry.iter_mut().zip(params.iter().take(declared)) {
         *slot = param.clone();
     }
     // A parameter no register homes is its local slot's, in the frame or the environment its closures capture.
