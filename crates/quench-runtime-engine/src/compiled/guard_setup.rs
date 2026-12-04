@@ -207,7 +207,7 @@ pub(super) fn guard_support() -> Option<&'static GuardSupport> {
             install_guard_signals(
                 &[(libc::SIGSEGV, &PREVIOUS_SEGV)],
                 guard_fault as *const () as usize,
-                libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER,
+                libc::SA_SIGINFO | libc::SA_NODEFER,
             )?;
             Some(GuardSupport {
                 _code: None,

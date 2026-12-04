@@ -73,6 +73,7 @@ impl NativeSupport {
         unsafe extern "Rust" {
             safe fn quench_engine_build_id() -> u64;
         }
+        const _: crate::vm::engine_types::EngineBuildIdHook = quench_engine_build_id;
         let library = self
             .engine
             .as_ref()
