@@ -2,7 +2,7 @@
 //! it reads, so where none of that changed since the function's last solve, its kinds and calls are that solve's.
 //!
 //! What a solve reads, each kept as an epoch that rises when it changes:
-//! - its parameters and `this`: past a solve only a call's entry and the reset of an uncalled function change a
+//! - its parameters, `this` and argument count: past a solve only a call's entry and the reset of an uncalled function change a
 //!   function's kinds, and only those two (`kinds::enter`, `kinds::reset_uncalled`), so where they hold the kinds
 //!   are still the last solve's;
 //! - the signature (whether it is reached, what it returns and throws) of each function it calls, which its calls
@@ -13,11 +13,11 @@
 //!
 //! The facts a solve writes are joins, so a lookup that skips them rejoins nothing the heap does not hold already.
 use super::heap::Facts;
-use super::kinds::{Call, FunctionKinds, Val};
+use super::kinds::{Argc, Call, FunctionKinds, Val};
 
 /// One function's last solve: the parameters and `this` it read, the calls it saw, and the epochs of what it read.
 struct Solved {
-    entry: (Vec<Val>, Val),
+    entry: (Vec<Val>, Val, Argc),
     calls: Vec<Call>,
     signatures: Vec<(u32, u64)>,
     shared: u64,
@@ -96,7 +96,7 @@ impl Reuse {
         let fresh = solved.signatures.iter().all(|(at, epoch)| self.signature(*at) == *epoch)
             && solved.shared == self.shared
             && solved.env.iter().all(|(slot, epoch)| self.epoch(*slot) == *epoch);
-        (fresh && (&solved.entry.0, &solved.entry.1) == (&current.params, &current.this)).then_some(solved.calls.as_slice())
+        (fresh && (&solved.entry.0, &solved.entry.1, &solved.entry.2) == (&current.params, &current.this, &current.argc)).then_some(solved.calls.as_slice())
     }
 
     /// The epoch of the environment `slot` names.
@@ -129,7 +129,7 @@ impl Reuse {
         callees.dedup();
         let signatures = callees.into_iter().map(|at| (at, self.signature(at))).collect();
         self.solved[function] = Some(Solved {
-            entry: (output.params.clone(), output.this.clone()),
+            entry: (output.params.clone(), output.this.clone(), output.argc),
             calls,
             signatures,
             shared: self.shared,

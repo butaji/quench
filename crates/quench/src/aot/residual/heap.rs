@@ -342,6 +342,16 @@ impl Facts {
     }
 }
 
+/// Each specialized copy of a constructor shares its origin's prototype (`protos`): its methods are the origin's, while
+/// its fields are its own (`construct`). A closure a copy makes keeps its own prototype, as its own replacement joins.
+pub(super) fn share_prototypes(facts: &mut Facts, origins: impl Iterator<Item = (usize, usize)>) {
+    for (function, origin) in origins.filter(|(function, origin)| function != origin) {
+        if let Some(proto) = facts.protos.get_mut(function) {
+            *proto = Val::Prototype(origin as u32);
+        }
+    }
+}
+
 /// The functions whose environments a capture `depth` scopes out of `function` walks: its maker, then each maker
 /// out, the last the one whose environment holds the slot; empty where a maker is not known yet.
 pub(super) fn scopes(facts: &Facts, function: u32, depth: u16) -> Vec<u32> {
@@ -668,9 +678,22 @@ pub(super) fn construct(
     let arguments = (0..window.count)
         .map(|at| register(state, window.base + at))
         .collect::<Result<Vec<_>, _>>()?;
+    // The object is the class of the copy that runs (`Bodies::callee`): each copy's stores make its own layout.
     let body = cx.bodies.callee(cx.function, pc, class);
-    calls.push((body, arguments, Val::Object(class), site));
-    Ok(Val::Object(class))
+    seed_defaults(facts, cx.bodies.origin(body), body);
+    calls.push((body, arguments, Val::Object(body), site));
+    Ok(Val::Object(body))
+}
+
+/// A copy's object starts with the fields its prototype holds `null` for, as its original's do (`Facts::defaults`).
+fn seed_defaults(facts: &mut Facts, origin: usize, copy: u32) {
+    if origin == copy as usize {
+        return;
+    }
+    let atoms = facts.defaults.get(origin).cloned().unwrap_or_default();
+    for atom in atoms {
+        facts.store_field(copy, atom, &Val::Null);
+    }
 }
 
 /// The object a field store writes: `this` or a register, which must be an object.

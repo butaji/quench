@@ -2,12 +2,12 @@
 //! kinds, which the lowering emits by the same rules (`lower`).
 use super::builtins;
 use super::kinds::{
-    Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
+    Argc, Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
 use super::reals;
 use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
-use quench_runtime::bytecode::{Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::meaning_residual::{
     is_binary_opcode, is_get_field_opcode, is_get_index_opcode, is_inc_dec_opcode,
     is_load_const_opcode, is_load_this_opcode, is_move_opcode, is_unary_opcode,
@@ -501,7 +501,47 @@ pub(super) fn value(
             binary(cx, pc, instruction, state)?
         }
         _ if is_load_this_opcode(instruction) => cx.this.clone(),
+        _ if instruction.op() == Op::ArgumentsLength => arguments_length(cx)?,
+        _ if instruction.op() == Op::ArgumentGet => argument_get(cx, state, instruction)?,
         _ => host_value(cx, state, rels, instruction)?,
+    })
+}
+
+/// The argument count of the function `cx` is in (`Argc`): `None` where no call has reached it.
+fn argument_count(cx: &Context<'_>) -> Result<Option<usize>, String> {
+    match cx.functions.get(cx.function as usize).and_then(Option::as_ref).map(|kinds| kinds.argc) {
+        Some(Argc::Count(count)) => Ok(Some(count)),
+        Some(Argc::Varies) => Err("an arguments read of a function its calls pass several counts to".into()),
+        Some(Argc::Unset) | None => Ok(None),
+    }
+}
+
+/// `ArgumentsLength`: the count the function's calls pass, a constant of each copy (`group_by_count`).
+fn arguments_length(cx: &Context<'_>) -> Result<Val, String> {
+    Ok(match argument_count(cx)? {
+        Some(count) => Val::Int(IntRange::singleton(count as i64)),
+        None => Val::Unset,
+    })
+}
+
+/// `ArgumentGet` at an index the analysis bounds within the count: the join of the parameters it may read (each
+/// positional argument is one of the function's parameters).
+fn argument_get(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
+    let Some(count) = argument_count(cx)? else {
+        return Ok(Val::Unset);
+    };
+    let index = match register(state, instruction.register_b())? {
+        Val::Int(index) => index,
+        Val::Unset => return Ok(Val::Unset),
+        other => return Err(format!("an argument index of {other:?}")),
+    };
+    if index.min < 0 || index.max >= count as i64 {
+        return Err("an argument index the analysis does not bound by the count".into());
+    }
+    let params = &cx.functions[cx.function as usize].as_ref().ok_or("an argument read of no function")?.params;
+    (index.min..=index.max).try_fold(Val::Unset, |joined, at| {
+        let param = params.get(at as usize).ok_or("an argument past the parameters")?;
+        Ok(joined.join(param))
     })
 }
 

@@ -74,6 +74,10 @@ pub fn is_define_array_element_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_define_array_element()
 }
 
+/// Whether `instruction` is a `CallMethod` record (a call through its receiver's method).
+pub fn is_method_call_opcode(instruction: WideInstruction) -> bool {
+    super::meaning::means(instruction, super::meaning::Meaning::MethodCall)
+}
 /// Whether `instruction` is a `MakeClosure` record (a closure over the frame's environment).
 pub fn is_make_closure_opcode(instruction: WideInstruction) -> bool {
     instruction.op().traits().has(Traits::MAKES_CLOSURE)

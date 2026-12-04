@@ -240,10 +240,7 @@ impl LaneMethod {
             .function_get(inlined.target.function as usize)
             .and_then(|body| body.instructions().nth(pc as usize))
             .is_some_and(|instruction| {
-                quench_runtime::staged::meaning::means(
-                    instruction,
-                    quench_runtime::staged::meaning::Meaning::Construct,
-                )
+                quench_runtime::staged::meaning_residual::is_construct_opcode(instruction)
             });
         if !calls_here && !constructs_here {
             return exit;

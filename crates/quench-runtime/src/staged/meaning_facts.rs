@@ -152,3 +152,14 @@ pub fn is_set_function_name_operation<W, P>(operation: Option<&Operation<W, P>>)
         })
     )
 }
+
+/// Whether the decoded `operation` defines a named class field (`DefineField`).
+pub fn is_define_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(Operation::Protocol {
+            step: Protocol::Class(ClassStep::DefineField { .. }),
+            ..
+        })
+    )
+}
