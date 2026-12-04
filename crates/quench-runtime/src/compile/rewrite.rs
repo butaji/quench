@@ -900,7 +900,7 @@ fn return_rules(first: Op) -> &'static [Recipe] {
 
 /// The recipes of `first` followed by a `Move`.
 fn move_rules(first: Op) -> &'static [Recipe] {
-    if PLAIN_PRODUCERS[first as usize] {
+    if PLAIN_PRODUCERS.contains(first as usize) {
         &[Recipe::ProducerMove]
     } else {
         &[]
@@ -909,9 +909,11 @@ fn move_rules(first: Op) -> &'static [Recipe] {
 
 /// The recipes of a constant producer followed by a constant's operand site.
 fn constant_rules(first_index: usize, second_index: usize) -> Option<&'static [Recipe]> {
-    if CONSTANT_PRODUCERS[first_index] && CONSTANT_LEFT_SITES[second_index] {
+    if CONSTANT_PRODUCERS.contains(first_index) && CONSTANT_LEFT_SITES.contains(second_index) {
         Some(&[Recipe::ConstantLeft, Recipe::ConstantRight])
-    } else if CONSTANT_PRODUCERS[first_index] && CONSTANT_RIGHT_SITES[second_index] {
+    } else if CONSTANT_PRODUCERS.contains(first_index)
+        && CONSTANT_RIGHT_SITES.contains(second_index)
+    {
         Some(&[Recipe::ConstantRight])
     } else {
         None
@@ -920,13 +922,13 @@ fn constant_rules(first_index: usize, second_index: usize) -> Option<&'static [R
 
 /// The recipes of a register or field access pair, with the stores and branches they fuse with.
 fn access_rules(first_index: usize, second_index: usize) -> Option<&'static [Recipe]> {
-    if LOCAL_READERS[first_index] && FIELD_LOOKUPS[second_index] {
+    if LOCAL_READERS.contains(first_index) && FIELD_LOOKUPS.contains(second_index) {
         Some(&[Recipe::LocalField])
-    } else if FRAME_LOCAL_STORES[first_index] && FRAME_LOCAL_LOADS[second_index] {
+    } else if FRAME_LOCAL_STORES.contains(first_index) && FRAME_LOCAL_LOADS.contains(second_index) {
         Some(&[Recipe::StoreLoadLocal])
-    } else if BINARY_RESULTS[first_index] && JUMPS_ON_FALSE[second_index] {
+    } else if BINARY_RESULTS.contains(first_index) && JUMPS_ON_FALSE.contains(second_index) {
         Some(&[Recipe::BinaryJumpFalse])
-    } else if THIS_WRITE_SOURCES[first_index] && THIS_FIELD_SINKS[second_index] {
+    } else if THIS_WRITE_SOURCES.contains(first_index) && THIS_FIELD_SINKS.contains(second_index) {
         Some(&[Recipe::GetSetThis])
     } else {
         None

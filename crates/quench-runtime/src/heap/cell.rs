@@ -57,27 +57,10 @@ pub(crate) use typed_array_kind::for_each_typed_array;
 pub use typed_array_kind::{TYPED_ARRAYS, TypedArrayKind, TypedArrayRow};
 pub use wasm_fields::{TableTarget, TableWords, WasmGcFields, WasmGcRecord, WasmTableElements};
 
-/// Changes at the prototype-layout events no single prototype names: a collection frees a
-/// prototype whose record may then be reused (`Heap::retire_dead_prototypes`), shape
-/// compaction renumbers the shapes proofs name, or a prototype with no subject in a dependency
-/// table (a restored heap's, or a copy's) changes its shape, prototype or integrity. A layout
-/// change of a watched prototype retires only the proofs whose chain holds it (its subject's
-/// `heap::ChainCell`s) and does not advance it. One counter for the process: a change another
-/// heap made only sends caches back to the walk that re-proves them.
-static PROTOTYPE_LAYOUT_EPOCH: AtomicU64 = AtomicU64::new(0);
-
-/// The current `PROTOTYPE_LAYOUT_EPOCH`.
-#[inline(always)]  // AUDIT(TOD-2538 #12) open work order (do it, then delete this comment; never delete it unfixed): delete this counter and its advance sites (no production reader); keep the retirement reset in advance_prototype_layout_epoch.
-pub(crate) fn prototype_layout_epoch() -> u64 {
-    PROTOTYPE_LAYOUT_EPOCH.load(Ordering::Relaxed)
-}
-
-/// Retires every proof made under the current `PROTOTYPE_LAYOUT_EPOCH`, and all code and
-/// watches that hold a prototype's value as a constant: a layout change moves what a slot
-/// holds. A heap retires its chain cells with it (`Dependencies::retire_cells`) where the
-/// event is its own.
+/// Retires all code and watches that hold a prototype's value as a constant at a shared
+/// prototype-layout event (collection freeing a prototype, shape compaction, or an unwatched
+/// prototype changing layout): a layout change moves what a slot holds.
 pub(crate) fn advance_prototype_layout_epoch() {
-    PROTOTYPE_LAYOUT_EPOCH.fetch_add(1, Ordering::Relaxed);
     prototype_values::reset();
 }
 
@@ -85,8 +68,7 @@ pub(crate) fn advance_prototype_layout_epoch() {
 /// fuse pops or must be proved again (`code_dependencies::Fuses`), or a heap forgets its
 /// proofs. A memo that found a native intrinsic under one value keeps the answer while the
 /// value holds: one compare instead of re-proving the builtin's identity. One counter for the
-/// process, like `PROTOTYPE_LAYOUT_EPOCH`; a change another heap made only sends memos back
-/// to the proof.
+/// process: a change another heap made only sends memos back to the proof.
 static INTRINSIC_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 /// The current `INTRINSIC_EPOCH`.

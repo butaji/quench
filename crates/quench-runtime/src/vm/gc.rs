@@ -558,6 +558,7 @@ impl Vm {
         // The heap's collection counter advanced inside that call, the only path into it: every
         // cache keyed on `CacheEpochs::gc` retires here, before any VM code reads one again.
         self.cache_epochs.bump_gc();
+        self.concat_memo.clear();
         self.refresh_startup_roots_old();
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         let after_collection_started = std::time::Instant::now();

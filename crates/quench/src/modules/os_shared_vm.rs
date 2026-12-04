@@ -1,7 +1,9 @@
 //! `node:os` in Rust: lib/os.js over the native OS binding on Unix, and the host facts
 //! `sysinfo` reports elsewhere.
 
-use crate::modules::js::node_state;
+const OS_INSTALL_OWNER: &str = "install os.";
+
+use crate::modules::js::{node_state, set_checked, set_checked_string};
 use quench_runtime::{NativeContext, RootId, RootedError};
 #[cfg(not(target_os = "macos"))]
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -15,7 +17,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         let data = context.string_rooted(name);
         let function = context
             .host_function_with_data(crate::host::shared_vm::operation!("osString"), data)?;
-        set(context, module, name, function)?;
+        set_checked(context, module, name, function, OS_INSTALL_OWNER)?;
     }
     for (name, operation) in [
         (
@@ -32,15 +34,16 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         ),
     ] {
         let function = context.host_function(operation.id())?;
-        set(context, module, name, function)?;
+        set_checked(context, module, name, function, OS_INSTALL_OWNER)?;
     }
-    set_string(
+    set_checked_string(
         context,
         module,
         "EOL",
         if cfg!(windows) { "\r\n" } else { "\n" },
+        OS_INSTALL_OWNER,
     )?;
-    set_string(
+    set_checked_string(
         context,
         module,
         "devNull",
@@ -49,6 +52,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         } else {
             "/dev/null"
         },
+        OS_INSTALL_OWNER,
     )?;
     Ok(module)
 }
@@ -127,27 +131,47 @@ pub(crate) fn network_interfaces_operation(
                     IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::from(mask6(subnet.prefix))),
                 };
                 let entry = context.object_rooted()?;
-                set_string(context, entry, "address", &address.to_string())?;
-                set_string(
+                set_checked_string(
+                    context,
+                    entry,
+                    "address",
+                    &address.to_string(),
+                    OS_INSTALL_OWNER,
+                )?;
+                set_checked_string(
                     context,
                     entry,
                     "family",
                     if is_v4 { "IPv4" } else { "IPv6" },
+                    OS_INSTALL_OWNER,
                 )?;
-                set_string(context, entry, "netmask", &netmask.to_string())?;
-                set_string(context, entry, "mac", &network.mac_address().to_string())?;
+                set_checked_string(
+                    context,
+                    entry,
+                    "netmask",
+                    &netmask.to_string(),
+                    OS_INSTALL_OWNER,
+                )?;
+                set_checked_string(
+                    context,
+                    entry,
+                    "mac",
+                    &network.mac_address().to_string(),
+                    OS_INSTALL_OWNER,
+                )?;
                 set_bool(context, entry, "internal", address.is_loopback())?;
-                set_string(
+                set_checked_string(
                     context,
                     entry,
                     "cidr",
                     &format!("{address}/{}", subnet.prefix),
+                    OS_INSTALL_OWNER,
                 )?;
                 set_number(context, entry, "scopeid", 0.0)?;
                 addresses.push(entry);
             }
             let addresses = context.array_rooted(&addresses)?;
-            set(context, result, name, addresses)?;
+            set_checked(context, result, name, addresses, OS_INSTALL_OWNER)?;
         }
         Ok(result)
     }
@@ -190,30 +214,6 @@ fn mask6(prefix: u8) -> u128 {
     }
 }
 
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    if context.set_property_rooted(object, key, value, object)? {
-        Ok(())
-    } else {
-        Err(RootedError::host(format!("cannot install os.{name}")))
-    }
-}
-
-fn set_string(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: &str,
-) -> Result<(), RootedError> {
-    let value = context.string_rooted(value); // AUDIT(TOD-2544 #5) open work order (do it, then delete this comment; never delete it unfixed): use js::set_checked(c, object, name, value, owner_label) and delete this set_string copy
-    set(context, object, name, value)
-}
-
 #[cfg(not(target_os = "macos"))]
 fn set_bool(
     context: &mut NativeContext<'_>,
@@ -222,7 +222,7 @@ fn set_bool(
     value: bool,
 ) -> Result<(), RootedError> {
     let value = context.boolean(value);
-    set(context, object, name, value)
+    set_checked(context, object, name, value, OS_INSTALL_OWNER)
 }
 
 fn set_number(
@@ -232,7 +232,7 @@ fn set_number(
     value: f64,
 ) -> Result<(), RootedError> {
     let value = context.number(value);
-    set(context, object, name, value)
+    set_checked(context, object, name, value, OS_INSTALL_OWNER)
 }
 
 /// Public and captured-private projections derive from the OS signal owner.
@@ -607,7 +607,7 @@ fn cpus(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let mut result = Vec::new();
     for cpu in crate::modules::os_facts::cpus() {
         let object = context.object_rooted()?;
-        set_string(context, object, "model", &cpu.model)?;
+        set_checked_string(context, object, "model", &cpu.model, OS_INSTALL_OWNER)?;
         set_number(context, object, "speed", cpu.speed as f64)?;
         let times = context.object_rooted()?;
         for (name, time) in [
@@ -619,7 +619,7 @@ fn cpus(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
         ] {
             set_number(context, times, name, time as f64)?;
         }
-        set(context, object, "times", times)?;
+        set_checked(context, object, "times", times, OS_INSTALL_OWNER)?;
         result.push(object);
     }
     context.array_rooted(&result)
@@ -642,7 +642,7 @@ fn network_interfaces(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
             ("mac", *mac),
             ("internal", *internal),
         ] {
-            set(context, entry, key, value)?;
+            set_checked(context, entry, key, value, OS_INSTALL_OWNER)?;
         }
         let address_text = context.to_string(*address)?;
         let netmask_text = context.to_string(*netmask)?;
@@ -651,9 +651,9 @@ fn network_interfaces(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
             Some(cidr) => context.string_rooted(&cidr),
             None => context.null(),
         };
-        set(context, entry, "cidr", cidr)?;
+        set_checked(context, entry, "cidr", cidr, OS_INSTALL_OWNER)?;
         if context.to_number(*scope)? != NO_SCOPE {
-            set(context, entry, "scopeid", *scope)?;
+            set_checked(context, entry, "scopeid", *scope, OS_INSTALL_OWNER)?;
         }
         let existing = context.get_property_rooted(result, *name)?;
         if context.is_array_rooted(existing)? {

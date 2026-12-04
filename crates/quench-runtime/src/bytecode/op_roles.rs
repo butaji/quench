@@ -96,15 +96,25 @@ macro_rules! op_table {
     }};
 }
 
-/// A per-op set: `true` where the row predicate holds.
-pub(crate) type OpSet = [bool; OPCODE_COUNT]; // AUDIT(TOD-2540 #25) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool array with crate::bitset::BitSet over OPCODE_COUNT bits, one bit per opcode.
+/// A per-op set: bit `op as usize` is set where the row predicate holds.
+pub(crate) type OpSet = crate::bitset::ConstBitSet<{ crate::bitset::words_for(OPCODE_COUNT) }>;
 
 /// Builds an `OpSet` from a predicate over each op's rows. The predicate is a `const` expression,
 /// so every set is fixed at compile time and no list of ops can fall behind the rows.
 macro_rules! row_ops {
-    ($op:ident => $row:expr) => {
-        $crate::bytecode::op_table!(false, $op => $row)
-    };
+    ($op:ident => $row:expr) => {{
+        let mut set = $crate::bytecode::OpSet::empty();
+        let mut index = 0usize;
+        while index < $crate::bytecode::OPCODE_COUNT {
+            if let Some($op) = $crate::bytecode::Op::from_index(index) {
+                if $row {
+                    set.insert(index);
+                }
+            }
+            index += 1;
+        }
+        set
+    }};
 }
 
 /// Roles emitted by more than one compile file. Each names the one op its trait selects.
@@ -171,5 +181,18 @@ mod role_tests {
         assert_eq!(the_op(Traits::STRING_CONCAT), Op::StringConcat);
         assert_eq!(the_op(Traits::RETURN_VALUE), Op::Return);
         assert_eq!(the_op(Traits::FIRST_CALL_CHUNK), Op::CallFirstChunk);
+    }
+
+    #[test]
+    fn op_set_packs_bits_per_opcode() {
+        const SET: OpSet = row_ops!(op => matches!(op, Op::LoadConst | Op::Return));
+        assert!(SET.contains(Op::LoadConst as usize));
+        assert!(SET.contains(Op::Return as usize));
+        assert!(!SET.contains(Op::Move as usize));
+        assert!(!SET.contains(OPCODE_COUNT));
+        assert_eq!(
+            size_of::<OpSet>(),
+            crate::bitset::words_for(OPCODE_COUNT) * size_of::<u64>()
+        );
     }
 }
