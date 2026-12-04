@@ -5,7 +5,7 @@
 //! makes the program not residual, and the compile keeps its engine image.
 use super::trails::{self, LeTable};
 use quench_runtime::bytecode::{
-    Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
+    Constant, Op, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::meaning_residual::{
     is_call_opcode, is_construct_opcode, is_define_array_element_opcode, is_jump_opcode,
@@ -753,6 +753,8 @@ pub(super) struct FunctionKinds {
     pub(super) params: Vec<Val>,
     /// Its `this`: the object a construction of it builds, else `undefined`.
     pub(super) this: Val,
+    /// The argument count its calls pass (`enter`): a function reading `arguments` takes a copy per count (`group_by_count`).
+    pub(super) argc: Argc,
     pub(super) returns: Val,
     /// What a throw that leaves it may throw: the errors it, or a function it calls, raises and no handler of its
     /// own catches (`Val::Failure`), else `Unset`.
@@ -766,11 +768,32 @@ pub(super) struct FunctionKinds {
     pub(super) loops: super::loop_access::Table,
 }
 
+/// The argument count a function's calls pass: none yet, one count, or several (its `arguments.length` is then not
+/// a constant of the function, and it takes a copy per count, `group_by_count`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Argc {
+    Unset,
+    Count(usize),
+    Varies,
+}
+
+impl Argc {
+    /// The count once a call passes `count` arguments: the first call's, and `Varies` once two calls differ.
+    fn with(self, count: usize) -> Self {
+        match self {
+            Self::Unset => Self::Count(count),
+            Self::Count(known) if known == count => self,
+            _ => Self::Varies,
+        }
+    }
+}
+
 impl FunctionKinds {
     fn called(params: Vec<Val>, this: Val) -> Self {
         Self {
             params,
             this,
+            argc: Argc::Unset,
             returns: Val::Unset,
             throws: Val::Unset,
             states: Vec::new(),
@@ -1264,6 +1287,7 @@ fn enter_calls(
         enter(functions, call, (program, bodies), splits, exact)?;
     }
     group_clashing(functions, &calls, (program, bodies), splits);
+    group_by_count(&calls, (program, bodies), splits);
     reset_uncalled(functions, entry, &called);
     let after = super::reuse::signatures(functions);
     for (at, _) in before.iter().zip(&after).enumerate().filter(|(_, (a, b))| a != b) {
@@ -1364,8 +1388,9 @@ fn enter(
         }
     }
     let this = known.this.join(&this);
-    let changed = params != known.params || this != known.this;
-    (known.params, known.this) = (params, this);
+    let argc = known.argc.with(arguments.len());
+    let changed = params != known.params || this != known.this || argc != known.argc;
+    (known.params, known.this, known.argc) = (params, this, argc);
     Ok(changed)
 }
 
@@ -1443,6 +1468,50 @@ fn group_clashing(
             continue;
         }
         let group = join_group(&mut groups, (*callee, this, arguments, (caller, pc)));
+        grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group });
+    }
+    let regrouped: Vec<u32> = grouped.iter().map(|split| split.callee).collect();
+    splits.retain(|split| !regrouped.contains(&split.callee));
+    for split in grouped {
+        if !splits.contains(&split) {
+            splits.push(split);
+        }
+    }
+}
+
+/// Whether `callee`'s code reads its arguments (`ArgumentsLength`, `ArgumentGet`), so its count is a fact of each copy.
+fn reads_arguments(bodies: &super::bodies::Bodies, callee: u32) -> bool {
+    bodies
+        .code(callee)
+        .iter()
+        .any(|instruction| matches!(instruction.op(), Op::ArgumentsLength | Op::ArgumentGet))
+}
+
+/// Splits the call sites of a callee that reads its arguments and whose calls pass several counts: the sites of one
+/// count share one copy of the callee, whose count is then static (`Argc::Count`). Each group's first site names it.
+fn group_by_count(
+    calls: &[Call],
+    (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
+    splits: &mut Vec<super::bodies::Specialized>,
+) {
+    let varies = |callee: u32| {
+        let mut counts = calls.iter().filter(|call| call.0 == callee).map(|call| call.1.len());
+        counts.next().is_some_and(|first| counts.any(|count| count != first))
+    };
+    let mut firsts: Vec<(u32, usize, (u32, u32))> = Vec::new();
+    let mut grouped: Vec<super::bodies::Specialized> = Vec::new();
+    for (callee, arguments, _, site) in calls {
+        let Some((caller, pc)) = *site else { continue };
+        if !reads_arguments(bodies, *callee) || !varies(*callee) || !copyable(program, bodies, caller, *callee) {
+            continue;
+        }
+        let group = match firsts.iter().find(|(f, count, _)| f == callee && *count == arguments.len()) {
+            Some((.., first)) => *first,
+            None => {
+                firsts.push((*callee, arguments.len(), (caller, pc)));
+                (caller, pc)
+            }
+        };
         grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group });
     }
     let regrouped: Vec<u32> = grouped.iter().map(|split| split.callee).collect();
@@ -1698,6 +1767,7 @@ fn solve(
     Ok(FunctionKinds {
         params: params.to_vec(),
         this: current.this.clone(),
+        argc: current.argc,
         returns,
         throws,
         states,

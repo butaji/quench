@@ -329,6 +329,9 @@ pub(super) enum Key {
     /// Element `index` of the array literal at `pc`, built once per entry of this function: the
     /// value its definition stored, held in a variable of the element's kind (rank, or 0xff for a pointer).
     Element(u32, usize, u8),
+    /// The parameter at positional argument `usize` on entry, saved for an `arguments` read (`Emitter::save_argument`),
+    /// by rank (`POINTER_ELEMENT` for a pointer).
+    Argument(usize, u8),
     /// The arena mark of a function that owns its objects.
     Mark,
     /// A bound closure's maker's environment record, its first parameter (`Facts::bound`).
@@ -382,6 +385,8 @@ impl Variables {
                 Key::Boolean(_) => types::I8,
                 Key::Element(_, _, rank) if rank != POINTER_ELEMENT => rank_type(rank),
                 Key::Element(..) => pointer,
+                Key::Argument(_, rank) if rank != POINTER_ELEMENT => rank_type(rank),
+                Key::Argument(..) => pointer,
                 Key::GrownLength(_) => types::I32,
                 Key::GrownValues(_) => pointer,
                 Key::Bytes(_)

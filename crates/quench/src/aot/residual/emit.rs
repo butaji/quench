@@ -1,7 +1,7 @@
 //! One residual function's Cranelift code (`lower`): a block per reached instruction, its
 //! registers as variables of the kind each holds there (`kinds`), and on every edge the
 //! widening its target's kinds ask for (an int32 that joins a Number).
-use super::kinds::{self, Context, FunctionKinds, RANK_INT32, RANK_NUMBER, Val};
+use super::kinds::{self, Argc, Context, FunctionKinds, RANK_INT32, RANK_NUMBER, Val};
 use super::lower::{EDGES, Edge, Key, Module, Variables};
 use super::builtins;
 use super::ops;
@@ -247,7 +247,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             return Err("a comparison its row leaves".into());
         }
         let value = self
-            .value(instruction)
+            .value(&state, instruction)
             .map_err(|reason| format!("{reason} (function {} pc {pc})", self.index))?;
         // A value the build knows whole (a closure, a host name, a string) emits nothing: a Static fold.
         match (value, self.b.func.dfg.num_insts() == emitted) {
@@ -702,13 +702,60 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// The value a non-call instruction defines.
-    fn value(&mut self, instruction: WideInstruction) -> Result<Held, String> {
+    fn value(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         Ok(match instruction.op() {
             // A Number row its kinds did not plan (an update of a non-number) has no hand form.
             _ if Operation::<u64, ()>::number_of(instruction).is_some() => {
                 return Err("a Number row of no numbers".into());
             }
+            Op::ArgumentsLength => match self.kinds.argc {
+                Argc::Count(count) => {
+                    Held::Number(code::constant(self.b, types::I32, count as i64), RANK_INT32)
+                }
+                _ => return Err("an arguments length of a function no single count reaches".into()),
+            },
+            Op::ArgumentGet => self.argument_get(state, instruction)?,
             _ => Held::Known,
+        })
+    }
+
+    /// `arguments[index]` where the kinds bound the index within the count: the table of the parameters the entry saved
+    /// (`save_argument`), selected by the index (`code::chosen`). The parameters share one held shape.
+    fn argument_get(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
+        let Argc::Count(count) = self.kinds.argc else {
+            return Err("an argument read of a function no single count reaches".into());
+        };
+        let (Held::Number(index, RANK_INT32), _) = self.operand(state, instruction.operand_b())? else {
+            return Err("an argument index that is no int32".into());
+        };
+        let helds = (0..count).map(|slot| self.argument_held(slot)).collect::<Result<Vec<_>, _>>()?;
+        let shape = helds.first().copied().ok_or("an argument read of a function with no arguments")?;
+        let table = helds
+            .iter()
+            .map(|held| same_shape(shape, *held))
+            .collect::<Option<Vec<ir::Value>>>()
+            .ok_or("arguments of no one held shape")?;
+        let chosen = code::chosen(self.b, index, &table);
+        match shape {
+            Held::Number(_, rank) => Ok(Held::Number(chosen, rank)),
+            Held::Pointer(_) => Ok(Held::Pointer(chosen)),
+            _ => Err("an argument read of no word".into()),
+        }
+    }
+
+    /// The saved parameter at positional argument `slot`, as its held value.
+    fn argument_held(&mut self, slot: usize) -> Result<Held, String> {
+        let kind = self.kinds.params.get(slot).ok_or("an argument past the parameters")?;
+        let (key, rank) = match (kind.held_rank(), kind.is_pointer()) {
+            (Some(rank), _) => (Key::Argument(slot, rank), Some(rank)),
+            (None, true) => (Key::Argument(slot, super::lower::POINTER_ELEMENT), None),
+            _ => return Err("an argument of no word".into()),
+        };
+        let var = self.vars.get(self.b, key);
+        let value = self.b.use_var(var);
+        Ok(match rank {
+            Some(rank) => Held::Number(value, rank),
+            None => Held::Pointer(value),
         })
     }
 
@@ -1409,4 +1456,13 @@ fn leaders(code: &[WideInstruction]) -> Vec<bool> {
 /// (`closed_code::ABSENT_INT32`), a `NumberOptional` as NaN.
 pub(super) fn absent(kind: &Val) -> bool {
     matches!(kind, Val::Undefined | Val::Null | Val::Nullish(None))
+}
+
+/// The word of `held` where it has `shape`'s held shape: a number of the same rank, or a pointer.
+fn same_shape(shape: Held, held: Held) -> Option<ir::Value> {
+    match (shape, held) {
+        (Held::Number(_, rank), Held::Number(value, other)) if rank == other => Some(value),
+        (Held::Pointer(_), Held::Pointer(value)) => Some(value),
+        _ => None,
+    }
 }

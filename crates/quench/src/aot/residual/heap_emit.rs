@@ -48,10 +48,23 @@ impl Emitter<'_, '_> {
                 ),
                 _ => continue,
             };
+            self.save_argument(slot, held);
             self.write(slot, kind, held);
         }
         self.copy_unhomed();
         Ok(())
+    }
+
+    /// Saves the parameter at positional argument `slot` in its own variable, which an `arguments` read reaches after
+    /// the register that held it is reused (`Key::Argument`).
+    fn save_argument(&mut self, slot: usize, held: Held) {
+        let (key, value) = match held {
+            Held::Number(value, rank) => (Key::Argument(slot, rank), value),
+            Held::Pointer(value) => (Key::Argument(slot, super::lower::POINTER_ELEMENT), value),
+            _ => return,
+        };
+        let var = self.vars.get(self.b, key);
+        self.b.def_var(var, value);
     }
 
     /// Copies each parameter no register homes into its local slot (`kinds::unhomed`). Every value is read before
