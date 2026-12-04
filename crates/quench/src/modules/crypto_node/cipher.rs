@@ -71,10 +71,14 @@ enum TagState {
     PassedToOpenSsl,
 }
 
-/// One cipher or decipher operation.  // AUDIT(TOD-2543 #40) open work order (do it, then delete this comment; never delete it unfixed): replace the context-option and finalized flags with one enum Lifecycle { Active(CipherCtx state), Finalized }.
+enum Lifecycle {
+    Active(CipherCtx),
+    Finalized,
+}
+
+/// One cipher or decipher operation.
 pub(crate) struct CipherState {
-    /// The context, until `final()`.
-    context: Option<CipherCtx>,
+    lifecycle: Lifecycle,
     decrypt: bool,
     mode: u64,
     aead: bool,
@@ -95,12 +99,30 @@ enum UpdateError {
 }
 
 impl CipherState {
+    fn is_active(&self) -> bool {
+        matches!(self.lifecycle, Lifecycle::Active(_))
+    }
+
+    fn active_mut(&mut self) -> Option<&mut CipherCtx> {
+        match &mut self.lifecycle {
+            Lifecycle::Active(context) => Some(context),
+            Lifecycle::Finalized => None,
+        }
+    }
+
+    fn take_active(&mut self) -> Option<CipherCtx> {
+        match std::mem::replace(&mut self.lifecycle, Lifecycle::Finalized) {
+            Lifecycle::Active(context) => Some(context),
+            Lifecycle::Finalized => None,
+        }
+    }
+
     fn pass_tag(&mut self) -> bool {
         if self.tag_state != TagState::Known {
             return true;
         }
         let length = self.tag_length.unwrap_or(MAX_TAG_LENGTH);
-        let Some(context) = self.context.as_mut() else {
+        let Lifecycle::Active(context) = &mut self.lifecycle else {
             return false;
         };
         let passed = context.set_tag(&self.tag[..length]).is_ok();
@@ -109,7 +131,7 @@ impl CipherState {
     }
 
     fn update(&mut self, input: &[u8]) -> Result<Vec<u8>, UpdateError> {
-        if self.context.is_none() {
+        if !self.is_active() {
             return Err(UpdateError::State);
         }
         if self.mode == mode::CCM && input.len() > self.max_message_size {
@@ -118,7 +140,7 @@ impl CipherState {
         if self.decrypt && self.aead {
             self.pass_tag();
         }
-        let context = self.context.as_mut().ok_or(UpdateError::State)?;
+        let context = self.active_mut().ok_or(UpdateError::State)?;
         let mut output = Vec::new();
         match context.cipher_update_vec(input, &mut output) {
             Ok(_) => Ok(output),
@@ -136,8 +158,7 @@ impl CipherState {
             self.pass_tag();
         }
         let mut context = self
-            .context
-            .take()
+            .take_active()
             .ok_or_else(openssl::error::ErrorStack::get)?;
         let mut output = Vec::new();
         if self.decrypt && self.mode == mode::CCM {
@@ -229,7 +250,7 @@ fn initialize(
         return Err(errors::throw(c, CryptoError::InvalidKeyLength));
     }
     let mut state = CipherState {
-        context: None,
+        lifecycle: Lifecycle::Finalized,
         decrypt,
         mode,
         aead,
@@ -289,7 +310,7 @@ fn initialize(
     if keyed.is_err() {
         return Err(errors::throw(c, CryptoError::InvalidKeyLength));
     }
-    state.context = Some(context);
+    state.lifecycle = Lifecycle::Active(context);
     Ok(state)
 }
 
@@ -411,7 +432,7 @@ pub(crate) fn update(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 }
 
 fn final_bytes(c: &mut Context<'_>, this: RootId) -> Result<Vec<u8>, RootedError> {
-    let (started, aead) = state(c, this, |state| (state.context.is_some(), state.aead))?;
+    let (started, aead) = state(c, this, |state| (state.is_active(), state.aead))?;
     if !started {
         return Err(errors::throw(c, CryptoError::InvalidState(None)));
     }
@@ -442,7 +463,7 @@ pub(crate) fn final_(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 pub(crate) fn set_auto_padding(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let padding = arg(c, args, 0);
     let padding = super::is_undefined(c, padding) || c.truthy_rooted(padding)?;
-    let applied = state(c, this, |state| match state.context.as_mut() {
+    let applied = state(c, this, |state| match state.active_mut() {
         Some(context) => {
             context.set_padding(padding);
             true
@@ -461,7 +482,7 @@ pub(crate) fn set_auto_padding(c: &mut Context<'_>, this: RootId, args: &[RootId
 /// `cipher.getAuthTag()`: after `final()` of an AEAD encryption.
 pub(crate) fn get_auth_tag(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let tag = state(c, this, |state| {
-        let finished = state.context.is_none() && !state.decrypt;
+        let finished = !state.is_active() && !state.decrypt;
         state
             .tag_length
             .filter(|length| finished && *length != 0)
@@ -481,7 +502,7 @@ pub(crate) fn set_auth_tag(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     let (tag, encoding) = (arg(c, args, 0), arg(c, args, 1));
     let tag = super::binary_like(c, tag, "buffer", encoding)?;
     let ready = state(c, this, |state| {
-        state.context.is_some()
+        state.is_active()
             && state.aead
             && state.decrypt
             && state.tag_state == TagState::Unknown
@@ -529,7 +550,7 @@ pub(crate) fn set_aad(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
         ));
     }
     let applied = state(c, this, |state| {
-        if state.context.is_none() || !state.aead {
+        if !state.is_active() || !state.aead {
             return false;
         }
         if state.mode == mode::CCM {
@@ -538,16 +559,14 @@ pub(crate) fn set_aad(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
                 return false;
             }
             if state
-                .context
-                .as_mut()
+                .active_mut()
                 .is_none_or(|context| context.set_data_len(length).is_err())
             {
                 return false;
             }
         }
         state
-            .context
-            .as_mut()
+            .active_mut()
             .is_some_and(|context| context.cipher_update(&aad, None).is_ok())
     })?;
     if !applied {

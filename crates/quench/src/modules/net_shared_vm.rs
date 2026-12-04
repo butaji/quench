@@ -2156,8 +2156,7 @@ pub(super) fn register_server(
             root: retained,
             listener,
             connections: Default::default(),
-            closing: false,
-            listening_pending: true,
+            phase: crate::host::node_host::NetServerPhase::PendingListen,
         },
     );
     super::net_reference_shared_vm::install(context, listener, server)?;

@@ -15,11 +15,6 @@ pub(crate) const WRAPPER_PREFIX: &str =
     "(function (exports, require, module, __filename, __dirname) { ";
 pub(crate) const WRAPPER_SUFFIX: &str = "\n});";
 
-/// A specifier naming a package rather than a relative or absolute path. // AUDIT(TOD-2544 #10) open work order (do it, then delete this comment; never delete it unfixed): delete this; classify with the Specifier enum (Bare|Relative|Absolute|FileUrl) in import_location.rs
-fn is_bare_specifier(specifier: &str) -> bool {
-    !specifier.starts_with('.') && !Path::new(specifier).is_absolute()
-}
-
 /// Node's `require` export conditions: `node-addons` is present unless `--no-addons`.
 fn commonjs_condition_names(addons_enabled: bool) -> Vec<String> {
     let mut condition_names = vec!["node".into()];
@@ -2528,7 +2523,7 @@ fn resolve_filename_from_host(
             Ok(found) => (Ok(found), None),
             Err((base, error)) => {
                 let missing_package = (matches!(error, oxc_resolver::ResolveError::NotFound(_))
-                    && is_bare_specifier(specifier))
+                    && super::Specifier::classify(specifier) == super::Specifier::Bare)
                 .then(|| super::esm_errors::missing_package_file(resolver, &base, specifier))
                 .flatten();
                 (Err(error), missing_package)

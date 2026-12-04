@@ -55,8 +55,7 @@ fn seed_net_and_process_roots(state: &mut SharedNodeState, root: RootId) {
             root,
             listener: TEST_HANDLE_ID,
             connections: Default::default(),
-            closing: false,
-            listening_pending: false,
+            phase: NetServerPhase::Listening,
         },
     );
     state

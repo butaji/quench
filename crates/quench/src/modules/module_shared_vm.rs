@@ -512,44 +512,8 @@ pub(crate) fn find_package_json(
         } else {
             Err(invalid_url_scheme(context)?)
         };
-    } else if PathBuf::from(&specifier).is_absolute() {
-        match base_path.as_ref() {
-            Some(base) => {
-                let path = PathBuf::from(specifier);
-                if !path.exists() {
-                    return Err(module_not_found(context, &path, Some(&base.path))?);
-                }
-                package_scope(&path)
-            }
-            None => return Err(unsupported_resolve_request(context, &specifier)?),
-        }
-    } else if is_bare_specifier(&specifier) {
-        let Some(base_path) = base_path else {
-            return Err(unsupported_resolve_request(context, &specifier)?);
-        };
-        match resolve_package_json(&base_path, &specifier) {
-            Some(path) => Some(path),
-            None => return Err(package_not_found(context, &specifier, &base_path.path)?),
-        }
     } else {
-        let Some(base_path) = base_path else {
-            return Err(unsupported_resolve_request(context, &specifier)?);
-        };
-        let base_dir = if base_path.is_directory {
-            base_path.path.clone()
-        } else {
-            base_path
-                .path
-                .parent()
-                .unwrap_or(&base_path.path)
-                .to_path_buf()
-        };
-        let resolved = base_dir.join(&specifier);
-        if resolved.exists() {
-            package_scope(&resolved)
-        } else {
-            return Err(module_not_found(context, &resolved, Some(&base_path.path))?);
-        }
+        find_specifier_package(context, &specifier, base_path.as_ref())?
     };
 
     match package_json {
@@ -558,6 +522,43 @@ pub(crate) fn find_package_json(
             Ok(context.string_rooted(&path.to_string_lossy()))
         }
         None => Ok(context.undefined()),
+    }
+}
+
+fn find_specifier_package(
+    context: &mut NativeContext<'_>,
+    specifier: &str,
+    base_path: Option<&PackageBase>,
+) -> Result<Option<PathBuf>, RootedError> {
+    use crate::host::shared_vm::Specifier;
+    let Some(base_path) = base_path else {
+        return Err(unsupported_resolve_request(context, specifier)?);
+    };
+    match Specifier::classify(specifier) {
+        Specifier::Absolute => {
+            let path = PathBuf::from(specifier);
+            if !path.exists() {
+                return Err(module_not_found(context, &path, Some(&base_path.path))?);
+            }
+            Ok(package_scope(&path))
+        }
+        Specifier::Bare => match resolve_package_json(base_path, specifier) {
+            Some(path) => Ok(Some(path)),
+            None => Err(package_not_found(context, specifier, &base_path.path)?),
+        },
+        Specifier::Relative | Specifier::FileUrl => {
+            let base_dir = if base_path.is_directory {
+                base_path.path.clone()
+            } else {
+                base_path.path.parent().unwrap_or(&base_path.path).to_path_buf()
+            };
+            let resolved = base_dir.join(specifier);
+            if resolved.exists() {
+                Ok(package_scope(&resolved))
+            } else {
+                Err(module_not_found(context, &resolved, Some(&base_path.path))?)
+            }
+        }
     }
 }
 
@@ -608,9 +609,6 @@ fn has_url_scheme(value: &str) -> bool {
     })
 }
 
-fn is_bare_specifier(value: &str) -> bool {
-    !value.starts_with('.') && !value.starts_with('/') && !PathBuf::from(value).is_absolute()
-}
 
 fn resolve_package_json(base: &PackageBase, specifier: &str) -> Option<PathBuf> {
     let package_name = if specifier.starts_with('@') {
@@ -636,7 +634,7 @@ fn resolve_package_json(base: &PackageBase, specifier: &str) -> Option<PathBuf> 
             return None;
         }
     }
-} // AUDIT(TOD-2544 #10) open work order (do it, then delete this comment; never delete it unfixed): delete this; use the same Specifier enum (Bare|Relative|Absolute|FileUrl) from import_location.rs as CJS
+}
 
 fn package_scope(path: &std::path::Path) -> Option<PathBuf> {
     let mut directory = if path.is_dir() {

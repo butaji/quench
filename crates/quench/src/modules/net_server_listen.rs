@@ -564,8 +564,7 @@ pub(crate) fn close(
         let shared = node_state(context);
         let mut state = shared.borrow_mut();
         if let Some(listener) = state.net_servers.get_mut(&id).map(|server| {
-            server.closing = true;
-            server.listening_pending = false;
+            server.phase = crate::host::node_host::NetServerPhase::Closing;
             server.listener
         }) {
             net_shared_vm::close_listener(&mut state.tcp, listener);

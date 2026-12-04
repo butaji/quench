@@ -384,7 +384,7 @@ fn has_polled_work_besides_stdin(shared_state: &Rc<RefCell<crate::host::SharedNo
 
 #[cfg(test)]
 mod tests {
-    use crate::host::node_host::{NetServer, NetSocket, NodeHost};
+    use crate::host::node_host::{NetServer, NetServerPhase, NetSocket, NodeHost};
     use crate::modules::net_shared_vm::{
         native_tcp_bind, native_tcp_close, native_tcp_create, native_tcp_listen,
     };
@@ -424,8 +424,7 @@ mod tests {
                 root: server_root,
                 listener: server_id,
                 connections: Default::default(),
-                closing: false,
-                listening_pending: false,
+                phase: NetServerPhase::Listening,
             },
         );
         state.net_closing_sockets.insert(closing_id, closing_root);

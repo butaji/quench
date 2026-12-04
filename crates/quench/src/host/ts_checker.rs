@@ -59,12 +59,8 @@ fn checker() -> Option<&'static Checker> {
             let facts = std::env::var_os("QUENCH_TS_FACTS_DIR")
                 .map(PathBuf::from)
                 .or_else(|| {
-                    std::env::var_os("XDG_CACHE_HOME") // AUDIT(TOD-2544 #8) open work order (do it, then delete this comment; never delete it unfixed): replace this lookup with the shared cache_home(); its empty-string rule must match compile_cache.rs
-                        .map(|cache| PathBuf::from(cache).join("quench/ts-facts"))
-                })
-                .or_else(|| {
-                    std::env::var_os("HOME")
-                        .map(|home| PathBuf::from(home).join(".cache/quench/ts-facts"))
+                    crate::host::compile_cache::cache_home()
+                        .map(|cache| cache.join("quench/ts-facts"))
                 })?;
             let wait = std::env::var_os("QUENCH_TS_CHECKER_WAIT").is_some_and(|value| value == "1"); // AUDIT(TOD-2544 #17) open work order (do it, then delete this comment; never delete it unfixed): read this boolean switch from crates/quench-runtime/src/vm/switches.rs under the one truthiness rule
             Some(Checker {
