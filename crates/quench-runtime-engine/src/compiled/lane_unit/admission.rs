@@ -4,6 +4,7 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::Traits;
+use quench_runtime::staged::meaning_facts as facts;
 
 /// The tier that asks whether an inlined callee's instruction may be inlined. The two answer
 /// differently, by design: a loop region takes an instruction by its opcode's `INLINABLE` trait
@@ -75,9 +76,8 @@ fn inlinable_pure(instruction: WideInstruction, plain: bool) -> Option<bool> {
         }
         // The callee's own captures, which its frame reads from its environment
         // (`Lowering::frame_captures`).
-        _ if matches!(
-            crate::compiled::decoded_completed(instruction),
-            Some(quench_runtime::staged::Operation::LoadCapture { .. })
+        _ if facts::is_load_capture_operation(
+            crate::compiled::decoded_completed(instruction).as_ref(),
         ) =>
         {
             plain && ImmediateLayout::capture_depth(instruction.imm()) == 0
@@ -95,9 +95,8 @@ fn inlinable_access(instruction: WideInstruction, plain: bool) -> Option<bool> {
     Some(match () {
         // A nested lookup's chain names its base by the function's registers; the lowering
         // renames it through the frame (`Lowering::get_field`), and its sink stores to `this`.
-        _ if matches!(
-            crate::compiled::decoded_completed(instruction),
-            Some(quench_runtime::staged::Operation::GetField { .. })
+        _ if facts::is_get_field_operation(
+            crate::compiled::decoded_completed(instruction).as_ref(),
         ) =>
         {
             match instruction.field_lookup() {
@@ -109,13 +108,7 @@ fn inlinable_access(instruction: WideInstruction, plain: bool) -> Option<bool> {
                 None => false,
             }
         }
-        _ if matches!(
-            crate::compiled::decoded(instruction),
-            Some(quench_runtime::staged::Operation::SetField { .. })
-        ) =>
-        {
-            plain
-        }
+        _ if facts::is_set_field_operation(crate::compiled::decoded(instruction).as_ref()) => plain,
         // A fused `typeof` test (`Lowering::typeof_test`), a `typeof` switch's index
         // (`Lowering::typeof_index`); any other unary leaves where the lowering has none.
         _ if super::super::meaning_compiled::is_unary(instruction) => plain,
@@ -131,47 +124,28 @@ pub(crate) fn restartable(
     code: &[WideInstruction],
 ) -> bool {
     code.iter().enumerate().all(|(pc, instruction)| match () {
-        _ if matches!(
-            crate::compiled::decoded_completed(instruction),
-            Some(quench_runtime::staged::Operation::ElementWrite { .. })
+        _ if facts::is_element_write_operation(
+            crate::compiled::decoded_completed(instruction).as_ref(),
         ) =>
         {
             false
         }
         _ if super::super::meaning_compiled::is_call(*instruction) => false,
-        _ if matches!(
-            crate::compiled::decoded(instruction),
-            Some(quench_runtime::staged::Operation::SetField { .. })
-        ) =>
-        {
-            false
-        }
-        _ if matches!(
-            crate::compiled::decoded_completed(instruction),
-            Some(quench_runtime::staged::Operation::Number(
-                quench_runtime::staged::NumberOperation::IncDec { .. }
-            ))
+        _ if facts::is_set_field_operation(crate::compiled::decoded(instruction).as_ref()) => false,
+        _ if facts::is_number_inc_dec_operation(
+            crate::compiled::decoded_completed(instruction).as_ref(),
         ) =>
         {
             true
         }
         // An IncDec with a numeric local target decodes apart: its result stays a local.
-        _ if matches!(
-            crate::compiled::decoded_completed(instruction),
-            Some(quench_runtime::staged::Operation::IncDecLocal { .. })
+        _ if facts::is_inc_dec_local_operation(
+            crate::compiled::decoded_completed(instruction).as_ref(),
         ) =>
         {
             false
         }
-        _ if matches!(
-            crate::compiled::decoded(instruction),
-            Some(
-                quench_runtime::staged::Operation::Jump
-                    | quench_runtime::staged::Operation::JumpIf { .. }
-                    | quench_runtime::staged::Operation::CompareJump { .. }
-            )
-        ) =>
-        {
+        _ if facts::is_branch_operation(crate::compiled::decoded(instruction).as_ref()) => {
             instruction.jump_target() as usize > pc
         }
         _ => true, // `inlinable` owns the supported instruction/effect set.

@@ -163,3 +163,21 @@ pub fn is_define_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> b
         })
     )
 }
+
+/// Whether the decoded `operation` reads a named field (`GetField`).
+pub fn is_get_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::GetField { .. }))
+}
+
+/// Whether the decoded `operation` is a local increment or decrement (`IncDecLocal`).
+pub fn is_inc_dec_local_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::IncDecLocal { .. }))
+}
+
+/// Whether the decoded `operation` branches: an unconditional jump, a truthiness jump or a comparison jump.
+pub fn is_branch_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(Operation::Jump | Operation::JumpIf { .. } | Operation::CompareJump { .. })
+    )
+}
