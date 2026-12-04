@@ -1317,8 +1317,8 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
             }]
         }
         // An error's ToString (`Error.prototype.toString`): its text, built where the concatenation captures it
-        // (`Emitter::error_text`).
-        Val::Failure => vec![Piece::Value {
+        // (`Emitter::error_text`). A string value: its bytes past its length word (`Emitter::capture`).
+        Val::Str | Val::Failure => vec![Piece::Value {
             pc: pc as u32,
             side,
             kind: Val::Bytes,

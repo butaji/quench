@@ -30,7 +30,7 @@ const BINARY: u32 = 2;
 /// Radix used to scale by 5^k for negative binary exponents.
 const QUINARY: u32 = 5;
 /// Bits in one big-integer limb.
-const LIMB_BITS: u32 = 32;
+pub(crate) const LIMB_BITS: u32 = 32;
 /// Power of two multiplied in one step (2^16).
 const POW2_STEP: u32 = 1 << 16;
 /// Exponent of `POW2_STEP`.
@@ -44,11 +44,11 @@ const FRACTION_BITS: u32 = 52;
 /// Mask selecting the stored fraction bits of a binary64.
 const FRACTION_MASK: u64 = (1 << FRACTION_BITS) - 1;
 /// The implicit leading bit of a normal binary64 significand.
-const HIDDEN_BIT: u64 = 1 << FRACTION_BITS;
+pub(crate) const HIDDEN_BIT: u64 = 1 << FRACTION_BITS;
 /// The sign bit of a binary64.
-const SIGN_MASK: u64 = 1 << 63;
+pub(crate) const SIGN_MASK: u64 = 1 << 63;
 /// Binary exponent of the lowest bit of a subnormal (biased exponent field zero).
-const SUBNORMAL_EXPONENT: i64 = -1074;
+pub(crate) const SUBNORMAL_EXPONENT: i64 = -1074;
 /// Offset from a nonzero biased exponent field to the binary exponent of its value.
 const BIAS_OFFSET: i64 = -1075;
 /// Smallest digit that rounds up (round half up).
@@ -199,15 +199,21 @@ fn digit_at(value: &Exact, index: usize) -> u8 {
     }
 }
 
-/// Computes the exact decimal expansion of a positive finite binary64 given its bits without the sign.
-fn exact_decimal(magnitude: u64) -> Exact {
+/// A positive finite binary64 given its bits without the sign as its significand and the binary exponent of the
+/// significand's lowest bit: value = significand * 2^exponent.
+pub(crate) fn decoded(magnitude: u64) -> (u64, i64) {
     let biased = magnitude >> FRACTION_BITS;
     let fraction = magnitude & FRACTION_MASK;
-    let (significand, exponent) = if biased == 0 {
+    if biased == 0 {
         (fraction, SUBNORMAL_EXPONENT)
     } else {
         (fraction | HIDDEN_BIT, biased as i64 + BIAS_OFFSET)
-    };
+    }
+}
+
+/// Computes the exact decimal expansion of a positive finite binary64 given its bits without the sign.
+fn exact_decimal(magnitude: u64) -> Exact {
+    let (significand, exponent) = decoded(magnitude);
 
     // value = significand * 2^exponent; scale it to an integer N / 10^scale exactly.
     let mut big = [0u32; LIMBS];

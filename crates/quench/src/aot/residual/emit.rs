@@ -1039,6 +1039,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
     pub(super) fn capture(&mut self, pc: u32, side: u8, held: Held, kind: &Val) {
         let held = match (held, kind) {
             (Held::Pointer(error), Val::Failure) => self.error_text(error),
+            // A string value's text: its bytes past its length word.
+            (Held::Pointer(string), Val::Str) => {
+                let length = quench_layers::engine::closed::field_read(self.b, string, sealed::Place::word(0, sealed::Held::Word));
+                Held::Bytes(code::string_bytes(self.b, string), length)
+            }
             (held, _) => held,
         };
         match held {
