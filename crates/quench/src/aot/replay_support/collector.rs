@@ -13,8 +13,8 @@
 //! marking finds every live object.
 //!
 //! Allocation pops its class's free list. A page comes from the pool or the heap's top when the list is empty, and a
-//! collection runs first once the pages taken since the last one reach its budget: the bytes it found live, at
-//! least `LEAST_BUDGET`, so the heap is at most about twice the live objects.
+//! collection runs first once the bytes handed out since the last one (its free cells, then pages) reach its budget:
+//! the bytes it found live, at least `LEAST_BUDGET`, so the heap is at most about twice the live objects.
 
 /// A page's bytes, as a shift: the unit of a size class's cells and of a large object's span.
 const PAGE_SHIFT: u32 = 16;
@@ -68,7 +68,8 @@ struct Heap {
     /// Each class's cells not yet handed out of the page it carves: the next one and the end.
     cursor: [usize; CLASSES],
     end: [usize; CLASSES],
-    /// Pages' bytes taken since the last collection, and the bytes that start the next one.
+    /// Bytes handed out since the last collection (the free cells its sweep left, which allocation reuses first, then
+    /// each page taken), and the bytes that start the next one.
     taken: usize,
     budget: usize,
     /// The bytes the marking found live.
@@ -300,8 +301,8 @@ impl Heap {
             }
             let (region, region_top) = super::arena::live_range();
             self.mark_range(region, region_top);
-            self.sweep();
             self.taken = 0;
+            self.sweep();
             self.budget = self.live.max(LEAST_BUDGET);
         }
     }
@@ -472,6 +473,7 @@ impl Heap {
                 if !self.take_mark(cell) {
                     *(cell as *mut usize) = free;
                     free = cell;
+                    self.taken += size;
                 }
             }
             *list = free;
