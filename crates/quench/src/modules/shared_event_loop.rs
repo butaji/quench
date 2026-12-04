@@ -119,7 +119,7 @@ struct SharedCallbacks {
     next_immediate_id: u64,
     /// Node's Immediate ref count is an aliased Uint32 and follows ref/unref
     /// transitions, not the reflectable per-handle Symbol slot.
-    immediate_ref_count: u32,  // AUDIT(TOD-2543 #62) open work order (do it, then delete this comment; never delete it unfixed): replace with one RefState owned by the loop, and name the immediate-ref latch as its own state machine; delete this counter.
+    immediate_ref_count: u32, // AUDIT(TOD-2543 #62) open work order (do it, then delete this comment; never delete it unfixed): replace with one RefState owned by the loop, and name the immediate-ref latch as its own state machine; delete this counter.
     /// Node toggles the host's Immediate reference only at counter zero
     /// crossings; wrapping can make this differ from `immediate_ref_count`.
     immediate_ref_latch: bool,
@@ -128,7 +128,7 @@ struct SharedCallbacks {
     /// Live scheduler projections of each timer handle's private `refed` slot.
     firing_timers: HashMap<u64, SharedFiringTimer>,
     cancelled_timers: HashSet<u64>,
-    exiting: bool,  // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): replace with one state enum Running -> Exiting(origin) -> Terminated; delete this bool.
+    exiting: bool, // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): replace with one state enum Running -> Exiting(origin) -> Terminated; delete this bool.
 }
 
 struct SharedFiringTimer {
@@ -154,7 +154,7 @@ pub struct SharedTimer {
     pub due: std::time::Instant,
     pub interval: Option<std::time::Duration>,
     /// Live scheduler projection of the handle's canonical private ref bit.
-    pub refed: bool,  // AUDIT(TOD-2543 #62) open work order (do it, then delete this comment; never delete it unfixed): drop this flag and read the timer's RefState from the loop instead.
+    pub refed: bool, // AUDIT(TOD-2543 #62) open work order (do it, then delete this comment; never delete it unfixed): drop this flag and read the timer's RefState from the loop instead.
     pub callback: SharedCallback,
 }
 
@@ -480,7 +480,7 @@ impl SharedEventLoop {
 
     pub fn begin_shared_exit(&mut self) -> bool {
         if self.shared.exiting {
-            return false;  // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): make this the single Running -> Exiting(origin) transition; both callers pass their origin.
+            return false; // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): make this the single Running -> Exiting(origin) transition; both callers pass their origin.
         }
         self.shared.exiting = true;
         true
@@ -488,6 +488,16 @@ impl SharedEventLoop {
 
     pub fn reset_shared(&mut self) {
         self.shared = SharedCallbacks::default();
+    }
+
+    pub(crate) fn reset_cached_vm_roots(&mut self) {
+        self.shared.next_ticks.clear();
+        self.shared.immediates.clear();
+        self.shared.timers.clear();
+        self.shared.firing_timers.clear();
+        self.shared.cancelled_timers.clear();
+        self.shared.immediate_ref_count = 0;
+        self.shared.immediate_ref_latch = false;
     }
 }
 

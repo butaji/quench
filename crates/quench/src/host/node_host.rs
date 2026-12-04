@@ -335,11 +335,11 @@ pub(crate) struct NetServer {
     pub(crate) root: quench_runtime::RootId,
     pub(crate) listener: u64,
     pub(crate) connections: std::collections::HashSet<u64>,
-    pub(crate) closing: bool,  // AUDIT(TOD-2543 #40) open work order (do it, then delete this comment; never delete it unfixed): replace closing and listening_pending with enum NetServerPhase { PendingListen, Listening, Closing }.
+    pub(crate) closing: bool, // AUDIT(TOD-2543 #40) open work order (do it, then delete this comment; never delete it unfixed): replace closing and listening_pending with enum NetServerPhase { PendingListen, Listening, Closing }.
     pub(crate) listening_pending: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]  // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): fold exit and terminal facts into this one lifecycle enum (Running, Exited{code,signal}, Closing, Closed) and delete the separate flags.
+#[derive(Clone, Copy, PartialEq, Eq)] // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): fold exit and terminal facts into this one lifecycle enum (Running, Exited{code,signal}, Closing, Closed) and delete the separate flags.
 pub(crate) enum ChildHandlePhase {
     Open,
     Closing,
@@ -347,7 +347,7 @@ pub(crate) enum ChildHandlePhase {
 }
 
 pub(crate) struct SharedChildProcess {
-    pub(crate) cancel: crate::modules::child_process_shared_vm::Cancellation,  // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): store only the ChildHandlePhase lifecycle here; close_dispatched and exit facts become variants.
+    pub(crate) cancel: crate::modules::child_process_shared_vm::Cancellation, // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): store only the ChildHandlePhase lifecycle here; close_dispatched and exit facts become variants.
     pub(crate) handle_phase: ChildHandlePhase,
     pub(crate) referenced: bool,
     pub(crate) close_dispatched: bool,
@@ -405,53 +405,6 @@ impl SharedNodeState {
             }
         }
         descriptors
-    }
-
-    /// Forget cached guest handles before bootstrapping a replacement VM heap.
-    pub(crate) fn reset_cached_vm_roots(&mut self) {
-        self.performance_native = Default::default();
-        self.vm_scripts = Default::default();
-        self.builtin_cache.clear();
-        self.diagnostics = Default::default();
-        self.buffer_pool = Default::default();
-        self.messaging.reset();
-        self.dns_channels.reset();
-        self.serdes.reset();
-        self.commonjs_cache = None;
-        self.module_parent_api = None;
-        self.active_esm_requires.clear();
-        self.module_require_trace_active = false;
-        self.event_targets_api = None;
-        self.process_module = None;
-        self.process_capture_state = None;
-        self.path_module = None;
-        self.timer_handle_api = None;
-        self.tick_invocation = None;
-        self.error_event_name = None;
-        self.stream_intrinsics = None;
-        self.stream_high_water_marks = Default::default();
-        self.emitter_keys = None;
-        self.timer_duration_warnings = Default::default();
-        self.net_socket_constructor = None;
-        self.net_handle_owner_symbol = None;
-        self.net_server_on_connection = None;
-        self.net_handle_onclose_symbol = None;
-        self.net_socket_option_keys = None;
-        self.udp = Default::default();
-        self.native_async_wrap = Default::default();
-        self.native_pipe = Default::default();
-        self.native_stream = Default::default();
-        self.native_tcp_listeners.clear();
-        self.net_handle_identities.clear();
-        self.net_handle_close_callbacks.clear();
-        self.fs_watch = crate::modules::fs_watch_shared_vm::State::default();
-        self.tls_contexts = Armed::default();
-        #[cfg(quench_icu)]
-        {
-            self.icu_converters = crate::modules::icu_binding_shared_vm::State::default();
-        }
-        self.fs_classes = crate::modules::fs_shared_vm::classes::State::default();
-        self.fs_stat_watch = crate::modules::fs_stat_watch_shared_vm::State::default();
     }
 
     fn new(
@@ -755,3 +708,8 @@ impl LazyState {
             .expect("a lazy state slot holds one module's state")
     }
 }
+
+mod reset;
+
+#[cfg(test)]
+mod tests;

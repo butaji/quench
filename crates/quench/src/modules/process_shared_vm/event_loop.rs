@@ -8,15 +8,41 @@ pub(crate) fn get_active_handles(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let shared = node_state(context);
-    let state = shared.borrow();
-    let handles = state
-        .net_sockets
-        .values()
-        .map(|socket| socket.root)
-        .chain(state.net_servers.values().map(|server| server.root))
-        .collect::<Vec<_>>();
+    let handles = {
+        let shared = node_state(context);
+        let state = shared.borrow();
+        state
+            .net_sockets
+            .values()
+            .map(|socket| socket.root)
+            .chain(state.net_servers.values().map(|server| server.root))
+            .collect::<Vec<_>>()
+    };
     context.array_rooted(&handles)
+}
+
+fn active_network_counts(state: &crate::host::SharedNodeState) -> (usize, usize) {
+    let tcp = &state.tcp;
+    let active_sockets = state
+        .net_sockets
+        .iter()
+        .filter(|(id, socket)| {
+            crate::modules::net_shared_vm::socket_has_ref(tcp, **id) == Some(true)
+                && (socket.parent_server.is_none()
+                    || crate::modules::net_shared_vm::connection_delivery_started(tcp, **id))
+        })
+        .count()
+        + state
+            .net_closing_sockets
+            .keys()
+            .filter(|id| crate::modules::net_shared_vm::socket_has_ref(tcp, **id) == Some(true))
+            .count();
+    let active_servers = state
+        .net_servers
+        .keys()
+        .filter(|id| crate::modules::net_shared_vm::listener_has_ref(tcp, **id) == Some(true))
+        .count();
+    (active_sockets, active_servers)
 }
 
 pub(crate) fn get_active_network_resources(
@@ -24,28 +50,11 @@ pub(crate) fn get_active_network_resources(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let shared = node_state(context);
-    let state = shared.borrow();
-    let tcp = &state.tcp;
-    let active_sockets = state
-        .net_sockets
-        .iter()
-        .filter(|(id, socket)| {
-            crate::modules::net_shared_vm::socket_has_ref(&tcp, **id) == Some(true)
-                && (socket.parent_server.is_none()
-                    || crate::modules::net_shared_vm::connection_delivery_started(&tcp, **id))
-        })
-        .count()
-        + state
-            .net_closing_sockets
-            .keys()
-            .filter(|id| crate::modules::net_shared_vm::socket_has_ref(&tcp, **id) == Some(true))
-            .count();
-    let active_servers = state
-        .net_servers
-        .keys()
-        .filter(|id| crate::modules::net_shared_vm::listener_has_ref(&tcp, **id) == Some(true))
-        .count();
+    let (active_sockets, active_servers) = {
+        let shared = node_state(context);
+        let state = shared.borrow();
+        active_network_counts(&state)
+    };
     let mut resources = Vec::with_capacity(active_sockets + active_servers);
     for _ in 0..active_sockets {
         resources.push(context.string_rooted("TCPSocketWrap"));
@@ -371,4 +380,98 @@ fn has_polled_work_besides_stdin(shared_state: &Rc<RefCell<crate::host::SharedNo
         || super::super::fs_stat_watch_shared_vm::has_work(&shared_state.borrow().fs_stat_watch)
         // The HMR watcher keeps the process alive, as a file watch does.
         || shared_state.borrow().hmr.is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::host::node_host::{NetServer, NetSocket, NodeHost};
+    use crate::modules::net_shared_vm::{
+        native_tcp_bind, native_tcp_close, native_tcp_create, native_tcp_listen,
+    };
+    use quench_runtime::{Engine, RootId, Runtime, Value};
+    use std::net::{Ipv4Addr, SocketAddr};
+
+    const TEST_BACKLOG: i32 = 1;
+    const TEST_TCP_FLAGS: u32 = 0;
+    const EXPECTED_HANDLE_COUNT: f64 = 2.0;
+
+    fn seed_active_network_state(runtime: &mut Runtime<NodeHost>) {
+        let socket_root = runtime.string_rooted("socket");
+        let server_root = runtime.string_rooted("server");
+        let closing_root = runtime.string_rooted("closing");
+        let shared = runtime.host_mut().shared_state();
+        let mut state = shared.borrow_mut();
+        let _ = &mut *state.tls_contexts;
+        let socket_id = native_tcp_create(&mut state.tcp).unwrap();
+        let server_id = native_tcp_create(&mut state.tcp).unwrap();
+        let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+        native_tcp_bind(&mut state.tcp, server_id, loopback, TEST_TCP_FLAGS).unwrap();
+        native_tcp_listen(&mut state.tcp, server_id, TEST_BACKLOG).unwrap();
+        let closing_id = native_tcp_create(&mut state.tcp).unwrap();
+        native_tcp_close(&mut state.tcp, closing_id);
+        state.net_sockets.insert(
+            socket_id,
+            NetSocket {
+                root: socket_root,
+                encoding: None,
+                parent_server: None,
+                write_callbacks: Default::default(),
+            },
+        );
+        state.net_servers.insert(
+            server_id,
+            NetServer {
+                root: server_root,
+                listener: server_id,
+                connections: Default::default(),
+                closing: false,
+                listening_pending: false,
+            },
+        );
+        state.net_closing_sockets.insert(closing_id, closing_root);
+    }
+
+    fn assert_string_at(runtime: &mut Runtime<NodeHost>, array: RootId, index: &str, text: &str) {
+        let value = runtime.get_named_property_rooted(array, index).unwrap();
+        assert_eq!(
+            runtime.string_text_rooted(value).unwrap().as_deref(),
+            Some(text)
+        );
+    }
+
+    #[test]
+    fn active_handle_and_network_queries_release_state_borrow_before_gc() {
+        let mut runtime = Runtime::new(NodeHost::new(vec!["quench".into()]));
+        let program = Engine::specialize("0;", "event-loop-active-handles.js").unwrap();
+        runtime.execute(&program).unwrap();
+        seed_active_network_state(&mut runtime);
+
+        let shared = runtime.host_mut().shared_state();
+        let undefined = runtime.root(Value::UNDEFINED);
+        let get_handles = runtime
+            .host_function(crate::host::shared_vm::operation!(
+                "processGetActiveHandles"
+            ))
+            .unwrap();
+        let handles = runtime.call_rooted(get_handles, undefined, &[]).unwrap();
+        assert!(shared.try_borrow_mut().is_ok());
+        let length = runtime
+            .get_named_property_rooted(handles, "length")
+            .unwrap();
+        assert_eq!(
+            runtime.rooted_value(length).unwrap().as_number(),
+            Some(EXPECTED_HANDLE_COUNT)
+        );
+
+        let get_resources = runtime
+            .host_function(crate::host::shared_vm::operation!(
+                "processGetActiveResourcesInfo"
+            ))
+            .unwrap();
+        let resources = runtime.call_rooted(get_resources, undefined, &[]).unwrap();
+        assert!(shared.try_borrow_mut().is_ok());
+        assert_string_at(&mut runtime, resources, "0", "TCPSocketWrap");
+        assert_string_at(&mut runtime, resources, "1", "TCPServerWrap");
+        runtime.collect(&program).unwrap();
+    }
 }
