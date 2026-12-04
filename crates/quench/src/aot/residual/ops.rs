@@ -970,7 +970,8 @@ pub(super) fn masked(range: IntRange) -> Result<u32, String> {
 
 /// `state` on the branch of a comparison jump `taken` (the jump is taken where its comparison fails): each Number
 /// operand narrowed by the interval the relation leaves it (`reals::narrow`), and each int32 operand narrowed by the
-/// relation that holds on that branch (`narrow_int32`).
+/// relation that holds on that branch (`narrow_int32`). `None` where that relation holds for no value of an int32
+/// side: the branch is never taken, so the state does not reach its successor.
 // HAND-WRITTEN [op JumpBinaryFalse]
 // Why: matches the JumpBinaryFalse comparison operator by hand to bound the int32 ranges on each branch.
 // Delete by: an edge fact minted at publish for the compare bounds, or a staged compare row query, replaces this operator match.
@@ -979,15 +980,15 @@ pub(super) fn bounded<'s>(
     state: &'s [Val],
     (pc, instruction): (usize, WideInstruction),
     taken: bool,
-) -> Cow<'s, [Val]> {
+) -> Option<Cow<'s, [Val]>> {
     if !quench_runtime::staged::meaning::is_jump_binary_false(instruction) {
-        return Cow::Borrowed(state);
+        return Some(Cow::Borrowed(state));
     }
     let state = super::reals::narrow(cx, state, (pc, instruction), taken);
-    Cow::Owned(match relation(instruction, taken) {
-        Some(relation) => narrow_int32(cx, state, pc, relation, taken),
+    Some(Cow::Owned(match relation(instruction, taken) {
+        Some(relation) => narrow_int32(cx, state, pc, relation, taken)?,
         None => state,
-    })
+    }))
 }
 
 /// The relation a comparison jump's branch holds, `low < high` (or `<=` where not `strict`) between its two operands:
@@ -1017,14 +1018,15 @@ pub(super) fn relation(
 /// `state` with each int32 side of the relation `(low, high, strict)` narrowed to the range it leaves on the branch
 /// (`bounded`). An int32 or `undefined` where the relation holds: `undefined` (NaN) fails every relation, so it is the
 /// int32. A low side at least 0 and below an array's length is an index in its bounds (`Val::Below`). Int32 operands
-/// only, so no NaN makes both branches fail.
+/// only, so no NaN makes both branches fail. `None` where a side's range is empty on the branch: no value of the side
+/// holds the relation there, so the branch is never taken (an empty narrowing is not an unnarrowed side).
 fn narrow_int32(
     cx: &Context<'_>,
     mut state: Vec<Val>,
     pc: usize,
     (low, high, strict): (Operand, Operand, bool),
     taken: bool,
-) -> Vec<Val> {
+) -> Option<Vec<Val>> {
     let int32 = |state: &[Val], side| match operand(cx, state, side).ok()? {
         Val::Optional(range, false) if !taken => Some(range),
         kind if kind.rank() == Some(RANK_INT32) => kind
@@ -1033,26 +1035,26 @@ fn narrow_int32(
         _ => None,
     };
     let (Some(below), Some(above)) = (int32(&state, low), int32(&state, high)) else {
-        return state;
+        return Some(state);
     };
     let gap = i64::from(strict);
     let low_range =
-        IntRange::bounds(i64::MIN, above.max - gap).and_then(|bound| below.intersect(bound));
+        IntRange::bounds(i64::MIN, above.max - gap).and_then(|bound| below.intersect(bound))?;
     let high_range =
-        IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound));
+        IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound))?;
     let length = match operand(cx, &state, high) {
         Ok(Val::Length(site)) if strict && !cx.facts.popped.contains(&site) => Some(site),
         _ => None,
     };
     for (side, range, length) in [(low, low_range, length), (high, high_range, None)] {
-        let (Some(register), Some(range)) = (side.register_index(), range) else {
+        let Some(register) = side.register_index() else {
             continue;
         };
         if let Some(kind) = narrowed_int32(operand(cx, &state, side).ok(), range, length) {
             set_narrowed(cx, pc, &mut state, register, kind);
         }
     }
-    state
+    Some(state)
 }
 
 /// The kind an int32 side of kind `kind` takes narrowed to `range`: an index below the array length `length` it is

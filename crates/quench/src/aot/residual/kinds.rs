@@ -1770,7 +1770,11 @@ fn propagate(
         else {
             continue;
         };
-        let bounded = super::ops::bounded(cx, &narrowed, (pc, instruction), next != pc + 1);
+        // A branch the comparison's int32 ranges leave no value for is never taken: it carries no state to `next`.
+        let Some(bounded) = super::ops::bounded(cx, &narrowed, (pc, instruction), next != pc + 1)
+        else {
+            continue;
+        };
         let state = &*trails::narrowed(&bounded, rels);
         // Only a back edge widens (a loop's head); a forward one keeps the hull, so a comparison's narrowing holds.
         let combine: fn(&Val, &Val) -> Val = if next <= pc { Val::join } else { Val::hull };
