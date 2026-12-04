@@ -7,6 +7,7 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
 use super::lower::rank_type;
+use super::register_emit::UNDEFINED_WORD;
 use super::union::Target;
 use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::{
@@ -23,6 +24,15 @@ const TABLE_CLASSES: usize = 3;
 /// The widest span of class numbers one dispatch table covers (and, shifted, the bound of its lowest class, whose
 /// bias is a load displacement).
 const TABLE_SPAN: u32 = 64;
+
+/// The value a class lacking a union's field reads, where the field's place holds an int32-or-absent word, a
+/// Number (NaN), or an object word (`undefined`'s word).
+#[derive(Clone, Copy, PartialEq)]
+enum Absent {
+    Int32,
+    Nan,
+    Word,
+}
 
 impl Emitter<'_, '_> {
     /// Stores `class` in the class word of `object` where the class is tagged.
@@ -223,13 +233,15 @@ impl Emitter<'_, '_> {
         let (offset, field) = self.module.analysis.field_place(&holders, atom)?;
         let int32 = field.held_rank() == Some(kinds::RANK_INT32);
         let absent_kind = match (result, &field) {
-            (Val::Optional(..), _) if int32 => true,
+            (Val::Optional(..), _) if int32 => Absent::Int32,
             (Val::NumberOptional(_), field)
                 if field.held_rank() == Some(kinds::RANK_NUMBER)
                     || matches!(field, Val::NumberOptional(_)) =>
             {
-                false
+                Absent::Nan
             }
+            // An object class's field of the class its `Nullish` names: the others' `undefined` is its word.
+            (Val::Nullish(Some(class)), Val::Object(held)) if held == class => Absent::Word,
             _ => return Err(format!("a union's field of {field:?} read as {result:?}")),
         };
         let Held::Pointer(object) = self.read(slot, kind) else {
@@ -245,44 +257,44 @@ impl Emitter<'_, '_> {
     }
 
     /// A read of field `atom` through a union whose `absent` classes lack it (`Analysis::split_field`): the `holders`
-    /// load the field at `place` by the object's class word, the others read `undefined`: the NaN of a `NumberOptional`
-    /// field, or the absent word of an int32-or-absent one (`int32`). The two join at a block.
-    pub(super) fn absent_field(
+    /// load the field at `place` by the object's class word, the others read `undefined` as `absent` says: the absent
+    /// word of an int32-or-absent field, the NaN of a `NumberOptional` one, or `undefined`'s word among objects. The two
+    /// join at a block.
+    fn absent_field(
         &mut self,
         object: ir::Value,
         holders: &[u32],
         place: sealed::Place,
-        int32: bool,
+        absent: Absent,
     ) -> (ir::Value, closed::Rep) {
         let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
-        let ty = if int32 { types::I64 } else { types::F64 };
+        let (ty, rep) = match absent {
+            Absent::Int32 => (types::I64, closed::Rep::Optional),
+            Absent::Nan => (types::F64, closed::Rep::Float64),
+            Absent::Word => (self.module.pointer, closed::Rep::Word),
+        };
         let merge = self.b.create_block();
         self.b.append_block_param(merge, ty);
         let holder = self.b.create_block();
-        let absent = self.b.create_block();
+        let missing = self.b.create_block();
         let arms: Vec<(u32, ir::Block)> = holders.iter().map(|class| (*class, holder)).collect();
-        code::dispatch(self.b, word, &arms, absent);
+        code::dispatch(self.b, word, &arms, missing);
         self.b.switch_to_block(holder);
         let value = closed::field_read(self.b, object, place);
-        let value = if int32 {
+        let value = if absent == Absent::Int32 {
             code::sign_extended(self.b, value)
         } else {
             value
         };
         code::jump(self.b, merge, &[value]);
-        self.b.switch_to_block(absent);
-        let none = if int32 {
-            code::constant(self.b, types::I64, code::ABSENT_INT32)
-        } else {
-            code::number(self.b, f64::NAN)
+        self.b.switch_to_block(missing);
+        let none = match absent {
+            Absent::Int32 => code::constant(self.b, types::I64, code::ABSENT_INT32),
+            Absent::Nan => code::number(self.b, f64::NAN),
+            Absent::Word => code::constant(self.b, self.module.pointer, UNDEFINED_WORD),
         };
         code::jump(self.b, merge, &[none]);
         self.b.switch_to_block(merge);
-        let rep = if int32 {
-            closed::Rep::Optional
-        } else {
-            closed::Rep::Float64
-        };
         (self.b.block_params(merge)[0], rep)
     }
 
