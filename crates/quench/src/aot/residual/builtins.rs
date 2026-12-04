@@ -2,7 +2,7 @@
 //! (`native_rows::holder_native`), and the residual answers a call from the argument kinds alone, at compile time.
 //! A call the kinds do not prove declines the compile: the residual has no fallback to the engine's conversion.
 
-use super::kinds::Val;
+use super::kinds::{INT32, Val};
 use quench_runtime::staged::call_native::MathCall;
 use quench_runtime::staged::math::FloatUnary;
 use std::cmp::Ordering;
@@ -30,10 +30,11 @@ pub(super) fn global(name: &str) -> Option<Val> {
     GLOBAL_BUILTINS.contains(&native).then_some(Val::Builtin(native))
 }
 
-/// The row of a Math function the staged rows lower without an edge (`MathCall::Unary`, `MathCall::Extreme`), which
-/// `closed_math::math_row` emits over the Emit stage.
+/// The row of a Math function the staged rows lower without an edge (`MathCall::Unary`, `MathCall::Extreme`,
+/// `MathCall::Imul`), which `closed_math::math_row` emits over the Emit stage.
 pub(super) fn math_row(native: Native) -> Option<MathCall> {
-    number::math_call(native).filter(|call| matches!(call, MathCall::Unary(_) | MathCall::Extreme(_)))
+    number::math_call(native)
+        .filter(|call| matches!(call, MathCall::Unary(_) | MathCall::Extreme(_) | MathCall::Imul))
 }
 
 /// The answer of builtin `native` called with `arguments`, by their kinds; a call the kinds do not prove declines.
@@ -46,10 +47,12 @@ pub(super) fn call(native: Native, arguments: &[Val]) -> Result<Val, String> {
 }
 
 /// A Math row's call: its operands are Numbers (an Int's Number, widened where it is emitted), of the count the row
-/// takes; its result is a Number.
+/// takes; its result is a Number, or an int32 for `Math.imul`.
 fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     let count = match call {
         MathCall::Unary(_) => 1..=1,
+        // Two operands: a missing one is `undefined`, whose ToInt32 is 0, which the residual does not emit.
+        MathCall::Imul => 2..=2,
         _ => 1..=MAX_EXTREME_ARGUMENTS,
     };
     if !count.contains(&arguments.len()) {
@@ -67,6 +70,8 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     }
     let rounded = match (call, arguments) {
         (MathCall::Unary(operation), [argument]) => rounding(operation, argument),
+        // The wrapping product of two ToInt32s is an int32 whatever the operands.
+        (MathCall::Imul, _) => Some(INT32),
         _ => None,
     };
     Ok(rounded.unwrap_or(Val::Number))

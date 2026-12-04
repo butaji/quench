@@ -23,3 +23,15 @@ pub fn math_row(
     };
     math_of_operands(&mut stage, call, operands)
 }
+
+/// ToInt32 of the binary64 word `number`, emitted into `builder` as the total conversion every int32 row of the
+/// closed projection takes (`staged::int32::int32_of_double`): the int32 word `Math.imul` multiplies.
+pub fn int32_of_number(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value {
+    let mut stage = Emit {
+        builder,
+        property_values: None,
+        gate: None,
+        payload: None,
+    };
+    quench_runtime::staged::int32::int32_of_double(&mut stage, number)
+}
