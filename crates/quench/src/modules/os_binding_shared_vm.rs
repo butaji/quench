@@ -132,15 +132,15 @@ fn system_error(
     text(c, ctx, "message", &message)?;
     text(c, ctx, "syscall", syscall)
 }
-macro_rules! operation {
+macro_rules! define_os_fn {
     ($name:ident, $c:ident, $args:ident, $body:block) => {
         pub(crate) fn $name($c: &mut Context<'_>, _: RootId, $args: &[RootId]) -> Result<RootId, RootedError> $body
-    }; // AUDIT(TOD-2544 #27) open work order (do it, then delete this comment; never delete it unfixed): rename this macro to define_os_fn; the name collides with the global operation! macro (804 uses)
+    };
 }
-operation!(available_parallelism, c, _args, {
+define_os_fn!(available_parallelism, c, _args, {
     Ok(c.number(super::os_facts::available_parallelism() as f64))
 });
-operation!(cpus, c, _args, {
+define_os_fn!(cpus, c, _args, {
     let mut result = Vec::new();
     for cpu in super::os_facts::cpus() {
         result.push(c.string_rooted(&cpu.model));
@@ -157,7 +157,7 @@ operation!(cpus, c, _args, {
     }
     c.array_rooted(&result)
 });
-operation!(information, c, args, {
+define_os_fn!(information, c, args, {
     let mut info = unsafe { std::mem::zeroed::<libc::utsname>() };
     if unsafe { libc::uname(&mut info) } != 0 {
         let errno = std::io::Error::last_os_error()
@@ -173,10 +173,10 @@ operation!(information, c, args, {
     });
     c.array_rooted(&result)
 });
-operation!(tempdir, c, _args, {
+define_os_fn!(tempdir, c, _args, {
     Ok(c.string_rooted(&super::os_facts::temporary_directory()))
 });
-operation!(hostname, c, args, {
+define_os_fn!(hostname, c, args, {
     // Linux HOST_NAME_MAX plus the terminating byte.
     const HOSTNAME_BUFFER_BYTES: usize = 256;
     let mut bytes = [0u8; HOSTNAME_BUFFER_BYTES];
@@ -234,7 +234,7 @@ fn read_load_averages(averages: &mut [f64; LOAD_AVERAGE_SAMPLES]) -> bool {
     filled == LOAD_AVERAGE_SAMPLES_ARGUMENT
 }
 
-operation!(loadavg, c, args, {
+define_os_fn!(loadavg, c, args, {
     let mut averages = [0.0; LOAD_AVERAGE_SAMPLES];
     if read_load_averages(&mut averages) {
         let array = arg(c, args, 0);
@@ -269,7 +269,7 @@ fn errno_location() -> *mut libc::c_int {
 fn errno_location() -> *mut libc::c_int {
     unsafe { libc::__error() }
 }
-operation!(get_priority, c, args, {
+define_os_fn!(get_priority, c, args, {
     let pid = arg(c, args, 0);
     let pid = priority_pid(c, pid);
     // -1 is a valid nice value; errno distinguishes it from a failed call.
@@ -285,7 +285,7 @@ operation!(get_priority, c, args, {
     }
     Ok(c.number(f64::from(priority)))
 });
-operation!(set_priority, c, args, {
+define_os_fn!(set_priority, c, args, {
     let pid = arg(c, args, 0);
     let pid = priority_pid(c, pid);
     let priority = arg(c, args, 1);
@@ -311,7 +311,7 @@ operation!(set_priority, c, args, {
     }
     Ok(c.number(0.0))
 });
-operation!(home, c, args, {
+define_os_fn!(home, c, args, {
     use std::os::unix::ffi::OsStrExt;
     if let Some(home) = std::env::var_os("HOME") {
         return Ok(c.string_rooted(&String::from_utf8_lossy(home.as_bytes())));
@@ -325,7 +325,7 @@ operation!(home, c, args, {
         }
     }
 });
-operation!(user_info, c, args, {
+define_os_fn!(user_info, c, args, {
     let options = arg(c, args, 0);
     let encoding = if c.is_object_rooted(options)? {
         let key = c.string_rooted("encoding");
@@ -418,7 +418,7 @@ fn system_uptime() -> Result<f64, i32> {
     Ok((now - boot.tv_sec) as f64)
 }
 
-operation!(uptime, c, args, {
+define_os_fn!(uptime, c, args, {
     match system_uptime() {
         Ok(seconds) => Ok(c.number(seconds)),
         Err(errno) => {
@@ -528,7 +528,7 @@ fn interface_list(
 }
 
 #[cfg(target_os = "linux")]
-operation!(interfaces, c, args, {
+define_os_fn!(interfaces, c, args, {
     let Some(list) = interface_list(c, args)? else {
         return Ok(c.undefined());
     };
@@ -612,7 +612,7 @@ fn link_layer_address(link: &libc::sockaddr_dl) -> [u8; LINK_LAYER_ADDRESS_BYTES
 }
 
 #[cfg(target_os = "macos")]
-operation!(interfaces, c, args, {
+define_os_fn!(interfaces, c, args, {
     let Some(list) = interface_list(c, args)? else {
         return Ok(c.undefined());
     };

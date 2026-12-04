@@ -3,11 +3,12 @@
 //! last: JS reads and writes stay at the two edges, the operating system's effects between.
 
 use super::{
-    Cancellation, NEXT_CHILD_PROCESS_ID, child_cwd, poll, poll_interval, property, property_cwd,
-    property_string, send_exit, set, set_command_arg0, set_string, spawn_error_code, string_array,
-    unreaped_exit_status,
+    CHILD_RESULT_OWNER, Cancellation, NEXT_CHILD_PROCESS_ID, child_cwd, poll, poll_interval,
+    property, property_cwd, property_string, send_exit, set_command_arg0, spawn_error_code,
+    string_array, unreaped_exit_status,
 };
 use crate::host::node_host::{ChildHandlePhase, ChildProcessEvent, PollSlot, SharedChildProcess};
+use crate::modules::child_process_class_shared_vm::{STDERR, STDOUT};
 use crate::modules::child_process_input_shared_vm::Input;
 use crate::modules::child_process_ipc_shared_vm::Serialization;
 use crate::modules::child_process_options_shared_vm::Identity;
@@ -15,10 +16,7 @@ use crate::modules::child_process_output_shared_vm::Output;
 use crate::modules::child_process_stdio_shared_vm::{
     self as stdio_shared, Configured, Specification,
 };
-use crate::{
-    modules::child_process_class_shared_vm::{STDERR, STDOUT},
-    modules::js::node_state,
-};
+use crate::modules::js::{node_state, set_checked, set_checked_string};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex, atomic::Ordering, mpsc};
@@ -385,10 +383,10 @@ fn failed(
         let exception = context.error_rooted(&format!("spawn {code}"))?;
         if let Some(errno) = errno {
             let errno = context.number(-f64::from(errno));
-            set(context, exception, "errno", errno)?;
+            set_checked(context, exception, "errno", errno, CHILD_RESULT_OWNER)?;
         }
-        set_string(context, exception, "code", &code)?;
-        set_string(context, exception, "syscall", "spawn")?;
+        set_checked_string(context, exception, "code", &code, CHILD_RESULT_OWNER)?;
+        set_checked_string(context, exception, "syscall", "spawn", CHILD_RESULT_OWNER)?;
         return Err(context.throw(exception));
     }
     let message = format!("spawn {file} {code}");
@@ -411,7 +409,7 @@ fn start_record(
         .map(|specification| context.boolean(specification.piped()))
         .collect::<Vec<_>>();
     let flags = context.array_rooted(&flags)?;
-    set(context, result, "piped", flags)?;
+    set_checked(context, result, "piped", flags, CHILD_RESULT_OWNER)?;
     let (id, pid, failure) = match start {
         Start::Running { id, pid } => (id, Some(pid), None),
         Start::Failed {
@@ -421,12 +419,12 @@ fn start_record(
         } => (0, None, Some((code, message, errno))),
     };
     let id = context.number(id as f64);
-    set(context, result, "id", id)?;
+    set_checked(context, result, "id", id, CHILD_RESULT_OWNER)?;
     let pid = match pid {
         Some(pid) => context.number(f64::from(pid)),
         None => context.null(),
     };
-    set(context, result, "pid", pid)?;
+    set_checked(context, result, "pid", pid, CHILD_RESULT_OWNER)?;
     let (code, message, errno) = match &failure {
         Some((code, message, errno)) => (Some(code.as_str()), Some(message.as_str()), *errno),
         None => (None, None, None),
@@ -436,12 +434,12 @@ fn start_record(
             Some(text) => context.string_rooted(text),
             None => context.null(),
         };
-        set(context, result, name, value)?;
+        set_checked(context, result, name, value, CHILD_RESULT_OWNER)?;
     }
     let errno = match errno {
         Some(number) => context.number(f64::from(number)),
         None => context.null(),
     };
-    set(context, result, "errorNumber", errno)?;
+    set_checked(context, result, "errorNumber", errno, CHILD_RESULT_OWNER)?;
     Ok(result)
 }

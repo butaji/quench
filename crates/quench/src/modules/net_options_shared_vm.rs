@@ -1,5 +1,5 @@
 //! Native net option validation before any transport effect.
-use crate::modules::js::{get, node_state};
+use crate::modules::js::{get, is_nullish, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::net::IpAddr;
 
@@ -10,9 +10,7 @@ pub(crate) fn server_options(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let options = args.first().copied().unwrap_or_else(|| context.undefined());
-    if context
-        .rooted_value(options)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
+    if is_nullish(context, options)
         || context.is_object_rooted(options)?
         || context.is_callable_rooted(options)?
     {
@@ -59,10 +57,7 @@ pub(crate) fn socket_options(
             }
         }
         let local_port = get(context, options, "localPort")?;
-        if !context
-            .rooted_value(local_port)
-            .is_some_and(|value| value.is_undefined() || value.is_null())
-        {
+        if !is_nullish(context, local_port) {
             let Some(number) = context
                 .rooted_value(local_port)
                 .and_then(|value| value.as_number())
@@ -91,13 +86,10 @@ pub(crate) fn socket_options(
                 )?;
                 return Err(context.throw(error));
             }
-        } // AUDIT(TOD-2544 #13) open work order (do it, then delete this comment; never delete it unfixed): use js::is_nullish here instead of the inline undefined-or-null test
+        }
         return Ok(options);
     }
-    if context
-        .rooted_value(options)
-        .is_some_and(|value| value.is_undefined() || value.is_null())
-    {
+    if is_nullish(context, options) {
         return context.object_rooted();
     }
     if context.is_object_rooted(options)? {
@@ -272,10 +264,7 @@ pub(crate) fn validate_lookup(
         return Ok(());
     }
     let lookup = get(context, options, "lookup")?;
-    if context
-        .rooted_value(lookup)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-    {
+    if is_nullish(context, lookup) {
         return Ok(());
     }
     let lookup = get(context, options, "lookup")?;
@@ -364,10 +353,7 @@ pub(super) fn connect_family_options(
     } else {
         context.undefined()
     };
-    let auto = if context
-        .rooted_value(auto)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-    {
+    let auto = if is_nullish(context, auto) {
         node_state(context).borrow().net_auto_select_family
     } else if let Some(value) = context.rooted_value(auto).and_then(|value| value.as_bool()) {
         value
@@ -384,10 +370,7 @@ pub(super) fn connect_family_options(
             crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     };
-    if !context
-        .rooted_value(timeout)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-    {
+    if !is_nullish(context, timeout) {
         attempt_timeout(context, timeout, "options.autoSelectFamilyAttemptTimeout")?;
     }
     Ok(auto)

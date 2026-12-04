@@ -66,6 +66,40 @@ pub(crate) fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId
     c.assign_named_property_rooted(object, name, value)
 }
 
+/// `value` as an `f64` when it is a JS number, `None` otherwise.
+#[inline]
+pub(crate) fn number_option(c: &Context<'_>, value: RootId) -> Option<f64> {
+    c.rooted_value(value).and_then(|value| value.as_number())
+}
+
+/// `object[name] = value`, failing with a host error naming `owner_label` if rejected.
+pub(crate) fn set_checked(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+    value: RootId,
+    owner_label: &str,
+) -> Done {
+    let key = c.string_rooted(name);
+    if c.set_property_rooted(object, key, value, object)? {
+        Ok(())
+    } else {
+        Err(RootedError::host(format!("cannot {owner_label}{name}")))
+    }
+}
+
+/// `object[name] = value` (as a JS string), failing with `owner_label` if rejected.
+pub(crate) fn set_checked_string(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+    value: &str,
+    owner_label: &str,
+) -> Done {
+    let value = c.string_rooted(value);
+    set_checked(c, object, name, value, owner_label)
+}
+
 /// `object[name] = value` in sloppy code: a refused write is ignored.
 #[inline]
 pub(crate) fn set(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Done {
