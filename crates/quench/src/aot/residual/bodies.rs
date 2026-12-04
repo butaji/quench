@@ -158,16 +158,35 @@ impl Bodies {
             .map_or(callee, |at| (self.own + at) as u32)
     }
 
-    /// Whether `function` may run as a copy of its own (`Specialized`): it captures nothing, so a copy needs no
-    /// environment but its own, and it catches nothing. A closure it makes is copied with it (`copied`).
-    pub(super) fn specializable(&self, program: &ResidualProgram, function: u32) -> bool {
+    /// Whether `function` may run as a copy of its own (`Specialized`): it catches nothing, and its captures are all
+    /// static (`static_capture`), so a copy needs no environment of its own. A closure it makes is copied with it.
+    pub(super) fn specializable(&self, program: &ResidualProgram, function: u32, facts: &super::heap::Facts) -> bool {
         program.function(self.origin(function)).handlers.is_empty()
             && self.code(function).iter().all(|instruction| {
                 let traits = instruction.op().traits();
-                !traits.has(Traits::CAPTURE_LOAD)
+                (!traits.has(Traits::CAPTURE_LOAD) || self.static_capture(function, *instruction, facts))
                     && !traits.has(Traits::CAPTURE_STORE)
                     && !traits.has(Traits::ENV_LOCAL_ACCESS)
             })
+    }
+
+    /// Whether the capture `instruction` of `function` reads is static: its slot holds one closure, joined over every
+    /// store the analysis made, and no capture store anywhere writes that slot (a store past the declaration). Its
+    /// load is then that closure in every activation, so a copy reads it without the environment.
+    fn static_capture(&self, function: u32, instruction: WideInstruction, facts: &super::heap::Facts) -> bool {
+        let slot = instruction.capture_slot();
+        let Some(&owner) = super::heap::scopes(facts, function, instruction.capture_depth()).last() else {
+            return false;
+        };
+        let closure = facts.env.get(owner as usize).and_then(|locals| locals.get(usize::from(slot)));
+        let stored = (0..self.count() as u32).any(|other| {
+            self.code(other).iter().any(|store| {
+                store.op().traits().has(Traits::CAPTURE_STORE)
+                    && store.capture_slot() == slot
+                    && super::heap::scopes(facts, other, store.capture_depth()).last() == Some(&owner)
+            })
+        });
+        matches!(closure, Some(super::kinds::Val::Closure(_))) && !stored
     }
 
     pub(super) fn code(&self, function: u32) -> &[WideInstruction] {

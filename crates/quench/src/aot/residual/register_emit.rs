@@ -446,6 +446,10 @@ impl Emitter<'_, '_> {
             constant_at: Some(&constant_at),
             method_sites: &[],
         };
+        // The arguments rows are the emitter's own (`Emitter::value`): the closed frame keeps no slot for them.
+        if matches!(instruction.op(), quench_runtime::bytecode::Op::ArgumentsLength | quench_runtime::bytecode::Op::ArgumentGet) {
+            return Ok(false);
+        }
         let plans = self.plans(pc, state, instruction)?;
         // A capture store into a slot every store fills with a whole value (`SlotAt::Known`, `heap_emit::slot_plan`)
         // writes nothing at run time: its reads fold to that value, and the value is no word to hold.
