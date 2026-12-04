@@ -193,3 +193,60 @@ fn assert_popped_after_layout_changes(fuses: &mut Fuses, holder: crate::Value) {
         "a dead holder's record is reused"
     );
 }
+
+#[test]
+fn retirement_and_drop_skip_dead_entry_cells_and_unlink_live_ones() {
+    const DEAD_ENTRY: usize = 10;
+    const DEAD_STUB: usize = 1;
+    const LIVE_ENTRY: usize = 20;
+    const LIVE_STUB: usize = 2;
+    const UNRETIRED_ENTRY: usize = 30;
+    const UNRETIRED_STUB: usize = 3;
+    let dead_cell = Box::new(Cell::new(DEAD_ENTRY));
+    let dead_alive = Rc::new(Cell::new(true));
+    let live_cell = Cell::new(LIVE_ENTRY);
+    let live_alive = Rc::new(Cell::new(true));
+    let publication = PublishedCode::new(());
+    publication.on_retire(&dead_alive, &dead_cell, DEAD_ENTRY, DEAD_STUB);
+    publication.on_retire(&live_alive, &live_cell, LIVE_ENTRY, LIVE_STUB);
+    dead_alive.set(false);
+    drop(dead_cell);
+    publication.retire();
+    assert_eq!(live_cell.get(), LIVE_STUB);
+
+    let unretired_cell = Cell::new(UNRETIRED_ENTRY);
+    let unretired_alive = Rc::new(Cell::new(true));
+    let unretired = PublishedCode::new(());
+    unretired.on_retire(
+        &unretired_alive,
+        &unretired_cell,
+        UNRETIRED_ENTRY,
+        UNRETIRED_STUB,
+    );
+    drop(unretired);
+    assert_eq!(unretired_cell.get(), UNRETIRED_STUB);
+}
+
+#[test]
+fn retired_and_dropped_publication_keeps_folded_roots_while_a_lease_lives() {
+    use crate::{Value, folded_roots::FoldedRegistry};
+    let mut roots = FoldedRoots::default();
+    let object = Value::heap(13);
+    roots.embed_heap_identity(object);
+    let publication = Rc::new(PublishedCode::new(()));
+    *publication.roots.borrow_mut() = roots.settled();
+    let mut registry = FoldedRegistry::default();
+    let rooted_code: Rc<dyn RootedCode> = publication.clone();
+    registry.register(&rooted_code);
+    drop(rooted_code);
+    let lease = publication.lease().unwrap();
+    publication.retire();
+    drop(publication);
+    let mut rooted = Vec::new();
+    registry.extend_roots(&mut rooted);
+    assert_eq!(rooted, [object]);
+    drop(lease);
+    rooted.clear();
+    registry.extend_roots(&mut rooted);
+    assert!(rooted.is_empty());
+}

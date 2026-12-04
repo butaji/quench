@@ -11,6 +11,8 @@ mod emit;
 mod field_cache;
 #[path = "residual/heap.rs"]
 mod heap;
+#[path = "residual/call_emit.rs"]
+mod call_emit;
 #[path = "residual/heap_emit.rs"]
 mod heap_emit;
 #[path = "residual/host.rs"]

@@ -12,7 +12,7 @@ use quench_layers::engine::closed_code::{
     ir::{self, AbiParam, types},
 };
 use quench_layers::engine::{
-    NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction,
+    NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction, NativeFunctionAddress,
     emit_native_module_for,
 };
 use quench_runtime::vm::jit_backend::NativeTarget;
@@ -240,6 +240,8 @@ pub(super) struct Data {
     /// function, so each use's address is the same instruction, which the optimizer merges.
     symbols: Vec<Option<ir::GlobalValue>>,
     symbols_of: Option<ir::UserFuncName>,
+    /// The record of each dispatch table (`table`), by its functions, each once.
+    tables: BTreeMap<Vec<u32>, u32>,
 }
 
 impl Data {
@@ -263,6 +265,38 @@ impl Data {
                 alignment: 1,
                 writable: false,
                 function_addresses: Vec::new(),
+                data_addresses: Vec::new(),
+            });
+            (records.len() - 1) as u32
+        });
+        self.symbol(builder, index, pointer)
+    }
+
+    /// The address of a read-only table of the addresses of `functions` (module function indices), one word each,
+    /// one record per distinct table over the whole entry.
+    pub(crate) fn table(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        functions: Vec<u32>,
+        pointer: ir::Type,
+    ) -> ir::Value {
+        let records = &mut self.records;
+        let word = pointer.bytes() as usize;
+        let index = *self.tables.entry(functions).or_insert_with_key(|functions| {
+            let function_addresses = functions
+                .iter()
+                .enumerate()
+                .map(|(at, function)| NativeFunctionAddress {
+                    offset: (at * word) as u32,
+                    function: *function,
+                })
+                .collect();
+            records.push(NativeData {
+                name: format!("quench_strict_table_{}", records.len()),
+                bytes: vec![0; functions.len().max(1) * word],
+                alignment: word as u64,
+                writable: false,
+                function_addresses,
                 data_addresses: Vec::new(),
             });
             (records.len() - 1) as u32

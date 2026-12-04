@@ -20,6 +20,7 @@ impl Heap {
         if !self.map_decommitted_stack() {
             return;
         }
+        unsafe { self.collect_remote() };
         let first_returned = self.decommitted_len;
         self.unlink_surplus_empty(keep);
         // SAFETY: the entries from `first_returned` were written above.
@@ -66,6 +67,10 @@ impl Heap {
         unsafe {
             while !(*link).is_null() {
                 let page = *link;
+                if !is_quiescent(page) {
+                    link = &mut (*page).next;
+                    continue;
+                }
                 if kept < keep || self.decommitted_len == DECOMMITTED_CAPACITY {
                     kept += 1;
                     link = &mut (*page).next;

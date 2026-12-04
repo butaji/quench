@@ -544,6 +544,9 @@ impl<'func, I: VCodeInst> Lower<'func, I> {
                 self.f.dfg.block_params(entry_bb)
             );
 
+            let calls = self.f.layout.blocks().any(|block| {
+                self.f.layout.block_insts(block).any(|inst| self.f.dfg.insts[inst].opcode().is_call())
+            });
             for (i, param) in self.f.dfg.block_params(entry_bb).iter().enumerate() {
                 if self.value_use_state(*param) == ValueUseState::Unused {
                     continue;
@@ -553,7 +556,7 @@ impl<'func, I: VCodeInst> Lower<'func, I> {
                     .vcode
                     .vcode
                     .abi
-                    .gen_copy_arg_to_regs(&self.vcode.vcode.sigs, i, regs, &mut self.vregs)
+                    .gen_copy_arg_to_regs(&self.vcode.vcode.sigs, (i, calls), regs, &mut self.vregs)
                     .into_iter()
                 {
                     self.emit(insn);

@@ -16,6 +16,14 @@ use quench_layers::engine::closed_code::{
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
 use quench_runtime::staged::sealed;
 
+/// The fewest classes a union's method call dispatches through a table: below it, a compare chain tests fewer
+/// words than the table's load and indirect call cost.
+const TABLE_CLASSES: usize = 3;
+
+/// The widest span of class numbers one dispatch table covers (and, shifted, the bound of its lowest class, whose
+/// bias is a load displacement).
+const TABLE_SPAN: u32 = 64;
+
 impl Emitter<'_, '_> {
     /// Stores `class` in the class word of `object` where the class is tagged.
     pub(super) fn tag(&mut self, object: ir::Value, class: u32) {
@@ -51,9 +59,12 @@ impl Emitter<'_, '_> {
                 Target::Call(_, function) => kind.join(&self.returns_of(*function)),
                 Target::Throws(_) => kind,
             });
+        let window = instruction.call_window();
+        if let Some(held) = self.table_dispatch(state, &targets, (object, window), &returns)? {
+            return Ok(held);
+        }
         let merge = self.merge(&returns);
         let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
-        let window = instruction.call_window();
         let (last, tested) = targets
             .split_last()
             .ok_or("a union's method with no class")?;
@@ -67,6 +78,91 @@ impl Emitter<'_, '_> {
         let targets = tested.iter().chain([last]).zip(blocks);
         self.target_arms(pc, state, targets, (object, window), (&returns, merge))?;
         Ok(self.merged(merge, &returns))
+    }
+
+    /// A method call on a union of at least `TABLE_CLASSES` classes whose methods are called alike (one signature,
+    /// the same parameters and return, no record, no handler to land in): one indirect call through a table of the
+    /// methods indexed by the class word, where a compare chain would test the classes one by one. `None` where the
+    /// targets differ or are too few, so the dispatch compares.
+    /// Where every class's method is one function, the call is that function's direct call: the class needs no test.
+    fn table_dispatch(
+        &mut self,
+        state: &[Val],
+        targets: &[Target],
+        (object, window): (ir::Value, RegisterWindow),
+        returns: &Val,
+    ) -> Result<Option<Held>, String> {
+        let Some((first, entries, lowest)) = self.uniform_targets(targets)? else {
+            return Ok(None);
+        };
+        let held = match entries.iter().all(|entry| *entry == entries[0]) {
+            true => self.call_function(state, first, None, Some(object), window)?,
+            false => {
+                self.note_call();
+                let (_, signature) = self.declaration_of(first)?;
+                let arguments = self.call_arguments(state, first, None, Some(object), window)?;
+                let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
+                let table = self.data.table(self.b, entries, self.module.pointer);
+                let signature = self.b.import_signature(signature);
+                let result = code::table_call(self.b, (table, lowest), word, signature, &arguments);
+                self.reload_headers();
+                self.call_held(first, &result)?
+            }
+        };
+        self.conform(held, &self.returns_of(first), returns).map(Some)
+    }
+
+    /// The first method, the table's module function indices (one per class from the lowest class on) and the lowest
+    /// class, where every target calls a method alike: see `table_dispatch`.
+    fn uniform_targets(&self, targets: &[Target]) -> Result<Option<(u32, Vec<u32>, i64)>, String> {
+        let calls: Vec<(u32, u32)> = targets
+            .iter()
+            .filter_map(|target| match target {
+                Target::Call(class, function) => Some((*class, *function)),
+                Target::Throws(_) => None,
+            })
+            .collect();
+        let first = calls.first().map(|(_, function)| *function);
+        if calls.len() == targets.len() && calls.iter().all(|(_, function)| Some(*function) == first) {
+            let first = first.unwrap_or_default();
+            return Ok(Some((first, vec![self.declaration_of(first)?.0], 0)));
+        }
+        // Every class must hold its class word: a class the union tells apart last needs none (`tag`).
+        let tagged = calls.iter().all(|(class, _)| self.module.analysis.is_tagged(*class));
+        if calls.len() != targets.len() || calls.len() < TABLE_CLASSES || !tagged {
+            return Ok(None);
+        }
+        let first = calls[0].1;
+        if !calls.iter().all(|(_, function)| self.alike(first, *function)) {
+            return Ok(None);
+        }
+        let lowest = calls.iter().map(|(class, _)| *class).min().unwrap_or_default();
+        let highest = calls.iter().map(|(class, _)| *class).max().unwrap_or_default();
+        if highest - lowest >= TABLE_SPAN || lowest >= TABLE_SPAN << 16 {
+            return Ok(None);
+        }
+        let mut entries = vec![self.declaration_of(first)?.0; (highest - lowest + 1) as usize];
+        for (class, function) in calls {
+            entries[(class - lowest) as usize] = self.declaration_of(function)?.0;
+        }
+        Ok(Some((first, entries, i64::from(lowest))))
+    }
+
+    /// Whether a call of `function` is made as a call of `first` is: the same signature, parameters, object and
+    /// return, no record, and no handler a throw of it would land in.
+    fn alike(&self, first: u32, function: u32) -> bool {
+        let (Ok(a), Ok(b)) = (self.callee(first), self.callee(function)) else {
+            return false;
+        };
+        let signatures = self.declaration_of(first).ok().map(|d| d.1) == self.declaration_of(function).ok().map(|d| d.1);
+        let landing = b.throws != Val::Unset && self.handler(self.at).is_some();
+        let params = a.params.len() == b.params.len() && a.params.iter().zip(&b.params).all(|(x, y)| held_alike(x, y));
+        signatures
+            && params
+            && a.this.is_pointer() == b.this.is_pointer()
+            && held_alike(&a.returns, &b.returns)
+            && !self.module.analysis.facts.bound(function)
+            && !landing
     }
 
     /// Emits each target's arm of a method call at `pc`, in its block: a call of its closure, or the throw of a class
@@ -341,4 +437,12 @@ impl Emitter<'_, '_> {
         let kind = self.returns_of(function);
         self.join_arm(held, &kind, returns, merge)
     }
+}
+
+/// Whether two kinds are held in the same words: a call passes or returns one as it would the other.
+fn held_alike(a: &Val, b: &Val) -> bool {
+    a.held_rank() == b.held_rank()
+        && a.is_pointer() == b.is_pointer()
+        && (*a == Val::Boolean) == (*b == Val::Boolean)
+        && a.held_pair() == b.held_pair()
 }

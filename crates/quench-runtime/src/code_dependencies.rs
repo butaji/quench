@@ -48,6 +48,7 @@ pub fn new_dependency() -> Rc<PublishedCode<()>> {
 /// No borrow of the publication survives acquiring a lease or retiring it.
 pub struct PublishedCode<T> {
     code: std::cell::RefCell<Option<Rc<T>>>,
+    live_code: Weak<T>,
     /// Whether `code` still holds it: read on every cache hit, so a plain flag rather than a
     /// borrow of `code`.
     published: std::cell::Cell<bool>,
@@ -55,30 +56,47 @@ pub struct PublishedCode<T> {
     invalidation: Invalidation,
     /// The entry words to put back (`stub`) while they still hold this code's `entry`.
     entry_links: std::cell::RefCell<smallvec::SmallVec<[EntryLink; ENTRY_WORDS]>>,
-    /// The heap identities its code embeds, kept alive while it is published (`hold_roots`).
-    roots: std::cell::RefCell<FoldedRoots>,
+    /// The heap identities its code embeds, kept alive while it is published or leased (`hold_roots`).
+    roots: Rc<std::cell::RefCell<FoldedRoots>>,
 }
 
-/// An entry word, the entry it holds and the stub it returns to: a view's cell words (`EntryCell`).
-type EntryLink = (*const std::cell::Cell<usize>, usize, usize);
+/// An entry word, the entry it holds, the stub it returns to, and its cell's liveness flag (`EntryCell`).
+struct EntryLink {
+    word: *const std::cell::Cell<usize>,
+    entry: usize,
+    stub: usize,
+    alive: Rc<std::cell::Cell<bool>>,
+}
 
 /// The words of a view's cell that a published body owns: its `body`, its `entry` and its `scalar` entry.
 const ENTRY_WORDS: usize = 3;
 
 impl<T> PublishedCode<T> {
     /// Names an entry word whose `entry` this code retiring takes back to `stub`.
-    pub(crate) fn on_retire(&self, word: &std::cell::Cell<usize>, entry: usize, stub: usize) {
-        self.entry_links
-            .borrow_mut()
-            .push((std::ptr::from_ref(word), entry, stub));
+    pub(crate) fn on_retire(
+        &self,
+        alive: &Rc<std::cell::Cell<bool>>,
+        word: &std::cell::Cell<usize>,
+        entry: usize,
+        stub: usize,
+    ) {
+        self.entry_links.borrow_mut().push(EntryLink {
+            word: std::ptr::from_ref(word),
+            entry,
+            stub,
+            alive: Rc::clone(alive),
+        });
     }
     pub fn new(code: T) -> Self {
         Self::with_invalidation(code, Invalidation::default())
     }
     /// Code compiled to read `invalidation` at its invalidation points.
     pub(crate) fn with_invalidation(code: T, invalidation: Invalidation) -> Self {
+        let code = Rc::new(code);
+        let live_code = Rc::downgrade(&code);
         Self {
-            code: std::cell::RefCell::new(Some(Rc::new(code))),
+            code: std::cell::RefCell::new(Some(code)),
+            live_code,
             published: std::cell::Cell::new(true),
             invalidation,
             entry_links: Default::default(),
@@ -105,20 +123,33 @@ impl<T> PublishedCode<T> {
     pub fn is_published(&self) -> bool {
         self.published.get()
     }
-    pub fn retire(&self) {
-        self.invalidation.set();
-        *self.roots.borrow_mut() = FoldedRoots::default();
-        let links = std::mem::take(&mut *self.entry_links.borrow_mut());
-        for (word, entry, stub) in links {
-            // SAFETY: the word is a view's, which outlives the publications it names (the
-            // view owns its body and its pins).
-            let word = unsafe { &*word };
-            if word.get() == entry {
-                word.set(stub);
+    fn unlink_entries(&self) {
+        for link in self.entry_links.borrow_mut().drain(..) {
+            if !link.alive.get() {
+                continue;
+            }
+            // SAFETY: `link.alive` stays true only while the `EntryCell` owning `link.word` is alive.
+            let word = unsafe { &*link.word };
+            if word.get() == link.entry {
+                word.set(link.stub);
             }
         }
+    }
+    pub fn retire(&self) {
+        self.invalidation.set();
+        self.unlink_entries();
         self.code.borrow_mut().take();
+        if self.live_code.strong_count() == 0 {
+            *self.roots.borrow_mut() = FoldedRoots::default();
+        }
         self.published.set(false);
+    }
+}
+
+impl<T> Drop for PublishedCode<T> {
+    fn drop(&mut self) {
+        self.unlink_entries();
+        self.invalidation.set();
     }
 }
 
@@ -131,12 +162,20 @@ impl<T> DependentCode for PublishedCode<T> {
     }
 }
 
-impl<T> RootedCode for PublishedCode<T> {
+impl<T: 'static> RootedCode for PublishedCode<T> {
     fn is_published(&self) -> bool {
-        self.is_published()
+        self.published.get() || self.live_code.strong_count() > 0
     }
     fn extend_roots(&self, roots: &mut Vec<crate::Value>) {
         self.roots.borrow().extend_roots(roots);
+    }
+    fn leased_roots(
+        &self,
+    ) -> Option<(Weak<dyn std::any::Any>, Rc<std::cell::RefCell<FoldedRoots>>)> {
+        Some((
+            self.live_code.clone() as Weak<dyn std::any::Any>,
+            Rc::clone(&self.roots),
+        ))
     }
 }
 
@@ -387,7 +426,7 @@ enum FuseState {
 }
 
 /// One fuse's proof: of `holder`, a watched prototype, whose `slot` held the intrinsic.
-#[derive(Clone, Copy)]  // AUDIT(TOD-2542 #37) open work order (do it, then delete this comment; never delete it unfixed): replace holder/subject/slot sentinels with enum Proof {Unproved, Intact{holder,slot}, Popped{holder}}; the state is the variant.
+#[derive(Clone, Copy)] // AUDIT(TOD-2542 #37) open work order (do it, then delete this comment; never delete it unfixed): replace holder/subject/slot sentinels with enum Proof {Unproved, Intact{holder,slot}, Popped{holder}}; the state is the variant.
 struct FuseRecord {
     holder: crate::Value,
     subject: u32,
@@ -398,7 +437,7 @@ struct FuseRecord {
 impl Default for FuseRecord {
     fn default() -> Self {
         Self {
-            holder: crate::Value::UNDEFINED,  // AUDIT(TOD-2542 #37) open work order (do it, then delete this comment; never delete it unfixed): drop this UNDEFINED/u32::MAX default; Proof::Unproved carries no holder or subject.
+            holder: crate::Value::UNDEFINED, // AUDIT(TOD-2542 #37) open work order (do it, then delete this comment; never delete it unfixed): drop this UNDEFINED/u32::MAX default; Proof::Unproved carries no holder or subject.
             subject: u32::MAX,
             slot: 0,
             state: FuseState::Unproved,

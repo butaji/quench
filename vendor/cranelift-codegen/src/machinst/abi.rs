@@ -1575,23 +1575,37 @@ impl<M: ABIMachineSpec> Callee<M> {
 
     /// Generate an instruction which copies an argument to a destination
     /// register.
+    ///
+    /// QUENCH: with `through_copy` (the function makes calls), a register argument is defined in a temporary
+    /// fixed to its argument register and moved into `into_regs`. The value then has no fixed register of its
+    /// own: where it lives across a call it takes one callee-saved register for its whole range (one move at
+    /// entry), instead of a range split between the clobbered argument register and a callee-saved one with
+    /// moves on every loop pass. Where it doesn't, the allocator gives both the same register and the move
+    /// is dropped at emission.
     pub fn gen_copy_arg_to_regs(
         &mut self,
         sigs: &SigSet,
-        idx: usize,
+        (idx, through_copy): (usize, bool),
         into_regs: ValueRegs<Writable<Reg>>,
         vregs: &mut VRegAllocator<M::I>,
     ) -> SmallInstVec<M::I> {
         let mut insts = smallvec![];
         let mut copy_arg_slot_to_reg = |slot: &ABIArgSlot, into_reg: &Writable<Reg>| {
             match slot {
-                &ABIArgSlot::Reg { reg, .. } => {
+                &ABIArgSlot::Reg { reg, ty, .. } => {
                     // Add a preg -> def pair to the eventual `args`
                     // instruction.  Extension mode doesn't matter
                     // (we're copying out, not in; we ignore high bits
                     // by convention).
+                    let vreg = if through_copy {
+                        let temporary = vregs.alloc_with_deferred_error(ty).only_reg().unwrap();
+                        insts.push(M::gen_move(*into_reg, temporary, ty));
+                        Writable::from_reg(temporary)
+                    } else {
+                        *into_reg
+                    };
                     let arg = ArgPair {
-                        vreg: *into_reg,
+                        vreg,
                         preg: reg.into(),
                     };
                     self.reg_args.push(arg);
@@ -1798,7 +1812,7 @@ impl<M: ABIMachineSpec> Callee<M> {
         if let Some(i) = sigs[self.sig].stack_ret_arg {
             let ret_area_ptr = Writable::from_reg(self.ret_area_ptr.unwrap());
             let insts =
-                self.gen_copy_arg_to_regs(sigs, i.into(), ValueRegs::one(ret_area_ptr), vregs);
+                self.gen_copy_arg_to_regs(sigs, (i.into(), false), ValueRegs::one(ret_area_ptr), vregs);
             insts.into_iter().next().map(|inst| {
                 trace!(
                     "gen_retval_area_setup: inst {:?}; ptr reg is {:?}",
