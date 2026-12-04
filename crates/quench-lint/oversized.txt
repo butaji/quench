@@ -859,8 +859,6 @@ file-lines crates/quench-runtime/src/compile/early.rs 1830
 file-lines crates/quench-runtime/src/compile/regexp.rs 611
 file-lines crates/quench-runtime/src/compile/replay.rs 946
 file-lines crates/quench-runtime/src/compile/rewrite.rs 1238
-file-lines crates/quench-runtime/src/heap.rs 4642
-file-lines crates/quench-runtime/src/compile/rewrite.rs 1238
 file-lines crates/quench-runtime/src/heap.rs 4447
 file-lines crates/quench-runtime/src/heap/array_elements.rs 664
 file-lines crates/quench-runtime/src/heap/cell.rs 1829
@@ -868,7 +866,6 @@ file-lines crates/quench-runtime/src/heap/cell/snapshot.rs 1108
 file-lines crates/quench-runtime/src/heap/environment_trace.rs 543
 file-lines crates/quench-runtime/src/heap/memory_profile.rs 707
 file-lines crates/quench-runtime/src/heap/pacing.rs 752
-file-lines crates/quench-runtime/src/heap/records.rs 1115
 file-lines crates/quench-runtime/src/heap/records.rs 1114
 file-lines crates/quench-runtime/src/host.rs 543
 file-lines crates/quench-runtime/src/snapshot.rs 802

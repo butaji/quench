@@ -159,7 +159,16 @@ fn settle(oversized: &shape::Measures, request: &Request) -> usize {
         listing = lower(listing, oversized);
     }
     // A guest-name test has no allowance: `oversized.txt` cannot grandfather one.
-    let recorded: shape::Measures = shape::parse(&listing)
+    let recorded_map = match shape::parse(&listing) {
+        Ok(map) => map,
+        Err(duplicates) => {
+            for duplicate in &duplicates {
+                eprintln!("oversized: duplicate subject key `{duplicate}`");
+            }
+            return duplicates.len();
+        }
+    };
+    let recorded: shape::Measures = recorded_map
         .into_iter()
         .filter(|(subject, _)| !subject.starts_with(guest_names::MEASURE))
         .collect();

@@ -15,7 +15,7 @@ use crate::shape::Measures;
 /// Files whose every function runs per JavaScript operation: the interpreters, property
 /// access, calls and the staged layout reads the JIT derives from.
 const HOT_MODULES: &[&str] = &[
-    "crates/quench-runtime/src/staged.rs",
+    "crates/quench-runtime/src/staged",
     "crates/quench-runtime/src/vm/dispatch",
     "crates/quench-runtime/src/vm/activation.rs",
     "crates/quench-runtime/src/vm/call_arguments.rs",
@@ -115,4 +115,16 @@ impl<'ast> Visit<'ast> for Costs {
 
     /// A nested function is its own subject.
     fn visit_item(&mut self, _: &'ast syn::Item) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_is_hot() {
+        assert!(is_hot("crates/quench-runtime/src/staged.rs"));
+        assert!(is_hot("crates/quench-runtime/src/staged/add.rs"));
+        assert!(!is_hot("crates/quench-runtime/src/heap.rs"));
+    }
 }
