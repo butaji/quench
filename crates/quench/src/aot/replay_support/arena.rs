@@ -36,6 +36,7 @@ pub(super) fn grow_allocate(bytes: usize) -> *mut u8 {
 }
 
 /// `bytes` of memory, aligned, the collected heap's collecting first where `collects` and its budget is spent.
+#[inline(always)]
 fn allocate_in(bytes: usize, collects: bool) -> *mut u8 {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
@@ -56,6 +57,8 @@ fn allocate_in(bytes: usize, collects: bool) -> *mut u8 {
 ///
 /// # Safety
 /// The run's one thread owns the arena.
+#[cold]
+#[inline(never)]
 unsafe fn refill(size: usize) {
     unsafe {
         start();

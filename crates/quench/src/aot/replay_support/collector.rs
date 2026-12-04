@@ -129,6 +129,7 @@ const fn class_of() -> [u8; SMALL_MOST / WORD_BYTES + 1] {
 /// else the next cell of the page it carves. Word-aligned, its first word zero (a residual object's words are all
 /// written as it is built, as the region arena's reused memory needs); the process ends where the system gives no
 /// more.
+#[inline(always)]
 pub(super) fn allocate(bytes: usize, collects: bool) -> *mut u8 {
     // SAFETY: the run's one thread owns the heap.
     unsafe {
@@ -191,6 +192,8 @@ impl Heap {
     ///
     /// # Safety
     /// The run's one thread owns the heap.
+    #[cold]
+    #[inline(never)]
     unsafe fn refill(&mut self, class: usize, collects: bool) {
         unsafe {
             if self.base == 0 {
@@ -202,16 +205,16 @@ impl Heap {
                 if *list != 0 {
                     let cell = *list;
                     *list = *(cell as *const usize);
-                    self.cursor[class] = cell;
-                    self.end[class] = cell + class_bytes(class);
+                    *self.cursor.as_mut_ptr().add(class) = cell;
+                    *self.end.as_mut_ptr().add(class) = cell + class_bytes(class);
                     return;
                 }
             }
             let page = self.take_page();
             *self.kinds.add(self.page_index(page)) = class as u8;
             let size = class_bytes(class);
-            self.cursor[class] = page;
-            self.end[class] = page + cells(size) * size;
+            *self.cursor.as_mut_ptr().add(class) = page;
+            *self.end.as_mut_ptr().add(class) = page + cells(size) * size;
         }
     }
 
@@ -249,6 +252,8 @@ impl Heap {
     ///
     /// # Safety
     /// The run's one thread owns the heap.
+    #[cold]
+    #[inline(never)]
     unsafe fn large(&mut self, bytes: usize, collects: bool) -> *mut u8 {
         unsafe {
             let pages = (bytes + PAGE_BYTES - 1) >> PAGE_SHIFT;
