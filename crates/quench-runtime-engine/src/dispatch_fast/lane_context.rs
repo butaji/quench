@@ -53,10 +53,13 @@ pub(super) unsafe fn resume_lane_binding(context: *mut ()) {
 /// The storage of the running frame's captured environment (`LaneContext::frame_storage`),
 /// for a frame run of a function other than the root whose frame holds one; `None` leaves
 /// the access to the heap.
+///
+/// # Safety
+/// Callers receive a raw pointer so no `&'static mut` aliases `vm(cx)`.
 #[inline(always)]
 pub(super) fn frame_storage_in_lane(
     cx: *mut LaneContext,
-) -> Option<&'static mut quench_runtime::tier_surface::EnvironmentSlots> {
+) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
     let vm = unsafe { vm(cx) };
     let index = unsafe { (*cx).frame() };
     let frame = &vm.frames[index];
@@ -69,8 +72,7 @@ pub(super) fn frame_storage_in_lane(
     } else {
         find_frame_storage_in_lane(cx, index, frame.env)
     };
-    // SAFETY: as `FrameStorage`; the lane holds no other reference to the storage.
-    unsafe { slots.as_mut() }
+    (!slots.is_null()).then_some(slots)
 }
 
 /// `frame_storage_in_lane` past its cache: the environment's storage, recorded.

@@ -276,6 +276,28 @@ pub(super) unsafe fn enter_wasm(
     }
 }
 
+struct RootsGuard {
+    roots: *mut NativeRoots,
+    depth: Option<u64>,
+}
+
+impl Drop for RootsGuard {
+    fn drop(&mut self) {
+        if let Some(depth) = self.depth {
+            // SAFETY: a context with roots is a Wasm entry's, whose VM outlives the call.
+            unsafe { (*self.roots).set_depth(depth) };
+        }
+    }
+}
+
+struct ActiveContextGuard(*mut CallContext);
+
+impl Drop for ActiveContextGuard {
+    fn drop(&mut self) {
+        let _ = ACTIVE_CONTEXT.try_with(|active| active.set(self.0));
+    }
+}
+
 /// The one way into compiled code, whatever its ABI (`enter_wasm`, `lane_body_abi::enter_body`):
 /// `call` runs the entry through the fault-resuming trampoline where there is one, with
 /// `context` the active one, and a fault's unreturned native frames give back the roots they
@@ -291,20 +313,15 @@ pub(crate) unsafe fn enter_compiled<R>(
     let roots = unsafe { (*context).native_roots };
     // SAFETY: a context with roots is a Wasm entry's, whose VM outlives the call.
     let depth = (!roots.is_null()).then(|| unsafe { (*roots).depth() });
-    let returned = match guard_trampoline() {
+    let _roots_guard = RootsGuard { roots, depth };
+    match guard_trampoline() {
         Some(trampoline) => {
             let outer = ACTIVE_CONTEXT.with(|active| active.replace(context));
-            let returned = call(Some(trampoline));
-            ACTIVE_CONTEXT.with(|active| active.set(outer));
-            returned
+            let _active_guard = ActiveContextGuard(outer);
+            call(Some(trampoline))
         }
         None => call(None),
-    };
-    if let Some(depth) = depth {
-        // SAFETY: as above.
-        unsafe { (*roots).set_depth(depth) };
     }
-    returned
 }
 
 /// The poll page compiled code faults on to stop for `interrupt`: only where the guard

@@ -101,12 +101,25 @@ thread_local! {
     static REGISTERED: Cell<Option<abi::RegisterFunction>> = const { Cell::new(None) };
 }
 
-/// The context of the innermost entry; addons can only run JavaScript inside one.
-fn current<'a>() -> Option<&'a mut Context<'static>> {
-    let context = CURRENT.with(Cell::get).cast::<Context<'static>>();
-    // SAFETY: `enter` publishes a context only while it is borrowed for that entry and
-    // restores the previous pointer before the borrow ends.
-    unsafe { context.as_mut() }
+struct CurrentGuard(*mut c_void);
+
+impl Drop for CurrentGuard {
+    fn drop(&mut self) {
+        let _ = CURRENT.try_with(|current| current.set(self.0));
+    }
+}
+
+/// Run `body` with the innermost entry's context, clearing `CURRENT` for its duration so
+/// no reentrant call can form a second mutable reference to the same `Context`.
+fn with_current<R>(body: impl FnOnce(&mut Context<'_>) -> R) -> Option<R> {
+    let raw = CURRENT.with(|current| current.replace(std::ptr::null_mut()));
+    if raw.is_null() {
+        return None;
+    }
+    let _restore = CurrentGuard(raw);
+    // SAFETY: `raw` was published by an active `enter` frame; clearing `CURRENT` while
+    // `body` holds `&mut Context` ensures no second mutable reference aliases it.
+    Some(body(unsafe { &mut *raw.cast::<Context<'_>>() }))
 }
 
 impl Env {
@@ -221,6 +234,14 @@ impl<T> Thrown<T> for Result<T, RootedError> {
     }
 }
 
+struct HandleScopeGuard<'a>(&'a Env, usize);
+
+impl Drop for HandleScopeGuard<'_> {
+    fn drop(&mut self) {
+        self.0.handles.borrow_mut().truncate(self.1);
+    }
+}
+
 /// Run an addon entry with `c` published as the current context in a fresh handle scope.
 /// `run` returns the addon's result handle; a pending exception becomes the entry's throw.
 fn enter(
@@ -230,14 +251,16 @@ fn enter(
 ) -> Result<RootId, RootedError> {
     // SAFETY: environments are leaked at creation and never freed.
     let env_ref = unsafe { &*env };
-    let mark = env_ref.handles.borrow().len();
-    let previous = CURRENT.with(|current| current.replace((c as *mut Context<'_>).cast()));
-    let result = run(env);
-    CURRENT.with(|current| current.set(previous));
+    let _scope = HandleScopeGuard(env_ref, env_ref.handles.borrow().len());
+    let result = {
+        let previous = CURRENT.with(|current| current.replace((c as *mut Context<'_>).cast()));
+        let _current = CurrentGuard(previous);
+        run(env)
+    };
     let value = (result != NULL_VALUE)
         .then(|| env_ref.value(result).ok())
         .flatten();
-    env_ref.handles.borrow_mut().truncate(mark);
+    drop(_scope);
     if let Some(exception) = env_ref.take_exception() {
         let error = c.throw(exception);
         c.release_root(exception);
@@ -248,16 +271,13 @@ fn enter(
 
 /// The status-returning shape of every exported function: validate the environment, clear
 /// the last error, run `body` in the current context and record its status.
-fn api(
-    env: *mut Env,
-    body: impl FnOnce(&Env, &mut Context<'static>) -> Result<(), Status>,
-) -> Status {
+fn api(env: *mut Env, body: impl FnOnce(&Env, &mut Context<'_>) -> Result<(), Status>) -> Status {
     // SAFETY: a non-null `napi_env` is an environment created by `Env::new`.
     let Some(env) = (unsafe { env.as_ref() }) else {
         return Status::InvalidArg;
     };
-    let status = match current() {
-        Some(c) => body(env, c).err().unwrap_or(Status::Ok),
+    let status = match with_current(|c| body(env, c)) {
+        Some(result) => result.err().unwrap_or(Status::Ok),
         None => Status::CannotRunJs,
     };
     env.last_error.borrow_mut().error_code = status;
@@ -267,7 +287,7 @@ fn api(
 /// `api` for operations that may run JavaScript: refused while an exception is pending.
 fn js_api(
     env: *mut Env,
-    body: impl FnOnce(&Env, &mut Context<'static>) -> Result<(), Status>,
+    body: impl FnOnce(&Env, &mut Context<'_>) -> Result<(), Status>,
 ) -> Status {
     api(env, |env, c| {
         if env.pending_exception.get().is_some() {
@@ -444,3 +464,6 @@ pub(crate) fn exported_symbol_names() -> impl Iterator<Item = &'static str> {
         .flat_map(|symbols| symbols.iter())
         .map(|symbol| symbol.name)
 }
+
+#[cfg(test)]
+mod tests;
