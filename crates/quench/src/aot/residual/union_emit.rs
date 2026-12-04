@@ -16,10 +16,7 @@ use quench_layers::engine::closed_code::{
 };
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
 use quench_runtime::staged::sealed;
-
-/// The fewest classes a union's method call dispatches through a table: below it, a compare chain tests fewer
-/// words than the table's load and indirect call cost.
-const TABLE_CLASSES: usize = 3;
+use quench_runtime::vm::tier_policy::POLYMORPHISM;
 
 /// The widest span of class numbers one dispatch table covers (and, shifted, the bound of its lowest class, whose
 /// bias is a load displacement).
@@ -99,11 +96,12 @@ impl Emitter<'_, '_> {
         Ok(self.merged(merge, &returns))
     }
 
-    /// A method call on a union of at least `TABLE_CLASSES` classes whose methods are called alike (one signature,
+    /// A method call on a union of more than `POLYMORPHISM` classes whose methods are called alike (one signature,
     /// the same parameters and return, no record, no handler to land in): one indirect call through a table of the
     /// methods indexed by the class word, where a compare chain would test the classes one by one. The classes with
     /// no method are tested first (`throw_arms`), so the table holds only the classes that have one. `None` where the
-    /// targets differ or are too few, so the dispatch compares.
+    /// targets differ or are few, so the dispatch compares: a small union's indirect call goes to a target that
+    /// alternates, which the branch predictor misses, while each compare's direct call is predicted.
     /// Where every class's method is one function, the call is that function's direct call: the class needs no table.
     fn table_dispatch(
         &mut self,
@@ -192,7 +190,7 @@ impl Emitter<'_, '_> {
         }
         // Every class must hold its class word: a class the union tells apart last needs none (`tag`).
         let tagged = targets.iter().all(|target| self.module.analysis.is_tagged(target.class()));
-        if calls.len() < TABLE_CLASSES || !tagged {
+        if targets.len() <= POLYMORPHISM || !tagged {
             return Ok(None);
         }
         if !calls.iter().all(|(_, function)| self.alike(first, *function)) {
