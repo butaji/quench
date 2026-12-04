@@ -71,6 +71,14 @@ pub struct EntryCell {
     /// The address of the body `proven_entry` belongs to (`Rc::as_ptr`), so a call takes it only for the body whose
     /// parameter types its caller proved (`DirectCallee::body`).
     pub proven_body: std::cell::Cell<usize>,
+    /// Tracks whether this cell is still alive so retired publications never dereference a dropped cell.
+    pub alive: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl Drop for EntryCell {
+    fn drop(&mut self) {
+        self.alive.set(false);
+    }
 }
 
 /// A lane body's entry: (context, receiver, capture word, registers) -> (status, result word).
@@ -330,9 +338,9 @@ impl EntryCell {
         self.recovery
             .set(std::ptr::addr_of!(body.recovery_space).addr());
         self.body.set(Rc::as_ptr(&body).addr());
-        method.on_retire(&self.body, Rc::as_ptr(&body).addr(), 0);
+        method.on_retire(&self.alive, &self.body, Rc::as_ptr(&body).addr(), 0);
         self.entry.set(body.entry_address());
-        method.on_retire(&self.entry, body.entry_address(), Self::stub());
+        method.on_retire(&self.alive, &self.entry, body.entry_address(), Self::stub());
         self.rows.set(0);
         self.proven.set(0);
         self.numbers.set(0);
@@ -341,25 +349,25 @@ impl EntryCell {
         self.uses_this.set(1);
         if let Some(entries) = body.row_entries() {
             self.rows.set(entries.rows);
-            method.on_retire(&self.rows, entries.rows, 0);
+            method.on_retire(&self.alive, &self.rows, entries.rows, 0);
             self.proven.set(entries.proven);
-            method.on_retire(&self.proven, entries.proven, 0);
+            method.on_retire(&self.alive, &self.proven, entries.proven, 0);
             self.numbers.set(entries.numbers);
             self.uses_this.set(u64::from(entries.uses_this));
         }
         self.scalar.set(Self::scalar_stub());
         if let Some(scalar) = body.scalar_address() {
             self.scalar.set(scalar);
-            method.on_retire(&self.scalar, scalar, Self::scalar_stub());
+            method.on_retire(&self.alive, &self.scalar, scalar, Self::scalar_stub());
         }
         self.proven_entry.set(0);
         self.proven_body.set(0);
         if let Some(proven) = body.proven_address() {
             let owner = Rc::as_ptr(&body).addr();
             self.proven_body.set(owner);
-            method.on_retire(&self.proven_body, owner, 0);
+            method.on_retire(&self.alive, &self.proven_body, owner, 0);
             self.proven_entry.set(proven);
-            method.on_retire(&self.proven_entry, proven, 0);
+            method.on_retire(&self.alive, &self.proven_entry, proven, 0);
         }
     }
 

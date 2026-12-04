@@ -51,25 +51,51 @@ impl FoldedRoots {
 pub trait RootedCode {
     fn is_published(&self) -> bool;
     fn extend_roots(&self, roots: &mut Vec<Value>);
+    fn leased_roots(
+        &self,
+    ) -> Option<(Weak<dyn std::any::Any>, Rc<std::cell::RefCell<FoldedRoots>>)> {
+        None
+    }
+}
+
+enum RegisteredRoots {
+    Weak(Weak<dyn RootedCode>),
+    Leased {
+        live: Weak<dyn std::any::Any>,
+        roots: Rc<std::cell::RefCell<FoldedRoots>>,
+    },
 }
 
 /// The publications of one heap that hold folded roots, weakly: a collection roots each one
-/// still published, and forgets the retired and the dropped.
+/// still published or leased, and forgets the retired and the dropped.
 #[derive(Default)]
-pub(crate) struct FoldedRegistry(Vec<Weak<dyn RootedCode>>);
+pub(crate) struct FoldedRegistry(Vec<RegisteredRoots>);
 
 impl FoldedRegistry {
     pub(crate) fn register(&mut self, code: &Rc<dyn RootedCode>) {
-        self.0.push(Rc::downgrade(code))
+        let entry = match code.leased_roots() {
+            Some((live, roots)) => RegisteredRoots::Leased { live, roots },
+            None => RegisteredRoots::Weak(Rc::downgrade(code)),
+        };
+        self.0.push(entry);
     }
 
     pub(crate) fn extend_roots(&mut self, roots: &mut Vec<Value>) {
-        self.0.retain(|weak| match weak.upgrade() {
-            Some(code) if code.is_published() => {
-                code.extend_roots(roots);
-                true
+        self.0.retain(|entry| match entry {
+            RegisteredRoots::Weak(weak) => match weak.upgrade() {
+                Some(code) if code.is_published() => {
+                    code.extend_roots(roots);
+                    true
+                }
+                _ => false,
+            },
+            RegisteredRoots::Leased { live, roots: held } => {
+                let alive = live.strong_count() > 0;
+                if alive {
+                    held.borrow().extend_roots(roots);
+                }
+                alive
             }
-            _ => false,
         });
     }
 }
@@ -129,6 +155,48 @@ mod tests {
         assert_eq!(registry.0.len(), 1);
         live.0.set(false);
         registry.extend_roots(&mut rooted);
+        assert!(registry.0.is_empty());
+    }
+
+    struct LeasedCode(Rc<()>, Rc<std::cell::RefCell<FoldedRoots>>);
+    impl RootedCode for LeasedCode {
+        fn is_published(&self) -> bool {
+            true
+        }
+        fn extend_roots(&self, roots: &mut Vec<Value>) {
+            self.1.borrow().extend_roots(roots)
+        }
+        fn leased_roots(
+            &self,
+        ) -> Option<(Weak<dyn std::any::Any>, Rc<std::cell::RefCell<FoldedRoots>>)> {
+            Some((
+                Rc::downgrade(&self.0) as Weak<dyn std::any::Any>,
+                Rc::clone(&self.1),
+            ))
+        }
+    }
+
+    #[test]
+    fn a_registry_retains_leased_roots_until_the_last_lease_drops() {
+        let mut roots = FoldedRoots::default();
+        let object = Value::heap(11);
+        roots.embed_heap_identity(object);
+        let lease = Rc::new(());
+        let owner: Rc<dyn RootedCode> = Rc::new(LeasedCode(
+            Rc::clone(&lease),
+            Rc::new(std::cell::RefCell::new(roots)),
+        ));
+        let mut registry = FoldedRegistry::default();
+        registry.register(&owner);
+        drop(owner);
+        let mut rooted = Vec::new();
+        registry.extend_roots(&mut rooted);
+        assert_eq!(rooted, [object]);
+        assert_eq!(registry.0.len(), 1);
+        drop(lease);
+        rooted.clear();
+        registry.extend_roots(&mut rooted);
+        assert!(rooted.is_empty());
         assert!(registry.0.is_empty());
     }
 }

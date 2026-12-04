@@ -49,6 +49,7 @@ impl EntryCell {
             uses_this: std::cell::Cell::new(1),
             proven_entry: Default::default(),
             proven_body: Default::default(),
+            alive: std::rc::Rc::new(std::cell::Cell::new(true)),
         };
         cell.unpublish();
         cell
