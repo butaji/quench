@@ -2,6 +2,7 @@ use super::*;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 mod diamond_branches;
 mod select_factoring;
+mod short_circuit;
 
 enum Operation {
     Bitwise,

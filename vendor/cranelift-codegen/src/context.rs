@@ -62,6 +62,10 @@ pub struct Context {
     /// (`TargetIsa::compile_function`): a caller that reads nothing of `func` after the compile
     /// but its parameters keeps neither through register allocation.
     pub release_ir: bool,
+
+    /// Quench: a pass the embedder runs once known branches are folded (after the egraph), returning whether it
+    /// changed the graph. Quench merges short-circuit tests and predicates the diamonds they leave there.
+    pub after_branches: Option<fn(&mut Function) -> bool>,
 }
 
 impl Context {
@@ -87,6 +91,7 @@ impl Context {
             want_disasm: false,
             regalloc_ctx: regalloc2::Ctx::default(),
             release_ir: false,
+            after_branches: None,
         }
     }
 
@@ -412,6 +417,13 @@ impl Context {
             self.compute_domtree();
         }
         if crate::known_branch::run(&mut self.func, &self.cfg, &self.domtree) || threaded {
+            self.compute_cfg();
+            self.compute_domtree();
+            self.eliminate_unreachable_code(fisa)?;
+            self.remove_constant_phis(fisa)?;
+            self.func.dfg.resolve_all_aliases();
+        }
+        if self.after_branches.is_some_and(|pass| pass(&mut self.func)) {
             self.compute_cfg();
             self.compute_domtree();
             self.eliminate_unreachable_code(fisa)?;
