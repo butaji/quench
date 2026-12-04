@@ -239,17 +239,13 @@ fn between(
             return plans(next).then(|| Between { call: j, ..between });
         }
         match () {
-            _ if quench_runtime::staged::meaning::means(
-                next,
-                quench_runtime::staged::meaning::Meaning::Move,
-            ) && next.result_flags() == 0 =>
+            _ if quench_runtime::staged::meaning_residual::is_move_opcode(next)
+                && next.result_flags() == 0 =>
             {
                 between.reads.push(next.register_b())
             }
-            _ if quench_runtime::staged::meaning::means(
-                next,
-                quench_runtime::staged::meaning::Meaning::LoadConst,
-            ) && next.result_flags() == 0 => {}
+            _ if quench_runtime::staged::meaning_residual::is_load_const_opcode(next)
+                && next.result_flags() == 0 => {}
             _ => {
                 leaving_row(region, next, j, &mut between)?;
                 continue;

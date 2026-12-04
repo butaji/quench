@@ -67,14 +67,8 @@ impl Add {
 // Why: matches the Protocol row for a DefineField class step by hand to tell a define from a store.
 // Delete by: a define query on the staged Protocol row (staged/protocol_classes) replaces this match on the row.
 fn is_define(instruction: WideInstruction) -> bool {
-    matches!(
-        crate::compiled::decoded(instruction),
-        Some(quench_runtime::staged::Operation::Protocol {
-            step: quench_runtime::staged::Protocol::Class(
-                quench_runtime::staged::protocol_classes::ClassStep::DefineField { .. }
-            ),
-            ..
-        })
+    quench_runtime::staged::meaning_facts::is_define_field_operation(
+        crate::compiled::decoded(instruction).as_ref(),
     )
 }
 
@@ -97,9 +91,8 @@ fn receiver(instruction: WideInstruction) -> Option<Register> {
 pub(crate) fn of(known: Known, instruction: WideInstruction) -> Option<Add> {
     let adds = known.adds?;
     let defines = is_define(instruction);
-    let stores = matches!(
-        crate::compiled::decoded(instruction),
-        Some(quench_runtime::staged::Operation::SetField { .. })
+    let stores = quench_runtime::staged::meaning_facts::is_set_field_operation(
+        crate::compiled::decoded(instruction).as_ref(),
     ) && !instruction.returns_from_frame()
         && !instruction.writes_current_this();
     if !(defines || stores) || instruction.result_flags() != 0 {

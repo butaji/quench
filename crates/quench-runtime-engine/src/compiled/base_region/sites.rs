@@ -274,9 +274,8 @@ pub(crate) fn compare_jump(
     instruction: WideInstruction,
     scratch: Register,
 ) -> Option<Vec<Decoded>> {
-    matches!(
-        crate::compiled::decoded(instruction),
-        Some(quench_runtime::staged::Operation::CompareJump { .. })
+    quench_runtime::staged::meaning_facts::is_compare_jump_operation(
+        crate::compiled::decoded(instruction).as_ref(),
     )
     .then_some(())?;
     let compared = instanceof_jump(known, pc, instruction, scratch)

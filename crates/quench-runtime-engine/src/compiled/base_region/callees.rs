@@ -91,9 +91,8 @@ fn named_constants(instruction: WideInstruction) -> impl Iterator<Item = usize> 
         (operand.kind() == Some(OperandKind::Constant)).then(|| usize::from(operand.payload()))
     };
     let binary = super::super::meaning_compiled::is_binary_arithmetic(instruction)
-        || matches!(
-            crate::compiled::decoded(instruction),
-            Some(quench_runtime::staged::Operation::CompareJump { .. })
+        || quench_runtime::staged::meaning_facts::is_compare_jump_operation(
+            crate::compiled::decoded(instruction).as_ref(),
         );
     let operands = binary
         .then(|| {
@@ -188,14 +187,9 @@ pub(crate) fn chains(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` is a method call `o.m(args)`, whose callee its site's call feedback records and whose chain reads it
 /// (`call_plan::Method`).
-// HAND-WRITTEN [Meaning MethodCall]
-// Why: tests the MethodCall meaning and the stepped call form by hand to pick method calls for the chain.
-// Delete by: a method-call field on the staged call row (staged/call.rs) should answer this, replacing the meaning test.
 pub(crate) fn is_method_call(instruction: WideInstruction) -> bool {
-    quench_runtime::staged::meaning::means(
-        instruction,
-        quench_runtime::staged::meaning::Meaning::MethodCall,
-    ) && CallForm::of(instruction) == Some(CallForm::Stepped)
+    quench_runtime::staged::meaning_residual::is_method_call_opcode(instruction)
+        && CallForm::of(instruction) == Some(CallForm::Stepped)
 }
 
 /// The callee the call site `instruction` makes calls, if its body's call chain makes it: the
