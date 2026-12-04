@@ -805,6 +805,12 @@ fn body_run_in_lane(
         }
         return leave(start, Value::UNDEFINED);
     };
+    // A plain call leaves the body with the callee's activation pending, at its first record (not its
+    // tier prologue, which the general loop cannot run): no native frame nests under this body
+    // (tiering-model 2.4, `architecture/bjit-trampoline.md`). Constructions keep the nested run.
+    if !constructs {
+        return self::leave(cx, start, Value::UNDEFINED);
+    }
     let respecializes = own.respecializes();
     if respecializes || own.body_view_in_lane().is_none() {
         specialize_in_lane(cx, own, target.function, respecializes, &[], None);
