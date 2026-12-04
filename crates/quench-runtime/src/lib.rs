@@ -107,6 +107,10 @@ pub mod module_identity;
 pub mod number_to_string;
 /// `toFixed` and `toPrecision` text, shared with the AOT image.
 mod number_format;
+/// Number::toString's layout, shared with the AOT image, and the image's shortest digits, which the VM writes by
+/// Ryu instead (faster, and a crate the image cannot link): its tests check the two agree.
+#[cfg_attr(not(test), allow(dead_code))]
+mod number_shortest;
 #[cfg(all(test, feature = "bench-primitives"))]
 #[path = "../benches/support/number_inputs.rs"]
 #[doc(hidden)]

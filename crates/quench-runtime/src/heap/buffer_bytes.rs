@@ -56,7 +56,7 @@ pub fn view_epoch() -> u64 {
     VIEW_EPOCH.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Ends the current typed array view epoch: every store made, dropped, cloned or written
+/// Ends the current typed array view epoch: every store dropped, cloned or written
 /// other than in place (`BufferBytes::mut_in_lane`), and every sweep that frees slots.
 #[inline]
 pub(crate) fn bump_view_epoch() {
@@ -65,7 +65,6 @@ pub(crate) fn bump_view_epoch() {
 
 impl Default for BufferBytes {
     fn default() -> Self {
-        bump_view_epoch();  // AUDIT(TOD-2538 #6) open work order (do it, then delete this comment; never delete it unfixed): drop the bump_view_epoch call in default(): a fresh store has no views to invalidate; confirm it cannot alias, then remove the call.
         Self(Rc::default())
     }
 }

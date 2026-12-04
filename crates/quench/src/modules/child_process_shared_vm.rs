@@ -1,8 +1,10 @@
 //! Child process execution backed by the host operating system.
 
+pub(super) const CHILD_RESULT_OWNER: &str = "set child_process result ";
+
 use crate::host::NodeHost;
 use crate::{
-    modules::js::node_state,
+    modules::js::{is_nullish, node_state, set_checked, set_checked_string},
     modules::node_errors_shared_vm::{Plain, throw_plain_coded},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -530,7 +532,7 @@ pub(crate) fn poll(
     program: &quench_runtime::ResidualProgram,
     shared_state: &std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>,
 ) -> Result<bool, String> {
-    use crate::host::node_host::ChildProcessEvent;  // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): drive lifecycle transitions from events here, so the close test is a match on ChildHandlePhase, not a seven-term check per poll.
+    use crate::host::node_host::ChildProcessEvent; // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): drive lifecycle transitions from events here, so the close test is a match on ChildHandlePhase, not a seven-term check per poll.
     let ids = shared_state
         .borrow()
         .child_processes
@@ -948,19 +950,14 @@ pub(crate) fn spawn_sync(
     let arguments = args
         .get(1)
         .copied()
-        .filter(|root| {
-            !context
-                .rooted_value(*root)
-                .is_some_and(|value| value.is_undefined() || value.is_null()) // AUDIT(TOD-2544 #13) open work order (do it, then delete this comment; never delete it unfixed): use js::is_nullish here; keep undefined-only sites as they are
-        })
+        .filter(|root| !is_nullish(context, *root))
         .map(|root| string_array(context, root))
         .transpose()?
         .unwrap_or_default();
-    let options = args.get(2).copied().filter(|root| {
-        !context
-            .rooted_value(*root)
-            .is_some_and(|value| value.is_undefined() || value.is_null())
-    });
+    let options = args
+        .get(2)
+        .copied()
+        .filter(|root| !is_nullish(context, *root));
     let cwd = options
         .map(|root| property_cwd(context, root))
         .transpose()?
@@ -1096,18 +1093,21 @@ pub(crate) fn spawn_sync(
     #[cfg(unix)]
     {
         let error = property(context, output, "error")?;
-        if !context
-            .rooted_value(error)
-            .is_some_and(|value| value.is_null() || value.is_undefined())
-        {
-            set_string(context, error, "syscall", &format!("spawnSync {command}"))?;
-            set(context, error, "path", command_arg)?;
+        if !is_nullish(context, error) {
+            set_checked_string(
+                context,
+                error,
+                "syscall",
+                &format!("spawnSync {command}"),
+                CHILD_RESULT_OWNER,
+            )?;
+            set_checked(context, error, "path", command_arg, CHILD_RESULT_OWNER)?;
             let values = arguments
                 .iter()
                 .map(|argument| context.string_rooted(argument))
                 .collect::<Vec<_>>();
             let spawnargs = context.array_rooted(&values)?;
-            set(context, error, "spawnargs", spawnargs)?;
+            set_checked(context, error, "spawnargs", spawnargs, CHILD_RESULT_OWNER)?;
         }
     }
     project_sync_output(context, output, options)?;
@@ -1138,21 +1138,21 @@ fn make_result(
         let value = context.error_rooted(&message)?;
         if let Some(errno) = errno {
             let errno = context.number(-f64::from(errno));
-            set(context, value, "errno", errno)?;
+            set_checked(context, value, "errno", errno, CHILD_RESULT_OWNER)?;
         }
-        set_string(context, value, "code", code)?;
-        set(context, result, "error", value)?;
+        set_checked_string(context, value, "code", code, CHILD_RESULT_OWNER)?;
+        set_checked(context, result, "error", value, CHILD_RESULT_OWNER)?;
     }
     let status = match status {
         Some(status) => context.number(status as f64),
         None => context.null(),
     };
-    set(context, result, "status", status)?;
+    set_checked(context, result, "status", status, CHILD_RESULT_OWNER)?;
     let signal = match signal {
         Some(signal) => context.string_rooted(signal),
         None => context.null(),
     };
-    set(context, result, "signal", signal)?;
+    set_checked(context, result, "signal", signal, CHILD_RESULT_OWNER)?;
     let (stdout, stderr, output) = if pid.is_some() {
         let stdout = match stdout {
             Some(bytes) => sync_buffer(context, bytes)?,
@@ -1170,11 +1170,11 @@ fn make_result(
         let null = context.null();
         (undefined, undefined, null)
     };
-    set(context, result, "output", output)?;
+    set_checked(context, result, "output", output, CHILD_RESULT_OWNER)?;
     let pid = context.number(pid.unwrap_or(0) as f64);
-    set(context, result, "pid", pid)?;
-    set(context, result, "stdout", stdout)?;
-    set(context, result, "stderr", stderr)?;
+    set_checked(context, result, "pid", pid, CHILD_RESULT_OWNER)?;
+    set_checked(context, result, "stdout", stdout, CHILD_RESULT_OWNER)?;
+    set_checked(context, result, "stderr", stderr, CHILD_RESULT_OWNER)?;
     Ok(result)
 }
 
@@ -1216,8 +1216,14 @@ fn project_sync_output(
         }
         let to_string = property(context, buffer, "toString")?;
         let text = context.call_rooted(to_string, buffer, &[encoding])?;
-        set(context, result, name, text)?;
-        set(context, output, &index.to_string(), text)?;
+        set_checked(context, result, name, text, CHILD_RESULT_OWNER)?;
+        set_checked(
+            context,
+            output,
+            &index.to_string(),
+            text,
+            CHILD_RESULT_OWNER,
+        )?;
     }
     Ok(())
 }
@@ -1276,10 +1282,7 @@ fn property_cwd(
     }
     let value = context.get_property_rooted(options, key)?;
     let value = validate_cwd(context, value)?;
-    if context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-    {
+    if is_nullish(context, value) {
         return Ok(None);
     }
     Ok(Some(context.to_string(value)?))
@@ -1289,10 +1292,7 @@ pub(crate) fn validate_cwd(
     context: &mut NativeContext<'_>,
     value: RootId,
 ) -> Result<RootId, RootedError> {
-    if context
-        .rooted_value(value)
-        .is_some_and(|v| v.is_undefined() || v.is_null())
-    {
+    if is_nullish(context, value) {
         return Ok(value);
     }
     if let Some(path) = context.string_text(value)? {
@@ -1351,10 +1351,7 @@ fn property_string(
     name: &str,
 ) -> Result<Option<String>, RootedError> {
     let value = property(context, object, name)?;
-    if context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_undefined() || value.is_null())
-    {
+    if is_nullish(context, value) {
         Ok(None)
     } else {
         context.string_text(value)
@@ -1368,32 +1365,6 @@ fn property(
 ) -> Result<RootId, RootedError> {
     let key = context.string_rooted(name);
     context.get_property_rooted(object, key)
-}
-
-fn set_string(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: &str,
-) -> Result<(), RootedError> {
-    let value = context.string_rooted(value); // AUDIT(TOD-2544 #5) open work order (do it, then delete this comment; never delete it unfixed): use js::set_checked(c, object, name, value, owner_label) and delete this set_string with its set helper
-    set(context, object, name, value)
-}
-
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name); // AUDIT(TOD-2544 #5) open work order (do it, then delete this comment; never delete it unfixed): delete this set helper; its body moves into js::set_checked(c, object, name, value, owner_label)
-    if context.set_property_rooted(object, key, value, object)? {
-        Ok(())
-    } else {
-        Err(RootedError::host(format!(
-            "cannot set child_process result {name}"
-        )))
-    }
 }
 
 #[cfg(unix)]
@@ -1537,10 +1508,7 @@ fn sync_input(
         return Ok(Vec::new());
     };
     let value = property(context, options, "input")?;
-    if context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-    {
+    if is_nullish(context, value) {
         return Ok(Vec::new());
     }
     if context.string_code_units(value)?.is_some() {
@@ -1567,10 +1535,7 @@ pub(crate) fn sync_kill_signal(
         return Ok(libc::SIGTERM);
     };
     let value = property(context, options, "killSignal")?;
-    if context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-    {
+    if is_nullish(context, value) {
         return Ok(libc::SIGTERM);
     }
     let name = context.string_text(value)?;
@@ -1644,7 +1609,7 @@ fn install_process_handle(
         let key = context.string_rooted("name");
         let name_root = context.string_rooted(name);
         context.define_data_property_rooted(method, key, name_root, false, false, true)?;
-        set(context, handle, name, method)?;
+        set_checked(context, handle, name, method, CHILD_RESULT_OWNER)?;
     }
     let data = context.array_rooted(&[id_root, handle])?;
     let has_ref = context.host_function_with_data(
@@ -1654,10 +1619,10 @@ fn install_process_handle(
     let key = context.string_rooted("name");
     let name = context.string_rooted("hasRef");
     context.define_data_property_rooted(has_ref, key, name, false, false, true)?;
-    set(context, handle, "hasRef", has_ref)?;
+    set_checked(context, handle, "hasRef", has_ref, CHILD_RESULT_OWNER)?;
     let pid = property(context, child, "pid")?;
-    set(context, handle, "pid", pid)?;
-    set(context, child, "_handle", handle)
+    set_checked(context, handle, "pid", pid, CHILD_RESULT_OWNER)?;
+    set_checked(context, child, "_handle", handle, CHILD_RESULT_OWNER)
 }
 
 pub(crate) fn reference_child(
@@ -1755,11 +1720,17 @@ pub(crate) fn prototype_spawn(
     }
     let backend = context.object_rooted()?;
     let stdio_value = property(context, options, "stdio")?;
-    set(context, backend, "stdio", stdio_value)?;
+    set_checked(context, backend, "stdio", stdio_value, CHILD_RESULT_OWNER)?;
     let stdio = super::child_process_stdio_shared_vm::normalize(context, Some(backend))?;
     let serialization = property(context, options, "serialization")?;
     super::child_process_options_shared_vm::validate_serialization(context, serialization)?;
-    set(context, backend, "serialization", serialization)?;
+    set_checked(
+        context,
+        backend,
+        "serialization",
+        serialization,
+        CHILD_RESULT_OWNER,
+    )?;
     // Node validates the native envPairs argument before requiring `file`.
     // ChildProcess users that pass an invalid envPairs value should therefore
     // see the envPairs type error even when the file option is also absent.
@@ -1785,7 +1756,7 @@ pub(crate) fn prototype_spawn(
             "string",
         )?);
     }
-    set(context, receiver, "spawnfile", file)?;
+    set_checked(context, receiver, "spawnfile", file, CHILD_RESULT_OWNER)?;
     let argv = property(context, options, "args")?;
     let spawnargs = if context.rooted_value(argv).is_some_and(|v| v.is_undefined()) {
         context.array_rooted(&[])?
@@ -1800,7 +1771,13 @@ pub(crate) fn prototype_spawn(
         }
         argv
     };
-    set(context, receiver, "spawnargs", spawnargs)?;
+    set_checked(
+        context,
+        receiver,
+        "spawnargs",
+        spawnargs,
+        CHILD_RESULT_OWNER,
+    )?;
     let values = string_array(context, spawnargs)?;
     // Command's executable is options.file; SDK options.args includes argv[0].
     // Preserve the original argv array identity on the child.
@@ -1824,11 +1801,11 @@ pub(crate) fn prototype_spawn(
         "env",
     ] {
         let value = property(context, options, name)?;
-        set(context, backend, name, value)?;
+        set_checked(context, backend, name, value, CHILD_RESULT_OWNER)?;
     }
     if let Some(argv0) = values.first() {
         let argv0 = context.string_rooted(argv0);
-        set(context, backend, "argv0", argv0)?;
+        set_checked(context, backend, "argv0", argv0, CHILD_RESULT_OWNER)?;
     }
     if !context
         .rooted_value(pairs)
@@ -1847,7 +1824,7 @@ pub(crate) fn prototype_spawn(
                 context.define_data_property_rooted(env, key, value, true, true, true)?;
             }
         }
-        set(context, backend, "env", env)?;
+        set_checked(context, backend, "env", env, CHILD_RESULT_OWNER)?;
     }
     publish_spawn_diagnostic(context, "start", receiver, options, None)?;
     let started = spawn_child_with_stdio(context, &[file, tail, backend], stdio)?;
@@ -1868,7 +1845,7 @@ pub(crate) fn prototype_spawn(
         let code_text = context.to_string(code)?;
         let file_text = context.to_string(file)?;
         let error = context.error_rooted(&format!("spawn {file_text} {code_text}"))?;
-        set(context, error, "code", code)?;
+        set_checked(context, error, "code", code, CHILD_RESULT_OWNER)?;
         publish_spawn_diagnostic(context, "error", receiver, options, Some(error))?;
     } else if completion.is_ok() {
         publish_spawn_diagnostic(context, "end", receiver, options, None)?;
@@ -1975,7 +1952,7 @@ pub(crate) fn construct_child(
         } else {
             undefined
         };
-        set(context, options, name, value)?;
+        set_checked(context, options, name, value, CHILD_RESULT_OWNER)?;
     }
     let argv0 = if context.is_object_rooted(original)? {
         property(context, original, "argv0")?
@@ -1995,8 +1972,8 @@ pub(crate) fn construct_child(
         argv.push(context.string_rooted(&text));
     }
     let argv = context.array_rooted(&argv)?;
-    set(context, options, "args", argv)?;
-    set(context, options, "file", file)?;
+    set_checked(context, options, "args", argv, CHILD_RESULT_OWNER)?;
+    set_checked(context, options, "file", file, CHILD_RESULT_OWNER)?;
     let spawn = property(context, child, "spawn")?;
     context.call_rooted(spawn, child, &[options])?;
     Ok(child)
@@ -2079,13 +2056,13 @@ pub(crate) fn spawn_failed(
         context.call_rooted(clear_timeout, undefined, &[timeout])?;
     }
     let data = context.object_rooted()?;
-    set(context, data, "child", child)?;
-    set(context, data, "started", started)?;
-    set(context, data, "tail", tail)?;
+    set_checked(context, data, "child", child, CHILD_RESULT_OWNER)?;
+    set_checked(context, data, "started", started, CHILD_RESULT_OWNER)?;
+    set_checked(context, data, "tail", tail, CHILD_RESULT_OWNER)?;
     let mut remaining = 1;
     for name in ["stdout", "stderr"] {
         let stream = property(context, child, name)?;
-        set(context, data, name, stream)?;
+        set_checked(context, data, name, stream, CHILD_RESULT_OWNER)?;
         if context.is_object_rooted(stream)? {
             remaining += 1;
             let closed = context.host_function_with_data(
@@ -2098,7 +2075,7 @@ pub(crate) fn spawn_failed(
         }
     }
     let remaining = context.number(remaining as f64);
-    set(context, data, "remaining", remaining)?;
+    set_checked(context, data, "remaining", remaining, CHILD_RESULT_OWNER)?;
     let callback = context.host_function_with_data(
         crate::host::shared_vm::operation!("childProcessSpawnFailedRun"),
         data,
@@ -2146,9 +2123,9 @@ pub(crate) fn spawn_failed_run(
     }
     let started = property(context, data, "started")?;
     let errno = property(context, started, "errorNumber")?;
-    set(context, child, "exitCode", errno)?;
+    set_checked(context, child, "exitCode", errno, CHILD_RESULT_OWNER)?;
     let null = context.null();
-    set(context, child, "_handle", null)?;
+    set_checked(context, child, "_handle", null, CHILD_RESULT_OWNER)?;
     let stdin = property(context, child, "stdin")?;
     if context.is_object_rooted(stdin)? {
         let destroy = property(context, stdin, "destroy")?;
@@ -2164,14 +2141,14 @@ pub(crate) fn spawn_failed_run(
     let code = property(context, started, "errorCode")?;
     let code_text = context.to_string(code)?;
     let error = context.error_rooted(&format!("{syscall} {code_text}"))?;
-    set(context, error, "code", code)?;
-    set(context, error, "errno", errno)?;
-    set_string(context, error, "syscall", &syscall)?;
+    set_checked(context, error, "code", code, CHILD_RESULT_OWNER)?;
+    set_checked(context, error, "errno", errno, CHILD_RESULT_OWNER)?;
+    set_checked_string(context, error, "syscall", &syscall, CHILD_RESULT_OWNER)?;
     if !file_text.is_empty() {
-        set(context, error, "path", file)?;
+        set_checked(context, error, "path", file, CHILD_RESULT_OWNER)?;
     }
     let tail = property(context, data, "tail")?;
-    set(context, error, "spawnargs", tail)?;
+    set_checked(context, error, "spawnargs", tail, CHILD_RESULT_OWNER)?;
     emit_failure_event(context, child, "error", &[error])?;
     // Native failed-pipe completion belongs after the current tick/microtask
     // drain, like other owned native close completions in the host scheduler.
@@ -2235,7 +2212,7 @@ fn failed_close_progress(context: &mut NativeContext<'_>, data: RootId) -> Resul
         .ok_or_else(|| RootedError::host("spawn failure close count missing"))?
         - 1.0;
     let value = context.number(remaining);
-    set(context, data, "remaining", value)?;
+    set_checked(context, data, "remaining", value, CHILD_RESULT_OWNER)?;
     if remaining == 0.0 {
         let child = property(context, data, "child")?;
         let code = property(context, child, "exitCode")?;

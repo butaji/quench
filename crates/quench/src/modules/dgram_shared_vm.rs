@@ -4,7 +4,8 @@
 
 use crate::modules::js::node_state;
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, emit, get, is_nullish, is_undefined, methods, put,
+    Context, Outcome, arg, call_method, emit, get, is_nullish, is_undefined, methods,
+    number_option, put,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -108,10 +109,6 @@ impl BlockListOption {
 /// Options `validateUint32` checks when they are truthy.
 const BUFFER_SIZE_OPTIONS: [&str; 2] = ["recvBufferSize", "sendBufferSize"];
 
-fn number(c: &Context<'_>, value: RootId) -> Option<f64> {
-    c.rooted_value(value).and_then(|value| value.as_number())
-}
-
 fn closure(
     c: &mut Context<'_>,
     operation: quench_runtime::HostFunctionId,
@@ -119,7 +116,7 @@ fn closure(
 ) -> Outcome {
     let data = c.array_rooted(captures)?;
     c.host_function_with_data(operation, data)
-} // AUDIT(TOD-2544 #5) open work order (do it, then delete this comment; never delete it unfixed): use js::number_option and delete this per-file number copy
+}
 
 fn capture(c: &mut Context<'_>, index: usize) -> Outcome {
     let data = c.host_function_data()?;
@@ -353,7 +350,7 @@ fn state(c: &mut Context<'_>, socket: RootId) -> Outcome {
 
 fn phase<P: Phase>(c: &mut Context<'_>, state: RootId) -> Result<P, RootedError> {
     let value = get(c, state, P::FIELD)?;
-    let index = number(c, value).unwrap_or(0.0) as usize;
+    let index = number_option(c, value).unwrap_or(0.0) as usize;
     Ok(P::ALL.get(index).copied().unwrap_or(P::ALL[0]))
 }
 
@@ -560,7 +557,7 @@ pub(crate) fn create_socket(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 }
 
 fn buffer_size(c: &mut Context<'_>, socket: RootId, size: RootId, receive: bool) -> Outcome {
-    let valid = number(c, size)
+    let valid = number_option(c, size)
         .is_some_and(|value| value >= 0.0 && value.fract() == 0.0 && value <= f64::from(u32::MAX));
     if !valid {
         return Err(super::node_errors_shared_vm::throw_coded_type_error(
@@ -625,7 +622,7 @@ pub(crate) fn on_message(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Out
         arg(c, args, 3),
     );
     let socket = owner(c, handle)?;
-    if number(c, nread).is_some_and(|nread| nread < 0.0) {
+    if number_option(c, nread).is_some_and(|nread| nread < 0.0) {
         let error = errno_exception(c, nread, "recvmsg")?;
         emit(c, socket, "error", &[error])?;
         return Ok(c.undefined());
@@ -826,7 +823,7 @@ pub(crate) fn after_bind_lookup(c: &mut Context<'_>, _: RootId, args: &[RootId])
         let enabled = get(c, state, option)?;
         if c.truthy_rooted(enabled)? {
             let value = get(c, constants, flag)?;
-            flags |= number(c, value).unwrap_or(0.0) as u32;
+            flags |= number_option(c, value).unwrap_or(0.0) as u32;
         }
     }
     let flags = c.number(f64::from(flags));
@@ -852,7 +849,7 @@ fn validate_port(
     port: RootId,
     allow_zero: bool,
 ) -> Result<RootId, RootedError> {
-    let candidate = match number(c, port) {
+    let candidate = match number_option(c, port) {
         Some(value) => Some(value),
         None => match c.string_text(port)? {
             Some(text) if !text.trim().is_empty() => Some(c.to_number(port)?),
@@ -1078,7 +1075,7 @@ fn slice_buffer(c: &mut Context<'_>, buffer: RootId, offset: RootId, length: Roo
     let offset = f64::from(quench_runtime::units::to_uint32(c.to_number(offset)?));
     let length = f64::from(quench_runtime::units::to_uint32(c.to_number(length)?));
     let size = get(c, buffer, "byteLength")?;
-    let size = number(c, size).unwrap_or(0.0);
+    let size = number_option(c, size).unwrap_or(0.0);
     for (name, end) in [("offset", offset), ("length", offset + length)] {
         if end > size {
             let error = c.range_error_rooted(&format!("\"{name}\" is outside of buffer bounds"))?;
@@ -1093,7 +1090,7 @@ fn slice_buffer(c: &mut Context<'_>, buffer: RootId, offset: RootId, length: Roo
     let class = buffer_class(c)?;
     let store = get(c, buffer, "buffer")?;
     let base = get(c, buffer, "byteOffset")?;
-    let base = number(c, base).unwrap_or(0.0);
+    let base = number_option(c, base).unwrap_or(0.0);
     let start = c.number(base + offset);
     let length = c.number(length);
     call_method(c, class, "from", &[store, start, length])
@@ -1149,7 +1146,7 @@ pub(crate) fn send(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
             address = length;
         }
     } else {
-        if number(c, length).is_some() {
+        if number_option(c, length).is_some() {
             buffer = slice_buffer(c, buffer, offset, length)?;
             if c.is_callable_rooted(port)? {
                 callback = port;
@@ -1259,7 +1256,7 @@ fn ip_blocked(c: &mut Context<'_>, ip: RootId) -> Outcome {
 pub(crate) fn send_to(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     for (index, name) in [(1, "offset"), (2, "length"), (3, "port")] {
         let value = arg(c, args, index);
-        if number(c, value).is_none() {
+        if number_option(c, value).is_none() {
             return Err(super::util_shared_vm::argument_type_error(
                 c, value, name, "number",
             )?);
@@ -1348,7 +1345,7 @@ pub(crate) fn after_send_lookup(c: &mut Context<'_>, _: RootId, args: &[RootId])
     } else {
         call_method(c, handle, "send", &[request, list, count, wants])?
     };
-    let status_number = number(c, status).unwrap_or(0.0);
+    let status_number = number_option(c, status).unwrap_or(0.0);
     if status_number >= 1.0 {
         if has_callback {
             let null = c.null();
@@ -1488,7 +1485,7 @@ pub(crate) fn set_multicast_loopback(
 
 fn ttl(c: &mut Context<'_>, socket: RootId, method: &str, args: &[RootId]) -> Outcome {
     let value = arg(c, args, 0);
-    if number(c, value).is_none() {
+    if number_option(c, value).is_none() {
         return Err(super::util_shared_vm::argument_type_error(
             c, value, "ttl", "number",
         )?);

@@ -18,8 +18,8 @@ mod input;
 #[path = "../../../../quench-runtime/src/number_format.rs"]
 #[allow(dead_code)]
 mod number_format;
-#[path = "../replay_support/number_string.rs"]
-mod number_string;
+#[path = "../../../../quench-runtime/src/number_shortest.rs"]
+mod number_shortest;
 #[path = "../replay_support/number_text.rs"]
 mod number_text;
 /// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.

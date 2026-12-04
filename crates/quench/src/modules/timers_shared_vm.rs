@@ -1573,7 +1573,8 @@ pub(crate) fn libuv_now(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let milliseconds = node_state(context).borrow().process_control.uptime() * 1000.0;  // AUDIT(TOD-2545 #11) open work order (do it, then delete this comment; never delete it unfixed): replace 1000.0 with a named MILLIS_PER_SECOND const and use it here.
+    let milliseconds = node_state(context).borrow().process_control.uptime()
+        * quench_runtime::units::MILLISECONDS_PER_SECOND;
     Ok(context.number(milliseconds.floor()))
 }
 

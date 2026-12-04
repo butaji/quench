@@ -1,10 +1,12 @@
-//! Number::toString's shortest digits for the replay support (ECMA-262 6.1.6.1.20 step 5), by free-format
+//! Number::toString (ECMA-262 6.1.6.1.20) of a finite nonzero Number, core alone, so the VM and a residual image's edge
+//! rows (`aot::replay_support`, `aot::residual::host`) run this same file: the shortest digits (step 5) and their
+//! layout (steps 6-10). The digits come by free-format
 //! printing (Steele & White, Burger & Dybvig): the value and the midpoints to its neighbours are exact fractions
 //! r/s, (r - m-)/s and (r + m+)/s of big integers, and digits are generated one at a time until the decimal so far,
 //! or the one past it, lies strictly inside the rounding interval (on its edge too where the significand is even,
 //! as round-half-even reads it back). Where both do, the nearer is taken, and of two equally near the even one.
 //! Each digit costs a multiplication by ten and at most nine subtractions, not a conversion and a read-back.
-use super::number_format::{FORMAT_BYTES, HIDDEN_BIT, LIMB_BITS, SIGN_MASK, SUBNORMAL_EXPONENT, decoded};
+use super::number_format::{HIDDEN_BIT, LIMB_BITS, SIGN_MASK, SUBNORMAL_EXPONENT, decoded};
 
 /// 32-bit limbs of a `Big`: past 2^1140, the largest scaled numerator (a subnormal's, times 10^324) times ten.
 const LIMBS: usize = 40;
@@ -228,40 +230,60 @@ fn generated<W: Wide>(mut value: Scaled<W>, bits: i32, digits: &mut [u8; SHORTES
     (count, k)
 }
 
-/// The text of `value`'s shortest decimal in `text` as `d.ddde<exponent>` (a minus sign first where negative), its
-/// length; `value` is finite and not zero.
-pub(super) fn shortest(value: f64, text: &mut [u8; FORMAT_BYTES]) -> usize {
+/// The most significant digits a binary64's shortest decimal takes (`shortest`).
+pub(crate) const DIGITS: usize = SHORTEST_DIGITS;
+
+/// The shortest digits `s` of finite nonzero `value`'s magnitude (ASCII, `count` of them, no leading or trailing
+/// zero) and the position `n` of the decimal point before the first of them: the value is 0.s times 10^n.
+pub(crate) fn shortest(value: f64) -> ([u8; DIGITS], usize, i32) {
     let mut digits = [0u8; SHORTEST_DIGITS];
-    let (count, k) = shortest_digits(value.to_bits() & !SIGN_MASK, &mut digits);
-    let mut length = 0;
-    let mut put = |byte: u8| {
-        if let Some(slot) = text.get_mut(length) {
-            *slot = byte;
-            length += 1;
+    let (count, point) = shortest_digits(value.to_bits() & !SIGN_MASK, &mut digits);
+    for digit in &mut digits {
+        *digit += b'0';
+    }
+    (digits, count, point)
+}
+
+/// The largest point position written without an exponent (step 7: `n` at most 21).
+const PLAIN_POINT_MAX: i32 = 21;
+/// The point positions above this one written as `0.` and zeros (step 9: `n` above -6).
+const PLAIN_POINT_MIN: i32 = -6;
+
+/// Steps 6-10: the `digits` s and point position n (the value is 0.s times 10^n) laid out as an integer, a
+/// fraction, `0.` and zeros, or exponential, each piece passed to `put` in order.
+pub(crate) fn lay_out(digits: &[u8], point: i32, put: &mut impl FnMut(&[u8])) {
+    let count = digits.len() as i32;
+    // Read without a panic path: an image links no formatting (`aot::replay_support`).
+    let at = point.max(0).min(count) as usize;
+    let (head, tail) = (digits.get(..at).unwrap_or_default(), digits.get(at..).unwrap_or_default());
+    if count <= point && point <= PLAIN_POINT_MAX {
+        put(digits);
+        (count..point).for_each(|_| put(b"0"));
+    } else if 0 < point && point <= PLAIN_POINT_MAX {
+        put(head);
+        put(b".");
+        put(tail);
+    } else if PLAIN_POINT_MIN < point && point <= 0 {
+        put(b"0.");
+        (point..0).for_each(|_| put(b"0"));
+        put(digits);
+    } else {
+        let (first, rest) = (digits.get(..1).unwrap_or_default(), digits.get(1..).unwrap_or_default());
+        put(first);
+        if !rest.is_empty() {
+            put(b".");
+            put(rest);
         }
-    };
-    if value.is_sign_negative() {
-        put(b'-');
-    }
-    for (index, digit) in digits.iter().take(count).enumerate() {
-        if index == 1 {
-            put(b'.');
+        let exponent = point - 1;
+        put(if exponent < 0 { b"e-" } else { b"e+" });
+        let magnitude = exponent.unsigned_abs();
+        let mut divisor = 1;
+        while divisor * TEN <= magnitude {
+            divisor *= TEN;
         }
-        put(b'0' + digit);
+        while divisor > 0 {
+            put(&[b'0' + (magnitude / divisor % TEN) as u8]);
+            divisor /= TEN;
+        }
     }
-    put(b'e');
-    let exponent = k - 1;
-    if exponent < 0 {
-        put(b'-');
-    }
-    let magnitude = exponent.unsigned_abs();
-    let mut divisor = 1;
-    while divisor * TEN <= magnitude {
-        divisor *= TEN;
-    }
-    while divisor > 0 {
-        put(b'0' + (magnitude / divisor % TEN) as u8);
-        divisor /= TEN;
-    }
-    length
 }

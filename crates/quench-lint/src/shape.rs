@@ -16,7 +16,7 @@ use crate::decision_trees::DecisionTrees;
 
 pub const MAX_FUNCTION_LINES: usize = 40;
 pub const MAX_COMPLEXITY: usize = 10;
-pub const MAX_FILE_LINES: usize = 500;  // AUDIT(TOD-2537 #1 #9) open work order (do it, then delete this comment; never delete it unfixed): quench-lint exits 1 on HEAD (3,514 violations; quench-runtime-engine unrecorded, dispatch_fast.rs 9,931 lines); find whether the v2-merged merge or 3f581c97 dropped entries and make the gate pass by splitting, never a blind --update; oversized.txt holds two heap.rs file-lines keys, keep one.
+pub const MAX_FILE_LINES: usize = 500; // AUDIT(TOD-2537 #1 #9) open work order (do it, then delete this comment; never delete it unfixed): quench-lint exits 1 on HEAD (3,514 violations; quench-runtime-engine unrecorded, dispatch_fast.rs 9,931 lines); find whether the v2-merged merge or 3f581c97 dropped entries and make the gate pass by splitting, never a blind --update; oversized.txt holds two heap.rs file-lines keys, keep one.
 
 /// What exceeds a law, by `rule subject`, with its measure.
 pub type Measures = BTreeMap<String, usize>;
@@ -197,13 +197,22 @@ fn entry(line: &str) -> Option<(&str, usize)> {
     Some((subject, measure.parse().ok()?))
 }
 
-/// The recorded offenders, as `oversized.txt` spells them.
-pub fn parse(listing: &str) -> Measures {
-    listing
-        .lines()
-        .filter_map(entry)
-        .map(|(subject, measure)| (subject.to_owned(), measure))
-        .collect()
+/// The recorded offenders, as `oversized.txt` spells them; fails listing every duplicated key.
+pub fn parse(listing: &str) -> Result<Measures, Vec<String>> {
+    let mut measures = Measures::new();
+    let mut duplicates = Vec::new();
+    for (subject, measure) in listing.lines().filter_map(entry) {
+        if measures.insert(subject.to_owned(), measure).is_some()
+            && !duplicates.iter().any(|seen| seen == subject)
+        {
+            duplicates.push(subject.to_owned());
+        }
+    }
+    if duplicates.is_empty() {
+        Ok(measures)
+    } else {
+        Err(duplicates)
+    }
 }
 
 /// `listing` with each entry that shrank rewritten to its current measure and each that no
@@ -346,5 +355,20 @@ mod tests {
         let mut baseline = Measures::new();
         first_baseline(&found, &recorded, &mut baseline);
         assert_eq!(baseline.keys().collect::<Vec<_>>(), ["native_ir a.rs"]);
+    }
+
+    #[test]
+    fn parse_detects_duplicates() {
+        let unique = "complexity a::f 11\ncomplexity a::g 12\n";
+        assert!(parse(unique).is_ok());
+
+        let duplicate = "complexity a::f 11\ncomplexity a::g 12\ncomplexity a::f 10\ncomplexity a::g 9\ncomplexity a::f 8\n";
+        assert_eq!(
+            parse(duplicate),
+            Err(vec![
+                "complexity a::f".to_owned(),
+                "complexity a::g".to_owned()
+            ])
+        );
     }
 }

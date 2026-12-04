@@ -1,10 +1,8 @@
 //! Number::toString(10) (ECMA-262 6.1.6.1.20): the shortest round-trip decimal digits of a
 //! double, laid out by the magnitude of their decimal point.
 
-/// Number::toString switches to exponential form for a decimal point past this position:
-/// the 21-digit integer boundary of step 7.
-const MAX_FIXED_POINT_POSITION: i32 = 21;
-/// ... and for one at or before this position, below 10^-6 (step 8's `-6 < n`).
+/// Number::toString writes `0.` and zeros for a decimal point after this position, below 10^-6 (step 8's
+/// `-6 < n`); `short_decimal` tries no smaller value.
 const MIN_FIXED_POINT_POSITION: i32 = -6;
 /// Below 2^53 every integer is a double, so its shortest round-trip digits are exactly its
 /// decimal digits, which an integer formatter writes directly.
@@ -285,40 +283,9 @@ fn decimal_digits(text: &str) -> (smallvec::SmallVec<[u8; 24]>, i32) {
     (digits, point)
 }
 
-/// Steps 6-10 of Number::toString for digits `s` (k of them) and point position `n`.
-/// The most zeros a fixed-point layout pads with: up to the 21-digit integer boundary.
-const ZEROS: [u8; MAX_FIXED_POINT_POSITION as usize] = [b'0'; MAX_FIXED_POINT_POSITION as usize];
-
+/// Steps 6-10 of Number::toString for digits `s` and point position `n` (`number_shortest::lay_out`).
 fn lay_out(digits: &[u8], point: i32, out: &mut impl Output) {
-    let count = digits.len() as i32;
-    if count <= point && point <= MAX_FIXED_POINT_POSITION {
-        out.extend_from_slice(digits);
-        out.extend_from_slice(&ZEROS[..(point - count) as usize]);
-    } else if 0 < point && point <= MAX_FIXED_POINT_POSITION {
-        let (integer, fraction) = digits.split_at(point as usize);
-        out.extend_from_slice(integer);
-        out.push(b'.');
-        out.extend_from_slice(fraction);
-    } else if MIN_FIXED_POINT_POSITION < point && point <= 0 {
-        out.extend_from_slice(b"0.");
-        out.extend_from_slice(&ZEROS[..(-point) as usize]);
-        out.extend_from_slice(digits);
-    } else {
-        let (first, rest) = digits.split_first().expect("a nonzero value has digits");
-        out.push(*first);
-        if !rest.is_empty() {
-            out.push(b'.');
-            out.extend_from_slice(rest);
-        }
-        let exponent = point - 1;
-        out.push(b'e');
-        out.push(if exponent < 0 { b'-' } else { b'+' });
-        out.extend_from_slice(
-            itoa::Buffer::new()
-                .format(exponent.unsigned_abs())
-                .as_bytes(),
-        );
-    }
+    crate::number_shortest::lay_out(digits, point, &mut |piece: &[u8]| out.extend_from_slice(piece));
 }
 
 #[cfg(test)]
@@ -423,6 +390,32 @@ mod tests {
             format(f64::from_bits(0x4302_f5a9_40e2_7caa)),
             "667082108456853.2"
         );
+    }
+
+    /// The AOT image's digits (`number_shortest::shortest`, which links no crate) are Ryu's for every binary64:
+    /// random bit patterns over the whole exponent range, subnormals and powers of two included.
+    #[test]
+    fn image_digits_match_ryu() {
+        let mut bits: u64 = 0x9E37_79B9_7F4A_7C15;
+        for round in 0..400_000u64 {
+            bits = bits
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let pattern = match round % 4 {
+                0 => bits,
+                1 => bits & 0x000F_FFFF_FFFF_FFFF,
+                2 => bits & 0x7FF0_0000_0000_0000,
+                _ => (bits & 0x7FF0_0000_0000_0000) | 1,
+            };
+            let value = f64::from_bits(pattern & !(1 << 63));
+            if !value.is_finite() || value == 0.0 {
+                continue;
+            }
+            let (digits, count, point) = crate::number_shortest::shortest(value);
+            let mut buffer = ryu::Buffer::new();
+            let (expected, expected_point) = super::decimal_digits(buffer.format_finite(value));
+            assert_eq!((&digits[..count], point), (&expected[..], expected_point), "{value:e}");
+        }
     }
 
     #[test]

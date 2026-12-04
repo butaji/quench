@@ -22,24 +22,20 @@ const CONCAT_MEMO_ENTRIES: usize = 256;
 /// The odd multiplier (2^64 / golden ratio) and right-key rotation spreading a key pair.
 const CONCAT_MEMO_MIX: (u64, u32) = (0x9e37_79b9_7f4a_7c15, 17);
 
-/// The atom `left + right` spells, by operand key (`Vm::concat_key`), which names each
-/// operand while the heap's collection epoch it records holds: a string's slot names the same
-/// immutable string until a collection. Atoms keep their text until the VM reassigns them,
-/// which clears it.
-pub(super) struct ConcatMemo(Box<[(u64, u64, u32); CONCAT_MEMO_ENTRIES]>, u64);  // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): drop the stored gc epoch field and its per-use compare in memoized_concat; clear the memo in Vm::collect_inner (vm/gc.rs).
+/// The atom `left + right` spells, by operand key (`Vm::concat_key`): a string's slot names
+/// the same immutable string until a collection (`Vm::finish_collection`), and atoms keep
+/// their text until the VM reassigns them, both of which clear it.
+pub(super) struct ConcatMemo(Box<[(u64, u64, u32); CONCAT_MEMO_ENTRIES]>);
 
 impl Default for ConcatMemo {
     fn default() -> Self {
-        Self(
-            Box::new([(u64::MAX, u64::MAX, 0); CONCAT_MEMO_ENTRIES]),
-            u64::MAX,
-        )
+        Self(Box::new([(u64::MAX, u64::MAX, 0); CONCAT_MEMO_ENTRIES]))
     }
 }
 
 impl ConcatMemo {
     pub(super) fn clear(&mut self) {
-        *self = Self::default();
+        self.0.fill((u64::MAX, u64::MAX, 0));
     }
 
     #[inline(always)]
@@ -69,7 +65,7 @@ impl Vm {
         }
         let (left, right) = (self.concat_key(left)?, self.concat_key(right)?);
         let (l, r, atom) = self.concat_memo.0[ConcatMemo::index(left, right)];
-        if l != left || r != right || self.concat_memo.1 != self.cache_epochs.gc {
+        if l != left || r != right {
             return None;
         }
         self.heap.atom_string(atom, false)
@@ -85,11 +81,6 @@ impl Vm {
             return;
         };
         if let (Some(l), Some(r)) = (self.concat_key(left), self.concat_key(right)) {
-            let epoch = self.cache_epochs.gc;
-            if self.concat_memo.1 != epoch {
-                self.concat_memo.0.fill((u64::MAX, u64::MAX, 0));
-                self.concat_memo.1 = epoch;
-            }
             self.concat_memo.0[ConcatMemo::index(l, r)] = (l, r, atom);
         }
     }

@@ -27,22 +27,29 @@ static mut OPEN: usize = 0;
 /// contiguously), else the collected heap's, which may collect first; the process ends where the system gives no
 /// more.
 pub(super) extern "C" fn arena_allocate(bytes: usize) -> *mut u8 {
-    allocate_in(bytes, true)
+    allocate_in(bytes, true, true)
 }
 
-/// `bytes` of memory to grow a buffer into, as `arena_allocate`'s but never collecting (`lower::Edge::collects`).
-pub(super) fn grow_allocate(bytes: usize) -> *mut u8 {
-    allocate_in(bytes, false)
+/// `bytes` of memory for bytes that are no pointer (a string's), as `arena_allocate`'s: the collector marks them
+/// without reading them.
+pub(super) fn bytes_allocate(bytes: usize) -> *mut u8 {
+    allocate_in(bytes, true, false)
+}
+
+/// `bytes` of memory to grow a buffer into, as `arena_allocate`'s but never collecting (`lower::Edge::collects`),
+/// read by the marking where `scanned` (it may hold pointers).
+pub(super) fn grow_allocate(bytes: usize, scanned: bool) -> *mut u8 {
+    allocate_in(bytes, false, scanned)
 }
 
 /// `bytes` of memory, aligned, the collected heap's collecting first where `collects` and its budget is spent.
 #[inline(always)]
-fn allocate_in(bytes: usize, collects: bool) -> *mut u8 {
+fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
         if !super::system::CONTIGUOUS || OPEN == 0 {
-            return super::collector::allocate(size, collects);
+            return super::collector::allocate(size, collects, scanned);
         }
         if TOP + size > END {
             refill(size);
@@ -102,7 +109,7 @@ const FIRST_CAPACITY: usize = 4;
 unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
     unsafe {
         let (length, values) = (*array, *array.add(1) as *mut u64);
-        let moved = grow_allocate(room * 8) as *mut u64;
+        let moved = grow_allocate(room * 8, true) as *mut u64;
         // Word by word: the support object links no `memcpy`.
         for at in 0..length {
             *moved.add(at) = *values.add(at);
