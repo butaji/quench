@@ -92,7 +92,6 @@ fn main() {
         println!("cargo::rerun-if-changed={}", path.display());
     }
     let id = build_id(&sources);
-    println!("cargo::rustc-env=QUENCH_BUILD_ID={id:016x}");
     // The engine's ahead-image build ID, which the engine sources the library tests mount read
     // (`quench-runtime-engine/build.rs` names it in the engine's own builds).
     println!("cargo::rustc-env=QUENCH_ENGINE_BUILD_ID={id:016x}");

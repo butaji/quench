@@ -35,8 +35,8 @@ pub const PATCHABLE: [Reloc; 8] = [
     Reloc::X86CallPCRel4,
     Reloc::X86CallPLTRel4,
     Reloc::Arm64Call,
-    Reloc::Arm64Page21,
-    Reloc::Arm64PageOff12,
+    Reloc::Aarch64AdrPrelPgHi21,
+    Reloc::Aarch64AddAbsLo12Nc,
     Reloc::Abs4,
 ];
 
@@ -229,7 +229,7 @@ pub(in crate::vm) fn apply_relocation(
                     .map_err(|_| "relocation is out of branch range")?;
             field.copy_from_slice(&patched.to_le_bytes());
         }
-        Reloc::Arm64Page21 => {
+        Reloc::Aarch64AdrPrelPgHi21 => {
             let target = value.wrapping_add(addend as u64);
             let page = |address: u64| (address >> ARM64_PAGE_BITS) as i64;
             let imm = page(target).wrapping_sub(page(site));
@@ -247,7 +247,7 @@ pub(in crate::vm) fn apply_relocation(
                 << ARM64_ADRP_IMMHI_SHIFT;
             field.copy_from_slice(&((word & ARM64_ADRP_FIXED_MASK) | immlo | immhi).to_le_bytes());
         }
-        Reloc::Arm64PageOff12 => {
+        Reloc::Aarch64AddAbsLo12Nc => {
             let target = value.wrapping_add(addend as u64);
             let field = bytes
                 .get_mut(..ARM64_INSTRUCTION_BYTES)
