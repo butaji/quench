@@ -2443,7 +2443,7 @@ unsafe fn environment_of(
     {
         return None;
     }
-    Some((std::ptr::from_mut(storage), frame.env))
+    Some((storage, frame.env))
 }
 
 /// Whether a parameter's binding may live in the function's `arguments` object
@@ -2475,12 +2475,9 @@ unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Value> {
         return None;
     }
     let mut stage = Concrete::new(std::ptr::null());
-    if let Some(value) = quench_runtime::staged::environment::environment_slot(
-        &mut stage,
-        std::ptr::from_mut(storage) as u64,
-        slot,
-        (),
-    ) {
+    if let Some(value) =
+        quench_runtime::staged::environment::environment_slot(&mut stage, storage as u64, slot, ())
+    {
         return Some(Value::from_bits(value));
     }
     // A per-iteration copy shares every slot it does not renew with the slot's owner, which holds it
@@ -3538,7 +3535,7 @@ unsafe fn generic_binary_values(
 }
 
 /// `row_frame` before its accumulated register.
-#[inline(always)]  // AUDIT(TOD-2539 #22) open work order (do it, then delete this comment; never delete it unfixed): Split this 478-line fn by decoder family into fns of at most 40 lines, each family derived from the staged Decoder.
+#[inline(always)] // AUDIT(TOD-2539 #22) open work order (do it, then delete this comment; never delete it unfixed): Split this 478-line fn by decoder family into fns of at most 40 lines, each family derived from the staged Decoder.
 fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,

@@ -44,6 +44,22 @@ impl Views {
         // body's PC-relative call or load of a helper or static (an image's REL32 hole, a stencil's
         // call) reaches it: a non-PIE executable's text is near address zero, an anonymous mapping near the top.
         let near = Self::near_text(bytes);
+        let Ok(exec) = Self::reserve_exec_alias(write, bytes, near) else {
+            // SAFETY: the mapping created above, not yet shared.
+            unsafe { libc::munmap(write, bytes) };
+            return Err("code region alias failed".into());
+        };
+        Ok(Self {
+            exec: exec.cast(),
+            write: write.cast(),
+        })
+    }
+
+    fn reserve_exec_alias(
+        write: *mut libc::c_void,
+        bytes: usize,
+        near: Option<*mut libc::c_void>,
+    ) -> Result<*mut libc::c_void, ()> {
         // SAFETY: an old size of zero on a shared mapping maps the same pages a second time, over the placeholder if any.
         let mut exec = unsafe {
             match near {
@@ -63,18 +79,20 @@ impl Views {
             // SAFETY: a fresh memfd sized to the region; the result is checked.
             exec = unsafe { Self::alias_through_memfd(write, bytes, near) };
         }
-        // SAFETY: the alias just created, `bytes` long.
-        if exec == libc::MAP_FAILED
-            || unsafe { libc::mprotect(exec, bytes, libc::PROT_READ | libc::PROT_EXEC) } != 0
-        {
-            // SAFETY: the mapping created above, not yet shared.
-            unsafe { libc::munmap(write, bytes) };
-            return Err("code region alias failed".into());
+        if exec == libc::MAP_FAILED {
+            if let Some(at) = near {
+                // SAFETY: the placeholder created above, unused after alias failure.
+                unsafe { libc::munmap(at, bytes) };
+            }
+            return Err(());
         }
-        Ok(Self {
-            exec: exec.cast(),
-            write: write.cast(),
-        })
+        // SAFETY: the alias just created, `bytes` long.
+        if unsafe { libc::mprotect(exec, bytes, libc::PROT_READ | libc::PROT_EXEC) } != 0 {
+            // SAFETY: the executable mapping created above.
+            unsafe { libc::munmap(exec, bytes) };
+            return Err(());
+        }
+        Ok(exec)
     }
 
     /// A free span of `bytes` within a rel32 displacement of this executable's code, reserved
@@ -213,12 +231,17 @@ impl Views {
     /// Runs `fill` with this thread's view of JIT memory writable; other threads keep
     /// executing.
     pub(crate) fn writing<T>(fill: impl FnOnce() -> T) -> T {
+        struct WriteProtectGuard;
+        impl Drop for WriteProtectGuard {
+            fn drop(&mut self) {
+                // SAFETY: restores this thread's JIT write protection on return or unwind.
+                unsafe { libc::pthread_jit_write_protect_np(1) };
+            }
+        }
         // SAFETY: toggles only this thread's JIT write protection, restored below.
         unsafe { libc::pthread_jit_write_protect_np(0) };
-        let result = fill();
-        // SAFETY: as above.
-        unsafe { libc::pthread_jit_write_protect_np(1) };
-        result
+        let _guard = WriteProtectGuard;
+        fill()
     }
 
     pub(crate) fn retire_writer(&self, _: usize, _: usize) {}

@@ -18,6 +18,18 @@ const NO_FRAME: usize = usize::MAX;
 
 pub(crate) use quench_runtime::vm::engine_types::LaneRoot;
 
+struct LaneTlsGuard {
+    outer_context: *mut (),
+    outer_fuel: *mut u32,
+}
+
+impl Drop for LaneTlsGuard {
+    fn drop(&mut self) {
+        LANE_FUEL.with(|current| current.set(self.outer_fuel));
+        LANE_CONTEXT.with(|current| current.set(self.outer_context));
+    }
+}
+
 #[quench_macros::ext(LaneRootOps1)]
 impl LaneRoot {
     /// The VM frame the run continues, if it has one: a job's has none until its activations
@@ -285,6 +297,10 @@ impl Vm {
         let outer = LANE_CONTEXT.with(|current| current.replace(cx.cast()));
         // SAFETY: `cx` outlives the run, which restores the outer fuel before it ends.
         let outer_fuel = LANE_FUEL.with(|current| current.replace(unsafe { &raw mut (*cx).fuel }));
+        let tls_guard = LaneTlsGuard {
+            outer_context: outer,
+            outer_fuel,
+        };
         let _proofs = quench_runtime::tier_surface::LaneProofScope::enter();
         let (first, left) = exited(start(cx));
         let ip = if left || !cfg!(feature = "jit") {
@@ -295,6 +311,7 @@ impl Vm {
         #[cfg(feature = "profile-lane-exits")]
         self.record_lane_exit(cx, ip);
         self.materialize_lane_exit(cx);
+        std::mem::forget(tls_guard);
         LANE_FUEL.with(|current| current.set(outer_fuel));
         // A collection this run made ran under its own context, not the outer one, which
         // resumes now: it drops what it resolved before (`retire_lane_binding`).
