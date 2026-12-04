@@ -27,7 +27,7 @@ pub const AHEAD_BUILD_ID: u64 = match u64::from_str_radix(env!("QUENCH_ENGINE_BU
 fn quench_engine_build_id() -> u64 {
     AHEAD_BUILD_ID
 }
-const _: fn() -> u64 = quench_engine_build_id;
+const _: quench_runtime::vm::engine_types::EngineBuildIdHook = quench_engine_build_id;
 
 pub use quench_runtime::vm::engine_types::AHEAD_BUILD_ID_PREFIX;
 
@@ -136,13 +136,8 @@ fn unit_or_refusal(
     Ok(unit)
 }
 
-
-
-
-
 #[path = "ahead_images/call_sites.rs"]
 mod call_sites;
-
 
 /// The slot observations the guessed field reads of `code` depend on (`fields`): each guard its
 /// loader resolved to a shape whose slot holds a type within Number, which a widening may recode to
@@ -242,11 +237,6 @@ fn crosses_bodies(unit: &lane_unit::Unit, proven: impl Fn(usize) -> bool) -> boo
                     .any(|meaning| means(*instruction, meaning))
         })
 }
-
-
-
-
-
 
 /// The call at unit pc `pc` of `function`'s unit, where the image proves it (`calls`) and its row
 /// reads the callee's words from the site's record: its site, callee and callee's `this` form. A

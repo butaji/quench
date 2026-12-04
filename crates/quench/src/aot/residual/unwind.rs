@@ -144,12 +144,11 @@ impl Table {
 }
 
 /// The site table the image's entry registered (`register`), 0 before.
-static mut SITES: usize = 0;
+static SITES: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
 /// Registers the image's site table, which its entry passes as it starts (`lower::Edge::Sites`, `frames`).
 pub(crate) fn register(table: usize) {
-    // SAFETY: the run's one thread registers the table once, before any throw.
-    unsafe { SITES = table };
+    SITES.store(table, core::sync::atomic::Ordering::Release);
 }
 
 /// The site table registered.
@@ -160,7 +159,7 @@ pub(crate) fn registered() -> Table {
 /// The site table registered.
 fn table() -> Table {
     // SAFETY: `SITES` is 0 or the table the image registered, live for the run.
-    unsafe { Table::at(SITES) }
+    unsafe { Table::at(SITES.load(core::sync::atomic::Ordering::Acquire)) }
 }
 
 /// The throw edge (`lower::Edge::Throw`): a residual function calls it with the error to throw. It reads the call's
@@ -235,28 +234,28 @@ unsafe fn resume_at(resume: &Resume, error: usize) -> ! {
 
 /// Where Linux's `ucontext_t` holds the registers the unwinder reads and writes: the general registers' words.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-mod context {
+pub(super) mod context {
     /// The general registers, after the flags, link, stack and mask words.
     const GREGS: usize = 40;
-    pub(super) const FP: usize = GREGS + 10 * 8;
-    pub(super) const SP: usize = GREGS + 15 * 8;
-    pub(super) const PC: usize = GREGS + 16 * 8;
-    pub(super) const PAYLOAD: usize = GREGS + 13 * 8;
+    pub(crate) const FP: usize = GREGS + 10 * 8;
+    pub(crate) const SP: usize = GREGS + 15 * 8;
+    pub(crate) const PC: usize = GREGS + 16 * 8;
+    pub(crate) const PAYLOAD: usize = GREGS + 13 * 8;
     /// x86-64's `call` leaves the return address at the stack pointer.
-    pub(super) const LINK: Option<usize> = None;
+    pub(crate) const LINK: Option<usize> = None;
 }
 
 /// Where Linux's `ucontext_t` holds the registers the unwinder reads and writes: the `sigcontext` words.
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-mod context {
+pub(super) mod context {
     /// The general registers `x0` to `x30`, after the fault address.
     const REGS: usize = 184;
-    pub(super) const FP: usize = REGS + 29 * 8;
-    pub(super) const SP: usize = REGS + 31 * 8;
-    pub(super) const PC: usize = REGS + 32 * 8;
-    pub(super) const PAYLOAD: usize = REGS;
+    pub(crate) const FP: usize = REGS + 29 * 8;
+    pub(crate) const SP: usize = REGS + 31 * 8;
+    pub(crate) const PC: usize = REGS + 32 * 8;
+    pub(crate) const PAYLOAD: usize = REGS;
     /// AArch64's `bl` leaves the return address in the link register.
-    pub(super) const LINK: Option<usize> = Some(REGS + 30 * 8);
+    pub(crate) const LINK: Option<usize> = Some(REGS + 30 * 8);
 }
 
 /// Resumes the fault the signal `context` describes at the handler its frames' call sites name, with `error` thrown:

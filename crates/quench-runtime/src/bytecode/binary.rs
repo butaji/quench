@@ -831,8 +831,12 @@ fn decode_program(
         }
         let record = input.take(length as usize)?;
         let mut reader = input.sub_reader(record);
+        let unlowered = reader.unlowered;
         let function = read_function(&mut reader, None)?;
         reader.finish()?;
+        if !unlowered && (function.code.is_empty() || !super::control_flow::is_bounded(&function)) {
+            return Err("unbounded function bytecode".into());
+        }
         ranges.push(None);
         functions.push(FunctionSlot::compiled(function));
     }
@@ -1786,7 +1790,15 @@ pub(super) fn decode_deferred_function(
         packed: false,
         unlowered: record.unlowered(),
     };
-    Some(read_function(&mut reader, None).and_then(|function| reader.finish().map(|()| function)))
+    Some(read_function(&mut reader, None).and_then(|function| {
+        reader.finish()?;
+        if !record.unlowered()
+            && (function.code.is_empty() || !super::control_flow::is_bounded(&function))
+        {
+            return Err("unbounded deferred function bytecode".into());
+        }
+        Ok(function)
+    }))
 }
 
 /// The bytes of function `index`'s deferred record, when it has one.

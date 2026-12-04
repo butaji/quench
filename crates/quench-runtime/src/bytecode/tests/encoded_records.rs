@@ -317,3 +317,24 @@ fn load_encoded_record_sources() -> impl IntoIterator<Item = &'static str> {
     ];
     sources
 }
+
+#[test]
+fn unbounded_deferred_function_is_rejected() {
+    let source = "function f() { return 1; } f();";
+    let mut program = crate::Engine::specialize(source, "unbounded.js").unwrap();
+    program.compile_released();
+    let mut unbounded = (*program.functions[1].record().unwrap()).clone();
+    unbounded.code = vec![Instr::new(Op::Nop, 0, 0, 0, 0)].into();
+    program.functions[1] = FunctionSlot::compiled(unbounded);
+    let (bytes, _) = program.encode_compact();
+    let decoded = ResidualProgram::decode_compact(
+        std::rc::Rc::new(bytes),
+        &mut |name| program.atoms.iter().position(|s| s == name).unwrap() as u32,
+        super::super::SourceText::Shared(std::sync::Arc::from(source)),
+    )
+    .unwrap();
+    let err = binary::decode_deferred_function(decoded.encoded_records.as_ref().unwrap(), 1)
+        .expect("function 1 is deferred")
+        .expect_err("unbounded deferred bytecode must fail");
+    assert!(err.contains("unbounded"));
+}
