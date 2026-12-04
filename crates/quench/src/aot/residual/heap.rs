@@ -55,6 +55,8 @@ pub(super) struct Facts {
     /// Each array literal an indexed store (`SetIndex`) writes after its definitions, by its site: its elements
     /// are joined over those stores too, so no read keeps one in a variable (`Emitter::element_key`).
     pub(super) stored: Vec<(u32, u32)>,
+    /// Each array literal a comparison reads the identity of, by its site (`observe_identity`): its arrays stay apart.
+    pub(super) compared: Vec<(u32, u32)>,
     /// Each `new Array(n)` of an `n` the build knows, by its site: `n`, the count of words its holes take
     /// (`literal_length`).
     pub(super) sized: Vec<((u32, u32), usize)>,
@@ -91,6 +93,7 @@ impl Facts {
             statics: vec![Vec::new(); functions + super::ops::INTRINSICS.len() + 1],
             grown: Vec::new(),
             stored: Vec::new(),
+            compared: Vec::new(),
             popped: Vec::new(),
             sized: Vec::new(),
             boxed: vec![false; functions],
@@ -126,10 +129,15 @@ impl Facts {
         locals[slot] = locals[slot].join(value);
     }
 
-    /// Joins `value` into field `atom` of `class`, which gains the field at its end.
+    /// Joins `value` into field `atom` of `class`, which gains the field at its end. A concatenation is stored as the
+    /// string value it makes (`Emitter::converted_store`): a field holds one word, not its captured pieces.
     pub(super) fn store_field(&mut self, class: u32, atom: u32, value: &Val) {
         let Some(fields) = self.classes.get_mut(class as usize) else {
             return;
+        };
+        let value = &match value {
+            Val::Concat(_) => Val::Str,
+            value => value.clone(),
         };
         match fields.iter_mut().find(|(field, _)| *field == atom) {
             Some((_, kind)) => *kind = kind.join(value),
@@ -1058,6 +1066,39 @@ impl Facts {
     pub(super) fn stored(&self, site: (u32, u32)) -> bool {
         self.stored.contains(&site)
     }
+
+    /// Whether every array the literal at `site` builds is one value: no store, push or pop changes its words after
+    /// its definitions, and no comparison reads its identity. One read-only record is then each of them
+    /// (`Emitter::constant_array`): the program cannot tell it from a copy per evaluation.
+    pub(super) fn shared(&self, site: (u32, u32)) -> bool {
+        !self.stored(site)
+            && self.grown(site).is_none()
+            && !self.popped.contains(&site)
+            && !self.compared.contains(&site)
+    }
+}
+
+/// Records each array literal whose identity the binary operator (or the branch on one) `instruction` reads
+/// (`Facts::compared`).
+pub(super) fn observe_identity(
+    cx: &super::kinds::Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+    facts: &mut Facts,
+) -> Result<(), String> {
+    if !quench_runtime::staged::meaning_residual::is_binary_opcode(instruction)
+        && !quench_runtime::staged::meaning::is_jump_binary_false(instruction)
+    {
+        return Ok(());
+    }
+    for operand in [instruction.operand_b(), instruction.operand_c()] {
+        if let Val::Array(function, pc) = super::kinds::operand(cx, state, operand)? {
+            if !facts.compared.contains(&(function, pc)) {
+                facts.compared.push((function, pc));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The equalities a comparison of pointers keeps: an object's identity, or null.

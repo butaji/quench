@@ -1896,6 +1896,7 @@ pub(super) fn transfer(
         Some(None) => return Ok(None),
         None => {}
     }
+    super::heap::observe_identity(cx, state, instruction, &mut out.facts)?;
     let value = match instruction.op() {
         _ if is_return_opcode(instruction) => {
             return Ok(Some(register(state, instruction.register_a())?));

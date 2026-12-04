@@ -73,6 +73,9 @@ impl Emitter<'_, '_> {
         count: u16,
     ) -> Result<ir::Value, String> {
         let site = (self.index, pc as u32);
+        if let Some(shared) = self.shared_array(site, constant, count) {
+            return Ok(shared);
+        }
         let allocated = self.array_at(pc, usize::from(count));
         for index in 0..usize::from(count) {
             let (offset, element) = self.element_at(site, index)?;
@@ -86,6 +89,30 @@ impl Emitter<'_, '_> {
             closed::element_write(self.b, allocated, place(offset, &element)?, word);
         }
         Ok(allocated)
+    }
+
+    /// The one read-only record every evaluation of the constant array at `site` is (`heap::Facts::shared`): its
+    /// words as `constant_array` writes them, laid out at build time. `None` where its arrays are values apart, or an
+    /// element is held as a word of its own (an int32-or-absent one).
+    fn shared_array(&mut self, site: (u32, u32), constant: u32, count: u16) -> Option<ir::Value> {
+        let facts = &self.module.analysis.facts;
+        if !facts.shared(site) {
+            return None;
+        }
+        let mut bytes = Vec::with_capacity(usize::from(count) * FIELD_BYTES);
+        for index in 0..usize::from(count) {
+            let element = facts.element(site, index)?;
+            let word: u64 = match (self.module.program.constants.get(constant as usize + index)?, element.held_rank()) {
+                (Constant::Number(number), Some(RANK_INT32)) if kinds::is_int32(*number) => *number as i32 as i64 as u64,
+                (Constant::Number(number), Some(RANK_NUMBER)) => number.to_bits(),
+                (Constant::Boolean(value), None) if *element == Val::Boolean => u64::from(*value),
+                (Constant::Null, None) if element.is_pointer() => 0,
+                _ => return None,
+            };
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        let pointer = self.module.pointer;
+        Some(self.data.words(self.b, bytes, pointer))
     }
 
     /// The value of program constant `index` as its element holds it: an int32 or binary64 Number, a boolean's byte,

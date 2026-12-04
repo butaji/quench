@@ -254,6 +254,27 @@ impl Data {
         bytes: Vec<u8>,
         pointer: ir::Type,
     ) -> ir::Value {
+        self.aligned(builder, bytes, 1, pointer)
+    }
+
+    /// The address of `bytes` read as words (word-aligned): a value every evaluation of its literal shares.
+    pub(crate) fn words(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        bytes: Vec<u8>,
+        pointer: ir::Type,
+    ) -> ir::Value {
+        self.aligned(builder, bytes, u64::from(pointer.bytes()), pointer)
+    }
+
+    /// The address of read-only `bytes` at `alignment` at least, one record per distinct bytes over the whole entry.
+    fn aligned(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        bytes: Vec<u8>,
+        alignment: u64,
+        pointer: ir::Type,
+    ) -> ir::Value {
         let records = &mut self.records;
         let index = *self.index.entry(bytes).or_insert_with_key(|bytes| {
             records.push(NativeData {
@@ -264,13 +285,16 @@ impl Data {
                 } else {
                     bytes.clone()
                 },
-                alignment: 1,
+                alignment,
                 writable: false,
                 function_addresses: Vec::new(),
                 data_addresses: Vec::new(),
             });
             (records.len() - 1) as u32
         });
+        if let Some(record) = self.records.get_mut(index as usize) {
+            record.alignment = record.alignment.max(alignment);
+        }
         self.symbol(builder, index, pointer)
     }
 

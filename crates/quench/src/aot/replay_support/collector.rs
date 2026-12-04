@@ -127,9 +127,8 @@ const fn class_of() -> [u8; SMALL_MOST / WORD_BYTES + 1] {
 }
 
 /// `bytes` of heap memory, collecting first where `collects` and the budget is spent: its class's first free cell,
-/// else the next cell of the page it carves. Word-aligned, its first word zero (a residual object's words are all
-/// written as it is built, as the region arena's reused memory needs); the process ends where the system gives no
-/// more.
+/// else the next cell of the page it carves. Word-aligned and zeroed (`clear`); the process ends where the system
+/// gives no more.
 #[inline(always)]
 pub(super) fn allocate(bytes: usize, collects: bool) -> *mut u8 {
     // SAFETY: the run's one thread owns the heap.
@@ -140,19 +139,18 @@ pub(super) fn allocate(bytes: usize, collects: bool) -> *mut u8 {
             return heap.large(words << WORD_SHIFT, collects);
         };
         let list = heap.free.as_mut_ptr().add(class);
-        let cell = *list;
+        let mut cell = *list;
         if cell != 0 {
             *list = *(cell as *const usize);
-            *(cell as *mut usize) = 0;
-            return cell as *mut u8;
+        } else {
+            let cursor = heap.cursor.as_mut_ptr().add(class);
+            if *cursor >= *heap.end.as_ptr().add(class) {
+                heap.refill(class, collects);
+            }
+            cell = *cursor;
+            *cursor = cell + class_bytes(class);
         }
-        let cursor = heap.cursor.as_mut_ptr().add(class);
-        if *cursor >= *heap.end.as_ptr().add(class) {
-            heap.refill(class, collects);
-        }
-        let cell = *cursor;
-        *cursor = cell + class_bytes(class);
-        *(cell as *mut usize) = 0;
+        clear(cell, class_bytes(class));
         cell as *mut u8
     }
 }
@@ -479,6 +477,19 @@ impl Heap {
             *list = free;
             1
         }
+    }
+}
+
+/// Zeroes the `size` bytes of a cell: the marking reads every word of it, and a word an earlier object left there
+/// (a field its new object's construction does not write, or the slack past the object) would keep what it
+/// addresses alive, and that object's own stale words what they address, run after run.
+#[inline(always)]
+pub(super) unsafe fn clear(cell: usize, size: usize) {
+    let mut at = cell;
+    while at < cell + size {
+        // SAFETY: the words lie in the cell, which the caller owns.
+        unsafe { *(at as *mut usize) = 0 };
+        at += WORD_BYTES;
     }
 }
 

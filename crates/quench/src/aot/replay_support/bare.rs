@@ -378,12 +378,23 @@ unsafe fn value_of(text: *const u8, name: &[u8]) -> Option<&'static [u8]> {
 }
 
 /// The memory routines the compiler may call, which the C library provides elsewhere; the
-/// crate builds without builtins, so these loops stay loops.
+/// crate builds without builtins, so these loops stay loops. A copy moves a word a step, then
+/// the bytes past the last whole word: a byte a step cost a string's copy five instructions a byte.
+/// Front to back, each word read before its write, so a copy to a lower address may overlap.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, length: usize) -> *mut u8 {
-    for at in 0..length {
+    const WORD: usize = core::mem::size_of::<usize>();
+    let words = length / WORD * WORD;
+    let mut at = 0;
+    while at < words {
+        // SAFETY: the caller's contract; a word's bytes lie below `length`.
+        unsafe { to.add(at).cast::<usize>().write_unaligned(from.add(at).cast::<usize>().read_unaligned()) };
+        at += WORD;
+    }
+    while at < length {
         // SAFETY: the caller's contract.
         unsafe { *to.add(at) = *from.add(at) };
+        at += 1;
     }
     to
 }
