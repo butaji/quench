@@ -198,10 +198,10 @@ impl Module<'_> {
             .chain(this)
             .chain(params.into_iter().flatten())
             .collect();
+        // Every function but the entry takes the tail convention: a call it returns as it is becomes a tail call, and
+        // a call a handler protects needs it for its exceptions.
         let mut signature = self.signature(&params, &returns);
-        if self.caught.get(index as usize) == Some(&true) {
-            signature.call_conv = ir::CallConv::Tail;
-        }
+        signature.call_conv = ir::CallConv::Tail;
         Ok(signature)
     }
 }

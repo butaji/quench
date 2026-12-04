@@ -90,6 +90,7 @@ mod countdown;
 mod loop_constants;
 mod loop_entry_split;
 mod known_branch;
+mod sibling_call;
 mod loop_rotate;
 mod operand_reuse;
 mod poll_unswitch;
