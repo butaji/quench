@@ -47,6 +47,8 @@ pub enum Meaning {
     InitializeTdz,
     /// An `arguments[i]` read.
     ArgumentGet,
+    /// An `arguments.length` read: the count the function's calls pass.
+    ArgumentsLength,
     /// `SetFunctionName`.
     SetFunctionName,
     /// A register-to-register move.
@@ -95,6 +97,7 @@ pub fn means(instruction: impl std::borrow::Borrow<WideInstruction>, meaning: Me
         Meaning::StoreVarBinding => op.class() == Class::StoreVarBinding,
         Meaning::InitializeTdz => op.class() == Class::InitializeTdz,
         Meaning::ArgumentGet => op.class() == Class::ArgumentGet,
+        Meaning::ArgumentsLength => op.class() == Class::ArgumentsLength,
         Meaning::SetFunctionName => op.class() == Class::SetFunctionName,
         Meaning::Move => op.class() == Class::Move,
         Meaning::Nop => op.class() == Class::Nop,

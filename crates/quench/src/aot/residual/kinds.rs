@@ -5,11 +5,12 @@
 //! makes the program not residual, and the compile keeps its engine image.
 use super::trails::{self, LeTable};
 use quench_runtime::bytecode::{
-    Constant, Op, Operand, OperandKind, Traits, ValueStep, WideInstruction,
+    Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::meaning_residual::{
-    is_call_opcode, is_construct_opcode, is_define_array_element_opcode, is_jump_opcode,
-    is_load_const_opcode, is_make_closure_opcode, is_return_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_call_opcode, is_construct_opcode,
+    is_define_array_element_opcode, is_jump_opcode, is_load_const_opcode, is_make_closure_opcode,
+    is_return_opcode,
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
@@ -1129,7 +1130,7 @@ pub(super) fn analyze(
     let mut clones: Vec<super::bodies::Specialized> = Vec::new();
     let first = loop {
         let mut splits = Vec::new();
-        let bodies = super::bodies::Bodies::of(program, &clones);
+        let bodies = super::bodies::Bodies::of(program, &clones).unrolled(program);
         match analyze_bodies(program, bodies, &mut splits) {
             Ok(analysis) => break analysis,
             Err(reason) => {
@@ -1385,7 +1386,7 @@ fn enter(
         .any(|(at, joined)| differs(joined, known.params.get(at), arguments.get(at)))
         || differs(&known.this.join(&this), Some(&known.this), Some(&this));
     if let (true, Some((caller, pc))) = (clashes, site) {
-        let split = super::bodies::Specialized { caller, pc, callee, group: (caller, pc) };
+        let split = super::bodies::Specialized { caller, pc, callee, group: (caller, pc), argc: None };
         if copyable((program, bodies, facts), caller, callee) && !splits.contains(&split) {
             splits.push(split);
         }
@@ -1452,10 +1453,9 @@ fn join_group(
 
 /// Whether `callee`'s code reads its arguments (`ArgumentsLength`, `ArgumentGet`), so its count is a fact of each copy.
 fn reads_arguments(bodies: &super::bodies::Bodies, callee: u32) -> bool {
-    bodies
-        .code(callee)
-        .iter()
-        .any(|instruction| matches!(instruction.op(), Op::ArgumentsLength | Op::ArgumentGet))
+    bodies.code(callee).iter().any(|instruction| {
+        is_arguments_length_opcode(*instruction) || is_argument_get_opcode(*instruction)
+    })
 }
 
 /// Regroups the split sites of each callee that needs them this round: one whose parameters or `this` joined to `Top`
@@ -1488,7 +1488,8 @@ fn group_sites(
         }
         let count = if reads { arguments.len() } else { 0 };
         let group = join_group(&mut groups, (*callee, count, this, arguments, (caller, pc)));
-        grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group });
+        let argc = reads.then(|| arguments.len() as u16);
+        grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group, argc });
     }
     let regrouped: Vec<u32> = grouped.iter().map(|split| split.callee).collect();
     splits.retain(|split| !regrouped.contains(&split.callee));
@@ -1770,7 +1771,11 @@ fn propagate(
         else {
             continue;
         };
-        let bounded = super::ops::bounded(cx, &narrowed, (pc, instruction), next != pc + 1);
+        // A branch the comparison's int32 ranges leave no value for is never taken: it carries no state to `next`.
+        let Some(bounded) = super::ops::bounded(cx, &narrowed, (pc, instruction), next != pc + 1)
+        else {
+            continue;
+        };
         let state = &*trails::narrowed(&bounded, rels);
         // Only a back edge widens (a loop's head); a forward one keeps the hull, so a comparison's narrowing holds.
         let combine: fn(&Val, &Val) -> Val = if next <= pc { Val::join } else { Val::hull };

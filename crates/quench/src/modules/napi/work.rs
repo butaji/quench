@@ -261,8 +261,8 @@ unsafe impl Send for SendWork {}
 struct ThreadsafeState {
     queue: VecDeque<usize>,
     threads: usize,
-    closing: bool,  // AUDIT(TOD-2543 #15) open work order (do it, then delete this comment; never delete it unfixed): replace closing/aborted with enum Lifecycle { Open, Closed { aborted: bool } }; delete closing.
-    aborted: bool,  // AUDIT(TOD-2543 #15) open work order (do it, then delete this comment; never delete it unfixed): move this field into the Closed variant of the new Open | Closed{aborted} enum; delete it here.
+    closing: bool, // AUDIT(TOD-2543 #15) open work order (do it, then delete this comment; never delete it unfixed): replace closing/aborted with enum Lifecycle { Open, Closed { aborted: bool } }; delete closing.
+    aborted: bool, // AUDIT(TOD-2543 #15) open work order (do it, then delete this comment; never delete it unfixed): move this field into the Closed variant of the new Open | Closed{aborted} enum; delete it here.
     /// A wake event is queued and not yet drained.
     signalled: bool,
 }
@@ -578,31 +578,27 @@ fn run_threadsafe(
         for data in items.by_ref() {
             let target = tsfn.function.get();
             enter(c, tsfn.env, |env| {
-                // SAFETY: the environment is live; `current` is the context `enter` published.
+                // SAFETY: the environment is live; `with_current` accesses the context `enter` published.
                 let env_ref = unsafe { &*env };
-                let Some(c) = super::current() else {
+                let Some(handle) = super::with_current(|c| {
+                    target
+                        .and_then(|target| c.scope_root(target))
+                        .map_or(NULL_VALUE, |root| env_ref.handle(root))
+                }) else {
                     return NULL_VALUE;
                 };
-                let handle = target
-                    .and_then(|target| c.scope_root(target))
-                    .map_or(NULL_VALUE, |root| env_ref.handle(root));
                 match tsfn.call_js {
                     // SAFETY: the addon's marshaller receives its context and queued data.
                     Some(call_js) => unsafe {
                         call_js(env, handle, tsfn.context, data as *mut c_void)
                     },
                     None => {
-                        let undefined = env_ref.handle(c.undefined());
+                        let undef = super::with_current(|c| env_ref.handle(c.undefined()))
+                            .unwrap_or(NULL_VALUE);
                         // SAFETY: calling the stored function with handles of this scope.
+                        let (argv, out) = (std::ptr::null(), std::ptr::null_mut());
                         unsafe {
-                            super::functions::napi_call_function(
-                                env,
-                                undefined,
-                                handle,
-                                0,
-                                std::ptr::null(),
-                                std::ptr::null_mut(),
-                            )
+                            super::functions::napi_call_function(env, undef, handle, 0, argv, out)
                         };
                     }
                 }

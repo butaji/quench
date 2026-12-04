@@ -79,7 +79,7 @@ impl Emitter<'_, '_> {
                 Target::Throws(_) => kind,
             });
         let window = instruction.call_window();
-        if let Some(held) = self.table_dispatch(state, &targets, (object, window), &returns)? {
+        if let Some(held) = self.table_dispatch(pc, state, &targets, (object, window), &returns)? {
             return Ok(held);
         }
         let merge = self.merge(&returns);
@@ -101,35 +101,71 @@ impl Emitter<'_, '_> {
 
     /// A method call on a union of at least `TABLE_CLASSES` classes whose methods are called alike (one signature,
     /// the same parameters and return, no record, no handler to land in): one indirect call through a table of the
-    /// methods indexed by the class word, where a compare chain would test the classes one by one. `None` where the
+    /// methods indexed by the class word, where a compare chain would test the classes one by one. The classes with
+    /// no method are tested first (`throw_arms`), so the table holds only the classes that have one. `None` where the
     /// targets differ or are too few, so the dispatch compares.
-    /// Where every class's method is one function, the call is that function's direct call: the class needs no test.
+    /// Where every class's method is one function, the call is that function's direct call: the class needs no table.
     fn table_dispatch(
         &mut self,
+        pc: usize,
         state: &[Val],
         targets: &[Target],
         (object, window): (ir::Value, RegisterWindow),
         returns: &Val,
     ) -> Result<Option<Held>, String> {
-        let Some((first, entries, lowest)) = self.uniform_targets(targets)? else {
+        let Some(table) = self.uniform_targets(targets)? else {
             return Ok(None);
         };
-        let held = match entries.iter().all(|entry| *entry == entries[0]) {
-            true => self.call_function(state, first, None, Some(object), window)?,
-            false => {
-                self.note_call();
-                let (_, signature) = self.declaration_of(first)?;
-                let arguments = self.call_arguments(state, first, None, Some(object), window)?;
-                let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
-                let table = self.data.table(self.b, entries, self.module.pointer);
-                let signature = self.b.import_signature(signature);
-                let collects = self.targets_collect(targets);
-                let result = code::table_call(self.b, (table, lowest), word, (signature, collects), &arguments);
-                self.reload_headers();
-                self.call_held(first, &result)?
+        let direct = table.1.iter().all(|entry| *entry == table.1[0]);
+        let throws = throwing_classes(targets);
+        let first = table.0;
+        let held = if direct && throws.is_empty() {
+            self.call_function(state, first, None, Some(object), window)?
+        } else {
+            let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
+            self.throw_arms(pc, word, &throws)?;
+            match direct {
+                true => self.call_function(state, first, None, Some(object), window)?,
+                false => self.table_call(state, table, (word, targets), (object, window))?,
             }
         };
         self.conform(held, &self.returns_of(first), returns).map(Some)
+    }
+
+    /// One table call of a method call on a union (`table_dispatch`): the table's entries by the class word `word`.
+    fn table_call(
+        &mut self,
+        state: &[Val],
+        (first, entries, lowest): (u32, Vec<u32>, i64),
+        (word, targets): (ir::Value, &[Target]),
+        (object, window): (ir::Value, RegisterWindow),
+    ) -> Result<Held, String> {
+        self.note_call();
+        let (_, signature) = self.declaration_of(first)?;
+        let arguments = self.call_arguments(state, first, None, Some(object), window)?;
+        let table = self.data.table(self.b, entries, self.module.pointer);
+        let signature = self.b.import_signature(signature);
+        let collects = self.targets_collect(targets);
+        let result = code::table_call(self.b, (table, lowest), word, (signature, collects), &arguments);
+        self.reload_headers();
+        self.call_held(first, &result)
+    }
+
+    /// Tests the class word `word` against each class of `classes`, which have no method: each class's arm throws
+    /// (`throw_not_function`), and the other classes go on in the block after the tests.
+    fn throw_arms(&mut self, pc: usize, word: ir::Value, classes: &[u32]) -> Result<(), String> {
+        if classes.is_empty() {
+            return Ok(());
+        }
+        let arms: Vec<(u32, ir::Block)> = classes.iter().map(|class| (*class, self.b.create_block())).collect();
+        let rest = self.b.create_block();
+        code::dispatch(self.b, word, &arms, rest);
+        for (_, arm) in arms {
+            self.b.switch_to_block(arm);
+            self.throw_not_function(pc)?;
+        }
+        self.b.switch_to_block(rest);
+        Ok(())
     }
 
     /// Whether a call of any of `targets` may collect (`collects`).
@@ -138,7 +174,8 @@ impl Emitter<'_, '_> {
     }
 
     /// The first method, the table's module function indices (one per class from the lowest class on) and the lowest
-    /// class, where every target calls a method alike: see `table_dispatch`.
+    /// class, where every target calls a method alike: see `table_dispatch`. A union whose calls are all one function
+    /// returns that function with one entry.
     fn uniform_targets(&self, targets: &[Target]) -> Result<Option<(u32, Vec<u32>, i64)>, String> {
         let calls: Vec<(u32, u32)> = targets
             .iter()
@@ -147,17 +184,17 @@ impl Emitter<'_, '_> {
                 Target::Throws(_) => None,
             })
             .collect();
-        let first = calls.first().map(|(_, function)| *function);
-        if calls.len() == targets.len() && calls.iter().all(|(_, function)| Some(*function) == first) {
-            let first = first.unwrap_or_default();
+        let Some(first) = calls.first().map(|(_, function)| *function) else {
+            return Ok(None);
+        };
+        if calls.iter().all(|(_, function)| *function == first) {
             return Ok(Some((first, vec![self.declaration_of(first)?.0], 0)));
         }
         // Every class must hold its class word: a class the union tells apart last needs none (`tag`).
-        let tagged = calls.iter().all(|(class, _)| self.module.analysis.is_tagged(*class));
-        if calls.len() != targets.len() || calls.len() < TABLE_CLASSES || !tagged {
+        let tagged = targets.iter().all(|target| self.module.analysis.is_tagged(target.class()));
+        if calls.len() < TABLE_CLASSES || !tagged {
             return Ok(None);
         }
-        let first = calls[0].1;
         if !calls.iter().all(|(_, function)| self.alike(first, *function)) {
             return Ok(None);
         }
@@ -186,7 +223,7 @@ impl Emitter<'_, '_> {
             && params
             && a.this.is_pointer() == b.this.is_pointer()
             && held_alike(&a.returns, &b.returns)
-            && a.returns == b.returns
+            && same_return(&a.returns, &b.returns)
             && !self.module.analysis.facts.bound(function)
             && !landing
     }
@@ -467,6 +504,23 @@ impl Emitter<'_, '_> {
         let kind = self.returns_of(function);
         self.join_arm(held, &kind, returns, merge)
     }
+}
+
+/// The classes of `targets` with no method.
+fn throwing_classes(targets: &[Target]) -> Vec<u32> {
+    targets
+        .iter()
+        .filter_map(|target| match target {
+            Target::Throws(class) => Some(*class),
+            Target::Call(..) => None,
+        })
+        .collect()
+}
+
+/// Whether two return kinds conform alike: the same kind, or two integers, whose ranges are no part of the word a
+/// call returns (`conform` leaves an integer's held word as it is).
+fn same_return(a: &Val, b: &Val) -> bool {
+    a == b || matches!((a, b), (Val::Int(_), Val::Int(_)))
 }
 
 /// Whether two kinds are held in the same words: a call passes or returns one as it would the other.
