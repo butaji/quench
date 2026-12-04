@@ -161,6 +161,7 @@ impl Emitter<'_, '_> {
             && params
             && a.this.is_pointer() == b.this.is_pointer()
             && held_alike(&a.returns, &b.returns)
+            && a.returns == b.returns
             && !self.module.analysis.facts.bound(function)
             && !landing
     }
