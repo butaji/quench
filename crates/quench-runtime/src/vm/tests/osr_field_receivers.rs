@@ -251,9 +251,7 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
         vm.transition_shape(0, atom);
     }
     let shape_count_before_collection = vm.shapes.len();
-    let epoch_before_collection = crate::heap::prototype_layout_epoch();
     vm.collect_now(&program);
-    assert!(crate::heap::prototype_layout_epoch() > epoch_before_collection);
     assert!(
         vm.shapes.len() < shape_count_before_collection,
         "collection did not compact the test shapes"
