@@ -215,6 +215,75 @@ impl SolverState {
     }
 }
 
+/// The abstract value an edge passes `actual` as to `formal`: none for the formal itself; the actual
+/// where it is the formal's only edge, or a value that is no formal; else the formal's value, as the
+/// solver holds it now, or, where `opaque` (a finished classic solve) gives it many values, itself.
+fn edge_value(
+    state: &SolverState,
+    opaque: Option<&SolverState>,
+    (formal, actual): (Value, &BlockArg),
+    single: bool,
+) -> AbstractValue {
+    let BlockArg::Value(actual) = actual else {
+        return AbstractValue::Many;
+    };
+    if *actual == formal {
+        return AbstractValue::None;
+    }
+    if single || state.maybe_get(*actual).is_none() {
+        return AbstractValue::One(*actual);
+    }
+    match opaque.map(|classic| classic.get(*actual)) {
+        Some(AbstractValue::Many) => AbstractValue::One(*actual),
+        Some(value) => value,
+        None => state.get(*actual),
+    }
+}
+
+/// Solves the formals' abstract values to a fixpoint, traversing the blocks in reverse postorder;
+/// returns them and the iterations taken.
+fn solve(
+    summaries: &SecondaryMap<Block, BlockSummary>,
+    domtree: &DominatorTree,
+    entry_block: Block,
+    incoming_edges: &SecondaryMap<Block, usize>,
+    func: &Function,
+    opaque: Option<&SolverState>,
+) -> (SolverState, usize) {
+    let mut state = SolverState::new();
+    for b in domtree.cfg_rpo().copied().filter(|b| *b != entry_block) {
+        for formal in func.dfg.block_params(b) {
+            let mb_old_absval = state.absvals.insert(*formal, AbstractValue::None);
+            assert!(mb_old_absval.is_none());
+        }
+    }
+    let mut iter_no = 0;
+    loop {
+        iter_no += 1;
+        let mut changed = false;
+        for src in domtree.cfg_rpo().copied() {
+            for edge in &summaries[src].dests {
+                assert!(edge.block != entry_block);
+                let dst_formals = &summaries[edge.block].formals;
+                assert_eq!(edge.args.len(), dst_formals.len());
+                let single = incoming_edges[edge.block] == 1;
+                for (formal, actual) in dst_formals.iter().zip(edge.args) {
+                    let actual_absval = edge_value(&state, opaque, (*formal, actual), single);
+                    let formal_absval_old = state.get(*formal);
+                    let formal_absval_new = formal_absval_old.join(actual_absval);
+                    if formal_absval_new != formal_absval_old {
+                        changed = true;
+                        state.set(*formal, formal_absval_new);
+                    }
+                }
+            }
+        }
+        if !changed {
+            return (state, iter_no);
+        }
+    }
+}
+
 /// Detect phis in `func` that will only ever produce one value, using a
 /// classic forward dataflow analysis.  Then remove them.
 #[inline(never)]
@@ -265,82 +334,15 @@ pub fn do_remove_constant_phis(func: &mut Function, domtree: &mut DominatorTree)
         .entry_block()
         .expect("remove_constant_phis: entry block unknown");
 
-    // Set up initial solver state
-    let mut state = SolverState::new();
-
-    for b in domtree.cfg_rpo().copied() {
-        // For each block, get the formals
-        if b == entry_block {
-            continue;
-        }
-        let formals = func.dfg.block_params(b);
-        for formal in formals {
-            let mb_old_absval = state.absvals.insert(*formal, AbstractValue::None);
-            assert!(mb_old_absval.is_none());
-        }
-    }
-
-    // Solve: repeatedly traverse the blocks in reverse postorder, until there
-    // are no changes.
-    let mut iter_no = 0;
-    loop {
-        iter_no += 1;
-        let mut changed = false;
-
-        for src in domtree.cfg_rpo().copied() {
-            let src_summary = &summaries[src];
-            for edge in &src_summary.dests {
-                assert!(edge.block != entry_block);
-                // By contrast, the dst block must have a summary.  Phase 1
-                // will have only included an entry in `src_summary.dests` if
-                // that branch/jump carried at least one parameter.  So the
-                // dst block does take parameters, so it must have a summary.
-                let dst_summary = &summaries[edge.block];
-                let dst_formals = &dst_summary.formals;
-                assert_eq!(edge.args.len(), dst_formals.len());
-                for (formal, actual) in dst_formals.iter().zip(edge.args) {
-                    // Find the abstract value for `actual`.  If it is a block
-                    // formal parameter then the most recent abstract value is
-                    // to be found in the solver state.  If not, then it's a
-                    // real value defining point (not a phi), in which case
-                    // return it itself.
-                    //
-                    // Quench: a formal passed back to itself adds no value, and a formal
-                    // that several values flow to is still one value where it is passed,
-                    // its own. So a loop header's formal that only its entry value and its
-                    // own back edge reach is that entry value, a formal or not (the
-                    // trivial phi of Braun et al.): each edge passing the entry value runs
-                    // after that value's latest definition, and an edge passing the formal
-                    // itself keeps what the formal held since.
-                    let actual_absval = match actual {
-                        BlockArg::Value(actual) if *actual == *formal => AbstractValue::None,
-                        // A single edge binds this formal to that SSA value,
-                        // even while the actual's abstract contents widen.
-                        // Preserve identity rather than transient solver state.
-                        BlockArg::Value(actual) if incoming_edges[edge.block] == 1 => AbstractValue::One(*actual),
-                        BlockArg::Value(actual) => match state.maybe_get(*actual) {
-                            Some(AbstractValue::Many) => AbstractValue::One(*actual),
-                            Some(pt) => *pt,
-                            None => AbstractValue::One(*actual),
-                        },
-                        _ => AbstractValue::Many,
-                    };
-
-                    // And `join` the new value with the old.
-                    let formal_absval_old = state.get(*formal);
-                    let formal_absval_new = formal_absval_old.join(actual_absval);
-                    if formal_absval_new != formal_absval_old {
-                        changed = true;
-                        state.set(*formal, formal_absval_new);
-                    }
-                }
-            }
-        }
-
-        if !changed {
-            break;
-        }
-    }
+    // Quench: solve twice. The first solve is the classic one, where a formal passed on is as many
+    // values as it holds. The second treats each formal the first found to hold many values as one
+    // opaque value, its own: a formal that only such a formal reaches (on every edge but its own back
+    // edges) is that formal (the trivial phi of Braun et al.). Each edge passing it runs where it is
+    // defined, since its block dominates every predecessor that passes it. Two solves keep each one
+    // monotone: one solve that read a formal's widening from one value to many as "its own value"
+    // would join that value with the one it first read and lose the identity.
+    let (classic, _) = solve(&summaries, &*domtree, entry_block, &incoming_edges, func, None);
+    let (state, iter_no) = solve(&summaries, &*domtree, entry_block, &incoming_edges, func, Some(&classic));
 
     let mut n_consts = 0;
     for absval in state.absvals.values() {

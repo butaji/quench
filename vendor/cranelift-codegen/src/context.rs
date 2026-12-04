@@ -404,6 +404,15 @@ impl Context {
         log::debug!("egraph stats: {:?}", pass.stats);
         trace!("After egraph optimization:\n{}", self.func.display());
         crate::conditional_xor::run(&mut self.func);
+        self.compute_cfg();
+        self.compute_domtree();
+        if crate::known_branch::run(&mut self.func, &self.cfg, &self.domtree) {
+            self.compute_cfg();
+            self.compute_domtree();
+            self.eliminate_unreachable_code(fisa)?;
+            self.remove_constant_phis(fisa)?;
+            self.func.dfg.resolve_all_aliases();
+        }
 
         // Branch optimizations can invalidate the CFG and dominator tree; recompute them once.
         // A rotation recomputes them itself before repairing phis, which change no edge, so

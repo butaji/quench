@@ -240,7 +240,13 @@ enum LastStore {
     /// flowing into this program point disagreed.
     ///
     /// This is the semi-lattice's bottom.
-    Unknown,
+    ///
+    /// Quench: it names the join where the paths disagreed. Memory there is one version, the one
+    /// it held when control last entered that join: every path from that entry to a point that
+    /// still reads `Unknown(join)` stores nothing to the region (a store would name itself), and
+    /// the join dominates each such point. So two loads that read the same `Unknown(join)`, one
+    /// dominating the other, read the same word, whichever blocks join between them.
+    Unknown(Block),
 }
 
 impl From<Inst> for LastStore {
@@ -251,9 +257,9 @@ impl From<Inst> for LastStore {
 }
 
 impl LastStore {
-    /// Meet two last-store values.
-    fn meet(a: Self, b: Self) -> Self {
-        if a == b { a } else { LastStore::Unknown }
+    /// Meet two last-store values at the join `at`.
+    fn meet(a: Self, b: Self, at: Block) -> Self {
+        if a == b { a } else { LastStore::Unknown(at) }
     }
 
     /// The last instruction to write to this slot's associated region, if
@@ -261,7 +267,7 @@ impl LastStore {
     fn inst(self) -> Option<Inst> {
         match self {
             LastStore::Inst(i) => Some(i),
-            LastStore::NoStore | LastStore::Unknown => None,
+            LastStore::NoStore | LastStore::Unknown(_) => None,
         }
     }
 }
@@ -598,7 +604,7 @@ impl LastStores {
     /// Meet `self` with `rhs`, placing the result in `self`.
     ///
     /// Returns `true` if `self` changed, `false` otherwise.
-    fn meet_from(&mut self, rhs: &LastStores) -> bool {
+    fn meet_from(&mut self, rhs: &LastStores, at: Block) -> bool {
         // NB: Destructure to make sure we don't accidentally forget a
         // field.
         let LastStores {
@@ -610,7 +616,7 @@ impl LastStores {
         let mut changed = false;
 
         let mut meet = |a: &mut LastStore, b: LastStore| {
-            let new = LastStore::meet(*a, b);
+            let new = LastStore::meet(*a, b, at);
             changed |= new != *a;
             *a = new;
         };
@@ -625,6 +631,35 @@ impl LastStores {
         meet(other, rhs.other);
 
         changed
+    }
+
+    /// Keeps `Unknown(at)` in each slot `previous` held it in: a disagreement at the join `at`
+    /// stays one.
+    fn stick_from(&mut self, previous: &LastStores, at: Block) {
+        let stick = |slot: &mut LastStore, old: LastStore| {
+            if old == LastStore::Unknown(at) {
+                *slot = old;
+            }
+        };
+        let max_len = core::cmp::max(self.regions.keys().len(), previous.regions.keys().len());
+        for i in 0..max_len {
+            let region = AliasRegion::new(i);
+            stick(&mut self.regions[region], previous.regions[region]);
+        }
+        stick(&mut self.last_fence, previous.last_fence);
+        stick(&mut self.other, previous.other);
+    }
+
+    /// Whether this input (of the join `at`) is `expected`, where each slot that differs is
+    /// `Unknown(at)`: a sticky disagreement (`stick_from`).
+    fn admits(&self, expected: &LastStores, at: Block) -> bool {
+        let fits = |actual: LastStore, wanted: LastStore| actual == wanted || actual == LastStore::Unknown(at);
+        let max_len = core::cmp::max(self.regions.keys().len(), expected.regions.keys().len());
+        (0..max_len).all(|i| {
+            let region = AliasRegion::new(i);
+            fits(self.regions[region], expected.regions[region])
+        }) && fits(self.last_fence, expected.last_fence)
+            && fits(self.other, expected.other)
     }
 }
 
@@ -653,14 +688,8 @@ impl MemoryState {
         match last_store {
             // Each of these already names a version of memory all on its own,
             // function wide, and so doesn't need an additional extent token.
-            LastStore::NoStore | LastStore::Inst(_) => NULL_EXTENT,
+            LastStore::NoStore | LastStore::Inst(_) | LastStore::Unknown(_) => NULL_EXTENT,
 
-            // This one, on the other hand, only names a version of memory
-            // relative to the control-flow join that lost track of it.
-            LastStore::Unknown => {
-                debug_assert_ne!(self.extent, NULL_EXTENT);
-                self.extent
-            }
         }
     }
 }
@@ -894,50 +923,75 @@ impl<'a> AliasAnalysis<'a> {
     }
 
     fn compute_block_input_states(&mut self, func: &Function) {
+        // Quench: a block's input is recomputed from its predecessors' current outputs on every
+        // visit, not met with what it held before: a value a predecessor held only on an early
+        // visit (before a loop's back edge reached it) is not a disagreement, and meeting with it
+        // would name this block for a version its predecessors all agree on. A slot that the
+        // predecessors' outputs disagreed on once stays `Unknown` of this block (sticky), so each
+        // slot of a join changes a bounded number of times and the walk terminates.
         let entry = func.layout.entry_block().unwrap();
         self.block_input.insert(entry, LastStores::default());
-
-        // Seed the worklist in reverse post-order (well, post order, but
-        // visited in reverse due to popping). This visits a block's
-        // predecessors before the block itself, which minimizes the number of
-        // times we need to reprocess a block to reach the fixed point (ignoring
-        // backedges).
-        let mut queue = self.domtree.cfg_postorder().to_vec();
-        let mut queue_set: FxHashSet<Block> = queue.iter().copied().collect();
-
-        while let Some(block) = queue.pop() {
-            queue_set.remove(&block);
-
-            let Some(mut state) = self.block_input.get(&block).cloned() else {
-                // Nothing has propagated into this block yet, so there is
-                // nothing to propagate out of it. If/when some predecessor gets
-                // state to propagate to this block, it will be re-enqueued.
-                continue;
-            };
-
-            trace!("analyzing {block:?}");
-            trace!("    initial block state = {state:?}");
-
-            for inst in func.layout.block_insts(block) {
-                trace!("    analyzing {inst:?}: {}", func.dfg.display_inst(inst));
-                state.update(func, inst);
-                trace!("    updated state = {state:?}");
-            }
-
+        let mut preds: FxHashMap<Block, SmallVec<[Block; 4]>> = FxHashMap::default();
+        for &block in self.domtree.cfg_postorder() {
             visit_block_succs(func, block, |_inst, succ, _from_table| {
-                let updated = match self.block_input.get_mut(&succ) {
-                    Some(succ_state) => succ_state.meet_from(&state),
-                    None => {
-                        self.block_input.insert(succ, state.clone());
-                        true
-                    }
-                };
-
-                if updated && queue_set.insert(succ) {
-                    queue.push(succ);
+                let list = preds.entry(succ).or_default();
+                if !list.contains(&block) {
+                    list.push(block);
                 }
             });
         }
+        let mut outputs: FxHashMap<Block, LastStores> = FxHashMap::default();
+        // Visit in reverse postorder, always the earliest queued block first, so that a join sees
+        // every forward predecessor's newest output together rather than one path ahead of another.
+        let rpo: alloc::vec::Vec<Block> = self.domtree.cfg_rpo().copied().collect();
+        let mut order: FxHashMap<Block, usize> = FxHashMap::default();
+        for (index, block) in rpo.iter().enumerate() {
+            order.insert(*block, index);
+        }
+        let mut queue: alloc::collections::BTreeSet<usize> = (0..rpo.len()).collect();
+
+        while let Some(index) = queue.pop_first() {
+            let block = rpo[index];
+            if block != entry {
+                let Some(input) = Self::joined_input(&preds, &outputs, block, self.block_input.get(&block)) else {
+                    continue;
+                };
+                self.block_input.insert(block, input);
+            }
+            let mut state = self.block_input[&block].clone();
+            for inst in func.layout.block_insts(block) {
+                state.update(func, inst);
+            }
+            if outputs.get(&block) == Some(&state) {
+                continue;
+            }
+            outputs.insert(block, state);
+            visit_block_succs(func, block, |_inst, succ, _from_table| {
+                if let Some(index) = order.get(&succ) {
+                    queue.insert(*index);
+                }
+            });
+        }
+    }
+
+    /// The input of `block`: its reachable predecessors' outputs met at `block`, keeping each slot
+    /// that `previous` (its input before) held `Unknown` of `block`. `None` while no predecessor
+    /// has an output.
+    fn joined_input(
+        preds: &FxHashMap<Block, SmallVec<[Block; 4]>>,
+        outputs: &FxHashMap<Block, LastStores>,
+        block: Block,
+        previous: Option<&LastStores>,
+    ) -> Option<LastStores> {
+        let mut known = preds.get(&block)?.iter().filter_map(|pred| outputs.get(pred));
+        let mut input = known.next()?.clone();
+        for output in known {
+            input.meet_from(output, block);
+        }
+        if let Some(previous) = previous {
+            input.stick_from(previous, block);
+        }
+        Some(input)
     }
 
     /// Assert that `self.block_input` really is a fixed point.
@@ -971,7 +1025,7 @@ impl<'a> AliasAnalysis<'a> {
             visit_block_succs(func, block, |_inst, succ, _from_table| {
                 match expected.get_mut(&succ) {
                     Some(succ_state) => {
-                        succ_state.meet_from(&state);
+                        succ_state.meet_from(&state, succ);
                     }
                     None => {
                         expected.insert(succ, state.clone());
@@ -982,9 +1036,9 @@ impl<'a> AliasAnalysis<'a> {
 
         // Our expected results should match our actual results.
         for (&block, input) in &self.block_input {
-            assert_eq!(
-                expected.get(&block),
-                Some(input),
+            let wanted = expected.get(&block);
+            assert!(
+                wanted.is_some_and(|wanted| input.admits(wanted, block)),
                 "last-store analysis did not reach a fixpoint at {block}",
             );
         }
@@ -1050,12 +1104,12 @@ impl<'a> AliasAnalysis<'a> {
                     core::cmp::max(state.regions.keys().len(), succ_input.regions.keys().len());
                 for i in 0..max_len {
                     let region = AliasRegion::new(i);
-                    if succ_input.regions[region] == LastStore::Unknown {
+                    if matches!(succ_input.regions[region], LastStore::Unknown(_)) {
                         observe(func, &mut observed_stores, state.regions[region], observer);
                     }
                 }
 
-                if succ_input.last_fence == LastStore::Unknown {
+                if matches!(succ_input.last_fence, LastStore::Unknown(_)) {
                     observe(func, &mut observed_stores, state.last_fence, observer);
                 }
             });

@@ -96,7 +96,7 @@ impl Emitter<'_, '_> {
                 (Held::Pointer(value), None) if element.is_pointer() => value,
                 _ => return Err(format!("a constant of an element of {element:?}")),
             };
-            closed::field_write(self.b, allocated, place(offset, &element)?, word);
+            closed::element_write(self.b, allocated, place(offset, &element)?, word);
         }
         Ok(allocated)
     }
@@ -205,7 +205,7 @@ impl Emitter<'_, '_> {
             kind => return Err(format!("a hole of an array of {kind:?}")),
         };
         for index in 0..length {
-            closed::field_write(
+            closed::element_write(
                 self.b,
                 allocated,
                 place(index * FIELD_BYTES, &element)?,
