@@ -6,11 +6,12 @@
 //! mark timings and connected observers are host state (`Timeline`), each entry retained
 //! while a buffer holds it.
 use super::event_target_shared_vm::missing_args;
+use super::node_errors_shared_vm::{ErrorClass, throw_coded};
 use super::perf_hooks::{
-    Getter, Method, api, api_member, attach_slot, class, coded_error, define_getter,
-    define_inspect, define_methods, define_tag, illegal_constructor, inspect_as, milestone_ms,
-    number_of, plain_object, receiver_slot, slot, to_text, type_error_arg, validate_function,
-    validate_number, validate_object,
+    Getter, Method, api, api_member, attach_slot, class, define_getter, define_inspect,
+    define_methods, define_tag, illegal_constructor, inspect_as, milestone_ms, number_of,
+    plain_object, receiver_slot, slot, to_text, type_error_arg, validate_function, validate_number,
+    validate_object,
 };
 use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use quench_runtime::{RootId, RootedError, Runtime};
@@ -793,9 +794,9 @@ fn invalid_timestamp(c: &mut Context<'_>, value: RootId) -> RootedError {
         Ok(text) => text,
         Err(error) => return error,
     };
-    coded_error(
+    throw_coded(
         c,
-        false,
+        ErrorClass::TypeError,
         crate::modules::codes::PERFORMANCE_INVALID_TIMESTAMP,
         &format!("{text} is not a valid timestamp"),
     )
@@ -884,9 +885,9 @@ pub(super) fn mark(c: &mut Context<'_>, name: RootId, options: RootId) -> Outcom
 }
 
 fn invalid_measure(c: &mut Context<'_>, message: &str) -> RootedError {
-    coded_error(
+    throw_coded(
         c,
-        false,
+        ErrorClass::TypeError,
         crate::modules::codes::PERFORMANCE_MEASURE_INVALID_OPTIONS,
         message,
     )

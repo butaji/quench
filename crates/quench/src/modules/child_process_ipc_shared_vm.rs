@@ -138,7 +138,7 @@ pub(crate) struct IpcChannel {
     completed: VecDeque<(RootId, bool)>,
     reference: Option<bool>,
     counted_references: CountedReferences,
-    disconnected: bool,  // AUDIT(TOD-2543 #56b) open work order (do it, then delete this comment; never delete it unfixed): replace with Phase::Closed { reported: bool } and delete this bool.
+    disconnected: bool, // AUDIT(TOD-2543 #56b) open work order (do it, then delete this comment; never delete it unfixed): replace with Phase::Closed { reported: bool } and delete this bool.
 }
 
 #[derive(Default)]
@@ -648,15 +648,6 @@ fn owner(context: &mut NativeContext<'_>) -> Result<(u64, RootId), RootedError> 
     Ok((id, context.get_property_rooted(data, key)?))
 }
 
-fn coded_error(
-    context: &mut NativeContext<'_>,
-    code: &str,
-    message: &str,
-) -> Result<RootId, RootedError> {
-    let error = plain_coded(context, Plain::Error, code, message)?; // AUDIT(TOD-2544 #18) open work order (do it, then delete this comment; never delete it unfixed): delete this wrapper; call throw_coded(class, code, message) over node_errors_shared_vm/codes.rs
-    Ok(error)
-}
-
 pub(crate) fn send(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -680,8 +671,9 @@ pub(crate) fn send(
     let callback = callback.filter(|value| context.is_callable_rooted(*value).unwrap_or(false));
     let state = node_state(context);
     if !channel(&mut state.borrow_mut(), owner).is_some_and(|channel| channel.connected()) {
-        let error = coded_error(
+        let error = plain_coded(
             context,
+            Plain::Error,
             crate::modules::codes::IPC_CHANNEL_CLOSED,
             "Channel closed",
         )?;
@@ -736,8 +728,9 @@ pub(crate) fn send(
         let descriptor = super::net_shared_vm::ipc_socket_handle(context, handle)?
             .or(duplicate_native_handle(context, handle)?);
         if descriptor.is_none() {
-            let error = coded_error(
+            let error = plain_coded(
                 context,
+                Plain::Error,
                 crate::modules::codes::INVALID_HANDLE_TYPE,
                 "This handle type cannot be sent",
             )?;
@@ -884,8 +877,9 @@ pub(crate) fn disconnect(
         }
     });
     if !connected {
-        let error = coded_error(
+        let error = plain_coded(
             context,
+            Plain::Error,
             crate::modules::codes::IPC_DISCONNECTED,
             "IPC channel is already disconnected",
         )?;
@@ -1124,8 +1118,9 @@ pub(crate) fn complete(
         .copied()
         .is_some_and(|value| context.truthy_rooted(value).unwrap_or(false));
     let error = if failed {
-        coded_error(
+        plain_coded(
             context,
+            Plain::Error,
             crate::modules::codes::IPC_CHANNEL_CLOSED,
             "Channel closed",
         )?

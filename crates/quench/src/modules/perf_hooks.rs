@@ -5,6 +5,7 @@
 //! `perf_histogram`; this module assembles them and keeps the group's shared data
 //! (`api`): private slot keys, the classes' prototypes and the intrinsics they use.
 use super::event_target_shared_vm::missing_args;
+use super::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::modules::js::node_state;
 use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
@@ -229,37 +230,10 @@ pub(super) fn invalid_this(c: &mut Context<'_>, class: &str) -> RootedError {
     )
 }
 
-/// A coded error of `class` (`TypeError` or `RangeError`), thrown. // AUDIT(TOD-2544 #18) open work order (do it, then delete this comment; never delete it unfixed): delete this wrapper; call throw_coded(class, code, message) over node_errors_shared_vm/codes.rs
-pub(super) fn coded_error(
-    c: &mut Context<'_>,
-    range: bool,
-    code: &'static str,
-    message: &str,
-) -> RootedError {
-    let made = if range {
-        c.range_error_rooted(message)
-    } else {
-        c.type_error_rooted(message)
-    };
-    let error = match made {
-        Ok(error) => error,
-        Err(error) => return error,
-    };
-    let decorated = if range {
-        super::node_errors_shared_vm::decorate_range_error(c, error, code)
-    } else {
-        super::node_errors_shared_vm::decorate_type_error(c, error, code)
-    };
-    match decorated {
-        Ok(()) => c.throw(error),
-        Err(error) => error,
-    }
-}
-
 pub(super) fn illegal_constructor(c: &mut Context<'_>) -> RootedError {
-    coded_error(
+    throw_coded(
         c,
-        false,
+        ErrorClass::TypeError,
         crate::modules::codes::ILLEGAL_CONSTRUCTOR,
         "Illegal constructor",
     )
@@ -279,7 +253,12 @@ pub(super) fn out_of_range(
     let message = format!(
         "The value of \"{name}\" is out of range. It must be {requirement}. Received {received}"
     );
-    coded_error(c, true, crate::modules::codes::OUT_OF_RANGE, &message)
+    throw_coded(
+        c,
+        ErrorClass::RangeError,
+        crate::modules::codes::OUT_OF_RANGE,
+        &message,
+    )
 }
 
 pub(super) fn type_error_arg(

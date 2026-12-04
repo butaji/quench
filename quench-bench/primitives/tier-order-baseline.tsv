@@ -1,0 +1,22 @@
+# R-bs tier-order baseline (exact Ir, measured on fb66f41eb0, lowered at b6436ba89a, 2026-12-04). Shrink-only.
+# name	n	bjit/nojit	ujit/bjit	default/min(nojit,bjit)
+# A ratio above 1.05 is a known tier-order violation; tools/tier-order-check.sh fails if it grows.
+p13_cons_list	2	4.63	1.02	4.73
+p65_nullable_walk	3	6.38	1.01	6.44
+p66_hot_leaf	3	1.00	1.00	1.00
+p67_osr_in_loop	20	1.00	1.00	1.00
+p68_kind_flip	30	1.00	1.00	1.00
+p69_mixed_tier_recursion	4	1.02	1.00	1.02
+p70_poly_site	7	1.00	1.00	1.00
+p71_mega_site	1	1.41	1.00	1.41
+p72_alloc_gc_loop	2	1.00	1.00	1.00
+p73_throw_across	20	1.07	1.00	1.07
+p74_closure_mutation	3	2.10	1.00	1.00
+p75_late_shape	11	1.00	1.00	1.00
+p76_proto_patch	27	1.00	1.00	1.00
+p77_generator_loop	10	1.01	1.00	1.01
+p78_async_chain	40000	1.00	1.00	1.00
+p79_startup_once	1000000	1.00	1.01	1.01
+p80_accessor_site	3	1.00	1.00	1.00
+p81_eval_island	4	1.00	1.05	1.00
+p82_imul_wrap_promoted	60	1.00	1.00	1.00

@@ -188,10 +188,14 @@ pub(crate) fn stitch(
                     target: row.target.map(row_of),
                     ..row
                 };
+                // The row resumes the interpreter at `resume`, so the registers a leave writes back are live
+                // there. The row itself runs at its own PC, where the webs it reads (a copy into a call
+                // window, say) are also live and must clash with the webs it defines.
+                let own = callers(region, part.pc, registers);
                 stitched.push(
                     row,
                     Origin::Caller(resume),
-                    callers(region, resume, registers),
+                    callers(region, resume, registers).chain(own),
                 );
             }
             What::Folded => {}
