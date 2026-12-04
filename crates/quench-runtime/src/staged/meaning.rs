@@ -380,6 +380,14 @@ pub fn is_construct(instruction: WideInstruction) -> bool {
     }
 }
 
+/// An instruction that runs another function's body: a call of any form, a method call, or a construction. A
+/// compiled unit that holds one may cross into another body where it does not inline it.
+pub fn enters_body(instruction: WideInstruction) -> bool {
+    [Meaning::Call, Meaning::MethodCall, Meaning::Construct]
+        .into_iter()
+        .any(|meaning| means(instruction, meaning))
+}
+
 /// A plain call or construction record of any form, decoded or not, read from the catalog's `PLAIN_CALL` and
 /// `CONSTRUCTION` rows. Unlike `is_call` and `is_construct`, it includes the eval-flag forms those exclude.
 pub fn is_call_record(instruction: WideInstruction) -> bool {
