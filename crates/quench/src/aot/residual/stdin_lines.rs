@@ -240,7 +240,7 @@ pub(super) fn field(base: &Val, name: Option<&str>) -> Result<Option<Val>, Strin
         (Val::LineIterator, Some("next")) => Val::LineNext,
         (Val::LineStep, Some("done")) => Val::Boolean,
         (Val::LineStep, Some("value")) => Val::Line,
-        (Val::Line, Some("length")) => Val::Length(LINE_SITE),
+        (Val::Line, Some("length")) => Val::Length(super::kinds::Bound { site: LINE_SITE, holder: super::kinds::UNHELD }),
         (Val::Line, Some("charCodeAt")) => Val::CharCodeAt,
         (base @ (Val::Stdin | Val::Lines | Val::Line | Val::Export(_)), name) => {
             return Err(format!("the field {name:?} of {base:?}"));

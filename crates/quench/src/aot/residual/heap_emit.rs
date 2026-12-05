@@ -471,8 +471,8 @@ impl Emitter<'_, '_> {
                 sealed::Held::Int32,
             )));
         }
-        if let (Val::Length(site), Val::Array(..)) = (&result, &kind) {
-            let site = *site;
+        if let (Val::Length(bound), Val::Array(..)) = (&result, &kind) {
+            let site = bound.site;
             if self.module.analysis.facts.grown(site).is_some() {
                 return Ok(FieldAt::Sealed(sealed::Place::word(
                     super::heap::GROWN_LENGTH,

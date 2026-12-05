@@ -333,7 +333,7 @@ pub(super) fn narrowed<'s>(state: &'s [Val], rels: &LeTable) -> std::borrow::Cow
         let clipped = IntRange { max, ..range };
         out[usize::from(row.x)] = match x {
             Val::Int(_) => Val::Int(clipped),
-            Val::Below(site, _) => Val::Below(*site, clipped),
+            Val::Below(bound, _) => Val::Below(*bound, clipped),
             _ => continue,
         };
     }
@@ -342,8 +342,8 @@ pub(super) fn narrowed<'s>(state: &'s [Val], rels: &LeTable) -> std::borrow::Cow
 
 /// Whether the index in register `key` is below the length of the array literal at `site`: the register is `Below` it, or
 /// an int at least 0 that a row bounds by a register `Below` it with `c` at most `BELOW_BY`.
-pub(super) fn in_bounds(state: &[Val], rels: &LeTable, key: u16, site: (u32, u32)) -> bool {
-    let below = |register: u16| matches!(state.get(usize::from(register)), Some(Val::Below(at, _)) if *at == site);
+pub(super) fn in_bounds(state: &[Val], rels: &LeTable, key: u16, array: super::kinds::Bound) -> bool {
+    let below = |register: u16| matches!(state.get(usize::from(register)), Some(Val::Below(at, _)) if *at == array);
     let nonnegative = state
         .get(usize::from(key))
         .and_then(Val::range)

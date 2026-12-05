@@ -2,7 +2,7 @@
 //! kinds, which the lowering emits by the same rules (`lower`).
 use super::builtins;
 use super::kinds::{
-    Argc, Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
+    Argc, Bound, Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
 use super::reals;
 use super::trails::{self, LeTable};
@@ -529,7 +529,7 @@ pub(super) fn value(
         _ if is_load_this_opcode(instruction) => cx.this.clone(),
         _ if is_arguments_length_opcode(instruction) => arguments_length(cx)?,
         _ if is_argument_get_opcode(instruction) => argument_get(cx, state, instruction)?,
-        _ => host_value(cx, state, rels, instruction)?,
+        _ => host_value(cx, pc, state, rels, instruction)?,
     })
 }
 
@@ -642,14 +642,15 @@ fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Resul
 // Delete by: each staged row should answer its own host read; a reads query on the staged row in staged/effects.rs replaces the match.
 fn host_value(
     cx: &Context<'_>,
+    pc: usize,
     state: &[Val],
     rels: &LeTable,
     instruction: WideInstruction,
 ) -> Result<Val, String> {
     match instruction.op() {
         _ if instruction.op().loads_name() => load_name(cx, instruction),
-        _ if is_get_field_opcode(instruction) => field(cx, instruction, state),
-        _ if is_get_index_opcode(instruction) => element(cx, state, rels, instruction),
+        _ if is_get_field_opcode(instruction) => field(cx, instruction, state).map(|value| held(cx, pc, instruction, value)),
+        _ if is_get_index_opcode(instruction) => element(cx, pc, state, rels, instruction),
         _ if quench_runtime::staged::meaning::is_get_async_iterator(instruction) => {
             super::stdin_lines::async_iterator(&register(state, instruction.register_b())?)
         }
@@ -897,25 +898,49 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
     })
 }
 
+/// A field read's `value`, a `Length` holding to the frame slot its base came from (`holder`).
+fn held(cx: &Context<'_>, pc: usize, instruction: WideInstruction, value: Val) -> Val {
+    let base = match instruction.field_lookup() {
+        Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => base.register_index(),
+        _ => None,
+    };
+    match (value, base) {
+        (Val::Length(bound), Some(base)) => Val::Length(super::kinds::Bound { holder: holder(cx, pc, base), ..bound }),
+        (value, _) => value,
+    }
+}
+
+/// The frame slot that holds the value `register` holds at `pc`: the home it was loaded from (`loaded_local`: a
+/// local, a capture's, a field of `this`), else the register itself. Every write of a slot ends its bounds
+/// (`kinds::unbind`).
+pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
+    let slot = loaded_local(cx, pc, register).unwrap_or(usize::from(register));
+    u16::try_from(slot).ok().filter(|slot| *slot != super::kinds::UNHELD).unwrap_or(super::kinds::UNHELD)
+}
+
 /// The element of `process.argv` a numeric index reads.
 fn element(
     cx: &Context<'_>,
+    pc: usize,
     state: &[Val],
     rels: &LeTable,
     instruction: WideInstruction,
 ) -> Result<Val, String> {
     let base = operand(cx, state, instruction.operand_b())?;
+    // A `Below` index proves the read in bounds only of its own array (`bounded`); of any other it is the int32 it is.
+    let key = super::kinds::index_kind(operand(cx, state, instruction.operand_c())?);
     if let Val::Arrays(sites) = &base {
-        return union_element(cx, sites, operand(cx, state, instruction.operand_c())?);
+        return union_element(cx, sites, key);
     }
     // An index the relations bound below the literal's length reads one of its values, as a `Below` index does.
+    let array = instruction.register_b();
     let bounded = match (&base, instruction.operand_c().register_index()) {
-        (Val::Array(function, pc), Some(key)) => {
-            trails::in_bounds(state, rels, key, (*function, *pc))
+        (Val::Array(function, site_pc), Some(key)) => {
+            trails::in_bounds(state, rels, key, Bound { site: (*function, *site_pc), holder: holder(cx, pc, array) })
         }
         _ => false,
     };
-    match (base, operand(cx, state, instruction.operand_c())?) {
+    match (base, key) {
         (Val::Array(function, pc), _) if bounded => Ok(cx.facts.values((function, pc))),
         (Val::Argv, index) if index.rank().is_some() => Ok(Val::Argument),
         // At an index the build fixes, the element there; at one a range bounds, the join of those it may read.
@@ -936,10 +961,6 @@ fn element(
                 super::union::masked_element(cx, (function, pc), masked(range)?)?
                     .join(&Val::Undefined),
             )
-        }
-        // An index below the array's length reads one of its values: the join of their kinds.
-        (Val::Array(function, pc), Val::Below(site, _)) if site == (function, pc) => {
-            Ok(cx.facts.values(site))
         }
         // An array of no element yet, which a later round may find a push grows: nothing so far.
         (Val::Array(function, pc), Val::Int(_))
@@ -1100,7 +1121,7 @@ fn narrow_int32(
     let high_range =
         IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound))?;
     let length = match operand(cx, &state, high) {
-        Ok(Val::Length(site)) if strict && !cx.facts.popped.contains(&site) => Some(site),
+        Ok(Val::Length(bound)) if strict && !cx.facts.popped.contains(&bound.site) => Some(bound),
         _ => None,
     };
     for (side, range, length) in [(low, low_range, length), (high, high_range, None)] {
@@ -1116,13 +1137,13 @@ fn narrow_int32(
 
 /// The kind an int32 side of kind `kind` takes narrowed to `range`: an index below the array length `length` it is
 /// compared with, where it is at least 0, else an int32 (or an index of its own array) in the range.
-fn narrowed_int32(kind: Option<Val>, range: IntRange, length: Option<(u32, u32)>) -> Option<Val> {
+fn narrowed_int32(kind: Option<Val>, range: IntRange, length: Option<Bound>) -> Option<Val> {
     Some(match (kind, length) {
         // An integer past int32 keeps its binary64 word: it narrows to an `Integer`, never to an int32 index.
         (Some(Val::Integer(_)), _) => Val::Integer(range),
-        (_, Some(site)) if range.min >= 0 => Val::Below(site, range),
+        (_, Some(bound)) if range.min >= 0 => Val::Below(bound, range),
         (Some(Val::Int(_) | Val::Optional(..)), _) => Val::Int(range),
-        (Some(Val::Below(site, _)), _) => Val::Below(site, range),
+        (Some(Val::Below(bound, _)), _) => Val::Below(bound, range),
         _ => return None,
     })
 }
@@ -1581,7 +1602,9 @@ pub(super) fn call(
                 Ok(Val::Int(IntRange::singleton(i32::from(unit))))
             }
             // A line's unit at an index a comparison proved below its length (`stdin_lines::LINE_SITE`).
-            (Val::Line, Some(Val::Below(site, _))) if *site == super::stdin_lines::LINE_SITE => {
+            (Val::Line, Some(Val::Below(bound, _)))
+                if *bound == (Bound { site: super::stdin_lines::LINE_SITE, holder: holder(cx, pc, instruction.register_c()) }) =>
+            {
                 Ok(Val::Int(super::stdin_lines::UNITS))
             }
             (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
