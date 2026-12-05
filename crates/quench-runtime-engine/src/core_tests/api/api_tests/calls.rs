@@ -25,7 +25,7 @@ fn regression_captured_values_and_calls_preserve_runtime_binding_state() {
     );
 }
 
-const FUNCTION_ARGUMENTS_RESIDUAL_SOURCE: &str = r#""function plain(a,b) {
+const FUNCTION_ARGUMENTS_RESIDUAL_SOURCE: &str = r#"function plain(a,b) {
   var first=plain.arguments, second=plain.arguments;
   print(first !== second); print(first.length === 4); print(first[0] === 7); print(first[1] === undefined); print(first[2] === 9); print(first[3] === 11);
   print(first.callee === plain); print(Object.prototype.toString.call(first) === '[object Arguments]'); print(Object.getPrototypeOf(first) === Object.prototype);
@@ -128,7 +128,7 @@ print(throwsThenCalls() === throwsThenCalls);
     );
 }
 
-const ACTIVATION_CALLABLE_IDENTITY_SOURCE: &str = r#""
+const ACTIVATION_CALLABLE_IDENTITY_SOURCE: &str = r#"
             var functions = [];
             for (var index = 0; index < 2; index++) {
               functions.push(function self() { return [self, arguments.callee]; });
@@ -205,7 +205,7 @@ fn regression_captured_parameter_stores_preserve_argument_mapping() {
     );
 }
 
-const PARAMETER_ARGUMENTS_SHADOWING_SOURCE: &str = r#""
+const PARAMETER_ARGUMENTS_SHADOWING_SOURCE: &str = r#"
             function replace(h = () => arguments) {
                 var arguments = 0;
                 print(h().length); print(arguments); print(arguments === h());

@@ -2,7 +2,7 @@
 
 use super::*;
 
-const ARRAY_SHIFT_GUARDS_SOURCE: &str = r#""
+const ARRAY_SHIFT_GUARDS_SOURCE: &str = r#"
             var dense=[{value:1},undefined,3], first=dense[0];
             print(dense.shift()===first);print(dense.length);print(0 in dense);print(dense[1]);
             function make(){return [1,2,3];}var a=make(),b=make();a.shift();print(JSON.stringify(b));
@@ -50,7 +50,7 @@ fn regression_array_shift_guards_preserve_order_and_copy_on_write() {
     );
 }
 
-const ARRAY_SPECIES_LARGE_LENGTHS_SOURCE: &str = r#""
+const ARRAY_SPECIES_LARGE_LENGTHS_SOURCE: &str = r#"
                 var sentinel = {}, events = [];
                 function source(length, species) {
                     return new Proxy([], {
@@ -121,7 +121,7 @@ fn regression_array_species_receives_large_lengths_before_array_limits() {
     );
 }
 
-const ARRAY_FROM_LENGTH_CONVERSION_SOURCE: &str = r#""
+const ARRAY_FROM_LENGTH_CONVERSION_SOURCE: &str = r#"
                 var events = [];
                 var source = {
                     get [Symbol.iterator]() {events.push('iterator'); return undefined;},
@@ -189,7 +189,7 @@ fn regression_array_from_array_like_length_conversion_and_final_set() {
     );
 }
 
-const ARRAY_SLICE_SPECIES_LENGTH_SOURCE: &str = r#""
+const ARRAY_SLICE_SPECIES_LENGTH_SOURCE: &str = r#"
                 var events = [], retained;
                 function Species(length) {
                     events.push('construct:' + length);

@@ -54,7 +54,7 @@ fn regression_buffer_fallback_uses_foreign_intrinsics() {
     );
 }
 
-const REALM_OWNED_ARRAY_BUFFER_SOURCE: &str = r#""
+const REALM_OWNED_ARRAY_BUFFER_SOURCE: &str = r#"
 var g = $262.createRealm().global;
 var A = g.ArrayBuffer;
 var P = A.prototype;
@@ -141,7 +141,7 @@ fn regression_array_buffer_intrinsics_and_backing_stores_are_realm_owned() {
     );
 }
 
-const ARRAY_BUFFER_SLICE_RECHECK_SOURCE: &str = r#""
+const ARRAY_BUFFER_SLICE_RECHECK_SOURCE: &str = r#"
             for (var position of [0, 1]) {
               var buffer = new ArrayBuffer(8);
               var order = [];

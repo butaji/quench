@@ -11,9 +11,9 @@
 //! (`QUENCH_NO_STENCILS` unset) and an in-process stencil loader.
 
 use super::*;
-use cranelift_codegen::ir::AbiParam;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use cranelift_codegen::ir::AbiParam;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
     self as staged, Domain, Edge, Float64, Int32, IntFact, NumberFact, NumberOperation,
@@ -98,8 +98,12 @@ impl staged::Frame<Emit<'_, '_>> for EmitNumberFrame {
     /// (`ir_predict_tests.rs`); the agreement test runs no such row.
     fn boolean(&mut self, stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Domain) {
         let builder = &mut *stage.builder;
-        let yes = builder.ins().iconst(types::I64, quench_runtime::Value::TRUE.to_bits() as i64);
-        let no = builder.ins().iconst(types::I64, quench_runtime::Value::FALSE.to_bits() as i64);
+        let yes = builder
+            .ins()
+            .iconst(types::I64, quench_runtime::Value::TRUE.to_bits() as i64);
+        let no = builder
+            .ins()
+            .iconst(types::I64, quench_runtime::Value::FALSE.to_bits() as i64);
         (builder.ins().select(condition, yes, no), Domain::Int32)
     }
 }
@@ -237,19 +241,7 @@ fn compiled_row(
         values: [Some(left), Some(right), None],
         miss,
     };
-    let step = staged::step_of::<{ staged::op_kind::NUMBER }, _, _>(
-        &mut stage,
-        &mut frame,
-        staged::Operation::Number(operation),
-    );
-    let defined = match step {
-        staged::Step::Value(predicate) if matches!(operation, NumberOperation::Relation { .. }) => {
-            Some((predicate, Domain::Int32))
-        }
-        staged::Step::Value(_) => Some(frame.values[2].expect("a row defines its destination")),
-        staged::Step::Unresolved => None,
-        staged::Step::Control(_) => panic!("a Number row transfers no control"),
-    };
+    let defined = defined_word(&mut stage, &mut frame, operation);
     return_defined(&mut builder, defined, result, miss);
     builder.switch_to_block(miss);
     let left = builder.ins().iconst(types::I64, LEFT as i64);
@@ -257,19 +249,42 @@ fn compiled_row(
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
     quench_runtime::vm::jit_backend::compile_function(native, isa, None, |compiled, _| {
-        CodeMemory::new(compiled.code_buffer()).ok_or(quench_runtime::vm::jit_backend::NativeCompileRejection::Publish)
+        CodeMemory::new(compiled.code_buffer())
+            .ok_or(quench_runtime::vm::jit_backend::NativeCompileRejection::Publish)
     })
     .unwrap()
+}
+
+/// The word and representation `operation` defines on `frame`'s facts, `None` where it is unresolved.
+fn defined_word(
+    stage: &mut Emit<'_, '_>,
+    frame: &mut EmitNumberFrame,
+    operation: NumberOperation,
+) -> Option<(ir::Value, Domain)> {
+    let step = staged::step_of::<{ staged::op_kind::NUMBER }, _, _>(
+        stage,
+        frame,
+        staged::Operation::Number(operation),
+    );
+    match step {
+        staged::Step::Value(predicate) if matches!(operation, NumberOperation::Relation { .. }) => {
+            Some((predicate, Domain::Int32))
+        }
+        staged::Step::Value(_) => Some(frame.values[2].expect("a row defines its destination")),
+        staged::Step::Unresolved => None,
+        staged::Step::Control(_) => panic!("a Number row transfers no control"),
+    }
 }
 
 /// The outcome of the compiled row `memory` on `left` and `right`, read as `shared::run` reads
 /// Concrete's: a relation's predicate is the int32 `0` or `1`.
 fn run_compiled(
     memory: &CodeMemory,
-    relation: bool,
+    operation: NumberOperation,
     left: NumberWord,
     right: NumberWord,
 ) -> Outcome {
+    let relation = matches!(operation, NumberOperation::Relation { .. });
     // SAFETY: the function reads its word arguments and writes one word through `result`, a live local.
     let row = unsafe {
         std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64, *mut u64) -> u64>(
@@ -337,17 +352,14 @@ fn emitted_number_rows_agree_with_concrete() {
     let mut split_rows = [false; WIDEN_ALLOWANCE.len()];
     for row in shared::rows(&mut shared::Rng::new(shared::seed()), cases) {
         rows += 1;
-        let relation = matches!(row.operation, NumberOperation::Relation { .. });
         let allowance = WIDEN_ALLOWANCE.iter().position(|label| *label == row.label);
         let mut code: [Option<CodeMemory>; 4] = Default::default();
         for &(left, right) in &row.states {
             let kinds = [left.domain(), right.domain()];
-            let memory = code[kinds_index(kinds)].get_or_insert_with(|| {
-                compiled += 1;
-                compiled_row(&*isa, row.operation, kinds)
-            });
+            let memory = code[kinds_index(kinds)]
+                .get_or_insert_with(|| compiled_row(&*isa, row.operation, kinds));
             let expected = shared::run(left, right, row.operation);
-            let actual = run_compiled(memory, relation, left, right);
+            let actual = run_compiled(memory, row.operation, left, right);
             states += 1;
             leaves += usize::from(expected.is_none());
             if shared::same(expected, actual) {
@@ -363,6 +375,7 @@ fn emitted_number_rows_agree_with_concrete() {
                 row.label
             ));
         }
+        compiled += code.iter().flatten().count();
     }
     report_emitted_rows(rows, compiled, states, leaves, allowed, cases);
     assert_no_disagreements(&split_rows, &mismatches);

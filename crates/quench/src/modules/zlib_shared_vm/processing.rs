@@ -7,6 +7,7 @@ use crate::modules::stream_shared_vm::{next_tick, number, put_number};
 use quench_runtime::{RootId, RootedError};
 
 use super::buffers::{allocate, buffer_too_large, concat, slice};
+use super::tables::THIRD_ARGUMENT_INDEX;
 use super::validation::plain_error;
 use super::{Internal, internal};
 
@@ -80,9 +81,9 @@ impl SyncRun {
         })
     }
 
-    /// One `writeSync` over the cursor; `false` once the handle has left output room.
-    fn step(&mut self, c: &mut Context<'_>) -> Result<bool, RootedError> {
-        let values = [
+    /// One `writeSync` over the cursor, then the handle's report: the output and input bytes left.
+    fn write_once(&mut self, c: &mut Context<'_>) -> Result<(f64, f64), RootedError> {
+        let [in_offset, available_in, offset, available_out] = [
             self.in_offset,
             self.available_in,
             self.offset,
@@ -96,16 +97,20 @@ impl SyncRun {
             &[
                 self.flush,
                 self.chunk,
-                values[0],
-                values[1],
+                in_offset,
+                available_in,
                 self.buffer,
-                values[2],
-                values[3],
+                offset,
+                available_out,
             ],
         )?;
         reported_error(c, self.seen, self.engine, self.error_key)?;
-        let out_after = number(c, self.state, "0")?;
-        let in_after = number(c, self.state, "1")?;
+        Ok((number(c, self.state, "0")?, number(c, self.state, "1")?))
+    }
+
+    /// One step of the run; `false` once the handle has left output room.
+    fn step(&mut self, c: &mut Context<'_>) -> Result<bool, RootedError> {
+        let (out_after, in_after) = self.write_once(c)?;
         let in_delta = self.available_in - in_after;
         self.input_read += in_delta;
         let have = self.available_out - out_after;
@@ -223,13 +228,14 @@ pub(super) fn process_chunk(
     put_number(c, handle, "inOff", 0.0)?;
     put(c, handle, "flushFlag", flush)?;
     let buffer = get(c, engine, "_outBuffer")?;
-    let values = [0.0, available_in, offset, chunk_size - offset].map(|value| c.number(value));
+    let [in_offset, in_length, out_offset, out_length] =
+        [0.0, available_in, offset, chunk_size - offset].map(|value| c.number(value));
     call_method(
         c,
         handle,
         "write",
         &[
-            flush, chunk, values[0], values[1], buffer, values[2], values[3],
+            flush, chunk, in_offset, in_length, buffer, out_offset, out_length,
         ],
     )?;
     Ok(())
@@ -397,7 +403,11 @@ pub(crate) fn resume_on_read(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
 
 /// `zlibOnError(message, errno, code)`, called by the handle (`this`).
 pub(crate) fn on_error(c: &mut Context<'_>, handle: RootId, args: &[RootId]) -> Outcome {
-    let (message, errno, code) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (message, errno, code) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT_INDEX),
+    );
     let owner = crate::modules::net_reference_shared_vm::owner_symbol(c)?;
     let engine = c.get_property_rooted(handle, owner)?;
     let message = c.to_string(message)?;

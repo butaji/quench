@@ -55,8 +55,9 @@ fn any_shape_compare(
         .map(|&known| emit(builder).raw_compare_imm(Relation::Equal, shape, i64::from(known)));
     let first = tests.next().expect("a shape set is non-empty");
     let rest: Vec<_> = tests.collect();
-    rest.into_iter()
-        .fold(first, |any, test| emit(builder).raw_binary(Binary::Or, any, test))
+    rest.into_iter().fold(first, |any, test| {
+        emit(builder).raw_binary(Binary::Or, any, test)
+    })
 }
 
 /// `shape` within the `span` of shape ids from `low` that `shapes` covers, and a bit of the

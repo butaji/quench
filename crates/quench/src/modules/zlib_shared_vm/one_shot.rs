@@ -6,6 +6,7 @@ use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 use super::buffers::{buffer_over, concat, create_buffer_too_large, empty_buffer};
 use super::processing::process_chunk_sync;
+use super::tables::THIRD_ARGUMENT_INDEX;
 use super::validation::{brand, invalid_type, is_function, out_of_range, require_function};
 use super::{Internal, internal};
 
@@ -53,8 +54,11 @@ pub(crate) fn sync_wrapper(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
 /// `asyncBufferWrapper(buffer, opts, callback)`, closing over the class.
 pub(crate) fn async_wrapper(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let class = c.host_function_data()?;
-    let (mut buffer, mut options, mut callback) =
-        (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (mut buffer, mut options, mut callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT_INDEX),
+    );
     if is_function(c, options) {
         callback = options;
         options = c.object_rooted()?;

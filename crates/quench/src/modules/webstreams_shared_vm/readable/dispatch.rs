@@ -30,6 +30,13 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         | Member::ControllerEnqueue
         | Member::ControllerError
         | Member::ControllerInspect => controller_member(c, this, args, member),
+        _ => member_rest(c, this, args, member),
+    }
+}
+
+/// The members of the callbacks, the iterators, the tee and `from`.
+fn member_rest(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+    match member {
         Member::ErrorFunction
         | Member::Nop
         | Member::Ignore
@@ -56,6 +63,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         | Member::FromCancel
         | Member::FromCanceled
         | Member::FromSyncNext => from_member(c, args, member),
+        _ => unreachable!("routed to the member groups"),
     }
 }
 

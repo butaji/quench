@@ -71,7 +71,11 @@ fn admitted(plans: ClosedPlans, decoder: Option<Decoder>) -> bool {
 
 /// Whether the plans admit the value rows: a number, `this`, an environment slot, an edge's value or a generic comparison.
 fn value_admitted(plans: ClosedPlans) -> bool {
-    plans.number.is_some() || plans.this || plans.slot.is_some() || plans.host.is_some() || plans.generic
+    plans.number.is_some()
+        || plans.this
+        || plans.slot.is_some()
+        || plans.host.is_some()
+        || plans.generic
 }
 
 /// Whether the plans admit the environment and frame-local rows: the caller's frame slots, a store, a slot or a cleanup.

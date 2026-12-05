@@ -124,7 +124,6 @@ pub trait Homes {
     fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, register: Register) -> ir::Value;
 }
 
-
 /// A guard a row emitted on a Static fact: the projection leaves residue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Residue;
@@ -220,7 +219,10 @@ fn optional_int_of(
         (word, Rep::Int32) => Some((word, None)),
         (word, Rep::Optional) => {
             let present = closed_code::optional_present(stage.builder, word);
-            Some((stage.builder.ins().ireduce(ir::types::I32, word), Some(present)))
+            Some((
+                stage.builder.ins().ireduce(ir::types::I32, word),
+                Some(present),
+            ))
         }
         _ => None,
     }

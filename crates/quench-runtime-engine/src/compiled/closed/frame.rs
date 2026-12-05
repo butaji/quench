@@ -33,7 +33,11 @@ impl<H: Homes> ClosedFrame<'_, H> {
     }
 
     /// `operand`'s word and representation: a register's from its home, a constant's by its value.
-    pub(super) fn operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<(ir::Value, Rep)> {
+    pub(super) fn operand(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: Operand,
+    ) -> Option<(ir::Value, Rep)> {
         if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant) {
             if let Some(constant) = self
                 .context
@@ -102,10 +106,15 @@ impl<H: Homes> ClosedFrame<'_, H> {
             return Some(());
         }
         let (record, place, widen) = self.slot_record(stage)?;
-        let value = if widen { widened(stage, value, place.held) } else { value };
+        let value = if widen {
+            widened(stage, value, place.held)
+        } else {
+            value
+        };
         staged::sealed::write(stage, record, place, value);
         Some(())
     }
+    /// The word of a register a row reads, or residue (and a placeholder) where no word holds it.
     pub(super) fn word(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
         match self.operand(stage, Operand::register(register)) {
             Some((word, _)) => word,

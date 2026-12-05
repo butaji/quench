@@ -85,3 +85,6 @@ pub(super) const UNSET_PARAMETER: u32 = u32::MAX;
 pub(super) const WRITE_STATE_SLOTS: f64 = 2.0;
 
 pub(super) const INTERNAL_ASSERTION_NOTE: &str = "This is caused by either a bug in Node.js or incorrect usage of Node.js internals.\nPlease open an issue with this stack trace at https://github.com/nodejs/node/issues\n";
+
+/// The position of a method's third argument: the callback most of them take.
+pub(super) const THIRD_ARGUMENT_INDEX: usize = 2;

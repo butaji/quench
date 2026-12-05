@@ -82,13 +82,7 @@ fn expand_template(
         }
         index += 1;
         let specifier = units[index];
-        let expansion = if *next + 1 < args.len() {
-            expand_specifier(c, options, prepared, specifier, args, next)?
-        } else if specifier == PERCENT {
-            Expansion::Percent
-        } else {
-            Expansion::Unknown
-        };
+        let expansion = specifier_expansion(c, options, prepared, specifier, args, next)?;
         match expansion {
             Expansion::Text(text) => {
                 last = write_text(output, units, last, index, &text);
@@ -102,6 +96,25 @@ fn expand_template(
         index += 1;
     }
     Ok(last)
+}
+
+/// What a specifier expands to: the argument it consumes while arguments remain, otherwise only
+/// `%%` is special and every other `%` is written as it is.
+fn specifier_expansion(
+    c: &mut Context<'_>,
+    options: Option<RootId>,
+    prepared: &mut Option<Options>,
+    specifier: u16,
+    args: &[RootId],
+    next: &mut usize,
+) -> Result<Expansion, RootedError> {
+    if *next + 1 < args.len() {
+        expand_specifier(c, options, prepared, specifier, args, next)
+    } else if specifier == PERCENT {
+        Ok(Expansion::Percent)
+    } else {
+        Ok(Expansion::Unknown)
+    }
 }
 
 /// Writes the text a specifier at `index` expands to, after the copied text that ends before

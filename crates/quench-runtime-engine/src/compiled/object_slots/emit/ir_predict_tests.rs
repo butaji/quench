@@ -15,9 +15,9 @@
 
 use super::tier_homomorphism_tests::EmitNumberFrame;
 use super::*;
-use cranelift_codegen::ir::AbiParam;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use cranelift_codegen::ir::AbiParam;
 use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction};
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{self as staged, Domain, NegativeZero, NumberOperation, Overflow};
@@ -56,8 +56,16 @@ struct Case {
 
 /// The two-operand rows on their common facts (the facts of the row's C twin, `c_twin_rows.txt`).
 fn binary_cases() -> Vec<Case> {
-    use Domain::{Float64, Int32};
     let (left, right, destination) = (Operand::register(0), Operand::register(1), DESTINATION);
+    let mut cases = binary_arithmetic_cases(left, right, destination);
+    cases.extend(binary_bitwise_cases(left, right, destination));
+    cases.extend(binary_extreme_cases(left, right, destination));
+    cases
+}
+
+/// The addition and the relations of the two-operand rows.
+fn binary_arithmetic_cases(left: Operand, right: Operand, destination: Register) -> Vec<Case> {
+    use Domain::{Float64, Int32};
     vec![
         Case {
             kinds: [Int32; 2],
@@ -96,17 +104,29 @@ fn binary_cases() -> Vec<Case> {
                 domain: Float64,
             },
         },
-        Case {
-            kinds: [Int32; 2],
-            facts: "And int32",
-            row: "NumberOperation::Bitwise",
-            operation: NumberOperation::Bitwise {
-                destination,
-                left,
-                right,
-                operation: NumberBitwise::And,
-            },
+    ]
+}
+
+/// The bitwise row of the two-operand rows.
+fn binary_bitwise_cases(left: Operand, right: Operand, destination: Register) -> Vec<Case> {
+    use Domain::Int32;
+    vec![Case {
+        kinds: [Int32; 2],
+        facts: "And int32",
+        row: "NumberOperation::Bitwise",
+        operation: NumberOperation::Bitwise {
+            destination,
+            left,
+            right,
+            operation: NumberBitwise::And,
         },
+    }]
+}
+
+/// The remainder, extreme and multiply rows of the two-operand rows.
+fn binary_extreme_cases(left: Operand, right: Operand, destination: Register) -> Vec<Case> {
+    use Domain::{Float64, Int32};
+    vec![
         Case {
             kinds: [Int32; 2],
             facts: "int32, divisor unproven, -0 leaves",
@@ -146,8 +166,15 @@ fn binary_cases() -> Vec<Case> {
 
 /// The one-operand rows on their common facts.
 fn unary_cases() -> Vec<Case> {
-    use Domain::{Float64, Int32};
     let (source, destination) = (Operand::register(0), DESTINATION);
+    let mut cases = unary_integer_cases(source, destination);
+    cases.extend(unary_numeric_cases(source, destination));
+    cases
+}
+
+/// The integer one-operand rows (increment, negate, bitwise not, numeric conversion).
+fn unary_integer_cases(source: Operand, destination: Register) -> Vec<Case> {
+    use Domain::Int32;
     vec![
         Case {
             kinds: [Int32; 2],
@@ -180,6 +207,13 @@ fn unary_cases() -> Vec<Case> {
                 source,
             },
         },
+    ]
+}
+
+/// The conversion, square root and table rows of the one-operand rows.
+fn unary_numeric_cases(source: Operand, destination: Register) -> Vec<Case> {
+    use Domain::{Float64, Int32};
+    vec![
         Case {
             kinds: [Int32; 2],
             facts: "int32",
@@ -214,6 +248,24 @@ fn unary_cases() -> Vec<Case> {
     ]
 }
 
+/// The signature of a harness over operands of `kinds` and a result pointer.
+fn harness_signature(isa: &dyn cranelift_codegen::isa::TargetIsa, kinds: [Domain; 2]) -> Signature {
+    let home = |kind: Domain| {
+        if kind == Domain::Int32 {
+            types::I32
+        } else {
+            types::F64
+        }
+    };
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.extend([
+        AbiParam::new(home(kinds[0])),
+        AbiParam::new(home(kinds[1])),
+        AbiParam::new(types::I64),
+    ]);
+    signature
+}
+
 /// The word a row defined, or why it defined none on its facts.
 fn defined(
     stage: &mut Emit<'_, '_>,
@@ -242,20 +294,8 @@ fn compiled(
     operation: Option<NumberOperation>,
     kinds: [Domain; 2],
 ) -> Result<Vec<u8>, String> {
-    let home = |kind: Domain| {
-        if kind == Domain::Int32 {
-            types::I32
-        } else {
-            types::F64
-        }
-    };
-    let mut signature = Signature::new(isa.default_call_conv());
-    signature.params.extend([
-        AbiParam::new(home(kinds[0])),
-        AbiParam::new(home(kinds[1])),
-        AbiParam::new(types::I64),
-    ]);
-    let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
+    let mut native =
+        ir::Function::with_name_signature(UserFuncName::user(0, 0), harness_signature(isa, kinds));
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut native, &mut context);
     let entry = builder.create_block();

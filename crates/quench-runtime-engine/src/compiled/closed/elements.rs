@@ -81,7 +81,13 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 through,
             } => {
                 let array = self.word(stage, base);
-                Some(optional_element(stage, array, (element, index), (present, absent), through))
+                Some(optional_element(
+                    stage,
+                    array,
+                    (element, index),
+                    (present, absent),
+                    through,
+                ))
             }
             ElementAt::Through { values, element } => self.keyed_read(stage, values, key, element),
         }
@@ -131,7 +137,9 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         let (word, rep) = self.operand(stage, Operand::register(value))?;
         let word = match (rep, store.place.held) {
             // An int32-or-absent value in a binary64 element is the Number it reads as.
-            (Rep::Optional, staged::sealed::Held::Float64) => closed_code::optional_as_number(stage.builder, word),
+            (Rep::Optional, staged::sealed::Held::Float64) => {
+                closed_code::optional_as_number(stage.builder, word)
+            }
             _ if store.widen => widened(stage, word, store.place.held),
             _ => word,
         };

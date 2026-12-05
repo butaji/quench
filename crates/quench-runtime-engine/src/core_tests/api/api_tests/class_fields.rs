@@ -16,10 +16,7 @@ fn constructors_whose_fields_make_functions_keep_valid_layouts() {
     );
 }
 
-#[test]
-fn regression_instance_initializers_precede_defaults_in_the_class_scope() {
-    assert_output_in_execution_modes(
-        r#"
+const INSTANCE_INITIALIZER_SOURCE: &str = r#"
             var scope = 'outer', body = 'outer-body', events = [];
             class Base {
                 #private = (events.push('private'), 'hello');
@@ -68,8 +65,9 @@ fn regression_instance_initializers_precede_defaults_in_the_class_scope() {
                 constructor(value = this.public) { super(value); }
             }
             try { new Early(); } catch (error) { print(error.name); }
-            "#,
-        &[
+            "#;
+
+const INSTANCE_INITIALIZER_OUTPUT: &[&str] = &[
             "hello",
             "method",
             "private,public,eval,default,method-default,body",
@@ -90,13 +88,14 @@ fn regression_instance_initializers_precede_defaults_in_the_class_scope() {
             "true",
             "0",
             "ReferenceError",
-        ],
-    );
-}
+];
 
 #[test]
-fn regression_auto_accessor_backing_fields_preserve_static_order_and_private_identity() {
-    let source = r#"var log=[], symbol=Symbol('slot'), key={ [Symbol.toPrimitive]() {log.push('key');return 'computed';} }; class Base {static base=7;}
+fn regression_instance_initializers_precede_defaults_in_the_class_scope() {
+    assert_output_in_execution_modes(INSTANCE_INITIALIZER_SOURCE, INSTANCE_INITIALIZER_OUTPUT);
+}
+
+const AUTO_ACCESSOR_SOURCE: &str = r#"var log=[], symbol=Symbol('slot'), key={ [Symbol.toPrimitive]() {log.push('key');return 'computed';} }; class Base {static base=7;}
 class C extends Base {
  static before=log.push('before');
  static accessor x=(log.push('x'),11);
@@ -132,11 +131,42 @@ class Names {
 }
 print(Names.plain.name==='plain'); print(Names[symbol].name==='[slot]'); print(Names.read()==='#secret'); print(new Names()[symbol].name==='[slot]');
 "#;
+const AUTO_ACCESSOR_OUTPUT: &[&str] = &[
+    "key|before|x|computed|41|after",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+];
+
+#[test]
+fn regression_auto_accessor_backing_fields_preserve_static_order_and_private_identity() {
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        let program = compile(source, "auto-accessors.js").unwrap();
+        let program = compile(AUTO_ACCESSOR_SOURCE, "auto-accessors.js").unwrap();
         let path =
             std::env::temp_dir().join(format!("quench-auto-accessors-{}", std::process::id()));
         program.write_binary(&path).unwrap();
@@ -147,37 +177,7 @@ print(Names.plain.name==='plain'); print(Names[symbol].name==='[slot]'); print(N
             let output = host.clone();
             let mut runtime = Runtime::new(host);
             runtime.execute(&program).unwrap();
-            assert_eq!(
-                output.lines().as_slice(),
-                &[
-                    "key|before|x|computed|41|after",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true"
-                ]
-            );
+            assert_eq!(output.lines().as_slice(), AUTO_ACCESSOR_OUTPUT);
         }
     }
 }

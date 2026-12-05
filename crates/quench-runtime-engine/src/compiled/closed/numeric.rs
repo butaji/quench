@@ -9,14 +9,8 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         stage: &mut Emit<'_, '_>,
         operand: Operand,
     ) -> Option<(ir::Value, Option<ir::Value>)> {
-        match self.operand(stage, operand)? {
-            (word, Rep::Int32) => Some((word, None)),
-            (word, Rep::Optional) => {
-                let present = closed_code::optional_present(stage.builder, word);
-                Some((stage.builder.ins().ireduce(ir::types::I32, word), Some(present)))
-            }
-            _ => None,
-        }
+        let word = self.operand(stage, operand)?;
+        optional_int_of(stage, word)
     }
 
     /// Two direct objects or `null`s by their types (`object_or_null`): their words compare by identity.
@@ -38,15 +32,18 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         else {
             return None;
         };
-        let numbers = [left, right].iter().all(|rep| matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional));
+        let numbers = [left, right]
+            .iter()
+            .all(|rep| matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional));
         if numbers && self.plans.absence == Absence::Equal {
             return Some(PairFact::Absent);
         }
         match (left, right) {
             (Rep::Int32, Rep::Int32) => Some(PairFact::Number(staged::Domain::Int32)),
-            (Rep::Int32 | Rep::Float64 | Rep::Optional, Rep::Int32 | Rep::Float64 | Rep::Optional) => {
-                Some(PairFact::Number(staged::Domain::Float64))
-            }
+            (
+                Rep::Int32 | Rep::Float64 | Rep::Optional,
+                Rep::Int32 | Rep::Float64 | Rep::Optional,
+            ) => Some(PairFact::Number(staged::Domain::Float64)),
             (Rep::Word, Rep::Word) | (Rep::Byte, Rep::Byte) => Some(PairFact::Identity),
             _ => None,
         }
@@ -67,7 +64,11 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             })
         };
         let (left, right) = (number(operands[0])?, number(operands[1])?);
-        Some(closed_code::absent_equal(stage.builder, [left, right], strict))
+        Some(closed_code::absent_equal(
+            stage.builder,
+            [left, right],
+            strict,
+        ))
     }
     /// An int32 operand by its Static fact; a binary64 one is no int32 by its fact, and the row that
     /// asks for one leaves (the caller's facts named the wrong domain).
@@ -93,16 +94,8 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         operand: Operand,
         _miss: ir::Block,
     ) -> Option<Int32<ir::Value>> {
-        let word = match self.operand(stage, operand)? {
-            (word, Rep::Int32) => word,
-            (word, Rep::Float64) if self.plans.truncated => {
-                quench_runtime::staged::int32::truncated_int32(stage, word)
-            }
-            (word, Rep::Float64) => quench_runtime::staged::int32::int32_of_double(stage, word),
-            // ToInt32 of `undefined` and `null` is 0, the low half of their word (`closed_code::ABSENT_INT32`).
-            (word, Rep::Optional) => stage.builder.ins().ireduce(ir::types::I32, word),
-            _ => return None,
-        };
+        let operand = self.operand(stage, operand)?;
+        let word = int32_word(stage, self.plans.truncated, operand)?;
         Some(Int32::by_fact(word, IntFact::int32_home()))
     }
     /// A Number operand by its Static fact: a binary64 as itself, an int32 widened exactly.

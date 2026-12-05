@@ -10,14 +10,16 @@ use quench_runtime::{RootId, RootedError};
 use super::buffers::empty_buffer;
 use super::families::max_flush;
 use super::processing::{byte_length, close_handle, process_chunk, process_chunk_sync};
-use super::tables::{BYTES_READ_DEPRECATION, BYTES_READ_GET_WARNING, BYTES_READ_SET_WARNING};
+use super::tables::{
+    BYTES_READ_DEPRECATION, BYTES_READ_GET_WARNING, BYTES_READ_SET_WARNING, THIRD_ARGUMENT_INDEX,
+};
 use super::validation::{in_range_or, internal_assertion, is_function, require_function};
 use super::{Internal, internal};
 
 /// `_transform(chunk, encoding, cb)`: a flush chunk carries its own flag, and the last
 /// chunk also the finishing one.
 pub(crate) fn transform(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (chunk, callback) = (arg(c, args, 0), arg(c, args, 2));
+    let (chunk, callback) = (arg(c, args, 0), arg(c, args, THIRD_ARGUMENT_INDEX));
     let mut flush = number(c, this, "_defaultFlushFlag")?;
     let key = internal(c, Internal::FlushFlag)?;
     let carried = c.get_property_rooted(chunk, key)?;
@@ -38,7 +40,11 @@ pub(crate) fn transform(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
 /// `_processChunk(chunk, flushFlag, cb)`: the asynchronous form with a callback, else the
 /// synchronous one.
 pub(crate) fn process_chunk_method(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (chunk, flush, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (chunk, flush, callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT_INDEX),
+    );
     if is_function(c, callback) {
         process_chunk(c, this, chunk, flush, callback)?;
         Ok(c.undefined())
@@ -128,7 +134,11 @@ pub(crate) fn reset(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome 
 
 /// `params(level, strategy, callback)`: change them after a sync flush.
 pub(crate) fn params(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (level, strategy, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (level, strategy, callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT_INDEX),
+    );
     in_range_or(
         c,
         level,

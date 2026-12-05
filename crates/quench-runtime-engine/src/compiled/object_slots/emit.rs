@@ -114,7 +114,6 @@ quench_runtime::projection!(Emit<'_, '_> => Emit);
 #[path = "emit/stage.rs"]
 mod stage;
 
-
 impl FlowStage for Emit<'_, '_> {
     type Block = ir::Block;
     type Signature = ir::SigRef;

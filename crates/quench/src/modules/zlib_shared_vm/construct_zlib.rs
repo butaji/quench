@@ -108,13 +108,20 @@ pub(super) fn initialize_zlib(
     let state = write_state(c)?;
     put(c, this, "_writeState", state)?;
     let callback = internal(c, Internal::ProcessCallback)?;
-    let values = [window_bits, level, memory_level, strategy].map(|value| c.number(value));
+    let [window_bits_arg, level_arg, memory_arg, strategy_arg] =
+        [window_bits, level, memory_level, strategy].map(|value| c.number(value));
     call_method(
         c,
         handle,
         "init",
         &[
-            values[0], values[1], values[2], values[3], state, callback, dictionary,
+            window_bits_arg,
+            level_arg,
+            memory_arg,
+            strategy_arg,
+            state,
+            callback,
+            dictionary,
         ],
     )?;
     initialize_base(c, this, options, handle, Family::Zlib)?;

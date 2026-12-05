@@ -37,7 +37,7 @@ fn regression_repeated_class_and_object_evaluations_own_their_home_bindings() {
     );
 }
 
-const SUPER_CONSTRUCTOR_ORDER_SOURCE: &str = r#""
+const SUPER_CONSTRUCTOR_ORDER_SOURCE: &str = r#"
                 var events = [];
                 function Base(value) { events.push('base'); this.value = value; this.target = new.target; }
                 class Direct extends Base {
@@ -203,7 +203,7 @@ fn regression_strict_eval_retains_method_and_private_syntax_context() {
     );
 }
 
-const CLASS_ORIGINAL_SOURCE_PROGRAM: &str = r#""
+const CLASS_ORIGINAL_SOURCE_PROGRAM: &str = r#"
 print((class {}).toString());print(((class {})).toString());
 var Named=class /* before name */ Named /* before body */ { /* inside */ };
 print(Named.toString());
@@ -218,7 +218,7 @@ var First=(class {});var text=First.toString();var Second=(class {x=1;});print(F
 var ctor=(class {});ctor.name='changed';print(ctor.toString());
 "#;
 
-const EVAL_ORIGINAL_SOURCE_PROGRAM: &str = r#""
+const EVAL_ORIGINAL_SOURCE_PROGRAM: &str = r#"
 print(eval('1 /* between */ + 2'));
 print((0,eval)('1 /* between */ + 2'));
 print(eval('/* leading */ (function f(){ /* body */ return 1;})').toString());
@@ -311,7 +311,7 @@ class Invalid extends Base {constructor(){
     );
 }
 
-const COMMENTED_EVAL_SUPER_HOME_SOURCE: &str = r#""
+const COMMENTED_EVAL_SUPER_HOME_SOURCE: &str = r#"
     class B {get value(){return this.marker;}}
     class D extends B {
      constructor(){super();this.marker=42;}

@@ -59,19 +59,8 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// not 0; a binary64's whether it is neither 0 nor NaN (`number_machine::number_truthy`); a value the build holds
     /// whole has no word here.
     fn truthiness(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> Option<ir::Value> {
-        match self.operand(stage, Operand::register(register))? {
-            (word, Rep::Byte) => Some(word),
-            (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
-            // An absent int32's word has a low half of 0 (`closed_code::ABSENT_INT32`), so the low half decides.
-            (word, Rep::Optional) => {
-                let int32 = stage.builder.ins().ireduce(ir::types::I32, word);
-                Some(stage.ne_imm(int32, 0u64))
-            }
-            (number, Rep::Float64) => Some(quench_runtime::staged::number_machine::number_truthy(
-                stage, number,
-            )),
-            (_, Rep::Static) => None,
-        }
+        let operand = self.operand(stage, Operand::register(register))?;
+        truthy(stage, operand)
     }
     fn branch(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> Flow {
         Flow::Branch(condition)
@@ -132,7 +121,11 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         value: ir::Value,
     ) -> Option<()> {
         let write = self.plans.element_write?;
-        let value = if write.widen { widened(stage, value, write.place.held) } else { value };
+        let value = if write.widen {
+            widened(stage, value, write.place.held)
+        } else {
+            value
+        };
         staged::sealed::write_element(stage, array, write.place, value);
         if let Some(kept) = write.kept {
             stage.builder.def_var(kept, value)
