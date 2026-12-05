@@ -6,7 +6,7 @@
 use super::kinds::{Call, Context, Intrinsic, Val, operand, register};
 use super::trails::{self, LeTable};
 use oxc_ast::ast::BinaryOperator as B;
-use quench_runtime::bytecode::{ConstructArguments, Operand, Traits, WideInstruction};
+use quench_runtime::bytecode::{ConstructArguments, Operand, RegisterWindow, Traits, WideInstruction};
 use quench_runtime::typed_ir::IntRange;
 use std::borrow::Cow;
 
@@ -130,15 +130,12 @@ impl Facts {
     }
 
     /// Joins `value` into field `atom` of `class`, which gains the field at its end. A concatenation is stored as the
-    /// string value it makes (`Emitter::converted_store`): a field holds one word, not its captured pieces.
+    /// string value it makes (`Val::as_word`, `Emitter::converted_store`).
     pub(super) fn store_field(&mut self, class: u32, atom: u32, value: &Val) {
         let Some(fields) = self.classes.get_mut(class as usize) else {
             return;
         };
-        let value = &match value {
-            Val::Concat(_) => Val::Str,
-            value => value.clone(),
-        };
+        let value = &value.as_word();
         match fields.iter_mut().find(|(field, _)| *field == atom) {
             Some((_, kind)) => *kind = kind.join(value),
             None => fields.push((atom, value.clone())),
@@ -662,17 +659,7 @@ pub(super) fn construct(
             }
             return Ok(Val::Array(site.0, site.1));
         }
-        // `new Error(message)`: an error record whose message is the message's text (`Emitter::failure`).
-        Val::Constructor(Intrinsic::Error | Intrinsic::TypeError | Intrinsic::RangeError)
-            if window.count <= 1 =>
-        {
-            return match (window.count, register(state, window.base)) {
-                (0, _) => Ok(Val::Failure),
-                (_, Ok(Val::Unset)) => Ok(Val::Unset),
-                (_, Ok(message)) if super::ops::printable(&message).is_ok() => Ok(Val::Failure),
-                (_, message) => Err(format!("an error of the message {message:?}")),
-            };
-        }
+        Val::Constructor(intrinsic) if ERRORS.contains(&intrinsic) => return failure(state, window),
         Val::Constructor(Intrinsic::Object) if window.count == 0 => {
             return cx
                 .bodies
@@ -692,6 +679,20 @@ pub(super) fn construct(
     seed_defaults(facts, cx.bodies.origin(body), body);
     calls.push((body, arguments, Val::Object(body), site));
     Ok(Val::Object(body))
+}
+
+/// The error constructors whose record the residual builds (`Emitter::failure`).
+pub(super) const ERRORS: [Intrinsic; 3] = [Intrinsic::Error, Intrinsic::TypeError, Intrinsic::RangeError];
+
+/// `new Error(message)`, and `Error(message)`, which constructs as `new` does (ECMA-262 §20.5.1.1): an error record
+/// whose message is the message's text (`Emitter::failure`).
+pub(super) fn failure(state: &[Val], window: RegisterWindow) -> Result<Val, String> {
+    match (window.count, register(state, window.base)) {
+        (0, _) => Ok(Val::Failure),
+        (1, Ok(Val::Unset)) => Ok(Val::Unset),
+        (1, Ok(message)) if super::ops::printable(&message).is_ok() => Ok(Val::Failure),
+        (_, message) => Err(format!("an error of the message {message:?}")),
+    }
 }
 
 /// A copy's object starts with the fields its prototype holds `null` for, as its original's do (`Facts::defaults`).

@@ -426,8 +426,13 @@ fn emit_function(
     kinds: &FunctionKinds,
 ) -> Result<(ir::Function, Provenance), String> {
     match emit_with(module, data, context, index, kinds, true) {
-        // The aborted attempt may leave its builder context dirty: the retry starts from a fresh one.
-        Err(_) => emit_with(module, data, &mut FunctionBuilderContext::new(), index, kinds, false),
+        // The aborted attempt leaves the shared builder context and the data's symbols of the thrown-away function
+        // dirty: the retry, and every function after it, starts from fresh ones.
+        Err(_) => {
+            *context = FunctionBuilderContext::new();
+            data.forget_symbols();
+            emit_with(module, data, context, index, kinds, false)
+        }
         emitted => emitted,
     }
 }

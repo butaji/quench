@@ -7,7 +7,8 @@ use super::kinds::{
 use super::reals;
 use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
-use quench_runtime::bytecode::{Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Traits, WideInstruction};
+use quench_layers::engine::closed::Absence;
 use quench_runtime::staged::meaning_residual::{
     is_argument_get_opcode, is_arguments_length_opcode, is_binary_opcode, is_get_field_opcode,
     is_get_index_opcode, is_inc_dec_opcode, is_load_const_opcode, is_load_this_opcode,
@@ -290,6 +291,28 @@ pub(super) fn null_relation(operator: u32, left: &Val, right: &Val) -> bool {
     relational && matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other))
 }
 
+/// The equality operators, which tell `undefined` and `null` from a Number by identity.
+const EQUALITIES: [B; 4] = [B::StrictEquality, B::StrictInequality, B::Equality, B::Inequality];
+
+/// Whether a numeric kind may hold `undefined` or `null` (`Val::Optional`, `Val::NumberOptional`).
+fn may_be_absent(kind: &Val) -> bool {
+    matches!(kind, Val::Optional(..) | Val::NumberOptional(_))
+}
+
+/// How the operator of `instruction` reads its operands that may be absent (`closed::Absence`): an equality of two
+/// such operands by the absence-aware equality, any other operator `null` as 0 where an operand may hold it, else
+/// absent as NaN.
+pub(super) fn absence(instruction: WideInstruction, operands: [&Val; 2]) -> Absence {
+    let equality = instruction.op().immediate_role() == ImmediateRole::BinaryOperator
+        && EQUALITIES.iter().any(|op| *op as u32 == instruction.binary_operator());
+    let null = operands.iter().any(|kind| matches!(kind, Val::NumberOptional(true) | Val::Optional(_, true)));
+    match equality {
+        true if operands.iter().all(|kind| may_be_absent(kind)) => Absence::Equal,
+        false if null => Absence::NullZero,
+        _ => Absence::Nan,
+    }
+}
+
 pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, String> {
     if *left == Val::Unset || *right == Val::Unset {
         return Ok(0);
@@ -344,8 +367,10 @@ pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
     ];
     match kind {
         Val::Date if !by_identity.iter().any(|op| *op as u32 == operator) => Val::Number,
-        // An int32 or `undefined` (NaN) as an operator that reads `undefined` as NaN reads it (`Val::Optional`).
-        Val::Optional(_, false) | Val::NumberOptional(false)
+        // An int32 or `undefined` (NaN) as an operator that reads `undefined` as NaN reads it (`Val::Optional`); a
+        // binary64 Number-or-absent holds `null` apart (`closed_code::NULL_NUMBER`), which the row reads as 0
+        // (`absence`).
+        Val::Optional(..) | Val::NumberOptional(_)
             if !by_identity.iter().any(|op| *op as u32 == operator) =>
         {
             Val::Number
@@ -380,14 +405,14 @@ pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val)
     ];
     let adds = |kind: &Val, other: &Val| {
         operator == B::Addition as u32
-            && matches!(kind, Val::Optional(_, false) | Val::NumberOptional(false))
-            && !matches!(other, Val::Date | Val::Optional(_, true) | Val::NumberOptional(true))
+            && matches!(kind, Val::Optional(..) | Val::NumberOptional(_))
+            && !matches!(other, Val::Date)
             && numeric(B::Subtraction as u32, other).rank().is_some()
     };
     let equals = |kind: &Val, other: &Val| {
         equalities.iter().any(|op| *op as u32 == operator)
             && matches!(kind, Val::Optional(..) | Val::NumberOptional(_))
-            && other.rank().is_some()
+            && (other.rank().is_some() || may_be_absent(other))
     };
     let as_number = |kind: Val, other: &Val| {
         if adds(&kind, other) || equals(&kind, other) {
@@ -1352,6 +1377,8 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         | Val::Length(_)
         | Val::Below(..)
         | Val::Argument
+        | Val::Optional(..)
+        | Val::NumberOptional(_)
         | Val::Bytes => {
             vec![Piece::Value {
                 pc: pc as u32,
@@ -1478,6 +1505,9 @@ pub(super) fn call(
                 )),
             }
         }
+        Val::Constructor(intrinsic) if super::heap::ERRORS.contains(&intrinsic) => {
+            super::heap::failure(state, window)
+        }
         // `String(value)` of a primitive is its text: the value as a concatenation's one part (`pieces_of`).
         Val::Constructor(Intrinsic::String) => match arguments.first() {
             None => Ok(Val::Text("".into())),
@@ -1532,7 +1562,9 @@ pub(super) fn call(
                 value if value.string() || value.held_bytes() => &Val::Str,
                 value => value,
             };
-            if value.rank().is_none() && !value.is_pointer() && *value != Val::Unset {
+            // A number that may be absent is pushed as the word that keeps `undefined` and `null` apart
+            // (`Emitter::pushed_word`).
+            if !value.numeric_or_undefined() && !value.is_pointer() && *value != Val::Unset {
                 return Err(format!("a push of {value:?}"));
             }
             out.facts.push(site, value);

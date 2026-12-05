@@ -5,7 +5,7 @@
 //! builder: every instruction it wants is one of these or a row, so a hand-written handler does not compile.
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use cranelift_codegen::ir::{InstBuilder, condcodes::IntCC};
+use cranelift_codegen::ir::{InstBuilder, condcodes::FloatCC, condcodes::IntCC};
 use cranelift_frontend::FunctionBuilder;
 
 pub mod frontend;
@@ -48,9 +48,39 @@ pub fn present(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Valu
 /// and `null`) and its truthiness read the low half alone.
 pub const ABSENT_INT32: i64 = i64::MIN;
 
+/// The word an int32-or-absent value holds `null` as, apart from `undefined`'s (`ABSENT_INT32`): no sign-extended
+/// int32 either, with a low half of 0 too, so ToInt32 and truthiness read it as `undefined`'s; a relation and
+/// arithmetic read it as 0 (`optional_null_zero`).
+pub const NULL_INT32: i64 = i64::MIN + (1 << 32);
+
+/// The binary64 a Number-or-absent value holds `null` as: a quiet NaN of its own payload, so the word tells `null`
+/// (which a relation and arithmetic read as 0) from `undefined` (the canonical NaN, read as NaN), and every equality
+/// with a Number is false for both, as NaN's is. No Number the residual computes carries this payload: its NaNs are
+/// the canonical one, and it declines the typed arrays that could build another.
+pub const NULL_NUMBER: u64 = quench_runtime::staged::value_encoding::ValueLayout::CANONICAL_NAN | 1;
+
+/// The Number a relation or arithmetic reads an int32-or-absent word as: its int32, 0 for `null` (`NULL_INT32`, whose
+/// low half is 0), NaN for `undefined`.
+pub fn optional_null_zero(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
+    let int32 = builder.ins().ireduce(ir::types::I32, word);
+    let number = builder.ins().fcvt_from_sint(ir::types::F64, int32);
+    let nan = builder.ins().f64const(f64::NAN);
+    let undefined = builder.ins().icmp_imm_s(IntCC::Equal, word, ABSENT_INT32);
+    builder.ins().select(undefined, nan, number)
+}
+
+/// The Number a relation or arithmetic reads a Number-or-absent binary64 `number` as: 0 where it holds `null`
+/// (`NULL_NUMBER`), else itself (`undefined`'s NaN stays NaN).
+pub fn null_as_zero(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value {
+    let null = null_number(builder, number);
+    let zero = builder.ins().f64const(0.0);
+    builder.ins().select(null, zero, number)
+}
+
 /// Whether an int32-or-absent word (`ABSENT_INT32`) holds an int32.
 pub fn optional_present(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
-    builder.ins().icmp_imm_s(IntCC::NotEqual, word, ABSENT_INT32)
+    // A sign-extended int32 is at least `i32::MIN`; both absent words lie below it.
+    builder.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, word, i64::from(i32::MIN))
 }
 
 /// An int32-or-absent word as the Number it reads as: its int32, or NaN for `undefined` (and for `null` where an
@@ -63,13 +93,54 @@ pub fn optional_number(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir
     builder.ins().select(present, number, nan)
 }
 
-/// A binary64 that holds an int32 or NaN for an absent value as the int32-or-absent word (`ABSENT_INT32`).
+/// A binary64 that holds an int32 or NaN for an absent value as the int32-or-absent word: `null`'s NaN
+/// (`NULL_NUMBER`) as `NULL_INT32`, any other NaN as `undefined`'s `ABSENT_INT32`.
 pub fn optional_of_number(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value {
     let int32 = builder.ins().fcvt_to_sint_sat(ir::types::I32, number);
     let word = builder.ins().sextend(ir::types::I64, int32);
-    let absent = builder.ins().iconst(ir::types::I64, ABSENT_INT32);
+    let null = null_number(builder, number);
+    let (null_word, undefined_word) =
+        (builder.ins().iconst(ir::types::I64, NULL_INT32), builder.ins().iconst(ir::types::I64, ABSENT_INT32));
+    let absent = builder.ins().select(null, null_word, undefined_word);
     let present = present(builder, number);
     builder.ins().select(present, word, absent)
+}
+
+/// The IEEE bits of the binary64 `number`, which tell `undefined`'s NaN from `null`'s (`NULL_NUMBER`).
+pub fn number_bits(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value {
+    builder.ins().bitcast(ir::types::I64, cranelift_codegen::ir::MemFlagsData::new(), number)
+}
+
+/// Whether the Number-or-absent binary64 `number` is `null` (`NULL_NUMBER`).
+pub fn null_number(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value {
+    let bits = number_bits(builder, number);
+    builder.ins().icmp_imm_u(IntCC::Equal, bits, NULL_NUMBER as i64)
+}
+
+/// Whether two Number-or-absent binary64s are equal, strictly or loosely: equal numbers (NaN is no number such a value
+/// holds), or, strictly, one absent value twice (its NaN's bits, `undefined`'s or `null`'s `NULL_NUMBER`), loosely,
+/// any two absent values (`undefined == null`).
+pub fn absent_equal(builder: &mut FunctionBuilder<'_>, [left, right]: [ir::Value; 2], strict: bool) -> ir::Value {
+    let numbers = builder.ins().fcmp(FloatCC::Equal, left, right);
+    let absent = if strict {
+        let bits = [number_bits(builder, left), number_bits(builder, right)];
+        builder.ins().icmp(IntCC::Equal, bits[0], bits[1])
+    } else {
+        let (left_absent, right_absent) =
+            (builder.ins().fcmp(FloatCC::Unordered, left, left), builder.ins().fcmp(FloatCC::Unordered, right, right));
+        builder.ins().band(left_absent, right_absent)
+    };
+    builder.ins().bor(numbers, absent)
+}
+
+/// An int32-or-absent word as the binary64 Number-or-absent value that holds it: its int32, `null`'s NaN
+/// (`NULL_NUMBER`) for `NULL_INT32`, `undefined`'s for `ABSENT_INT32`. A conversion of the value, which keeps `null`
+/// apart, where `optional_number` is a read of it.
+pub fn optional_as_number(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
+    let number = optional_number(builder, word);
+    let null = builder.ins().icmp_imm_s(IntCC::Equal, word, NULL_INT32);
+    let null_number = builder.ins().f64const(f64::from_bits(NULL_NUMBER));
+    builder.ins().select(null, null_number, number)
 }
 
 /// An int32 as the 64-bit integer an edge row's ABI takes.

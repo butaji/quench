@@ -350,7 +350,7 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(
 ) -> Option<S::Cond> {
     #[cfg(not(stencil_build))]
     if let Some(fact) = frame.static_operands(stage, [left, right]) {
-        return statically_equal(stage, frame, [left, right], fact, negated);
+        return statically_equal(stage, frame, [left, right], fact, (strict, negated));
     }
     let words = [
         frame.operand_word(stage, left)?,
@@ -405,6 +405,9 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(
 pub enum PairFact {
     Number(Domain),
     Identity,
+    /// Two numbers each of which may be `undefined` or `null` instead: an equality compares them as numbers, or as
+    /// absent values, which no number equals (`NumericFrame::absent_equal`).
+    Absent,
 }
 
 /// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `negated`.
@@ -415,7 +418,7 @@ fn statically_equal<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     [left, right]: [Operand; 2],
     fact: PairFact,
-    negated: bool,
+    (strict, negated): (bool, bool),
 ) -> Option<S::Cond> {
     let relation = if negated {
         NumberRelation::NotEqual
@@ -434,6 +437,10 @@ fn statically_equal<S: NumericStage, F: NumericFrame<S>>(
                 ];
                 stage.eq(words[0], words[1])
             };
+            Some(if negated { stage.not(equal) } else { equal })
+        }
+        PairFact::Absent => {
+            let equal = frame.absent_equal(stage, [left, right], strict)?;
             Some(if negated { stage.not(equal) } else { equal })
         }
     }
