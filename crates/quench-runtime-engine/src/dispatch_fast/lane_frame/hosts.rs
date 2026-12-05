@@ -12,7 +12,8 @@ pub(super) struct LaneHost {
     pub(super) delete: PropertyDeleter,
     pub(super) read_name: NameReader,
     /// The `typeof` kind of a heap value, as the VM names it (`typeof_kind`), for a staged `typeof` row.
-    pub(super) type_of: unsafe fn(*mut (), Value) -> Option<quench_runtime::staged::value::TypeofKind>,
+    pub(super) type_of:
+        unsafe fn(*mut (), Value) -> Option<quench_runtime::staged::value::TypeofKind>,
     /// The interned `typeof` result string of a name index in `TYPEOF_NAMES` (`typeof_names`).
     pub(super) typeof_name: unsafe fn(*mut (), u64) -> Option<Value>,
     /// SetFunctionName of a function to a program atom through a cache site (`Vm::set_function_name`).
@@ -55,7 +56,15 @@ pub(super) struct ScopeReads {
     pub(super) site: u16,
     /// The by-name read of the atom into the destination and, for a call, its receiver; the load's
     /// global-read cache site (`site`).
-    pub(super) name: unsafe fn(*mut (), Registers, super::super::Ip, u32, Register, Option<Register>, u16) -> bool,
+    pub(super) name: unsafe fn(
+        *mut (),
+        Registers,
+        super::super::Ip,
+        u32,
+        Register,
+        Option<Register>,
+        u16,
+    ) -> bool,
     /// The store of a word to the atom's `with` object.
     pub(super) store: unsafe fn(*mut (), Registers, super::super::Ip, u32, u64) -> bool,
     /// The store of a word to the window's local slot's `with` object.
@@ -145,7 +154,11 @@ impl Decisions {
 
 /// `Decisions::instance`, recorded here as well as read (`proved_instanceof`) since the lane decides every steady `instanceof`. A named fn, not a closure, so rows in every shard inline it (earley-boyer +2.4% Ir otherwise).
 #[inline(always)]
-pub(super) fn instance_decision(context: *mut (), value: Value, constructor: Value) -> Option<bool> {
+pub(super) fn instance_decision(
+    context: *mut (),
+    value: Value,
+    constructor: Value,
+) -> Option<bool> {
     let machine = unsafe { vm(context.cast::<LaneContext>()) };
     machine
         .record_instanceof(value, constructor)
@@ -173,7 +186,8 @@ pub(super) struct FieldStores {
     pub(super) hinted_own: fn(*mut (), Value, u32, Value, quench_runtime::vm::FieldCache) -> bool,
     /// The VM's store through the site's polymorphic entries (`polymorphic_own_field_store_hit`),
     /// the own entry it hit, which the record's hint takes.
-    pub(super) polymorphic: fn(*mut (), Value, u32, u16, Value) -> Option<quench_runtime::vm::FieldCache>,
+    pub(super) polymorphic:
+        fn(*mut (), Value, u32, u16, Value) -> Option<quench_runtime::vm::FieldCache>,
     /// The VM's general cached write (`cached_field_write_hit`) of a public name, noting its
     /// allocation; a private name leaves to its own path.
     pub(super) general: fn(*mut (), Value, u32, u16, Value) -> bool,
@@ -219,98 +233,167 @@ impl FieldStores {
     pub(super) fn of(cx: *mut LaneContext) -> Self {
         Self {
             context: cx.cast(),
-            own: |context, object, atom, site, value| {
-                let cx = context.cast::<LaneContext>();
-                let vm = unsafe { vm(cx) };
-                // SAFETY: the context's program outlives the lane run.
-                let code = unsafe { &*(*cx).code };
-                if !vm.primary_own_field_store_hit::<true>(
-                    code,
-                    object,
-                    atom,
-                    value,
-                    site,
-                    quench_runtime::tier_surface::PropertyStoreLayout::MayWiden,
-                ) {
-                    return None;
-                }
-                Some(vm.form_hint(vm.field_cache_entry(site), object))
-            },
-            proved: |context, object, atom, site, value| {
-                let vm = unsafe { vm(context.cast::<LaneContext>()) };
-                let added = vm.proved_field_add_hit(object, atom, value, site);
-                if added {
-                    // Adding a property can allocate.
-                    note_allocation(vm);
-                }
-                added
-            },
-            primary: |context, object, atom, site, value| {
-                let cx = context.cast::<LaneContext>();
-                let vm = unsafe { vm(cx) };
-                // SAFETY: the context's program outlives the lane run.
-                let code = unsafe { &*(*cx).code };
-                let added = vm.primary_field_add_hit(code, object, atom, value, site);
-                if added {
-                    note_allocation(vm);
-                }
-                added
-            },
-            hinted: |context, object, atom, value, hint, narrow| {
-                let vm = unsafe { vm(context.cast::<LaneContext>()) };
-                if narrow {
-                    vm.hinted_narrow_field_store_hit(hint, object, atom, value)
-                } else {
-                    vm.hinted_primary_field_store_hit::<true>(hint, object, atom, value)
-                }
-            },
-            hinted_own: |context, object, atom, value, hint| {
-                let vm = unsafe { vm(context.cast::<LaneContext>()) };
-                vm.hinted_own_field_store_hit(hint, object, atom, value)
-            },
-            polymorphic: |context, object, atom, site, value| {
-                let cx = context.cast::<LaneContext>();
-                let vm = unsafe { vm(cx) };
-                // SAFETY: the context's program outlives the lane run.
-                let code = unsafe { &*(*cx).code };
-                vm.polymorphic_own_field_store_hit(
-                    code,
-                    object,
-                    atom,
-                    value,
-                    site,
-                    quench_runtime::tier_surface::PropertyStoreLayout::MayWiden,
-                )
-            },
-            general: |context, object, atom, site, value| {
-                let cx = context.cast::<LaneContext>();
-                let vm = unsafe { vm(cx) };
-                if vm.is_private_name(atom) {
-                    return false;
-                }
-                // SAFETY: the context's program outlives the lane run.
-                let code = unsafe { &*(*cx).code };
-                let stored = vm.cached_field_write_hit(code, object, atom, value, site);
-                if stored {
-                    // Adding a property can allocate.
-                    note_allocation(vm);
-                }
-                stored
-            },
-            sink: |context, object, atom, site, value| {
-                let cx = context.cast::<LaneContext>();
-                let vm = unsafe { vm(cx) };
-                // SAFETY: the context's program outlives the lane run.
-                let code = unsafe { &*(*cx).code };
-                vm.primary_own_field_store_hit::<false>(
-                    code,
-                    object,
-                    atom,
-                    value,
-                    site,
-                    quench_runtime::tier_surface::PropertyStoreLayout::Preserve,
-                )
-            },
+            own: field_own_store,
+            proved: field_proved_store,
+            primary: field_primary_store,
+            hinted: field_hinted_store,
+            hinted_own: field_hinted_own_store,
+            polymorphic: field_polymorphic_store,
+            general: field_general_store,
+            sink: field_sink_store,
         }
     }
+}
+
+/// The VM's own-field store of `value` to `atom` through `site` (`FieldStores::own`).
+#[inline]
+fn field_own_store(
+    context: *mut (),
+    object: Value,
+    atom: u32,
+    site: u16,
+    value: Value,
+) -> Option<quench_runtime::vm::FieldCache> {
+    let cx = context.cast::<LaneContext>();
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    if !vm.primary_own_field_store_hit::<true>(
+        code,
+        object,
+        atom,
+        value,
+        site,
+        quench_runtime::tier_surface::PropertyStoreLayout::MayWiden,
+    ) {
+        return None;
+    }
+    Some(vm.form_hint(vm.field_cache_entry(site), object))
+}
+
+/// The VM's add the proved chain makes (`FieldStores::proved`), noting its allocation.
+#[inline]
+fn field_proved_store(context: *mut (), object: Value, atom: u32, site: u16, value: Value) -> bool {
+    let vm = unsafe { vm(context.cast::<LaneContext>()) };
+    let added = vm.proved_field_add_hit(object, atom, value, site);
+    if added {
+        // Adding a property can allocate.
+        note_allocation(vm);
+    }
+    added
+}
+
+/// The VM's cached add (`FieldStores::primary`), noting its allocation.
+#[inline]
+fn field_primary_store(
+    context: *mut (),
+    object: Value,
+    atom: u32,
+    site: u16,
+    value: Value,
+) -> bool {
+    let cx = context.cast::<LaneContext>();
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let added = vm.primary_field_add_hit(code, object, atom, value, site);
+    if added {
+        note_allocation(vm);
+    }
+    added
+}
+
+/// The VM's store through the record's hint (`FieldStores::hinted`).
+#[inline]
+fn field_hinted_store(
+    context: *mut (),
+    object: Value,
+    atom: u32,
+    value: Value,
+    hint: quench_runtime::vm::FieldCache,
+    narrow: bool,
+) -> bool {
+    let vm = unsafe { vm(context.cast::<LaneContext>()) };
+    if narrow {
+        vm.hinted_narrow_field_store_hit(hint, object, atom, value)
+    } else {
+        vm.hinted_primary_field_store_hit::<true>(hint, object, atom, value)
+    }
+}
+
+/// The VM's store through the record's own hint (`FieldStores::hinted_own`).
+#[inline]
+fn field_hinted_own_store(
+    context: *mut (),
+    object: Value,
+    atom: u32,
+    value: Value,
+    hint: quench_runtime::vm::FieldCache,
+) -> bool {
+    let vm = unsafe { vm(context.cast::<LaneContext>()) };
+    vm.hinted_own_field_store_hit(hint, object, atom, value)
+}
+
+/// The VM's store through the site's polymorphic entries (`FieldStores::polymorphic`).
+#[inline]
+fn field_polymorphic_store(
+    context: *mut (),
+    object: Value,
+    atom: u32,
+    site: u16,
+    value: Value,
+) -> Option<quench_runtime::vm::FieldCache> {
+    let cx = context.cast::<LaneContext>();
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    vm.polymorphic_own_field_store_hit(
+        code,
+        object,
+        atom,
+        value,
+        site,
+        quench_runtime::tier_surface::PropertyStoreLayout::MayWiden,
+    )
+}
+
+/// The VM's general cached write of a public name (`FieldStores::general`), noting its allocation.
+#[inline]
+fn field_general_store(
+    context: *mut (),
+    object: Value,
+    atom: u32,
+    site: u16,
+    value: Value,
+) -> bool {
+    let cx = context.cast::<LaneContext>();
+    let vm = unsafe { vm(cx) };
+    if vm.is_private_name(atom) {
+        return false;
+    }
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let stored = vm.cached_field_write_hit(code, object, atom, value, site);
+    if stored {
+        // Adding a property can allocate.
+        note_allocation(vm);
+    }
+    stored
+}
+
+/// The VM's own-field store a sinking read makes to `this` (`FieldStores::sink`).
+#[inline]
+fn field_sink_store(context: *mut (), object: Value, atom: u32, site: u16, value: Value) -> bool {
+    let cx = context.cast::<LaneContext>();
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    vm.primary_own_field_store_hit::<false>(
+        code,
+        object,
+        atom,
+        value,
+        site,
+        quench_runtime::tier_surface::PropertyStoreLayout::Preserve,
+    )
 }

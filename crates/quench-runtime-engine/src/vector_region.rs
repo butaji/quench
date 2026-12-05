@@ -35,11 +35,11 @@ use quench_runtime::vm::engine_types::Leave;
 
 use quench_runtime::vm::engine_types::Place;
 
+use quench_runtime::vm::engine_types::Step;
+
 use quench_runtime::vm::engine_types::I32Right;
 
 use quench_runtime::vm::engine_types::Row;
-
-use quench_runtime::vm::engine_types::Step;
 
 pub(crate) use quench_runtime::vm::engine_types::VectorRegion;
 
@@ -290,142 +290,36 @@ impl VectorRegion {
         may_loop: bool,
         below_floor: impl Fn() -> bool,
     ) -> Result<(), u32> {
-        let mut bank: Bank = [std::mem::MaybeUninit::uninit(); BANK_REGISTERS];
-        // SAFETY (bank reads): the builder enters every register before a step reads it
-        // from the bank, and names only registers below `BANK_REGISTERS`.
-        macro_rules! get {
-            ($register:expr) => {
-                unsafe { bank.get_unchecked(usize::from($register)).assume_init() }
-            };
-        }
-        macro_rules! put {
-            ($register:expr, $bits:expr) => {{
-                let bits: u128 = $bits;
-                unsafe { bank.get_unchecked_mut(usize::from($register)).write(bits) };
-            }};
-        }
-        // Whether this is a repeated iteration of the run's own loop (`RegionLoop`).
-        let mut repeated = false;
-        macro_rules! leave {
-            ($leave:expr, $at:expr) => {{
-                if repeated && let Some(looping) = &self.looping {
-                    self.box_out(looping.carried, &bank, vm, r);
-                }
-                self.box_out($leave, &bank, vm, r);
-                return Err($at);
-            }};
-        }
-        let place = |bank: &Bank, place: Place| match place {
-            // SAFETY: as for `get!`.
-            Place::Bank(register) => unsafe {
-                bank.get_unchecked(usize::from(register)).assume_init()
-            },
-            Place::I32(register) => u128::from(r.i32(register) as u32),
-        };
-        let mut stage = staged::Concrete::new(std::ptr::null());
+        let mut exec = Exec::new(self, vm, r, memory, integers);
         loop {
             for step in &self.steps {
-                match *step {
-                    // A repeated iteration's bank already holds every register the run unboxes,
-                    // newest (`vector_regions` admits only such loops).
-                    Step::Unbox { .. } if repeated => {}
-                    Step::Unbox {
-                        register,
-                        at,
-                        leave,
-                    } => match vm.heap_reads().v128(r.get(register)) {
-                        Some(bytes) => put!(register, u128::from_le_bytes(bytes)),
-                        None => leave!(leave, at),
-                    },
-                    Step::Row { op, at, leave } => {
-                        let outcome = {
-                            let mut frame = RegionFrame {
-                                bank: &mut bank,
-                                registers: r,
-                                reads: vm.heap_reads(),
-                                memory,
-                                integers,
-                            };
-                            run_row(&mut stage, &mut frame, self.rows[op as usize])
-                        };
-                        match outcome {
-                            staged::Step::Value(_) => {}
-                            staged::Step::Unresolved => leave!(leave, at),
-                            staged::Step::Control(never) => match never {},
-                        }
-                    }
-                    Step::Lanes {
-                        kernel,
-                        lane,
-                        a,
-                        b,
-                        c,
-                    } => {
-                        let left = place(&bank, b);
-                        let right = c.map_or(0, |c| place(&bank, c));
-                        r.set(
-                            a,
-                            integers.encode(kernel.apply_bits(left, right, lane) as u32 as i32),
-                        );
-                    }
-                    Step::VectorMove { a, b } => put!(a, get!(b)),
-                    Step::Constant { a, value } => r.set(a, value),
-                    Step::VectorConstant { a, bits } => put!(a, bits),
-                    Step::Load {
-                        a,
-                        address,
-                        at,
-                        leave,
-                    } => {
-                        match r
-                            .get(address)
-                            .bits64()
-                            .and_then(|address| vector_bytes(memory, address))
-                        {
-                            // SAFETY: `vector_bytes` keeps the vector's bytes in the memory.
-                            Some(bytes) => put!(a, u128::from_le_bytes(unsafe { bytes.read() })),
-                            None => leave!(leave, at),
-                        }
-                    }
-                    Step::Store {
-                        value,
-                        address,
-                        at,
-                        leave,
-                    } => {
-                        match r
-                            .get(address)
-                            .bits64()
-                            .and_then(|address| vector_bytes(memory, address))
-                        {
-                            Some(bytes) => {
-                                let bits = get!(value);
-                                // SAFETY: as for `Step::Load`.
-                                unsafe { bytes.write(bits.to_le_bytes()) }
-                            }
-                            None => leave!(leave, at),
-                        }
-                    }
-                }
+                exec.step(step)?;
             }
-            // The run's own back edge, unless a safepoint is due there: then, as when the loop
-            // exits, the closing jump's record runs after the run.
-            let Some(looping) = self.looping.filter(|_| may_loop) else {
-                break;
-            };
-            let right = match looping.right {
-                I32Right::Register(register) => r.i32(register),
-                I32Right::Immediate(value) => value,
-            };
-            if looping.comparison.evaluate(r.i32(looping.left), right) != Ok(1) || below_floor() {
+            if !self.back_edge_taken(r, may_loop, &below_floor) {
                 break;
             }
-            repeated = true;
+            exec.repeat();
         }
-        if self.end.start != self.end.end {
-            self.box_out(self.end, &bank, vm, r);
-        }
+        exec.finish(self.end);
         Ok(())
+    }
+
+    /// Whether the run's own back edge takes another iteration: `may_loop` admits it, the loop's
+    /// comparison holds, and no safepoint is due (`below_floor`).
+    fn back_edge_taken(
+        &self,
+        r: Registers,
+        may_loop: bool,
+        below_floor: &impl Fn() -> bool,
+    ) -> bool {
+        let Some(looping) = self.looping.filter(|_| may_loop) else {
+            return false;
+        };
+        let right = match looping.right {
+            I32Right::Register(register) => r.i32(register),
+            I32Right::Immediate(value) => value,
+        };
+        looping.comparison.evaluate(r.i32(looping.left), right) == Ok(1) && !below_floor()
     }
 }
 
@@ -458,6 +352,10 @@ lane_handler! {
 pub(crate) fn region_handler() -> Handler {
     vector_region_row
 }
+
+#[path = "vector_region/exec.rs"]
+mod exec;
+use exec::Exec;
 
 /// What an admitted instruction is to a run: the admission decision, with the record's staged
 /// operation decoded once (`decode_row`) where a row computes it.

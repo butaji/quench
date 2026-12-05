@@ -57,8 +57,7 @@ impl Vm {
             return self.closure_target_of(code, site, known);
         }
         let code = self.callee_code(code, site)?;
-        // A numeric body's target differs from its plain closures' target, so only plain closures
-        // share their function's.
+        // A numeric body's target differs from its plain closures', which share their function's.
         if !site.numeric
             && let Some(known) = self
                 .lane_stack

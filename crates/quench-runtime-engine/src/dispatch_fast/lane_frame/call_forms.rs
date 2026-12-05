@@ -129,7 +129,7 @@ pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
     ip: Ip,
     record: *const LaneInstruction,
     target: *const ScriptCallTarget,
-    depth: usize,
+    mut depth: usize,
     this: Value,
 ) -> Resumed {
     let cx = context.cast::<LaneContext>();
@@ -138,7 +138,6 @@ pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
     debug_plain_target(target);
     let argc = call_argument_count::<ARGC>(i);
     let passed = call_window_of(r, i);
-    let mut depth = depth;
     // A callee whose entry cell holds a body that pays its entry runs it before any activation exists;
     // a returning call's completion is its caller's, which no body runs before.
     if let Some(method) = entered_body_of(target, i) {
