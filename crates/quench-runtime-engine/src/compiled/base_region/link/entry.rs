@@ -228,46 +228,31 @@ fn home_slot(layout: &Layout, web: Register) -> u64 {
 /// The entry rows of the body's objects: the declared guards, the prototypes and shapes it checks, its stores word, and the
 /// captured identities it tests.
 fn object_rows(layout: &Layout) -> Result<Vec<EntryRow>, String> {
+    let mut rows = guard_object_rows(layout)?;
+    rows.extend(stores_identity_rows(layout)?);
+    Ok(rows)
+}
+
+/// The declared guards of the body's parameters, then the prototype and shape receivers it checks.
+fn guard_object_rows(layout: &Layout) -> Result<Vec<EntryRow>, String> {
     let mut rows = Vec::new();
-    let test = HeapRow {
-        heap: Heap::Declared,
-        dst: Place::Mem,
-        a: Place::Mem,
-        b: Place::Mem,
-        entry: false,
-    };
     for EntryGuard {
         register,
         languages,
     } in &layout.guards
     {
-        rows.push(EntryRow {
-            stencil: base_rows::stencil(test)?,
-            holes: padded_holes([u64::from(*register) * SLOT, u64::from(*languages), 0]),
-            declared: true,
-            number: None,
-            int32: None,
-            unbox: None,
-        });
+        rows.push(object_row(
+            Heap::Declared,
+            [u64::from(*register) * SLOT, u64::from(*languages), 0],
+        )?);
     }
-    let prototype = HeapRow {
-        heap: Heap::Prototype,
-        dst: Place::Mem,
-        a: Place::Mem,
-        b: Place::Mem,
-        entry: false,
-    };
     for proto in &layout.prototypes {
         let receiver =
             u64::from(proto.shape) | (u64::from(proto.link) << numeric::site_bits::HELD_LINK_AT);
-        rows.push(EntryRow {
-            stencil: base_rows::stencil(prototype)?,
-            holes: padded_holes([u64::from(proto.register) * SLOT, receiver, 0]),
-            declared: true,
-            number: None,
-            int32: None,
-            unbox: None,
-        });
+        rows.push(object_row(
+            Heap::Prototype,
+            [u64::from(proto.register) * SLOT, receiver, 0],
+        )?);
     }
     for proto in &layout.shapes {
         let heap = if proto.flat {
@@ -275,55 +260,44 @@ fn object_rows(layout: &Layout) -> Result<Vec<EntryRow>, String> {
         } else {
             Heap::Shape
         };
-        let shape = HeapRow {
+        rows.push(object_row(
             heap,
-            dst: Place::Mem,
-            a: Place::Mem,
-            b: Place::Mem,
-            entry: false,
-        };
-        rows.push(EntryRow {
-            stencil: base_rows::stencil(shape)?,
-            holes: padded_holes([u64::from(proto.register) * SLOT, u64::from(proto.shape), 0]),
-            declared: true,
-            number: None,
-            int32: None,
-            unbox: None,
-        });
+            [u64::from(proto.register) * SLOT, u64::from(proto.shape), 0],
+        )?);
     }
+    Ok(rows)
+}
+
+/// The stores word the body's entry tests, when its stores are admitted, then the captured identities it tests.
+fn stores_identity_rows(layout: &Layout) -> Result<Vec<EntryRow>, String> {
+    let mut rows = Vec::new();
     if layout.stores {
-        let stores = HeapRow {
-            heap: Heap::Stores,
-            dst: Place::Mem,
-            a: Place::Mem,
-            b: Place::Mem,
-            entry: false,
-        };
-        rows.push(EntryRow {
-            stencil: base_rows::stencil(stores)?,
-            holes: padded_holes([0, 0, 0]),
-            declared: true,
-            number: None,
-            int32: None,
-            unbox: None,
-        });
+        rows.push(object_row(Heap::Stores, [0, 0, 0])?);
     }
-    let identity = HeapRow {
-        heap: Heap::CaptureIdentity,
+    for (slot, callee) in &layout.identities {
+        rows.push(object_row(
+            Heap::CaptureIdentity,
+            [u64::from(*slot), u64::from(*slot) * SLOT, *callee],
+        )?);
+    }
+    Ok(rows)
+}
+
+/// A declared object test's entry row: a heap row of `heap` over its memory holes `holes`, which leaves to the failed entry.
+fn object_row<const N: usize>(heap: Heap, holes: [u64; N]) -> Result<EntryRow, String> {
+    let row = HeapRow {
+        heap,
         dst: Place::Mem,
         a: Place::Mem,
         b: Place::Mem,
         entry: false,
     };
-    for (slot, callee) in &layout.identities {
-        rows.push(EntryRow {
-            stencil: base_rows::stencil(identity)?,
-            holes: padded_holes([u64::from(*slot), u64::from(*slot) * SLOT, *callee]),
-            declared: true,
-            number: None,
-            int32: None,
-            unbox: None,
-        });
-    }
-    Ok(rows)
+    Ok(EntryRow {
+        stencil: base_rows::stencil(row)?,
+        holes: padded_holes(holes),
+        declared: true,
+        number: None,
+        int32: None,
+        unbox: None,
+    })
 }

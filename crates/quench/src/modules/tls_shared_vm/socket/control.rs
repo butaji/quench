@@ -58,6 +58,7 @@ fn start_for_write(context: &mut NativeContext<'_>, socket: RootId) -> Result<()
     }
     Ok(())
 }
+/// `enableKeylogCallback()`: record the session's key log lines from now on, whether the
 /// SSL still waits for its connection or the transport already runs it.
 pub(crate) fn enable_keylog(
     context: &mut NativeContext<'_>,

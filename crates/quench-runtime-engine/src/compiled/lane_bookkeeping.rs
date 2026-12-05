@@ -85,39 +85,58 @@ impl Vm {
             })
             .filter(|(_, site, _)| !generic.contains(site))
             .map(|(pc, site, read)| {
-                let formed = match (read, view, unit.origins.get(pc)) {
-                    (true, Some(view), Some(lane_unit::Origin::Caller(caller))) => {
-                        view.own_field_hint(*caller as usize)
-                    }
-                    _ => None,
-                };
-                let loads = if read {
-                    self.native_field_read_descriptors(site)
-                } else {
-                    self.native_field_load_descriptors(site)
-                };
                 (
                     site,
-                    loads
-                        .into_iter()
-                        .map(|load| NativeFieldLoad {
-                            function_shape: functions.contains(load.shape as usize),
-                            formed,
-                            ..load
-                        })
-                        .collect::<Vec<_>>(),
+                    self.site_field_loads(unit, pc, site, read, view, &functions),
                 )
             })
             .filter(|(site, shapes)| {
-                !shapes.is_empty()
-                    && site_posterior::SiteEvidence::of(
-                        self.field_site_leaves(self.field_cache_index(*site)),
-                        shapes.len(),
-                    )
-                    .speculates()
+                !shapes.is_empty() && self.site_speculates(*site, shapes.len())
             })
             .map(|(site, shapes)| (usize::from(site), shapes));
         region_facts::flat_table(sites)
+    }
+
+    /// The loads of field site `site`, read (`read`) or stored through by the instruction at `pc`: each
+    /// names whether its receiver shape is a function's (`functions`) and the own-field hint of the
+    /// instruction's record in the lane `view` (`formed`).
+    fn site_field_loads(
+        &self,
+        unit: &lane_unit::Unit,
+        pc: usize,
+        site: u16,
+        read: bool,
+        view: Option<&crate::dispatch_fast::LaneView>,
+        functions: &quench_runtime::bitset::BitSet,
+    ) -> Vec<NativeFieldLoad> {
+        let formed = match (read, view, unit.origins.get(pc)) {
+            (true, Some(view), Some(lane_unit::Origin::Caller(caller))) => {
+                view.own_field_hint(*caller as usize)
+            }
+            _ => None,
+        };
+        let loads = if read {
+            self.native_field_read_descriptors(site)
+        } else {
+            self.native_field_load_descriptors(site)
+        };
+        loads
+            .into_iter()
+            .map(|load| NativeFieldLoad {
+                function_shape: functions.contains(load.shape as usize),
+                formed,
+                ..load
+            })
+            .collect()
+    }
+
+    /// Whether field site `site` speculates on `shapes` loads, by its evidence (`site_posterior`).
+    fn site_speculates(&self, site: u16, shapes: usize) -> bool {
+        site_posterior::SiteEvidence::of(
+            self.field_site_leaves(self.field_cache_index(site)),
+            shapes,
+        )
+        .speculates()
     }
 
     /// Run a lane body on an activation's `registers`; the PC the lane continues at. A
@@ -187,18 +206,8 @@ impl Vm {
         let moved_from = self.cache_epochs.field_entries;
         // Reentrant entries lend the same TLS context. Preserve the outer
         // recovery landing and its binding before the inner entry overwrites them.
-        let binding = unsafe {
-            let context = &(*frame).context;
-            (
-                context.stack_limit,
-                context.entry_stack,
-                context.interrupt,
-                context.adapter_payload,
-                context.poll_start,
-                context.poll_end,
-                context.interrupt_owner,
-            )
-        };
+        // SAFETY: as above.
+        let binding = unsafe { context_binding(&(*frame).context) };
         // The callee runs in the caller's program and its caller's helper allocated nothing since
         // the caller's body last checked the bases (`BodyRun::bases_stand`).
         let exit = self.run_lane_body(&BodyRun {
@@ -229,16 +238,7 @@ impl Vm {
             if self.cache_epochs.field_entries != moved_from {
                 self.rebind_lane_field_entries();
             }
-            let context = &mut (*frame).context;
-            (
-                context.stack_limit,
-                context.entry_stack,
-                context.interrupt,
-                context.adapter_payload,
-                context.poll_start,
-                context.poll_end,
-                context.interrupt_owner,
-            ) = binding;
+            restore_context_binding(&mut (*frame).context, binding);
         }
         exit
     }
@@ -328,4 +328,42 @@ impl Vm {
             }
         });
     }
+}
+
+/// The context words a nested lane entry rebinds: the stack limit, the entry stack, the interrupt
+/// flag and its owner, the adapter payload and the poll page.
+type ContextBinding = (
+    usize,
+    usize,
+    *const std::sync::atomic::AtomicBool,
+    *mut (),
+    usize,
+    usize,
+    *const quench_runtime::ExecutionInterrupt,
+);
+
+/// The context words of `context` a nested entry lends its caller's frame (`run_nested_lane_method`).
+fn context_binding(context: &CallContext) -> ContextBinding {
+    (
+        context.stack_limit,
+        context.entry_stack,
+        context.interrupt,
+        context.adapter_payload,
+        context.poll_start,
+        context.poll_end,
+        context.interrupt_owner,
+    )
+}
+
+/// Writes the words `binding` saved back into `context`.
+fn restore_context_binding(context: &mut CallContext, binding: ContextBinding) {
+    (
+        context.stack_limit,
+        context.entry_stack,
+        context.interrupt,
+        context.adapter_payload,
+        context.poll_start,
+        context.poll_end,
+        context.interrupt_owner,
+    ) = binding;
 }

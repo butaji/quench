@@ -880,7 +880,6 @@ pub(super) fn verify_error(
     let error = plain_coded(context, Plain::Error, code, &reason)?;
     Ok(error)
 }
-/// `enableKeylogCallback()`: record the session's key log lines from now on, whether the
 
 pub(crate) fn secure(
     context: &mut NativeContext<'_>,

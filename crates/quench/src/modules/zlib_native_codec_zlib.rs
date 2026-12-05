@@ -36,7 +36,7 @@ const GZIP_PADDING: u8 = 0;
 
 /// The windowBits zlib takes for `mode`: gzip and auto-detect offsets select their wrappers,
 /// and raw deflate/inflate take a negative window.
-fn window_bits(mode: Mode, bits: i32) -> i32 {
+fn window_bits(mode: &Mode, bits: i32) -> i32 {
     match mode {
         Mode::Gzip | Mode::Gunzip => bits + GZIP_WINDOW_OFFSET,
         Mode::Unzip => bits + AUTO_WINDOW_OFFSET,
@@ -105,7 +105,7 @@ impl Codec {
         reject_garbage_after_end: bool,
     ) -> Result<Self, Failure> {
         let encoding = matches!(mode, Mode::Deflate | Mode::DeflateRaw | Mode::Gzip);
-        let window = window_bits(mode, bits);
+        let window = window_bits(&mode, bits);
         // z_stream's null allocator pair selects the library allocator. The box is
         // stable because zlib keeps a pointer back to this exact stream.
         let mut codec = Self {

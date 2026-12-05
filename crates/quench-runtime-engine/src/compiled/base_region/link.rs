@@ -384,7 +384,7 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned], labels: &[String]) -> R
     let jump = leave_row(jump_row());
     let (jumps, proven_row) = place_stubs_and_proven(
         &mut rows,
-        (&stubs, &jump, &holes),
+        (&stubs[..], &jump, &holes[..]),
         &proven,
         (proven_at, failed_row),
     )?;
