@@ -22,14 +22,17 @@
 //! makes, so only that pass reads it, and every read of a body or of a leaf
 //! it copies comes from the frontend's source again.
 
-mod copies;
-mod first_use;
+mod callees;
 mod form_stream;
+mod leaves;
 mod operators;
+mod sinks;
 
-use copies::{Copies, Read};
-use first_use::{FirstUse, nesting_after};
-use operators::{calls, default_value, disqualifies, numeric, numeric_value_type, union};
+use callees::Callees;
+use operators::{
+    calls, default_value, disqualifies, nesting_after, numeric, numeric_value_type, union,
+};
+use sinks::{Halt, Receiver, Sink};
 
 use wasmparser::{BinaryReaderError, BlockType, Operator, ValType};
 
@@ -132,23 +135,45 @@ impl<'a, I: Clone> SourceTable<'a, I> for Vec<Source<I>> {
     }
 }
 
-/// What receives a body's operators, in order.
-pub(super) type Sink<'s, 'a> = dyn FnMut(Operator<'a>) -> Result<(), Diagnostic> + 's;
-
-/// Why a stream ended early: its receiver needs no more operators, or reading failed.
-enum Halt {
-    Enough,
-    Failed(Diagnostic),
+/// Declared locals whose first textual use is a `local.set`/`local.tee` at
+/// function-body nesting: straight-line body code runs in order, so every read
+/// of such a local follows that write. Observes a body's operators in order.
+pub(super) struct FirstUse {
+    params: u16,
+    assigned: Vec<bool>,
+    seen: Vec<bool>,
+    nesting: usize,
 }
 
-impl From<Diagnostic> for Halt {
-    fn from(diagnostic: Diagnostic) -> Self {
-        Self::Failed(diagnostic)
+impl FirstUse {
+    pub(super) fn new(params: u16, declared: usize) -> Self {
+        Self {
+            params,
+            assigned: vec![false; declared],
+            seen: vec![false; declared],
+            nesting: 0,
+        }
+    }
+
+    pub(super) fn observe(&mut self, operator: &Operator<'_>) {
+        if let Operator::LocalGet { local_index }
+        | Operator::LocalSet { local_index }
+        | Operator::LocalTee { local_index } = operator
+            && let Some(index) = (*local_index as usize).checked_sub(usize::from(self.params))
+            && index < self.seen.len()
+            && !self.seen[index]
+        {
+            self.seen[index] = true;
+            self.assigned[index] =
+                self.nesting == 0 && !matches!(operator, Operator::LocalGet { .. });
+        }
+        self.nesting = nesting_after(self.nesting, operator);
+    }
+
+    pub(super) fn finish(self) -> Vec<bool> {
+        self.assigned
     }
 }
-
-/// A receiver inside the plan, which may stop its stream.
-type Receiver<'s, 'a> = dyn FnMut(Operator<'a>) -> Result<(), Halt> + 's;
 
 /// A body's form after some rounds, as lowering and the next round need it.
 pub(super) struct Form {
@@ -197,62 +222,6 @@ impl Leaf {
             .count();
         self.params.len() + 2 * resets + 1 + self.form.length
     }
-}
-
-/// The defined functions' signatures and where they start in the function index space. The
-/// plan keeps its own copy: lowering adds block types to the module's signature pool.
-struct Callees {
-    imports: u32,
-    /// Each defined function's index into `shapes`, the pool's type index.
-    defined: Box<[u32]>,
-    /// The shapes of the type indices defined functions have; a module has far fewer
-    /// types than functions.
-    shapes: Box<[Option<WasmSignature>]>,
-}
-
-impl Callees {
-    fn new(signatures: &WasmSignatures) -> Self {
-        let imports = signatures.function_count() - signatures.defined_count();
-        let defined: Box<[u32]> = (0..signatures.defined_count())
-            .map(|index| {
-                signatures
-                    .function_type_index(imports + index)
-                    .unwrap_or(u32::MAX)
-            })
-            .collect();
-        let mut shapes = Vec::new();
-        for &ty in defined.iter().filter(|ty| **ty != u32::MAX) {
-            let ty = ty as usize;
-            if shapes.len() <= ty {
-                shapes.resize(ty + 1, None);
-            }
-            if shapes[ty].is_none() {
-                shapes[ty] = signatures.type_signature(ty as u32).cloned();
-            }
-        }
-        Self {
-            imports: imports as u32,
-            defined,
-            shapes: shapes.into(),
-        }
-    }
-
-    fn defined_index(&self, function: u32) -> Option<usize> {
-        let index = function.checked_sub(self.imports)? as usize;
-        (index < self.defined.len()).then_some(index)
-    }
-
-    fn defined_signature(&self, index: usize) -> Option<&WasmSignature> {
-        self.shapes
-            .get(*self.defined.get(index)? as usize)?
-            .as_ref()
-    }
-}
-
-/// The module state a form's accesses are counted against.
-pub(super) struct Bindings<'m> {
-    pub(super) memories: &'m [WasmMemory],
-    pub(super) globals: usize,
 }
 
 /// Whether a defined function is a leaf of a round, and whether that leaf calls.
@@ -406,49 +375,6 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         }))
     }
 
-    /// The leaf `operator` calls from `caller` in `round`, if it is a call to one.
-    fn leaf_call(
-        &self,
-        operator: &Operator<'_>,
-        caller: usize,
-        round: usize,
-    ) -> Option<(usize, std::rc::Rc<Leaf>)> {
-        let Operator::Call { function_index } = operator else {
-            return None;
-        };
-        let callee = self.signatures.defined_index(*function_index)?;
-        let calls = match *self.rounds[round].kinds.get(callee)? {
-            LeafKind::None => return None,
-            LeafKind::CallFree => false,
-            LeafKind::Calls => true,
-        };
-        // A call-free body may enter any other function; a calling body only
-        // its own call sites.
-        ((callee == caller) == calls).then(|| (callee, self.built_leaf(round, callee)))
-    }
-
-    /// The form of `callee`, a leaf of `round`, built again from its source when this plan
-    /// has not built it: the same form the module's plan decided it was a leaf by.
-    fn built_leaf(&self, round: usize, callee: usize) -> std::rc::Rc<Leaf> {
-        if let Some(leaf) = self.rounds[round].built.borrow().get(&(callee as u32)) {
-            return leaf.clone();
-        }
-        let leaf = self
-            .leaf(round, callee, self.budget)
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| panic!("Wasm leaf {callee} of {} does not build again", self.name));
-        let leaf = std::rc::Rc::new(leaf);
-        let mut built = self.rounds[round].built.borrow_mut();
-        // A module's compile lowers every function, which copies most leaves: the forms
-        // held at once stay bounded, and a dropped one is built again when copied again.
-        if built.len() >= BUILT_LEAVES {
-            built.clear();
-        }
-        built.insert(callee as u32, leaf.clone());
-        leaf
-    }
-
     /// The body at defined `index` as it is lowered, after every round.
     pub(super) fn lowered(&self, index: usize) -> Result<Form, Diagnostic> {
         self.form(self.rounds.len(), index, None)
@@ -467,5 +393,94 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             Ok(()) | Err(Halt::Enough) => Ok(()),
             Err(Halt::Failed(diagnostic)) => Err(diagnostic),
         }
+    }
+}
+
+/// What the first pass over a body finds in it as declared.
+struct Read {
+    length: usize,
+    calls: bool,
+    disqualified: bool,
+    first_use: FirstUse,
+    memories: Vec<bool>,
+    globals: Vec<u32>,
+}
+
+impl Default for Read {
+    fn default() -> Self {
+        Self {
+            length: 0,
+            calls: false,
+            disqualified: false,
+            first_use: FirstUse::new(0, 0),
+            memories: Vec::new(),
+            globals: Vec::new(),
+        }
+    }
+}
+
+impl Read {
+    fn observe(&mut self, bindings: &Bindings<'_>, operator: &Operator<'_>) {
+        self.length += 1;
+        self.calls |= calls(operator);
+        self.disqualified |= disqualifies(operator);
+        self.first_use.observe(operator);
+        if let Some(memory) = super::memory::direct_access_memory(bindings.memories, operator) {
+            self.memories[memory] = true;
+        }
+        if let Operator::GlobalGet { global_index } | Operator::GlobalSet { global_index } =
+            operator
+            && (*global_index as usize) < bindings.globals
+            && let Err(position) = self.globals.binary_search(global_index)
+        {
+            self.globals.insert(position, *global_index);
+        }
+    }
+}
+
+/// What one round's pass over a body copies.
+#[derive(Default)]
+struct Copies {
+    /// The round copied a leaf, the body itself among them.
+    any: bool,
+    itself: bool,
+    /// Operators, locals (with their first writes) and accesses the copies add.
+    length: usize,
+    locals: Vec<ValType>,
+    assigned_first: Vec<bool>,
+    memories: Vec<bool>,
+    globals: Vec<u32>,
+    /// A call the round keeps, and whether a later round may copy into the body.
+    kept_calls: bool,
+    later: bool,
+}
+
+impl Copies {
+    /// A copy of `leaf` at a call site, at function-body nesting when `top`: the copy's
+    /// parameter stores and resets are the first uses of its locals, and a local the leaf
+    /// assigns first is first used inside the copy's block.
+    fn copy(&mut self, itself: bool, leaf: &Leaf, top: bool) {
+        self.any = true;
+        self.itself |= itself;
+        // Only a body's own copy brings calls along: a leaf copied elsewhere is call-free.
+        self.later |= itself;
+        self.length += leaf.copy_length() - 1;
+        self.locals
+            .extend(leaf.params.iter().chain(&leaf.form.locals).copied());
+        self.assigned_first
+            .extend(std::iter::repeat_n(top, leaf.params.len()));
+        self.assigned_first.extend(
+            leaf.form
+                .assigned_first
+                .iter()
+                .map(|assigned| !assigned && top),
+        );
+        if self.memories.len() < leaf.form.memories.len() {
+            self.memories.resize(leaf.form.memories.len(), false);
+        }
+        for (memory, accessed) in leaf.form.memories.iter().enumerate() {
+            self.memories[memory] |= *accessed;
+        }
+        union(&mut self.globals, &leaf.form.globals);
     }
 }

@@ -1,3 +1,21 @@
+//! Lowering one defined function of a module, from its streamed source into a function record.
+
+use super::*;
+
+impl ModuleBindings<'_> {
+    /// The layout of an instance's environment (`WasmLayout`): its one constructor, which
+    /// `WasmModule::layout` and each lowering read.
+    fn layout(&self) -> WasmLayout {
+        WasmLayout {
+            globals: self.globals.len(),
+            memories: self.memories.len(),
+            data: self.data.len(),
+            tables: self.tables.len(),
+            elements: self.elements.len(),
+            tags: self.tags.len(),
+        }
+    }
+
     /// The record of defined function `position`, streamed, inlined, from its source as
     /// `plan` inlines it, its constants interned into `constants`.
     pub(super) fn lower_defined<'s, I: inline::Operators<'s>>(
@@ -176,3 +194,38 @@ fn binding_slots(lowering: &Lowering<'_>) -> Vec<(usize, Register)> {
     global_slots.chain(memory_slots).collect()
 }
 
+/// Solves a lowered function's live sets, builds its root masks from them, and records that
+/// every Wasm local is a plain frame slot.
+fn solve_function(
+    function: &mut Function,
+    constants: &ConstantPool,
+    settled: &[Constant],
+    returns_wide: bool,
+) {
+    // i64 values no boxed use reaches live in their registers as machine words: their ops
+    // then run as the C op plus dispatch and decode (`compile::liveness::raw_webs`).
+    let constant_neutral = |index: usize| matches!(constants.get(settled, index), Some(Constant::WasmBits64(bits)) if crate::Value::from_bits64(*bits).is_some());
+    // The raw switch solved the function's live sets; its root masks are built from them,
+    // so the function is solved once.
+    let solved = crate::compile::liveness::raw_webs::use_raw_forms(
+        &mut *function,
+        &constant_neutral,
+        returns_wide,
+    );
+    let no_method_sites: &[crate::compile::liveness::MethodSite] = &[];
+    function.register_roots = crate::compile::liveness::register_roots_from(
+        &*function,
+        no_method_sites,
+        &[],
+        &[],
+        solved,
+    );
+    // Every Wasm local is a frame slot by construction: no environment, dead zone or name
+    // binding can observe it (`ResidualProgram::validate`). The lowering records that set,
+    // as `compile::lower_settled` records a script function's proof, so the first query
+    // (`Function::plain_local`, the call plan's `reflects_live_parameters`) does not derive
+    // the script rule, which finds no binding atoms for these slots and proves none plain.
+    let plain = crate::bitset::BitSet::from_fn(usize::from(function.locals), |_| true);
+    let words: crate::heap::ThinBoxSlice<u64> = plain.words().to_vec().into();
+    function.plain_locals = std::cell::OnceCell::from(words);
+}

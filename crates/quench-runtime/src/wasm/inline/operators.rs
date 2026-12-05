@@ -1,7 +1,20 @@
-//! Operator classes the inlining rounds consult: which operators keep a body from being
-//! copied, which call, and the numeric types a leaf may take.
+//! Operator classes the inlining rounds consult: how a body's structured nesting changes, which
+//! operators keep a body from being copied or call, and the numeric types a leaf may take.
 
 use super::*;
+
+/// How `operator` changes the structured nesting it leaves for the operators after it.
+pub(super) fn nesting_after(nesting: usize, operator: &Operator<'_>) -> usize {
+    match operator {
+        Operator::Block { .. }
+        | Operator::Loop { .. }
+        | Operator::If { .. }
+        | Operator::Try { .. }
+        | Operator::TryTable { .. } => nesting + 1,
+        Operator::End | Operator::Delegate { .. } => nesting.saturating_sub(1),
+        _ => nesting,
+    }
+}
 
 pub(super) fn numeric_value_type(ty: &WasmType) -> Option<ValType> {
     Some(match ty {
