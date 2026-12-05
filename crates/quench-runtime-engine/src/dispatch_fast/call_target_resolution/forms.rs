@@ -74,8 +74,19 @@ fn construct_forms(
             && !body.rest
             && !(site.cross && plan.keeps_arguments),
     ) * TARGET_CONSTRUCTS
-        | u8::from(shape.initializes && !environment && !settles && !site.cross && !body.rest)
-            * TARGET_INITIALIZES
+        | initializes_form(body, shape, site, facts)
+}
+
+/// The `TARGET_INITIALIZES` form: a construction that initializes the body's `this` fields in place,
+/// which a plain activation of a body that gathers no rest takes.
+fn initializes_form(
+    body: &quench_runtime::bytecode::Function,
+    shape: TargetBody,
+    site: CallSite,
+    facts: ActivationFacts,
+) -> u8 {
+    u8::from(shape.initializes && !facts.environment && !facts.settles && !site.cross && !body.rest)
+        * TARGET_INITIALIZES
 }
 
 /// The form of a rest parameter: `TARGET_GATHERS_KEEPING` where its values are gathered in the

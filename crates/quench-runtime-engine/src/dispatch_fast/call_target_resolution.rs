@@ -56,17 +56,9 @@ impl Vm {
         {
             return self.closure_target_of(code, site, known);
         }
-        // A callee of another program runs its own residual, which the program store keeps
-        // alive with the program for the lane run; a closure of a program the lane admits,
-        // plain or numeric, activates across programs.
         let code = self.callee_code(code, site)?;
-        // The JavaScript tier enters a frameless activation at its prologue as it enters a
-        // frame (`tier_prologue_in_lane`), so a function it may claim is cached like any other.
-        if function == quench_runtime::vm::ROOT_FUNCTION_ID {
-            return None;
-        }
-        // A numeric body's target differs from its plain closures' (below), so only plain
-        // closures share their function's.
+        // A numeric body's target differs from its plain closures' target, so only plain closures
+        // share their function's.
         if !site.numeric
             && let Some(known) = self
                 .lane_stack
@@ -90,12 +82,15 @@ impl Vm {
     }
 
     /// The callee's code: the active program's, or for a `cross` callee its own residual, which
-    /// the lane admits (`admits_in_lane`).
+    /// the lane admits (`admits_in_lane`). The root function takes no target.
     fn callee_code<'c>(
         &self,
         code: &'c ResidualProgram,
         site: CallSite,
     ) -> Option<&'c ResidualProgram> {
+        if site.function == quench_runtime::vm::ROOT_FUNCTION_ID {
+            return None;
+        }
         if !site.cross {
             return Some(code);
         }

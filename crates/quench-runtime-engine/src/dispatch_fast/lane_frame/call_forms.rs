@@ -23,39 +23,48 @@ pub(crate) const fn return_form(miss: u16) -> Option<u8> {
 /// of a `script_call_leaf_prove_miss` one (`protocol_misses::leaf_call::leaf_of`); `None` for any other
 /// miss, whose record the lane frame does not answer.
 pub(crate) const fn call_form(miss: u16) -> Option<CallForm> {
-    use super::super::protocol_misses::script_call as code;
     let parameters = protocol_family::parameters(miss);
     match protocol_family::of(miss) {
-        protocol_family::SCRIPT_CALL
-            if parameters & !(code::PLAIN | code::RETURNS) <= code::ARGC_ANY =>
+        protocol_family::SCRIPT_CALL => script_call_form(parameters),
+        protocol_family::LEAF_CALL => leaf_call_form(parameters),
+        _ => None,
+    }
+}
+
+/// The form of a plain script call's argument codes `parameters` (`script_call_prove_miss`), if its count is
+/// one the arms instantiate or any count.
+const fn script_call_form(parameters: u16) -> Option<CallForm> {
+    use super::super::protocol_misses::script_call as code;
+    if parameters & !(code::PLAIN | code::RETURNS) > code::ARGC_ANY {
+        return None;
+    }
+    let argc = parameters & !(code::PLAIN | code::RETURNS);
+    let argc = if argc == code::ARGC_ANY {
+        ANY_ARGC
+    } else {
+        argc as u16
+    };
+    Some(CallForm {
+        leaf: NOT_LEAF,
+        argc,
+        plain: parameters & code::PLAIN != 0,
+        returns: parameters & code::RETURNS != 0,
+    })
+}
+
+/// The form of a leaf call's parameters `parameters` (`leaf_call::leaf_of`), for the leaves the arms
+/// instantiate and the fixed argument counts.
+const fn leaf_call_form(parameters: u16) -> Option<CallForm> {
+    match super::super::protocol_misses::leaf_call::leaf_of(parameters) {
+        Some((leaf, argc))
+            if leaf >= PLAIN_LEAF && leaf <= THIS_LEAF && argc <= FIXED_ARGUMENT_COPIES =>
         {
-            let argc = parameters & !(code::PLAIN | code::RETURNS);
-            let argc = if argc == code::ARGC_ANY {
-                ANY_ARGC
-            } else {
-                argc as u16
-            };
             Some(CallForm {
-                leaf: NOT_LEAF,
+                leaf,
                 argc,
-                plain: parameters & code::PLAIN != 0,
-                returns: parameters & code::RETURNS != 0,
+                plain: false,
+                returns: false,
             })
-        }
-        protocol_family::LEAF_CALL => {
-            match super::super::protocol_misses::leaf_call::leaf_of(parameters) {
-                Some((leaf, argc))
-                    if leaf >= PLAIN_LEAF && leaf <= THIS_LEAF && argc <= FIXED_ARGUMENT_COPIES =>
-                {
-                    Some(CallForm {
-                        leaf,
-                        argc,
-                        plain: false,
-                        returns: false,
-                    })
-                }
-                _ => None,
-            }
         }
         _ => None,
     }
@@ -126,37 +135,49 @@ pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
     let cx = context.cast::<LaneContext>();
     // SAFETY: the function's contract.
     let (vm, i, target) = unsafe { (vm(cx), &*record, &*target) };
-    debug_assert!(target.entry.activates() && !target.settles());
-    // A leaf entry's own call form proves it published or not (`script_call_leaf_prove_miss`).
-    debug_assert!(
-        target.entry != super::super::CallEntry::Activates || !unsafe { (*target.view).entry_published() },
-        "publishing unproves the view's entries"
-    );
+    debug_plain_target(target);
     let argc = call_argument_count::<ARGC>(i);
-    // SAFETY: the record's window of `r` holds its values.
-    let passed = unsafe {
-        r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())))
-            .cast_const()
-    };
+    let passed = call_window_of(r, i);
     let mut depth = depth;
     // A callee whose entry cell holds a body that pays its entry runs it before any activation exists;
     // a returning call's completion is its caller's, which no body runs before.
-    if let Some(method) = (i.a & quench_runtime::bytecode::RETURN_REGISTER == 0)
-        .then(|| unsafe { (*target.view).entered_cell_body() })
-        .flatten()
-    {
+    if let Some(method) = entered_body_of(target, i) {
         if let Some(resumed) =
             super::super::enter_cell_body_in_lane(cx, r, ip, target, method, passed, argc, this)
         {
             return resumed;
         }
-        // A declined body may have made the plain activations records: the push writes over the depth it left.
-        depth = vm.lane_stack.plain.depth.get();
-        if depth == 0 {
-            vm.lane_stack
-                .refresh_plain_bound(vm.lane_stack.values.top().addr());
-        }
+        depth = declined_body_depth(vm);
     }
+    activate_plain_window(cx, vm, r, ip, target, passed, argc, depth, this)
+}
+
+/// The entry of a plain call's target activates and does not settle; a leaf entry's own call form proves it
+/// published or not (`script_call_leaf_prove_miss`).
+#[inline]
+fn debug_plain_target(target: &ScriptCallTarget) {
+    debug_assert!(target.entry.activates() && !target.settles());
+    debug_assert!(
+        target.entry != super::super::CallEntry::Activates
+            || !unsafe { (*target.view).entry_published() },
+        "publishing unproves the view's entries"
+    );
+}
+
+/// The plain activation of `target` over its argument window `passed`: the callee's registers filled from it,
+/// and its header pushed straight below them at `depth` (`enter_plain_window`).
+#[inline]
+fn activate_plain_window(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    passed: *const Value,
+    argc: u16,
+    depth: usize,
+    this: Value,
+) -> Resumed {
     let callee_registers = fill_window_in_lane(vm, target, passed, argc);
     let (registers, base) = enter_plain_window(
         cx,
@@ -171,6 +192,42 @@ pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
         true,
     );
     Resumed::At(registers, base, Carried::script(cx))
+}
+
+/// The argument window of the call record `i` in the caller's registers `r` (`call_window_base`).
+#[inline]
+fn call_window_of(r: Registers, i: &LaneInstruction) -> *const Value {
+    // SAFETY: the record's window of `r` holds its values.
+    unsafe {
+        r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())))
+            .cast_const()
+    }
+}
+
+/// The entered cell body of `target` that a plain call of record `i` runs first, if it is not a returning
+/// call (`RETURN_REGISTER`), whose completion is its caller's.
+#[inline]
+fn entered_body_of<'a>(
+    target: &'a ScriptCallTarget,
+    i: &LaneInstruction,
+) -> Option<&'a crate::compiled::LaneMethod> {
+    if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 {
+        return None;
+    }
+    // SAFETY: the target's view is kept alive with its program.
+    unsafe { (*target.view).entered_cell_body() }
+}
+
+/// The depth a declined entered body left the plain activations at: a body that declines may have made the
+/// plain records, so the push writes over the depth it left.
+#[inline]
+fn declined_body_depth(vm: &mut Vm) -> usize {
+    let depth = vm.lane_stack.plain.depth.get();
+    if depth == 0 {
+        vm.lane_stack
+            .refresh_plain_bound(vm.lane_stack.values.top().addr());
+    }
+    depth
 }
 
 /// The leaf call of `target` of form `LEAF` past the lane frame's admission of the call record

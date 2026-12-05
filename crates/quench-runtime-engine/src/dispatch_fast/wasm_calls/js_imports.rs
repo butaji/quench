@@ -79,6 +79,37 @@ fn import_activation_target(
     Some(target)
 }
 
+/// The activation of the import `plan`'s callee with the window's arguments converted, where the lane may
+/// activate it (`None`, before any effect, else): the Wasm caller's memory binding and the callee's
+/// receiver are read first, so a declined activation changes nothing.
+#[inline]
+pub(super) fn activate_js_import(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    memory: MemoryView,
+    plan: JsImportPlan,
+    window: &[Value],
+) -> Option<Resumed> {
+    let vm = unsafe { vm(cx) };
+    let args = import_arguments(vm, window, &plan.kinds)?;
+    let memory_binding = import_memory(cx, memory)?;
+    let argc = window.len() as u16;
+    let target = import_activation_target(cx, vm, plan.callee, argc)?;
+    let this = call_this_in_lane(vm, &target, Value::UNDEFINED)?;
+    Some(push_import_activation(
+        cx,
+        r,
+        ip,
+        &target,
+        &args,
+        argc,
+        this,
+        memory_binding,
+        plan.result,
+    ))
+}
+
 /// The activation of a JavaScript import's callee, whose return gives the Wasm caller the result
 /// (`Completion::ToWasm`): the callee's frame takes the converted arguments, its caller's
 /// instance, memory and result type are kept for the return.
@@ -105,6 +136,19 @@ fn push_import_activation(
         this,
         false,
     );
+    let view = enter_import_return(cx, instance, memory, result);
+    Resumed::At(registers, start, view)
+}
+
+/// The lane's state once an import's activation is entered for its Wasm caller: the activation completes
+/// with the converted result (`Completion::ToWasm`), the lane runs script calls under the caller's
+/// instance and memory. Returns the activation's view.
+fn enter_import_return(
+    cx: *mut LaneContext,
+    instance: Value,
+    memory: Option<Value>,
+    result: Option<quench_runtime::WasmType>,
+) -> Carried {
     let vm = unsafe { vm(cx) };
     vm.lane_stack.recomplete_top(Completion::ToWasm);
     vm.lane_stack
@@ -120,7 +164,7 @@ fn push_import_activation(
     }
     let view = Carried::script(cx);
     unsafe { (*cx).memory = view.memory };
-    Resumed::At(registers, start, view)
+    view
 }
 
 /// The call facts of the import `wrapper`, from the lane's cache of its last import, else

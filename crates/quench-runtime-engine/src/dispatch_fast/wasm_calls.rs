@@ -13,6 +13,13 @@ use quench_runtime::staged::wasm_activation::{
 use quench_runtime::vm::JsError;
 use quench_runtime::vm::program_store::HandoffTiers;
 
+#[path = "wasm_calls/callee_frames.rs"]
+mod callee_frames;
+#[path = "wasm_calls/js_imports.rs"]
+mod js_imports;
+use callee_frames::{fill_callee_window, running_instance_address};
+use js_imports::{activate_js_import, js_import_of};
+
 /// The known call's handler, for the shared handler table.
 pub(crate) const fn known_call_handler() -> Handler {
     lane_call_known
@@ -57,6 +64,37 @@ impl LaneCall<'_> {
             return None;
         }
         u16::try_from(slot.entry).ok().map(u32::from)
+    }
+
+    /// Pushes the activation of the Wasm function `function`, whose window of `shape` starts at `window`
+    /// on the lane stack; the caller's registers and record are kept for its return.
+    #[inline]
+    fn push_wasm_record(&self, vm: &mut Vm, function: u32, shape: ActivationShape, window: usize) {
+        let frame_storage_bytes =
+            usize::from(shape.registers).saturating_mul(std::mem::size_of::<Value>());
+        // A call of this program's own functions (`lane_call_known`, `lane_call_wasm_reference`).
+        let function_program = unsafe { (*self.cx).program };
+        // SAFETY: capacity holds the activation; the window's start has not moved.
+        unsafe {
+            let stack = &mut vm.lane_stack;
+            let at = stack.values.as_mut_ptr().wrapping_add(window);
+            stack.push_activation(
+                Activation::of_parts(
+                    function,
+                    self.ip,
+                    (*self.cx).base,
+                    self.r,
+                    (*self.cx).program,
+                    ActivationKind::Wasm {
+                        memory: self.memory,
+                        frame_storage_bytes,
+                        program: function_program,
+                        pc: 0,
+                    },
+                ),
+                at,
+            );
+        }
     }
 }
 
@@ -248,32 +286,8 @@ impl WasmActivation for LaneCall<'_> {
         let (shape, base) = shape;
         let vm = unsafe { vm(self.cx) };
         let window = vm.lane_stack.values.len();
-        let frame_storage_bytes =
-            usize::from(shape.registers).saturating_mul(std::mem::size_of::<Value>());
-        // A call of this program's own functions (`lane_call_known`, `lane_call_wasm_reference`).
-        let function_program = unsafe { (*self.cx).program };
         let callee = fill_callee_window(vm, self.r, self.i, shape);
-        // SAFETY: capacity holds the activation; the window's start has not moved.
-        unsafe {
-            let stack = &mut vm.lane_stack;
-            let at = stack.values.as_mut_ptr().wrapping_add(window);
-            stack.push_activation(
-                Activation::of_parts(
-                    function,
-                    self.ip,
-                    (*self.cx).base,
-                    self.r,
-                    (*self.cx).program,
-                    ActivationKind::Wasm {
-                        memory: self.memory,
-                        frame_storage_bytes,
-                        program: function_program,
-                        pc: 0,
-                    },
-                ),
-                at,
-            );
-        }
+        self.push_wasm_record(vm, function, shape, window);
         // A fresh activation's memory register holds no memory until the function's instance
         // binding loads it.
         unsafe {
@@ -388,22 +402,7 @@ impl WasmActivation for LaneCall<'_> {
         if window.len() != usize::from(plan.argc) {
             return None;
         }
-        let args = import_arguments(vm, window, &plan.kinds)?;
-        let memory_binding = import_memory(cx, memory)?;
-        let argc = window.len() as u16;
-        let target = import_activation_target(cx, vm, plan.callee, argc)?;
-        let this = call_this_in_lane(vm, &target, Value::UNDEFINED)?;
-        Some(push_import_activation(
-            cx,
-            r,
-            ip,
-            &target,
-            &args,
-            argc,
-            this,
-            memory_binding,
-            plan.result,
-        ))
+        activate_js_import(cx, r, ip, memory, plan, window)
     }
 
     #[inline(always)]
@@ -466,4 +465,3 @@ lane_handler! {
         }
     }
 }
-
