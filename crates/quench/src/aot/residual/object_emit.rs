@@ -3,7 +3,7 @@
 //! as `this`; a comparison's value is a byte; an array literal is its words, each read at the
 //! index the build fixes (`ops::static_index`) with no bounds test.
 use super::emit::{Emitter, Held};
-use super::heap::{FIELD_BYTES, GROWN_WORDS};
+use super::heap::{FIELD_BYTES, GROWN_CAPACITY, GROWN_VALUES, GROWN_WORDS, INLINE_VALUES};
 use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::{Edge, Key};
 use super::ops;
@@ -36,8 +36,9 @@ impl Emitter<'_, '_> {
     /// `bytes` for the object the instruction at `pc` builds. A function that owns its objects
     /// (`regions::mark_regions`: none outlives its return) and builds this one at most once per
     /// entry keeps it in its frame (lifetime = the activation, no arena call), whose address is
-    /// one `lea` at each use rather than a register held across calls; others take the arena.
-    pub(super) fn allocate(&mut self, pc: usize, bytes: usize) -> ir::Value {
+    /// one `lea` at each use rather than a register held across calls; others take the arena. The caller writes the
+    /// first `written` words at once (`arena_object`).
+    pub(super) fn allocate(&mut self, pc: usize, bytes: usize, written: usize) -> ir::Value {
         if self.kinds.region && self.built_once(pc) {
             let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
                 ir::StackSlotKind::ExplicitSlot,
@@ -47,13 +48,14 @@ impl Emitter<'_, '_> {
             self.b.declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
             return code::slot_address(self.b, self.module.pointer, slot);
         }
-        self.arena_object(bytes)
+        self.arena_object(bytes, written)
     }
 
     /// `bytes` of arena memory for a new object: the bump row with the class its static size takes, where neither
     /// arena must grow (`arena::quench_arena_bump`), else the allocating row, which may collect. The class is the
-    /// size's fact, read when the site compiles, so the run neither computes it nor enters the collecting stub.
-    pub(super) fn arena_object(&mut self, bytes: usize) -> ir::Value {
+    /// size's fact, read when the site compiles, so the run neither computes it nor enters the collecting stub. The
+    /// caller writes the first `written` words before anything reads the object; the site zeroes the rest of a cell.
+    pub(super) fn arena_object(&mut self, bytes: usize, written: usize) -> ir::Value {
         let pointer = self.module.pointer;
         // A function whose objects die when it returns has its region open (`regions::mark_regions`): its objects
         // bump the region arena, which never fails or collects (`arena::quench_region_allocate`).
@@ -61,18 +63,27 @@ impl Emitter<'_, '_> {
             let size = code::constant(self.b, pointer, bytes.next_multiple_of(FIELD_BYTES) as i64);
             return self.edge_call(Edge::RegionAllocate, &[size])[0];
         }
-        let size = code::constant(self.b, pointer, bytes as i64);
         let Some(class) = super::host::allocation_class(bytes) else {
+            let size = code::constant(self.b, pointer, bytes as i64);
             return self.edge_call(Edge::ArenaAllocate, &[size])[0];
         };
+        // The bump row takes the class's whole cell and zeroes none of it: the marking reads every word of a cell, so
+        // the site writes each its caller does not, their count the class's fact (`host::cell_bytes`).
+        let cell = super::host::cell_bytes(class);
+        let size = code::constant(self.b, pointer, cell as i64);
         let class = code::constant(self.b, pointer, class as i64);
         let bumped = self.edge_call(Edge::ArenaBump, &[size, class])[0];
         let (have, grow, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
         let object = self.b.append_block_param(done, pointer);
         code::branch(self.b, bumped, have, grow);
         self.b.switch_to_block(have);
+        let zero = code::constant(self.b, pointer, 0);
+        for word in written..cell / FIELD_BYTES {
+            closed::field_write(self.b, bumped, sealed::Place::word(word, sealed::Held::Word), zero);
+        }
         code::jump(self.b, done, &[bumped]);
         self.b.switch_to_block(grow);
+        let size = code::constant(self.b, pointer, bytes as i64);
         let grown = self.edge_call(Edge::ArenaAllocate, &[size])[0];
         code::jump(self.b, done, &[grown]);
         self.b.switch_to_block(done);
@@ -174,17 +185,24 @@ impl Emitter<'_, '_> {
             .grown((self.index, pc as u32))
             .is_none()
         {
-            return self.allocate(pc, length.max(1) * FIELD_BYTES);
+            return self.allocate(pc, length.max(1) * FIELD_BYTES, 0);
         }
-        let allocated = self.allocate(pc, GROWN_WORDS * FIELD_BYTES);
-        let zero = code::constant(self.b, self.module.pointer, 0);
-        for word in 0..GROWN_WORDS {
-            closed::field_write(
-                self.b,
-                allocated,
-                sealed::Place::word(word, sealed::Held::Word),
-                zero,
-            );
+        // The record holds its first values past its own words (`heap::INLINE_VALUES`): an array of a few pushes never
+        // grows, and the record's one allocation is its values'. Every word is written, since a stack or region object
+        // starts unzeroed and the marking reads every word of the record.
+        let words = GROWN_WORDS + INLINE_VALUES;
+        let allocated = self.allocate(pc, words * FIELD_BYTES, words);
+        let pointer = self.module.pointer;
+        let zero = code::constant(self.b, pointer, 0);
+        let values = code::offset(self.b, allocated, (GROWN_WORDS * FIELD_BYTES) as i64);
+        let capacity = code::constant(self.b, pointer, INLINE_VALUES as i64);
+        for word in 0..words {
+            let value = match word {
+                GROWN_VALUES => values,
+                GROWN_CAPACITY => capacity,
+                _ => zero,
+            };
+            closed::field_write(self.b, allocated, sealed::Place::word(word, sealed::Held::Word), value);
         }
         allocated
     }
@@ -266,7 +284,7 @@ impl Emitter<'_, '_> {
             .bodies
             .literal_class(self.index, pc)
             .ok_or("an object literal at no site")?;
-        let allocated = self.allocate(pc, self.module.analysis.object_bytes(class));
+        let allocated = self.allocate(pc, self.module.analysis.object_bytes(class), self.tagged_words(class));
         self.tag(allocated, class);
         Ok(allocated)
     }
@@ -305,7 +323,7 @@ impl Emitter<'_, '_> {
                     .bodies
                     .literal_class(self.index, pc)
                     .ok_or("an object literal at no site")?;
-                let allocated = self.allocate(pc, self.module.analysis.object_bytes(class));
+                let allocated = self.allocate(pc, self.module.analysis.object_bytes(class), self.tagged_words(class));
                 self.tag(allocated, class);
                 let (site, values) =
                     super::heap::object_literal(instruction).ok_or("no object literal")?;
