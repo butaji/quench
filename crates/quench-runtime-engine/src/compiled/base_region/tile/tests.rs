@@ -183,19 +183,13 @@ fn the_largest_supernode_comes_first() {
 }
 
 #[test]
-fn only_a_commutative_row_exchanges_its_operands_to_meet_the_feeds() {
+fn only_a_commutative_row_takes_its_feed_at_either_operand() {
     let add = Node::Number((ADD, PIN, PIN + 1, PIN + 2, true));
     let sub = Node::Number((SUB, PIN, PIN + 1, PIN + 2, true));
-    assert_eq!(oriented(add, Operand::B, &[Operand::B]), Some((add, false)));
-    assert_eq!(
-        oriented(add, Operand::A, &[Operand::B]),
-        Some((Node::Number((ADD, PIN, PIN + 2, PIN + 1, true)), true))
-    );
-    assert_eq!(oriented(sub, Operand::A, &[Operand::B]), None);
-    assert_eq!(
-        oriented(sub, Operand::A, &[Operand::A, Operand::B]),
-        Some((sub, false))
-    );
+    assert!(admits(add, Operand::B, &[Operand::B]));
+    assert!(admits(add, Operand::A, &[Operand::B]));
+    assert!(!admits(sub, Operand::A, &[Operand::B]));
+    assert!(admits(sub, Operand::A, &[Operand::A, Operand::B]));
 }
 
 fn planned(node: Node, holes: [u64; HOLES], exit: Option<u32>, target: Option<u32>) -> Planned {
@@ -214,13 +208,13 @@ fn skipped_stencil() -> &'static Stencil {
 fn a_tile_is_one_stencil_that_exits_at_its_first_pc_with_the_rows_own_holes() {
     let (between, a, c, d) = (PIN, PIN + 1, PIN + 2, PIN + 3);
     let first = planned(
-        Node::Number((MUL, between, a, numeric::library::IMM, true)),
+        Node::Number((MUL, between, numeric::library::IMM, a, true)),
         padded_holes([10, 11, 12]),
         Some(40),
         None,
     );
     let second = planned(
-        Node::Number((ADD, d, c, between, true)),
+        Node::Number((ADD, d, between, c, true)),
         padded_holes([20, 21, 22]),
         Some(41),
         None,
@@ -231,13 +225,13 @@ fn a_tile_is_one_stencil_that_exits_at_its_first_pc_with_the_rows_own_holes() {
     assert!(tile.node.is_none() && tile.exits == [Exit::Spilling(40)] && tile.branch.is_none());
     assert_eq!(
         &tile.holes[..3],
-        &[20, 21, 12],
-        "role 2 is the first row's immediate; the others are the second row's"
+        &[20, 11, 22],
+        "role 1 is the first row's immediate; the others are the second row's"
     );
 }
 
 #[test]
-fn the_hole_of_an_exchanged_operand_goes_with_it() {
+fn a_tile_takes_each_role_from_the_row_that_reads_through_it() {
     let first = planned(
         Node::Number((MUL, PIN, PIN + 1, PIN + 2, true)),
         padded_holes([10, 11, 12]),
@@ -250,6 +244,6 @@ fn the_hole_of_an_exchanged_operand_goes_with_it() {
         Some(41),
         None,
     );
-    assert_eq!(joined(&first, &second, true, 0)[..3], [20, 22, 21]);
-    assert_eq!(joined(&first, &second, false, 1 << 2)[..3], [20, 21, 12]);
+    assert_eq!(joined(&first, &second, 0)[..3], [20, 21, 22]);
+    assert_eq!(joined(&first, &second, 1 << 2)[..3], [20, 21, 12]);
 }

@@ -450,8 +450,9 @@ pub(super) fn tagged(functions: &[Option<FunctionKinds>], facts: &Facts) -> Vec<
     classes
 }
 
-/// The decline of a union whose classes keep a field at different places (`Analysis::field_place`).
-pub(super) const SPLIT_FIELDS: &str = "a union's field at different places";
+/// The decline of a union whose classes keep a field at different places (`Analysis::field_place`), which notes the
+/// fact (`Analysis::split_fields`): the text is for the report alone.
+const SPLIT_FIELDS: &str = "a union's field at different places";
 
 /// Reorders the fields of the classes of each union the solved kinds hold, so a field all of a union's classes hold sits
 /// at one index in each (`field_place`): the shared fields, by atom, lead every class's list and the rest keep their
@@ -603,9 +604,11 @@ impl Analysis {
         let kinds: Vec<Val> = places.iter().map(|(_, kind)| kind.clone()).collect();
         let kind = kinds.iter().fold(Val::Unset, |kind, part| kind.join(part));
         let one_place = places.iter().all(|(at, _)| *at == offset);
-        (one_place && alike(&kinds, &kind))
-            .then_some((offset, kind))
-            .ok_or_else(|| SPLIT_FIELDS.to_string())
+        if !(one_place && alike(&kinds, &kind)) {
+            self.split_fields.set(true);
+            return Err(SPLIT_FIELDS.to_string());
+        }
+        Ok((offset, kind))
     }
 
     /// The classes of a union that hold field `atom` and those that lack it and read `undefined` for it: no method, and

@@ -6,13 +6,10 @@
 use super::emscripten_memcpy::EMSCRIPTEN_MEMCPY_ARITY;
 use super::*;
 use crate::bytecode::{
-    Atom, FieldBase, FieldLookup, Operand, OperandKind, RETURN_REGISTER, Register,
+    Atom, FieldBase, Operand, OperandKind, RETURN_REGISTER, Register,
 };
-use crate::staged::{
-    Arguments, CallOperation, Callee, DecodeContext, Invocation, NumberOperation, Operation,
-    Receiver,
-};
-use crate::vm::operations::NumberArithmetic;
+use crate::staged::meaning_facts::{ValueStep, value_step};
+use crate::staged::{Arguments, Callee, DecodeContext, Invocation, Operation, Receiver};
 
 /// What a register or a frame local holds in a candidate helper body, as the walk proves it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -94,57 +91,31 @@ impl CopyWithinBody<'_> {
     }
 
     /// Walks one operation; `false` where the body holds any other operation.
-    // HAND-WRITTEN [Operation Call; Operation Nop; Operation Return; dispatches per opcode or row]
-    // Why: dispatches Call, Nop and Return by a match, deciding the body walk per opcode instead of asking the row.
-    // Delete by: a row query on the staged Call and Return rows (staged/ rows) answers the walk, so this match is deleted.
     fn step(&mut self, operation: Operation<(), ()>, flags: Register) -> bool {
+        let step = value_step(operation);
         if self.returned {
-            return matches!(operation, Operation::Nop);
+            return matches!(step, ValueStep::Nop);
         }
-        match operation {
-            Operation::Call(CallOperation::Site(call)) => self.invoke(call, flags),
-            Operation::Return { source } if flags == 0 => self.ret(source),
-            _ => flags == 0 && self.data(operation),
+        match step {
+            ValueStep::Call(call) => self.invoke(call, flags),
+            ValueStep::Return(source) if flags == 0 => self.ret(source),
+            _ => flags == 0 && self.data(step),
         }
     }
 
-    /// The value operations of the body: parameter and capture loads, the view's method read, the sum.
-    // HAND-WRITTEN [Operation GetField; Operation LoadCapture; Operation LoadLocalChecked; Operation LoadLocalPlain; Operation Move; Operation Nop; Operation Number; dispatches per opcode or row]
-    // Why: dispatches each value opcode by a match to read parameter, capture and field values by hand.
-    // Delete by: one staged effects query per row (staged/effects.rs) answers each value read, replacing this match.
-    fn data(&mut self, operation: Operation<(), ()>) -> bool {
-        match operation {
-            Operation::Nop => true,
-            Operation::Move {
-                destination,
-                source,
-            } => {
+    /// The value steps of the body: parameter and capture loads, the view's method read, the sum.
+    fn data(&mut self, step: ValueStep) -> bool {
+        match step {
+            ValueStep::Nop => true,
+            ValueStep::Move { destination, source } => {
                 let value = self.value(source);
                 self.define(destination, value);
                 true
             }
-            Operation::LoadLocalPlain { destination, slot }
-            | Operation::LoadLocalChecked {
-                destination, slot, ..
-            } => self.load_local(destination, slot),
-            Operation::LoadCapture {
-                destination,
-                depth,
-                slot,
-                root: false,
-            } => self.load_capture(destination, depth, slot),
-            Operation::GetField {
-                lookup: FieldLookup::Atom { atom, base, .. },
-                destination,
-                ..
-            } => self.read_method(destination, atom, base),
-            Operation::Number(NumberOperation::Arithmetic {
-                destination,
-                left,
-                right,
-                operation: NumberArithmetic::Add,
-                ..
-            }) => self.sum(destination, left, right),
+            ValueStep::LoadLocal { destination, slot } => self.load_local(destination, slot),
+            ValueStep::LoadCapture { destination, depth, slot } => self.load_capture(destination, depth, slot),
+            ValueStep::FieldRead { destination, atom, base } => self.read_method(destination, atom, base),
+            ValueStep::Add { destination, left, right } => self.sum(destination, left, right),
             _ => false,
         }
     }

@@ -299,6 +299,21 @@ pub struct ClosedPlans {
     /// The running loop's iterator closes on its own path, which the caller proved holds no abrupt exit: the cleanup
     /// entry is the caller's Static fact, and `IteratorCleanupPush` and `IteratorCleanupPop` emit nothing.
     pub cleanup: bool,
+    /// How the operator reads an operand that may be `undefined` or `null` (`Absence`), as the caller's facts name it.
+    pub absence: Absence,
+}
+
+/// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and
+/// `null` as `closed_code::NULL_NUMBER`, an int32-or-absent word as `ABSENT_INT32` and `NULL_INT32`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Absence {
+    /// As NaN, which no number equals: an operator with no absent operand, or an equality with one.
+    #[default]
+    Nan,
+    /// `null` as 0, `undefined` as NaN: a relation or arithmetic (`closed_code::null_as_zero`).
+    NullZero,
+    /// An equality of two operands that may both be absent (`staged::compare::PairFact::Absent`).
+    Equal,
 }
 
 impl staged::property::PlanSource for ClosedPlans {
@@ -912,19 +927,19 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         let (word, rep) = self.operand(stage, Operand::register(value))?;
         let word = match (rep, store.place.held) {
             // An int32-or-absent value in a binary64 element is the Number it reads as.
-            (Rep::Optional, staged::sealed::Held::Float64) => closed_code::optional_number(stage.builder, word),
+            (Rep::Optional, staged::sealed::Held::Float64) => closed_code::optional_as_number(stage.builder, word),
             _ if store.widen => widened(stage, word, store.place.held),
             _ => word,
         };
         if let Some(step) = store.step {
             return self.stepped_store(stage, step, store.place, word);
         }
-        let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
-            return None;
-        };
         match store.grow {
-            Some(grow) => store_past_length(stage, self.homes, grow, index, store.place, word),
+            Some(grow) => store_past_length(stage, self.homes, grow, store.place, word),
             None => {
+                let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
+                    return None;
+                };
                 let elements = match store.through {
                     Some(register) => self.homes.grown_values(stage.builder, register),
                     None => array,
@@ -1031,6 +1046,10 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         else {
             return None;
         };
+        let numbers = [left, right].iter().all(|rep| matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional));
+        if numbers && self.plans.absence == Absence::Equal {
+            return Some(PairFact::Absent);
+        }
         match (left, right) {
             (Rep::Int32, Rep::Int32) => Some(PairFact::Number(staged::Domain::Int32)),
             (Rep::Int32 | Rep::Float64 | Rep::Optional, Rep::Int32 | Rep::Float64 | Rep::Optional) => {
@@ -1039,6 +1058,24 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             (Rep::Word, Rep::Word) | (Rep::Byte, Rep::Byte) => Some(PairFact::Identity),
             _ => None,
         }
+    }
+    /// Two numbers that may be absent, each as the binary64 that keeps `null` apart (`closed_code::absent_equal`).
+    fn absent_equal(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operands: [Operand; 2],
+        strict: bool,
+    ) -> Option<ir::Value> {
+        let mut number = |operand| {
+            Some(match self.operand(stage, operand)? {
+                (word, Rep::Int32) => stage.i32_to_f64(word),
+                (word, Rep::Float64) => word,
+                (word, Rep::Optional) => closed_code::optional_as_number(stage.builder, word),
+                _ => return None,
+            })
+        };
+        let (left, right) = (number(operands[0])?, number(operands[1])?);
+        Some(closed_code::absent_equal(stage.builder, [left, right], strict))
     }
     /// An int32 operand by its Static fact; a binary64 one is no int32 by its fact, and the row that
     /// asks for one leaves (the caller's facts named the wrong domain).
@@ -1085,7 +1122,13 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<Float64<ir::Value>> {
         let word = match self.operand(stage, operand)? {
             (word, Rep::Int32) => stage.i32_to_f64(word),
+            (word, Rep::Float64) if self.plans.absence == Absence::NullZero => {
+                closed_code::null_as_zero(stage.builder, word)
+            }
             (word, Rep::Float64) => word,
+            (word, Rep::Optional) if self.plans.absence == Absence::NullZero => {
+                closed_code::optional_null_zero(stage.builder, word)
+            }
             (word, Rep::Optional) => closed_code::optional_number(stage.builder, word),
             _ => return None,
         };

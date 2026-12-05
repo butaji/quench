@@ -62,25 +62,19 @@ fn a_guard_failing_inside_an_inlined_callee_resumes_in_the_callee() {
          print(run(32000));",
     );
     assert_eq!(ran.interpreted, ran.compiled);
-    // The callee is loaded by its global name, a helper step in `run`'s loop, so that loop is no
-    // region (`function::interprets`) and nothing is inlined; `walk`'s own loop may be one. With a row
-    // for the load the run leaves inside the inlined callee (`Event::OsrInlined`).
-    assert_eq!(
-        ran.kinds.count(Event::OsrInlined),
-        0,
-        "no region inlined a callee it loads by a helper step: {:?}",
+    // The load of the callee by its global name has a row, so `run`'s loop is a region that inlines
+    // `walk`, and the overflow leaves inside it (`Event::OsrInlined`).
+    assert!(
+        ran.kinds.count(Event::OsrInlined) > 0,
+        "the guard leaves inside the inlined callee: {:?}",
         ran.kinds
     );
 }
 
-/// A callee too large or too varied to inline, whose body is published, would be called by its entry
-/// from the region; a call in a loop region costs more than the interpreter's call today, so the
-/// region is not built (`function::interprets`) and the output is the interpreter's. Once the region
-/// call protocol is cheaper than the interpreter's call, the region runs and lends its frame
-/// (`Event::OsrLent`).
+/// A callee too large or too varied to inline, whose body is published, is called by its entry from the
+/// region, which lends it its frame (`Event::OsrLent`); the output is the interpreter's.
 #[test]
-fn a_loop_calling_a_published_body_is_not_a_region_while_a_region_call_costs_more_than_the_interpreter()
- {
+fn a_loop_calling_a_published_body_runs_as_a_region_that_lends_its_frame() {
     let ran = run_regions(
         "function work(a) { var s = 0; for (var k = 0; k < 4; k++) s = s + Math.floor((a + k) / 3); return s; }
          function warm(f) { var t = 0; for (var i = 0; i < 2000; i++) t = (t + f(i)) | 0; return t; }
@@ -88,10 +82,9 @@ fn a_loop_calling_a_published_body_is_not_a_region_while_a_region_call_costs_mor
          print(warm(work)); print(run(40000, work)); print(run(30, work));",
     );
     assert_eq!(ran.interpreted, ran.compiled);
-    assert_eq!(
-        ran.kinds.count(Event::OsrLent),
-        0,
-        "no region calls in its loop: {:?}",
+    assert!(
+        ran.kinds.count(Event::OsrLent) > 0,
+        "the region calls the published body: {:?}",
         ran.kinds
     );
 }

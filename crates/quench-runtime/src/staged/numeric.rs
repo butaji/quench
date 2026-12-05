@@ -200,6 +200,12 @@ pub trait NumericFrame<S: Stage>:
     ) -> Option<super::compare::PairFact> {
         None
     }
+    /// The equality of two numbers each of which may be absent (`PairFact::Absent`), strict or loose: a frame that
+    /// reports that fact holds the words that tell `undefined`, `null` and the numbers apart.
+    #[cfg(not(stencil_build))]
+    fn absent_equal(&mut self, _stage: &mut S, _operands: [Operand; 2], _strict: bool) -> Option<S::Cond> {
+        None
+    }
     /// Whether an equality's two operands are each a direct object or `null` by their types, so that
     /// comparing their words by identity decides it (a value's `==` as a jump's `static_operands` does).
     /// A frame that keeps no such types answers `false`.

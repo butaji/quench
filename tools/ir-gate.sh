@@ -93,4 +93,5 @@ while read -r name mode ir; do
 done < "$OUT.ir"
 # Every merge also runs the residual fixtures (implicit null check, method redefinition).
 sh "$ROOT/tools/residual-fixtures.sh" "$Q" || fail=1
+python3 "$ROOT/tools/aot-pure.py" "$Q" || fail=1
 exit $fail

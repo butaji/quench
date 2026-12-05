@@ -1392,10 +1392,7 @@ impl Completion {
     /// non-object result.
     #[inline]
     fn constructs(self) -> bool {
-        matches!(
-            self,
-            Self::Constructs | Self::CrossConstructs | Self::ConstructsToBody
-        )
+        matches!(self, Self::Constructs | Self::CrossConstructs)
     }
 
     /// Whether the activation runs a generator over its record's register file.
@@ -4691,8 +4688,14 @@ impl Vm {
         // its frame takes them.
         let window = unsafe { activation.window(count) };
         let completion = self.activation_completion(&mut run.steps, &activation, payload, state);
-        let to_native =
-            body_calls::enters_as_frame(&mut self.lane_stack, &activation, self.frames.len());
+        // Native callbacks and job roots are entered as frames of the general loop that finishes
+        // them; a body's callee is not.
+        let to_native = activation.script().is_some_and(|script| {
+            matches!(
+                script.completion,
+                Completion::ReturnsToNative | Completion::ResumesJob
+            )
+        });
         let frame = ActivationFrame {
             depth,
             code,

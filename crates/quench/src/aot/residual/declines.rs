@@ -22,19 +22,10 @@ impl Declines {
         self.0[index].get_or_insert(reason);
     }
 
-    /// Every decline, in function order, each naming its function; `Ok` where none declined.
-    pub(super) fn verdict(&self) -> Result<(), String> {
-        let reasons: Vec<String> = self
-            .0
-            .iter()
-            .enumerate()
-            .filter_map(|(index, reason)| reason.as_ref().map(|reason| named(index, reason)))
-            .collect();
-        if reasons.is_empty() {
-            Ok(())
-        } else {
-            Err(reasons.join("; "))
-        }
+    /// Every decline, in function order, each naming its function.
+    pub(super) fn reasons(&self) -> impl Iterator<Item = String> + '_ {
+        let declined = self.0.iter().enumerate();
+        declined.filter_map(|(index, reason)| reason.as_ref().map(|reason| named(index, reason)))
     }
 }
 
@@ -53,14 +44,14 @@ mod tests {
     #[test]
     fn every_function_declines_once_in_order_and_named() {
         let mut declines = Declines::new(3);
-        assert_eq!(declines.verdict(), Ok(()));
+        assert_eq!(declines.reasons().count(), 0);
         declines.note(2, "a rest parameter".into());
         declines.note(0, "function 0 is async".into());
         declines.note(2, "a later reason".into());
         assert!(declines.declined(2) && !declines.declined(1));
         assert_eq!(
-            declines.verdict(),
-            Err("function 0 is async; function 2: a rest parameter".into())
+            declines.reasons().collect::<Vec<_>>(),
+            ["function 0 is async", "function 2: a rest parameter"]
         );
     }
 }

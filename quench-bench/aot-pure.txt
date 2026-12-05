@@ -1,0 +1,6 @@
+# V8v7 benches whose stock program (base.js + bench + the stock runner, as tools/bench-board.py builds it) compiles
+# as a pure residual image. tools/aot-pure.sh fails when one refuses. Lines only grow.
+richards
+deltablue
+splay
+navier-stokes

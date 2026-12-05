@@ -4,8 +4,9 @@
 use super::*;
 use crate::compiled::object_slots::Emit;
 
-/// A growing array's store past its length: the growth edge `edge` makes room for the int32 `key` among the array's
-/// words, which `length` bounds (`key` in `0..length` stores in place). `absent` is the hole word the growth fills in.
+/// A growing array's store past its length: the growth edge `edge` makes room for the 64-bit `key` (an int32 key
+/// sign-extended, an integral Number's exact value) among the array's words, which the int32 `length` bounds (`key` in
+/// `0..length` stores in place). `absent` is the hole word the growth fills in.
 #[derive(Debug, Clone, Copy)]
 pub struct ElementGrow {
     pub edge: ir::FuncRef,
@@ -29,19 +30,20 @@ pub(super) fn write_element(
     staged::sealed::write_element(stage, address, place, word);
 }
 
-/// A growing array's store of `word` at `index`, whose key lies past the length word where `grow` says: a key inside
+/// A growing array's store of `word` at `grow`'s key, which lies past the length word where `grow` says: a key inside
 /// it writes in place, and a key past it calls the growth edge (`Homes::grow`), then writes among the grown values.
+/// Either way the key lies within the length when it writes, so its int32 index is its narrowing.
 /// `word` was computed before the branch, so the check splits only the write: each path uses it, which keeps its
 /// operands out of the cold call.
 pub(super) fn store_past_length<H: Homes>(
     stage: &mut Emit<'_, '_>,
     homes: &mut H,
     grow: ElementGrow,
-    index: ir::Value,
     place: staged::sealed::Place,
     word: ir::Value,
 ) {
-    let within = closed_code::in_bounds(stage.builder, grow.key, grow.length);
+    let within = closed_code::wide_in_bounds(stage.builder, grow.key, grow.length);
+    let index = closed_code::narrowed_index(stage.builder, grow.key);
     let (in_place, past, settled) = (
         stage.builder.create_block(),
         stage.builder.create_block(),

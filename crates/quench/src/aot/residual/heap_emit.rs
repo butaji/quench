@@ -104,10 +104,9 @@ impl Emitter<'_, '_> {
             Val::Union(classes, _) => classes.to_vec(),
             object => vec![object.class().ok_or("a field of no object")?],
         };
-        // A decline names the field, but a split one keeps its reason, on which `kinds::lowered` aligns the layouts.
-        self.module.analysis.field_place(&classes, atom).map_err(|error| match error.as_str() {
-            super::union::SPLIT_FIELDS => error,
-            _ => format!("{error} (`{}`)", self.module.program.atoms.get(atom as usize).unwrap_or("?")),
+        // A decline names the field.
+        self.module.analysis.field_place(&classes, atom).map_err(|error| {
+            format!("{error} (`{}`)", self.module.program.atoms.get(atom as usize).unwrap_or("?"))
         })
     }
 
@@ -339,10 +338,12 @@ impl Emitter<'_, '_> {
                     == ControlFlowLayout::ConditionalJump
                     || (number.is_none() && self.compares(state, instruction));
                 let truncated = self.truncating(state, instruction);
+                let absence = self.absence(state, instruction);
                 return Ok(ClosedPlans {
                     generic,
                     number,
                     truncated,
+                    absence,
                     ..ClosedPlans::default()
                 });
             }
@@ -438,6 +439,7 @@ impl Emitter<'_, '_> {
             result,
             Val::Closure(_)
                 | Val::Invoke(_)
+                | Val::Apply(_)
                 | Val::Prototype(_)
                 | Val::Method(_)
                 | Val::Push(_)
@@ -635,7 +637,10 @@ impl Emitter<'_, '_> {
         Ok(match field {
             Val::Optional(..) => Some((slot, self.optional_word(slot, &value), Rep::Optional)),
             _ if int32 => None,
-            Val::NumberOptional(_) => Some((slot, code::number(self.b, f64::NAN), Rep::Float64)),
+            Val::NumberOptional(_) => {
+                let held = self.read(slot, &value);
+                Some((slot, self.absent_number(held, &value), Rep::Float64))
+            }
             Val::Str => {
                 let held = self.read(slot, &value);
                 let string = super::print::string(self, held, &value)?;
@@ -672,7 +677,7 @@ impl Emitter<'_, '_> {
     fn optional_word(&mut self, slot: usize, value: &Val) -> ir::Value {
         match self.read(slot, value) {
             Held::Number(int32, kinds::RANK_INT32) => code::sign_extended(self.b, int32),
-            _ => code::constant(self.b, ir::types::I64, code::ABSENT_INT32),
+            held => self.absent_optional(held, value),
         }
     }
 
@@ -748,7 +753,7 @@ impl Emitter<'_, '_> {
 
     /// `new Error(message)` (`heap::construct`): an error record (`unwind::ERROR_WORDS`): its class word, then its
     /// message's bytes and length, which the text rows build from the message's pieces (`print::Sink::Text`).
-    fn failure(
+    pub(super) fn failure(
         &mut self,
         pc: usize,
         state: &[Val],

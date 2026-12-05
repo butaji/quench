@@ -74,8 +74,23 @@ fn fast_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
         Some(Operation::TypeofString { .. } | Operation::TypeofTest { .. }) => {
             typeof_arm(instruction.unary_operator())
         }
-        _ => meaning_arm(instruction, known),
+        _ => meaning_arm(instruction, known).or_else(|| empty_array_arm(instruction)),
     }
+}
+
+/// The inline row of a zero-length array (`Allocation::Array` of length 0, `Heap::EmptyArray`), made from the array
+/// space's cursor and the captured template: the fast arm of its helper step. A double backing the literal's binding
+/// declares (`numbers`) is no other array's until its first Number that is no int32, so the row makes it as any.
+fn empty_array_arm(instruction: WideInstruction) -> Option<Heap> {
+    let decoded = quench_runtime::staged::Allocation::decode(instruction, &[]);
+    matches!(
+        decoded,
+        Some((
+            _,
+            quench_runtime::staged::Allocation::Array { length: 0, .. }
+        ))
+    )
+    .then_some(Heap::EmptyArray)
 }
 
 /// The fast arm of an instruction the staged operation does not name: a function name's (`names`) or a binary's, which a
@@ -100,7 +115,8 @@ fn meaning_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
 /// (`Place::Imm`, `Place::Const`) as a Number: a Number constant alone. `null`, a Boolean and `undefined` convert
 /// (`x <= null` is `x <= 0`), which the instruction's own step makes.
 fn constant_right(instruction: WideInstruction, known: Known) -> Option<Value> {
-    crate::compiled::facts::constant_number(&known.program.constants, instruction.operand_c()).map(Value::number)
+    crate::compiled::facts::constant_number(&known.program.constants, instruction.operand_c())
+        .map(Value::number)
 }
 
 /// The staged fast arm of a `Binary` no numeric row takes (`staged_binary`), over a register left operand and a register
@@ -136,7 +152,7 @@ fn fast_operands(instruction: WideInstruction, fast: Heap) -> (Option<Source>, O
             instruction.optional_register_b().map(Source::Register),
             Some(instruction.register_a()),
         ),
-        Heap::Staged(numeric::row_names::STAGED_VOID) => (None, None),
+        Heap::Staged(numeric::row_names::STAGED_VOID) | Heap::EmptyArray => (None, None),
         Heap::Staged(
             numeric::row_names::STAGED_BITWISE_NOT | numeric::row_names::STAGED_COERCIBLE,
         ) => (Some(Source::Register(instruction.register_b())), None),

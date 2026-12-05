@@ -102,8 +102,8 @@ pub(crate) enum Heap {
     ParseInt,
     /// An empty ordinary object (`Allocation::Empty`), or a zero-length array, made inline from the object or array
     /// space's cursor and the captured template (`JsStepDispatch::empty_*`): the destination (hole 0) takes the
-    /// direct reference of the new record. Planned as the fast arm of the instruction's helper step
-    /// (`base_region::steps::allocation_arm`); its exit 0 is that helper step.
+    /// direct reference of the new record. The array is planned as the fast arm of the instruction's helper step
+    /// (`base_region::steps::lowering::empty_array_arm`), its exit 0 that helper step.
     EmptyObject,
     EmptyArray,
     /// Stores the value operand (hole 1) into the own data field the site's cache entry (hole 2) names
@@ -339,13 +339,13 @@ impl Heap {
         )
     }
 
-    /// Whether the row's result is a tagged word whatever the registers around it hold: a value
-    /// the activation holds, not a Number the region proved.
     /// Whether the row's result is a Number a double holds (a typed element), whatever the site's feedback.
     pub(crate) fn yields_double(self) -> bool {
         matches!(self, Heap::TypedIndex(_))
     }
 
+    /// Whether the row's result is a tagged word whatever the registers around it hold: a value
+    /// the activation holds, not a Number the region proved.
     pub(crate) fn yields_tagged(self) -> bool {
         matches!(
             self,
@@ -381,16 +381,6 @@ pub(crate) fn stencil(row: HeapRow) -> Result<&'static Stencil, String> {
         quench_bjit::rustc::stencil(&library::heap_name(code))
             .ok_or_else(|| format!("no stencil row {row:?}"))
     })
-}
-
-/// The runtime's heap codes are the catalog's rows (`quench-bjit/stencils/row_catalog.rs`): a `Heap` variant
-/// whose code the catalog did not list would plan a row no stencil is built for. `every_variant` names each
-/// variant over every payload its arms tell apart, so a variant whose code is not a catalog row fails here.
-#[cfg(test)]
-mod catalog_tests {
-    
-
-
 }
 
 #[cfg(all(test, target_arch = "x86_64"))]

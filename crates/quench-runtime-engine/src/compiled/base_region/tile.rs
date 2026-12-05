@@ -20,10 +20,6 @@ use quench_bjit::numeric::supernodes::{self, Key, Node, Operand, Shape, Supernod
 use quench_runtime::bitset::BitSet;
 use std::sync::OnceLock;
 
-/// Hole roles of the operands (`numeric.rs`: 0 destination, 1 and 2 operands).
-const FIRST_OPERAND_HOLE: usize = quench_bjit::numeric::FIRST as usize;
-const SECOND_OPERAND_HOLE: usize = quench_bjit::numeric::SECOND as usize;
-
 struct Candidate {
     shape: Shape,
     supernode: &'static Supernode,
@@ -129,31 +125,22 @@ fn branch_targets(layout: &Layout, decoded: &[Decoded]) -> BitSet {
     targets
 }
 
-/// The second row's node with its operands exchanged where that puts the fed operand among the
-/// supernode's `feeds` (only a commutative row), and whether it was exchanged.
-fn oriented(node: Node, fed: Operand, feeds: &[Operand]) -> Option<(Node, bool)> {
-    if feeds.contains(&fed) {
-        return Some((node, false));
-    }
-    let Node::Number((kind, dst, a, b, speculate)) = node else {
-        return None;
-    };
-    let exchanged = Node::Number(numeric::library::canonical((kind, dst, b, a, speculate)));
-    (supernodes::commutative(kind) && feeds.contains(&fed.other())).then_some((exchanged, true))
+/// Whether the second row `node` may take the first row's result at its operand `fed`: one of the supernode's
+/// `feeds`, or either operand of a commutative row. The library holds a commutative row in its canonical operand
+/// order (`library::canonical`), as the plan holds the node and its holes (`plan::numbers`), so the other feed is
+/// the same node with the same holes.
+fn admits(node: Node, fed: Operand, feeds: &[Operand]) -> bool {
+    feeds.contains(&fed)
+        || matches!(node, Node::Number((kind, ..)) if supernodes::commutative(kind) && feeds.contains(&fed.other()))
 }
 
-/// The tile's holes: each role from the first row where it reads through the role, else from the
-/// second (whose operand holes are exchanged with its operands).
-fn joined(first: &Planned, second: &Planned, exchanged: bool, first_roles: u8) -> [u64; HOLES] {
-    let mut later = second.holes;
-    if exchanged {
-        later.swap(FIRST_OPERAND_HOLE, SECOND_OPERAND_HOLE);
-    }
+/// The tile's holes: each role from the first row where it reads through the role, else from the second.
+fn joined(first: &Planned, second: &Planned, first_roles: u8) -> [u64; HOLES] {
     std::array::from_fn(|role| {
         if first_roles >> role & 1 == 1 {
             first.holes[role]
         } else {
-            later[role]
+            second.holes[role]
         }
     })
 }
@@ -174,9 +161,11 @@ fn fuse(
         return None;
     }
     let (head, tail) = (first.node?, second.node?);
-    let (tail, exchanged) = oriented(tail, fed, supernode.feeds)?;
+    if !admits(tail, fed, supernode.feeds) {
+        return None;
+    }
     let stencil = numeric::supernode_stencil([head, tail])?;
-    let holes = joined(first, second, exchanged, supernodes::roles(&head));
+    let holes = joined(first, second, supernodes::roles(&head));
     let leaves = !first.exits.is_empty() || !second.exits.is_empty();
     Some(Planned {
         stencil,
