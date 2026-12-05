@@ -179,7 +179,7 @@ fn compile_command_preserves_static_esm_graph_after_source_removal() {
         .current_dir(&directory)
         .output()
         .unwrap();
-    assert_static_native_matches(&native, &oracle);
+    assert_native_matches(&native, &oracle);
     let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
     assert_reduced_payload(&report, &binary);
     assert!(report["archived_module_sources"].as_u64().unwrap() > 0);
@@ -190,17 +190,6 @@ fn compile_command_preserves_static_esm_graph_after_source_removal() {
         "Static ESM cycles/live bindings/TLA/CJS/JSON/builtin aliases/URL identities matched Node after source removal: {}",
         binary.display()
     );
-}
-
-fn assert_static_native_matches(native: &std::process::Output, oracle: &std::process::Output) {
-    assert_eq!(
-        native.status.code(),
-        oracle.status.code(),
-        "{}",
-        String::from_utf8_lossy(&native.stderr)
-    );
-    assert_eq!(native.stdout, oracle.stdout);
-    assert_eq!(native.stderr, oracle.stderr);
 }
 
 #[test]

@@ -20,10 +20,10 @@ use super::FunctionCompiler;
 /// The least body, in bytes of source, that streams: below it the tree is small.
 pub(in crate::compile) const STREAM_MIN_BODY: u32 = 256 << 10;
 /// The statements, and the arena bytes, of one run.
-const RUN_STATEMENTS: usize = 4096;
-const RUN_BYTES: usize = 1 << 20;
+pub(crate) const RUN_STATEMENTS: usize = 4096;
+pub(crate) const RUN_BYTES: usize = 1 << 20;
 /// The stream's arena: a run releases what it took, so one chunk holds every run.
-const STREAM_ARENA: usize = 2 << 20;
+pub(crate) const STREAM_ARENA: usize = 2 << 20;
 
 /// A function body that compiles from its text as a stream, by its source range between the
 /// braces (offsets into the program's text).

@@ -10,19 +10,6 @@ fn own_store_global(vm: &mut Vm, name: &str) -> Value {
     vm.own_property(vm.realm.globals, atom).unwrap()
 }
 
-fn own_store_index(program: &crate::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
-
-
 fn own_store_run(
     vm: &mut Vm,
     program: &crate::ResidualProgram,

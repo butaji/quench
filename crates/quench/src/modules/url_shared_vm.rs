@@ -262,7 +262,7 @@ fn file_url_path(c: &mut Context<'_>, args: &[RootId]) -> Result<String, RootedE
                 &url,
             )?);
         }
-        let path = percent_decode(c, &pathname.replace('/', "\\"))?;
+        let path = decode_uri_component(c, &pathname.replace('/', "\\"))?;
         if !hostname.is_empty() {
             return Ok(format!(
                 "\\\\{}{path}",
@@ -293,11 +293,11 @@ fn file_url_path(c: &mut Context<'_>, args: &[RootId]) -> Result<String, RootedE
             &url,
         )?);
     }
-    percent_decode(c, &pathname)
+    decode_uri_component(c, &pathname)
 }
 
-/// `decodeURIComponent`.
-fn percent_decode(c: &mut Context<'_>, text: &str) -> Result<String, RootedError> {
+/// The realm's `decodeURIComponent` of `text` (shared with `url_legacy_shared_vm`).
+pub(super) fn decode_uri_component(c: &mut Context<'_>, text: &str) -> Result<String, RootedError> {
     let global = c.global_root()?;
     let decode = get(c, global, "decodeURIComponent")?;
     let text = c.string_rooted(text);
@@ -481,8 +481,8 @@ pub(crate) fn url_to_http_options(
         let password = c.to_string(password)?;
         let auth = format!(
             "{}:{}",
-            percent_decode(c, &username)?,
-            percent_decode(c, &password)?
+            decode_uri_component(c, &username)?,
+            decode_uri_component(c, &password)?
         );
         let auth = c.string_rooted(&auth);
         define(c, options, "auth", auth)?;

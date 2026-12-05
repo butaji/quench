@@ -34,10 +34,10 @@ pub const LAYOUT_CAPACITY: usize = 1 << 22;
 /// the range the kernel randomizes a non-PIE program's break into (up to 1 GiB past the image)
 /// and below 2 GiB, the reach of a sign-extended 32-bit displacement; a break that grows into
 /// it only sends `malloc` to `mmap`.
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-const FIXED_TABLE: usize = crate::staged::layout_offsets::LAYOUT_TABLE_BASE as usize;
-
-#[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+#[cfg(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_vendor = "apple")
+))]
 const FIXED_TABLE: usize = crate::staged::layout_offsets::LAYOUT_TABLE_BASE as usize;
 
 /// The table's fixed address is what compiled code reads (`staged::Table::Layouts`), so it is

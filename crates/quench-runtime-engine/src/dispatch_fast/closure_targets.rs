@@ -50,13 +50,7 @@ impl Vm {
         };
         // An arrow's `this` is its own closure's environment's, like `capture`.
         let (this_binding, lexical_this) = match known.this_binding {
-            ThisBinding::Lexical | ThisBinding::CallerReceiver => {
-                match self.captured_lexical_this(env) {
-                    Some(this) if this.is_deleted() => return None,
-                    Some(this) => (ThisBinding::Lexical, this),
-                    None => (ThisBinding::CallerReceiver, Value::UNDEFINED),
-                }
-            }
+            ThisBinding::Lexical | ThisBinding::CallerReceiver => self.arrow_this(env)?,
             // A sloppy function's plain `this`, the global object, is its function's.
             binding => (binding, known.lexical_this),
         };
@@ -161,13 +155,20 @@ impl Vm {
         // `closure_target` does, with every other fact kept.
         // An arrow that reads none of its maker's implicit bindings keeps the entry's.
         if entry.forms & TARGET_READS_IMPLICIT != 0 {
-            (target.this_binding, target.lexical_this) = match self.captured_lexical_this(env) {
-                Some(this) if this.is_deleted() => return None,
-                Some(this) => (ThisBinding::Lexical, this),
-                None => (ThisBinding::CallerReceiver, Value::UNDEFINED),
-            };
+            (target.this_binding, target.lexical_this) = self.arrow_this(env)?;
         }
         Some(target)
+    }
+
+    /// An arrow's `this` over `env`: its maker's lexical `this`, or the caller's receiver where
+    /// no environment binds one; `None` while that `this` is uninitialized (a derived
+    /// constructor before `super()`).
+    fn arrow_this(&self, env: Value) -> Option<(ThisBinding, Value)> {
+        match self.captured_lexical_this(env) {
+            Some(this) if this.is_deleted() => None,
+            Some(this) => Some((ThisBinding::Lexical, this)),
+            None => Some((ThisBinding::CallerReceiver, Value::UNDEFINED)),
+        }
     }
 
     /// `sibling_closure_target`'s entry for `callee` over `env`, its captures read.

@@ -34,7 +34,7 @@ use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::tag::ExceptionInput;
 
 /// The bytes of one word of an operand block or a result.
-const WORD: usize = size_of::<u64>();
+pub(crate) const WORD: usize = size_of::<u64>();
 
 /// The value operands an exception construction reads: its payload registers of its window. The
 /// tag is the window's first register, which holds the tag binding (`Slot::Binding`), not a value.

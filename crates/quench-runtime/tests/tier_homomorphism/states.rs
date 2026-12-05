@@ -2,21 +2,7 @@
 // Operand states: edge values, then seeded random ones.
 // ---------------------------------------------------------------------------------------------
 
-/// Seeded splitmix64: no dependency, same states on every run for a given seed.
-pub(crate) struct Rng(pub(crate) u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-    fn below(&mut self, bound: usize) -> usize {
-        (self.next() % bound as u64) as usize
-    }
-}
+pub(crate) use quench_tier_corpus::Rng;
 
 const INT_EDGES: [i32; 18] = [
     0,
@@ -70,7 +56,7 @@ fn float_edges() -> [f64; 22] {
 fn int_state(rng: &mut Rng, edge: Option<usize>) -> NumberWord {
     match edge {
         Some(index) => NumberWord::Int(INT_EDGES[index]),
-        None => NumberWord::Int(rng.next() as u32 as i32),
+        None => NumberWord::Int(rng.word() as u32 as i32),
     }
 }
 
@@ -81,8 +67,8 @@ fn number_state(rng: &mut Rng, edge: Option<usize>) -> NumberWord {
     match edge {
         Some(index) if index < edges.len() => NumberWord::Float(edges[index]),
         Some(index) => NumberWord::Int(INT_EDGES[index - edges.len()]),
-        None if rng.below(2) == 0 => NumberWord::Float(f64::from_bits(rng.next())),
-        None => NumberWord::Int(rng.next() as u32 as i32),
+        None if rng.below(2) == 0 => NumberWord::Float(f64::from_bits(rng.word())),
+        None => NumberWord::Int(rng.word() as u32 as i32),
     }
 }
 

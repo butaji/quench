@@ -75,15 +75,3 @@ fn assert_hint_reaches_inliner(
         }
     );
 }
-
-fn named(program: &quench_runtime::ResidualProgram, name: &str) -> u32 {
-    program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap() as u32
-}

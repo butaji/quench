@@ -506,7 +506,7 @@ fn parse_authority(
     }
     let mut start = 0;
     if let Some(at) = at_sign {
-        url.auth = Some(decode_uri_component(c, &rest[..at])?);
+        url.auth = Some(super::url_shared_vm::decode_uri_component(c, &rest[..at])?);
         start = at + 1;
     }
     let mut rest = match non_host {
@@ -590,15 +590,6 @@ fn warn_invalid_port(c: &mut Context<'_>, input: &str) -> Result<(), RootedError
     let kind = c.string_rooted("DeprecationWarning");
     c.call_rooted(emit, process, &[message, kind, key])?;
     Ok(())
-}
-
-fn decode_uri_component(c: &mut Context<'_>, text: &str) -> Result<String, RootedError> {
-    let global = c.global_root()?;
-    let decode = get(c, global, "decodeURIComponent")?;
-    let text = c.string_rooted(text);
-    let undefined = c.undefined();
-    let decoded = c.call_rooted(decode, undefined, &[text])?;
-    c.to_string(decoded)
 }
 
 /// `Url.prototype.resolveObject(relative)`.

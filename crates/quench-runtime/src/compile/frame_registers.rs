@@ -18,7 +18,7 @@ use crate::bytecode::{
 };
 
 const LOAD_CONST_OP: Op = the_op(Traits::CONSTANT_LOAD);
-const NOP_OP: Op = the_op(Traits::NO_OP);
+use super::rewrite::NOP as NOP_OP;
 /// The ops that reach a closure's or an environment's slots, which a frame's own accesses do not see.
 const ENVIRONMENT_REACHING: Traits = Traits::MAKES_CLOSURE
     .union(Traits::ENV_LOCAL_LOAD)

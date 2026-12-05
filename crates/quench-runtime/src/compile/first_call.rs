@@ -326,16 +326,7 @@ impl ParsedProgramShape<'_> {
         program: &Program<'_>,
         inherited_strict: bool,
     ) -> Starts {
-        let strict = inherited_strict
-            || program
-                .directives
-                .iter()
-                .any(|directive| directive.directive == "use strict");
-        let lexical = program.body.iter().any(|statement| match statement {
-            Statement::VariableDeclaration(declaration) => !declaration.kind.is_var(),
-            Statement::ClassDeclaration(_) => true,
-            _ => false,
-        });
+        let (strict, lexical) = top_level_mode(program, inherited_strict);
         let script = matches!(self, Self::FirstCallScript)
             && self
                 .stubbing(
@@ -361,16 +352,7 @@ impl ParsedProgramShape<'_> {
         program: &Program<'_>,
         inherited_strict: bool,
     ) -> Starts {
-        let strict = inherited_strict
-            || program
-                .directives
-                .iter()
-                .any(|directive| directive.directive == "use strict");
-        let lexical = program.body.iter().any(|statement| match statement {
-            Statement::VariableDeclaration(declaration) => !declaration.kind.is_var(),
-            Statement::ClassDeclaration(_) => true,
-            _ => false,
-        });
+        let (strict, lexical) = top_level_mode(program, inherited_strict);
         let shaped = match self {
             Self::Any | Self::FirstCallScript => !program.source_type.is_module(),
             Self::Eval(..) => !lexical,
@@ -390,6 +372,22 @@ impl ParsedProgramShape<'_> {
             })
             .collect()
     }
+}
+
+/// Whether `program`'s top level is strict, and whether it declares a lexical binding (`let`,
+/// `const` or a class).
+fn top_level_mode(program: &Program<'_>, inherited_strict: bool) -> (bool, bool) {
+    let strict = inherited_strict
+        || program
+            .directives
+            .iter()
+            .any(|directive| directive.directive == "use strict");
+    let lexical = program.body.iter().any(|statement| match statement {
+        Statement::VariableDeclaration(declaration) => !declaration.kind.is_var(),
+        Statement::ClassDeclaration(_) => true,
+        _ => false,
+    });
+    (strict, lexical)
 }
 
 /// The anonymous function expressions of a top-level statement's expressions, outside every

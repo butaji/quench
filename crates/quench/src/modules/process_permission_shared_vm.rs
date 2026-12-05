@@ -10,7 +10,7 @@ const AUDIT: &str = "--permission-audit";
 /// A path grant that grants every path, and a path grant's wildcard.
 const ANY_PATH: &str = "*";
 const WILDCARD: char = '*';
-const FILE_SCHEME: &str = "file:";
+use crate::host::shared_vm::FILE_SCHEME;
 
 /// The model's scopes: name, Node's permission name, its diagnostics channel suffix and
 /// the boolean flag that grants it (path scopes take paths instead).

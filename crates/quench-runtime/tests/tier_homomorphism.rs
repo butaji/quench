@@ -55,7 +55,7 @@ fn check(
 fn concrete_number_rows_match_the_ecmascript_reference() {
     let cases = cases();
     let mut coverage = Coverage::default();
-    for row in rows(&mut Rng(seed()), cases) {
+    for row in rows(&mut Rng::new(seed()), cases) {
         coverage.rows += 1;
         for &(left, right) in &row.states {
             let expected = reference(row.operation, left, right);

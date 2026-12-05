@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 /// Bytes in a wide (16-bit) string unit.
-const WIDE_UNIT_BYTES: usize = 2;
+const WIDE_UNIT_BYTES: usize = super::code_units::WIDE_UNIT_BYTES as usize;
 
 /// The filler of `padStart` and `padEnd` when none is given.
 pub(crate) const PAD_FILL: &[u8] = b" ";

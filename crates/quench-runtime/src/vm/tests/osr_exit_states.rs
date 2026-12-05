@@ -1,7 +1,6 @@
 //! VM regressions: osr exit states.
 
 use super::*;
-use crate::vm::tests::function_named;
 
 /// The program source of `shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return`.
 const SHARED_OSR_RETURNS_INSIDE_A_LOOP_RESUME_THE_LANE_AT_THE_RETURN_SOURCE: &str = r#"
@@ -31,7 +30,7 @@ fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
         .execute(&program)
         .unwrap();
     assert_eq!(interpreted.borrow().as_slice(), ["-4498"]);
-    let function_id = function_named(&program, "cmp");
+    let function_id = program.function_named("cmp").unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
@@ -103,7 +102,7 @@ fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
     // force collection repeatedly and throw one unique object at the final call.
     let source = SHARED_OSR_REPORTS_PINO_LIKE_DEFERRED_CALLS_PER_SITE_WITH_GC_AND_THROW_SOURCE;
     let program = Engine::specialize(source, "osr-deferred-callback-gc-throw.js").unwrap();
-    let function_id = function_named(&program, "run");
+    let function_id = program.function_named("run").unwrap();
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()).with_test262())
@@ -214,7 +213,7 @@ fn shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw() {
     // ordinary call once, and deliver that same thrown object to the surrounding catch.
     let source = SHARED_OSR_EXACT_EFFECT_EXIT_PRESERVES_PREFIX_ACROSS_GC_AND_THROW_SOURCE;
     let program = Engine::specialize(source, "osr-exact-effect-exit-gc-throw.js").unwrap();
-    let function_id = function_named(&program, "run");
+    let function_id = program.function_named("run").unwrap();
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()).with_test262())

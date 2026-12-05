@@ -211,7 +211,7 @@ fn call_or_make(rng: &mut Rng, scope: Scope, sub: impl Fn(&mut Rng) -> Box<Expr>
 fn leaf(rng: &mut Rng, scope: Scope) -> Expr {
     match *rng.pick(LEAVES) {
         LeafKind::Literal => Expr::Lit(rng.pick(LITERALS)),
-        LeafKind::Int => Expr::Int(rng.next() as i32 >> rng.below(INT_SHIFT_BOUND)),
+        LeafKind::Int => Expr::Int(rng.word() as i32 >> rng.below(INT_SHIFT_BOUND)),
         LeafKind::Param => Expr::Read(Slot::Param(rng.below(usize::from(PARAMS)) as u8)),
         LeafKind::Counter if scope.loops > 0 => {
             Expr::Read(Slot::Counter(rng.below(usize::from(scope.loops)) as u8))

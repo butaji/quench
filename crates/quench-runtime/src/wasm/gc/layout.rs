@@ -17,7 +17,7 @@ const STORAGE_I16_BYTES: usize = 2;
 const STORAGE_NARROW_BYTES: usize = 4;
 
 /// A word: a `Value`'s bits, an array's length, a descriptor.
-const WORD: usize = 8;
+pub(crate) const WORD: usize = 8;
 
 /// Where an object's words sit in its payload, from the shape of its declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]

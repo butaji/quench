@@ -91,39 +91,22 @@ const SHAPE_EVENTS: &[&str] = &[
     "Object.defineProperty(o, 'p', {value: i, writable: true, configurable: true});",
 ];
 
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn below(&mut self, bound: usize) -> usize {
-        (self.next() % bound as u64) as usize
-    }
-
-    fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
-        items[self.below(items.len())]
-    }
-}
+use quench_tier_corpus::Rng;
 
 fn expression(rng: &mut Rng, depth: u32) -> String {
     if depth == 0 {
-        return rng.pick(LEAVES).to_owned();
+        return rng.pick(LEAVES).to_string();
     }
     let left = expression(rng, depth - 1);
     match rng.below(6) {
-        0 => format!("({}{left})", rng.pick(UNARY)),
+        0 => format!("({}{left})", *rng.pick(UNARY)),
         1 => format!(
             "({left} ? {} : {})",
             expression(rng, depth - 1),
             expression(rng, depth - 1)
         ),
         2 => {
-            let call = rng.pick(CALLS);
+            let call = *rng.pick(CALLS);
             if call.ends_with(", ") {
                 format!("{call}{left})")
             } else {
@@ -132,7 +115,7 @@ fn expression(rng: &mut Rng, depth: u32) -> String {
         }
         _ => format!(
             "({left} {} {})",
-            rng.pick(BINARY),
+            *rng.pick(BINARY),
             expression(rng, depth - 1)
         ),
     }
@@ -148,7 +131,7 @@ fn statement(rng: &mut Rng, out: &mut String, depth: u32) {
             "arr[{}] = {value};",
             ["0", "i & 3", "t0 & 7"][rng.below(3)]
         ),
-        4 => write!(out, "if (i % 97 === 5) {{ {} }}", rng.pick(SHAPE_EVENTS)),
+        4 => write!(out, "if (i % 97 === 5) {{ {} }}", *rng.pick(SHAPE_EVENTS)),
         5 => block(rng, out, &format!("if ({value}) "), depth),
         6 => block(rng, out, "for (var j = 0; j < 3; j++) ", depth),
         _ => block(rng, out, "try ", depth)
@@ -193,7 +176,7 @@ var sh = [{}, {w: 1}, {a: 1, w: 2}, Object.freeze({w: 3}), {set w(x) { this.s = 
 ";
 
 fn program(seed: u64) -> String {
-    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let mut rng = Rng::new(seed);
     let mut out = String::from(PRELUDE);
     for index in 0..FUNCTIONS {
         function(&mut rng, index, &mut out);
@@ -204,7 +187,7 @@ fn program(seed: u64) -> String {
     );
     let _ = write!(out, "for (var i = 0; i < {HOT_CALLS}; i++) {{ ");
     for index in 0..FUNCTIONS {
-        let (a, b) = (rng.pick(ARGUMENTS), rng.pick(ARGUMENTS));
+        let (a, b) = (*rng.pick(ARGUMENTS), *rng.pick(ARGUMENTS));
         let _ = write!(
             out,
             "try {{ mix(f{index}({a}, {b}, o, arr, i, c)); }} catch (e) {{ mix(String(e)); }} "

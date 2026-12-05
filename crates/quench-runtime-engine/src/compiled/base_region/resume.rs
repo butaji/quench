@@ -219,15 +219,7 @@ mod tests {
         name: &str,
     ) -> (quench_runtime::bytecode::ResidualProgram, usize, LoopRegion) {
         let program = quench_runtime::Engine::specialize(source, "resume.js").unwrap();
-        let id = program
-            .functions
-            .iter()
-            .position(|body| {
-                body.header()
-                    .name
-                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
-            })
-            .unwrap();
+        let id = program.function_named(name).unwrap();
         let function = program.function(id);
         let decoded: Vec<_> = function.instructions().collect();
         let (header, backedge) = loop_bounds(&decoded);

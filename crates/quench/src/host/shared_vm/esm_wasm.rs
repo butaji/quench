@@ -102,7 +102,7 @@ fn interface(url: &str, bytes: &[u8]) -> Interface {
 /// or the file URL whose query or fragment is part of the module's identity.
 pub(crate) fn facade(name: &str, path: &std::path::Path, bytes: &[u8]) -> Result<String, String> {
     // The URL that resolves to the record itself.
-    let url = if name.starts_with("file:") {
+    let url = if name.starts_with(crate::host::shared_vm::FILE_SCHEME) {
         name.to_owned()
     } else {
         url::Url::from_file_path(path)

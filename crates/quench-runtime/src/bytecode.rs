@@ -24,7 +24,7 @@ mod internal_bindings;
 mod module_records;
 pub(crate) use declared_types::{
     Declared, DeclaredKind, DeclaredLocal, DeclaredLocalMember, DeclaredMember, DeclaredParameter,
-    DeclaredParameterClass, DeclaredSignature, DeclaredTypes, EnumConstant, SavedTypeName,
+    DeclaredParameterClass, DeclaredSignature, DeclaredTypes, EnumConstant, SavedTypeName, TOP_LEVEL,
 };
 pub use internal_bindings::*;
 pub use module_records::{
@@ -5424,6 +5424,17 @@ impl ResidualProgram {
         } else {
             RootSlotRule::Binding
         }
+    }
+
+    /// The id of the first function named `name`, read from the headers alone (tests: no record is
+    /// compiled for it).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn function_named(&self, name: &str) -> Option<usize> {
+        self.functions.iter().position(|slot| {
+            slot.header()
+                .name
+                .is_some_and(|atom| &self.atoms[atom as usize] == name)
+        })
     }
 
     /// Every function, compiled where its slot is not yet (tests).

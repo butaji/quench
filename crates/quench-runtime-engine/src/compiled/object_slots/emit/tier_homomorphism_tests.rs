@@ -335,7 +335,7 @@ fn emitted_number_rows_agree_with_concrete() {
     let (mut rows, mut states, mut compiled, mut leaves, mut allowed) = (0, 0, 0, 0, 0);
     let mut mismatches = Vec::new();
     let mut split_rows = [false; WIDEN_ALLOWANCE.len()];
-    for row in shared::rows(&mut shared::Rng(shared::seed()), cases) {
+    for row in shared::rows(&mut shared::Rng::new(shared::seed()), cases) {
         rows += 1;
         let relation = matches!(row.operation, NumberOperation::Relation { .. });
         let allowance = WIDEN_ALLOWANCE.iter().position(|label| *label == row.label);

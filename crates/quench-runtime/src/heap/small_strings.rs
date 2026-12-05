@@ -53,8 +53,7 @@ const VIEW_MASK: u64 = (1 << VIEW_BITS) - 1;
 const NO_VIEW: u32 = VIEW_MASK as u32;
 /// Low bits a text storage address always has clear (its `Rc` is word aligned).
 const TEXT_ALIGN_BITS: u32 = 3;
-/// The width of the half of a 64-bit word that `tail` and `extra` hold apart.
-const HALF_WORD_BITS: u32 = 32;
+use crate::value_vec::HALF_WORD_BITS;
 /// The index of a string of three parts' last part, and the two-text count of a string of parts.
 const LAST_PART_INDEX: usize = 2;
 const TWO_TEXTS: usize = 2;

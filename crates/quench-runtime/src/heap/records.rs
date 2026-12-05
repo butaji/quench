@@ -167,12 +167,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordFamily for RecordSpace<T
     }
 }
 
-const RECORDS_PER_BLOCK: usize = 1_024;
+use crate::staged::object_encoding::{BLOCK_WORDS, OCCUPANCY_WORD_BITS, RECORDS_PER_BLOCK};
 /// The fewest empty blocks, on each side of the high water mark, that keep their pages when a
 /// full collection returns the rest (`RecordSpace::return_free_pages`).
 const RESERVE_MIN_BLOCKS: usize = 8;
-const OCCUPANCY_WORD_BITS: usize = u64::BITS as usize;
-const BLOCK_WORDS: usize = RECORDS_PER_BLOCK / OCCUPANCY_WORD_BITS;
 /// Records each typed space holds, one constant per space. A capacity is no longer bounded by
 /// the prototype link: a record inside its family's link window (`cell.rs`, `*_PROTO_WINDOW`)
 /// is linked as `window base + id`, and a record past it that becomes a prototype takes an

@@ -41,8 +41,8 @@ fn remapped_liveness_covers_synthesized_reads_without_loading_callee_registers_a
         "inline-liveness.js",
     )
     .unwrap();
-    let caller = function_named_id(&program, "caller");
-    let leaf = function_named_id(&program, "leaf");
+    let caller = program.function_named("caller").unwrap() as u32;
+    let leaf = program.function_named("leaf").unwrap() as u32;
     let mut unit = remapped_unit(&program, caller, leaf);
     assert_eq!(unit.frames.len(), 1);
     let masks = unit
@@ -70,20 +70,6 @@ fn remapped_liveness_covers_synthesized_reads_without_loading_callee_registers_a
     );
     drop(masks);
     assert_uncovered_widths_decline(&mut unit, &program, caller);
-}
-
-/// The id of the function named `name` in `program`.
-fn function_named_id(program: &quench_runtime::ResidualProgram, name: &str) -> u32 {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap() as u32
 }
 
 /// The unit of `caller` with its call to `leaf` inlined, as the remapped liveness tests build it.

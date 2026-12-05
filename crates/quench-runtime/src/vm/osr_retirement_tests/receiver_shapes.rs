@@ -11,7 +11,7 @@ fn shared_osr_receiver_shape_departures_between_runs_do_not_exhaust_compilations
         "osr-receiver-shape-departure.js",
     ))
     .unwrap();
-    let function_id = function_named(&program, "sum");
+    let function_id = program.function_named("sum").unwrap();
     let mut vm = test_vm();
     vm.execute(&program).unwrap();
     let (sum, anchor, list) = sum_and_objects(&mut vm);

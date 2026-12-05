@@ -1,7 +1,6 @@
 //! VM regressions: osr array indexing.
 
 use super::*;
-use crate::vm::tests::function_named;
 
 /// The index of the function named `name` in `program`.
 
@@ -154,7 +153,7 @@ fn shared_osr_indexes_arrays_that_field_reads_give() {
     // and stores their elements: the arrays are those the fields held at entry.
     let source = SHARED_OSR_INDEXES_ARRAYS_THAT_FIELD_READS_GIVE_SOURCE;
     let program = Engine::specialize(source, "osr-field-arrays.js").unwrap();
-    let function_id = function_named(&program, "mix");
+    let function_id = program.function_named("mix").unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));

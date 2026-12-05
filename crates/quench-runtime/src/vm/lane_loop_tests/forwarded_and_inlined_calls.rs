@@ -1,7 +1,6 @@
 //! Lane loop tests: forwarded and inlined calls.
 
 use super::*;
-use crate::vm::tests::function_named;
 
 /// The program source of `an_allocating_loop_runs_natively_with_fused_array_literals`.
 const AN_ALLOCATING_LOOP_RUNS_NATIVELY_WITH_FUSED_ARRAY_LITERALS_SOURCE: &str = r#"
@@ -28,7 +27,7 @@ fn an_allocating_loop_runs_natively_with_fused_array_literals() {
         "lane-loop-literals.js",
     )
     .unwrap();
-    let function_id = function_named(&program, "run");
+    let function_id = program.function_named("run").unwrap();
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(crate::MemoryPolicy::Throughput);
@@ -75,7 +74,7 @@ const A_LOOP_READS_A_MEGAMORPHIC_LAYOUT_FAMILY_NATIVELY_SOURCE: &str = r#"
 fn a_loop_reads_a_megamorphic_layout_family_natively() {
     let source = A_LOOP_READS_A_MEGAMORPHIC_LAYOUT_FAMILY_NATIVELY_SOURCE;
     let program = Engine::specialize(source, "lane-loop-family.js").unwrap();
-    let function_id = function_named(&program, "run");
+    let function_id = program.function_named("run").unwrap();
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
@@ -120,7 +119,7 @@ fn a_loop_inlines_a_method_of_a_receiver_held_outside_it() {
     crate::vm::tier_policy::force_admission();
     let source = A_LOOP_INLINES_A_METHOD_OF_A_RECEIVER_HELD_OUTSIDE_IT_SOURCE;
     let program = Engine::specialize(source, "osr-held-receiver.js").unwrap();
-    let function_id = function_named(&program, "run");
+    let function_id = program.function_named("run").unwrap();
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(crate::MemoryPolicy::Throughput);
@@ -162,7 +161,7 @@ fn a_loop_inlines_an_inherited_method_of_a_captured_receiver() {
     crate::vm::tier_policy::force_admission();
     let source = A_LOOP_INLINES_AN_INHERITED_METHOD_OF_A_CAPTURED_RECEIVER_SOURCE;
     let program = Engine::specialize(source, "osr-captured-receiver.js").unwrap();
-    let function_id = function_named(&program, "run");
+    let function_id = program.function_named("run").unwrap();
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(crate::MemoryPolicy::Throughput);
@@ -336,7 +335,7 @@ fn a_hot_loop_that_leaves_at_calls_specializes_its_function_before_the_entry_war
         "lane-hot-loop-driver.js",
     )
     .unwrap();
-    let function_id = function_named(&program, "run");
+    let function_id = program.function_named("run").unwrap();
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(crate::ExecutionMode::Compiled);

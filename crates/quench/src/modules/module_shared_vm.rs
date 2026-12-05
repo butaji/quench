@@ -507,7 +507,7 @@ pub(crate) fn find_package_json(
         }
         package_scope(&path)
     } else if has_url_scheme(&specifier) {
-        return if specifier.starts_with("file:") {
+        return if specifier.starts_with(crate::host::shared_vm::FILE_SCHEME) {
             Err(invalid_url(context)?)
         } else {
             Err(invalid_url_scheme(context)?)

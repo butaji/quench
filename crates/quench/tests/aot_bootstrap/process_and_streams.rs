@@ -59,7 +59,7 @@ fn compile_command_preserves_lazy_process_and_fs_stream_policies() {
         for (path, oracle) in [&data, &missing].into_iter().zip(oracles) {
             assert_lazy_native_matches(&binary, &directory, extension, path, oracle);
         }
-        assert_lazy_report(report, &binary);
+        assert_report_payload(report, &binary);
         eprintln!(
             "Lazy process/fs stream policies ({extension}) matched Node after source removal: {}",
             binary.display()
@@ -124,8 +124,3 @@ fn assert_lazy_native_matches(
     assert_eq!(native.stderr, oracle.stderr);
 }
 
-fn assert_lazy_report(report: std::path::PathBuf, binary: &std::path::PathBuf) {
-    use std::fs;
-    let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-    assert_reduced_payload(&report, &binary);
-}

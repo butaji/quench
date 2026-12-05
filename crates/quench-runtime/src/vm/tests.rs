@@ -130,21 +130,6 @@ fn main_osr(vm: &Vm, function: usize) -> crate::vm::engine_types::OsrDiagnostics
         .osr_diagnostics()
 }
 
-#[cfg(not(quench_profiled))]
-/// The index of the function named `name` in `program`.
-pub(in crate::vm) fn function_named(program: &crate::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
-
 fn global_text(source: &str, name: &str) -> String {
     global_text_under(crate::MemoryPolicy::default(), source, name)
 }
@@ -262,7 +247,7 @@ fn compiled_loop_diagnostics(
     expected: &[&str],
 ) -> Vec<(crate::MemoryPolicy, crate::vm::engine_types::OsrDiagnostics)> {
     let program = Engine::specialize(source, file).unwrap();
-    let function_id = function_named(&program, name);
+    let function_id = program.function_named(name).unwrap();
     let mut diagnostics = Vec::new();
     for policy in crate::MemoryPolicy::ALL
         .into_iter()

@@ -1,7 +1,6 @@
 //! VM regressions: osr array growth.
 
 use super::*;
-use crate::vm::tests::function_named;
 
 /// The alias-lifetime program: array expansion under coercions, throws and collections.
 const ALIAS_LIFETIMES_SOURCE: &str = r#"
@@ -43,7 +42,7 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
     crate::vm::tier_policy::force_admission();
     let program =
         Engine::specialize(ALIAS_LIFETIMES_SOURCE, "osr-array-alias-lifetimes.js").unwrap();
-    let function_id = function_named(&program, "expandWords");
+    let function_id = program.function_named("expandWords").unwrap();
     let expected = interpreted_alias_outputs(&program);
     let mut vm = compiled_alias_outputs(&program, &expected);
     let native_runs = |vm: &Vm| {
@@ -178,7 +177,7 @@ const GROWTH_ALIASES_SOURCE: &str = r#"
 fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
     let source = GROWTH_ALIASES_SOURCE;
     let program = Engine::specialize(source, "osr-append-alias-gc.js").unwrap();
-    let function_id = function_named(&program, "growAliases");
+    let function_id = program.function_named("growAliases").unwrap();
     let (mut vm, _) = run_interpreted_and_compiled(&program);
     let native_runs = |vm: &Vm| {
         vm.programs

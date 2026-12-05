@@ -20,16 +20,7 @@ fn thrown_with_native_runs(source: &str, name: &str) -> (Option<quench_runtime::
     let thrown = quench_runtime::test_support::execute(&mut vm, &program)
         .unwrap_err()
         .thrown_value();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap();
+    let function_id = program.function_named(name).unwrap();
     let views = vm
         .programs
         .views_in_lane(super::super::program_store::ProgramId::MAIN)

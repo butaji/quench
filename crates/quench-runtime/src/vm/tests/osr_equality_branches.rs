@@ -1,7 +1,6 @@
 //! VM regressions: osr equality branches.
 
 use super::*;
-use crate::vm::tests::function_named;
 
 #[cfg(not(quench_profiled))]
 fn strict_inequality_program() -> crate::ResidualProgram {
@@ -173,7 +172,7 @@ fn typeof_switch_program() -> crate::ResidualProgram {
 fn shared_osr_tagged_number_equality_keeps_boolean_negation_and_number_semantics() {
     crate::vm::tier_policy::force_admission();
     let program = tagged_number_equality_program();
-    let function_id = function_named(&program, "classify");
+    let function_id = program.function_named("classify").unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted.clone()))
         .execute(&program)

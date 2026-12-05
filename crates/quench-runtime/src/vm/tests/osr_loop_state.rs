@@ -150,18 +150,7 @@ fn shared_osr_shape_invalidation_retires_only_dependent_code() {
         "osr-reactive-shapes.js",
     )
     .unwrap();
-    let function_id = |name| {
-        program
-            .functions
-            .iter()
-            .position(|function| {
-                function
-                    .header()
-                    .name
-                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
-            })
-            .unwrap()
-    };
+    let function_id = |name| program.function_named(name).unwrap();
     let sum_id = function_id("sum");
     let scalar_id = function_id("scalar");
     let state = |vm: &Vm, function| {

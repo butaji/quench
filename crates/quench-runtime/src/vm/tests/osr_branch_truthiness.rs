@@ -77,16 +77,7 @@ fn assert_named_region_runs_natively(
     program: &crate::bytecode::ResidualProgram,
     name: &str,
 ) {
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap();
+    let function_id = program.function_named(name).unwrap();
     let diagnostics = vm
         .programs
         .views_in_lane(super::super::program_store::ProgramId::MAIN)

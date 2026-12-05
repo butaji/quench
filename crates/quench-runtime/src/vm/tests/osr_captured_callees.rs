@@ -1,7 +1,6 @@
 //! VM regressions: osr captured callees.
 
 use super::*;
-use crate::vm::tests::function_named;
 
 /// The program source of `shared_osr_gives_a_loop_storing_a_captured_binding_each_iteration_to_the_lane_body`.
 const SHARED_OSR_GIVES_A_LOOP_STORING_A_CAPTURED_BINDING_EACH_ITERATION_TO_THE_LANE_BODY_SOURCE:
@@ -28,7 +27,7 @@ fn shared_osr_gives_a_loop_storing_a_captured_binding_each_iteration_to_the_lane
     let source =
         SHARED_OSR_GIVES_A_LOOP_STORING_A_CAPTURED_BINDING_EACH_ITERATION_TO_THE_LANE_BODY_SOURCE;
     let program = Engine::specialize(source, "osr-captured-env-store-exit.js").unwrap();
-    let function_id = function_named(&program, "run");
+    let function_id = program.function_named("run").unwrap();
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
     compiled.set_memory_policy(crate::MemoryPolicy::Throughput);

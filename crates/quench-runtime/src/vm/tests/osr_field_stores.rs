@@ -1,7 +1,6 @@
 //! VM regressions: osr field stores.
 
 use super::*;
-use crate::vm::tests::function_named;
 
 /// The program source of `shared_osr_stores_guarded_numeric_own_fields_in_a_loop`.
 const SHARED_OSR_STORES_GUARDED_NUMERIC_OWN_FIELDS_IN_A_LOOP_SOURCE: &str = r#"
@@ -49,7 +48,7 @@ fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
     crate::vm::tier_policy::force_admission();
     let source = SHARED_OSR_STORES_GUARDED_NUMERIC_OWN_FIELDS_IN_A_LOOP_SOURCE;
     let program = Engine::specialize(source, "osr-field-store-numeric.js").unwrap();
-    let function_id = function_named(&program, "fill");
+    let function_id = program.function_named("fill").unwrap();
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
@@ -80,7 +79,7 @@ fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
         osr.native_region_runs > 0,
         "field-store loop never ran natively: {osr:?}"
     );
-    let reference_id = function_named(&program, "fillReference");
+    let reference_id = program.function_named("fillReference").unwrap();
     let reference_osr = main_osr(&compiled, reference_id);
     assert!(
         reference_osr.currently_compiled_sites > 0,
@@ -226,7 +225,7 @@ fn shared_osr_stores_fields_of_receivers_the_loop_redefines() {
         .execute(&program)
         .unwrap();
     let expected = interpreted.borrow().clone();
-    let function_id = function_named(&program, "walk");
+    let function_id = program.function_named("walk").unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));

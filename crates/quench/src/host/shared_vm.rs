@@ -15,6 +15,7 @@ pub(crate) mod typescript_files;
 use typescript_files::TypeScriptFile;
 mod catalog;
 mod import_location;
+pub(crate) use import_location::FILE_SCHEME;
 mod operation_index;
 pub(crate) use catalog::BOOTSTRAP_ABI;
 use catalog::{BESIDE_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS, global_operations};
@@ -355,7 +356,7 @@ impl quench_runtime::Host for NodeHost {
 
     fn import_meta_url(&mut self, source_name: &str) -> String {
         if source_name.starts_with("node:")
-            || source_name.starts_with("file:")
+            || source_name.starts_with(FILE_SCHEME)
             || source_name.starts_with("<")
         {
             return source_name.to_owned();
@@ -374,7 +375,7 @@ impl quench_runtime::Host for NodeHost {
     }
 
     fn import_meta_filename(&mut self, source_name: &str) -> Option<String> {
-        let path = if source_name.starts_with("file:") {
+        let path = if source_name.starts_with(FILE_SCHEME) {
             url::Url::parse(source_name).ok()?.to_file_path().ok()?
         } else if source_name.starts_with("node:") || source_name.starts_with('<') {
             return None;

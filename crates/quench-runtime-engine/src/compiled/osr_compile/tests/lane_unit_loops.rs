@@ -2,20 +2,6 @@
 
 use super::*;
 
-/// The index of the function named `name` in `program`.
-fn function_index_named(program: &quench_runtime::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
-
 /// A `Return` inside a region's loop leaves at that `Return`: a loop region creates no
 /// activation, so the interpreter completes the return. Each native run leaves once at
 /// most, and the result matches the interpreter's.
@@ -59,11 +45,6 @@ fn immediate_constants(program: &quench_runtime::ResidualProgram) -> Vec<quench_
                 .unwrap_or(quench_runtime::Value::UNDEFINED)
         })
         .collect()
-}
-
-/// The id of the function named `name` in `program`, as the lane units address functions.
-fn function_id_named(program: &quench_runtime::ResidualProgram, name: &str) -> u32 {
-    function_index_named(program, name) as u32
 }
 
 /// The header and the back edge of the loop of the caller function `caller_id`.

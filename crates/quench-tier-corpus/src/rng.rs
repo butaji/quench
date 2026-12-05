@@ -23,14 +23,15 @@ impl Rng {
         Self(seed)
     }
 
-    pub fn next(&mut self) -> u64 {
+    /// The next word of the stream.
+    pub fn word(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(GOLDEN_GAMMA);
         mix(self.0.wrapping_sub(GOLDEN_GAMMA))
     }
 
     /// Uniform in `low..=high`.
     pub(crate) fn range(&mut self, low: u64, high: u64) -> u64 {
-        low + self.next() % (high - low + 1)
+        low + self.word() % (high - low + 1)
     }
 
     /// A number in `0..bound`; `bound` is positive.
@@ -48,6 +49,6 @@ impl Rng {
     }
 
     pub(crate) fn chance(&mut self) -> bool {
-        self.next() & 1 == 1
+        self.word() & 1 == 1
     }
 }

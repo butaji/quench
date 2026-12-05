@@ -4,6 +4,7 @@ use wasmparser::{FieldType, StorageType};
 
 mod field;
 mod layout;
+pub(crate) use layout::WORD;
 mod storage;
 pub use field::{GcField, GcFieldValue, NO_STATIC_OFFSET, static_offset};
 pub(crate) use layout::ObjectLayout;

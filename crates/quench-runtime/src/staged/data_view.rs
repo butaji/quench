@@ -20,7 +20,7 @@ const WORD_BYTES: usize = 4;
 /// Bytes in a 64-bit element.
 const DOUBLE_WORD_BYTES: usize = 8;
 /// Bits in a byte.
-const BYTE_BITS: u32 = 8;
+const BYTE_BITS: u32 = u8::BITS;
 /// Bits in an int32 word.
 const INT32_BITS: u32 = 32;
 /// The largest index an int32 word can hold non-negative: a negative int32 is a larger unsigned word.

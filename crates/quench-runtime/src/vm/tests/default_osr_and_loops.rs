@@ -62,7 +62,7 @@ fn run_self_contained_regions(
 /// The `pipe` loop region of the compiled run runs natively and keeps priority over its body.
 #[cfg(not(quench_profiled))]
 fn assert_pipe_region_runs(vm: &mut Vm, program: &crate::ResidualProgram) {
-    let id = function_named(program, "pipe");
+    let id = program.function_named("pipe").unwrap();
     let view = vm
         .programs
         .views_in_lane(super::super::program_store::ProgramId::MAIN)

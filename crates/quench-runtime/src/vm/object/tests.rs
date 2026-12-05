@@ -132,15 +132,7 @@ fn compile_native_field_program() -> crate::NativeJsProgram {
 
 /// The cache site of the `value` field read in function `name` of `program`.
 fn value_read_site(program: &crate::ResidualProgram, name: &str) -> u16 {
-    let function = program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap();
+    let function = program.function_named(name).unwrap();
     program
         .function(function)
         .instructions()

@@ -3,7 +3,6 @@
 use super::*;
 
 mod sources;
-use crate::vm::tests::function_named;
 use sources::*;
 
 /// The index of the function named `name` in `program`.
@@ -52,7 +51,7 @@ fn check_captured_callees(scoped: bool) {
             source
         };
         let program = Engine::specialize(&source, "osr-captured-call-entry.js").unwrap();
-        let function = function_named(&program, "run");
+        let function = program.function_named("run").unwrap();
         let interpreted = Rc::new(RefCell::new(Vec::new()));
         Vm::new(TestHost::writing_to(interpreted.clone()).with_test262())
             .execute(&program)
@@ -185,7 +184,7 @@ fn shared_osr_call_result_is_not_an_incoming_number() {
         "#
         );
         let program = Engine::specialize(&source, "osr-call-result-entry.js").unwrap();
-        let function = function_named(&program, "run");
+        let function = program.function_named("run").unwrap();
         let interpreted = Rc::new(RefCell::new(Vec::new()));
         Vm::new(TestHost::writing_to(interpreted.clone()).with_test262())
             .execute(&program)
@@ -228,7 +227,7 @@ fn shared_osr_inlines_method_calls_in_a_loop() {
     // parameter bound to the caller register it was moved from.
     let source = SHARED_OSR_INLINES_METHOD_CALLS_IN_A_LOOP_SOURCE;
     let program = Engine::specialize(source, "osr-inline-calls.js").unwrap();
-    let function_id = function_named(&program, "sq");
+    let function_id = program.function_named("sq").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)
@@ -269,7 +268,7 @@ fn shared_osr_inlined_callee_leaves_through_its_activation() {
     // code leaves at the callee's instruction, whose activation the interpreter finishes.
     let source = SHARED_OSR_INLINED_CALLEE_LEAVES_THROUGH_ITS_ACTIVATION_SOURCE;
     let program = Engine::specialize(source, "osr-inline-exits.js").unwrap();
-    let function_id = function_named(&program, "drive");
+    let function_id = program.function_named("drive").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)

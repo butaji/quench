@@ -996,7 +996,7 @@ fn worker_entry(
     let url_class = get(c, url, "URL")?;
     if c.is_object_rooted(filename)? && c.instance_of_rooted(filename, url_class)? {
         let protocol = get(c, filename, "protocol")?;
-        if c.string_text(protocol)?.as_deref() != Some("file:") {
+        if c.string_text(protocol)?.as_deref() != Some(crate::host::shared_vm::FILE_SCHEME) {
             return Err(coded(
                 c,
                 true,

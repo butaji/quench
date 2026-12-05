@@ -1,7 +1,6 @@
 //! OSR number conversion tests: relations and remainders.
 
 use super::*;
-use crate::vm::tests::function_named;
 
 /// The program source of `shared_osr_remainder_preserves_number_edges_and_coercion`.
 const SHARED_OSR_REMAINDER_PRESERVES_NUMBER_EDGES_AND_COERCION_SOURCE: &str = r#"
@@ -32,7 +31,7 @@ const SHARED_OSR_REMAINDER_PRESERVES_NUMBER_EDGES_AND_COERCION_SOURCE: &str = r#
 fn shared_osr_remainder_preserves_number_edges_and_coercion() {
     let source = SHARED_OSR_REMAINDER_PRESERVES_NUMBER_EDGES_AND_COERCION_SOURCE;
     let program = Engine::specialize(source, "osr-remainder-number-edges.js").unwrap();
-    let function_id = function_named(&program, "remainderLoop");
+    let function_id = program.function_named("remainderLoop").unwrap();
     for compiled in [false, true] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -87,7 +86,7 @@ const SHARED_OSR_NUMBER_COMPARISON_RESULTS_ARE_BOOLEANS_SOURCE: &str = r#"
 fn shared_osr_number_comparison_results_are_booleans() {
     let source = SHARED_OSR_NUMBER_COMPARISON_RESULTS_ARE_BOOLEANS_SOURCE;
     let program = Engine::specialize(source, "osr-number-comparison-results.js").unwrap();
-    let function_id = function_named(&program, "compareLoop");
+    let function_id = program.function_named("compareLoop").unwrap();
     for compiled in [false, true] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -140,7 +139,7 @@ fn shared_osr_numeric_relations_keep_signed_int32_ordering() {
     let (vm, output) = execute_compiled_script(&program);
 
     assert_eq!(output.borrow().as_slice(), ["4000"]);
-    let function_id = function_named(&program, "countNegative");
+    let function_id = program.function_named("countNegative").unwrap();
     let views = vm
         .programs
         .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
@@ -180,7 +179,7 @@ fn shared_osr_float_unary_uses_shared_number_denotation() {
     vm.execute(&program).unwrap();
 
     assert_eq!(output.borrow().as_slice(), ["ok"]);
-    let function_id = function_named(&program, "negate");
+    let function_id = program.function_named("negate").unwrap();
     assert_unary_loop_compiled(&vm, function_id);
 }
 

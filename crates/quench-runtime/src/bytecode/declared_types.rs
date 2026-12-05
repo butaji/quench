@@ -212,7 +212,7 @@ pub(crate) struct SavedTypeName {
 }
 
 /// The `DeclaredLocal::function` of top-level code.
-const TOP_LEVEL: u32 = u32::MAX;
+pub(crate) const TOP_LEVEL: u32 = u32::MAX;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeclaredTypes {

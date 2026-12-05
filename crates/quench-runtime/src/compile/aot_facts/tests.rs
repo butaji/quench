@@ -9,26 +9,11 @@ fn program(source: &str) -> ResidualProgram {
     Engine::specialize(source, "aot-facts.js").unwrap()
 }
 
-/// The id of the function named `name`.
-fn function_named(program: &ResidualProgram, name: &str) -> usize {
-    let named = |id: usize| {
-        program.with_record(id, |function| {
-            function.name.is_some_and(|atom| {
-                let text: &str = program.atoms[atom as usize].as_ref();
-                text == name
-            })
-        })
-    };
-    (0..program.function_count())
-        .find(|&id| named(id))
-        .expect("a function with that name")
-}
-
 #[test]
 fn a_global_function_called_by_name_is_its_call_target() {
     let program = program("function f() { return 1; } function g() { return f(); } g();");
     let facts = analyze(&program);
-    let f = function_named(&program, "f") as u32;
+    let f = program.function_named("f").unwrap() as u32;
     assert!(facts.call_targets.values().any(|&target| target == f));
 }
 
@@ -39,7 +24,7 @@ fn a_binding_written_twice_names_no_call_target() {
          function g() { return f(); } g();",
     );
     let facts = analyze(&program);
-    let g = function_named(&program, "g") as u32;
+    let g = program.function_named("g").unwrap() as u32;
     assert!(
         !facts
             .call_targets
@@ -60,8 +45,8 @@ fn a_new_of_a_global_constructor_is_its_construct_target() {
         program("function P(x) { this.x = x; } function make() { return new P(2); } make();");
     let facts = analyze(&program);
     let (p, make) = (
-        function_named(&program, "P") as u32,
-        function_named(&program, "make") as u32,
+        program.function_named("P").unwrap() as u32,
+        program.function_named("make").unwrap() as u32,
     );
     assert!(
         facts
@@ -79,7 +64,7 @@ fn a_new_of_a_global_constructor_is_its_construct_target() {
 fn an_int32_register_is_proven_int32() {
     let program = program("function n(a) { var i = 0; i = i | 3; return i; }");
     let facts = analyze(&program);
-    let id = function_named(&program, "n");
+    let id = program.function_named("n").unwrap();
     let numbers = facts.function_facts(id as u32).numbers();
     assert!(numbers.is_some_and(|numbers| numbers.contains(&Some(Representation::Int32))));
 }

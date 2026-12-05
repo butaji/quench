@@ -31,19 +31,6 @@ fn test_vm() -> Vm {
     vm
 }
 
-fn function_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .expect("receiver-departure loop function")
-}
-
 fn sum_and_objects(vm: &mut Vm) -> (Value, Value, Value) {
     let globals = vm.realm.globals;
     let mut get = |name: &str| {
@@ -150,7 +137,7 @@ fn assert_typed_osr(source: &str, native: &[&str]) -> Vm {
             .iter()
             .filter(|_| crate::compiled::loop_tier_compiles(policy))
         {
-            let site = osr_site(&vm, function_named(&program, name));
+            let site = osr_site(&vm, program.function_named(name).unwrap());
             assert!(
                 site.native_region_runs > 0,
                 "{name}'s loop runs natively under {policy:?}: {site:?}"
@@ -186,7 +173,7 @@ fn repatch_leaves(changes: i32) -> Vec<(u64, u64)> {
 
 fn repatch_leaves_in_mode(changes: i32) -> Vec<(u64, u64)> {
     let program = repatch_program();
-    let function_id = function_named(&program, "sum");
+    let function_id = program.function_named("sum").unwrap();
     let mut vm = test_vm();
     vm.execute(&program).unwrap();
     let (sum, anchor, list) = sum_and_objects(&mut vm);

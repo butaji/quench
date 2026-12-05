@@ -1549,11 +1549,7 @@ impl Emitter<'_, '_> {
     pub(super) fn absent_optional(&mut self, held: Held, have: &Val) -> ir::Value {
         let null = code::constant(self.b, types::I64, code::NULL_INT32);
         let undefined = code::constant(self.b, types::I64, code::ABSENT_INT32);
-        match (have, held) {
-            (Val::Null, _) => null,
-            (Val::Nullish(None), Held::Pointer(word)) => code::nonzero_or(self.b, word, undefined, null),
-            _ => undefined,
-        }
+        self.absent_as(held, have, undefined, null)
     }
 
     /// The binary64 a Number-or-absent kind holds `undefined` or `null` (`have`, held as `held`) as: `undefined`'s
@@ -1562,6 +1558,12 @@ impl Emitter<'_, '_> {
     pub(super) fn absent_number(&mut self, held: Held, have: &Val) -> ir::Value {
         let null = code::number(self.b, f64::from_bits(code::NULL_NUMBER));
         let undefined = code::number(self.b, f64::NAN);
+        self.absent_as(held, have, undefined, null)
+    }
+
+    /// `have`, an absent value held as `held`, as `null`'s or `undefined`'s word of its kind: a
+    /// value that may be either picks by its word (0 for `null`).
+    fn absent_as(&mut self, held: Held, have: &Val, undefined: ir::Value, null: ir::Value) -> ir::Value {
         match (have, held) {
             (Val::Null, _) => null,
             (Val::Nullish(None), Held::Pointer(word)) => code::nonzero_or(self.b, word, undefined, null),

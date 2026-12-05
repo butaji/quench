@@ -292,7 +292,7 @@ impl Vm {
 
     /// The binding of each of a namespace's `names`, resolved from `dependency`; `None` when one
     /// of them is unsupported.
-    fn namespace_export_values(
+    pub(super) fn namespace_export_values(
         &mut self,
         p: &ResidualProgram,
         dependency: &ModuleSource,
@@ -317,7 +317,7 @@ impl Vm {
     }
 
     /// The namespace a dependency's record already holds, when it has one.
-    fn cached_dependency_namespace(&self, dependency: &ModuleSource) -> Option<Value> {
+    pub(super) fn cached_dependency_namespace(&self, dependency: &ModuleSource) -> Option<Value> {
         let key = module_cache_key(&dependency.name, "javascript");
         self.realm
             .promise
