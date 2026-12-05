@@ -21,10 +21,7 @@ impl Emitter<'_, '_> {
         (slow, done): (ir::Block, ir::Block),
         native_tail: bool,
     ) {
-        let block = self.body.core.builder.current_block();
-        let checked = self.checked_row.take().filter(|checked| {
-            checked.block.is_some() && checked.block == block && checked.index == row
-        });
+        let checked = self.checked_row_of(row);
         let context = self.body.core.context;
         let flags = MemFlagsData::trusted();
         let (address, id) = self.row_address(words, row, checked);
@@ -53,6 +50,15 @@ impl Emitter<'_, '_> {
             signature,
             (slow, done),
         );
+    }
+
+    /// The planned row of the call's target, when that target was checked in this block and
+    /// names `row`: its address and id are then read, not loaded again.
+    fn checked_row_of(&mut self, row: ir::Value) -> Option<CheckedRow> {
+        let block = self.body.core.builder.current_block();
+        self.checked_row.take().filter(|checked| {
+            checked.block.is_some() && checked.block == block && checked.index == row
+        })
     }
 
     /// The row's address and signature word: the planned `checked` row, or the row `words` and

@@ -26,23 +26,14 @@ fn shape_compaction_clears_own_field_hints() {
             output.borrow().as_slice(),
             [(50 * (0..SITES).sum::<usize>()).to_string()]
         );
-        let held = |vm: &Vm| {
-            vm.programs
-                .views_in_lane(super::super::program_store::ProgramId::MAIN)
-                .into_iter()
-                .flatten()
-                .filter_map(super::super::program_store::derived_lane_view)
-                .map(|view| view.held_field_hints())
-                .sum::<usize>()
-        };
-        assert!(held(&vm) >= SITES);
+        assert!(held_field_hints(&vm) >= SITES);
         let shapes = vm.shapes.len();
         vm.collect_now(&program);
         assert!(
             vm.shapes.len() < shapes,
             "the collection compacted the shape table"
         );
-        assert_eq!(held(&vm), 0);
+        assert_eq!(held_field_hints(&vm), 0);
         // Re-enter the same read sites with `a` in the second slot. A derived slot reader
         // must not keep using its pre-compaction first-slot position.
         let resume = vm.lookup_atom("resume").unwrap();
@@ -53,6 +44,16 @@ fn shape_compaction_clears_own_field_hints() {
             Value::integer((50 * (0..SITES).sum::<usize>()) as i32),
         );
     }
+}
+
+fn held_field_hints(vm: &Vm) -> usize {
+    vm.programs
+        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .into_iter()
+        .flatten()
+        .filter_map(super::super::program_store::derived_lane_view)
+        .map(|view| view.held_field_hints())
+        .sum::<usize>()
 }
 
 fn compaction_source(reads: String, calls: String) -> String {
@@ -89,22 +90,9 @@ fn added_property_shapes_preserve_every_attribute_combination_after_table_growth
         for writable in [false, true] {
             for enumerable in [false, true] {
                 for configurable in [false, true] {
-                    let attributes = super::super::PropertyAttributes {
-                        writable,
-                        enumerable,
-                        configurable,
-                        accessor: false,
-                        getter: None,
-                        setter: None,
-                    };
+                    let attributes = data_attributes(writable, enumerable, configurable);
                     let object = vm.object();
-                    vm.create_shape_data_property(
-                        object,
-                        key,
-                        Value::integer(1),
-                        super::super::DataAttributes::of(attributes).unwrap(),
-                    )
-                    .unwrap();
+                    create_data_property(&mut vm, object, key, Value::integer(1), attributes);
                     recorded.push((key, attributes, vm.object_data(object).unwrap().shape()));
                 }
             }
@@ -113,17 +101,42 @@ fn added_property_shapes_preserve_every_attribute_combination_after_table_growth
     let shape_count = vm.shapes.len();
     for (key, attributes, shape) in recorded {
         let object = vm.object();
-        vm.create_shape_data_property(
-            object,
-            key,
-            Value::integer(2),
-            super::super::DataAttributes::of(attributes).unwrap(),
-        )
-        .unwrap();
+        create_data_property(&mut vm, object, key, Value::integer(2), attributes);
         assert_eq!(vm.object_data(object).unwrap().shape(), shape);
         assert!(vm.property_attributes(object, key) == Some(attributes));
     }
     assert_eq!(vm.shapes.len(), shape_count);
+}
+
+fn data_attributes(
+    writable: bool,
+    enumerable: bool,
+    configurable: bool,
+) -> super::super::PropertyAttributes {
+    super::super::PropertyAttributes {
+        writable,
+        enumerable,
+        configurable,
+        accessor: false,
+        getter: None,
+        setter: None,
+    }
+}
+
+fn create_data_property(
+    vm: &mut Vm,
+    object: Value,
+    key: PropertyKey,
+    value: Value,
+    attributes: super::super::PropertyAttributes,
+) {
+    vm.create_shape_data_property(
+        object,
+        key,
+        value,
+        super::super::DataAttributes::of(attributes).unwrap(),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -213,19 +226,7 @@ fn accessor_descriptor_transitions_do_not_root_values_in_the_cache() {
         let first = vm.object();
         let second = vm.object();
         for (object, getter) in [(first, first_getter), (second, second_getter)] {
-            vm.set_property(object, atom, Value::UNDEFINED).unwrap();
-            vm.set_property_attributes(
-                object,
-                PropertyKey::string(atom),
-                super::super::PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(getter),
-                    setter,
-                },
-            );
+            define_accessor(&mut vm, object, atom, getter, setter);
         }
 
         let (first_attributes, second_attributes) =
@@ -241,6 +242,28 @@ fn accessor_descriptor_transitions_do_not_root_values_in_the_cache() {
             shared
         );
     }
+}
+
+fn define_accessor(
+    vm: &mut Vm,
+    object: Value,
+    atom: quench_runtime::bytecode::Atom,
+    getter: Value,
+    setter: Option<Value>,
+) {
+    vm.set_property(object, atom, Value::UNDEFINED).unwrap();
+    vm.set_property_attributes(
+        object,
+        PropertyKey::string(atom),
+        super::super::PropertyAttributes {
+            writable: false,
+            enumerable: false,
+            configurable: true,
+            accessor: true,
+            getter: Some(getter),
+            setter,
+        },
+    );
 }
 
 fn accessor_pair_attributes(

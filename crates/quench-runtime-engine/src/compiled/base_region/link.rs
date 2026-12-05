@@ -364,8 +364,7 @@ fn row_exits(
         .collect()
 }
 
-/// Links a region's planned rows: its entry, its body's rows, and its leaves, placed behind the body in the order the leave rows,
-/// then each stub's rows and jump, then the proven entry's.
+/// Links a region's planned rows: its entry, its body's rows, then its leaves, stubs and proven entry, in that order.
 pub(crate) fn link(
     layout: &Layout,
     planned: &[Planned],

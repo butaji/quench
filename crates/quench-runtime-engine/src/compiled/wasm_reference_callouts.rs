@@ -201,11 +201,12 @@ unsafe fn reference_callout_fallback<const DIAGNOSTICS: bool>(
     let (program, caller) = (context.program, context.compiled);
     // SAFETY: `args` holds one word per parameter of `params`, as the generated call passes.
     let values = unsafe { reference_arguments(vm, &resolved.params, args) }?;
-    let compiled_result = resolved
-        .same_program_function
-        .and_then(|(target_program, function, env)| {
-            vm.run_compiled(target_program, env, function, &values)
-        });
+    let compiled_result =
+        resolved
+            .same_program_function
+            .and_then(|(target_program, function, env)| {
+                vm.run_compiled(target_program, env, function, &values)
+            });
     hits.native = compiled_result.is_some();
     if DIAGNOSTICS
         && hits.native
@@ -281,8 +282,8 @@ fn resolve_reference_target(
     context: &CallContext,
     (table_slot, index, signature_index): (u64, u64, u64),
 ) -> Result<ResolvedReference, JsError> {
-    let table_slot = u32::try_from(table_slot)
-        .map_err(|_| wasm_callout_error("invalid Wasm table binding"))?;
+    let table_slot =
+        u32::try_from(table_slot).map_err(|_| wasm_callout_error("invalid Wasm table binding"))?;
     let signature_index = u32::try_from(signature_index)
         .map_err(|_| wasm_callout_error("invalid Wasm signature index"))?;
     let callee = indirect_callee(vm, context, table_slot, index, signature_index)?;

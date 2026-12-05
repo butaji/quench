@@ -251,9 +251,33 @@ mod tests {
         check_stubs(&region, &built.code, &built.resumes);
     }
 
-    /// A `Known` that proves no program fact: the table of a region built with no recorded sites.
-    fn no_known_facts(program: &quench_runtime::bytecode::ResidualProgram) -> Known<'_> {
-        Known {
+    /// The spec of the body of function `id` of `program`, folding the facts `known` holds and proving the default realm.
+    #[cfg(target_arch = "x86_64")]
+    fn spec_of<'a>(
+        program: &quench_runtime::bytecode::ResidualProgram,
+        id: usize,
+        known: Known<'a>,
+    ) -> function::BodySpec<'a> {
+        function::BodySpec {
+            function: id as u32,
+            registers: program.function(id).registers,
+            known,
+            realm: Some(RealmProof::default()),
+            widened: &[],
+            seen: &[],
+            kinds: &[],
+            typed: &[],
+        }
+    }
+
+    /// The region built as a body of `program`'s function `id`, with the facts its loop proves at entry.
+    #[cfg(target_arch = "x86_64")]
+    fn built_body(
+        program: &quench_runtime::bytecode::ResidualProgram,
+        id: usize,
+        region: &LoopRegion,
+    ) -> function::Body {
+        let known = Known {
             program,
             stitch: &crate::compiled::tier_policy::STATIC_ROWS.stitch,
             stores: None,
@@ -269,27 +293,8 @@ mod tests {
             globals: None,
             classes: &[],
             shapes: &[],
-        }
-    }
-
-    /// The region built as a body of `program`'s function `id`, with the facts its loop proves at entry.
-    #[cfg(target_arch = "x86_64")]
-    fn built_body(
-        program: &quench_runtime::bytecode::ResidualProgram,
-        id: usize,
-        region: &LoopRegion,
-    ) -> function::Body {
-        let known = no_known_facts(program);
-        let spec = function::BodySpec {
-            function: id as u32,
-            registers: program.function(id).registers,
-            known,
-            realm: Some(RealmProof::default()),
-            widened: &[],
-            seen: &[],
-            kinds: &[],
-            typed: &[],
         };
+        let spec = spec_of(program, id, known);
         let helpers = crate::compiled::process_lane_helpers();
         // SAFETY: the region has no callees, so no entry cell is read.
         unsafe {

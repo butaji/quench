@@ -1,6 +1,8 @@
 //! VM regressions: json and error roots.
 
 use super::*;
+use quench_runtime::ResidualProgram;
+use quench_runtime::heap::WeakHandle;
 
 #[test]
 fn json_revival_roots_release_after_each_completion() {
@@ -19,9 +21,16 @@ fn json_revival_roots_release_after_each_completion() {
             "delete-throw",
             "success",
         ] {
-            let mut vm = Vm::new(TestHost::default().with_test262());
-            let source = format!(
-                r#"
+            let source = json_revival_source(phase);
+            let program = compile(&source, "json-revival-roots.js").unwrap();
+            run_json_revival_case(&program, phase);
+        }
+    }
+}
+
+fn json_revival_source(phase: &str) -> String {
+    format!(
+        r#"
                 var marker = {{kind:'{phase}'}};
                 var revive = function(key,value) {{
                     $262.gc();
@@ -42,50 +51,57 @@ fn json_revival_roots_release_after_each_completion() {
                     return value;
                 }};
             "#
-            );
-            let program = compile(&source, "json-revival-roots.js").unwrap();
-            vm.execute(&program).unwrap();
-            let values = ["revive", "marker"].map(|name| {
-                let atom = vm.intern_atom(name);
-                vm.own_property(vm.realm.globals, atom).unwrap()
-            });
-            let text = vm
-                .heap
-                .alloc_string(r#"{"first":0,"target":{"entry":1}}"#.into());
-            let roots = vm.heap.root_count_for_test();
-            let calls = vm.active_call_roots.len();
-            let result = vm.json_parse(&program, &[text, values[0]]);
-            let weak = match phase {
-                "success" => {
-                    let result = result.unwrap();
-                    let target = vm.intern_atom("target");
-                    let target = vm.own_property(result, target).unwrap();
-                    let entry = vm.intern_atom("entry");
-                    let entry = vm.own_property(target, entry).unwrap();
-                    let rank = vm.intern_atom("rank");
-                    assert_eq!(vm.own_property(entry, rank), Some(Value::number(42.0)));
-                    Some(vm.heap.weak_handle(result).unwrap())
-                }
-                "is-array-throw" => {
-                    let error = result.unwrap_err();
-                    assert!(vm.format_error(&program, &error).contains("TypeError"));
-                    None
-                }
-                _ => {
-                    assert_eq!(
-                        result.unwrap_err().thrown_value(),
-                        Some(values[1]),
-                        "{phase}"
-                    );
-                    None
-                }
-            };
-            assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
-            assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
-            vm.collect_now(&program);
-            if let Some(weak) = weak {
-                assert!(vm.heap.weak_value(weak).is_none());
-            }
+    )
+}
+
+fn run_json_revival_case(program: &ResidualProgram, phase: &str) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    vm.execute(program).unwrap();
+    let values = ["revive", "marker"].map(|name| {
+        let atom = vm.intern_atom(name);
+        vm.own_property(vm.realm.globals, atom).unwrap()
+    });
+    let text = vm
+        .heap
+        .alloc_string(r#"{"first":0,"target":{"entry":1}}"#.into());
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let result = vm.json_parse(program, &[text, values[0]]);
+    let weak = assert_revival_outcome(&mut vm, program, result, values[1], phase);
+    assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
+    assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
+    vm.collect_now(program);
+    if let Some(weak) = weak {
+        assert!(vm.heap.weak_value(weak).is_none());
+    }
+}
+
+fn assert_revival_outcome(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    result: Result<Value, JsError>,
+    marker: Value,
+    phase: &str,
+) -> Option<WeakHandle> {
+    match phase {
+        "success" => {
+            let result = result.unwrap();
+            let target = vm.intern_atom("target");
+            let target = vm.own_property(result, target).unwrap();
+            let entry = vm.intern_atom("entry");
+            let entry = vm.own_property(target, entry).unwrap();
+            let rank = vm.intern_atom("rank");
+            assert_eq!(vm.own_property(entry, rank), Some(Value::number(42.0)));
+            Some(vm.heap.weak_handle(result).unwrap())
+        }
+        "is-array-throw" => {
+            let error = result.unwrap_err();
+            assert!(vm.format_error(program, &error).contains("TypeError"));
+            None
+        }
+        _ => {
+            assert_eq!(result.unwrap_err().thrown_value(), Some(marker), "{phase}");
+            None
         }
     }
 }
@@ -116,9 +132,16 @@ fn error_stack_setter_roots_release_after_each_completion() {
             "set-call-throw",
             "accessor-throw",
         ] {
-            let mut vm = Vm::new(TestHost::default().with_test262());
-            let source = format!(
-                r#"
+            let source = error_stack_source(phase);
+            let program = compile(&source, "error-stack-root-lifecycle.js").unwrap();
+            run_error_stack_setter_case(&program, phase);
+        }
+    }
+}
+
+fn error_stack_source(phase: &str) -> String {
+    format!(
+        r#"
                 var marker = {{rank:42}};
                 function factory() {{
                     if ('{phase}' === 'home') return Error.prototype;
@@ -147,44 +170,51 @@ fn error_stack_setter_roots_release_after_each_completion() {
                     return target;
                 }}
             "#
-            );
-            let program = compile(&source, "error-stack-root-lifecycle.js").unwrap();
-            vm.execute(&program).unwrap();
-            let atom = vm.intern_atom("factory");
-            let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-            let target = vm
-                .call_value(&program, factory, Value::UNDEFINED, &[])
-                .unwrap();
-            let hold = vm.heap.root(target);
-            let value = if phase == "nonstring" {
-                Value::number(1.0)
-            } else {
-                vm.heap.alloc_string("fresh-stack".into())
-            };
-            let target = vm.heap.root_value(hold).unwrap();
-            let target_weak = vm.heap.weak_handle(target);
-            let value_weak = vm.heap.weak_handle(value);
-            vm.heap.release_root(hold);
-            let roots = vm.heap.root_count_for_test();
-            let calls = vm.active_call_roots.len();
-            let outcome = vm.error_stack_setter(&program, target, &[value]);
-            // A borrowed V8 stack setter ignores receivers without captured
-            // stack data, including proxies, primitives and arbitrary accessors.
-            // It must not invoke their descriptor or setter hooks.
-            assert!(outcome.is_ok(), "{phase}");
-            assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
-            assert_eq!(vm.active_call_roots.len(), calls);
-            vm.collect_now(&program);
-            if let Some(weak) = target_weak {
-                assert_eq!(
-                    vm.heap.weak_value(weak).is_some(),
-                    phase == "home",
-                    "{phase}"
-                );
-            }
-            if let Some(weak) = value_weak {
-                assert!(vm.heap.weak_value(weak).is_none(), "{phase}");
-            }
-        }
+    )
+}
+
+/// Builds the setter receiver and value, then drops the temporary root that held the receiver.
+fn stack_setter_operands(vm: &mut Vm, program: &ResidualProgram, phase: &str) -> (Value, Value) {
+    let atom = vm.intern_atom("factory");
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let target = vm
+        .call_value(program, factory, Value::UNDEFINED, &[])
+        .unwrap();
+    let hold = vm.heap.root(target);
+    let value = if phase == "nonstring" {
+        Value::number(1.0)
+    } else {
+        vm.heap.alloc_string("fresh-stack".into())
+    };
+    let target = vm.heap.root_value(hold).unwrap();
+    vm.heap.release_root(hold);
+    (target, value)
+}
+
+fn run_error_stack_setter_case(program: &ResidualProgram, phase: &str) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    vm.execute(program).unwrap();
+    let (target, value) = stack_setter_operands(&mut vm, program, phase);
+    let target_weak = vm.heap.weak_handle(target);
+    let value_weak = vm.heap.weak_handle(value);
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let outcome = vm.error_stack_setter(program, target, &[value]);
+    // A borrowed V8 stack setter ignores receivers without captured
+    // stack data, including proxies, primitives and arbitrary accessors.
+    // It must not invoke their descriptor or setter hooks.
+    assert!(outcome.is_ok(), "{phase}");
+    assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
+    assert_eq!(vm.active_call_roots.len(), calls);
+    vm.collect_now(program);
+    if let Some(weak) = target_weak {
+        assert_eq!(
+            vm.heap.weak_value(weak).is_some(),
+            phase == "home",
+            "{phase}"
+        );
+    }
+    if let Some(weak) = value_weak {
+        assert!(vm.heap.weak_value(weak).is_none(), "{phase}");
     }
 }

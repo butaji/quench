@@ -16,8 +16,6 @@ const SHARED_OSR_COMPILES_A_GUARDED_NUMERIC_FIELD_LOOP_SOURCE: &str = r#"
       print(answer);
     "#;
 
-/// The index of the function named `name` in `program`.
-
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_compiles_a_guarded_numeric_field_loop() {
@@ -28,32 +26,44 @@ fn shared_osr_compiles_a_guarded_numeric_field_loop() {
     // Each policy compiles the loop at its own optimization level, or not at all
     // (`PolicyTiers::loop_tier`); the result is the same either way.
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.execute(&program).unwrap();
-
-        assert_eq!(
-            compiled_output.borrow().as_slice(),
-            ["4999500000"],
-            "{policy:?}"
-        );
-        let osr = main_osr(&compiled, function_id);
-        // Loop sites are analyzed only where the JavaScript tiers run (`PolicyTiers::js_function_tiers`).
-        let analyzes = quench_runtime::vm::tier_policy::tier_may_run(policy, quench_runtime::jit_mode::Tier::ANY);
-        assert_eq!(
-            osr.admitted_sites,
-            usize::from(analyzes),
-            "field loop admission under {policy:?}"
-        );
-        let compiles = crate::compiled::loop_tier_compiles(policy);
-        assert_eq!(
-            osr.currently_compiled_sites,
-            usize::from(compiles),
-            "field loop native code under {policy:?}"
-        );
+        assert_field_loop_admission(&program, function_id, policy);
     }
+}
+
+/// Runs the field loop compiled under `policy`, asserting its output, its admission, and
+/// whether it has native code.
+#[cfg(not(quench_profiled))]
+fn assert_field_loop_admission(
+    program: &quench_runtime::ResidualProgram,
+    function_id: usize,
+    policy: quench_runtime::MemoryPolicy,
+) {
+    let compiled_output = Rc::new(RefCell::new(Vec::new()));
+    let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
+    compiled.set_memory_policy(policy);
+    compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    compiled.execute(program).unwrap();
+
+    assert_eq!(
+        compiled_output.borrow().as_slice(),
+        ["4999500000"],
+        "{policy:?}"
+    );
+    let osr = main_osr(&compiled, function_id);
+    // Loop sites are analyzed only where the JavaScript tiers run (`PolicyTiers::js_function_tiers`).
+    let analyzes =
+        quench_runtime::vm::tier_policy::tier_may_run(policy, quench_runtime::jit_mode::Tier::ANY);
+    assert_eq!(
+        osr.admitted_sites,
+        usize::from(analyzes),
+        "field loop admission under {policy:?}"
+    );
+    let compiles = crate::compiled::loop_tier_compiles(policy);
+    assert_eq!(
+        osr.currently_compiled_sites,
+        usize::from(compiles),
+        "field loop native code under {policy:?}"
+    );
 }
 
 #[test]
@@ -203,73 +213,42 @@ fn field_receivers_exit_program() -> quench_runtime::ResidualProgram {
 fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
     quench_runtime::vm::tier_policy::force_admission();
     let program = field_receivers_exit_program();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "sumList")
-        })
-        .expect("changing receiver loop function");
-
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
-    interpreter.execute(&program).unwrap();
-    assert_eq!(
-        interpreted_output.borrow().as_slice(),
-        ["158400", "8", "1", "10", "2", "1", "true"]
-    );
-
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
-    vm.execute(&program).unwrap();
-    assert_eq!(
-        output.borrow().as_slice(),
-        interpreted_output.borrow().as_slice()
-    );
+    let function_id = function_named(&program, "sumList");
+    let mut vm =
+        run_with_compiled_diagnostics(&program, &["158400", "8", "1", "10", "2", "1", "true"]);
 
     // A compiled raw field load embeds a shape ID. Compaction must retire it at
     // the mutation, before another loop admission can use the old descriptor.
-    let native_runs_before_collection = {
-        let views = vm
-            .programs
-            .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-            .expect("main program lane views");
-        let view = views
-            .get(function_id)
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .expect("hot changing receiver lane view");
-        view.osr_diagnostics().native_region_runs
-    };
+    let native_runs_before_collection = main_osr(&vm, function_id).native_region_runs;
+    compact_dead_shapes(&mut vm, &program);
+    assert_eq!(
+        main_osr(&vm, function_id).currently_compiled_sites,
+        0,
+        "compaction must retire dependent code immediately, without a backedge poll"
+    );
+    assert_sum_list_over_head(&mut vm, &program);
+    assert_changing_receiver_loop_reloaded(&vm, function_id, native_runs_before_collection);
+}
+
+/// Allocates dead shapes and collects them, asserting that collection compacts the table.
+#[cfg(not(quench_profiled))]
+fn compact_dead_shapes(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
     let shape_count_before_churn = vm.shapes.len();
     for index in 0..shape_count_before_churn * 2 {
         let atom = vm.intern_atom(&format!("dead-osr-field-{index}"));
         vm.transition_shape(0, atom);
     }
     let shape_count_before_collection = vm.shapes.len();
-    vm.collect_now(&program);
+    vm.collect_now(program);
     assert!(
         vm.shapes.len() < shape_count_before_collection,
         "collection did not compact the test shapes"
     );
-    let views = vm
-        .programs
-        .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-        .unwrap();
-    let view = views
-        .get(function_id)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
-        .unwrap();
-    assert_eq!(
-        view.osr_diagnostics().currently_compiled_sites,
-        0,
-        "compaction must retire dependent code immediately, without a backedge poll"
-    );
+}
 
+/// Calls the global `sumList` on the rooted list, asserting the sum of its values.
+#[cfg(not(quench_profiled))]
+fn assert_sum_list_over_head(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
     let sum_list_atom = vm.intern_atom("sumList");
     let sum_list = vm
         .own_property(vm.realm.globals, sum_list_atom)
@@ -279,12 +258,17 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
         .own_property(vm.realm.globals, head_atom)
         .expect("rooted linked-list head");
     assert_eq!(
-        vm.call_value(&program, sum_list, Value::UNDEFINED, &[head])
+        vm.call_value(program, sum_list, Value::UNDEFINED, &[head])
             .unwrap(),
         Value::number(528.0)
     );
+}
 
-    let diagnostics = main_osr(&vm, function_id);
+/// Asserts that the changing-receiver loop was recompiled after compaction and entered native
+/// code again, with its field loads out of line.
+#[cfg(not(quench_profiled))]
+fn assert_changing_receiver_loop_reloaded(vm: &Vm, function_id: usize, native_runs_before: u64) {
+    let diagnostics = main_osr(vm, function_id);
     assert_eq!(
         diagnostics.currently_compiled_sites, 1,
         "OSR diagnostics: {diagnostics:?}"
@@ -294,7 +278,7 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
         "shape compaction did not recompile its stale field region: {diagnostics:?}"
     );
     assert!(
-        diagnostics.native_region_runs > native_runs_before_collection,
+        diagnostics.native_region_runs > native_runs_before,
         "changing receiver loop never entered native code: {diagnostics:?}"
     );
     assert_eq!(
@@ -375,23 +359,10 @@ fn field_receivers_native_program() -> quench_runtime::ResidualProgram {
 fn shared_osr_reloads_changing_field_receivers_and_enters_native() {
     quench_runtime::vm::tier_policy::force_admission();
     let program = field_receivers_native_program();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "sumList")
-        })
-        .expect("changing receiver loop function");
-
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
-    interpreter.execute(&program).unwrap();
-    assert_eq!(
-        interpreted_output.borrow().as_slice(),
-        [
+    let function_id = function_named(&program, "sumList");
+    let vm = run_with_compiled_diagnostics(
+        &program,
+        &[
             "158400",
             "527.5",
             "-Infinity",
@@ -402,20 +373,9 @@ fn shared_osr_reloads_changing_field_receivers_and_enters_native() {
             "10",
             "2",
             "1",
-            "true"
-        ]
+            "true",
+        ],
     );
-
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
-    vm.execute(&program).unwrap();
-    assert_eq!(
-        output.borrow().as_slice(),
-        interpreted_output.borrow().as_slice()
-    );
-
     let diagnostics = main_osr(&vm, function_id);
     assert_eq!(
         diagnostics.currently_compiled_sites, 1,
@@ -425,4 +385,28 @@ fn shared_osr_reloads_changing_field_receivers_and_enters_native() {
         diagnostics.native_region_runs > 0,
         "changing receiver loop never entered native code: {diagnostics:?}"
     );
+}
+
+/// Runs `program` interpreted, asserting that it prints `expected`, then compiled with JIT
+/// diagnostics, asserting that it prints the same; returns the compiled VM.
+#[cfg(not(quench_profiled))]
+fn run_with_compiled_diagnostics(
+    program: &quench_runtime::ResidualProgram,
+    expected: &[&str],
+) -> Vm {
+    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
+    let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
+    interpreter.execute(program).unwrap();
+    assert_eq!(interpreted_output.borrow().as_slice(), expected);
+
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    vm.programs.enable_js_jit_diagnostics();
+    vm.execute(program).unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
+    vm
 }

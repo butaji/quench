@@ -140,7 +140,12 @@ fn assert_integrity_outcome(
 
 /// Runs one integrity phase and checks that its roots are released after the operation, and
 /// that the proxy is collected once nothing else holds it.
-fn check_integrity_phase(program: &quench_runtime::ResidualProgram, phase: &str, test: bool, freeze: bool) {
+fn check_integrity_phase(
+    program: &quench_runtime::ResidualProgram,
+    phase: &str,
+    test: bool,
+    freeze: bool,
+) {
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let atom = vm.intern_atom("factory");
@@ -298,8 +303,8 @@ fn check_group_by_phase(
     let roots = vm.heap.root_count_for_test();
     let calls = vm.active_call_roots.len();
     let result = vm.group_by(program, &[source, callback], kind);
-    let fails = phase != "success"
-        && !(phase == "key" && matches!(kind, super::super::GroupByKind::Map));
+    let fails =
+        phase != "success" && !(phase == "key" && matches!(kind, super::super::GroupByKind::Map));
     assert_eq!(result.is_err(), fails, "{phase}");
     assert_eq!(vm.heap.root_count_for_test(), roots);
     assert_eq!(vm.active_call_roots.len(), calls);

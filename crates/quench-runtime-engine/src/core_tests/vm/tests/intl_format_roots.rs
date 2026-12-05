@@ -38,20 +38,15 @@ fn list_format_roots_fresh_iterators_across_step_getters() {
 
 /// Invokes `invoke(formatter, source)` over fresh inputs at `phase` and checks its roots, the
 /// result and the release of the inputs.
-fn check_list_format(program: &quench_runtime::ResidualProgram, method: &str, phase: &str, abrupt: bool) {
+fn check_list_format(
+    program: &quench_runtime::ResidualProgram,
+    method: &str,
+    phase: &str,
+    abrupt: bool,
+) {
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
-    let mut inputs = Vec::new();
-    let mut owners = Vec::new();
-    for name in ["formatter", "source"] {
-        let atom = vm.intern_atom(name);
-        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-        let value = vm
-            .call_value(program, factory, Value::UNDEFINED, &[])
-            .unwrap();
-        inputs.push(value);
-        owners.push(vm.heap.root(value));
-    }
+    let (inputs, owners) = list_format_inputs(&mut vm, program);
     let roots = vm.heap.root_count_for_test();
     let calls = vm.active_call_roots.len();
     let atom = vm.intern_atom("invoke");
@@ -74,6 +69,25 @@ fn check_list_format(program: &quench_runtime::ResidualProgram, method: &str, ph
         vm.heap.release_root(owner);
     }
     vm.collect_now(program);
+}
+
+/// The formatter and the iterable source of a list format, with their roots.
+fn list_format_inputs(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+) -> (Vec<Value>, Vec<quench_runtime::RootId>) {
+    let mut inputs = Vec::new();
+    let mut owners = Vec::new();
+    for name in ["formatter", "source"] {
+        let atom = vm.intern_atom(name);
+        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+        let value = vm
+            .call_value(program, factory, Value::UNDEFINED, &[])
+            .unwrap();
+        inputs.push(value);
+        owners.push(vm.heap.root(value));
+    }
+    (inputs, owners)
 }
 
 /// Checks a formatted list: its text and trace, and that its owner releases it.
@@ -164,6 +178,22 @@ fn take_segment_cursor(
     vm.heap.release_root(formatter_owner);
     vm.heap.release_root(segments_owner);
     vm.collect_now(program);
+    assert_cursor_owns_formatter_only(&vm, granularity, formatter_weak, segments_weak);
+    (
+        iterator,
+        iterator_owner,
+        [formatter_weak, segments_weak, iterator_weak],
+    )
+}
+
+/// After the Segments wrapper is released, the cursor keeps the formatter alive and the
+/// wrapper dies.
+fn assert_cursor_owns_formatter_only(
+    vm: &Vm,
+    granularity: &str,
+    formatter_weak: quench_runtime::heap::WeakHandle,
+    segments_weak: quench_runtime::heap::WeakHandle,
+) {
     assert!(
         vm.heap.weak_value(formatter_weak).is_some(),
         "{granularity}: cursor must own formatter"
@@ -172,7 +202,6 @@ fn take_segment_cursor(
         vm.heap.weak_value(segments_weak).is_none(),
         "{granularity}: cursor must release public Segments wrapper"
     );
-    (iterator, iterator_owner, [formatter_weak, segments_weak, iterator_weak])
 }
 
 /// Steps a segmenter cursor over `input` through `expected` and checks each record, then the
@@ -201,16 +230,8 @@ fn check_segmenter_cursor(
             &mut input_identity,
         );
     }
-    assert!(
-        vm.iterator_step_value(program, iterator)
-            .unwrap()
-            .is_none()
-    );
-    assert!(
-        vm.iterator_step_value(program, iterator)
-            .unwrap()
-            .is_none()
-    );
+    assert!(vm.iterator_step_value(program, iterator).unwrap().is_none());
+    assert!(vm.iterator_step_value(program, iterator).unwrap().is_none());
     vm.collect_now(program);
     assert!(vm.heap.weak_value(formatter_weak).is_some());
     assert!(vm.heap.weak_value(segments_weak).is_none());
@@ -221,6 +242,28 @@ fn check_segmenter_cursor(
     }
     assert_eq!(vm.heap.root_count_for_test(), initial);
     assert_eq!(vm.active_call_roots.len(), calls);
+}
+
+/// Checks a segment record's `segment`, `index` and `input` fields, and returns its `input`.
+fn assert_segment_fields(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    record: Value,
+    (text, index): (&str, usize),
+    input: &str,
+) -> Value {
+    let atom = vm.intern_atom("segment");
+    let value = vm.own_property(record, atom).unwrap();
+    assert_eq!(vm.to_string(program, value).unwrap(), text);
+    let atom = vm.intern_atom("index");
+    assert_eq!(
+        vm.own_property(record, atom).unwrap(),
+        Value::number(index as f64)
+    );
+    let atom = vm.intern_atom("input");
+    let value = vm.own_property(record, atom).unwrap();
+    assert_eq!(vm.to_string(program, value).unwrap(), input);
+    value
 }
 
 /// Steps the cursor once and checks the record's text, index and input, which every record
@@ -241,17 +284,7 @@ fn assert_segment_record(
     let weak = vm.heap.weak_handle(record).unwrap();
     let owner = vm.heap.root(record);
     vm.collect_now(program);
-    let atom = vm.intern_atom("segment");
-    let value = vm.own_property(record, atom).unwrap();
-    assert_eq!(vm.to_string(program, value).unwrap(), text);
-    let atom = vm.intern_atom("index");
-    assert_eq!(
-        vm.own_property(record, atom).unwrap(),
-        Value::number(index as f64)
-    );
-    let atom = vm.intern_atom("input");
-    let value = vm.own_property(record, atom).unwrap();
-    assert_eq!(vm.to_string(program, value).unwrap(), input);
+    let value = assert_segment_fields(vm, program, record, (text, index), input);
     if let Some(previous) = *input_identity {
         assert_eq!(previous, value);
     } else {

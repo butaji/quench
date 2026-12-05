@@ -75,9 +75,8 @@ pub(crate) fn view_in_lane<'a>(
     ahead_lane_view(code, constants, vm.programs.tiers())
 }
 
-/// The lane view of an execution-only build: the body's records, entered only at the function's
-/// first (where `run_ahead_frame` runs the image). The records keep the operand fields that the
-/// image's helpers read, and carry no handler since nothing dispatches them.
+/// The lane view of an execution-only build: its records are entered only at the first, where
+/// `run_ahead_frame` runs the image; records keep operands for its helpers and carry no handler.
 #[cfg(not(feature = "jit"))]
 fn ahead_lane_view(
     function: &Function,

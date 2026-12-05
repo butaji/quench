@@ -112,7 +112,10 @@ fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
         Vm::new(TestHost::writing_to(expected.clone()).with_test262())
             .execute(&program)
             .unwrap();
-        assert_eq!(expected.borrow().as_slice(), CAPTURED_CALLEE_IDENTITY_OUTPUT);
+        assert_eq!(
+            expected.borrow().as_slice(),
+            CAPTURED_CALLEE_IDENTITY_OUTPUT
+        );
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
         vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);

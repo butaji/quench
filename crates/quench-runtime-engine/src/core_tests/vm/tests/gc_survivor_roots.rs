@@ -1,7 +1,7 @@
 //! VM regressions: gc survivor roots.
 
-use super::*;
 use super::super::{DEFAULT_PROPERTY_ATTRIBUTES, property_key::PropertyKey};
+use super::*;
 
 /// The `source` text of `promoted_locals_preserve_order_and_survive_collection`.
 const PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE: &str = r#"
@@ -73,11 +73,10 @@ fn shape_roots_keep_symbols_and_active_accessors_alive() {
 }
 
 /// A symbol held only by the shape of two objects dies once both objects are released.
-fn symbol_shape_roots_follow_their_objects(
-    vm: &mut Vm,
-    program: &quench_runtime::ResidualProgram,
-) {
-    let symbol = vm.heap.alloc_symbol(quench_runtime::heap::SymbolData::public(None));
+fn symbol_shape_roots_follow_their_objects(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
+    let symbol = vm
+        .heap
+        .alloc_symbol(quench_runtime::heap::SymbolData::public(None));
     let symbol_weak = vm.heap.weak_handle(symbol).unwrap();
     let symbol_shape = vm.transition_property_shape(0, PropertyKey::symbol(symbol));
     let first =
@@ -202,13 +201,15 @@ fn alloc_empty_environment(vm: &mut Vm) -> Value {
             quench_runtime::Value::NULL,
             u32::MAX,
             Vec::<Value>::new().into_boxed_slice().into(),
-            quench_runtime::heap::EnvironmentScopeRef::new(quench_runtime::heap::EnvironmentScope {
-                program: None,
-                root_eval_scope: false,
-                binding_site_pc: None,
-                dynamic_bindings: vec![].into(),
-                with_objects: Box::default(),
-            }),
+            quench_runtime::heap::EnvironmentScopeRef::new(
+                quench_runtime::heap::EnvironmentScope {
+                    program: None,
+                    root_eval_scope: false,
+                    binding_site_pc: None,
+                    dynamic_bindings: vec![].into(),
+                    with_objects: Box::default(),
+                },
+            ),
         )
         .0
 }
@@ -446,8 +447,8 @@ fn call_global_function(vm: &mut Vm, program: &quench_runtime::ResidualProgram, 
 /// unrelated, watched prototype and retires at a change on its chain.
 #[test]
 fn a_proof_survives_an_unrelated_prototype_change() {
-    let program = Engine::specialize(PROTOTYPE_VALIDITY_SOURCE, "prototype-validity-proofs.js")
-        .unwrap();
+    let program =
+        Engine::specialize(PROTOTYPE_VALIDITY_SOURCE, "prototype-validity-proofs.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let pair = global_binding(&mut vm, "pair");

@@ -3,6 +3,12 @@
 use super::*;
 use oxc_ast::ast::BinaryOperator;
 
+#[cfg(not(quench_profiled))]
+#[path = "coercion_and_instanceof_roots/in_operator_script.rs"]
+mod in_operator_script;
+#[cfg(not(quench_profiled))]
+use in_operator_script::IN_OPERATOR_SCRIPT;
+
 /// Compiles `source` through the specialized or the unspecialized pipeline.
 fn compile_for(specialized: bool, source: &str, name: &str) -> quench_runtime::ResidualProgram {
     if specialized {
@@ -43,6 +49,17 @@ fn assert_error_kind(
     let atom = vm.intern_atom("kind");
     let kind = vm.own_property(thrown, atom).unwrap();
     assert_eq!(vm.to_string(program, kind).unwrap(), expected);
+}
+
+/// The root count and the active call roots an operation must restore when it completes.
+fn call_marks(vm: &Vm) -> (usize, usize) {
+    (vm.heap.root_count_for_test(), vm.active_call_roots.len())
+}
+
+/// Checks that an operation has restored the root count and call roots it started with.
+fn assert_marks_restored(vm: &Vm, marks: (usize, usize)) {
+    assert_eq!(vm.heap.root_count_for_test(), marks.0);
+    assert_eq!(vm.active_call_roots.len(), marks.1);
 }
 
 /// The script whose two operands coerce through `Symbol.toPrimitive`, one of them throwing in `phase`.
@@ -108,20 +125,13 @@ fn check_coerced_binary_case(
     let values = call_global_factory(&mut vm, &program, "operands");
     let (left, right) = array_pair(&vm, values);
     let handles = [left, right].map(|value| vm.heap.weak_handle(value).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let marks = call_marks(&vm);
     let result = vm.binary(&program, operator as u32, left, right);
     assert_eq!(result.is_ok(), phase == "success", "{kind} {token} {phase}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_marks_restored(&vm, marks);
     let result_handle = match result {
         Ok(value) => {
-            let expected = coerced_result_expectation(kind, token);
-            assert_eq!(
-                vm.to_string(&program, value).unwrap(),
-                expected,
-                "{kind} {token}"
-            );
+            assert_coerced_string(&mut vm, &program, value, kind, token);
             for (handle, value) in handles.iter().zip([left, right]) {
                 assert_eq!(vm.heap.weak_value(*handle), Some(value));
             }
@@ -132,12 +142,40 @@ fn check_coerced_binary_case(
             None
         }
     };
-    vm.collect_now(&program);
-    for handle in handles.into_iter().chain(result_handle) {
-        assert!(
-            vm.heap.weak_value(handle).is_none(),
-            "{kind} {token} {phase}"
-        );
+    assert_released_after_collection(
+        &mut vm,
+        &program,
+        handles.into_iter().chain(result_handle),
+        &format!("{kind} {token} {phase}"),
+    );
+}
+
+/// Checks that a successful coerced operation yields the expected string form.
+fn assert_coerced_string(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    value: Value,
+    kind: &str,
+    token: &str,
+) {
+    let expected = coerced_result_expectation(kind, token);
+    assert_eq!(
+        vm.to_string(program, value).unwrap(),
+        expected,
+        "{kind} {token}"
+    );
+}
+
+/// Collects garbage and checks that every given handle has been released.
+fn assert_released_after_collection(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    handles: impl IntoIterator<Item = quench_runtime::heap::WeakHandle>,
+    label: &str,
+) {
+    vm.collect_now(program);
+    for handle in handles {
+        assert!(vm.heap.weak_value(handle).is_none(), "{label}");
     }
 }
 
@@ -184,8 +222,7 @@ fn check_equality_coercion_case(specialized: bool, bigint: bool, reversed: bool,
     let object = call_global_factory(&mut vm, &program, "operand");
     let primitive = equality_primitive(&mut vm, bigint);
     let handles = [object, primitive].map(|value| vm.heap.weak_handle(value).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let marks = call_marks(&vm);
     let result = if reversed {
         vm.equal(&program, object, primitive)
     } else {
@@ -196,8 +233,7 @@ fn check_equality_coercion_case(specialized: bool, bigint: bool, reversed: bool,
         !throws,
         "bigint={bigint} reversed={reversed} throws={throws}"
     );
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_marks_restored(&vm, marks);
     match result {
         Ok(value) => {
             assert!(!value);
@@ -257,8 +293,7 @@ fn check_instanceof_fresh_case(specialized: bool, ordinary: bool, phase: &str) {
     let values = call_global_factory(&mut vm, &program, "operands");
     let (value, constructor) = array_pair(&vm, values);
     let handles = [value, constructor].map(|v| vm.heap.weak_handle(v).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let marks = call_marks(&vm);
     let result = if ordinary {
         vm.ordinary_has_instance(&program, constructor, value)
     } else {
@@ -269,8 +304,7 @@ fn check_instanceof_fresh_case(specialized: bool, ordinary: bool, phase: &str) {
         phase == "success",
         "ordinary={ordinary} {phase}"
     );
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_marks_restored(&vm, marks);
     match result {
         Ok(result) => {
             assert!(result, "ordinary={ordinary}");
@@ -328,8 +362,7 @@ fn check_instanceof_detached_case(specialized: bool, ordinary: bool, throws: boo
         .map(|elements| [elements[0], elements[1], elements[2]])
         .expect("operands");
     let handles = values.map(|value| vm.heap.weak_handle(value).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active_call_roots.len();
+    let marks = call_marks(&vm);
     let result = if ordinary {
         vm.ordinary_has_instance(&program, values[1], values[0])
     } else {
@@ -340,8 +373,7 @@ fn check_instanceof_detached_case(specialized: bool, ordinary: bool, throws: boo
         Ok(result) => assert!(!result),
         Err(error) => assert_error_kind(&mut vm, &program, error.thrown_value().unwrap(), "cursor"),
     }
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_marks_restored(&vm, marks);
     for (handle, value) in handles.iter().zip(values) {
         assert_eq!(vm.heap.weak_value(*handle), Some(value));
     }
@@ -361,94 +393,6 @@ fn instanceof_roots_detached_prototype_and_restores_cursor_after_throw() {
         }
     }
 }
-
-/// The script that checks `in` over ordinary objects, over other receivers, and over proxies.
-#[cfg(not(quench_profiled))]
-const IN_OPERATOR_SCRIPT: &str = r#"
-      function check(name, actual, expected) {
-        if (!Object.is(actual, expected)) {
-          throw new Error(name + ": " + String(actual) + " !== " + String(expected));
-        }
-      }
-      const proto = { inherited: 1 };
-      const object = Object.create(proto);
-      object.own = 2;
-      check("own", "own" in object, true);
-      check("absent", "absent" in object, false);
-      check("inherited", "inherited" in object, true);
-      check("Object.prototype", "toString" in object, true);
-      check("missing below Object.prototype", "nope" in object, false);
-      const present = "own" in object;
-      const missing = "nope" in object;
-      check("value form present", present, true);
-      check("value form absent", missing, false);
-      if (!("own" in object)) throw new Error("jump form present");
-      if ("nope" in object) throw new Error("jump form absent");
-
-      let getterReads = 0;
-      Object.defineProperty(object, "accessor", {
-        get() { getterReads += 1; return 3; },
-        configurable: true,
-      });
-      check("accessor", "accessor" in object, true);
-      check("getter not run", getterReads, 0);
-      const hidden = {};
-      Object.defineProperty(hidden, "secret", { value: 1, enumerable: false });
-      check("non-enumerable", "secret" in hidden, true);
-
-      check("number key", 1 in { 1: "one" }, true);
-      check("string number key", "1" in { 1: "one" }, true);
-      check("number key absent", 2 in { 1: "one" }, false);
-
-      const symbol = Symbol("s");
-      const keyed = { [symbol]: 1 };
-      check("symbol present", symbol in keyed, true);
-      check("symbol absent", Symbol("s") in keyed, false);
-      check("symbol inherited", symbol in Object.create(keyed), true);
-
-      const array = [1, 2];
-      check("array index", 0 in array, true);
-      check("array end index", 2 in array, false);
-      check("array length", "length" in array, true);
-      function named() {}
-      check("function prototype", "prototype" in named, true);
-
-      const bare = Object.create(null);
-      bare.x = 1;
-      check("null prototype own", "x" in bare, true);
-      check("null prototype absent", "y" in bare, false);
-
-      const dictionary = {};
-      for (let index = 0; index < 64; index += 1) dictionary["k" + index] = index;
-      delete dictionary.k0;
-      check("dictionary present", "k63" in dictionary, true);
-      check("dictionary deleted", "k0" in dictionary, false);
-
-      const primitives = [null, undefined, 1, 1.5, "text", true, 1n, Symbol("p")];
-      for (let index = 0; index < primitives.length; index += 1) {
-        let outcome = "no throw";
-        try { "x" in primitives[index]; }
-        catch (error) { outcome = error.name; }
-        check("primitive " + index, outcome, "TypeError");
-      }
-
-      let trapCalls = 0;
-      const proxy = new Proxy({ hidden: 1 }, {
-        has(target, key) {
-          trapCalls += 1;
-          return key === "ghost" || Reflect.has(target, key);
-        },
-      });
-      check("proxy ghost", "ghost" in proxy, true);
-      check("proxy own", "hidden" in proxy, true);
-      check("proxy absent", "none" in proxy, false);
-      check("proxy trap ran", trapCalls, 3);
-      const throwing = new Proxy({}, { has() { throw new RangeError("trap"); } });
-      let threw = "no throw";
-      try { "x" in throwing; }
-      catch (error) { threw = error.name; }
-      check("proxy throw", threw, "RangeError");
-    "#;
 
 #[test]
 #[cfg(not(quench_profiled))]

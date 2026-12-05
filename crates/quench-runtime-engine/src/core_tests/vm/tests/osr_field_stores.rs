@@ -41,8 +41,6 @@ const SHARED_OSR_STORES_GUARDED_NUMERIC_OWN_FIELDS_IN_A_LOOP_SOURCE: &str = r#"
         (referenceTarget.reference === reference) + " " + item.other + " " + proxyTarget.other + " " + frozen.other);
     "#;
 
-/// The index of the function named `name` in `program`.
-
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
@@ -71,24 +69,22 @@ fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
         compiled_output.borrow().as_slice(),
         ["162010 10 10 true 10 5 3"]
     );
-    let osr = main_osr(&compiled, function_id);
+    assert_store_loop_native(&compiled, function_id, "field-store loop");
+    let reference_id = function_named(&program, "fillReference");
+    assert_store_loop_native(&compiled, reference_id, "reference field-store loop");
+}
+
+/// Asserts that the loop of `function` compiled and ran natively under `compiled`'s diagnostics.
+#[cfg(not(quench_profiled))]
+fn assert_store_loop_native(compiled: &Vm, function: usize, label: &str) {
+    let osr = main_osr(compiled, function);
     assert!(
         osr.currently_compiled_sites > 0,
-        "field-store loop did not compile: {osr:?}"
+        "{label} did not compile: {osr:?}"
     );
     assert!(
         osr.native_region_runs > 0,
-        "field-store loop never ran natively: {osr:?}"
-    );
-    let reference_id = function_named(&program, "fillReference");
-    let reference_osr = main_osr(&compiled, reference_id);
-    assert!(
-        reference_osr.currently_compiled_sites > 0,
-        "reference field-store loop did not compile: {reference_osr:?}"
-    );
-    assert!(
-        reference_osr.native_region_runs > 0,
-        "reference field-store loop never ran natively: {reference_osr:?}"
+        "{label} never ran natively: {osr:?}"
     );
 }
 

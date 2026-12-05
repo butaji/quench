@@ -47,10 +47,11 @@ pub fn step(
         context,
     };
     let step = staged::step(&mut stage, &mut frame, operation);
+    let called = frame.called;
     if frame.residue || has_predecessor(builder, miss) {
         return Err(Residue);
     }
-    settle(builder, homes, plans, instruction, step, frame.called)
+    settle(builder, homes, plans, instruction, step, called)
 }
 
 /// Whether the plans admit an instruction of row family `decoder` (`None`: no staged row, so none).

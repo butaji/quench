@@ -54,7 +54,11 @@ fn collator_construction_roots_boxed_locale_and_option_views() {
 
 /// Constructs a collator from a boxed locale and boxed options at `phase`, and checks its roots
 /// and the result.
-fn check_collator_construction(program: &quench_runtime::ResidualProgram, phase: &str, abrupt: bool) {
+fn check_collator_construction(
+    program: &quench_runtime::ResidualProgram,
+    phase: &str,
+    abrupt: bool,
+) {
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let constructor = *vm

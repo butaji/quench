@@ -269,13 +269,24 @@ impl Emitter<'_, '_> {
             &signature,
             (slow, done),
         );
+        self.finish_reference_call(instruction, &signature, done);
+    }
+
+    /// The end of a reference call: `done` takes its status and the result's bits, which are
+    /// propagated and stored as the call's result.
+    fn finish_reference_call(
+        &mut self,
+        instruction: WideInstruction,
+        signature: &quench_runtime::WasmSignature,
+        done: ir::Block,
+    ) {
         self.enter(done);
         let (status, bits) = (
             self.body.core.builder.block_params(done)[0],
             self.body.core.builder.block_params(done)[1],
         );
         self.propagate(status);
-        self.take_result(instruction, &signature, bits);
+        self.take_result(instruction, signature, bits);
         self.return_if_tail(instruction);
     }
 

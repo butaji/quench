@@ -254,30 +254,8 @@ fn suspended_owner_value(
     generator: bool,
     continuation: Continuation,
 ) -> Value {
-    use super::super::activation::{
-        AsyncGeneratorOperation, AsyncGeneratorRequest, GeneratorRecord,
-    };
     if generator {
-        vm.heap
-            .alloc_iterator(quench_runtime::heap::IteratorRecord {
-                object: Vm::empty_object(Value::NULL),
-                source: Value::NULL,
-                kind: super::super::IteratorKind::AsyncGenerator,
-                index: 0,
-                done: false,
-                ext: quench_runtime::heap::IteratorExt {
-                    generator: Some(Box::new(GeneratorRecord {
-                        requests: [AsyncGeneratorRequest {
-                            operation: AsyncGeneratorOperation::Next,
-                            promise: objects.request_promise,
-                            value: objects.request_value,
-                        }]
-                        .into(),
-                        ..GeneratorRecord::new(continuation, objects.realm)
-                    })),
-                    ..Default::default()
-                },
-            })
+        generator_owner_value(vm, objects, continuation)
     } else {
         vm.heap.alloc(super::super::Cell::AwaitState(Box::new(
             quench_runtime::heap::AwaitState::arm(
@@ -287,6 +265,33 @@ fn suspended_owner_value(
             ),
         )))
     }
+}
+
+/// Allocates a generator record that holds the continuation and one pending request.
+fn generator_owner_value(vm: &mut Vm, objects: &OwnerObjects, continuation: Continuation) -> Value {
+    use super::super::activation::{
+        AsyncGeneratorOperation, AsyncGeneratorRequest, GeneratorRecord,
+    };
+    vm.heap
+        .alloc_iterator(quench_runtime::heap::IteratorRecord {
+            object: Vm::empty_object(Value::NULL),
+            source: Value::NULL,
+            kind: super::super::IteratorKind::AsyncGenerator,
+            index: 0,
+            done: false,
+            ext: quench_runtime::heap::IteratorExt {
+                generator: Some(Box::new(GeneratorRecord {
+                    requests: [AsyncGeneratorRequest {
+                        operation: AsyncGeneratorOperation::Next,
+                        promise: objects.request_promise,
+                        value: objects.request_value,
+                    }]
+                    .into(),
+                    ..GeneratorRecord::new(continuation, objects.realm)
+                })),
+                ..Default::default()
+            },
+        })
 }
 
 /// Suspends a frame over the owner objects and roots the owner that holds it.

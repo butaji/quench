@@ -187,10 +187,17 @@ fn a_prototype_change_retires_only_the_chains_that_hold_it() {
         !a.holds() && !c.holds(),
         "a change to A.prototype retires every chain through it"
     );
+    retire_b_chain_changes(&mut vm, &program, protos);
+}
 
+fn retire_b_chain_changes(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    protos: [Value; 3],
+) {
     for change in ["deleteFromB", "defineOnB", "relinkB", "freezeB"] {
-        let [a, b, c] = cells(&mut vm);
-        call(&mut vm, change);
+        let [a, b, c] = chain_cells(vm, protos);
+        call_global(vm, program, change);
         assert!(
             a.holds() && c.holds(),
             "{change} keeps the chains without B.prototype"

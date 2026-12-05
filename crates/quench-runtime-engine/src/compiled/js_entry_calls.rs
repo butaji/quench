@@ -23,13 +23,11 @@ impl Vm {
         entry: &TierEntry,
     ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
         // The Cranelift tiers' gate (`UnitKind::Entry`) comes before any entry is counted.
-        let Some(unit) = admission::specialize(admission::UnitRequest {
+        let unit = admission::specialize(admission::UnitRequest {
             kind: admission::UnitKind::Entry,
             facts: admission::UnitFacts::default(),
         })
-        .compiled() else {
-            return None;
-        };
+        .compiled()?;
         if program.kind == quench_runtime::bytecode::ProgramKind::Wasm {
             return None;
         }
