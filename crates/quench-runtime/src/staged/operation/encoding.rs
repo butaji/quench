@@ -141,5 +141,4 @@ impl<W, P> Operation<W, P> {
         );
         record
     }
-
 }

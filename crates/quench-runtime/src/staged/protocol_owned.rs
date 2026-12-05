@@ -32,41 +32,36 @@ pub enum OwnedVarStep {
 pub(super) fn decode(
     instruction: WideInstruction,
 ) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
+    let slot = || instruction.local_slot();
+    let result = || Some(instruction.result_register());
+    let first = || Some(instruction.register_a());
     let (step, destination, operands) = match instruction.op() {
         Op::LoadLocal => (
-            OwnedVarStep::LoadLocal {
-                slot: instruction.local_slot(),
-            },
-            Some(instruction.result_register()),
+            OwnedVarStep::LoadLocal { slot: slot() },
+            result(),
             [None, None],
         ),
         Op::StoreVarBinding => (
-            OwnedVarStep::StoreVarBinding {
-                slot: instruction.local_slot(),
-            },
+            OwnedVarStep::StoreVarBinding { slot: slot() },
             None,
-            [Some(instruction.register_a()), None],
+            [first(), None],
         ),
         Op::StoreLocal => (
             OwnedVarStep::StoreLocal {
-                slot: instruction.local_slot(),
+                slot: slot(),
                 initialize: instruction.boolean_field(InstructionField::C),
             },
             instruction.optional_register_b(),
-            [Some(instruction.register_a()), None],
+            [first(), None],
         ),
         Op::InitializeTdz => (
-            OwnedVarStep::InitializeTdz {
-                slot: instruction.local_slot(),
-            },
+            OwnedVarStep::InitializeTdz { slot: slot() },
             None,
             [None, None],
         ),
         Op::ArgumentGet => (
-            OwnedVarStep::ArgumentGet {
-                slot: instruction.local_slot(),
-            },
-            Some(instruction.result_register()),
+            OwnedVarStep::ArgumentGet { slot: slot() },
+            result(),
             [None, Some(instruction.register_b())],
         ),
         _ => return None,

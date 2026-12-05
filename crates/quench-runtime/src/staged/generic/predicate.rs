@@ -1,8 +1,8 @@
 //! The equality predicate of two words (`decide`): the state a pair settles under `===` or `==`,
 //! and the Number, nullish and record classes that state tests.
 
-use super::value::{is_double, is_heap, is_int};
 use super::*;
+use crate::staged::value::{is_direct_array, is_direct_object, is_double, is_heap, is_int};
 use crate::value::ValueLayout;
 
 /// `decide`'s states of a pair its words leave: the VM's (`OPEN`), apart, or two Numbers equal or not.
@@ -220,10 +220,7 @@ fn number_bits<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Word {
 /// Whether `bits` is a record: a direct object or a direct array.
 #[inline(always)]
 fn is_record<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    let (object, array) = (
-        super::value::is_direct_object(stage, bits),
-        super::value::is_direct_array(stage, bits),
-    );
+    let (object, array) = (is_direct_object(stage, bits), is_direct_array(stage, bits));
     stage.either(object, array)
 }
 

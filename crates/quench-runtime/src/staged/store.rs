@@ -251,6 +251,20 @@ pub(crate) unsafe fn concrete_own_store(
         // SAFETY: the shape matched, so its run holds `slot`.
         return unsafe { arena_own_store(heap, record_id, start, slot, value) };
     }
+    staged_own_store(heap, record, record_id, shape, slot, value)
+}
+
+#[cfg(not(stencil_build))]
+/// `concrete_own_store` of a record whose shape is not proved: the staged `own_store`, unhinted.
+#[inline(always)]
+fn staged_own_store(
+    heap: &mut crate::heap::Heap,
+    record: *mut crate::heap::Object,
+    record_id: u32,
+    shape: u32,
+    slot: u16,
+    value: crate::Value,
+) -> bool {
     let record = record as u64;
     let mut stage = super::Concrete::storing(heap);
     own_store(
@@ -258,7 +272,7 @@ pub(crate) unsafe fn concrete_own_store(
         record,
         u64::from(record_id),
         shape,
-        hinted,
+        false,
         slot,
         value.to_bits(),
         (),
@@ -288,21 +302,7 @@ unsafe fn hinted_own_store(
     }
     let form = super::ic::layout_form(shape);
     if form == OBJECT.inline_form {
-        // Packed: the value's narrow form into its half of the payload word, behind the gate.
-        let record = record as u64;
-        let mut stage = super::Concrete::storing(heap);
-        if gate_open(
-            &mut stage,
-            u64::from(record_id),
-            (value.to_bits(), Type::ANY),
-            (),
-        )
-        .is_none()
-        {
-            return false;
-        }
-        return own_store_formed(&mut stage, (record, 0, slot), value.to_bits(), true, ())
-            .is_some();
+        return packed_own_store(heap, record, record_id, slot, value);
     }
     if form != 0 {
         // Extras or a narrow run: the general store.
@@ -313,6 +313,32 @@ unsafe fn hinted_own_store(
     let start = unsafe { (*record).proved_arena_start() };
     // SAFETY: the layout matched, so its run holds `slot`.
     unsafe { arena_own_store(heap, record_id, start, slot, value) }
+}
+
+#[cfg(not(stencil_build))]
+/// `hinted_own_store` of a packed record: the value's narrow form into its half of the payload
+/// word, behind the store gate.
+#[inline(always)]
+fn packed_own_store(
+    heap: &mut crate::heap::Heap,
+    record: *mut crate::heap::Object,
+    record_id: u32,
+    slot: u16,
+    value: crate::Value,
+) -> bool {
+    let record = record as u64;
+    let mut stage = super::Concrete::storing(heap);
+    if gate_open(
+        &mut stage,
+        u64::from(record_id),
+        (value.to_bits(), Type::ANY),
+        (),
+    )
+    .is_none()
+    {
+        return false;
+    }
+    own_store_formed(&mut stage, (record, 0, slot), value.to_bits(), true, ()).is_some()
 }
 
 #[cfg(not(stencil_build))]

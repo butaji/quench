@@ -80,49 +80,90 @@ pub(crate) fn step<F: Frame<Concrete>>(
         WasmStateOperation::GlobalGet {
             destination,
             binding,
-        } => {
-            let Some(binding) = frame.wasm_read(stage, binding, WasmRep::Tagged) else {
-                return Step::Unresolved;
-            };
-            let Some(word) = frame.wasm_global_load(stage, binding) else {
-                return Step::Unresolved;
-            };
-            match frame.wasm_write(stage, destination, word, WasmRep::Tagged) {
-                Some(tagged) => Step::Value(tagged),
-                None => Step::Unresolved,
-            }
-        }
+        } => global_get_step(stage, frame, destination, binding),
         WasmStateOperation::GlobalSet { source, binding } => {
-            let Some(binding) = frame.wasm_read(stage, binding, WasmRep::Tagged) else {
-                return Step::Unresolved;
-            };
-            let Some(value) = frame.wasm_read(stage, source, WasmRep::Tagged) else {
-                return Step::Unresolved;
-            };
-            match frame.wasm_global_store(stage, binding, value) {
-                Some(()) => Step::Value(value),
-                None => Step::Unresolved,
-            }
+            global_set_step(stage, frame, source, binding)
         }
         WasmStateOperation::Fill {
             constant,
             base,
             count,
-        } => {
-            let (word, fact) = frame.constant(stage, constant);
-            for register in base..base + count {
-                frame.write(stage, register, word, fact);
-            }
-            Step::Value(word)
-        }
+        } => fill_step(stage, frame, constant, base, count),
         WasmStateOperation::InstanceBinding { destination, slot } => {
-            let Some(word) = frame.wasm_instance_slot(stage, slot) else {
-                return Step::Unresolved;
-            };
-            match frame.wasm_write(stage, destination, word, WasmRep::Tagged) {
-                Some(tagged) => Step::Value(tagged),
-                None => Step::Unresolved,
-            }
+            instance_binding_step(stage, frame, destination, slot)
         }
+    }
+}
+
+/// `destination =` the value of the global bound in `binding`.
+#[inline(always)]
+fn global_get_step<F: Frame<Concrete>>(
+    stage: &mut Concrete,
+    frame: &mut F,
+    destination: Register,
+    binding: Register,
+) -> Step<u64, F::Control> {
+    let Some(binding) = frame.wasm_read(stage, binding, WasmRep::Tagged) else {
+        return Step::Unresolved;
+    };
+    let Some(word) = frame.wasm_global_load(stage, binding) else {
+        return Step::Unresolved;
+    };
+    match frame.wasm_write(stage, destination, word, WasmRep::Tagged) {
+        Some(tagged) => Step::Value(tagged),
+        None => Step::Unresolved,
+    }
+}
+
+/// The global bound in `binding` `= source`, answering the stored word.
+#[inline(always)]
+fn global_set_step<F: Frame<Concrete>>(
+    stage: &mut Concrete,
+    frame: &mut F,
+    source: Register,
+    binding: Register,
+) -> Step<u64, F::Control> {
+    let Some(binding) = frame.wasm_read(stage, binding, WasmRep::Tagged) else {
+        return Step::Unresolved;
+    };
+    let Some(value) = frame.wasm_read(stage, source, WasmRep::Tagged) else {
+        return Step::Unresolved;
+    };
+    match frame.wasm_global_store(stage, binding, value) {
+        Some(()) => Step::Value(value),
+        None => Step::Unresolved,
+    }
+}
+
+/// Every register of the window from `base`, `count` of them, `= constant`.
+#[inline(always)]
+fn fill_step<F: Frame<Concrete>>(
+    stage: &mut Concrete,
+    frame: &mut F,
+    constant: Constant,
+    base: Register,
+    count: u16,
+) -> Step<u64, F::Control> {
+    let (word, fact) = frame.constant(stage, constant);
+    for register in base..base + count {
+        frame.write(stage, register, word, fact);
+    }
+    Step::Value(word)
+}
+
+/// `destination =` the running instance's slot `slot`.
+#[inline(always)]
+fn instance_binding_step<F: Frame<Concrete>>(
+    stage: &mut Concrete,
+    frame: &mut F,
+    destination: Register,
+    slot: u32,
+) -> Step<u64, F::Control> {
+    let Some(word) = frame.wasm_instance_slot(stage, slot) else {
+        return Step::Unresolved;
+    };
+    match frame.wasm_write(stage, destination, word, WasmRep::Tagged) {
+        Some(tagged) => Step::Value(tagged),
+        None => Step::Unresolved,
     }
 }

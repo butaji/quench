@@ -14,6 +14,9 @@
 //! a function, reads its whole scope chain: direct `eval`, `with` and binding sites may name
 //! any binding there.
 
+#[path = "closure_reads/owner.rs"]
+mod owner;
+
 /// One function's inputs to `ClosureReads::derive`.
 pub(crate) struct FunctionReadFacts<'a> {
     pub(crate) parent: Option<u32>,
@@ -314,7 +317,7 @@ impl ClosureReads {
         let Some(reads) = self
             .functions
             .get(function as usize)
-            .and_then(|closure| closure.reads.as_deref())
+            .and_then(|c| c.reads.as_deref())
         else {
             return EnvironmentDemand::Whole;
         };
@@ -329,32 +332,6 @@ impl ClosureReads {
             named_slots: &owner_reads.named_slots,
             lexical_this,
         }
-    }
-
-    /// The activation `distance` environments out from `function` that binds its variables,
-    /// with its reads and whether `this` resolves lexically through the arrows between them.
-    /// An arrow resolves `this` through its chain up to the first enclosing non-arrow,
-    /// whose activation binds it (`Function::activation_bindings_observable`).
-    fn demand_owner(&self, function: u32, distance: u32) -> Option<(u32, &FunctionReads, bool)> {
-        let mut owner = function;
-        let mut lexical_this = self.functions.get(function as usize)?.is_arrow;
-        for level in 0..distance {
-            if level != 0 {
-                lexical_this &= self
-                    .functions
-                    .get(owner as usize)
-                    .is_some_and(|function| function.is_arrow);
-            }
-            owner = self
-                .functions
-                .get(owner as usize)
-                .and_then(FunctionReads::enclosing)?;
-        }
-        let owner_reads = self.functions.get(owner as usize)?;
-        owner_reads
-            .enclosing()
-            .is_some()
-            .then_some((owner, owner_reads, lexical_this))
     }
 }
 

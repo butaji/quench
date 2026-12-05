@@ -10,8 +10,19 @@ impl<W, P> Operation<W, P> {
     pub fn initialized(self, initialized: Option<crate::bytecode::InitializedSlot>) -> Self {
         let holds = |slot: u16| initialized.is_some_and(|fact| fact.index() == slot);
         match self {
-            Self::LoadLocalChecked { destination, slot, .. } if holds(slot) => Self::LoadLocalPlain { destination, slot },
-            Self::StoreLocalChecked { source, slot, result, .. } if holds(slot) => Self::StoreLocalPlain { source, slot, result },
+            Self::LoadLocalChecked {
+                destination, slot, ..
+            } if holds(slot) => Self::LoadLocalPlain { destination, slot },
+            Self::StoreLocalChecked {
+                source,
+                slot,
+                result,
+                ..
+            } if holds(slot) => Self::StoreLocalPlain {
+                source,
+                slot,
+                result,
+            },
             other => other,
         }
     }
@@ -22,9 +33,13 @@ impl<W, P> Operation<W, P> {
     pub fn checked_local(&self) -> Option<CheckedLocal> {
         match self {
             Self::LoadLocalChecked { numeric: false, .. } => Some(CheckedLocal::Read),
-            Self::StoreLocalChecked { result: None, initializing, .. } => {
-                Some(CheckedLocal::Write { initializing: *initializing })
-            }
+            Self::StoreLocalChecked {
+                result: None,
+                initializing,
+                ..
+            } => Some(CheckedLocal::Write {
+                initializing: *initializing,
+            }),
             Self::InitializeLocal { .. } => Some(CheckedLocal::Open),
             _ => None,
         }

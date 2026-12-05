@@ -24,17 +24,8 @@ pub(crate) fn runs(
         _ if separator.is_empty() => {
             (0..units.len().min(limit)).for_each(|index| part(units.slice(index..index + 1)));
         }
-        (Units::Ascii(haystack), Units::Ascii(&[byte]))
-            if haystack.len() <= BYTE_SCAN_MAX_BYTES =>
-        {
-            let offsets = haystack
-                .iter()
-                .enumerate()
-                .filter_map(|(offset, &unit)| (unit == byte).then_some(offset));
-            cut_pieces(units, offsets, 1, limit, part);
-        }
         (Units::Ascii(haystack), Units::Ascii(&[byte])) => {
-            cut_pieces(units, memchr::memchr_iter(byte, haystack), 1, limit, part);
+            byte_cuts(units, haystack, byte, limit, part);
         }
         // A long text or needle builds one searcher for every occurrence; in short text the
         // scan of `Units::find` costs less than the searcher's construction.
@@ -57,6 +48,26 @@ pub(crate) fn runs(
                 part,
             );
         }
+    }
+}
+
+/// The cuts of `units` at each occurrence of the ASCII `byte` in `haystack`: a short text is
+/// scanned unit by unit, a long one by `memchr`, which pays its setup per occurrence.
+fn byte_cuts(
+    units: Units<'_>,
+    haystack: &[u8],
+    byte: u8,
+    limit: usize,
+    part: impl FnMut(Units<'_>),
+) {
+    if haystack.len() <= BYTE_SCAN_MAX_BYTES {
+        let offsets = haystack
+            .iter()
+            .enumerate()
+            .filter_map(|(offset, &unit)| (unit == byte).then_some(offset));
+        cut_pieces(units, offsets, 1, limit, part);
+    } else {
+        cut_pieces(units, memchr::memchr_iter(byte, haystack), 1, limit, part);
     }
 }
 

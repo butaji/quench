@@ -1,8 +1,10 @@
 //! Decoding of the name, environment and iteration opcodes into staged operations, and the global
 //! lexical access a record names. Each decoder is a route: an opcode it does not name goes to the next.
+use super::super::{
+    protocol_classes, protocol_literals, protocol_owned, protocol_values, protocol_wasm, spread,
+};
 use super::*;
 use crate::bytecode::{Op, WideInstruction};
-use super::super::{protocol_classes, protocol_literals, protocol_owned, protocol_values, protocol_wasm, spread};
 
 /// The parts of a protocol step: the step, the register it defines, and its operand registers.
 type ProtocolParts = (Protocol, Option<Register>, [Option<Register>; 2]);
@@ -120,18 +122,7 @@ fn decode_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>
             },
             instruction,
         ),
-        Op::RestGet => (
-            Protocol::RestView {
-                get: true,
-                fixed: instruction.array_length(),
-                rest: instruction.register_c(),
-            },
-            Some(instruction.result_register()),
-            [
-                Some(instruction.register_b()),
-                Some(instruction.register_c()),
-            ],
-        ),
+        Op::RestGet => rest_get_parts(instruction),
         _ => return decode_host_protocol(instruction),
     };
     Some(Operation::Protocol {
@@ -139,6 +130,23 @@ fn decode_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>
         destination,
         operands,
     })
+}
+
+/// `RestGet`: `rest[key]` of the rest view, reading the key and the rest register.
+#[inline(always)]
+fn rest_get_parts(instruction: WideInstruction) -> ProtocolParts {
+    (
+        Protocol::RestView {
+            get: true,
+            fixed: instruction.array_length(),
+            rest: instruction.register_c(),
+        },
+        Some(instruction.result_register()),
+        [
+            Some(instruction.register_b()),
+            Some(instruction.register_c()),
+        ],
+    )
 }
 
 /// `AppendArray`: its length and spread flag, reading the array and the optional element operand.
@@ -151,7 +159,10 @@ fn append_array_parts(instruction: WideInstruction) -> Option<ProtocolParts> {
     Some((
         step,
         None,
-        [Some(instruction.register_a()), instruction.optional_register_b()],
+        [
+            Some(instruction.register_a()),
+            instruction.optional_register_b(),
+        ],
     ))
 }
 
@@ -171,20 +182,20 @@ fn register_b_step(step: Protocol, instruction: WideInstruction) -> ProtocolPart
 fn decode_host_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
     // A sequence of tests, not `Option::or_else`: its closures left out of line kept every
     // decoder's test at run time in a row whose opcode is a constant (`generated_row`).
-    let (step, destination, operands) = if let Some(decoded) = protocol_literals::decode(instruction)
-    {
-        decoded
-    } else if let Some(decoded) = protocol_classes::decode(instruction) {
-        decoded
-    } else if let Some(decoded) = protocol_values::decode(instruction) {
-        decoded
-    } else if let Some(decoded) = protocol_owned::decode(instruction) {
-        decoded
-    } else if let Some(decoded) = protocol_wasm::decode(instruction) {
-        decoded
-    } else {
-        return spread::decode(instruction);
-    };
+    let (step, destination, operands) =
+        if let Some(decoded) = protocol_literals::decode(instruction) {
+            decoded
+        } else if let Some(decoded) = protocol_classes::decode(instruction) {
+            decoded
+        } else if let Some(decoded) = protocol_values::decode(instruction) {
+            decoded
+        } else if let Some(decoded) = protocol_owned::decode(instruction) {
+            decoded
+        } else if let Some(decoded) = protocol_wasm::decode(instruction) {
+            decoded
+        } else {
+            return spread::decode(instruction);
+        };
     Some(Operation::Protocol {
         step,
         destination,

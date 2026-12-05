@@ -11,6 +11,18 @@ use super::*;
 const NARROW_PASS_GROWTH_SHARE: usize = 8;
 /// Full collections after which a narrow pass runs whatever the growth (`narrow_pass`).
 const NARROW_PASS_FULL_INTERVAL: u32 = 8;
+/// The `sweep_phase_nanos` slot of the compaction phase, after the slot and record phases.
+const SWEEP_PHASE_COMPACTION: usize = 2;
+
+/// The mark and sweep times of a traced collection, in microseconds: the mark, then the sweep.
+fn collection_trace_times(cycle: &Cycle, swept: &Swept) -> (u128, u128) {
+    cycle
+        .trace_started
+        .zip(swept.trace_sweep_started)
+        .map_or((0, 0), |(started, sweep)| {
+            ((sweep - started).as_micros(), sweep.elapsed().as_micros())
+        })
+}
 
 impl Heap {
     /// The phases after a collection's sweep, in order.
@@ -21,7 +33,8 @@ impl Heap {
         self.settle_property_storage(cycle.full, &mut swept);
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         {
-            self.gc_profile.sweep_phase_nanos[2] += compaction_started.elapsed().as_nanos() as u64;
+            self.gc_profile.sweep_phase_nanos[SWEEP_PHASE_COMPACTION] +=
+                compaction_started.elapsed().as_nanos() as u64;
             self.gc_profile.sweep_nanos += swept.sweep_started.elapsed().as_nanos() as u64;
         }
         self.pace_collection(cycle, &swept, has_closure_reads);
@@ -124,12 +137,7 @@ impl Heap {
     /// The pacing of a collection: the live weight it leaves, the budgets of the young generation
     /// and of external bytes, the plan of the next collection, and its traces.
     fn pace_collection(&mut self, cycle: &Cycle, swept: &Swept, has_closure_reads: bool) {
-        let trace_times = cycle
-            .trace_started
-            .zip(swept.trace_sweep_started)
-            .map_or((0, 0), |(started, sweep)| {
-                ((sweep - started).as_micros(), sweep.elapsed().as_micros())
-            });
+        let trace_times = collection_trace_times(cycle, swept);
         let live = swept.live;
         // Live weight in the units allocation is charged in: one per cell or record plus its
         // payload.
@@ -141,57 +149,12 @@ impl Heap {
             .external_bytes
             .max(self.pacing().minimum_external_budget);
         if cycle.full {
-            self.weight_between_fulls = self.allocated_since_full();
-            self.allocated_at_full = self.allocated;
-            self.reclaimable_program_bytes_since_full = 0;
-            self.old_live = swept.legacy_live;
-            self.young.clear();
-            self.remembered.clear();
-            self.remembered_marks.fill(0);
-            self.live_after_full = live;
-            self.live_weight_after_full = live_weight;
-            self.resident_after_full = self.occupied_resident_bytes();
+            self.settle_full_collection(swept, live, live_weight);
         }
         if cycle.trims_environments && has_closure_reads {
             self.live_at_environment_trim = Some(live);
         }
-        let since_full = self.allocated_since_full();
-        let mut aged = std::mem::take(&mut self.aged_fates);
-        for (family, _) in self.record_families_mut() {
-            aged.add(family.take_aged_fates());
-        }
-        let mut next = self.pacing().plan(
-            &mut self.pacing_state,
-            pacing::CollectionOutcome {
-                full: cycle.full,
-                live,
-                live_weight,
-                previous_live_weight: self.live_weight_after_previous,
-                live_after_full: self.live_after_full,
-                live_weight_after_full: self.live_weight_after_full,
-                allocated,
-                since_full,
-                aged,
-                resident_at_start: if cycle.full {
-                    self.resident_at_full_start
-                } else {
-                    0
-                },
-                resident_live: if cycle.full {
-                    self.resident_after_full
-                } else {
-                    0
-                },
-                since_previous_full: if cycle.full {
-                    self.weight_between_fulls
-                } else {
-                    0
-                },
-            },
-        );
-        if self.rc_active {
-            next = self.rc_plan(live);
-        }
+        let next = self.plan_next_collection(cycle, live, live_weight, allocated);
         if crate::trace::Channel::Gc.on() {
             self.trace_collection(cycle, swept, live_weight, allocated, trace_times, &next);
         }
@@ -203,6 +166,74 @@ impl Heap {
         self.full_due = next.full;
         #[cfg(feature = "profile-aggregate")]
         self.record_survivor_profile(live, cycle.allocations_between_collections);
+    }
+
+    /// What a full collection starts over: its weights and resident figures, the nursery, the
+    /// remembered set and the marks of the remembered owners.
+    fn settle_full_collection(&mut self, swept: &Swept, live: usize, live_weight: usize) {
+        self.weight_between_fulls = self.allocated_since_full();
+        self.allocated_at_full = self.allocated;
+        self.reclaimable_program_bytes_since_full = 0;
+        self.old_live = swept.legacy_live;
+        self.young.clear();
+        self.remembered.clear();
+        self.remembered_marks.fill(0);
+        self.live_after_full = live;
+        self.live_weight_after_full = live_weight;
+        self.resident_after_full = self.occupied_resident_bytes();
+    }
+
+    /// The resident and weight figures of the plan's full collection: zero for a minor one.
+    fn full_collection_figures(&self, full: bool) -> (usize, usize, usize) {
+        if full {
+            (
+                self.resident_at_full_start,
+                self.resident_after_full,
+                self.weight_between_fulls,
+            )
+        } else {
+            (0, 0, 0)
+        }
+    }
+
+    /// The plan of the next collection: the pacing's, or the reference-counting plan while that
+    /// is active.
+    fn plan_next_collection(
+        &mut self,
+        cycle: &Cycle,
+        live: usize,
+        live_weight: usize,
+        allocated: usize,
+    ) -> pacing::NextCollection {
+        let since_full = self.allocated_since_full();
+        let mut aged = std::mem::take(&mut self.aged_fates);
+        for (family, _) in self.record_families_mut() {
+            aged.add(family.take_aged_fates());
+        }
+        let (resident_at_start, resident_live, since_previous_full) =
+            self.full_collection_figures(cycle.full);
+        let next = self.pacing().plan(
+            &mut self.pacing_state,
+            pacing::CollectionOutcome {
+                full: cycle.full,
+                live,
+                live_weight,
+                previous_live_weight: self.live_weight_after_previous,
+                live_after_full: self.live_after_full,
+                live_weight_after_full: self.live_weight_after_full,
+                allocated,
+                since_full,
+                aged,
+                resident_at_start,
+                resident_live,
+                since_previous_full,
+            },
+        );
+        if self.rc_active {
+            self.rc_plan(live)
+        } else {
+            next
+        }
     }
 
     /// The `QUENCH_TRACE=gc` line of a collection: its mark, sweep and record times, its resident

@@ -46,5 +46,4 @@ impl<W, P> Operation<W, P> {
             destination: instruction.result_register(),
         })
     }
-
 }

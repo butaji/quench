@@ -11,7 +11,8 @@ impl<W, P> Operation<W, P> {
     /// heap operations are the frame's (`Frame::field_read`); a tier decodes those itself.
     #[inline(always)]
     pub fn decode(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Self> {
-        match instruction.op().staged()? {
+        let decoder = instruction.op().staged()?;
+        match decoder {
             Decoder::Flow => Self::decode_flow(instruction, context),
             Decoder::Local => Self::decode_local(instruction),
             Decoder::Generic => Self::decode_generic(instruction),
@@ -20,16 +21,34 @@ impl<W, P> Operation<W, P> {
             Decoder::Element => Self::decode_element(instruction),
             Decoder::Call => Self::decode_call(instruction, context),
             Decoder::Names => names::decode(instruction),
+            // Under the tier's proof of the allocation (`decode_literal`), so none here. A lane row is the
+            // lane's own (`decode_lane`): the plan keeps its generic or exit route for it.
+            Decoder::Proved | Decoder::Literal | Decoder::Lane => None,
+            Decoder::WasmFloat
+            | Decoder::WasmInt
+            | Decoder::WasmJump
+            | Decoder::WasmState
+            | Decoder::WasmMemory
+            | Decoder::WasmVector => Self::decode_wasm(decoder, instruction, context),
+        }
+    }
+
+    /// The Wasm operations of `decode`, by their catalog decoder `decoder` (one of the Wasm decoders): each reads
+    /// its record's wide fields, and the state, memory and vector decoders the table of `context` too.
+    #[inline]
+    fn decode_wasm(
+        decoder: Decoder,
+        instruction: WideInstruction,
+        context: DecodeContext<'_>,
+    ) -> Option<Self> {
+        match decoder {
             Decoder::WasmFloat => Self::decode_wasm_float(instruction),
-            // Under the tier's proof of the allocation (`decode_literal`), so none here.
-            Decoder::Proved | Decoder::Literal => None,
             Decoder::WasmInt => Self::decode_wasm_int(instruction),
             Decoder::WasmJump => Self::decode_wasm_jump(instruction),
             Decoder::WasmState => Self::decode_wasm_state(instruction, context),
             Decoder::WasmMemory => Self::decode_wasm_access(instruction, context),
             Decoder::WasmVector => Self::decode_wasm_vector(instruction, context),
-            // A lane row is the lane's own (`decode_lane`): the plan keeps its generic or exit route for it.
-            Decoder::Lane => None,
+            _ => None,
         }
     }
 
@@ -248,5 +267,4 @@ impl<W, P> Operation<W, P> {
     pub const fn is_call_index(opcode: u16) -> bool {
         opcode == Op::Call as u16
     }
-
 }

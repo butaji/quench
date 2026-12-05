@@ -43,12 +43,36 @@ impl ValueStep {
 }
 
 #[cfg(not(stencil_build))]
+/// A by-name, environment or iteration step with the register it defines and its operand registers,
+/// as `decode` returns them.
+type Row = (ValueStep, Option<Register>, [Option<Register>; 2]);
+
+#[cfg(not(stencil_build))]
 /// The step `instruction` denotes among these opcodes, with the register it defines and its (at
 /// most two) operand registers, which `Vm::call_out` reads; `None` for any other opcode.
 #[inline(always)]
 pub(super) fn decode(
     instruction: WideInstruction,
 ) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
+    let (step, destination, operands) = name_step(instruction)
+        .or_else(|| environment_and_iteration_step(instruction))
+        .or_else(|| string_step(instruction))?;
+    Some((Protocol::Value(step), destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The by-name steps: resolving, deleting, loading and storing a name of a resolved reference.
+#[inline]
+fn name_step(instruction: WideInstruction) -> Option<Row> {
+    let (step, destination, operands) = unresolved_name_step(instruction)
+        .or_else(|| resolved_reference_step(instruction))?;
+    Some((step, destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The steps on a name of the running scope: resolving and deleting it.
+#[inline]
+fn unresolved_name_step(instruction: WideInstruction) -> Option<Row> {
     let (step, destination, operands) = match instruction.op() {
         Op::ResolveName => (
             ValueStep::ResolveName {
@@ -65,15 +89,16 @@ pub(super) fn decode(
             Some(instruction.result_register()),
             [None, None],
         ),
-        Op::IteratorCleanupPush => (
-            ValueStep::IteratorCleanupPush {
-                iterator: instruction.register_a(),
-                done: instruction.register_b(),
-            },
-            None,
-            [None, None],
-        ),
-        Op::IteratorCleanupPop => (ValueStep::IteratorCleanupPop, None, [None, None]),
+        _ => return None,
+    };
+    Some((step, destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The steps on a resolved reference's name: loading and storing it.
+#[inline]
+fn resolved_reference_step(instruction: WideInstruction) -> Option<Row> {
+    let (step, destination, operands) = match instruction.op() {
         Op::LoadResolvedName => (
             ValueStep::LoadResolvedName {
                 atom: instruction.atom_index(),
@@ -93,56 +118,7 @@ pub(super) fn decode(
                 Some(instruction.register_b()),
             ],
         ),
-        Op::CloneEnv => (
-            ValueStep::CloneEnv {
-                plan: instruction.environment_clone_index(),
-            },
-            None,
-            [None, None],
-        ),
-        Op::GetAsyncIterator => (
-            ValueStep::GetAsyncIterator,
-            Some(instruction.result_register()),
-            [None, Some(instruction.register_b())],
-        ),
-        Op::RequireIteratorResult => (
-            ValueStep::RequireIteratorResult,
-            None,
-            [None, Some(instruction.register_b())],
-        ),
-        Op::StringConcat => (
-            ValueStep::StringConcat {
-                window: instruction.register_window(),
-            },
-            Some(instruction.result_register()),
-            [None, None],
-        ),
-        Op::StringCaseIndex => (
-            ValueStep::StringCaseIndex {
-                start: instruction.constant_index(),
-                count: instruction.element_count(),
-            },
-            Some(instruction.result_register()),
-            [None, Some(instruction.register_c())],
-        ),
         _ => return None,
     };
-    Some((Protocol::Value(step), destination, operands))
-}
-
-#[cfg(not(stencil_build))]
-/// Whether `instruction` is a step of a strict code's by-name reference to a global (`ResolveName` and
-/// `StoreResolvedName` with their strict flags, `x = e` of an undeclared `x` in strict code): a call-out
-/// whose own step a loop region makes in place (`Vm::call_out`), as it does a sloppy store's.
-pub fn strict_reference_step(instruction: WideInstruction) -> bool {
-    matches!(
-        decode(instruction),
-        Some((
-            Protocol::Value(
-                ValueStep::ResolveName { strict: true, .. }
-                    | ValueStep::StoreResolvedName { strict: true, .. }
-            ),
-            ..
-        ))
-    )
+    Some((step, destination, operands))
 }

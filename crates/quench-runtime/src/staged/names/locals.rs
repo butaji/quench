@@ -111,6 +111,22 @@ fn define_store_result<S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
+/// The store of an environment copy: `source` moved to `result`, or the constant the store yields
+/// where the instruction has none.
+#[cfg(not(stencil_build))]
+#[inline(always)]
+fn copied_environment_store<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    source: Register,
+    result: Option<Register>,
+) -> S::Word {
+    match result {
+        Some(result) => frame.move_register(stage, result, source),
+        None => stage.constant(0),
+    }
+}
+
 /// `StoreEnvLocal`: `source` to the environment slot, and to `result` where the instruction has
 /// one; the VM's binding rules where the frame cannot store.
 #[inline(always)]
@@ -122,11 +138,7 @@ pub(super) fn store_environment<S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     #[cfg(not(stencil_build))]
     if frame.environment_copy(stage, slot, source).is_some() {
-        let value = match result {
-            Some(result) => frame.move_register(stage, result, source),
-            None => stage.constant(0),
-        };
-        return Step::Value(value);
+        return Step::Value(copied_environment_store(stage, frame, source, result));
     }
     let value = frame.tagged(stage, source);
     // A window whose names resolve through its scope stores to the `with` object that has the local's name first.

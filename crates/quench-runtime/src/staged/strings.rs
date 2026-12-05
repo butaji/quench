@@ -7,14 +7,8 @@
 //! `concrete_char_at` take the string in either form (`ConcreteString`).
 
 use super::Stage;
-use super::builtins::{
-    UnitWidth, char_at_ascii, char_at_ascii_within, char_code_at, char_code_at_within,
-};
+use super::builtins::UnitWidth;
 use super::region::Region;
-use crate::Value;
-use crate::vm::wtf16::JsString;
-#[cfg(not(stencil_build))]
-use crate::vm::wtf16::Units;
 use crate::vm::wtf16::native_string as form;
 
 #[path = "strings_trim.rs"]
@@ -24,6 +18,23 @@ pub use trim::{is_trim_space, trim_bounds};
 #[path = "strings_fill.rs"]
 mod fill;
 pub use fill::{pad_into_row, repeat_into_row};
+
+#[path = "strings/char_units.rs"]
+mod char_units;
+pub use char_units::{
+    string_char_at, string_char_at_within, string_char_code_at, string_char_code_at_within,
+    string_unit_at, string_unit_at_within,
+};
+
+#[cfg(not(stencil_build))]
+#[path = "strings/concrete_units.rs"]
+mod concrete_units;
+#[cfg(not(stencil_build))]
+pub use concrete_units::{ConcreteString, concrete_char_at, concrete_char_code_at};
+#[cfg(not(stencil_build))]
+pub(crate) use concrete_units::{
+    code_point_at, from_char_code_unit, push_code_point_units, relative_index, relative_unit,
+};
 
 /// The first unit of each surrogate half (`0xD800..=0xDBFF`, `0xDC00..=0xDFFF`), and the units
 /// in each half and in both together.
@@ -39,8 +50,6 @@ const SUPPLEMENTARY_BASE: u64 = 0x10000;
 /// The unit a lone surrogate becomes (`toWellFormed`).
 const REPLACEMENT_UNIT: u64 = 0xFFFD;
 use super::code_units::WIDE_UNIT_BYTES;
-/// The shift of a pair's high unit in the packed word `push_code_point_units` reads.
-const HIGH_UNIT_SHIFT: u64 = 16;
 /// The top bit of a word: a relative index's sign (`relative_index_row`), and the mark a lone
 /// surrogate's index carries (`lone_surrogate_row`).
 const TOP_BIT: u64 = 63;
@@ -162,212 +171,6 @@ pub fn step_string_native_of<S: Stage>(
     }
 }
 
-/// `builtins::char_code_at` of `string`.
-#[inline(always)]
-pub fn string_char_code_at<S: Stage>(
-    stage: &mut S,
-    string: FlatString<S::Word>,
-    index: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    at_width(
-        stage,
-        string,
-        #[inline(always)]
-        |stage, width| char_code_at(stage, width, string.units, string.length, index, miss),
-    )
-}
-
-/// `string_char_code_at` of `string` for an index the caller proves below its length: the row with no
-/// bounds test (`builtins::char_code_at_within`).
-#[inline(always)]
-pub fn string_char_code_at_within<S: Stage>(
-    stage: &mut S,
-    string: FlatString<S::Word>,
-    index: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    at_width(
-        stage,
-        string,
-        #[inline(always)]
-        |stage, width| char_code_at_within(stage, width, string.units, index, miss),
-    )
-}
-
-/// `string_char_at` for an index the caller proves below the string's length (`builtins::char_at_ascii_within`).
-#[inline(always)]
-pub fn string_char_at_within<S: Stage>(
-    stage: &mut S,
-    string: FlatString<S::Word>,
-    index: S::Word,
-    table: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let present = stage.ne_imm(table, 0u32);
-    stage.guard(present, miss)?;
-    let unit = at_width(
-        stage,
-        string,
-        #[inline(always)]
-        |stage, width| char_at_ascii_within(stage, width, string.units, index, miss),
-    )?;
-    character_of_unit(stage, table, unit, miss)
-}
-
-/// `builtins::char_at_ascii` of `string`: the one-character string of the unit, from the
-/// table of those strings at `table` (`Heap::ascii_unit_strings_base`, zero before the first
-/// exists). `None` (leaving at `miss`) where the row leaves, or where the unit has no string
-/// yet, which the native makes.
-#[inline(always)]
-pub fn string_char_at<S: Stage>(
-    stage: &mut S,
-    string: FlatString<S::Word>,
-    index: S::Word,
-    table: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let present = stage.ne_imm(table, 0u32);
-    stage.guard(present, miss)?;
-    let unit = at_width(
-        stage,
-        string,
-        #[inline(always)]
-        |stage, width| char_at_ascii(stage, width, string.units, string.length, index, miss),
-    )?;
-    character_of_unit(stage, table, unit, miss)
-}
-
-/// The unit `string_char_at` names, before the table maps it to its one-character string: the
-/// `char_at_ascii` row of `string`, leaving at `miss` where that row leaves. A comparison of the
-/// one-character string with a one-unit constant decides on the unit alone, so the string is
-/// never made (`Lowering::unit_compare`).
-#[inline(always)]
-pub fn string_unit_at<S: Stage>(
-    stage: &mut S,
-    string: FlatString<S::Word>,
-    index: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    at_width(stage, string, |stage, width| {
-        char_at_ascii(stage, width, string.units, string.length, index, miss)
-    })
-}
-
-/// `string_unit_at` for an index the caller proves below the string's length (`char_at_ascii_within`).
-#[inline(always)]
-pub fn string_unit_at_within<S: Stage>(
-    stage: &mut S,
-    string: FlatString<S::Word>,
-    index: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    at_width(stage, string, |stage, width| {
-        char_at_ascii_within(stage, width, string.units, index, miss)
-    })
-}
-
-/// The one-character string of the ASCII `unit` from the table at `table`, which the unit has once
-/// it is made (`leaving at miss` where it has none yet).
-#[inline(always)]
-fn character_of_unit<S: Stage>(
-    stage: &mut S,
-    table: S::Word,
-    unit: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let offset = stage.mul_imm(unit, size_of::<Value>() as u64);
-    let address = stage.add(table, offset);
-    let character = stage.load_u64(Region::HeapMeta.mutable(), address, 0);
-    let made = stage.ne_imm(character, Value::UNDEFINED.to_bits());
-    stage.guard(made, miss)?;
-    Some(character)
-}
-
-#[cfg(not(stencil_build))]
-/// A flat string a concrete caller holds, in either form: its record among the string records
-/// at `records`, read in place, or its units already viewed, which covers the forms a record
-/// read leaves.
-#[derive(Clone, Copy)]
-pub enum ConcreteString<'a> {
-    /// The string `value` among the string records at `records`.
-    Record {
-        records: *const JsString,
-        value: Value,
-    },
-    /// The units of a flat string.
-    Units(Units<'a>),
-}
-
-#[cfg(not(stencil_build))]
-impl ConcreteString<'_> {
-    /// This string's units as the words a row reads, or `None` where a record read leaves.
-    #[inline(always)]
-    fn flat(self) -> Option<FlatString<u64>> {
-        match self {
-            Self::Record { records, value } => {
-                let mut stage = super::Concrete::new(std::ptr::null());
-                flat_string(&mut stage, records as u64, value.to_bits(), ())
-            }
-            Self::Units(units) => {
-                let wide = u64::from(matches!(units, Units::Wide(_)));
-                let (base, length) = match units {
-                    Units::Ascii(bytes) => (bytes.as_ptr() as u64, bytes.len() as u64),
-                    Units::Wide(units) => (units.as_ptr() as u64, units.len() as u64),
-                    // Latin-1 is no native row's form: the row leaves at its miss.
-                    Units::Latin1(_) => return None,
-                };
-                Some(FlatString {
-                    units: base,
-                    length,
-                    wide,
-                })
-            }
-        }
-    }
-}
-
-#[cfg(not(stencil_build))]
-/// The interpreter's `string_char_code_at` of `string` at `index`; `None` where the row leaves,
-/// which the caller answers through the native.
-#[inline(always)]
-pub fn concrete_char_code_at(string: ConcreteString<'_>, index: Value) -> Option<Value> {
-    let string = string.flat()?;
-    let mut stage = super::Concrete::new(std::ptr::null());
-    step_string_native_of(
-        &mut stage,
-        StringNative::CharCodeAt {
-            string,
-            index: index.to_bits(),
-        },
-        (),
-    )
-    .map(Value::from_bits)
-}
-
-#[cfg(not(stencil_build))]
-/// The interpreter's `string_char_at` of `string` at `index`, from the table of one-unit strings
-/// at `table`; `None` where the row leaves.
-#[inline(always)]
-pub fn concrete_char_at(
-    string: ConcreteString<'_>,
-    table: *const Value,
-    index: Value,
-) -> Option<Value> {
-    let string = string.flat()?;
-    let mut stage = super::Concrete::new(std::ptr::null());
-    step_string_native_of(
-        &mut stage,
-        StringNative::CharAt {
-            string,
-            index: index.to_bits(),
-            table: table as u64,
-        },
-        (),
-    )
-    .map(Value::from_bits)
-}
-
 /// The position a relative `index` (an integer word) names in a run of `length` elements or
 /// units, and whether it lies inside: a negative index counts back from the end where `from_end`
 /// (`at`), and is outside otherwise (`codePointAt`). The one body of `String.prototype.at`,
@@ -389,22 +192,6 @@ pub fn relative_index_row<S: Stage>(
     };
     // A position below zero is a huge unsigned word, past any length.
     (stage.ult(position, length), position)
-}
-
-/// `relative_index_row` on `Concrete`: the position `index` names in a run of `length`, or `None`.
-#[cfg(not(stencil_build))]
-#[inline(always)]
-pub(crate) fn relative_index(index: i64, length: usize, from_end: bool) -> Option<usize> {
-    let mut stage = super::Concrete::new(std::ptr::null());
-    let (inside, position) = relative_index_row(&mut stage, index as u64, length as u64, from_end);
-    inside.then_some(position as usize)
-}
-
-/// The unit index that `String.prototype.at` (`from_end`) or `codePointAt` reads for the relative
-/// `index` of `units` (`relative_index_row`); `None` where it lies outside.
-#[cfg(not(stencil_build))]
-pub(crate) fn relative_unit(units: Units<'_>, index: i64, from_end: bool) -> Option<usize> {
-    relative_index(index, units.len(), from_end)
 }
 
 /// The code point that `codePointAt` answers at the unit `index` (inside the `length` units at
@@ -469,43 +256,6 @@ pub fn code_point_units_row<S: Stage>(stage: &mut S, point: S::Word) -> S::Word 
             stage.or(high, shifted)
         },
     )
-}
-
-/// `code_point_units_row` on `Concrete`: `point`'s units pushed to `units`.
-#[cfg(not(stencil_build))]
-#[inline(always)]
-pub(crate) fn push_code_point_units(units: &mut Vec<u16>, point: u32) {
-    let mut stage = super::Concrete::new(std::ptr::null());
-    let packed = code_point_units_row(&mut stage, u64::from(point));
-    units.push(packed as u16);
-    if packed >> HIGH_UNIT_SHIFT != 0 {
-        units.push((packed >> HIGH_UNIT_SHIFT) as u16);
-    }
-}
-
-/// `code_point_at_row` on `Concrete` over `units`; `None` past the end.
-#[cfg(not(stencil_build))]
-pub(crate) fn code_point_at(units: Units<'_>, index: usize) -> Option<u32> {
-    if index >= units.len() {
-        return None;
-    }
-    let span = super::spans::concrete_span(units);
-    let mut stage = super::Concrete::new(std::ptr::null());
-    Some(code_point_at_row(
-        &mut stage,
-        span.form.wide(),
-        span.units,
-        span.length,
-        index as u64,
-    ) as u32)
-}
-
-/// The code unit `String.fromCharCode` stores for an argument whose ToNumber is `number`: its
-/// ToUint16, the low sixteen bits of the number's integer part (`value::number_to_u32`).
-#[cfg(not(stencil_build))]
-#[inline(always)]
-pub(crate) fn from_char_code_unit(number: f64) -> u16 {
-    crate::value::number_to_u32(number) as u16
 }
 
 /// One past the first surrogate unit at or after `from` (`from < length`) in the `length` wide
@@ -573,14 +323,21 @@ pub fn lone_surrogate_row<S: Stage>(
                     (stage.all(clear, room), [step])
                 },
             );
-            let mark = stage.shr_imm(found, TOP_BIT);
-            let lone = stage.ne_imm(mark, 0u64);
-            let index = stage.and_imm(found, u64::MAX >> 1);
-            stage.select(lone, index, length)
+            marked_index(stage, found, length)
         },
         #[inline(always)]
         |_| length,
     )
+}
+
+/// The index a scan's final word `found` marks lone (its top bit set), or `length` where the scan
+/// ended on no lone surrogate.
+#[inline(always)]
+fn marked_index<S: Stage>(stage: &mut S, found: S::Word, length: S::Word) -> S::Word {
+    let mark = stage.shr_imm(found, TOP_BIT);
+    let lone = stage.ne_imm(mark, 0u64);
+    let index = stage.and_imm(found, u64::MAX >> 1);
+    stage.select(lone, index, length)
 }
 
 /// The step `lone_surrogate_row` takes at the surrogate `index` (`past` is one past it): past the
@@ -651,13 +408,7 @@ pub fn to_well_formed_row<S: Stage>(stage: &mut S, units: S::Word, length: S::Wo
                     stage.choose(
                         inside,
                         #[inline(always)]
-                        |stage| {
-                            let offset = stage.mul_imm(lone, WIDE_UNIT_BYTES);
-                            let at = stage.add(out, offset);
-                            let replacement = stage.constant(REPLACEMENT_UNIT);
-                            stage.store_u16(Region::HeapMeta.mutable(), at, 0, replacement);
-                            stage.constant(0)
-                        },
+                        |stage| replace_unit(stage, out, lone),
                         #[inline(always)]
                         |stage| stage.constant(0),
                     );
@@ -670,6 +421,16 @@ pub fn to_well_formed_row<S: Stage>(stage: &mut S, units: S::Word, length: S::Wo
         #[inline(always)]
         |stage| stage.constant(0),
     );
+}
+
+/// Writes U+FFFD over the wide unit at `index` of the units at `out`: the lone surrogate `to_well_formed_row` found.
+#[inline(always)]
+fn replace_unit<S: Stage>(stage: &mut S, out: S::Word, index: S::Word) -> S::Word {
+    let offset = stage.mul_imm(index, WIDE_UNIT_BYTES);
+    let at = stage.add(out, offset);
+    let replacement = stage.constant(REPLACEMENT_UNIT);
+    stage.store_u16(Region::HeapMeta.mutable(), at, 0, replacement);
+    stage.constant(0)
 }
 
 #[cfg(test)]

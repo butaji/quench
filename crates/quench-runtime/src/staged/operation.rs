@@ -104,7 +104,7 @@ pub enum Operation<W, P> {
     /// decodes to it; a stencil row builds it. Leaves at the miss edge where the add declines.
     #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
     AddSite {
-        records: W,  // AUDIT(TOD-2545 #58) open work order (do it, then delete this comment; never delete it unfixed): delete this allow and every other dead_code allow in this file, then cargo check quench-runtime and keep only the allows the compiler still flags.
+        records: W, // AUDIT(TOD-2545 #58) open work order (do it, then delete this comment; never delete it unfixed): delete this allow and every other dead_code allow in this file, then cargo check quench-runtime and keep only the allows the compiler still flags.
         object: W,
         edge: add::Edge<W>,
         link: Option<W>,
@@ -536,7 +536,6 @@ pub enum Operation<W, P> {
 #[path = "operation/kind.rs"]
 pub mod kind;
 
-
 /// The compare-and-jump row: a jump on the failing comparison of two operands, which `decode_generic`
 /// reads as `CompareJump` (`decode_compare`). A tier names the row by this constant.
 #[cfg(not(stencil_build))]
@@ -565,7 +564,6 @@ mod field_decoding;
 #[path = "operation/value_decoding.rs"]
 mod value_decoding;
 
-
 /// A checked access of a local binding as its staged row makes it (`Operation::checked_local`): the
 /// steps of `LoadLocalChecked`, `StoreLocalChecked` and `InitializeLocal` a tier's fast row over the
 /// slot follows, with the row's own miss (the deleted marker) leaving to the interpreter's step.
@@ -582,7 +580,6 @@ pub enum CheckedLocal {
 
 #[path = "operation/rewrites.rs"]
 mod rewrites;
-
 
 // The instruction queries the tiers ask: runtime only, as the stencils decode no instruction.
 #[cfg(not(stencil_build))]

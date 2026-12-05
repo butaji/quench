@@ -23,36 +23,52 @@ impl<W, P> Operation<W, P> {
             Op::RequireIteratorResult => Self::RequireIteratorResult {
                 register: instruction.register_b(),
             },
-            Op::ToNumeric => Self::Number(NumberOperation::ToNumeric {
-                destination: instruction.result_register(),
-                source: instruction.register_b(),
-            }),
-            Op::IncDec => match instruction.numeric_local_target() {
-                None => Self::Number(NumberOperation::IncDec {
-                    destination: instruction.result_register(),
-                    source: instruction.register_b(),
-                    decrement: instruction.boolean_flag()?,
-                    overflow: Overflow::Exit,
-                }),
-                Some(local) => Self::IncDecLocal {
-                    local,
-                    source: instruction.register_b(),
-                    decrement: instruction.boolean_flag()?,
-                },
-            },
-            Op::LoadCapture if instruction.result_flags() == 0 => Self::LoadCapture {
-                destination: instruction.result_register(),
-                depth: instruction.capture_depth(),
-                slot: instruction.capture_slot(),
-                root: false,
-            },
             Op::StoreCapture => Self::StoreCapture {
                 source: instruction.register_a(),
                 depth: instruction.capture_depth(),
                 slot: instruction.capture_slot(),
             },
             Op::Unary => Self::decode_unary(instruction),
+            _ => return Self::decode_number_or_capture(instruction),
+        })
+    }
+
+    /// The Number operations and the capture read of `decode_value`: a numeric conversion or increment, and a
+    /// `LoadCapture` whose record leaves its result flags to the frame.
+    #[inline]
+    fn decode_number_or_capture(instruction: WideInstruction) -> Option<Self> {
+        Some(match instruction.op() {
+            Op::ToNumeric => Self::Number(NumberOperation::ToNumeric {
+                destination: instruction.result_register(),
+                source: instruction.register_b(),
+            }),
+            Op::IncDec => Self::decode_inc_dec(instruction)?,
+            Op::LoadCapture if instruction.result_flags() == 0 => Self::LoadCapture {
+                destination: instruction.result_register(),
+                depth: instruction.capture_depth(),
+                slot: instruction.capture_slot(),
+                root: false,
+            },
             _ => return None,
+        })
+    }
+
+    /// The `IncDec` record as its Number operation, or as the increment of a numeric local target.
+    #[inline]
+    fn decode_inc_dec(instruction: WideInstruction) -> Option<Self> {
+        let decrement = instruction.boolean_flag()?;
+        Some(match instruction.numeric_local_target() {
+            None => Self::Number(NumberOperation::IncDec {
+                destination: instruction.result_register(),
+                source: instruction.register_b(),
+                decrement,
+                overflow: Overflow::Exit,
+            }),
+            Some(local) => Self::IncDecLocal {
+                local,
+                source: instruction.register_b(),
+                decrement,
+            },
         })
     }
 
@@ -69,6 +85,13 @@ impl<W, P> Operation<W, P> {
                 negated,
             };
         }
+        Self::decode_unary_operator(destination, source, operator)
+    }
+
+    /// The unary `operator` of a `Unary` record that is no `typeof` test, over the registers `destination` and
+    /// `source`, as the operation it denotes.
+    #[inline]
+    fn decode_unary_operator(destination: Register, source: Register, operator: u32) -> Self {
         match operator {
             #[cfg(not(stencil_build))]
             _ if operator == crate::vm::operations::unary_operator::LogicalNot => {
@@ -86,6 +109,14 @@ impl<W, P> Operation<W, P> {
                 destination,
                 source,
             },
+            _ => Self::decode_arithmetic_unary(destination, source, operator),
+        }
+    }
+
+    /// The Number unary operators and `void` of a `Unary` record; any other operator is the VM's `Unary`.
+    #[inline]
+    fn decode_arithmetic_unary(destination: Register, source: Register, operator: u32) -> Self {
+        match operator {
             #[cfg(not(stencil_build))]
             _ if operator == crate::vm::operations::unary_operator::BitwiseNot => {
                 Self::Number(NumberOperation::BitwiseNot {

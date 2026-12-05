@@ -48,12 +48,27 @@ pub enum LiteralStep {
 }
 
 #[cfg(not(stencil_build))]
+/// A literal step with the register it defines and its operand registers, as `decode` returns them.
+type Row = (LiteralStep, Option<Register>, [Option<Register>; 2]);
+
+#[cfg(not(stencil_build))]
 /// The step `instruction` denotes among these opcodes, with the register it defines and its (at
 /// most two) operand registers, which `Vm::call_out` reads; `None` for any other opcode.
 #[inline(always)]
 pub(super) fn decode(
     instruction: WideInstruction,
 ) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
+    let (step, destination, operands) = allocation_step(instruction)
+        .or_else(|| object_literal_step(instruction))
+        .or_else(|| template_step(instruction))
+        .or_else(|| property_step(instruction))?;
+    Some((Protocol::Literal(step), destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The fresh empty object, the fresh arrays (of holes or of constants) and the closure.
+#[inline]
+fn allocation_step(instruction: WideInstruction) -> Option<Row> {
     let result = || Some(instruction.result_register());
     let (step, destination, operands) = match instruction.op() {
         Op::MakeObject => (LiteralStep::Object, result(), [None, None]),
@@ -72,6 +87,24 @@ pub(super) fn decode(
             result(),
             [None, None],
         ),
+        Op::MakeClosure => (
+            LiteralStep::Closure {
+                function: instruction.closure_function_index(),
+            },
+            result(),
+            [None, None],
+        ),
+        _ => return None,
+    };
+    Some((step, destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The object literals of a site: the two-field pair and the literal over a register window.
+#[inline]
+fn object_literal_step(instruction: WideInstruction) -> Option<Row> {
+    let result = || Some(instruction.result_register());
+    let (step, destination, operands) = match instruction.op() {
         Op::MakeObject2 if !instruction.returns_from_frame() => (
             LiteralStep::ObjectPair {
                 site: instruction.object_site_index(),
@@ -94,13 +127,17 @@ pub(super) fn decode(
                 [None, None],
             )
         }
-        Op::MakeClosure => (
-            LiteralStep::Closure {
-                function: instruction.closure_function_index(),
-            },
-            result(),
-            [None, None],
-        ),
+        _ => return None,
+    };
+    Some((step, destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The template and RegExp literals: each makes its value from its site.
+#[inline]
+fn template_step(instruction: WideInstruction) -> Option<Row> {
+    let result = || Some(instruction.result_register());
+    let (step, destination, operands) = match instruction.op() {
         Op::MakeLiteralTemplate => (
             LiteralStep::LiteralTemplate {
                 template: instruction.literal_template_index(),
@@ -129,6 +166,16 @@ pub(super) fn decode(
             result(),
             [None, None],
         ),
+        _ => return None,
+    };
+    Some((step, destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The element, spread and property definitions of an array or object under construction.
+#[inline]
+fn property_step(instruction: WideInstruction) -> Option<Row> {
+    let (step, destination, operands) = match instruction.op() {
         Op::DefineArrayElement => (
             LiteralStep::DefineArrayElement {
                 index: instruction.array_index(),
@@ -162,5 +209,5 @@ pub(super) fn decode(
         ),
         _ => return None,
     };
-    Some((Protocol::Literal(step), destination, operands))
+    Some((step, destination, operands))
 }
