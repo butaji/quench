@@ -317,6 +317,26 @@ pub(super) fn writable_array_backing<S: Stage>(
         header,
         ARRAY.header_length_offset as i32,
     );
+    owned_unfrozen(stage, record, header, miss)?;
+    let values = stage.add_imm(header, ARRAY.header_values_offset as u64);
+    Some(Backing {
+        record,
+        header,
+        values,
+        length,
+    })
+}
+
+/// The owner and frozen proofs of `writable_array_backing`: the backing's elements are owned by
+/// its array alone, and the array's meta word holds no frozen bit.
+#[inline(always)]
+fn owned_unfrozen<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    header: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
     let owners = stage.load_u32(
         Region::Elements.mutable(),
         header,
@@ -333,14 +353,7 @@ pub(super) fn writable_array_backing<S: Stage>(
     );
     let held = stage.and_imm(meta, u64::from(ARRAY.frozen_mask));
     let clear = stage.eq_imm(held, 0u32);
-    stage.guard(clear, miss)?;
-    let values = stage.add_imm(header, ARRAY.header_values_offset as u64);
-    Some(Backing {
-        record,
-        header,
-        values,
-        length,
-    })
+    stage.guard(clear, miss)
 }
 
 /// `backing` as an in-place replacement needs it: its elements owned by this array alone, the

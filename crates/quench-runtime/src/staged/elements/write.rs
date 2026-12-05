@@ -1,9 +1,9 @@
 //! Dense array writes: element replacement with the backing's count of others kept, appends into
 //! room, and the fills of holes a store may make in place.
 
-use super::*;
 use super::backing::{Backing, flagged_backing, resizable_backing};
 use super::view::wide_or_double;
+use super::*;
 
 /// Replaces the present element `index` of the dense backing at `values`, which held
 /// `old`, with `value`: the backing's count of values that are no int32 (its others) follows

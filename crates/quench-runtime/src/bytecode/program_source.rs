@@ -135,31 +135,39 @@ impl ProgramSource {
     }
 
     pub(crate) fn validate_call_sites(&self) -> Result<(), String> {
-        if let Some(sites) = self.call_sites.get() {
-            let mut previous = None;
-            for site in sites.iter() {
-                let key = (site.offset, site.construct);
-                if previous.is_some_and(|old| old >= key)
-                    || !self.text.is_char_boundary(site.offset as usize)
-                    || site.callee.is_empty()
-                {
-                    return Err("invalid frozen call-site descriptions".into());
-                }
-                if let Some(span) = site.expression
-                    && (span.start > site.offset
-                        || span.end < site.offset
-                        || span.start >= span.end
-                        || !self.text.is_char_boundary(span.start as usize)
-                        || !self.text.is_char_boundary(span.end as usize)
-                        || self.text[span.start as usize..span.end as usize]
-                            .contains(['\r', '\n', '\u{2028}', '\u{2029}']))
-                {
-                    return Err("invalid frozen call-site expression".into());
-                }
-                previous = Some(key);
+        let Some(sites) = self.call_sites.get() else {
+            return Ok(());
+        };
+        let mut previous = None;
+        for site in sites.iter() {
+            let key = (site.offset, site.construct);
+            if previous.is_some_and(|old| old >= key)
+                || !self.text.is_char_boundary(site.offset as usize)
+                || site.callee.is_empty()
+            {
+                return Err("invalid frozen call-site descriptions".into());
             }
+            if site
+                .expression
+                .is_some_and(|span| self.misplaced_expression(span, site.offset))
+            {
+                return Err("invalid frozen call-site expression".into());
+            }
+            previous = Some(key);
         }
         Ok(())
+    }
+
+    /// Whether a call's expression span misses the call at `offset`, is empty, splits a
+    /// character, or runs over a line break.
+    fn misplaced_expression(&self, span: SourceSpan, offset: u32) -> bool {
+        span.start > offset
+            || span.end < offset
+            || span.start >= span.end
+            || !self.text.is_char_boundary(span.start as usize)
+            || !self.text.is_char_boundary(span.end as usize)
+            || self.text[span.start as usize..span.end as usize]
+                .contains(['\r', '\n', '\u{2028}', '\u{2029}'])
     }
 
     pub(crate) fn byte_offset(&self, position: SourcePosition) -> Option<u32> {

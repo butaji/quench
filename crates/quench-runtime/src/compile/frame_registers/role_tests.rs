@@ -46,10 +46,10 @@ fn roles_select_the_local_and_name_ops() {
     );
 }
 
-/// The arithmetic, literal, field, environment and constant roles select exactly the ops their
-/// emitters and matches replaced.
+/// The arithmetic, literal and field roles select exactly the ops their emitters and matches
+/// replaced.
 #[test]
-fn roles_select_the_arithmetic_literal_and_environment_ops() {
+fn roles_select_the_arithmetic_and_literal_ops() {
     assert_eq!(
         selected(|op| op.traits().has(Traits::INCREMENT_UPDATE)),
         [Op::IncDec]
@@ -70,6 +70,12 @@ fn roles_select_the_arithmetic_literal_and_environment_ops() {
         selected(|op| op.traits().has(Traits::NAMED_FIELD_WRITE)),
         [Op::SetField, Op::SetFieldStrict]
     );
+}
+
+/// The environment, constant and copy roles select exactly the ops their emitters and matches
+/// replaced.
+#[test]
+fn roles_select_the_environment_constant_and_copy_ops() {
     assert_eq!(
         selected(|op| op.traits().has(ENVIRONMENT_REACHING)),
         [

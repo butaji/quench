@@ -1,9 +1,9 @@
 //! Dense array views: the backing an access reads or replaces through, proved once, and the
 //! element reads and replacements through it.
 
-use super::*;
 use super::backing::{flagged_backing, writable_array_backing};
 use super::write::{replace_element, replace_uncounted_element};
+use super::*;
 
 /// A dense array's backing as an access reads it, once proved: its first value and its length,
 /// in one width.

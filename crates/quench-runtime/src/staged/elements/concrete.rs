@@ -1,10 +1,10 @@
 //! The interpreter's readings of the element operations on `Concrete`: the runtime's callers
 //! and the tests run the same staged rows the specializer emits.
 
-use super::*;
 use super::super::Concrete;
 use super::backing::{any_backing_element, array_backing, array_length, writable_backing};
 use super::write::{append_in_room, other, recount, replace_element, replace_uncounted_element};
+use super::*;
 
 #[cfg(any(test, feature = "test-support"))]
 /// The interpreter's reading of `replace_element` at `index` of the backing whose first value

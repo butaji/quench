@@ -156,11 +156,7 @@ impl FieldSite {
     }
 
     pub(crate) fn source(self, part: FieldPart) -> Option<u32> {
-        self.source_offsets()[match part {
-            FieldPart::First => 0,
-            FieldPart::Second => 1,
-            FieldPart::Sink => 2,
-        }]
+        self.source_offsets()[part as usize]
     }
 
     /// The part whose read comes last (the second field's where it has one): the read whose

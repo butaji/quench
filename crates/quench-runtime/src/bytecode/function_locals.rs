@@ -107,13 +107,13 @@ impl Function {
         if self.parent.is_none() && !selective {
             return Some(PlainLocalContextIneligibility::RootFunction);
         }
-        let has_legacy_environment_access = self.code.iter().any(|instruction| {
-            instruction.op() == Op::MakeClosure && !selective
-                || instruction.op().addresses_env_local() && !selective
-        }) || self.wide.iter().any(|instruction| {
-            instruction.op() == Op::MakeClosure && !selective
-                || instruction.op().addresses_env_local() && !selective
-        });
+        let legacy_op = |op: Op| op == Op::MakeClosure || op.addresses_env_local();
+        let has_legacy_environment_access = !selective
+            && (self.code.iter().any(|instruction| legacy_op(instruction.op()))
+                || self
+                    .wide
+                    .iter()
+                    .any(|instruction| legacy_op(instruction.op())));
         if has_legacy_environment_access {
             return Some(PlainLocalContextIneligibility::LegacyCaptureLayout);
         }

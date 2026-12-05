@@ -25,9 +25,19 @@ pub(super) fn emit_program<'a, 'x>(
     let mut analysis = check_and_analyze(request, normalized, allocator, &mut parsing, lazy)?;
     compile_phase_boundary(CompilePhase::CodeGeneration);
     let eval_context = eval_context_for(request, allocator, &mut parsing)?;
-    let mut compiler = start_compiler(request, normalized, &mut parsing.parsed.program, &mut analysis);
+    let mut compiler = start_compiler(
+        request,
+        normalized,
+        &mut parsing.parsed.program,
+        &mut analysis,
+    );
     configure_compiler(&mut compiler, request, &mut parsing, eval_context);
-    configure_names(&mut compiler, request, &mut analysis, &parsing.parsed.program);
+    configure_names(
+        &mut compiler,
+        request,
+        &mut analysis,
+        &parsing.parsed.program,
+    );
     let (compiler, module) = compiler.program(
         &parsing.parsed.program,
         request.module_goal,
@@ -100,16 +110,21 @@ fn configure_compiler(
     compiler.eval_context = eval_context;
     compiler.provided_text = request.provided_text.clone();
     compiler.source_type = request.source_type;
-    compiler.replayable_source = request
-        .expected_shape
-        .replayable(request.private_name_overrides, request.annex_b_forbidden_names);
+    compiler.replayable_source = request.expected_shape.replayable(
+        request.private_name_overrides,
+        request.annex_b_forbidden_names,
+    );
     plan_first_calls(compiler, request, parsing);
     compiler.capture_script_completion = request.capture_script_completion;
 }
 
 /// The first-call plan of the program and its lazily parsed bodies: the streamed bodies, the
 /// names they read and the positions a first-call chunk's text shifts to.
-fn plan_first_calls(compiler: &mut Compiler<'_>, request: &SourceRequest<'_>, parsing: &mut Parsing<'_>) {
+fn plan_first_calls(
+    compiler: &mut Compiler<'_>,
+    request: &SourceRequest<'_>,
+    parsing: &mut Parsing<'_>,
+) {
     let facts = &mut parsing.facts;
     compiler.first_call.plan(
         request.expected_shape,
@@ -135,7 +150,11 @@ fn plan_first_calls(compiler: &mut Compiler<'_>, request: &SourceRequest<'_>, pa
 /// Moves a first-call chunk's positions, which its text parsed alone gave, to where its
 /// functions lie in the program.
 fn shift_chunk_positions(compiler: &mut Compiler<'_>, delta: u32) {
-    compiler.streamed = compiler.streamed.iter().map(|start| start + delta).collect();
+    compiler.streamed = compiler
+        .streamed
+        .iter()
+        .map(|start| start + delta)
+        .collect();
     compiler.stream_candidates = compiler
         .stream_candidates
         .iter()

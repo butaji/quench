@@ -303,6 +303,8 @@ fn assemble_program(
     encoded_records: Option<std::rc::Rc<crate::bytecode::EncodedRecords>>,
     deferred_rewrites: Vec<u32>,
 ) -> crate::bytecode::ResidualProgram {
+    let rewrite_room = tables.rewrite_room;
+    let chunk_room = tables.chunk_room;
     let mut program = crate::bytecode::ResidualProgram {
         specialized: head.specialized, kind: head.kind, module_requests: head.module_requests,
         module_imports: head.module_imports, module_link_plan: head.module_link_plan,
@@ -317,13 +319,22 @@ fn assemble_program(
         validated: Default::default(), undefined_constant: Default::default(),
         load_encoding: Default::default(), closure_reads: tables.closure_reads, wasm_lazy: None,
     };
-    if let Some([fields, supers]) = tables.rewrite_room {
-        // The deferred rewrites append into this room, as they would have into the load's.
+    restore_rooms(&mut program, rewrite_room, chunk_room.as_ref());
+    program
+}
+
+/// Reserves the rooms a load kept for its deferred rewrites and chunks, which the program appends
+/// into as it would have into the load's.
+fn restore_rooms(
+    program: &mut crate::bytecode::ResidualProgram,
+    rewrite_room: Option<[usize; 2]>,
+    chunk_room: Option<&crate::bytecode::chunk_append::KeptChunkRoom>,
+) {
+    if let Some([fields, supers]) = rewrite_room {
         program.field_sites.reserve_unshared(fields);
         program.superinstructions.reserve_unshared(supers);
     }
-    if let Some(room) = &tables.chunk_room {
+    if let Some(room) = chunk_room {
         program.restore_chunk_room(room);
     }
-    program
 }

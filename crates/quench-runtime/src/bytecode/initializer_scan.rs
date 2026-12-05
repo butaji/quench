@@ -63,6 +63,18 @@ impl InitializerScan {
             .or_else(|| self.temporary_writes(cursor))
     }
 
+    /// Whether every defaulted parameter is read by one of the stores: a store the model
+    /// leaves out, when none reads its fallback, is not an initializer.
+    pub(super) fn defaults_are_read(&self) -> bool {
+        self.fallbacks.iter().enumerate().all(|(p, fallback)| {
+            fallback.is_none()
+                || self
+                    .stores
+                    .iter()
+                    .any(|stored: &InitializerStore| stored.parameter().map(usize::from) == Some(p))
+        })
+    }
+
     /// Whether an initializer store already writes parameter `p`.
     pub(super) fn stores_parameter(&self, p: Register) -> bool {
         self.stores

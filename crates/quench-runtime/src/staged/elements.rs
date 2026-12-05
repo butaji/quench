@@ -10,25 +10,25 @@ mod view;
 #[path = "elements/write.rs"]
 mod write;
 
+use super::Stage;
 #[cfg(not(stencil_build))]
 #[allow(unused_imports)]
 pub use super::double_view::{double_view, reloaded_double_view};
+use super::region::Region;
 pub use backing::{
     Backing, CollectionLayout, array_backing, array_length, array_record, collection_of,
     plain_array_of, record_backing, writable_backing,
 };
 pub(crate) use backing::{any_backing_element, resizable_backing};
-pub use concrete::{concrete_replace_elements, concrete_replace_run};
 pub(crate) use concrete::{concrete_array_length, concrete_record_element};
+pub use concrete::{concrete_replace_elements, concrete_replace_run};
 pub use view::DenseView;
 pub(crate) use view::{prove_view, read_element, replace_present};
+pub(crate) use write::append_in_room;
 pub use write::{
     append_element, fill_hole, replace_element, replace_uncounted_element, uncount_backing,
 };
-pub(crate) use write::append_in_room;
 pub(super) use write::{other, recount};
-use super::Stage;
-use super::region::Region;
 
 /// Element `index` of the dense backing of `length` values at `values`, with its address:
 /// `None` (leaving at `miss`) past the backing or at a hole (`Value::DELETED`), which the

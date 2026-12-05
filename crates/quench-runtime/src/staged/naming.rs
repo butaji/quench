@@ -59,6 +59,20 @@ pub(crate) fn set_function_name<S: Stage>(
     let moved = stage.sub(current, empty);
     let unnamed = stage.eq_imm(moved, 0u32);
     stage.guard(unnamed, miss)?;
+    commit_function_name(stage, record, payload, edge, form, name, miss)
+}
+
+/// The write of `set_function_name`, once admitted: the name takes the slot, then the record moves to the after-shape.
+#[inline(always)]
+fn commit_function_name<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    payload: S::Word,
+    edge: Edge<S::Word>,
+    form: Form,
+    name: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     store_slot(
         stage,
         record,

@@ -106,6 +106,8 @@ mod promotion;
 use promotion::{parameters_only_promotion, promotable_local_slots};
 mod numeric;
 mod program_shape;
+mod source_analysis;
+mod source_emit;
 mod source_parse;
 pub(crate) mod source_syntax;
 mod syntax_message;

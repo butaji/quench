@@ -53,7 +53,8 @@ pub(super) fn analyze_program<'a, 'r>(
     );
     #[cfg(feature = "verify-replay")]
     let free_names = free_names::free_names(&semantic.semantic, &parsed.program);
-    let inherited = wrapped_eval.then(|| inherited_class_private_ids(&parsed.program, &private_name_ids));
+    let inherited =
+        wrapped_eval.then(|| inherited_class_private_ids(&parsed.program, &private_name_ids));
     let private_aliases = private_name_aliases(
         request.private_name_overrides,
         &private_name_ids,
@@ -63,7 +64,12 @@ pub(super) fn analyze_program<'a, 'r>(
     let mut native_requests = native_requests_of(request, &parsed.program, &semantic);
     let type_only_imports = module_type_only_imports(request, &parsed.program, &semantic, facts);
     drop(semantic);
-    elide_imports(parsed, inherited_directive, &type_only_imports, declared_types);
+    elide_imports(
+        parsed,
+        inherited_directive,
+        &type_only_imports,
+        declared_types,
+    );
     if lazy {
         merge_lazy_facts(
             request.name,

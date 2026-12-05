@@ -1,3 +1,8 @@
+use super::super::Concrete;
+use super::backing::*;
+use super::concrete::*;
+use super::view::*;
+use super::write::*;
 use super::*;
 use crate::Value;
 
@@ -104,20 +109,22 @@ fn append(elements: &mut crate::heap::UniqueElements, index: usize, value: Value
     )
 }
 
+/// The count of others `elements`' own backing holds.
+fn others_of(elements: &mut crate::heap::UniqueElements) -> u64 {
+    Concrete::new(std::ptr::null()).load_u32(
+        crate::staged::Region::Elements.mutable(),
+        elements.as_mut_ptr() as u64,
+        crate::heap::OTHERS_FROM_VALUES,
+    )
+}
+
 #[test]
 fn an_append_writes_the_slot_past_the_length_within_room_and_counts_it() {
     let mut backing =
         crate::heap::ArrayElements::from_slice(&[Value::integer(1), Value::number(0.5)]);
     let elements = backing.make_mut();
     elements.reserve(2);
-    let others = |elements: &mut crate::heap::UniqueElements| {
-        Concrete::new(std::ptr::null()).load_u32(
-            crate::staged::Region::Elements.mutable(),
-            elements.as_mut_ptr() as u64,
-            crate::heap::OTHERS_FROM_VALUES,
-        )
-    };
-    assert_eq!(others(elements), 1);
+    assert_eq!(others_of(elements), 1);
     assert_eq!(
         append(elements, 3, Value::integer(7)),
         None,
@@ -131,10 +138,20 @@ fn an_append_writes_the_slot_past_the_length_within_room_and_counts_it() {
     assert_eq!(append(elements, 2, Value::integer(7)), Some(3));
     assert_eq!(append(elements, 3, Value::number(2.5)), Some(4));
     assert_eq!(elements.len(), 4);
-    assert_eq!(others(elements), 2, "the double counts, the int32 does not");
+    assert_eq!(
+        others_of(elements),
+        2,
+        "the double counts, the int32 does not"
+    );
     let read = |index| concrete_dense_element(elements, index).map(Value::to_bits);
     assert_eq!(read(2), Some(Value::integer(7).to_bits()));
     assert_eq!(read(3), Some(Value::number(2.5).to_bits()));
+    a_full_backing_leaves_until_its_count_is_unknown(elements);
+}
+
+/// The tail of `an_append_writes_the_slot_past_the_length_within_room_and_counts_it`: a full
+/// backing leaves, and an unknown count stays unknown across an append.
+fn a_full_backing_leaves_until_its_count_is_unknown(elements: &mut crate::heap::UniqueElements) {
     while elements.len() < elements.capacity() {
         elements.push(Value::integer(0));
     }
@@ -157,7 +174,7 @@ fn an_append_writes_the_slot_past_the_length_within_room_and_counts_it() {
         Some(full as u64 + 1)
     );
     assert_eq!(
-        others(elements),
+        others_of(elements),
         u64::from(crate::heap::OTHERS_UNKNOWN),
         "an unknown count stays unknown"
     );

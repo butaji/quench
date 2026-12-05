@@ -145,36 +145,57 @@ pub fn pop_native_frame<S: Stage>(
     restore: Option<(S::Word, S::Word)>,
     observed: impl FnOnce(&mut S),
 ) {
-    use super::frame::{CONTEXT_CALLER_REGISTERS, CONTEXT_PACKED, NATIVE_FLAG, PLAIN_DEPTH_AT};
-    let at = |index: usize| -((index * core::mem::size_of::<u64>()) as i32);
+    use super::frame::PLAIN_DEPTH_AT;
     let plain_at = tops.plain_at(stage);
     let depth = stage.load_u64(Region::Payload.mutable(), plain_at, PLAIN_DEPTH_AT as i32);
     let plain = stage.ne_imm(depth, 0_u64);
     stage.effect_if_both(
         plain,
         #[inline(always)]
-        |stage| {
-            let packed = stage.load_u64(Region::Frame.mutable(), window, at(CONTEXT_PACKED));
-            let native = stage.and_imm(packed, NATIVE_FLAG);
-            stage.ne_imm(native, 0_u64)
-        },
+        |stage| native_flag_is_set(stage, window),
         #[inline(always)]
-        |stage| {
-            let (depth, registers) = match restore {
-                Some(restore) => restore,
-                None => {
-                    let registers = stage.load_u64(
-                        Region::Frame.mutable(),
-                        window,
-                        at(CONTEXT_CALLER_REGISTERS),
-                    );
-                    (stage.add_imm(depth, u64::MAX), registers)
-                }
-            };
-            set_plain(stage, plain_at, depth, registers);
-        },
+        |stage| restore_plain_frames(stage, plain_at, depth, window, restore),
         observed,
     );
     set_body_top(stage, tops, index);
     set_values(stage, tops, window);
+}
+
+/// Whether the frame at `window` carries `NATIVE_FLAG` in its packed context word.
+#[inline(always)]
+fn native_flag_is_set<S: Stage>(stage: &mut S, window: S::Word) -> S::Cond {
+    use super::frame::{CONTEXT_PACKED, NATIVE_FLAG};
+    let packed = stage.load_u64(Region::Frame.mutable(), window, frame_word_at(CONTEXT_PACKED));
+    let native = stage.and_imm(packed, NATIVE_FLAG);
+    stage.ne_imm(native, 0_u64)
+}
+
+/// Returns the plain frames to `restore` (depth and registers), or to one less than `depth` and the frame's caller registers.
+#[inline(always)]
+fn restore_plain_frames<S: Stage>(
+    stage: &mut S,
+    plain_at: S::Word,
+    depth: S::Word,
+    window: S::Word,
+    restore: Option<(S::Word, S::Word)>,
+) {
+    use super::frame::CONTEXT_CALLER_REGISTERS;
+    let (depth, registers) = match restore {
+        Some(restore) => restore,
+        None => {
+            let registers = stage.load_u64(
+                Region::Frame.mutable(),
+                window,
+                frame_word_at(CONTEXT_CALLER_REGISTERS),
+            );
+            (stage.add_imm(depth, u64::MAX), registers)
+        }
+    };
+    set_plain(stage, plain_at, depth, registers);
+}
+
+/// The byte offset, below a frame's window, of the frame word at `index`.
+#[inline(always)]
+fn frame_word_at(index: usize) -> i32 {
+    -((index * core::mem::size_of::<u64>()) as i32)
 }

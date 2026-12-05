@@ -129,18 +129,7 @@ fn read_head(
     input: &mut BinaryReader<'_>,
     header: Option<&crate::bytecode::FunctionHeader>,
 ) -> Result<Head, String> {
-    let (parent, name, inferred_name) = match header {
-        Some(header) => (header.parent, header.name, header.inferred_name),
-        None => (
-            input.option_u32()?,
-            input.option_atom()?,
-            input.option_atom()?,
-        ),
-    };
-    let is_arrow = match header {
-        Some(header) => header.is_arrow,
-        None => input.flag("arrow function")?,
-    };
+    let (parent, name, inferred_name, is_arrow) = read_head_names(input, header)?;
     let self_binding_slot = read_optional_slot(input)?;
     let source_span = match header {
         Some(header) => header.source_span,
@@ -167,6 +156,21 @@ fn read_head(
         parameter_atoms,
         declared_parameters,
     })
+}
+
+/// A function's parent, names and arrow flag: its header's, or the record's own when none is given.
+fn read_head_names(
+    input: &mut BinaryReader<'_>,
+    header: Option<&crate::bytecode::FunctionHeader>,
+) -> Result<(Option<u32>, Option<u32>, Option<u32>, bool), String> {
+    let Some(header) = header else {
+        let parent = input.option_u32()?;
+        let name = input.option_atom()?;
+        let inferred_name = input.option_atom()?;
+        let is_arrow = input.flag("arrow function")?;
+        return Ok((parent, name, inferred_name, is_arrow));
+    };
+    Ok((header.parent, header.name, header.inferred_name, header.is_arrow))
 }
 
 /// A slot that `u16::MAX` leaves out (`write_function`'s `unwrap_or(u16::MAX)`).
@@ -336,9 +340,8 @@ fn assemble(
     plain_locals: std::cell::OnceCell<crate::heap::ThinBoxSlice<u64>>,
 ) -> crate::bytecode::Function {
     crate::bytecode::Function {
-        parent: head.parent, name: head.name, inferred_name: head.inferred_name, is_arrow: head.is_arrow,
-        self_binding_slot: head.self_binding_slot, source_span: head.source_span, params: head.params, length: head.length,
-        parameter_end_pc: head.parameter_end_pc, parameter_atoms: head.parameter_atoms.into(),
+        parent: head.parent, name: head.name, inferred_name: head.inferred_name, is_arrow: head.is_arrow, self_binding_slot: head.self_binding_slot,
+        source_span: head.source_span, params: head.params, length: head.length, parameter_end_pc: head.parameter_end_pc, parameter_atoms: head.parameter_atoms.into(),
         rare: crate::bytecode::FunctionRare {
             declared_parameters: head.declared_parameters.into(),
             global_declarations: crate::bytecode::GlobalDeclarations::new(
@@ -347,27 +350,19 @@ fn assemble(
             ).boxed(),
             instance_initializer: signature.instance_initializer,
         }.boxed(),
-        rest: signature.rest, is_async: signature.is_async, is_generator: signature.is_generator,
-        is_class_constructor: signature.is_class_constructor, derived_constructor: signature.derived_constructor,
-        constant_fields: signature.constant_fields.into(), super_home_atom: signature.super_home_atom,
-        constructible: signature.constructible, prototype_unobservable: signature.prototype_unobservable,
-        class_initializer: signature.class_initializer,
-        parameter_eval_arguments_error: signature.parameter_eval_arguments_error,
-        unaliased_arguments: signature.unaliased_arguments, rest_alias: signature.rest_alias,
+        rest: signature.rest, is_async: signature.is_async, is_generator: signature.is_generator, is_class_constructor: signature.is_class_constructor,
+        derived_constructor: signature.derived_constructor, constant_fields: signature.constant_fields.into(), super_home_atom: signature.super_home_atom,
+        constructible: signature.constructible, prototype_unobservable: signature.prototype_unobservable, class_initializer: signature.class_initializer,
+        parameter_eval_arguments_error: signature.parameter_eval_arguments_error, unaliased_arguments: signature.unaliased_arguments, rest_alias: signature.rest_alias,
         arguments_slot: frame.arguments_slot, simple_parameters: signature.simple_parameters, strict: signature.strict,
-        locals: frame.locals, local_atoms: frame.local_atoms.into(), local_registers: frame.local_registers.into(),
-        environment_atoms: frame.environment_atoms.into(),
-        selective_capture_slots: frame.selective_capture_slots.map(Into::into),
-        declared_functions: frame.declared_functions.into(), declared_captures: frame.declared_captures.into(),
-        inherited_with_scope: frame.inherited_with_scope, environment_clones: frame.environment_clones,
-        name_bindings: crate::bytecode::NameBindings::flat(frame.name_bindings),
+        locals: frame.locals, local_atoms: frame.local_atoms.into(), local_registers: frame.local_registers.into(), environment_atoms: frame.environment_atoms.into(),
+        selective_capture_slots: frame.selective_capture_slots.map(Into::into), declared_functions: frame.declared_functions.into(), declared_captures: frame.declared_captures.into(),
+        inherited_with_scope: frame.inherited_with_scope, environment_clones: frame.environment_clones, name_bindings: crate::bytecode::NameBindings::flat(frame.name_bindings),
         lexical_atoms: scope.lexical_atoms.into(), binding_sites: scope.binding_sites.into(),
-        source_positions: body.source_positions, code: body.code, wide: body.wide, registers: body.registers,
-        dispatch: body.dispatch, decoded: Default::default(), plain_locals,
-        caches: Default::default(), lazy_flags: Default::default(), call_plan: Default::default(),
-        handlers: body.handlers.into(), register_roots: body.register_roots,
-        undefined_register: body.undefined_register, parameter_registers: body.parameter_registers,
-        initial_register: body.initial_register,
+        source_positions: body.source_positions, code: body.code, wide: body.wide, registers: body.registers, dispatch: body.dispatch,
+        decoded: Default::default(), plain_locals, caches: Default::default(), lazy_flags: Default::default(), call_plan: Default::default(),
+        handlers: body.handlers.into(), register_roots: body.register_roots, undefined_register: body.undefined_register,
+        parameter_registers: body.parameter_registers, initial_register: body.initial_register,
     }
 }
 

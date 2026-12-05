@@ -59,7 +59,16 @@ pub(super) fn drop_unread_self_binding<'a>(
             .instructions()
             .any(|instruction| instruction.op().traits().has(ENVIRONMENT_REACHING)),
     };
-    let named = function.instructions().any(|instruction| {
+    if !captured && !slot_is_named(function, superinstructions, slot) {
+        function.self_binding_slot = None;
+    }
+}
+
+/// Whether the code names `slot` outside a closure or environment: an instruction or
+/// superinstruction member addresses it, a handler or eval binding site names it, or a clone
+/// plan mentions it.
+fn slot_is_named(function: &Function, superinstructions: &[Superinstruction], slot: u16) -> bool {
+    function.instructions().any(|instruction| {
         if instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex {
             return superinstructions[instruction.superinstruction_index()]
                 .wide
@@ -72,10 +81,7 @@ pub(super) fn drop_unread_self_binding<'a>(
     }) || function.environment_clones.mentions(slot)
         || function.binding_sites.iter().any(|site| {
             site.bindings.iter().any(|binding| matches!(binding.location, EvalBindingLocation::Local(local) if local == slot))
-        });
-    if !captured && !named {
-        function.self_binding_slot = None;
-    }
+        })
 }
 
 /// Drops from `eligible` the slots the code names outside its instructions: parameters, the
@@ -163,13 +169,7 @@ pub(super) fn promote<'a>(
     {
         return;
     }
-    // Legacy `f.arguments` reflection decides from the accesses of a local named
-    // `arguments` (`Function::reflects_live_parameters`), which keep their slot.
-    for (slot, atom) in function.local_atoms.iter().enumerate() {
-        if atom_name(*atom as usize) == Some(ARGUMENTS_NAME) {
-            eligible.remove(slot);
-        }
-    }
+    exclude_arguments_local(function, &atom_name, &mut eligible);
     exclude_named_slots(function, superinstructions, &mut eligible);
     exclude_unpromotable_slots(function, superinstructions, &mut eligible, scratch);
     let mut registers = std::mem::take(&mut scratch.registers);
@@ -188,6 +188,20 @@ pub(super) fn promote<'a>(
         scratch,
     );
     scratch.registers = registers;
+}
+
+/// Drops from `eligible` the slot of a local named `arguments`: legacy `f.arguments` reflection
+/// decides from its accesses (`Function::reflects_live_parameters`), which keep their slot.
+fn exclude_arguments_local<'a>(
+    function: &Function,
+    atom_name: &impl Fn(usize) -> Option<&'a str>,
+    eligible: &mut crate::bitset::BitSet,
+) {
+    for (slot, atom) in function.local_atoms.iter().enumerate() {
+        if atom_name(*atom as usize) == Some(ARGUMENTS_NAME) {
+            eligible.remove(slot);
+        }
+    }
 }
 
 /// Drops from `eligible` the slots that by-name accesses resolve (`names_binding`) and the slots

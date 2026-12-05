@@ -2,7 +2,7 @@
 //! The semantic analysis (`source_analysis`) and the code generator's program (`source_emit`)
 //! take the parse up.
 
-use super::source_analysis::analyze_program;
+use super::source_analysis::{Analysis, analyze_program};
 use super::source_emit::{Emission, emit_program};
 use super::*;
 
@@ -87,7 +87,10 @@ impl Engine {
         let first_run =
             matches!(shape, ParsedProgramShape::FirstCallChunk(window) if window.first_run());
         if (shape.lazy_functions(
-            shape.replayable(request.private_name_overrides, request.annex_b_forbidden_names),
+            shape.replayable(
+                request.private_name_overrides,
+                request.annex_b_forbidden_names,
+            ),
             request.source.len(),
         ) || first_run)
             && let Ok(program) = Self::specialize_parsing(request, true, DataLiterals::Admitted)
@@ -145,7 +148,9 @@ impl Engine {
 
 /// The program of an emission: its compiler finishes it, and its native source requests join
 /// their set once it is complete.
-fn finish_emission(emitted: Result<Emission<'_>, Vec<Diagnostic>>) -> Result<ResidualProgram, Vec<Diagnostic>> {
+fn finish_emission(
+    emitted: Result<Emission<'_>, Vec<Diagnostic>>,
+) -> Result<ResidualProgram, Vec<Diagnostic>> {
     let Emission {
         compiler,
         module,
@@ -202,7 +207,10 @@ fn body_facts_for(
 ) {
     let shape = request.expected_shape;
     let stubbing = shape.stubbing(
-        shape.replayable(request.private_name_overrides, request.annex_b_forbidden_names),
+        shape.replayable(
+            request.private_name_overrides,
+            request.annex_b_forbidden_names,
+        ),
         request.source.len(),
         request.source_type.is_module(),
     );
@@ -323,7 +331,7 @@ pub(super) fn check_and_analyze<'a, 'r>(
     allocator: &'a Allocator,
     parsing: &mut Parsing<'a>,
     lazy: bool,
-) -> Result<super::source_analysis::Analysis<'r>, Vec<Diagnostic>> {
+) -> Result<Analysis<'r>, Vec<Diagnostic>> {
     #[cfg(feature = "verify-replay")]
     if !lazy {
         lazy_bodies::verify(request.name, normalized, &parsing.parsed.program);
@@ -435,7 +443,11 @@ fn reject_findings(
         }]);
     }
     if let Some(span) = findings.eval_return {
-        return Err(vec![syntax_diagnostic(name, RETURN_OUTSIDE_FUNCTION_IN_EVAL, span)]);
+        return Err(vec![syntax_diagnostic(
+            name,
+            RETURN_OUTSIDE_FUNCTION_IN_EVAL,
+            span,
+        )]);
     }
     if let Some(span) = findings.invalid_target {
         let message = "SyntaxError: invalid assignment target";

@@ -32,10 +32,24 @@ impl Function {
             stores: Vec::new(),
             temporaries: initializer_stores::Temporaries::default(),
         };
+        let end = self.scan_initializer_records(&instructions, constants, &mut scan)?;
+        let completes = self.completes_with_undefined(&instructions[end..], constants, &scan);
+        (completes && scan.defaults_are_read() && !scan.stores.is_empty())
+            .then(|| scan.stores.into_boxed_slice())
+    }
+
+    /// Runs `scan` over the records from the first on, up to the record where the initializer
+    /// stores end; `None` when the body has no record there.
+    fn scan_initializer_records(
+        &self,
+        instructions: &[WideInstruction],
+        constants: &[Constant],
+        scan: &mut InitializerScan,
+    ) -> Option<usize> {
         let mut pc = 0;
         loop {
             let cursor = ScanCursor {
-                instructions: &instructions,
+                instructions,
                 pc,
                 constants,
                 params: self.params,
@@ -43,19 +57,9 @@ impl Function {
             cursor.window::<1>()?;
             match scan.step(cursor) {
                 Some(length) => pc += length,
-                None => break,
+                None => return Some(pc),
             }
         }
-        let completes = self.completes_with_undefined(&instructions[pc..], constants, &scan);
-        // A defaulted parameter none of the stores reads is a store the model leaves out.
-        let all_read = scan.fallbacks.iter().enumerate().all(|(p, fallback)| {
-            fallback.is_none()
-                || scan
-                    .stores
-                    .iter()
-                    .any(|stored: &InitializerStore| stored.parameter().map(usize::from) == Some(p))
-        });
-        (completes && all_read && !scan.stores.is_empty()).then(|| scan.stores.into_boxed_slice())
     }
 
     /// Whether the records from the end of the initializer stores return `undefined` from the

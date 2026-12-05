@@ -1,0 +1,235 @@
+//! The equality predicate of two words (`decide`): the state a pair settles under `===` or `==`,
+//! and the Number, nullish and record classes that state tests.
+
+use super::value::{is_double, is_heap, is_int};
+use super::*;
+use crate::value::ValueLayout;
+
+/// `decide`'s states of a pair its words leave: the VM's (`OPEN`), apart, or two Numbers equal or not.
+const OPEN: u64 = 0;
+const NOT_OPEN: u64 = 1;
+const NUMBERS_EQUAL: u64 = 2;
+
+/// The equality predicate where the two words decide it: `(decided, equal)`. The same word is
+/// equal unless it is NaN. For `===`, two words that are not identical are unequal unless the
+/// words cannot tell: two heap values (strings and BigInts compare by content), two doubles (zero
+/// and negative zero), or an int32 and a double (the same Number). For `==`, two distinct int32
+/// words are unequal; `null` and `undefined` are equal under `==` only.
+#[inline(always)]
+pub fn decide<S: NumericStage>(
+    stage: &mut S,
+    [left, right]: [S::Word; 2],
+    strict: bool,
+) -> (S::Cond, S::Cond) {
+    let gap = stage.sub(left, right);
+    let identical = stage.eq_imm(gap, 0u64);
+    // Identical words are settled first, by the one compare a C `==` makes (`identical_state`).
+    let state = stage.choose(
+        identical,
+        #[inline(always)]
+        |stage| identical_state(stage, left),
+        #[inline(always)]
+        |stage| {
+            if strict {
+                strict_apart_state(stage, [left, right])
+            } else {
+                loose_apart_state(stage, [left, right])
+            }
+        },
+    );
+    let decided = stage.ne_imm(state, OPEN);
+    let equal = stage.eq_imm(state, NUMBERS_EQUAL);
+    (decided, equal)
+}
+
+/// The state of an identical word: `NUMBERS_EQUAL` unless the word is NaN, which equals nothing.
+#[inline(always)]
+fn identical_state<S: NumericStage>(stage: &mut S, left: S::Word) -> S::Word {
+    let ordered = stage.ne_imm(left, ValueLayout::CANONICAL_NAN);
+    let (equal, apart) = (stage.constant(NUMBERS_EQUAL), stage.constant(NOT_OPEN));
+    stage.select(ordered, equal, apart)
+}
+
+/// `===` of a pair that is not identical. Two int32s are apart; two Numbers compare as binary64;
+/// two records are apart, not being identical; two other heap values (strings, BigInts) are the
+/// VM's; any other pair is apart.
+#[inline(always)]
+fn strict_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
+    let (left_int, right_int) = (is_int(stage, left), is_int(stage, right));
+    let ints = stage.both(left_int, right_int);
+    stage.choose(
+        ints,
+        #[inline(always)]
+        |stage| stage.constant(NOT_OPEN),
+        #[inline(always)]
+        |stage| {
+            numbers_or(stage, [left, right], [left_int, right_int], |stage| {
+                strict_heap_state(stage, [left, right])
+            })
+        },
+    )
+}
+
+/// The strict state of a pair that is not two Numbers: two heap values that are not both records
+/// are the VM's; any other pair is apart.
+#[inline(always)]
+fn strict_heap_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
+    let (left_heap, right_heap) = (is_heap(stage, left), is_heap(stage, right));
+    let heap_pair = stage.both(left_heap, right_heap);
+    let records = record_pair(stage, [left, right]);
+    let open_records = stage.not(records);
+    let open = stage.both(heap_pair, open_records);
+    let (open_bit, apart) = (stage.constant(OPEN), stage.constant(NOT_OPEN));
+    stage.select(open, open_bit, apart)
+}
+
+/// `==` of a pair that is not identical. Two int32s are apart; two nullish words are equal; a
+/// nullish word against a primitive or a recorded object is apart, and against any other heap cell
+/// it is the VM's (an [[IsHTMLDDA]] object, `compare::loosely_nullish`). Two Numbers compare as
+/// binary64; two records are apart; any other pair is the VM's.
+#[inline(always)]
+fn loose_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
+    let (left_int, right_int) = (is_int(stage, left), is_int(stage, right));
+    let ints = stage.both(left_int, right_int);
+    stage.choose(
+        ints,
+        #[inline(always)]
+        |stage| stage.constant(NOT_OPEN),
+        #[inline(always)]
+        |stage| loose_non_int_state(stage, [left, right], [left_int, right_int]),
+    )
+}
+
+/// `==` of a pair that is not two int32s: nullish pairs are equal, a nullish word against another
+/// word is `nullish_against_state`, and the rest are Numbers or records.
+#[inline(always)]
+fn loose_non_int_state<S: NumericStage>(
+    stage: &mut S,
+    [left, right]: [S::Word; 2],
+    [left_int, right_int]: [S::Cond; 2],
+) -> S::Word {
+    let (left_nullish, right_nullish) = (nullish(stage, left), nullish(stage, right));
+    let nullish_pair = stage.both(left_nullish, right_nullish);
+    stage.choose(
+        nullish_pair,
+        #[inline(always)]
+        |stage| stage.constant(NUMBERS_EQUAL),
+        #[inline(always)]
+        |stage| {
+            let one_nullish = stage.either(left_nullish, right_nullish);
+            stage.choose(
+                one_nullish,
+                #[inline(always)]
+                |stage| nullish_against_state(stage, [left, right], left_nullish),
+                #[inline(always)]
+                |stage| {
+                    numbers_or(stage, [left, right], [left_int, right_int], |stage| {
+                        loose_records_state(stage, [left, right])
+                    })
+                },
+            )
+        },
+    )
+}
+
+/// The state of a nullish word against the word on the other side: apart where that word is a
+/// primitive or a recorded object, else the VM's.
+#[inline(always)]
+fn nullish_against_state<S: NumericStage>(
+    stage: &mut S,
+    [left, right]: [S::Word; 2],
+    left_nullish: S::Cond,
+) -> S::Word {
+    let other = stage.select(left_nullish, right, left);
+    let other_heap = is_heap(stage, other);
+    let recorded = is_record(stage, other);
+    let other_primitive = stage.not(other_heap);
+    let settles = stage.either(other_primitive, recorded);
+    let (apart, open) = (stage.constant(NOT_OPEN), stage.constant(OPEN));
+    stage.select(settles, apart, open)
+}
+
+/// Two records are apart, not being identical; any other pair is the VM's.
+#[inline(always)]
+fn loose_records_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
+    let records = record_pair(stage, [left, right]);
+    let (apart, open) = (stage.constant(NOT_OPEN), stage.constant(OPEN));
+    stage.select(records, apart, open)
+}
+
+/// Two Number words compare as binary64 (`number_state`); any other pair is `otherwise`'s state.
+#[inline(always)]
+fn numbers_or<S: NumericStage>(
+    stage: &mut S,
+    [left, right]: [S::Word; 2],
+    [left_int, right_int]: [S::Cond; 2],
+    otherwise: impl FnOnce(&mut S) -> S::Word,
+) -> S::Word {
+    let (left_double, right_double) = (is_double(stage, left), is_double(stage, right));
+    let left_number = stage.either(left_int, left_double);
+    let right_number = stage.either(right_int, right_double);
+    let numbers = stage.both(left_number, right_number);
+    stage.choose(
+        numbers,
+        #[inline(always)]
+        |stage| number_state(stage, [left, right]),
+        otherwise,
+    )
+}
+
+/// The state of two Number words: `NUMBERS_EQUAL` where their binary64 values are equal, else `NOT_OPEN`.
+#[inline(always)]
+fn number_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
+    let (left, right) = (number_bits(stage, left), number_bits(stage, right));
+    let equal = stage.float_eq(left, right);
+    let (equal_state, apart) = (stage.constant(NUMBERS_EQUAL), stage.constant(NOT_OPEN));
+    stage.select(equal, equal_state, apart)
+}
+
+/// `===` of a proved binary64 `number` and any word `other` (`decide` where one side is known a
+/// Number): equal only where `other` is a Number whose binary64 equals it, so NaN equals nothing.
+#[inline(always)]
+pub fn number_strict_equal<S: NumericStage>(
+    stage: &mut S,
+    number: S::Word,
+    other: S::Word,
+) -> S::Cond {
+    let (int, double) = (is_int(stage, other), is_double(stage, other));
+    let is_number = stage.either(int, double);
+    let value = number_bits(stage, other);
+    let equal = stage.float_eq(number, value);
+    stage.both(is_number, equal)
+}
+
+/// The binary64 word of Number word `bits`: an int32 widened, a double as it is.
+#[inline(always)]
+fn number_bits<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Word {
+    let int = is_int(stage, bits);
+    stage.choose(
+        int,
+        #[inline(always)]
+        |stage| {
+            let payload = stage.narrow(bits);
+            stage.i32_to_f64(payload)
+        },
+        #[inline(always)]
+        |stage| stage.f64_from_bits(bits),
+    )
+}
+
+/// Whether `bits` is a record: a direct object or a direct array.
+#[inline(always)]
+fn is_record<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Cond {
+    let (object, array) = (
+        super::value::is_direct_object(stage, bits),
+        super::value::is_direct_array(stage, bits),
+    );
+    stage.either(object, array)
+}
+
+/// Whether both words are records, which are equal only when identical.
+#[inline(always)]
+fn record_pair<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Cond {
+    let (left_record, right_record) = (is_record(stage, left), is_record(stage, right));
+    stage.both(left_record, right_record)
+}
