@@ -1801,7 +1801,9 @@ fn solve(
         state.clone_from(states[pc].as_ref().ok_or("an unreached instruction was queued")?);
         // What the instruction may raise goes to the handler that protects it, with the state before it, or leaves
         // the function.
-        let thrown = match raised(&cx, &state, pc, code[pc]) {
+        // The staged operation the record performs, decoded once for the step (`Operation::of`).
+        let operation = Operation::<u64, ()>::of(code[pc].split_return().0);
+        let thrown = match raised(&cx, &state, pc, (code[pc], operation.as_ref())) {
             Ok(thrown) => thrown,
             Err(reason) => {
                 refusals.push(format!("{reason} (function {index} pc {pc})"));
@@ -1864,7 +1866,7 @@ fn solve(
         } else {
             before.clone_from(&state);
         }
-        let returned = match transfer(&cx, pc, code[pc], &mut state, &rels, out) {
+        let returned = match transfer(&cx, pc, (code[pc], operation.as_ref()), &mut state, &rels, out) {
             Ok(returned) => returned,
             Err(reason) => {
                 let name = function
@@ -2045,7 +2047,7 @@ pub(super) fn is_int32(number: f64) -> bool {
 pub(super) fn transfer(
     cx: &Context<'_>,
     pc: usize,
-    instruction: WideInstruction,
+    (instruction, performed): (WideInstruction, Option<&Operation<u64, ()>>),
     state: &mut [Val],
     rels: &LeTable,
     out: &mut Out,
@@ -2097,8 +2099,6 @@ pub(super) fn transfer(
             other => Err(format!("a branch on {other:?}")),
         };
     }
-    // The staged operation the record performs, decoded once for the questions below (`meaning::performed`).
-    let performed = quench_runtime::staged::meaning::performed(instruction);
     let compare_jump = matches!(performed, Some(Operation::CompareJump { .. }));
     // A constant array's elements are its program constants' kinds, joined as its definitions are (`heap::define_constants`).
     if let Some((_, quench_runtime::staged::Allocation::ConstArray { constant, count })) =
@@ -2116,7 +2116,7 @@ pub(super) fn transfer(
         };
     }
     // An iteration of standard input's lines (`stdin_lines::transfer`).
-    match super::stdin_lines::transfer(performed.as_ref(), instruction, state)? {
+    match super::stdin_lines::transfer(performed, instruction, state)? {
         Some(Some(value)) => {
             *state
                 .get_mut(usize::from(instruction.result_register()))
@@ -2132,9 +2132,7 @@ pub(super) fn transfer(
             return Ok(Some(register(state, instruction.register_a())?));
         }
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
-        _ if quench_runtime::staged::Operation::<u64, ()>::is_throw(instruction) => {
-            return Ok(None);
-        }
+        _ if matches!(performed, Some(Operation::Throw { .. })) => return Ok(None),
         _ if is_jump_opcode(instruction) => return Ok(None),
         // A branch table (a dense `switch`) picks its entry by its int32 selector (`ops::value`'s case slot).
         _ if instruction.op().control_flow_layout()
@@ -2191,7 +2189,7 @@ pub(super) fn transfer(
             super::heap::define_literal(cx, pc, state, instruction, &mut out.facts)?
         }
         _ => {
-            let value = super::ops::value(cx, pc, instruction, state, rels)?;
+            let value = super::ops::value(cx, (pc, performed), instruction, state, rels)?;
             match super::heap::this_atom(instruction) {
                 Some(atom) => super::heap::forwarded(cx, state, atom, value),
                 None => value,
@@ -2306,10 +2304,10 @@ fn raised(
     cx: &Context<'_>,
     state: &[Val],
     pc: usize,
-    instruction: WideInstruction,
+    (instruction, operation): (WideInstruction, Option<&Operation<u64, ()>>),
 ) -> Result<Option<Val>, String> {
     let instruction = instruction.split_return().0;
-    if quench_runtime::staged::Operation::<u64, ()>::is_throw(instruction) {
+    if matches!(operation, Some(Operation::Throw { .. })) {
         return match register(state, instruction.register_a())? {
             Val::Failure => Ok(Some(Val::Failure)),
             Val::Unset => Ok(None),

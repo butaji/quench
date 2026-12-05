@@ -15,7 +15,7 @@ use quench_runtime::staged::meaning_residual::{
     is_move_opcode, is_unary_opcode,
 };
 use quench_runtime::staged::{
-    Allocation, Domain, NegativeZero, NumberOperation, Overflow, numeric,
+    Allocation, Domain, NegativeZero, NumberOperation, Operation, Overflow, numeric,
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
@@ -446,7 +446,7 @@ pub(super) fn constant_number(cx: &Context<'_>, operand: Operand) -> Option<f64>
 // Delete by: a residual emit projection per row, through the emit driver in compiled/emit_machine, should replace this match.
 pub(super) fn value(
     cx: &Context<'_>,
-    pc: usize,
+    (pc, performed): (usize, Option<&Operation<u64, ()>>),
     instruction: WideInstruction,
     state: &[Val],
     rels: &LeTable,
@@ -458,10 +458,8 @@ pub(super) fn value(
         return local(cx, state, instruction);
     }
     // ToNumeric of a number (a postfix update's old value) is the number, its kind kept.
-    if let Some(NumberOperation::ToNumeric { source, .. }) =
-        quench_runtime::staged::Operation::<u64, ()>::number_of(instruction)
-    {
-        return match register(state, source)? {
+    if let Some(Operation::Number(NumberOperation::ToNumeric { source, .. })) = performed {
+        return match register(state, *source)? {
             kind if kind.rank().is_some() => Ok(kind),
             Val::Unset => Ok(Val::Unset),
             other => Err(format!("ToNumeric of {other:?}")),

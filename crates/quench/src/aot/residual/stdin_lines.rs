@@ -118,7 +118,7 @@ fn returns(instruction: WideInstruction) -> bool {
 /// promise resumes with its result (`Some(Some(LineStep))`); the result check of a step and the loop's cleanup entry
 /// for the iterator define nothing (`Some(None)`).
 pub(super) fn transfer(
-    performed: Option<&Operation<(), ()>>,
+    performed: Option<&Operation<u64, ()>>,
     instruction: WideInstruction,
     state: &[Val],
 ) -> Result<Option<Option<Val>>, String> {
