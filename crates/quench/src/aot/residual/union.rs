@@ -374,12 +374,16 @@ fn held_kinds<'a>(
 /// read (`union_site`).
 pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts) {
     let held = held_kinds(functions, facts).chain(facts.grown.iter().map(|(_, kind)| kind));
-    let unions: Vec<Vec<(u32, u32)>> = held
+    // Each state slot holding a union names it again: the distinct unions are few, the slots that hold them many.
+    let mut distinct: Vec<&[(u32, u32)]> = held
         .filter_map(|kind| match kind {
-            Val::Arrays(sites) => Some(sites.to_vec()),
+            Val::Arrays(sites) => Some(&sites[..]),
             _ => None,
         })
         .collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    let unions: Vec<Vec<(u32, u32)>> = distinct.into_iter().map(<[_]>::to_vec).collect();
     let mut groups: Vec<Vec<(u32, u32)>> = Vec::new();
     for sites in unions {
         let mut group = sites;
