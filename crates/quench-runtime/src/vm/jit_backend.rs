@@ -364,6 +364,10 @@ pub fn compile_function_reading<T>(
     context.clear();
     context.func = function;
     context.release_ir = release_ir;
+    #[cfg(feature = "jit")]
+    {
+        context.after_branches = Some(select::after_branches);
+    }
     let compiled = context
         .compile(
             isa,
