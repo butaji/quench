@@ -376,24 +376,30 @@ mod tests {
         }
     }
 
-    /// A binding's first value defines over its dead zone or an earlier iteration's value; a slot another environment shares
-    /// or past the run leaves, nothing written; opening the dead zone writes the hole.
-    #[test]
-    fn an_environment_slot_defines_over_a_hole_or_a_value_and_opens_its_dead_zone() {
+    /// An iteration's copy of three slots: slot 2 is shared with the environment it was copied from,
+    /// slots 0 and 1 are the copy's own.
+    fn iteration_copy_with_a_shared_slot() -> crate::heap::EnvironmentSlots {
         use crate::heap::EnvironmentSlots;
-        // Slot 2 shares with the environment the copy was made from; the fresh slots own.
         let source = EnvironmentSlots::from_values(
             [Value::DELETED, Value::number(7.0), Value::number(1.0)].into_iter(),
         );
         let owner = Value::from_bits(crate::value::ValueLayout::HEAP_TAG | 1);
-        let mut slots = source
+        source
             .iteration_copy(
                 owner,
                 &[0, 1],
                 crate::bytecode::Resets::listed(&[]),
                 |_, _| None,
             )
-            .expect("a copy");
+            .expect("a copy")
+    }
+
+    /// A binding's first value defines over its dead zone or an earlier iteration's value; a slot another environment shares
+    /// or past the run leaves, nothing written; opening the dead zone writes the hole.
+    #[test]
+    fn an_environment_slot_defines_over_a_hole_or_a_value_and_opens_its_dead_zone() {
+        use crate::heap::EnvironmentSlots;
+        let mut slots = iteration_copy_with_a_shared_slot();
         // SAFETY: `slots` is live and unborrowed.
         let define = |slots: &mut EnvironmentSlots, slot| unsafe {
             concrete_environment_slot_define(slots, slot, Value::number(9.0))

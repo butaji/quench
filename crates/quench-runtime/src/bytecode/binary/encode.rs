@@ -141,7 +141,11 @@ fn write_constants(out: &mut BinaryWriter, program: &crate::bytecode::ResidualPr
                 out.string(&value.to_string());
             }
             Constant::Boolean(value) => {
-                out.u8(if *value { CONSTANT_TRUE } else { CONSTANT_FALSE });
+                out.u8(if *value {
+                    CONSTANT_TRUE
+                } else {
+                    CONSTANT_FALSE
+                });
             }
             Constant::Null => out.u8(CONSTANT_NULL),
             Constant::Undefined => out.u8(CONSTANT_UNDEFINED),
@@ -151,7 +155,10 @@ fn write_constants(out: &mut BinaryWriter, program: &crate::bytecode::ResidualPr
 
 /// The function records: the body's entry for each, and the records themselves, which every
 /// record but the root's writes to the region after the body. Returns that region.
-fn write_function_records(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) -> Vec<u8> {
+fn write_function_records(
+    out: &mut BinaryWriter,
+    program: &crate::bytecode::ResidualProgram,
+) -> Vec<u8> {
     let (region, load_records) = adopt_load_records(out, program);
     let mut sink = RecordSink {
         region,

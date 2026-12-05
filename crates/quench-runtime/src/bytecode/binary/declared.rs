@@ -5,7 +5,10 @@ use super::*;
 
 /// The declared environment: none (0), or its declarations, enum constants, class fields, signatures,
 /// locals, parameter members, parameter classes, parameter language sets and receiver layouts (1).
-pub(super) fn write_declared_types(out: &mut BinaryWriter, declared: Option<&crate::bytecode::DeclaredTypes>) {
+pub(super) fn write_declared_types(
+    out: &mut BinaryWriter,
+    declared: Option<&crate::bytecode::DeclaredTypes>,
+) {
     let Some(declared) = declared else {
         out.u8(0);
         return;
@@ -341,7 +344,10 @@ fn read_type_names(
 }
 
 /// The JSDoc comments that type functions from outside their text (`DeclaredDoc`).
-fn write_declared_docs(out: &mut BinaryWriter, docs: &[crate::bytecode::declared_types::DeclaredDoc]) {
+fn write_declared_docs(
+    out: &mut BinaryWriter,
+    docs: &[crate::bytecode::declared_types::DeclaredDoc],
+) {
     out.u32(docs.len() as u32);
     for doc in docs {
         out.u32(doc.function);

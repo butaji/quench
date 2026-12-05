@@ -232,10 +232,10 @@ const fn shard<const K: u16, S: NumericStage, F: NumericFrame<S>>()
 const SHARDS: u16 = 8;
 
 macro_rules! shards { ($($shard:ident)*) => { $(mod $shard {
-        use super::*;
-        #[inline(never)]
-        pub(super) fn step<const K: u16, S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
+    use super::*;
+    #[inline(never)]
+    pub(super) fn step<const K: u16, S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
         super::step_of::<K, S, F>(stage, frame, operation)
-        }
+    }
 })* }; }
 shards!(s0 s1 s2 s3 s4 s5 s6 s7);

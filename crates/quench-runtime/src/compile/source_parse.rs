@@ -22,6 +22,25 @@ struct SourceRequest<'r> {
     provided_text: Option<crate::bytecode::SourceText>,
 }
 
+/// A parsed text with what its parse leaves for the rest of the compilation.
+#[cfg_attr(not(feature = "source"), allow(dead_code))]
+struct Parsing<'a> {
+    parsed: oxc_parser::ParserReturn<'a>,
+    facts: lazy_bodies::BodyFacts,
+    declared_types: crate::bytecode::DeclaredTypes,
+    data_literal: Option<u32>,
+    type_names: Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>>,
+    /// Whether the text is wrapped in its method, and whether it is an ordinary function's
+    /// private-name context (`wrapping_of`).
+    wrapping: (bool, bool),
+}
+
+/// The native source requests a program makes, with the set they join once it compiles.
+type NativeRequests<'r> = Option<(
+    &'r std::cell::RefCell<std::collections::BTreeSet<NativeSourceKey>>,
+    Vec<NativeSourceKey>,
+)>;
+
 /// What the semantic analysis leaves for the code generator (`analyze_program`).
 #[cfg_attr(not(feature = "source"), allow(dead_code))]
 struct Analysis<'r> {
@@ -29,12 +48,17 @@ struct Analysis<'r> {
     private_name_labels: FxHashMap<(u32, u32), String>,
     prototype_unobservable: FxHashSet<u32>,
     private_aliases: FxHashMap<u32, String>,
-    native_requests: Option<(
-        &'r std::cell::RefCell<std::collections::BTreeSet<NativeSourceKey>>,
-        Vec<NativeSourceKey>,
-    )>,
+    native_requests: NativeRequests<'r>,
     #[cfg(feature = "verify-replay")]
     free_names: free_names::FreeNames,
+}
+
+/// The code generator's compiler for a parsed program, and what finishing it still needs.
+#[cfg_attr(not(feature = "source"), allow(dead_code))]
+struct Emission<'a> {
+    compiler: Compiler<'a>,
+    module: ModuleParts,
+    native_requests: NativeRequests<'a>,
 }
 
 impl Engine {
@@ -86,10 +110,7 @@ impl Engine {
         let first_run =
             matches!(shape, ParsedProgramShape::FirstCallChunk(window) if window.first_run());
         if (shape.lazy_functions(
-            shape.replayable(
-                request.private_name_overrides,
-                request.annex_b_forbidden_names,
-            ),
+            shape.replayable(request.private_name_overrides, request.annex_b_forbidden_names),
             request.source.len(),
         ) || first_run)
             && let Ok(program) = Self::specialize_parsing(request, true, DataLiterals::Admitted)
@@ -117,99 +138,35 @@ impl Engine {
         data_literals: DataLiterals,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         let normalized = early::normalize_hashbang(request.source);
-        // A data script's literal is parsed as an empty one (`data_literal`). Replay
-        // verification compares the tree with one parsed from the text, so it keeps it.
-        let located = (data_literals == DataLiterals::Admitted
-            && !request.source_type.is_typescript()
-            && !cfg!(feature = "verify-replay"))
-        .then(|| data_literal::locate(&normalized))
-        .flatten();
+        let located = located_literal(request, &normalized, data_literals);
         let parsed_text = located
             .as_ref()
             .map_or(&*normalized, |literal| literal.substituted.as_str());
         let allocator = lazy_bodies::sized_arena(parsed_text);
-        let (mut parsed, mut facts, mut declared_types) =
-            parse_request_text(request, &allocator, parsed_text, lazy);
-        lazy_bodies::release_parsed_free_pages(&allocator);
-        // A first-call chunk's annotations resolve against its program's top-level names.
-        let chunk = matches!(
-            request.expected_shape,
-            ParsedProgramShape::FirstCallChunk(_)
-        );
-        let chunk_names = declared_types.type_names.clone();
-        merge_chunk_declarations(request.expected_shape, &mut declared_types);
-        let data_literal = match &located {
-            Some(literal)
-                if parsed.diagnostics.is_empty()
-                    && data_literal::is_top_level_value(&parsed.program, literal.start) =>
-            {
-                Some(literal.start)
-            }
-            Some(_) => {
-                drop(parsed);
-                return Self::specialize_parsing(request, lazy, DataLiterals::Parsed);
-            }
-            None => None,
-        };
-        #[cfg(feature = "verify-replay")]
-        if !lazy {
-            lazy_bodies::verify(request.name, &normalized, &parsed.program);
-        }
-        check_parsed(request, &normalized, &mut parsed)?;
-        let (wrapped_eval, ordinary_private_context) =
-            wrapping_of(request.expected_shape, request.private_name_overrides);
-        if !dynamic_function_source_shape(
-            &mut parsed.program,
-            request.expected_shape,
-            wrapped_eval,
-            ordinary_private_context,
-        ) {
-            return Err(vec![Diagnostic {
-                kind: DiagnosticKind::Syntax,
-                source: request.name.into(),
-                message: "SyntaxError: invalid dynamic Function source shape".into(),
-                span: Span::default(),
-            }]);
-        }
-        let mut analysis = analyze_program(
+        let parsing = parse_request_text(
             request,
             &allocator,
-            &mut parsed,
-            &mut facts,
-            &mut declared_types,
+            parsed_text,
             lazy,
-            wrapped_eval,
-        )?;
-        // Parsing and analysis are done; the code generator's work starts here.
-        compile_phase_boundary(CompilePhase::CodeGeneration);
-        let eval_context = eval_context_of(
-            &mut parsed.program,
-            &allocator,
-            request.name,
-            request.expected_shape,
-            wrapped_eval,
-            ordinary_private_context,
-        )?;
-        let mut compiler = start_compiler(request, &normalized, &mut parsed.program, &mut analysis);
-        compiler.data_literal = data_literal;
-        compiler.declared_types = declared_types;
-        compiler.type_names = if chunk { chunk_names } else { None };
-        compiler.eval_context = eval_context;
-        configure_compiler(&mut compiler, request, &parsed.program, &mut facts);
-        configure_names(&mut compiler, request, &mut analysis, &parsed.program);
-        let emitted = compiler.program(
-            &parsed.program,
-            request.module_goal,
-            request.inherited_strict,
+            located.as_ref().map(|literal| literal.start),
         );
-        #[cfg(feature = "profile-memory")]
-        program_profile::report_parse_arena(&allocator);
+        lazy_bodies::release_parsed_free_pages(&allocator);
+        if !literal_admitted(located.as_ref(), &parsing.parsed) {
+            drop(parsing);
+            return Self::specialize_parsing(request, lazy, DataLiterals::Parsed);
+        }
+        let emitted = emit_program(request, &normalized, &allocator, parsing, lazy);
         // The tree is the largest structure of a compilation; the passes that finish the
         // program do not read it, nor the text it was parsed from when that was a copy.
-        drop(parsed);
+        #[cfg(feature = "profile-memory")]
+        program_profile::report_parse_arena(&allocator);
         drop(allocator);
         drop(located);
-        let (compiler, module) = emitted?;
+        let Emission {
+            compiler,
+            module,
+            native_requests,
+        } = emitted?;
         let program = compiler.finish(module)?;
         // Lazy parsing releases function-body ASTs. A native-only build freezes complete
         // diagnostic facts once from source without forcing their bytecode replay; a
@@ -217,7 +174,7 @@ impl Engine {
         if !crate::DYNAMIC_EXECUTION_ENABLED {
             crate::vm::freeze_call_sites(&program);
         }
-        if let Some((pending, requests)) = analysis.native_requests {
+        if let Some((pending, requests)) = native_requests {
             pending.borrow_mut().extend(requests);
         }
         #[cfg(feature = "verify-replay")]
@@ -226,24 +183,43 @@ impl Engine {
     }
 }
 
-/// Parses `text` for `request`: the parser's tree, with the body facts it collected and the
-/// declarations its annotations made (`lazy_bodies::parse_collecting`).
-fn parse_request_text<'a>(
+/// The literal of a data script that its parse admits as an empty one (`data_literal`): none
+/// for a text that is not a data script. Replay verification compares the tree with one parsed
+/// from the text, so it keeps the text.
+fn located_literal(
     request: &SourceRequest<'_>,
-    allocator: &'a Allocator,
-    text: &'a str,
-    lazy: bool,
+    normalized: &str,
+    data_literals: DataLiterals,
+) -> Option<data_literal::DataLiteral> {
+    (data_literals == DataLiterals::Admitted
+        && !request.source_type.is_typescript()
+        && !cfg!(feature = "verify-replay"))
+    .then(|| data_literal::locate(normalized))
+    .flatten()
+}
+
+/// Whether the parse admits the literal `located` names: a text without one always does.
+fn literal_admitted(
+    located: Option<&data_literal::DataLiteral>,
+    parsed: &oxc_parser::ParserReturn<'_>,
+) -> bool {
+    located.is_none_or(|literal| {
+        parsed.diagnostics.is_empty()
+            && data_literal::is_top_level_value(&parsed.program, literal.start)
+    })
+}
+
+/// The body facts a parse of `request` collects, and how it recognizes bodies
+/// (`annex_b_targets::Recognize`).
+fn body_facts_for(
+    request: &SourceRequest<'_>,
 ) -> (
-    oxc_parser::ParserReturn<'a>,
-    lazy_bodies::BodyFacts,
-    crate::bytecode::DeclaredTypes,
+    std::cell::RefCell<lazy_bodies::BodyFacts>,
+    annex_b_targets::Recognize,
 ) {
     let shape = request.expected_shape;
     let stubbing = shape.stubbing(
-        shape.replayable(
-            request.private_name_overrides,
-            request.annex_b_forbidden_names,
-        ),
+        shape.replayable(request.private_name_overrides, request.annex_b_forbidden_names),
         request.source.len(),
         request.source_type.is_module(),
     );
@@ -266,6 +242,21 @@ fn parse_request_text<'a>(
         .atom_prefix
         .native_source_requests()
         .map(|_| (request.atom_prefix.specialized(), Vec::new()));
+    (facts, recognize)
+}
+
+/// Parses `text` for `request` (`lazy_bodies::parse_collecting`), and settles the declarations
+/// its annotations make: a first-call chunk's declarations are its program's, with its own
+/// admitted ones moved to the program's positions (`merge_chunk_declarations`).
+fn parse_request_text<'a>(
+    request: &SourceRequest<'_>,
+    allocator: &'a Allocator,
+    text: &'a str,
+    lazy: bool,
+    data_literal: Option<u32>,
+) -> Parsing<'a> {
+    let shape = request.expected_shape;
+    let (facts, recognize) = body_facts_for(request);
     // A first-call chunk's annotations resolve against its program's top-level names.
     let saved_names = match shape {
         ParsedProgramShape::FirstCallChunk(window) => window.saved_names(),
@@ -286,12 +277,25 @@ fn parse_request_text<'a>(
         recognize,
         request.atom_prefix.native_global_script_calls(),
     );
-    (parsed, facts.into_inner(), declared_types)
+    // A chunk's compiled names are the chunk's own saved ones, before its declarations merge.
+    let type_names = match shape {
+        ParsedProgramShape::FirstCallChunk(_) => declared_types.type_names.clone(),
+        _ => None,
+    };
+    merge_chunk_declarations(shape, &mut declared_types);
+    Parsing {
+        parsed,
+        facts: facts.into_inner(),
+        declared_types,
+        data_literal,
+        type_names,
+        wrapping: wrapping_of(shape, request.private_name_overrides),
+    }
 }
 
-/// A first-call chunk's declarations are its program's, for its function (`ChunkWindow::declared`),
-/// with the chunk's own admitted ones, in the chunk's positions, moved to the program's
-/// (`shift`).
+/// A first-call chunk's declarations are its program's, for its function
+/// (`ChunkWindow::declared`), with the chunk's own admitted ones, in the chunk's positions,
+/// moved to the program's (`shift`).
 fn merge_chunk_declarations(
     shape: ParsedProgramShape<'_>,
     declared_types: &mut crate::bytecode::DeclaredTypes,
@@ -323,8 +327,46 @@ fn wrapping_of(
     (wrapped_eval, ordinary_private_context)
 }
 
-/// The rejections of a text that does not parse, or that the checks of its tree reject
-/// (`check_parsed`).
+/// The parse of `parsing` is checked, then analyzed (`CompilePhase::Analysis`): its early errors
+/// and the shape its wrapper takes come first.
+fn check_and_analyze<'a>(
+    request: &SourceRequest<'a>,
+    normalized: &str,
+    allocator: &'a Allocator,
+    parsing: &mut Parsing<'a>,
+    lazy: bool,
+) -> Result<Analysis<'a>, Vec<Diagnostic>> {
+    #[cfg(feature = "verify-replay")]
+    if !lazy {
+        lazy_bodies::verify(request.name, normalized, &parsing.parsed.program);
+    }
+    check_parsed(request, normalized, &mut parsing.parsed)?;
+    let (wrapped_eval, ordinary_private_context) = parsing.wrapping;
+    if !dynamic_function_source_shape(
+        &mut parsing.parsed.program,
+        request.expected_shape,
+        wrapped_eval,
+        ordinary_private_context,
+    ) {
+        return Err(vec![syntax_diagnostic(
+            request.name,
+            "SyntaxError: invalid dynamic Function source shape",
+            Span::default(),
+        )]);
+    }
+    analyze_program(
+        request,
+        allocator,
+        &mut parsing.parsed,
+        &mut parsing.facts,
+        &mut parsing.declared_types,
+        lazy,
+        wrapped_eval,
+    )
+}
+
+/// The parsed program's checks, in the order the compiler reports them: the parser's errors,
+/// the walk's and the RegExp early errors, and the Script completion the program keeps.
 fn check_parsed(
     request: &SourceRequest<'_>,
     normalized: &str,
@@ -370,6 +412,16 @@ fn parse_errors(
         .collect())
 }
 
+/// A syntax error the compiler reports for `name` at `span`.
+fn syntax_diagnostic(name: &str, message: impl Into<String>, span: Span) -> Diagnostic {
+    Diagnostic {
+        kind: DiagnosticKind::Syntax,
+        source: name.into(),
+        message: message.into(),
+        span,
+    }
+}
+
 /// The rejections the walk of a parsed tree and the RegExp early errors make, in the order the
 /// compiler reports them.
 fn reject_findings(
@@ -389,35 +441,23 @@ fn reject_findings(
     if let Some(error) = early::regexp_early_error(parsed) {
         return Err(vec![match error {
             early::RegExpEarlyError::StackExhausted => Diagnostic::stack_exhausted(name),
-            early::RegExpEarlyError::Syntax(message) => Diagnostic {
-                kind: DiagnosticKind::Syntax,
-                source: name.into(),
-                message,
-                span: Span::default(),
-            },
+            early::RegExpEarlyError::Syntax(message) => {
+                syntax_diagnostic(name, message, Span::default())
+            }
         }]);
     }
     if let Some(span) = findings.eval_return {
-        return Err(vec![Diagnostic {
-            kind: DiagnosticKind::Syntax,
-            source: name.into(),
-            message: RETURN_OUTSIDE_FUNCTION_IN_EVAL.into(),
-            span,
-        }]);
+        return Err(vec![syntax_diagnostic(name, RETURN_OUTSIDE_FUNCTION_IN_EVAL, span)]);
     }
     if let Some(span) = findings.invalid_target {
-        return Err(vec![Diagnostic {
-            kind: DiagnosticKind::Syntax,
-            source: name.into(),
-            message: "SyntaxError: invalid assignment target".into(),
-            span,
-        }]);
+        let message = "SyntaxError: invalid assignment target";
+        return Err(vec![syntax_diagnostic(name, message, span)]);
     }
     Ok(())
 }
 
-/// The semantic analysis of a parsed program (`CompilePhase::Analysis`): the private names, the
-/// functions no text observes the prototype of, and the imports the types elide. A lazily
+/// The semantic analysis of the parsed program (`CompilePhase::Analysis`): the private names,
+/// the functions no text observes the prototype of, and the imports the types elide. A lazily
 /// parsed program's facts join them.
 fn analyze_program<'a, 'r>(
     request: &SourceRequest<'r>,
@@ -453,33 +493,14 @@ fn analyze_program<'a, 'r>(
         &private_name_labels,
         inherited_private_ids.as_ref(),
     );
-    // Validate in method grammar, then remove the context wrapper. Original
-    // spans still address `normalized`, retaining exact nested function source.
-    let native_requests = request.atom_prefix.native_source_requests().map(|pending| {
-        (
-            pending,
-            Engine::native_source_requests(
-                &parsed.program,
-                semantic.semantic.scoping(),
-                request.atom_prefix.specialized(),
-                request.atom_prefix.native_global_script_calls(),
-            ),
-        )
-    });
-    let type_only_imports = if request.module_goal {
-        typescript::type_only_imports(&parsed.program, semantic.semantic.scoping(), &|name| {
-            facts.free_names.reads(name)
-        })
-    } else {
-        Vec::new()
-    };
+    let mut native_requests = native_requests_of(request, &parsed.program, &semantic);
+    let type_only_imports = module_type_only_imports(request, &parsed.program, &semantic, facts);
     drop(semantic);
     parsed
         .program
         .directives
         .drain(..usize::from(inherited_directive));
     typescript::elide_type_only_imports(&mut parsed.program, &type_only_imports, declared_types);
-    let mut native_requests = native_requests;
     if lazy {
         merge_lazy_facts(
             request.name,
@@ -499,6 +520,42 @@ fn analyze_program<'a, 'r>(
         native_requests,
         #[cfg(feature = "verify-replay")]
         free_names,
+    })
+}
+
+/// The native source requests a program makes, with the set they join, where the atom prefix
+/// keeps one (`native_source_requests`).
+fn native_requests_of<'r>(
+    request: &SourceRequest<'r>,
+    program: &Program<'_>,
+    semantic: &oxc_semantic::SemanticBuilderReturn<'_>,
+) -> NativeRequests<'r> {
+    request.atom_prefix.native_source_requests().map(|pending| {
+        (
+            pending,
+            Engine::native_source_requests(
+                program,
+                semantic.semantic.scoping(),
+                request.atom_prefix.specialized(),
+                request.atom_prefix.native_global_script_calls(),
+            ),
+        )
+    })
+}
+
+/// The imports of a module that only its types use, which the program elides
+/// (`typescript::type_only_imports`); none outside a module.
+fn module_type_only_imports(
+    request: &SourceRequest<'_>,
+    program: &Program<'_>,
+    semantic: &oxc_semantic::SemanticBuilderReturn<'_>,
+    facts: &lazy_bodies::BodyFacts,
+) -> Vec<Span> {
+    if !request.module_goal {
+        return Vec::new();
+    }
+    typescript::type_only_imports(program, semantic.semantic.scoping(), &|name| {
+        facts.free_names.reads(name)
     })
 }
 
@@ -554,12 +611,8 @@ fn merge_lazy_facts(
     private_name_ids: &mut FxHashMap<(u32, u32), u32>,
     private_name_labels: &mut FxHashMap<(u32, u32), String>,
     prototype_unobservable: &mut FxHashSet<u32>,
-    native_requests: &mut Option<(
-        &std::cell::RefCell<std::collections::BTreeSet<NativeSourceKey>>,
-        Vec<NativeSourceKey>,
-    )>,
+    native_requests: &mut NativeRequests<'_>,
 ) -> Result<(), Vec<Diagnostic>> {
-    // The lazily parsed bodies, checked and analyzed one at a time as the parser released them.
     if facts.failed || parsed.lazy_methods_kept {
         return Err(vec![Diagnostic::unsupported(
             name,
@@ -582,12 +635,52 @@ fn merge_lazy_facts(
     Ok(())
 }
 
+/// The code generator's program for `request`: the parse is checked and analyzed, then its
+/// compiler is set up and the program emitted. The parse is dropped here, before the program
+/// finishes.
+fn emit_program<'a, 'x>(
+    request: &SourceRequest<'a>,
+    normalized: &'a str,
+    allocator: &'x Allocator,
+    mut parsing: Parsing<'x>,
+    lazy: bool,
+) -> Result<Emission<'a>, Vec<Diagnostic>> {
+    let mut analysis = check_and_analyze(request, normalized, allocator, &mut parsing, lazy)?;
+    compile_phase_boundary(CompilePhase::CodeGeneration);
+    let (wrapped_eval, ordinary_private_context) = parsing.wrapping;
+    let eval_context = eval_context_of(
+        &mut parsing.parsed.program,
+        allocator,
+        request.name,
+        request.expected_shape,
+        wrapped_eval,
+        ordinary_private_context,
+    )?;
+    let mut compiler = start_compiler(request, normalized, &mut parsing.parsed.program, &mut analysis);
+    compiler.data_literal = parsing.data_literal;
+    compiler.declared_types = std::mem::take(&mut parsing.declared_types);
+    compiler.type_names = parsing.type_names.take();
+    compiler.eval_context = eval_context;
+    configure_compiler(&mut compiler, request, &parsing.parsed.program, &mut parsing.facts);
+    configure_names(&mut compiler, request, &mut analysis, &parsing.parsed.program);
+    let (compiler, module) = compiler.program(
+        &parsing.parsed.program,
+        request.module_goal,
+        request.inherited_strict,
+    )?;
+    Ok(Emission {
+        compiler,
+        module,
+        native_requests: analysis.native_requests.take(),
+    })
+}
+
 /// The compiler for `request` over `text`: the first call chunk's own, placed in its program,
-/// or a fresh one. Its analysis facts move into it (`start_compiler`'s callers configure them).
+/// or a fresh one. Its analysis facts move into it (`configure_names`).
 fn start_compiler<'a>(
     request: &SourceRequest<'a>,
     text: &'a str,
-    program: &mut oxc_ast::ast::Program<'_>,
+    program: &mut Program<'_>,
     analysis: &mut Analysis<'_>,
 ) -> Compiler<'a> {
     let private_name_ids = std::mem::take(&mut analysis.private_name_ids);
@@ -611,20 +704,19 @@ fn start_compiler<'a>(
     }
 }
 
-/// The facts the parse and analysis settle for the code generator: what the program's own
-/// text and its lazily parsed bodies make of the compiler (`first_call`, the streamed bodies).
+/// The compiler's program-shaped facts, which the parse settles: the source text, its source
+/// type, what a replay keeps, and the first-call plan with the streamed bodies' positions.
 fn configure_compiler(
     compiler: &mut Compiler<'_>,
     request: &SourceRequest<'_>,
-    program: &oxc_ast::ast::Program<'_>,
+    program: &Program<'_>,
     facts: &mut lazy_bodies::BodyFacts,
 ) {
     compiler.provided_text = request.provided_text.clone();
     compiler.source_type = request.source_type;
-    compiler.replayable_source = request.expected_shape.replayable(
-        request.private_name_overrides,
-        request.annex_b_forbidden_names,
-    );
+    compiler.replayable_source = request
+        .expected_shape
+        .replayable(request.private_name_overrides, request.annex_b_forbidden_names);
     compiler.first_call.plan(
         request.expected_shape,
         compiler.replayable_source,
@@ -650,11 +742,7 @@ fn configure_compiler(
 /// Moves a first-call chunk's positions, which its text parsed alone gave, to where its
 /// functions lie in the program.
 fn shift_chunk_positions(compiler: &mut Compiler<'_>, delta: u32) {
-    compiler.streamed = compiler
-        .streamed
-        .iter()
-        .map(|start| start + delta)
-        .collect();
+    compiler.streamed = compiler.streamed.iter().map(|start| start + delta).collect();
     compiler.stream_candidates = compiler
         .stream_candidates
         .iter()
@@ -675,7 +763,7 @@ fn configure_names(
     compiler: &mut Compiler<'_>,
     request: &SourceRequest<'_>,
     analysis: &mut Analysis<'_>,
-    program: &oxc_ast::ast::Program<'_>,
+    program: &Program<'_>,
 ) {
     compiler.prototype_unobservable = std::mem::take(&mut analysis.prototype_unobservable);
     #[cfg(feature = "verify-replay")]

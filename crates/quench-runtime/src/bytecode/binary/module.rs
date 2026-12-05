@@ -58,7 +58,9 @@ pub(super) fn read_module_request(input: &mut BinaryReader<'_>) -> Result<Module
     })
 }
 
-pub(super) fn read_module_requests(input: &mut BinaryReader<'_>) -> Result<Vec<ModuleRequest>, String> {
+pub(super) fn read_module_requests(
+    input: &mut BinaryReader<'_>,
+) -> Result<Vec<ModuleRequest>, String> {
     input.list(read_module_request)
 }
 
@@ -100,7 +102,9 @@ pub(super) fn write_module_link_plan(out: &mut BinaryWriter, plan: Option<&Modul
     }
 }
 
-pub(super) fn read_module_link_plan(input: &mut BinaryReader<'_>) -> Result<Option<ModuleLinkPlan>, String> {
+pub(super) fn read_module_link_plan(
+    input: &mut BinaryReader<'_>,
+) -> Result<Option<ModuleLinkPlan>, String> {
     Ok(match input.u8()? {
         MODULE_LINK_PLAN_NONE => None,
         MODULE_LINK_PLAN_SOME => Some(ModuleLinkPlan {

@@ -235,4 +235,3 @@ fn read_constants(input: &mut BinaryReader<'_>) -> Result<Vec<Constant>, String>
         _ => Err("invalid residual constant".into()),
     })
 }
-

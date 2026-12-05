@@ -109,7 +109,9 @@ fn read_function_entry(
     let unlowered = reader.unlowered;
     let function = read_function(&mut reader, None)?;
     reader.finish()?;
-    if !unlowered && (function.code.is_empty() || !crate::bytecode::control_flow::is_bounded(&function)) {
+    if !unlowered
+        && (function.code.is_empty() || !crate::bytecode::control_flow::is_bounded(&function))
+    {
         return Err("unbounded function bytecode".into());
     }
     Ok((FunctionSlot::compiled(function), None))
@@ -174,8 +176,7 @@ fn read_site_tables(input: &mut BinaryReader<'_>, functions: usize) -> Result<Si
     let regexp_literal_sites = input.list(read_regexp_literal_site)?;
     let literal_templates = input.list(read_literal_template)?;
     let superinstructions = input.list(read_superinstruction)?;
-    let (closure_reads, first_call_scopes) =
-        read_closure_tables(input, functions)?;
+    let (closure_reads, first_call_scopes) = read_closure_tables(input, functions)?;
     let chunk_room = read_chunk_room(input)?;
     let rewrite_room = if input.bool()? {
         Some([input.u32()? as usize, input.u32()? as usize])

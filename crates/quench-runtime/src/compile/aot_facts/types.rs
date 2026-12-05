@@ -377,10 +377,9 @@ fn targets(function: u32, call: &super::flow::Call, facts: &AotFacts, census: &C
     }
 }
 
-/// The parameter types of every function whose parameters bind its arguments one to one (`arity`).
-/// Parameter `i` joins argument `i` of every call that may reach the function (`call_targets`); a missing
-/// argument passes `undefined`, and a function no call reaches takes any value. The calls the analysis does
-/// not see may pass anything, so these are guesses held under the fields' slot dependencies.
+/// The parameter types of every function whose parameters bind its arguments one to one (`arity`): parameter
+/// `i` joins argument `i` of every call that may reach the function (`call_targets`), a missing argument passing
+/// `undefined`. A function no call reaches takes any value; one a call reaches starts at `NEVER`, the solve's bottom.
 fn parameters(
     flows: &[FunctionFlow],
     facts: &AotFacts,
@@ -406,7 +405,6 @@ fn parameters(
             }
         }
     }
-    // A function a call reaches keeps `NEVER` while no value reaches its arguments yet (the solve's bottom).
     for (function, slots) in &mut params {
         if !reached.contains(function) {
             slots.fill(Type::ANY);

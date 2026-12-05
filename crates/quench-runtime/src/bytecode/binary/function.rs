@@ -234,7 +234,9 @@ fn write_handler(out: &mut BinaryWriter, handler: &Handler) {
     let (kind, slot) = match handler.slot {
         None => (THROWN_VALUE_DISCARDED, u16::MAX),
         Some(crate::bytecode::ThrownValueSlot::Local(slot)) => (THROWN_VALUE_IN_LOCAL, slot),
-        Some(crate::bytecode::ThrownValueSlot::Register(register)) => (THROWN_VALUE_IN_REGISTER, register),
+        Some(crate::bytecode::ThrownValueSlot::Register(register)) => {
+            (THROWN_VALUE_IN_REGISTER, register)
+        }
     };
     out.u8(kind);
     out.u16(slot);
@@ -270,7 +272,10 @@ fn write_function_memos(
 }
 
 /// The header a decoder keeps for a function whose record stays encoded (`FunctionHeader`).
-pub(super) fn write_function_header(out: &mut BinaryWriter, header: &crate::bytecode::FunctionHeader) {
+pub(super) fn write_function_header(
+    out: &mut BinaryWriter,
+    header: &crate::bytecode::FunctionHeader,
+) {
     out.option_u32(header.parent);
     out.option_atom(header.name);
     out.option_atom(header.inferred_name);

@@ -35,7 +35,11 @@ pub(super) fn write_record(
     })
 }
 
-pub(super) fn write_deferred_entry(out: &mut BinaryWriter, region: &[u8], record: std::ops::Range<usize>) {
+pub(super) fn write_deferred_entry(
+    out: &mut BinaryWriter,
+    region: &[u8],
+    record: std::ops::Range<usize>,
+) {
     out.u32(u32::try_from(record.len()).expect("a function record fits u32 bytes"));
     out.u32(u32::try_from(record.start).expect("deferred records fit u32 bytes"));
     out.u64(compact_checksum(&region[record]));

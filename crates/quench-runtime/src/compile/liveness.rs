@@ -10,14 +10,18 @@ mod set;
 
 pub(crate) mod budget;
 pub(crate) mod buffers;
-mod fixed;
 mod masks;
-use fixed::FIXED_TRANSFERS;
 mod solve;
 pub(crate) mod windows;
 // The interpreter runs raw webs once their opcode forms land (`raw-registers-design.md`).
 pub(crate) mod raw_webs;
+mod methods;
+mod roots;
 pub use masks::RegisterMasks;
+#[cfg(test)]
+pub(crate) use roots::mark_register_roots;
+pub(crate) use roots::{derive_entry_live_keeping, register_roots_from};
+pub(super) use roots::live_masks;
 use solve::LiveMask;
 pub use solve::{
     add_suspended_exception_roots, analyze_graph, analyze_transfers, analyze_wide_with,
@@ -77,108 +81,6 @@ impl MethodArguments for crate::bytecode::ResidualProgram {
                 mask | register_bit(register)
             })
     }
-}
-
-/// Records which functions liveness covers and each covered one's entry bound, each solved once
-/// from its own code (a test helper: a lowered function records its roots where it is lowered).
-#[cfg(test)]
-pub(crate) fn mark_register_roots<'a>(
-    functions: impl IntoIterator<Item = &'a mut Function>,
-    methods: &(impl MethodArguments + ?Sized),
-    fields: &[FieldSite],
-    superinstructions: &[Superinstruction],
-) {
-    for function in functions {
-        let solved = analyze(function, methods, fields, superinstructions);
-        function.register_roots =
-            register_roots_from(function, methods, fields, superinstructions, solved);
-    }
-}
-
-/// `function`'s register roots, given the live sets `solved` that the lowering solved for `function`
-/// as it stands (`analyze`, `None` where it was not solved). The entry bound and the masks are both
-/// built from `solved`, so the function is solved once; the masks are kept for the first mask ask
-/// where a collection would keep them (`RegisterRoots::keep_solved`). Otherwise the bound and the
-/// masks are derived on first ask from the program's tables (`ResidualProgram::entry_fill`,
-/// `ResidualProgram::shared_register_root_masks`), so a function nothing activates or collects is
-/// never analysed.
-pub(crate) fn register_roots_from(
-    function: &Function,
-    methods: &(impl MethodArguments + ?Sized),
-    fields: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    solved: Option<Vec<RegisterSet>>,
-) -> crate::bytecode::RegisterRoots {
-    // `RegisterMasks::of` declines over the budget and solves windows past the root map's width.
-    let Some(live) =
-        solved.filter(|_| budget::admits(function) && function.registers <= ROOT_MAP_REGISTERS)
-    else {
-        return crate::bytecode::RegisterRoots::new(true);
-    };
-    debug_assert!(
-        analyze(function, methods, fields, superinstructions).as_ref() == Some(&live),
-        "the solved live sets match the code"
-    );
-    let masks = RegisterMasks::new(live);
-    let entry = entry_live(function, &masks);
-    crate::bytecode::RegisterRoots::with_solved(
-        entry,
-        (!RegisterMasks::too_large_to_keep(function)).then_some(masks),
-    )
-}
-
-/// The entry bound of a function whose bound is derived on its first activation: the masks it
-/// solves are kept for the first mask ask where a collection would keep them, so that ask does
-/// not solve the function again.
-pub(crate) fn derive_entry_live_keeping(
-    function: &Function,
-    methods: &(impl MethodArguments + ?Sized),
-    fields: &[FieldSite],
-    superinstructions: &[Superinstruction],
-) -> u16 {
-    let Some(masks) = RegisterMasks::of(function, methods, fields, superinstructions) else {
-        return crate::bytecode::RegisterRoots::ALL_LIVE_AT_ENTRY;
-    };
-    let entry = entry_live(function, &masks);
-    if !RegisterMasks::too_large_to_keep(function) {
-        function.register_roots.keep_solved(masks);
-    }
-    entry
-}
-
-/// `function`'s live registers before each instruction, solved at the width `M`, which holds
-/// every one of its registers.
-pub(super) fn live_masks<M: LiveMask>(
-    function: &Function,
-    methods: &(impl MethodArguments + ?Sized),
-    fields: &[FieldSite],
-    superinstructions: &[Superinstruction],
-) -> Vec<M> {
-    let narrow =
-        |(read, written): (RegisterSet, RegisterSet)| (M::narrow(read), M::narrow(written));
-    let transfers: Vec<_> = function
-        .instructions()
-        .map(|instruction| narrow(transfer(instruction, methods, fields, superinstructions)))
-        .collect();
-    analyze_transfers(function, &transfers)
-}
-
-/// One past the highest register `live` holds before `function`'s first instruction, and at
-/// least its parameters' registers, which a tier's entry reads whether or not the body does;
-/// or `RegisterRoots::ALL_LIVE_AT_ENTRY` where its masks bound no register there: a body past
-/// the set's width, or one past the liveness budget, whose collection scans every register.
-fn entry_live(function: &Function, live: &RegisterMasks) -> u16 {
-    if function.registers > ROOT_MAP_REGISTERS || live.is_windowed() {
-        return crate::bytecode::RegisterRoots::ALL_LIVE_AT_ENTRY;
-    }
-    let Some(entry) = live.get(0) else {
-        return crate::bytecode::RegisterRoots::ALL_LIVE_AT_ENTRY;
-    };
-    (0..function.registers)
-        .rev()
-        .find(|&register| register_in(entry, usize::from(register)))
-        .map_or(0, |register| register + 1)
-        .max(function.params)
 }
 
 /// Whether the `Call` `instruction` at `pc` writes its result to a register (no result flags)
@@ -264,6 +166,115 @@ pub(super) fn live_out(
             output | live.get(successor).copied().unwrap_or_default()
         })
 }
+
+/// The transfer of an op whose field layout alone decides it: each of A, B and C a register
+/// it reads, writes or both, or a field naming no register; no register window or pair,
+/// operand, field base, optional register, numeric local target, method site or
+/// superinstruction (`uses`, `definitions`). Most instructions are of such ops.
+#[derive(Clone, Copy)]
+struct FixedTransfer {
+    /// The fields, in `InstructionField::ALL` order, whose register the op reads.
+    reads: [bool; 3],
+    /// The fields, in that order, whose register the op writes.
+    writes: [bool; 3],
+    reads_result: bool,
+    has_result: bool,
+}
+
+/// Whether `op`'s immediate is a packed operand pair or window, or an indexed one whose reads
+/// are not fixed.
+const fn has_packed_or_indexed_immediate(op: Op) -> bool {
+    op.immediate_layout().packs_registers()
+        || matches!(
+            op.immediate_role(),
+            ImmediateRole::MethodSiteIndex | ImmediateRole::SuperinstructionIndex
+        )
+}
+
+impl FixedTransfer {
+    /// `op`'s fixed transfer, when its layout decides one.
+    const fn of(op: Op) -> Option<Self> {
+        if has_packed_or_indexed_immediate(op) {
+            return None;
+        }
+        let mut reads = [false; 3];
+        let mut writes = [false; 3];
+        let mut index = 0;
+        while index < InstructionField::ALL.len() {
+            let layout = op.field_layout(InstructionField::ALL[index]);
+            match layout {
+                FieldLayout::RegisterWindowBase
+                | FieldLayout::Operand
+                | FieldLayout::NumericIndexOperand
+                | FieldLayout::FieldBase
+                | FieldLayout::OptionalRegister
+                | FieldLayout::OptionalReadRegister
+                | FieldLayout::ConstructArguments
+                | FieldLayout::NumericLocalTarget => return None,
+                _ => {}
+            }
+            reads[index] = layout.reads_register();
+            writes[index] = layout.writes_register();
+            index += 1;
+        }
+        Some(Self {
+            reads,
+            writes,
+            reads_result: op.result_layout().reads_result_register(),
+            has_result: op.has_result_register(),
+        })
+    }
+
+    /// The registers of `instruction`'s fields that `flags` marks.
+    #[inline(always)]
+    fn registers(instruction: WideInstruction, flags: [bool; 3]) -> RegisterSet {
+        let mut set = RegisterSet::default();
+        let mut index = 0;
+        while index < flags.len() {
+            if flags[index] {
+                set |= register_bit(instruction.field_value(InstructionField::ALL[index]));
+            }
+            index += 1;
+        }
+        set
+    }
+
+    #[inline(always)]
+    fn uses(self, instruction: WideInstruction) -> RegisterSet {
+        let result = if self.reads_result {
+            register_bit(instruction.result_register())
+        } else {
+            RegisterSet::default()
+        };
+        Self::registers(instruction, self.reads) | result
+    }
+
+    #[inline(always)]
+    fn definitions(self, instruction: WideInstruction) -> RegisterSet {
+        let result = if self.has_result
+            && !instruction.returns_from_frame()
+            && !instruction.writes_numeric_local()
+        {
+            register_bit(instruction.result_register())
+        } else {
+            RegisterSet::default()
+        };
+        Self::registers(instruction, self.writes) | result
+    }
+}
+
+/// `FixedTransfer::of` of every op, by op.
+const FIXED_TRANSFERS: [Option<FixedTransfer>; Op::COUNT] = {
+    let mut table = [None; Op::COUNT];
+    let mut index = 0;
+    while index < Op::COUNT {
+        if let Some(op) = Op::from_index(index) {
+            table[index] = FixedTransfer::of(op);
+        }
+        index += 1;
+    }
+    table
+};
 
 pub(super) fn uses(
     instruction: WideInstruction,

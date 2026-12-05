@@ -317,8 +317,7 @@ impl ClosureReads {
         let Some(reads) = closure.reads.as_deref() else {
             return EnvironmentDemand::Whole;
         };
-        let Some((owner, owner_reads, lexical_this)) = self.demand_owner(function, distance)
-        else {
+        let Some((owner, owner_reads, lexical_this)) = self.demand_owner(function, distance) else {
             return EnvironmentDemand::Whole;
         };
         let start = reads.partition_point(|&(at, _)| at < distance);

@@ -135,4 +135,3 @@ fn read_handler(input: &mut BinaryReader<'_>) -> Result<Handler, String> {
         with_depth,
     })
 }
-
