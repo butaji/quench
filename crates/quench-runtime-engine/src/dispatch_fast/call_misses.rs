@@ -1,0 +1,265 @@
+//! Call misses: the slow paths of function, native and spread calls.
+
+use super::*;
+
+script_handler! {
+    /// `new Array(...values)` of an intrinsic `Array`, which allocates without running guest
+    /// code: the array of the values passed, or for one Number argument the array of that
+    /// length (`Vm::array_of_length`), with the callee's own `prototype`. An invalid length,
+    /// and any other construction, take the general path.
+    #[inline(never)]
+    pub(super) fn native_construct_miss<>(cx, r, ip, i, view) {
+        let vm = unsafe { vm(cx) };
+        let callee = r.get(i.b);
+        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        match vm.function_record(callee) {
+            Some(FunctionRecord { kind: FunctionKind::User(..), .. }) => {
+                if let Some(parent) = super_forwarded_parent_in_lane(vm, callee) {
+                    resume!(cx, construct_forwarded_parent_in_lane(cx, r, ip, i, callee, parent));
+                }
+                if let Some(this) = super_construction(cx, r, i, callee) {
+                    // Allocating the receiver can make a collection due.
+                    note_allocation(vm);
+                    if returns {
+                        resume!(cx, return_constructed_in_lane(cx, ip, this))
+                    }
+                    r.set(i.a, this);
+                    next!(cx, r, following(ip), Carried::script_in(cx, view))
+                }
+                return frame_construct_in_lane(cx, r, ip, i);
+            }
+            Some(FunctionRecord { kind: FunctionKind::Native(native), .. })
+                if native.constructs_from_lane() && !returns =>
+            {
+                let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
+                // SAFETY: the construction's window is registers of the running function.
+                let args = unsafe { std::slice::from_raw_parts(r.0.add(usize::from(i.c)), argc) };
+                let Some(value) = construct_native_in_lane(cx, ip, callee, callee, args) else {
+                    return exit(ip);
+                };
+                // The construction ran from the innermost frame, whose registers are the lane's.
+                let r = unsafe { (*cx).registers };
+                r.set(i.a, value);
+                next!(cx, r, following(ip), Carried::script_in(cx, view))
+            }
+            _ => {}
+        }
+        if returns && !vm.lane_stack.has_frames() {
+            return exit(ip);
+        }
+        let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
+        // SAFETY: the construction's window is registers of the running function.
+        let args = unsafe { std::slice::from_raw_parts(r.0.add(usize::from(i.c)), argc) };
+        let Some(array) = vm.intrinsic_array_construction(callee, args) else {
+            return exit(ip);
+        };
+        note_allocation(vm);
+        if returns {
+            let Some(resumed) = complete_activation_in_lane(cx, ip, array) else {
+                unreachable!("a returning lane construction has an activation caller");
+            };
+            resume!(cx, resumed)
+        }
+        r.set(i.a, array);
+        next!(cx, r, following(ip), Carried::script_in(cx, view))
+    }
+}
+
+script_handler! {
+    /// A call that forwards without an observable step of its own (`Vm::forwarded_call`):
+    /// `f.call(thisArg, ...args)`, a bound function without bound arguments, or an
+    /// uncurried builtin (`uncurryThis(f)(thisArg, ...args)`). A frameless target's
+    /// activation is the one `script_call_prove_miss` makes, and a native runs as
+    /// `native_call_miss` runs it, with the forwarded receiver and arguments. Any other
+    /// takes the general path.
+    #[inline(never)]
+    pub(super) fn function_call_miss<>(cx, r, ip, i, view) {
+        let vm = unsafe { vm(cx) };
+        // SAFETY: the call's window is registers of the running function, which the
+        // activation or native call copies before anything can move them.
+        let window = unsafe { call_window_in_lane(r, i) };
+        // `f.call(thisArg, ...args)` of a callee the site linked (`forwarded_target_in_lane`):
+        // the forwarding is one step, so its activation needs no walk of `forwarded_call`.
+        // SAFETY: a call record's operand is `call`.
+        let link = unsafe { (*ip).operand.call.memo } as usize;
+        if vm.script_call_holds(link, r.get(i.c)) && matches!(vm.function_record(r.get(i.b)), Some(FunctionRecord { kind: FunctionKind::Native(Native::FunctionCall), .. })) {
+            if unsafe { (*cx).tiers_run } { note_forwarded_in_lane(vm, i, r.get(i.b), r.get(i.c)); }
+            let (receiver, args) = window.split_first().map_or((Value::UNDEFINED, &[][..]), |(first, rest)| (*first, rest));
+            resume!(cx, function_call_activation_in_lane(cx, r, ip, i, r.get(i.c), receiver, args))
+        }
+        // The bound function the lane last called (`LaneStack::bound_call`), its words read once: with bound
+        // arguments, their call; without, and with tiers off, its target's activation where the site linked it.
+        if let Some((bound, target, this, list)) = vm.lane_stack.bound_call && bound == r.get(i.b) {
+            if !list.is_undefined() { resume!(cx, bound_arguments_call_in_lane(cx, r, ip, i)); }
+            if vm.script_call_holds(link, target) && !unsafe { (*cx).tiers_run } { resume!(cx, function_call_activation_in_lane(cx, r, ip, i, target, this, window)) }
+        }
+        let Some(quench_runtime::vm::function::Forwarded { callee, receiver, args, kind, through_call }) = vm.forwarded_call(r.get(i.b), r.get(i.c), window) else {
+            resume!(cx, bound_arguments_call_in_lane(cx, r, ip, i));
+        };
+        if through_call && unsafe { (*cx).tiers_run } { note_forwarded_in_lane(vm, i, r.get(i.b), callee); }
+        if let Some(FunctionKind::Native(native)) = kind {
+            if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 && !returning_call_admitted(cx) { return exit(ip); }
+            let value = native_value_in_lane(cx, ip, i, native, callee, receiver, args);
+            resume!(cx, native_complete_in_lane(cx, ip, i, value));
+        }
+        if matches!(kind, Some(FunctionKind::User(..))) { remember_bound_call_in_lane(vm, r.get(i.b)); }
+        resume!(cx, function_call_activation_in_lane(cx, r, ip, i, callee, receiver, args))
+    }
+}
+
+/// The values a frame call passes its callee (`push_frame_call_in_lane`).
+#[derive(Clone, Copy)]
+pub(super) enum FrameCallArguments<'a> {
+    /// The call window's values past its first `skip` (a forwarded call's own arguments),
+    /// read again once the caller is a frame.
+    Window(usize),
+    /// Values the caller copied out, as an applied list's elements.
+    List(&'a [Value]),
+}
+
+script_handler! {
+    /// A `Call` of `Array.prototype.push` or `pop` on a dense array (`Vm::array_push_dense`,
+    /// `Vm::array_pop_dense`), which completes without calling out or allocating cells, or
+    /// of a string method that runs no guest code (`Vm::pure_string_method_call`), or of a
+    /// native the running frame calls in place (`call_native_in_lane`); out of line, so script
+    /// calls keep their code. Any other call takes the general path.
+    #[inline(never)]
+    pub(super) fn native_call_miss<>(cx, r, ip, i, view) {
+        let vm = unsafe { vm(cx) };
+        // The callee's kind, read once: a call changes no function record before it runs.
+        let native = match vm.function_record(r.get(i.b)) {
+            Some(FunctionRecord {
+                kind: FunctionKind::Native(native),
+                ..
+            }) => *native,
+            _ => sibling!(frame_call_in_lane, r, ip, Carried::script_in(cx, view)),
+        };
+        if matches!(native, Native::FunctionCall | Native::FunctionBoundCall) {
+            sibling!(function_call_miss, r, ip, Carried::script_in(cx, view))
+        }
+        if matches!(native, Native::FunctionApply | Native::ReflectApply) {
+            sibling!(apply_call_miss, r, ip, Carried::script_in(cx, view))
+        }
+        if native == Native::ReflectGet {
+            sibling!(reflect_get_call_handler(), r, ip, Carried::script_in(cx, view))
+        }
+        if native == Native::AsyncGeneratorNext
+            && let Some(resumed) = async_requests::async_generator_next_in_lane(cx, r, ip, i)
+        {
+            resume!(cx, resumed)
+        }
+        if native == Native::AsyncGeneratorThrow
+            && let Some(resumed) = async_requests::async_generator_throw_in_lane(cx, r, ip, i)
+        {
+            resume!(cx, resumed)
+        }
+        if native == Native::WasmExportedFunction
+            && let Some(resumed) = lane_wasm_export_frame(cx, r, ip, i)
+        {
+            resume!(cx, resumed)
+        }
+        resume!(cx, native_call_value_in_lane(cx, r, ip, i, native))
+    }
+}
+
+script_handler! {
+    /// `native_call_miss` of `Function.prototype.apply` or `Reflect.apply`: the applied
+    /// function's activation where its list allows one (`apply_activation_in_lane`), else the
+    /// native's call. Apart, since the activation's result is a stack temporary of the
+    /// handler that makes it, whose dispatch then is a call, not a sibling jump.
+    #[inline(never)]
+    pub(super) fn apply_call_miss<>(cx, r, ip, i, view) {
+        let Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) =
+            (unsafe { vm(cx) }).function_record(r.get(i.b))
+        else {
+            unreachable!("native_call_miss routes only a native apply here");
+        };
+        let native = *native;
+        if let Some(activation) = apply_activation_in_lane(cx, r, ip, i, native) {
+            return match activation {
+                Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
+                Err(next) => next,
+            };
+        }
+        resume!(cx, native_call_value_in_lane(cx, r, ip, i, native))
+    }
+}
+
+script_handler! {
+    /// A call of one spread (`CallSpread`), whose window holds the iterable: an intact array
+    /// (`Vm::array_iteration_intact`) of present own data elements (`present_dense_elements`)
+    /// passes them, which iterating it would yield and the activation copies, as a spread call's argument array
+    /// (`list_activation_in_lane`); any other iterable takes the general path, which builds it.
+    #[inline(never)]
+    pub(super) fn call_spread_miss<>(cx, r, ip, i, view) {
+        let list = r.get(ImmediateLayout::call_window_base(i.imm()));
+        let Some(length) = (unsafe { vm(cx) }).intact_spread_length(list) else {
+            if let Some(resumed) = list_calls::spread_set_native_call_in_lane(cx, ip, i, r.get(i.b), r.get(i.c), list) {
+                resume!(cx, resumed)
+            }
+            return exit(ip);
+        };
+        if let Some((registers, base)) = spread_linked_call_in_lane(cx, r, ip, i, list, length) {
+            next!(cx, registers, base, Carried::script_in(cx, view))
+        }
+        if let Some(resumed) = spread_native_call_in_lane(cx, ip, i, r.get(i.b), r.get(i.c), list) {
+            resume!(cx, resumed)
+        }
+        match list_activation_in_lane(cx, r, ip, i, r.get(i.b), r.get(i.c), list, Some(length)) {
+            Some(Ok((registers, base))) => next!(cx, registers, base, Carried::script_in(cx, view)),
+            Some(Err(next)) => next,
+            None => exit(ip),
+        }
+    }
+}
+
+script_handler! {
+    /// A spread call (`CallArray`), whose window holds the argument array the spread built:
+    /// the callee's activation with its elements, as an applied call's
+    /// (`list_activation_in_lane`); any other call takes the general path.
+    #[inline(never)]
+    pub(super) fn call_array_miss<>(cx, r, ip, i, view) {
+        let list = r.get(ImmediateLayout::call_window_base(i.imm()));
+        let Some(length) = (unsafe { vm(cx) }).dense_list_length(list) else {
+            return exit(ip);
+        };
+        match list_activation_in_lane(cx, r, ip, i, r.get(i.b), r.get(i.c), list, Some(length)) {
+            Some(Ok((registers, base))) => next!(cx, registers, base, Carried::script_in(cx, view)),
+            Some(Err(next)) => next,
+            None => exit(ip),
+        }
+    }
+}
+
+/// Values an applied frame call copies out without allocating their list.
+pub(super) const FRAME_CALL_INLINE_ARGUMENTS: usize = 8;
+
+script_handler! {
+    /// `CallRest`: the spread of a rest parameter kept as a view. Its window holds the rest
+    /// register; `undefined` there means the keeping activation's entry kept the values passed,
+    /// which, while array iteration is intact, a linked callee takes in place
+    /// (`passed_linked_call_in_lane`) with no array made. Otherwise the rest array they make is
+    /// put in the window and the call is `call_spread_miss`'s, an array spread as any.
+    #[inline(never)]
+    pub(super) fn call_rest_miss<>(cx, r, ip, i, view) {
+        let window = ImmediateLayout::call_window_base(i.imm());
+        if r.get(window) == Value::UNDEFINED
+            && let Some((argc, function)) = unsafe { keeping_activation_in_lane(cx) }
+        {
+            let vm = unsafe { vm(cx) };
+            let body = unsafe { &*(*cx).code }.function(function as usize);
+            let fixed = body.params - 1;
+            let count = argc.saturating_sub(fixed);
+            // SAFETY: the keeping activation keeps its `argc` values after its registers.
+            let kept = unsafe { r.0.add(usize::from(body.registers) + usize::from(fixed)).cast_const() };
+            if vm.fresh_array_iteration_intact()
+                && let Some((registers, base)) = passed_linked_call_in_lane(cx, r, ip, i, kept, count, count)
+            {
+                next!(cx, registers, base, Carried::script_in(cx, view))
+            }
+            let rest = vm.rest_parameter_array(unsafe { std::slice::from_raw_parts(kept, usize::from(count)) });
+            r.set(window, rest);
+        }
+        sibling!(call_spread_miss, r, ip, view)
+    }
+}

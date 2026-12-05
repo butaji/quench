@@ -1,0 +1,64 @@
+//! Loop continuation: the lane loop exit and its continuation state.
+
+use super::*;
+
+#[quench_macros::ext(DispatchFastVm)]
+impl Vm {
+    /// `LaneStack::unprove_view_entries` on every lane stack that may run again: the live one,
+    /// the parked runs' (`nested_lane_run`) and the spares, whose entries a later run of the
+    /// same generation admits.
+    #[cold]
+    #[inline(never)]
+    fn unprove_view_entries(&mut self, view: &LaneView) {
+        let view = std::ptr::from_ref(view);
+        self.lane_stack.unprove_view_entries(view);
+        for parked in &mut self.lane_roots {
+            parked.stack.unprove_view_entries(view);
+        }
+        for spare in &mut self.spare_lane_stacks {
+            spare.unprove_view_entries(view);
+        }
+    }
+}
+
+/// Restore the semantic header at the event that replaces its native owner.
+/// `LoopSite::header_handler` of a retired site (`loop_retire_in_lane`): no record, so the site
+/// never holds its header again.
+pub(crate) const RETIRED_HEADER: *const () = std::ptr::without_provenance(1);
+
+/// Where the lane goes after a loop site's native attempt.
+pub(crate) enum LoopContinuation {
+    /// Take the backward jump in the interpreter.
+    Jump,
+    Resume(u32),
+    /// The general path executes the instruction at this PC.
+    Exit(u32),
+    /// The general path executes callee PC `pc` of inlined frame `frame`, in the activation
+    /// its call makes (`LaneExit::Inlined`).
+    Inlined {
+        frame: usize,
+        pc: u32,
+    },
+    /// Native code of a stitched region left inside an inlined callee, and the lane recovered the
+    /// activations around it (`inlined_continuation_in_lane`).
+    Recovered(LaneBodyLeft),
+    /// The backward jump's safepoint ends the execution termination stopped.
+    Safepoint,
+    /// The region's code compiles: take the jump, which declines nothing.
+    Compiling,
+    /// The region completed its activation with this value at this record.
+    Completed(u32, Value),
+    /// The region raised the exception in `Vm::lane_raised` at this record: unwind from it.
+    Threw(u32),
+    /// A call activated the callee's lane body: leave the run in that activation.
+    Callee,
+}
+
+script_handler! {
+    /// f64 square root: an arithmetic operator, so a NaN operand matters
+    /// only as a NaN (see `float_bits64`), and its result is held in place.
+    pub(super) fn f64_sqrt_miss<ACC: u8>(cx, r, ip, i, view) {
+        let input = f64::from_bits(read::<ACC, ACC_B>(r, i.b, view).float_bits64());
+        produce!(cx, r, ip, i.a, Value::from_float_bits64(input.sqrt().to_bits()), view)
+    }
+}

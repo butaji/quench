@@ -25,8 +25,7 @@ pub(super) fn activate_gathering_in_lane(
 ) -> Result<(Registers, Ip), Ip> {
     let vm = unsafe { vm(cx) };
     // SAFETY: `ip` is a record of the running view.
-    let i = unsafe { &*ip };
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let returns = unsafe { (*ip).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
     if (returns && !returning_call_admitted(cx)) || vm.with_scope_entered {
         return Err(exit(ip));
     }
@@ -66,7 +65,30 @@ fn rest_view_activation_in_lane(
     let fixed = target.params - 1;
     let callee_registers = fill_window_in_lane(vm, target, passed, argc.min(fixed));
     callee_registers.set(fixed, Value::UNDEFINED);
-    let count = usize::from(target.registers);
+    keep_rest_view_values(vm, callee_registers, usize::from(target.registers), passed, argc);
+    enter_window_in_lane::<false, false>(
+        cx,
+        r,
+        ip,
+        target,
+        callee_registers,
+        argc,
+        this,
+        false,
+        None,
+        Some(target.registers),
+    )
+}
+
+/// Keeps the `argc` values at `passed` past the `count` registers of the window `callee_registers`
+/// (`keep_passed`), and makes them the top of the lane stack.
+fn keep_rest_view_values(
+    vm: &mut Vm,
+    callee_registers: Registers,
+    count: usize,
+    passed: *const Value,
+    argc: u16,
+) {
     // SAFETY: the room `activate_gathering_in_lane` checked holds the kept values past the window.
     unsafe {
         quench_runtime::staged::call_keeping::keep_passed(
@@ -81,18 +103,6 @@ fn rest_view_activation_in_lane(
                 .add(count + usize::from(argc) + lane_values::CONTEXT),
         );
     }
-    enter_window_in_lane::<false, false>(
-        cx,
-        r,
-        ip,
-        target,
-        callee_registers,
-        argc,
-        this,
-        false,
-        None,
-        Some(target.registers),
-    )
 }
 
 /// `activate_gathering_in_lane` of a rest array: the rest parameter's register holds the array of the
@@ -210,6 +220,29 @@ pub(super) fn construct_keeping_activation_in_lane(
         return Err(Some(exit(ip)));
     };
     note_allocation(vm);
+    activate_constructed_in_lane(cx, r, ip, i, callee, target, plan, this, finishes)
+}
+
+/// The script target `callee` constructs with, when it constructs and forwards: matched rather than
+/// filtered, as the combinators moved the target through copies.
+fn constructing_forwarder_in_lane(cx: *mut LaneContext, callee: Value) -> Option<ScriptCallTarget> {
+    let target = script_target_in_lane(cx, callee)?;
+    (target.constructs() && target.forwards()).then_some(target)
+}
+
+/// The activation of `callee`'s construction with the receiver `this`, from its constructing
+/// forwarder `target`: the forwarded method `forwarded_target_in_lane` resolves, else `target` itself.
+fn activate_constructed_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    callee: Value,
+    target: ScriptCallTarget,
+    plan: Option<ConstructPlan>,
+    this: Value,
+    finishes: bool,
+) -> Result<KeepingConstruction, Option<Ip>> {
     match forwarded_target_in_lane(cx, callee, target, this, plan.as_ref()) {
         Some((forwarded, forwarder)) => activate_forwarded_construction_in_lane(
             cx, r, ip, i, forwarder, &forwarded, this, finishes,
@@ -227,13 +260,6 @@ pub(super) fn construct_keeping_activation_in_lane(
         .map(|(registers, base)| KeepingConstruction::Activated(registers, base))
         .map_err(Some),
     }
-}
-
-/// The script target `callee` constructs with, when it constructs and forwards: matched rather than
-/// filtered, as the combinators moved the target through copies.
-fn constructing_forwarder_in_lane(cx: *mut LaneContext, callee: Value) -> Option<ScriptCallTarget> {
-    let target = script_target_in_lane(cx, callee)?;
-    (target.constructs() && target.forwards()).then_some(target)
 }
 
 /// The method a forwarding constructor's body would call on `this` under `plan` (or read afresh,
@@ -264,11 +290,8 @@ fn forwarded_target_in_lane(
     Some((forwarded, forwarder))
 }
 
-/// The activation of a forwarding construction whose forwarded method `forwarded` resolved. A method
-/// that only initializes `this` from its parameters, which the forwarding passes the construction's
-/// arguments as, finishes the receiver with its adds alone where the construction completes in the
-/// lane (`finishes_construction_in_lane`); its body completes with `undefined`, as the forwarding body
-/// then does, so [[Construct]] yields `this`.
+/// The activation of a forwarding construction whose forwarded method `forwarded` resolved: its
+/// initializer's adds may finish the receiver alone, else `forwarded` activates in the forwarder's place.
 fn activate_forwarded_construction_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -280,17 +303,16 @@ fn activate_forwarded_construction_in_lane(
     finishes: bool,
 ) -> Result<KeepingConstruction, Option<Ip>> {
     let vm = unsafe { vm(cx) };
-    if finishes
-        && forwarded.initializes()
-        && finish_forwarded_initializer_in_lane(
-            vm,
-            cx,
-            forwarder.callee,
-            forwarded,
-            this,
-            construct_argument_in_lane(r, i),
-        )
-    {
+    let argument = construct_argument_in_lane(r, i);
+    if finish_forwarded_initializer_in_lane(
+        vm,
+        cx,
+        forwarder.callee,
+        forwarded,
+        this,
+        finishes,
+        argument,
+    ) {
         return Ok(KeepingConstruction::Finished(this));
     }
     note_construct_site(vm, i, forwarder.callee, forwarded);
@@ -308,16 +330,22 @@ fn activate_forwarded_construction_in_lane(
     .map_err(Some)
 }
 
-/// Whether the forwarded initializer `forwarded`'s adds finish `this`, a receiver of `callee`'s
-/// construction, with the fields they gave recorded in `callee`'s plan (`record_forwarded_fields_in_lane`).
+/// Whether the adds of the forwarded initializer `forwarded` finish `this`, the receiver of `callee`'s
+/// construction, when the construction finishes in the lane. A method that only initializes `this`
+/// from its parameters is the one forwarded; its body completes with `undefined`, as the forwarding
+/// body does, so [[Construct]] yields `this`. The fields the adds gave are recorded in `callee`'s plan.
 fn finish_forwarded_initializer_in_lane(
     vm: &mut Vm,
     cx: *mut LaneContext,
     callee: Value,
     forwarded: &ScriptCallTarget,
     this: Value,
+    finishes: bool,
     argument: impl Fn(u16) -> Value,
 ) -> bool {
+    if !(finishes && forwarded.initializes()) {
+        return false;
+    }
     // SAFETY: the context's program outlives the lane run, and the forwarded target is one of its
     // functions (`script_target_in_lane`).
     let code = unsafe { &*(*cx).code };
