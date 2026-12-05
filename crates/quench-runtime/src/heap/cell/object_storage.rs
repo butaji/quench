@@ -41,46 +41,49 @@ impl Object {
     pub(super) fn extras_mut(&mut self) -> &mut ObjectExtras {
         let extras = match self.extras_pointer() {
             Some(extras) => extras,
-            None => {
-                // The payload word moves into the extras: the inline values, or the storage
-                // position.
-                // Extras hold a wide run's start only: a narrow run's owner widens first
-                // (`access::widen_narrow_run`).
-                assert!(
-                    !self.holds_narrow_run(),
-                    "a narrow run widens before its owner takes extras"
-                );
-                let (inline, arena_start) = if self.meta() & OBJECT_INLINE_STORAGE != 0 {
-                    (Self::unpack_inline(self.payload), 0)
-                } else {
-                    (
-                        [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
-                        self.payload_position(),
-                    )
-                };
-                // An array's word is its backing, which moves into the extras with it.
-                let elements = if self.meta() & OBJECT_ARRAY != 0 {
-                    // SAFETY: without extras, an array's payload word is the backing it owns,
-                    // and the word is overwritten below.
-                    unsafe { super::ArrayElements::from_raw(self.payload) }
-                } else {
-                    super::ArrayElements::new()
-                };
-                self.payload = Self::tag_extras(Box::new(ObjectExtras {
-                    head: ObjectExtrasHead {
-                        inline_properties: DisplacedInline(inline),
-                        arena_start,
-                        elements,
-                    },
-                    ..ObjectExtras::default()
-                }));
-                // Extras are never dropped while the object lives, so the bit only sets.
-                self.set_aux(self.aux() | crate::value_vec::EXTRAS_FORM);
-                self.extras_pointer().expect("extras just installed")
-            }
+            None => self.install_extras(),
         };
         // SAFETY: owned by this object, and `&mut self` makes the borrow unique.
         unsafe { &mut *extras }
+    }
+
+    /// Moves the payload word into new extras, which the object then owns, and returns them.
+    fn install_extras(&mut self) -> *mut ObjectExtras {
+        // The payload word moves into the extras: the inline values, or the storage
+        // position.
+        // Extras hold a wide run's start only: a narrow run's owner widens first
+        // (`access::widen_narrow_run`).
+        assert!(
+            !self.holds_narrow_run(),
+            "a narrow run widens before its owner takes extras"
+        );
+        let (inline, arena_start) = if self.meta() & OBJECT_INLINE_STORAGE != 0 {
+            (Self::unpack_inline(self.payload), 0)
+        } else {
+            (
+                [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
+                self.payload_position(),
+            )
+        };
+        // An array's word is its backing, which moves into the extras with it.
+        let elements = if self.meta() & OBJECT_ARRAY != 0 {
+            // SAFETY: without extras, an array's payload word is the backing it owns,
+            // and the word is overwritten below.
+            unsafe { super::ArrayElements::from_raw(self.payload) }
+        } else {
+            super::ArrayElements::new()
+        };
+        self.payload = Self::tag_extras(Box::new(ObjectExtras {
+            head: ObjectExtrasHead {
+                inline_properties: DisplacedInline(inline),
+                arena_start,
+                elements,
+            },
+            ..ObjectExtras::default()
+        }));
+        // Extras are never dropped while the object lives, so the bit only sets.
+        self.set_aux(self.aux() | crate::value_vec::EXTRAS_FORM);
+        self.extras_pointer().expect("extras just installed")
     }
 
     #[inline]

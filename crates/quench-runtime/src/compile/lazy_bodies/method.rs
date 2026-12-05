@@ -2,8 +2,9 @@
 //! (`ParseOptions::lazy_class_methods`): a first-call stub where its free names are known and
 //! its place lets one compile, else compiled from its text parsed again alone, in a class.
 //! The skim decides no `super`, so a released method's body names none and needs no home.
-use super::{Nesting, is_stand_in, reparse, text_alone};
+use super::{is_stand_in, text_alone};
 use crate::bytecode::Atom;
+use oxc_allocator::Allocator;
 use crate::compile::{Compiler, capture_scope::ScopeChain, class, first_call, replay};
 use oxc_ast::ast::MethodDefinition;
 use oxc_span::{GetSpan, Span};
@@ -62,62 +63,52 @@ impl Compiler<'_> {
             false,
             self.source_type,
         );
+        let mut allocator = self.lazy_arenas.pop().unwrap_or_else(|| super::arena(&text));
+        let id = self.compile_reparsed_method(method, place, span, &text, offset, &allocator);
+        super::release_after(&mut allocator);
+        self.lazy_arenas.push(allocator);
+        id
+    }
+
+    /// `method` compiled from its `text` at `offset` parsed again alone into `allocator`, or
+    /// rejected where that parse does not reproduce it.
+    fn compile_reparsed_method(
+        &mut self,
+        method: &MethodDefinition<'_>,
+        place: MethodPlace<'_>,
+        span: Span,
+        text: &str,
+        offset: u32,
+        allocator: &Allocator,
+    ) -> u32 {
         // Bodies parse lazily past the method's own start, so its own parses whole again.
         let own = offset + (method.value.span.start - span.start);
-        let mut allocator = self
-            .lazy_arenas
-            .pop()
-            .unwrap_or_else(|| super::arena(&text));
-        let saved_names = self.body_type_names();
-        let nesting = if self.replay_target.is_some() {
-            Nesting::Recorded(&self.lazy_bodies)
-        } else {
-            Nesting::Parse(&mut self.first_call.free_names, self.first_call.direct)
-        };
-        let mut reparsed = reparse(
-            &allocator,
-            &text,
-            own,
-            span.start.wrapping_sub(offset),
-            self.source_type,
-            nesting,
-            saved_names,
-        );
-        // The method's declarations join the program's, and it resolves its annotations against the names they were admitted with.
-        let names = match reparsed.as_mut() {
-            Ok(reparsed) => {
-                let declared = std::mem::take(&mut reparsed.declared);
-                let names = declared.type_names.clone();
-                self.declared_types.append(declared);
-                names
-            }
-            Err(_) => None,
-        };
+        let (reparsed, names) =
+            self.reparse_released(allocator, text, own, span.start.wrapping_sub(offset));
         let again = reparsed
             .as_ref()
             .ok()
             .and_then(|reparsed| replay::wrapped_class_method(&reparsed.program))
             .filter(|again| again.value.span == method.value.span && !is_released_method(again));
-        let id = match again {
-            Some(again) => self.with_type_names(names, |this| {
-                this.compile_class_method(
-                    again,
-                    place.source_span,
-                    place.scopes,
-                    place.parent,
-                    None,
-                    None,
-                    false,
-                    place.home_atom,
-                    place.with_depth,
-                )
-            }),
+        match again {
+            Some(again) => self.with_type_names(names, |this| this.compile_parsed_again(again, place)),
             None => self.reject_released_method(method, place),
-        };
-        drop(reparsed);
-        super::release_after(&mut allocator);
-        self.lazy_arenas.push(allocator);
-        id
+        }
+    }
+
+    /// `again`, the method parsed again alone, compiled in the place of the released method.
+    fn compile_parsed_again(&mut self, again: &MethodDefinition<'_>, place: MethodPlace<'_>) -> u32 {
+        self.compile_class_method(
+            again,
+            place.source_span,
+            place.scopes,
+            place.parent,
+            None,
+            None,
+            false,
+            place.home_atom,
+            place.with_depth,
+        )
     }
 
     /// The stand-in of `method`'s body compiled in its place, failing the compilation.

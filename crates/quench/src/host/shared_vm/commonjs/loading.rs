@@ -1,5 +1,6 @@
 //! Loading a CommonJS module: its cache entry, its goal and its record, and the execution that ends the load.
 
+use super::require_call::attach_cached_exports;
 use super::*;
 
 pub(super) fn load(

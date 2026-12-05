@@ -57,6 +57,33 @@ impl Drop for FootprintQuery {
     }
 }
 
+/// The offsets within the segment of its pages the task has resident, or `None` when a page
+/// query fails.
+#[allow(deprecated)] // libc's mach_task_self matches Darwin's public header.
+fn resident_page_offsets(start: *mut u8, size: usize, page: usize) -> Option<Vec<usize>> {
+    let mut offsets = Vec::new();
+    for offset in (0..size).step_by(page) {
+        let mut disposition = 0;
+        let mut references = 0;
+        // SAFETY: query a page within the loaded segment of the current task.
+        let status = unsafe {
+            mach_vm_page_query(
+                libc::mach_task_self(),
+                (start as usize + offset) as u64,
+                &mut disposition,
+                &mut references,
+            )
+        };
+        if status != libc::KERN_SUCCESS {
+            return None;
+        }
+        if disposition & libc::VM_PAGE_QUERY_PAGE_PRESENT != 0 {
+            offsets.push(offset);
+        }
+    }
+    Some(offsets)
+}
+
 #[allow(deprecated)] // libc's dyld declaration matches Darwin's public header.
 pub(super) fn report(phase: &str) {
     if !crate::trace::Channel::CodeResidency.on() {
@@ -89,26 +116,9 @@ pub(super) fn report(phase: &str) {
     let Some(_mode) = FootprintQuery::enter() else {
         return;
     };
-    let mut offsets = Vec::new();
-    for offset in (0..size).step_by(page) {
-        let mut disposition = 0;
-        let mut references = 0;
-        // SAFETY: query a page within the loaded segment of the current task.
-        let status = unsafe {
-            mach_vm_page_query(
-                libc::mach_task_self(),
-                (start as usize + offset) as u64,
-                &mut disposition,
-                &mut references,
-            )
-        };
-        if status != libc::KERN_SUCCESS {
-            return;
-        }
-        if disposition & libc::VM_PAGE_QUERY_PAGE_PRESENT != 0 {
-            offsets.push(offset);
-        }
-    }
+    let Some(offsets) = resident_page_offsets(start, size, page) else {
+        return;
+    };
     eprintln!(
         "{{\"kind\":\"quench-code-residency\",\"phase\":\"{phase}\",\"image_base\":{},\"segment_start\":{},\"segment_bytes\":{size},\"page_bytes\":{page},\"resident_page_offsets\":{offsets:?}}}",
         header as usize, start as usize,

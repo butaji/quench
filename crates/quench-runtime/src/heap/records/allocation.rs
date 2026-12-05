@@ -6,7 +6,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// A dense identity claimed with no value written (the Value tag carries it): its record is
     /// uninitialized, to be written before the next safepoint (`try_insert` writes it at once).
     #[inline(always)]
-    pub(super) fn claim_uninit(&mut self) -> Option<RecordId> {
+    pub(in crate::heap) fn claim_uninit(&mut self) -> Option<RecordId> {
         // The common allocation, inline: an id from the loaded free word, else the next fresh id
         // in a block that exists; `claim_slow` names no value (no address of the caller's stack).
         let id = if self.free_word != 0 {
@@ -32,7 +32,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// `claim_uninit` without its slow path: `None`, with nothing claimed, wherever that would run.
     #[inline(always)]
-    pub(super) fn claim_uninit_quick(&mut self) -> Option<RecordId> {
+    pub(in crate::heap) fn claim_uninit_quick(&mut self) -> Option<RecordId> {
         let id = if self.free_word != 0 {
             self.take_free_word_id()
         } else if self.free_cursor == 0
@@ -55,12 +55,12 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     #[inline(always)]
-    pub(super) fn record_ptr(&mut self, id: RecordId) -> *mut T {
+    pub(in crate::heap) fn record_ptr(&mut self, id: RecordId) -> *mut T {
         unsafe { self.base.as_ptr().add(id as usize).cast::<T>() }
     }
 
     #[inline(always)]
-    pub(super) fn try_insert(&mut self, value: T) -> Result<RecordId, T> {
+    pub(in crate::heap) fn try_insert(&mut self, value: T) -> Result<RecordId, T> {
         let Some(id) = self.claim_uninit() else {
             return Err(value);
         };
@@ -78,7 +78,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// The next id of the cursor's run, bumped (the staged `bump::cursor_take` row): the inline
     /// allocation, with no occupancy write (the refill occupied the run). `None` once spent.
     #[inline(always)]
-    pub(super) fn cursor_take(&mut self) -> Option<RecordId> {
+    pub(in crate::heap) fn cursor_take(&mut self) -> Option<RecordId> {
         let mut stage = crate::staged::Concrete::new(core::ptr::null());
         crate::staged::bump::cursor_take(&mut stage, (&raw mut self.cursor) as u64, ())
             .map(|id| id as RecordId)
@@ -90,7 +90,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// those first), the space is a hole space, or the range is not reserved or full.
     #[cold]
     #[inline(never)]
-    pub(super) fn cursor_refill(&mut self) -> Option<usize> {
+    pub(in crate::heap) fn cursor_refill(&mut self) -> Option<usize> {
         debug_assert!(
             self.cursor.next == self.cursor.limit,
             "a run is refilled once spent"
@@ -120,7 +120,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// Frees the unallocated rest of the cursor's run and empties the cursor, returning how many
     /// ids that was. Every collection calls it first (`Heap::retire_record_cursors`), so occupancy
     /// names only initialized records when the sweep and the marks read it.
-    pub(super) fn retire_cursor(&mut self) -> usize {
+    pub(in crate::heap) fn retire_cursor(&mut self) -> usize {
         let RecordCursor { next, limit } = std::mem::take(&mut self.cursor);
         if next >= limit {
             return 0;
@@ -150,7 +150,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// is the pacing approximation: a run is charged when it is claimed, and the unallocated rest
     /// of it is refunded at the next collection (`retire_cursor`). `None` only where the space is full.
     #[inline(always)]
-    pub(super) fn bump_id(&mut self, allocated: &mut usize) -> Option<RecordId> {
+    pub(in crate::heap) fn bump_id(&mut self, allocated: &mut usize) -> Option<RecordId> {
         match self.cursor_take() {
             Some(id) => Some(id),
             None => self.bump_id_slow(allocated),
@@ -223,7 +223,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// Whether `id` lies in the ids `HOLE` keeps out of use.
     #[inline(always)]
-    pub(super) const fn in_hole(id: RecordId) -> bool {
+    pub(in crate::heap) const fn in_hole(id: RecordId) -> bool {
         HOLE != 0 && id as usize >= HOLE && (id as usize) < HOLE_SPAN_FACTOR * HOLE
     }
 
@@ -256,7 +256,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// Places `value` at `id`, as a snapshot restores it (`crate::snapshot`): ids arrive in
     /// increasing order, each marked (old), as after a full collection; the ids skipped are
     /// reusable once `finish_snapshot_inserts` runs. `false` when the id cannot be placed.
-    pub(super) fn insert_snapshot(&mut self, id: RecordId, value: T) -> bool {
+    pub(in crate::heap) fn insert_snapshot(&mut self, id: RecordId, value: T) -> bool {
         if !self.ensure_reserved()
             || id as usize >= self.reserved
             || id < self.next_id
@@ -283,14 +283,14 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// Makes the ids `insert_snapshot` skipped reusable, scanning down from the high water.
-    pub(super) fn finish_snapshot_inserts(&mut self) {
+    pub(in crate::heap) fn finish_snapshot_inserts(&mut self) {
         self.free_cursor = self.next_id;
         self.free_word = 0;
         self.young_floor = self.next_id;
     }
 
     /// The first id never used: a snapshot restores the space up to it.
-    pub(super) fn high_water_id(&self) -> RecordId {
+    pub(in crate::heap) fn high_water_id(&self) -> RecordId {
         self.next_id
     }
 
@@ -318,7 +318,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// Starts loading record `id`'s first cache line, for a read soon after.
     #[inline(always)]
-    pub(super) fn prefetch(&self, id: RecordId) {
+    pub(in crate::heap) fn prefetch(&self, id: RecordId) {
         // SAFETY: a prefetch reads nothing; the address is within the space's reservation.
         #[cfg(target_arch = "x86_64")]
         unsafe {
@@ -333,7 +333,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// `id` must come from a live direct Value of this record family. Sweep removes the
     /// record only after all weak owners have been pruned.
     #[inline(always)]
-    pub(super) unsafe fn get_live(&self, id: RecordId) -> &T {
+    pub(in crate::heap) unsafe fn get_live(&self, id: RecordId) -> &T {
         debug_assert!(
             self.is_occupied(id),
             "live slot names an initialized record"
@@ -351,7 +351,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// # Safety
     /// As for `get_live_mut_unbarriered`.
     #[inline(always)]
-    pub(super) unsafe fn get_live_mut(
+    pub(in crate::heap) unsafe fn get_live_mut(
         &mut self,
         id: RecordId,
         properties: &crate::value_vec::ValueArena,
@@ -371,7 +371,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// # Safety
     /// As for `get_live_mut_unbarriered`.
     #[inline(always)]
-    pub(super) unsafe fn get_live_mut_storing(
+    pub(in crate::heap) unsafe fn get_live_mut_storing(
         &mut self,
         id: RecordId,
         stored: Value,

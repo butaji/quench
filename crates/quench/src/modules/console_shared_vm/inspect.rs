@@ -2,12 +2,12 @@
 //! or short array of primitives (`inspect_flat`), with `formatValue` and `formatRaw` for each
 //! entry and `groupArrayElements` for long arrays. Anything else is left to the SDK.
 use super::layout::*;
-use super::util_inspect_shared_vm::identifier_key;
 use super::*;
+use crate::modules::util_inspect_shared_vm::identifier_key;
 
 /// `inspectDefaultOptions.maxArrayLength`: longer arrays end in `... n more items`, which this
 /// path leaves to `inspect`.
-const MAX_ARRAY_LENGTH: usize = super::console_format_shared_vm::DEFAULT_MAX_ARRAY_LENGTH;
+const MAX_ARRAY_LENGTH: usize = crate::modules::console_format_shared_vm::DEFAULT_MAX_ARRAY_LENGTH;
 /// `formatPrimitive` splits a string into lines past `kMinLineLength` and past
 /// `breakLength - indentationLvl - STRING_LINE_RESERVE` characters.
 const MIN_LINE_LENGTH: usize = 16;
@@ -120,7 +120,7 @@ fn inspect_container(
     }
     let (open, close) = brackets(array);
     let recurse_times = recurse_times + 1;
-    let Some((mut entries, numeric)) =
+    let Some((entries, numeric)) =
         inspect_members(context, inspection, value, &properties, recurse_times)?
     else {
         return Ok(None);

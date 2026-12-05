@@ -43,11 +43,9 @@ use loading::*;
 use microtask::*;
 use module_record::*;
 use reload::*;
-use require_call::*;
 use resolve_file::*;
 use resolver::*;
 use source_kind::*;
-use startup::*;
 
 pub(crate) use builtin_modules::{
     buffer_module, cares_binding, child_process_module, console_module, crypto_module, dns_module,

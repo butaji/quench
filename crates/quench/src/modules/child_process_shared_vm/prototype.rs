@@ -115,6 +115,21 @@ fn start_spawn(
     completion
 }
 
+/// Runs the started child's lifecycle, which the existing initializer owns (real stream
+/// construction, register_child, output/exit/close dispatch, timeout and abort hooks, stream-close
+/// accounting). Its completion is the errno when the start failed, else zero.
+fn run_spawn_lifecycle(
+    context: &mut NativeContext<'_>,
+    lifecycle: RootId,
+    receiver: RootId,
+    args: &[RootId],
+    errno: RootId,
+    failed: bool,
+) -> Result<RootId, RootedError> {
+    context.call_rooted(lifecycle, receiver, args)?;
+    Ok(if failed { errno } else { context.number(0.0) })
+}
+
 /// The backend's stdio: the options' `stdio` is recorded on the backend, then normalized.
 fn spawn_stdio(
     context: &mut NativeContext<'_>,

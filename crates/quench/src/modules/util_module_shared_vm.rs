@@ -201,7 +201,7 @@ fn export_introspection(c: &mut Context<'_>, module: RootId) -> Result<(), Roote
                 crate::host::shared_vm::operation!("utilInherits"),
             ),
         ],
-    )?;
+    )
 }
 
 /// `log` and `promisify`, with `promisify.custom` shared with the primordials.

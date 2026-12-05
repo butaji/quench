@@ -138,10 +138,23 @@ pub fn enter_leaf<S: Stage>(
     entry: LeafEntry<S::Word>,
     context: LeafContext<S::Word>,
 ) {
-    let frame = Region::Frame.mutable();
     if binds_this(entry.form) {
-        stage.store_u64(frame, window, context_at(frame::CONTEXT_THIS), context.this);
+        stage.store_u64(
+            Region::Frame.mutable(),
+            window,
+            context_at(frame::CONTEXT_THIS),
+            context.this,
+        );
     }
+    store_leaf_record(stage, leaf, entry);
+    if swaps_env(entry.form) {
+        store_context_environment(stage, window, context);
+    }
+}
+
+/// Writes the leaf record's words of `entry` (`LEAF_*_AT`, region `Dispatch`).
+#[inline(always)]
+fn store_leaf_record<S: Stage>(stage: &mut S, leaf: S::Word, entry: LeafEntry<S::Word>) {
     let record = Region::Dispatch.mutable();
     stage.store_u64(record, leaf, LEAF_CALL_AT, entry.call);
     stage.store_u64(
@@ -155,15 +168,24 @@ pub fn enter_leaf<S: Stage>(
     stage.store_u16(record, leaf, LEAF_ARGC_AT, entry.argc);
     let form = stage.constant(u64::from(entry.form));
     stage.store_u8(record, leaf, LEAF_FORM_AT, form);
-    if swaps_env(entry.form) {
-        stage.store_u64(frame, window, context_at(frame::CONTEXT_ENV), context.env);
-        stage.store_u64(
-            frame,
-            window,
-            context_at(frame::CONTEXT_CAPTURE),
-            context.capture,
-        );
-    }
+}
+
+/// Writes the callee window's environment and capture words (`CONTEXT_ENV`/`CONTEXT_CAPTURE`,
+/// region `Frame`) of a form that swaps the environment.
+#[inline(always)]
+fn store_context_environment<S: Stage>(
+    stage: &mut S,
+    window: S::Word,
+    context: LeafContext<S::Word>,
+) {
+    let frame = Region::Frame.mutable();
+    stage.store_u64(frame, window, context_at(frame::CONTEXT_ENV), context.env);
+    stage.store_u64(
+        frame,
+        window,
+        context_at(frame::CONTEXT_CAPTURE),
+        context.capture,
+    );
 }
 
 /// The return of the running leaf whose record is at `leaf`: its caller's call record,

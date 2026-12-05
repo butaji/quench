@@ -5,7 +5,6 @@ use super::args::{
     validate_import_callback, validate_int32,
 };
 use super::context::new_context;
-use super::*;
 use crate::modules::contextify_shared_vm as contextify;
 use crate::modules::js::{Context, arg, get, methods};
 use crate::modules::util_shared_vm::{validate_boolean, validate_string};

@@ -3,9 +3,7 @@
 use super::*;
 use crate::compiled::CompiledProgramOps1 as _;
 
-use super::indirect_call_memory::{
-    module_body, one_page_memory, unit_signature, word_memarg,
-};
+use super::indirect_call_memory::{module_body, one_page_memory, unit_signature, word_memarg};
 
 /// The operators of the nine-parameter callee: it sums its parameters.
 fn spill_callee_operators() -> Vec<Operator<'static>> {

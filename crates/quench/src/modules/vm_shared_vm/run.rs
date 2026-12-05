@@ -2,7 +2,6 @@
 use super::args::{OPTIONS_INDEX, kind};
 use super::context::new_context;
 use super::script::{script_class, script_run_in_context, script_run_in_this_context};
-use super::*;
 use crate::modules::contextify_shared_vm as contextify;
 use crate::modules::js::{Context, arg};
 use quench_runtime::{RootId, RootedError, ValueType};

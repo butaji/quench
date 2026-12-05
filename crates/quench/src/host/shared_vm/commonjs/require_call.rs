@@ -157,7 +157,7 @@ fn cached_entry(context: &mut Context<'_>, key: &str) -> Result<Option<RootId>, 
 }
 
 /// Attaches `parent` to the cached module `cached` and returns its exports.
-fn attach_cached_exports(
+pub(super) fn attach_cached_exports(
     context: &mut Context<'_>,
     parent: RootId,
     cached: RootId,

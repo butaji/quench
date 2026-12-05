@@ -1,6 +1,7 @@
 //! The marks of the kinds a parallel round does not visit inline: iterators, collections,
 //! promises, await states, vectors, environments, symbols, Wasm GC objects and legacy cells
 //! (`ParallelMarkView::mark_rare_value`).
+use super::visit::{Visit, object_roots_sink};
 use super::*;
 
 impl<'heap> ParallelMarkView<'heap> {
@@ -12,22 +13,10 @@ impl<'heap> ParallelMarkView<'heap> {
         &self,
         value: Value,
         reference: HeapReference,
-        work: &mut Vec<Value>,
-        batch: &mut ParallelMarkBatch,
-        parallel_object_roots: Option<&ParallelObjectRootTrace<'_>>,
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
+        visit: &mut Visit<'_>,
     ) {
-        if let Some(kind) = self.mark_rare_kind(
-            value,
-            reference,
-            work,
-            batch,
-            parallel_object_roots,
-            trace_kind,
-            last_proto,
-        ) {
-            batch.count_marked(kind);
+        if let Some(kind) = self.mark_rare_kind(value, reference, visit) {
+            visit.batch.count_marked(kind);
         }
     }
 
@@ -37,59 +26,23 @@ impl<'heap> ParallelMarkView<'heap> {
         &self,
         value: Value,
         reference: HeapReference,
-        work: &mut Vec<Value>,
-        batch: &mut ParallelMarkBatch,
-        parallel_object_roots: Option<&ParallelObjectRootTrace<'_>>,
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
+        visit: &mut Visit<'_>,
     ) -> Option<CellKind> {
         match reference {
-            HeapReference::IteratorRecord(id) => self.mark_rare_iterator(
-                value,
-                id,
-                work,
-                batch,
-                parallel_object_roots,
-                trace_kind,
-                last_proto,
-            ),
-            HeapReference::CollectionRecord(id) => self.mark_rare_collection(
-                value,
-                id,
-                work,
-                batch,
-                parallel_object_roots,
-                trace_kind,
-                last_proto,
-            ),
-            HeapReference::PromiseRecord(id) => self.mark_rare_promise(
-                value,
-                id,
-                work,
-                batch,
-                parallel_object_roots,
-                trace_kind,
-                last_proto,
-            ),
-            HeapReference::AwaitRecord(id) => self.mark_rare_await(id, work),
+            HeapReference::IteratorRecord(id) => self.mark_rare_iterator(value, id, visit),
+            HeapReference::CollectionRecord(id) => self.mark_rare_collection(value, id, visit),
+            HeapReference::PromiseRecord(id) => self.mark_rare_promise(value, id, visit),
+            HeapReference::AwaitRecord(id) => self.mark_rare_await(id, visit.work),
             // A vector holds no heap edges: marking one is the whole visit.
             HeapReference::V128Record(id) => self.mark_rare_vector(id),
-            HeapReference::EnvironmentRecord(id) => {
-                self.mark_rare_environment(value, id, work, batch, last_proto)
-            }
+            HeapReference::EnvironmentRecord(id) => self.mark_rare_environment(value, id, visit),
             // A symbol holds no edges: marking it is the whole visit, and a weak key may wait on it.
-            HeapReference::SymbolRecord(id) => self.mark_rare_symbol(value, id, batch),
+            HeapReference::SymbolRecord(id) => self.mark_rare_symbol(value, id, visit.batch),
             // A Wasm GC object's payload holds the references it keeps: marking it pushes them.
-            HeapReference::WasmGcRecord(id) => self.mark_rare_wasm_gc(value, id, work, batch),
-            HeapReference::LegacySlot(index) => self.mark_rare_legacy_cell(
-                value,
-                index,
-                work,
-                batch,
-                parallel_object_roots,
-                trace_kind,
-                last_proto,
-            ),
+            HeapReference::WasmGcRecord(id) => {
+                self.mark_rare_wasm_gc(value, id, visit.work, visit.batch)
+            }
+            HeapReference::LegacySlot(index) => self.mark_rare_legacy_cell(value, index, visit),
             HeapReference::ObjectRecord(_)
             | HeapReference::ArrayRecord(_)
             | HeapReference::FunctionRecord(_)
@@ -105,28 +58,16 @@ impl<'heap> ParallelMarkView<'heap> {
         &self,
         value: Value,
         id: RecordId,
-        work: &mut Vec<Value>,
-        batch: &mut ParallelMarkBatch,
-        parallel_object_roots: Option<&ParallelObjectRootTrace<'_>>,
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
+        visit: &mut Visit<'_>,
     ) -> Option<CellKind> {
         if !self.iterators.mark_if_new(id) {
             return None;
         }
         // SAFETY: this view just marked the occupied record.
         let iterator = unsafe { self.iterators.get(id) };
-        Heap::object_children(
-            value,
-            &iterator.object,
-            self.properties,
-            work,
-            &mut rare_object_roots(parallel_object_roots, &mut batch.object_roots),
-            trace_kind,
-            last_proto,
-        );
-        Heap::iterator_edges(iterator, work);
-        self.note_marked_key(value, batch);
+        visit.object_children(value, &iterator.object, self.properties);
+        Heap::iterator_edges(iterator, visit.work);
+        self.note_marked_key(value, visit.batch);
         Some(CellKind::Iterator)
     }
 
@@ -135,28 +76,16 @@ impl<'heap> ParallelMarkView<'heap> {
         &self,
         value: Value,
         id: RecordId,
-        work: &mut Vec<Value>,
-        batch: &mut ParallelMarkBatch,
-        parallel_object_roots: Option<&ParallelObjectRootTrace<'_>>,
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
+        visit: &mut Visit<'_>,
     ) -> Option<CellKind> {
         if !self.collections.mark_if_new(id) {
             return None;
         }
         // SAFETY: this view just marked the occupied record.
         let collection = unsafe { self.collections.get(id) };
-        Heap::object_children(
-            value,
-            &collection.object,
-            self.properties,
-            work,
-            &mut rare_object_roots(parallel_object_roots, &mut batch.object_roots),
-            trace_kind,
-            last_proto,
-        );
-        Heap::collection_edges(&collection.entries, work);
-        self.note_marked_key(value, batch);
+        visit.object_children(value, &collection.object, self.properties);
+        Heap::collection_edges(&collection.entries, visit.work);
+        self.note_marked_key(value, visit.batch);
         Some(collection.cell_kind())
     }
 
@@ -165,28 +94,16 @@ impl<'heap> ParallelMarkView<'heap> {
         &self,
         value: Value,
         id: RecordId,
-        work: &mut Vec<Value>,
-        batch: &mut ParallelMarkBatch,
-        parallel_object_roots: Option<&ParallelObjectRootTrace<'_>>,
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
+        visit: &mut Visit<'_>,
     ) -> Option<CellKind> {
         if !self.promises.mark_if_new(id) {
             return None;
         }
         // SAFETY: this view just marked the occupied record.
         let promise = unsafe { self.promises.get(id) };
-        Heap::object_children(
-            value,
-            &promise.object,
-            self.properties,
-            work,
-            &mut rare_object_roots(parallel_object_roots, &mut batch.object_roots),
-            trace_kind,
-            last_proto,
-        );
-        promise.record.append_roots(work);
-        self.note_marked_key(value, batch);
+        visit.object_children(value, &promise.object, self.properties);
+        promise.record.append_roots(visit.work);
+        self.note_marked_key(value, visit.batch);
         Some(CellKind::Object)
     }
 
@@ -214,9 +131,7 @@ impl<'heap> ParallelMarkView<'heap> {
         &self,
         value: Value,
         id: RecordId,
-        work: &mut Vec<Value>,
-        batch: &mut ParallelMarkBatch,
-        last_proto: &mut PushedProtos,
+        visit: &mut Visit<'_>,
     ) -> Option<CellKind> {
         if !self.environments.occupied(id) {
             return None;
@@ -225,13 +140,13 @@ impl<'heap> ParallelMarkView<'heap> {
         let environment = unsafe { self.environments.get(id) };
         // Environments read by what their readers read are traced serially after the round.
         if self.reads_closures || self.projection_function == Some(environment.function) {
-            batch.environments.push(value);
+            visit.batch.environments.push(value);
             return None;
         }
         if !self.environments.mark_if_new(id) {
             return None;
         }
-        Heap::environment_children(environment, work, last_proto);
+        Heap::environment_children(environment, visit.work, visit.last_proto);
         Some(CellKind::Environment)
     }
 
@@ -277,11 +192,7 @@ impl<'heap> ParallelMarkView<'heap> {
         &self,
         value: Value,
         index: u32,
-        work: &mut Vec<Value>,
-        batch: &mut ParallelMarkBatch,
-        parallel_object_roots: Option<&ParallelObjectRootTrace<'_>>,
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
+        visit: &mut Visit<'_>,
     ) -> Option<CellKind> {
         let index = index as usize;
         let Some(cell) = self.cell(index) else {
@@ -294,30 +205,16 @@ impl<'heap> ParallelMarkView<'heap> {
             value,
             cell,
             self.properties,
-            work,
-            &mut rare_object_roots(parallel_object_roots, &mut batch.object_roots),
-            trace_kind,
-            last_proto,
+            visit.work,
+            &mut object_roots_sink(visit.object_roots, &mut visit.batch.object_roots),
+            visit.trace_kind,
+            visit.last_proto,
         );
         if matches!(cell, Cell::WeakMap { .. }) {
-            batch.ephemeron_owners.push(value);
+            visit.batch.ephemeron_owners.push(value);
         } else {
-            self.note_marked_key(value, batch);
+            self.note_marked_key(value, visit.batch);
         }
         Some(Heap::cell_kind(cell))
-    }
-}
-
-/// The object roots a rare kind's visit hands on: to the round's trace when it has one, else to
-/// the batch's deferred list.
-fn rare_object_roots<'a>(
-    parallel: Option<&'a ParallelObjectRootTrace<'_>>,
-    deferred: &'a mut Vec<(Value, u32, bool)>,
-) -> impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>) + 'a {
-    move |kind: GcTraceKind, owner: Value, shape: u32, prototype: bool, roots: &mut Vec<Value>| {
-        match parallel {
-            Some(trace) => trace.append(kind, owner, shape, prototype, roots),
-            None => deferred.push((owner, shape, prototype)),
-        }
     }
 }

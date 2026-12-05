@@ -219,7 +219,7 @@ const THROUGHPUT_SURVIVAL_LIMIT: u32 = SURVIVAL_SCALE * 3 / 4;
 /// budget for every heap cost RayTrace x0.89 of Score (its young generations are all garbage
 /// and a larger one only leaves the caches), where EarleyBoyer, whose minor collections each
 /// marked about 4.8M instructions' worth of survivors, gained.
-const SURVIVING_YOUNG_FROM: u32 = SURVIVAL_SCALE / 4;
+pub(super) const SURVIVING_YOUNG_FROM: u32 = SURVIVAL_SCALE / 4;
 /// Live-set growth between full collections within which a heap counts as steady
 /// (`GenerationalPacing::steady_live_growth`): an eighth. EarleyBoyer's live set after each
 /// full collection moves within 6-10K weight in both directions; a loading jsdom grows
@@ -235,11 +235,11 @@ const STEADY_LIVE_GROWTH: Ratio = Ratio::new(1, 8);
 /// doxbee-async 45 -> 54 (median of 3, Score +6.7%); one against two gave RSS x0.99 more
 /// for doxbee-async's Score x0.94 (one gc-tuning binary, cold, interleaved, x86_64 4 vCPU,
 /// 2026-10-27, v2-cloud-jet).
-const THROUGHPUT_SURVIVING_YOUNG_FACTOR: usize = 2;
+pub(super) const THROUGHPUT_SURVIVING_YOUNG_FACTOR: usize = 2;
 /// The young budget's factor past `SURVIVING_YOUNG_FROM` under memory-first: one, so
 /// memory-first's budget does not widen. Four, on a steady heap, gave EarleyBoyer Score
 /// 4002 -> 4629 at 7328 -> 7740 KiB but RegExp 6316 -> 6932 KiB for no Score (pinned, 7 runs,
 /// 2026-10-26): one warm-up window of RegExp crosses a quarter's survival. Neither requiring
 /// up to four steady full collections nor a steady tolerance up to one live set separates the
 /// two; a survival threshold does only in a 288-320 band, too narrow to hold beyond V8-v7.
-const MEMORY_FIRST_SURVIVING_YOUNG_FACTOR: usize = 1;
+pub(super) const MEMORY_FIRST_SURVIVING_YOUNG_FACTOR: usize = 1;

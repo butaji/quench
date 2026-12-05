@@ -20,7 +20,7 @@ fn encode(value: &str) -> String {
     format!("\"{escaped}\"")
 }
 
-fn serialize(pairs: &Pairs) -> String {
+pub(super) fn serialize(pairs: &Pairs) -> String {
     pairs
         .iter()
         .map(|(name, value)| format!("{name}={}", encode(value)))

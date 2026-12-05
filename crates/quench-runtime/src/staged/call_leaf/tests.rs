@@ -22,13 +22,18 @@ fn a_strict_receiver_always_binds_and_a_sloppy_primitive_never_does() {
     }
 }
 
-/// The record's words and the window's context words, entered, completed and materialized.
-#[test]
-fn a_leaf_enters_completes_and_materializes_through_its_record() {
-    let mut record = [0_u64; 6];
-    let mut window = [0_u64; frame::CONTEXT_WORDS + 2];
+/// The leaf record's address and the window's register 0, the words a capture leaf runs on.
+fn leaf_addresses(
+    record: &mut [u64; 6],
+    window: &mut [u64; frame::CONTEXT_WORDS + 2],
+) -> (u64, u64) {
     let leaf = record.as_mut_ptr() as u64;
     let registers = unsafe { window.as_mut_ptr().add(frame::CONTEXT_WORDS) } as u64;
+    (leaf, registers)
+}
+
+/// Enters a capture leaf on `registers` with the record at `leaf`, passing two values.
+fn enter_capture_leaf(leaf: u64, registers: u64) {
     let entry = LeafEntry {
         call: 11,
         caller_registers: 12,
@@ -48,6 +53,14 @@ fn a_leaf_enters_completes_and_materializes_through_its_record() {
             capture: 23,
         },
     );
+}
+
+#[test]
+fn a_leaf_enters_into_its_record_and_the_window_context() {
+    let mut record = [0_u64; 6];
+    let mut window = [0_u64; frame::CONTEXT_WORDS + 2];
+    let (leaf, registers) = leaf_addresses(&mut record, &mut window);
+    enter_capture_leaf(leaf, registers);
     assert_eq!(&record[..4], &[11, 12, 13, 14]);
     assert_eq!(record[4] & 0xFF_FFFF, 2 | (u64::from(CAPTURE_LEAF) << 16));
     let context = |word: usize| window[frame::CONTEXT_WORDS - word];
@@ -59,6 +72,16 @@ fn a_leaf_enters_completes_and_materializes_through_its_record() {
         ),
         (0, 22, 23)
     );
+}
+
+/// A leaf entered, materialized and completed through its record.
+#[test]
+fn a_leaf_materializes_and_completes_through_its_record() {
+    let mut record = [0_u64; 6];
+    let mut window = [0_u64; frame::CONTEXT_WORDS + 2];
+    let (leaf, registers) = leaf_addresses(&mut record, &mut window);
+    enter_capture_leaf(leaf, registers);
+    let context = |word: usize| window[frame::CONTEXT_WORDS - word];
     materialize_leaf_context(&mut concrete(), registers, CAPTURE_LEAF, Some(31), 32, 33);
     assert_eq!(
         (context(frame::CONTEXT_THIS), context(frame::CONTEXT_ENV)),

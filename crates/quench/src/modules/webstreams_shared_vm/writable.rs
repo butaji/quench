@@ -89,7 +89,7 @@ pub(crate) use controller::{create_writable, error_if_needed};
 pub(crate) use dispatch::member;
 pub(crate) use stream::{
     abort, close, close_queued_or_in_flight, close_with_error_propagation, is_locked, writer,
-    writer_release, writer_write,
+    writer_close, writer_release, writer_write,
 };
 
 pub(crate) fn state(c: &mut Context<'_>, stream: RootId) -> Result<State, RootedError> {

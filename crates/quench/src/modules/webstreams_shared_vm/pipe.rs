@@ -25,7 +25,7 @@ mod watchers;
 pub(crate) use dispatch::member;
 pub(crate) use shutdown::*;
 pub(crate) use steps::*;
-pub(crate) use watchers::*;
+use watchers::*;
 
 members!(
     Member,

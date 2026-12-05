@@ -154,7 +154,8 @@ fn define_listener_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(),
     )?;
     let remove = get(c, prototype, "removeListener")?;
     let key = c.string_rooted("off");
-    c.define_data_property_rooted(prototype, key, remove, true, true, true)
+    c.define_data_property_rooted(prototype, key, remove, true, true, true)?;
+    Ok(())
 }
 
 /// The flow controls (`resume`, `pause`, `wrap`, `iterator`) and the readable accessors.

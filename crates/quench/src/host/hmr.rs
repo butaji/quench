@@ -20,7 +20,7 @@ mod object;
 #[path = "hmr/watch.rs"]
 mod watch;
 
-pub(crate) use accept::{ModuleSystem, accept_plan, rejected};
+pub(crate) use accept::{AcceptPlan, ModuleSystem, accept_plan, rejected};
 pub(crate) use apply::{apply_operation, invoke_accept_callbacks, poll};
 pub(crate) use graph::{HmrState, with_state};
 pub(crate) use hot::{

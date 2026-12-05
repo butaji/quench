@@ -268,13 +268,9 @@ fn nested_construct_store(
     let super::ConstructArguments::Registers(window) = construct.construct_arguments() else {
         return None;
     };
-    // The window is the constants just loaded, in order.
-    (usize::from(window.count) == loaded.len()
-        && loaded
-            .iter()
-            .enumerate()
-            .all(|(index, loaded)| *loaded == window.base + index as Register))
-    .then_some(())?;
+    if !window_holds(window.count, window.base, &loaded) {
+        return None;
+    }
     let store = construct_pc + 1;
     let set = instructions
         .get(store)
@@ -293,6 +289,16 @@ fn nested_construct_store(
         },
         store + 1,
     ))
+}
+
+/// Whether a window of `count` registers from `base` holds `loaded`, in order: the constants
+/// just loaded.
+fn window_holds(count: u16, base: Register, loaded: &[Register]) -> bool {
+    usize::from(count) == loaded.len()
+        && loaded
+            .iter()
+            .enumerate()
+            .all(|(index, loaded)| *loaded == base + index as Register)
 }
 
 /// Whether `instruction` is a construction that takes its callee from `register`, with no

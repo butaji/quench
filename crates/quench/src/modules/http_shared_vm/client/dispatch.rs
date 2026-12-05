@@ -1,7 +1,7 @@
 //! The `httpClient` members, routed to the group that owns each behavior: the request's
 //! lifecycle, its option setters, its socket listeners, and the ticks it schedules.
 
-use super::construct::connection_created_nt;
+use super::connect::connection_created_nt;
 use super::deferred::{defer_to_connect, deferred_call_nt, deferred_on_socket_nt};
 use super::response::{emit_free_nt, request_finish, response_end};
 use super::socket::{

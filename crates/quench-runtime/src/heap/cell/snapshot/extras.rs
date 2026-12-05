@@ -19,10 +19,28 @@ pub(super) fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> Snapsh
         rare,
     } = extras;
     let default_rare = RareExtras::default();
+    let rare = rare.as_deref().unwrap_or(&default_rare);
+    if rare.external_address.is_some() {
+        return Err(SnapshotError::unsupported(
+            "an object whose address an embedder observed",
+        ));
+    }
+    prototype_lookup::write(writer, *lookup);
+    writer.values(&inline_properties.0);
+    writer.u32(*arena_start);
+    write_rare_extras(writer, rare, element_facts)
+}
+
+/// The rare fields of an object's extras, in the order the snapshot holds them.
+fn write_rare_extras(
+    writer: &mut Writer,
+    rare: &RareExtras,
+    element_facts: &ElementFacts,
+) -> SnapshotResult<()> {
     let RareExtras {
         arguments_map,
         brand,
-        external_address,
+        external_address: _,
         boxed_primitive,
         function_realm,
         structured_serialization: serialization,
@@ -33,15 +51,7 @@ pub(super) fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> Snapsh
         // Its code holds no global value; a restored heap runs no lane activation.
         global_values: _,
         window_depth: _,
-    } = rare.as_deref().unwrap_or(&default_rare);
-    if external_address.is_some() {
-        return Err(SnapshotError::unsupported(
-            "an object whose address an embedder observed",
-        ));
-    }
-    prototype_lookup::write(writer, *lookup);
-    writer.values(&inline_properties.0);
-    writer.u32(*arena_start);
+    } = rare;
     writer.bool(arguments_map.is_some());
     if let Some(map) = arguments_map {
         writer.u16s(map);
@@ -110,6 +120,27 @@ pub(super) fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtra
         .ok_or_else(|| SnapshotError("invalid snapshot object brand".into()))?;
     let structured_transfer_forbidden = reader.bool()?;
     let element_facts = read_element_facts(reader)?;
+    let rare = read_rare_extras(reader, arguments_map, brand, structured_transfer_forbidden)?;
+    Ok(ObjectExtras {
+        head: ObjectExtrasHead {
+            inline_properties,
+            arena_start,
+            elements: Default::default(),
+        },
+        prototype_lookup,
+        element_facts,
+        watch: Default::default(),
+        rare: Some(Box::new(rare)),
+    })
+}
+
+/// The rare fields of an object's extras, read in the order `write_rare_extras` writes them.
+fn read_rare_extras(
+    reader: &mut Reader<'_>,
+    arguments_map: Option<Vec<u16>>,
+    brand: ObjectBrand,
+    structured_transfer_forbidden: bool,
+) -> SnapshotResult<RareExtras> {
     let boxed_primitive = reader.option_value()?;
     let function_realm = if reader.bool()? {
         Some(reader.value()?)
@@ -117,6 +148,31 @@ pub(super) fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtra
         None
     };
     let structured_serialization = structured_serialization::read(reader)?;
+    let (module_bindings, deferred_module, stack_data) = read_module_and_stack(reader)?;
+    Ok(RareExtras {
+        arguments_map,
+        brand,
+        external_address: None,
+        boxed_primitive,
+        function_realm,
+        structured_serialization,
+        structured_transfer_forbidden,
+        module_bindings,
+        deferred_module,
+        stack_data,
+        global_values: None,
+        window_depth: None,
+    })
+}
+
+/// The module bindings, deferred module source and stack data that end an object's extras.
+fn read_module_and_stack(
+    reader: &mut Reader<'_>,
+) -> SnapshotResult<(
+    Vec<(Atom, ProgramId, u16)>,
+    Option<crate::ModuleSource>,
+    Option<StackData>,
+)> {
     let module_bindings = read_list(reader, |reader| {
         Ok((
             reader.u32()?,
@@ -134,32 +190,7 @@ pub(super) fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtra
     } else {
         None
     };
-    let rare = RareExtras {
-        arguments_map,
-        brand,
-        external_address: None,
-        boxed_primitive,
-        function_realm,
-        structured_serialization,
-        structured_transfer_forbidden,
-        module_bindings,
-        deferred_module,
-        stack_data,
-        global_values: None,
-        window_depth: None,
-    };
-    let rare = Some(Box::new(rare));
-    Ok(ObjectExtras {
-        head: ObjectExtrasHead {
-            inline_properties,
-            arena_start,
-            elements: Default::default(),
-        },
-        prototype_lookup,
-        element_facts,
-        watch: Default::default(),
-        rare,
-    })
+    Ok((module_bindings, deferred_module, stack_data))
 }
 
 fn write_module_source(writer: &mut Writer, module: &crate::ModuleSource) {

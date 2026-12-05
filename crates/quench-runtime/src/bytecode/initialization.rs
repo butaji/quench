@@ -168,10 +168,7 @@ fn sweep_block(
     state.copy_from_slice(maybe_uninitialized.row(block));
     let mut pc = start;
     while let Some(&instruction) = inputs.decoded.get(pc) {
-        if blocks.interruptible(pc) {
-            abrupt.copy_from_slice(state);
-        }
-        apply_instruction(inputs, instruction, proven, state, abrupt);
+        apply_instruction(inputs, pc, instruction, proven, state, abrupt);
         let mut falls_through = false;
         blocks.successors.at(pc).for_each(|(successor, edge)| {
             if blocks.continues(pc, successor, edge) {
@@ -195,14 +192,19 @@ fn sweep_block(
     changed
 }
 
-/// Applies the slot accesses of one instruction, of each member when it is a superinstruction.
+/// Applies the instruction at `pc` to the states: an abrupt exit takes the state it leaves,
+/// then each slot access of the instruction, or of each member of a superinstruction.
 fn apply_instruction(
     inputs: &SweepInputs,
+    pc: usize,
     instruction: WideInstruction,
     proven: &mut BitSet,
     state: &mut [u64],
     abrupt: &mut [u64],
 ) {
+    if inputs.blocks.interruptible(pc) {
+        abrupt.copy_from_slice(state);
+    }
     let uninitialized_at_entry = inputs.uninitialized_at_entry;
     match instruction.op().immediate_role() {
         ImmediateRole::SuperinstructionIndex => {

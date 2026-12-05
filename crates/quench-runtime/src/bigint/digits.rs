@@ -409,10 +409,10 @@ fn divide_by_divisor(
             quotient[j] = Digit::MAX;
             continue;
         }
-        let (mut estimate, rest) = divisor.div(window[n], window[n - 1], window[n - 2]);
-        let borrow = sub_mul(&mut window[..n - 2], &v[..n - 2], estimate);
+        let (mut estimate, rest) = divisor.div(window[n], window[n - 1], window[n - PAIR_DIGITS]);
+        let borrow = sub_mul(&mut window[..n - PAIR_DIGITS], &v[..n - PAIR_DIGITS], estimate);
         let (rest, borrowed) = rest.overflowing_sub(Wide::from(borrow));
-        (window[n - 2], window[n - 1]) = split(rest);
+        (window[n - PAIR_DIGITS], window[n - 1]) = split(rest);
         if borrowed {
             // The estimate was one too large: add the divisor back once.
             let carry = add_into(&mut window[..n], v);

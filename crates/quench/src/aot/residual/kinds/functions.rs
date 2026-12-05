@@ -138,7 +138,7 @@ fn closure_sets(
 
 /// The functions any closure set of `functions`' kinds or the heap's holds, with their tags (`Analysis::closure_tags`).
 /// While they fit the tag bits a tag is the function's index plus 1, as it always was (`tag_order`).
-fn closure_tags(
+pub(super) fn closure_tags(
     functions: &[Option<FunctionKinds>],
     facts: &super::super::heap::Facts,
 ) -> Result<Vec<(u32, u32)>, String> {

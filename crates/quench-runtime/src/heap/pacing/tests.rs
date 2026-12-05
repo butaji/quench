@@ -1,3 +1,6 @@
+use super::tables::{
+    MEMORY_FIRST_SURVIVING_YOUNG_FACTOR, SURVIVING_YOUNG_FROM, THROUGHPUT_SURVIVING_YOUNG_FACTOR,
+};
 use super::*;
 
 #[test]

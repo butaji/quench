@@ -23,8 +23,7 @@ mod writes;
 
 pub(crate) use event_loop::{has_work, poll};
 pub(crate) use handles::{
-    adopt, bind, construct, fd, has_ref, open, queue, read_start, read_stop, ref_handle,
-    unref_handle,
+    bind, construct, fd, has_ref, open, queue, read_start, read_stop, ref_handle, unref_handle,
 };
 pub(crate) use lifecycle::{close, detach, is_closed};
 pub(crate) use reads::{prepare_read, read_complete};

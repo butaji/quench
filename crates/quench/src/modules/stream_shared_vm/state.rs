@@ -20,7 +20,7 @@ mod highwater;
 mod options;
 
 pub(crate) use accessors::*;
-pub(crate) use fields::*;
+use fields::*;
 pub(crate) use highwater::*;
 pub(crate) use options::*;
 

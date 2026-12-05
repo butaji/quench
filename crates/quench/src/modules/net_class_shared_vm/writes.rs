@@ -1,6 +1,5 @@
 //! The Socket's write, end and destroy members, which forward to the transport operations.
 
-use super::timers::socket_reset_timeout;
 use super::*;
 
 /// `_writev`: writes complete in order, so the last chunk's completion is the flush barrier

@@ -4,7 +4,11 @@ use super::*;
 
 impl Profile {
     /// Prints the allocation variants of the heap and the collector's breakdown.
-    pub(super) fn report_allocation_and_gc(&self, heap: &crate::heap::Heap, gc: &crate::heap::GcProfile) {
+    pub(super) fn report_allocation_and_gc(
+        &self,
+        heap: &crate::heap::Heap,
+        gc: &crate::heap::GcProfile,
+    ) {
         eprintln!(
             "{{\"kind\":\"quench-allocation-variants\",\"counts\":{{{}}}}}",
             heap.allocated_variants()
@@ -102,7 +106,11 @@ impl Profile {
     }
 
     /// Prints the indexed access and array write counters, the dispatch class sizes, and the opening of `opcodes`.
-    pub(super) fn report_dispatch_counters(&self, program: &crate::bytecode::ResidualProgram, program_id: u32) {
+    pub(super) fn report_dispatch_counters(
+        &self,
+        program: &crate::bytecode::ResidualProgram,
+        program_id: u32,
+    ) {
         let numeric_dispatches = program
             .functions
             .iter()

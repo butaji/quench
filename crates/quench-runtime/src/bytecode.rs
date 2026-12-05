@@ -24,7 +24,8 @@ mod internal_bindings;
 mod module_records;
 pub(crate) use declared_types::{
     Declared, DeclaredKind, DeclaredLocal, DeclaredLocalMember, DeclaredMember, DeclaredParameter,
-    DeclaredParameterClass, DeclaredSignature, DeclaredTypes, EnumConstant, SavedTypeName, TOP_LEVEL,
+    DeclaredParameterClass, DeclaredSignature, DeclaredTypes, EnumConstant, SavedTypeName,
+    TOP_LEVEL,
 };
 pub use internal_bindings::*;
 pub use module_records::{
@@ -2213,12 +2214,202 @@ pub(crate) fn wide_entry_mut(wide: &mut [WideInstruction], packed: Instr) -> &mu
 }
 
 /// Whether `record` has no result flags.
-/// One initializer scan's state: the fallback number of each defaulted parameter, the stores
-/// found so far and the temporaries they read.
+/// A body's register layouts, from the most general to the narrowest (`register_layout`).
+#[derive(Clone, Copy)]
+struct RegisterLayout {
+    /// Laid out as its registers whatever kind of function it is.
+    any_kind: bool,
+    ordinary_with_rest: bool,
+    constructs_frameless: bool,
+    ordinary: bool,
+    settles_with_registers: bool,
+}
+
+/// The static facts of a body's activation that its call plan derives from.
+struct ActivationShape {
+    layout: RegisterLayout,
+    in_loop: bool,
+    legacy_reflection: bool,
+    live_parameters: bool,
+    kept_arguments: Option<KeptArguments>,
+    forwards_arguments: bool,
+    addresses_locals: bool,
+    reaches_only_forwarded_arguments: bool,
+}
+
+/// The suspension facts of a body's call plan (`suspension_shape`).
+struct Suspension {
+    environment_activation: bool,
+    suspended_registers: bool,
+    suspended_environment: bool,
+    settles_in_loop: bool,
+}
+
+/// One initializer scan's state: each defaulted parameter's fallback number, the stores found
+/// so far and the temporaries they read.
 struct InitializerScan {
     fallbacks: SmallVec<[Option<f64>; 4]>,
     stores: Vec<InitializerStore>,
     temporaries: initializer_stores::Temporaries,
+}
+
+/// The records an initializer scan reads from `pc` on, with what they are read against.
+#[derive(Clone, Copy)]
+struct ScanCursor<'a> {
+    instructions: &'a [WideInstruction],
+    pc: usize,
+    constants: &'a [Constant],
+    params: u16,
+}
+
+impl<'a> ScanCursor<'a> {
+    /// The `N` records from `pc` on, when that many remain.
+    fn window<const N: usize>(self) -> Option<&'a [WideInstruction; N]> {
+        self.instructions.get(self.pc..)?.first_chunk::<N>()
+    }
+
+    /// The record index `offset` past `pc`, as a jump target.
+    fn target(self, offset: usize) -> u32 {
+        (self.pc + offset) as u32
+    }
+
+    /// The register `register` names when it is a parameter.
+    fn parameter(self, register: Register) -> Option<Register> {
+        (register < self.params).then_some(register)
+    }
+
+    /// The number a primitive `LoadConst` loads.
+    fn number(self, load: &WideInstruction) -> Option<f64> {
+        match self.constants.get(load.constant_index()) {
+            Some(Constant::Number(number)) if load.op() == Op::LoadConst => Some(*number),
+            _ => None,
+        }
+    }
+}
+
+/// Records of the defaulted parameter pattern `if (!p) p = k`: its jump and its constant load.
+const DEFAULTED_PARAMETER_RECORDS: usize = 2;
+/// Records of `this.f = (p ? p : k)`: its jump, copy, skip, load and store.
+const CONDITIONAL_STORE_RECORDS: usize = 5;
+/// The record offset the jump of `this.f = (p ? p : k)` lands on: its constant load.
+const CONDITIONAL_LOAD_OFFSET: usize = 3;
+/// The record offset its skip lands on: its store.
+const CONDITIONAL_STORE_OFFSET: usize = 4;
+
+impl InitializerScan {
+    /// One initializer step at `cursor`: the records it consumed, or `None` where none matches.
+    fn step(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
+        self.defaulted_parameter(cursor)
+            .or_else(|| self.conditional_store(cursor))
+            .or_else(|| self.initializer_store(cursor))
+            .or_else(|| self.temporary_writes(cursor))
+    }
+
+    /// Whether an initializer store already writes parameter `p`.
+    fn stores_parameter(&self, p: Register) -> bool {
+        self.stores
+            .iter()
+            .any(|stored: &InitializerStore| stored.parameter() == Some(p))
+    }
+
+    /// `if (!p) p = k`, before any store of `p`.
+    fn defaulted_parameter(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
+        let [jump, load] = cursor.window::<DEFAULTED_PARAMETER_RECORDS>()?;
+        let p = cursor.parameter(jump.register_a())?;
+        let k = cursor.number(load)?;
+        let unset = self.fallbacks[usize::from(p)].is_none() && !self.stores_parameter(p);
+        (jump.op() == Op::JumpTrue
+            && jump.jump_target() == cursor.target(DEFAULTED_PARAMETER_RECORDS)
+            && load.result_register() == p
+            && unset)
+            .then(|| {
+                self.fallbacks[usize::from(p)] = Some(k);
+                DEFAULTED_PARAMETER_RECORDS
+            })
+    }
+
+    /// `this.f = (p ? p : k)`: a `JumpFalse` of the parameter over its copy into a temporary,
+    /// else the constant's load into it, then the temporary's store.
+    fn conditional_store(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
+        let [jump, copy, skip, load, set] = cursor.window::<CONDITIONAL_STORE_RECORDS>()?;
+        let p = cursor.parameter(jump.register_a())?;
+        let k = cursor.number(load)?;
+        let copied = copy.result_register();
+        let shaped = conditional_jump_shaped(cursor, jump, copy, skip, p)
+            && load.result_register() == copied
+            && set.stores_to_this()
+            && set.register_a() == copied;
+        if !shaped || self.fallbacks[usize::from(p)].is_some() {
+            return None;
+        }
+        self.stores.push(InitializerStore {
+            atom: set.imm(),
+            site: set.c(),
+            value: InitializerValue::Parameter {
+                parameter: p,
+                fallback: Some(k),
+            },
+        });
+        Some(CONDITIONAL_STORE_RECORDS)
+    }
+
+    /// A store of a parameter, which carries its fallback number, or of a temporary.
+    fn initializer_store(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
+        let [set] = cursor.window::<1>()?;
+        if !set.stores_to_this() {
+            return None;
+        }
+        let value = match cursor.parameter(set.register_a()) {
+            Some(p) => InitializerValue::Parameter {
+                parameter: p,
+                fallback: self.fallbacks[usize::from(p)],
+            },
+            None => self.temporaries.value(set.register_a())?,
+        };
+        self.stores.push(InitializerStore {
+            atom: set.imm(),
+            site: set.c(),
+            value,
+        });
+        Some(1)
+    }
+
+    /// The temporary writes `Temporaries::consume` takes at `cursor`.
+    fn temporary_writes(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
+        self.temporaries.consume(
+            cursor.instructions,
+            cursor.pc,
+            (cursor.params, &self.fallbacks, cursor.constants),
+            &mut self.stores,
+        )
+    }
+}
+
+/// The jump, copy and skip of `this.f = (p ? p : k)` for parameter `p`: the jump falls over the
+/// copy to the load, the copy moves `p` into a temporary, and the skip lands on the store.
+fn conditional_jump_shaped(
+    cursor: ScanCursor<'_>,
+    jump: &WideInstruction,
+    copy: &WideInstruction,
+    skip: &WideInstruction,
+    p: Register,
+) -> bool {
+    jump.op() == Op::JumpFalse
+        && jump.jump_target() == cursor.target(CONDITIONAL_LOAD_OFFSET)
+        && copy.op() == Op::Move
+        && copy.register_b() == p
+        && copy.result_register() >= cursor.params
+        && skip.op() == Op::Jump
+        && skip.jump_target() == cursor.target(CONDITIONAL_STORE_OFFSET)
+}
+
+/// Whether `load` loads the `undefined` constant.
+fn loads_undefined_constant(load: &WideInstruction, constants: &[Constant]) -> bool {
+    load.op() == Op::LoadConst
+        && matches!(
+            constants.get(load.constant_index()),
+            Some(Constant::Undefined)
+        )
 }
 
 /// Removes the window copy a forwarding call's parent makes: the `Move` right before the
@@ -2248,7 +2439,12 @@ fn parent_construction_check<'a>(
             None => Some(active.result_register()),
             Some((source, window)) => (source == active.result_register()).then_some(window),
         };
-        super_initializer::calls_super_base(atoms, constants, [active, base, receiver, call], window)
+        super_initializer::calls_super_base(
+            atoms,
+            constants,
+            [active, base, receiver, call],
+            window,
+        )
     }
 }
 
@@ -3262,122 +3458,176 @@ impl Function {
     }
 
     fn derive_call_plan(&self, tables: &impl FactTables) -> CallPlan {
-        {
-            let promoted_parameters = self
-                .local_registers
-                .iter()
-                .filter(|entry| entry.local < self.params)
-                .count();
-            // Laid out as its registers whatever kind of function it is: an ordinary
-            // body's layout, or a non-suspending async body's (`settles_registers_only`).
-            let registers_layout_of_any_kind = self.parent.is_some()
-                && !self.derived_constructor
-                && self.self_binding_slot.is_none()
-                && !self.inherited_with_scope
-                && promoted_parameters == usize::from(self.params)
-                // A plain activation makes no closure, whichever bindings it would see.
-                && self.instructions_of(|op| op == Op::MakeClosure).next().is_none();
-            let registers_layout =
-                registers_layout_of_any_kind && !self.is_generator && !self.is_async;
-            // Plain but for an `arguments` binding.
-            // An arrow's `this` is its environment's, which its activation binds
-            // (`Vm::lexical_activation_this`). One that reaches `super` reads a hidden name
-            // (`activation_binding_reads`) or its home as a capture, as any closure reads one.
-            // Ordinary but for a rest parameter, which a frameless activation gathers
-            // (`CallEntry::Gathers`) and a plain frame does not.
-            let ordinary_with_rest = registers_layout && !self.activation_binding_reads(tables);
-            // A base class constructor laid out as an ordinary function runs frameless when
-            // constructed (`script_construct_miss`); its calls, which throw, keep a frame.
-            let constructs_frameless = registers_layout
-                && self.is_class_constructor
-                && !self.rest
-                && !self.binding_reads_beside_class(tables);
-            let ordinary = ordinary_with_rest && !self.rest;
-            // A non-suspending async body laid out as an ordinary one's, which keeps no
-            // passed values: its activation settles its call's promise.
-            let settles_with_registers = registers_layout_of_any_kind
+        let shape = self.activation_shape(tables);
+        let suspension = self.suspension_shape(tables, &shape);
+        CallPlan {
+            environment_activation: suspension.environment_activation,
+            suspended_registers: suspension.suspended_registers,
+            suspended_environment: suspension.suspended_environment,
+            admits_direct_eval: self.evals_in_scope()
+                && (suspension.environment_activation || suspension.suspended_environment),
+            plain: shape.layout.ordinary && self.arguments_slot.is_none(),
+            in_loop: shape.in_loop,
+            settles_in_loop: suspension.settles_in_loop,
+            legacy_reflection: shape.legacy_reflection,
+            live_parameters: shape.live_parameters,
+            addresses_locals: shape.addresses_locals,
+            forwards_arguments: shape.forwards_arguments,
+            keeps_arguments: shape.kept_arguments.is_some(),
+            reads_passed_arguments: self.reads_passed_arguments_only(),
+            registers_only: self.registers_only_plan(&shape, suspension.settles_in_loop),
+        }
+    }
+
+    /// The register layout and call facts of this body's activation, derived from its static shape.
+    fn activation_shape(&self, tables: &impl FactTables) -> ActivationShape {
+        let layout = self.register_layout(tables);
+        let in_loop = !self.is_async
+            && !self.is_generator
+            && !self.is_class_constructor
+            && !self.derived_constructor;
+        let kept_arguments = self.kept_arguments();
+        let addresses_locals = self.instructions().any(|instruction| {
+            instruction.op().captures_environment()
+                || instruction.addressed_local_slots().next().is_some()
+        });
+        let reaches_only_forwarded_arguments = kept_arguments.is_some()
+            && self.instructions().all(|instruction| {
+                instruction
+                    .addressed_local_slots()
+                    .all(|slot| Some(slot) == self.arguments_slot)
+            });
+        ActivationShape {
+            layout,
+            in_loop,
+            legacy_reflection: !self.has_restricted_legacy_caller_access(),
+            live_parameters: self.reflects_live_parameters(tables),
+            kept_arguments,
+            forwards_arguments: kept_arguments == Some(KeptArguments::Forwards),
+            addresses_locals,
+            reaches_only_forwarded_arguments,
+        }
+    }
+
+    /// The register layout a body takes: laid out as its registers whatever kind of function
+    /// it is (`settles_registers_only` included), and the narrower layouts of its ordinary,
+    /// frameless and settling forms.
+    fn register_layout(&self, tables: &impl FactTables) -> RegisterLayout {
+        let any_kind = self.registers_layout_of_any_kind();
+        let registers_layout = any_kind && !self.is_generator && !self.is_async;
+        // Plain but for an `arguments` binding. An arrow's `this` is its environment's, which
+        // its activation binds (`Vm::lexical_activation_this`). One that reaches `super` reads a
+        // hidden name (`activation_binding_reads`) or its home as a capture, as any closure does.
+        // Ordinary but for a rest parameter, which a frameless activation gathers
+        // (`CallEntry::Gathers`) and a plain frame does not.
+        let ordinary_with_rest = registers_layout && !self.activation_binding_reads(tables);
+        // A base class constructor laid out as an ordinary function runs frameless when
+        // constructed (`script_construct_miss`); its calls, which throw, keep a frame.
+        let constructs_frameless = registers_layout
+            && self.is_class_constructor
+            && !self.rest
+            && !self.binding_reads_beside_class(tables);
+        // A non-suspending async body laid out as an ordinary one's, which keeps no passed
+        // values: its activation settles its call's promise.
+        RegisterLayout {
+            any_kind,
+            ordinary_with_rest,
+            constructs_frameless,
+            ordinary: ordinary_with_rest && !self.rest,
+            settles_with_registers: any_kind
                 && !self.body_binding_reads(tables)
                 && !self.rest
-                && self.arguments_slot.is_none();
-            // A field initializer is an ordinary method call on the instance whose
-            // activation keeps its implicit bindings (`activation_binding_reads`); only the
-            // derived instance initializer, which `super()` runs, is entered natively.
-            let in_loop = !self.is_async
-                && !self.is_generator
-                && !self.is_class_constructor
-                && !self.derived_constructor;
-            let legacy_reflection = !self.has_restricted_legacy_caller_access();
-            let live_parameters = self.reflects_live_parameters(tables);
-            let kept_arguments = self.kept_arguments();
-            let forwards_arguments = kept_arguments == Some(KeptArguments::Forwards);
-            let addresses_locals = self.instructions().any(|instruction| {
-                instruction.op().captures_environment()
-                    || instruction.addressed_local_slots().next().is_some()
-            });
-            let reaches_only_forwarded_arguments = kept_arguments.is_some()
-                && self.instructions().all(|instruction| {
-                    instruction
-                        .addressed_local_slots()
-                        .all(|slot| Some(slot) == self.arguments_slot)
-                });
-            // An ordinary call places its arguments in the window's locals and fills the
-            // registers with `undefined`, but for the parameters promoted in place, parameter
-            // `k` in register `k` (`parameters_promoted_in_place`), which it places in their
-            // registers as a plain activation's call does: a function that makes closures keeps
-            // the parameters none of them names there (one-frame-one-call.md F6). Any other
-            // promoted local has no window home. A suspended frame is made with both, and no
-            // suspending function starts its registers apart from `undefined` (Wasm's i32 zero
-            // belongs to its bodies, which never suspend).
-            let environment_activation = in_loop
-                && self.parent.is_some()
-                && (self.local_registers.is_empty() || self.parameters_promoted_in_place() != 0)
-                && self.initial_register == InitialRegister::Undefined
-                && self.locals_ride_window(tables);
-            let suspendable = self.suspends_in_record();
-            let suspended_registers = suspendable
-                && registers_layout_of_any_kind
-                && !self.rest
-                && self.arguments_slot.is_none()
-                && !addresses_locals
-                && !self.has_dynamic_scope_access();
-            let settles_in_loop = self.settles_in_loop(suspended_registers);
-            // Its locals and closures ride an environment window as an ordinary body's do, and so
-            // does the `arguments` object it made on entry (`arguments_ride_window`); so do its
-            // `with` objects and dynamic bindings, which its record and activation carry.
-            // An async module's body is a program's root, which no function encloses: its slots
-            // that stand for imports and global bindings are read through the activation
-            // (`Vm::root_binding`).
-            let suspended_environment = suspendable
-                && !suspended_registers
-                && (self.parent.is_some() || self.is_async)
-                && self.locals_ride_window(tables);
-            CallPlan {
-                environment_activation,
-                suspended_registers,
-                suspended_environment,
-                admits_direct_eval: self.evals_in_scope()
-                    && (environment_activation || suspended_environment),
-                plain: ordinary && self.arguments_slot.is_none(),
-                in_loop,
-                settles_in_loop,
-                legacy_reflection,
-                live_parameters,
-                addresses_locals,
-                forwards_arguments,
-                keeps_arguments: kept_arguments.is_some(),
-                reads_passed_arguments: self.reads_passed_arguments_only(),
-                registers_only: (ordinary_with_rest && in_loop
-                    || constructs_frameless
-                    || settles_in_loop && settles_with_registers)
-                    && self.initial_register == InitialRegister::Undefined
-                    && if self.arguments_slot.is_none() {
-                        // A rest body's activation keeps every value passed
-                        // (`CallEntry::Gathers`), which legacy reflection reads.
-                        !addresses_locals && (!legacy_reflection || live_parameters || self.rest)
-                    } else {
-                        reaches_only_forwarded_arguments
-                    },
-            }
+                && self.arguments_slot.is_none(),
+        }
+    }
+
+    /// Whether the body is laid out as its registers whatever kind of function it is: a
+    /// closure-free activation of a function that keeps every parameter in its own register.
+    fn registers_layout_of_any_kind(&self) -> bool {
+        let promoted_parameters = self
+            .local_registers
+            .iter()
+            .filter(|entry| entry.local < self.params)
+            .count();
+        // A plain activation makes no closure, whichever bindings it would see.
+        self.parent.is_some()
+            && !self.derived_constructor
+            && self.self_binding_slot.is_none()
+            && !self.inherited_with_scope
+            && promoted_parameters == usize::from(self.params)
+            && self.instructions_of(|op| op == Op::MakeClosure).next().is_none()
+    }
+
+    /// Whether each of the activation's suspension facts holds: the environment it rides, the
+    /// registers it keeps when suspended, and the async settling of its loop.
+    fn suspension_shape(&self, tables: &impl FactTables, shape: &ActivationShape) -> Suspension {
+        let environment_activation = self.environment_activation(tables, shape);
+        let suspendable = self.suspends_in_record();
+        let suspended_registers = suspendable
+            && shape.layout.any_kind
+            && !self.rest
+            && self.arguments_slot.is_none()
+            && !shape.addresses_locals
+            && !self.has_dynamic_scope_access();
+        Suspension {
+            environment_activation,
+            suspended_registers,
+            suspended_environment: self.suspended_environment(
+                tables,
+                suspendable && !suspended_registers,
+            ),
+            settles_in_loop: self.settles_in_loop(suspended_registers),
+        }
+    }
+
+    /// Whether an ordinary call's activation rides an environment window. An ordinary call places
+    /// its arguments in the window's locals and fills the registers with `undefined`, but for the
+    /// parameters promoted in place, parameter `k` in register `k` (`parameters_promoted_in_place`),
+    /// which it places in their registers as a plain activation's call does: a function that makes
+    /// closures keeps the parameters none of them names there (one-frame-one-call.md F6). Any
+    /// other promoted local has no window home.
+    fn environment_activation(&self, tables: &impl FactTables, shape: &ActivationShape) -> bool {
+        shape.in_loop
+            && self.parent.is_some()
+            && (self.local_registers.is_empty() || self.parameters_promoted_in_place() != 0)
+            && self.initial_register == InitialRegister::Undefined
+            && self.locals_ride_window(tables)
+    }
+
+    /// Whether a suspended frame's locals and closures ride an environment window. Its locals and
+    /// closures ride one as an ordinary body's do, and so does the `arguments` object it made on
+    /// entry (`arguments_ride_window`); so do its `with` objects and dynamic bindings, which its
+    /// record and activation carry. An async module's body is a program's root, which no function
+    /// encloses: its slots that stand for imports and global bindings are read through the
+    /// activation (`Vm::root_binding`).
+    fn suspended_environment(&self, tables: &impl FactTables, suspended: bool) -> bool {
+        suspended
+            && (self.parent.is_some() || self.is_async)
+            && self.locals_ride_window(tables)
+    }
+
+    /// Whether the body's registers hold its whole activation (`CallPlan::registers_only`).
+    fn registers_only_plan(&self, shape: &ActivationShape, settles_in_loop: bool) -> bool {
+        let layout = shape.layout;
+        let entered = layout.ordinary_with_rest && shape.in_loop
+            || layout.constructs_frameless
+            || settles_in_loop && layout.settles_with_registers;
+        entered
+            && self.initial_register == InitialRegister::Undefined
+            && self.registers_hold_arguments(shape)
+    }
+
+    /// Whether the registers answer the body's `arguments` reads: with no `arguments` binding, an
+    /// activation with no captured locals and no legacy reflection of its parameters; with one, a
+    /// body that reads only the forwarded values.
+    fn registers_hold_arguments(&self, shape: &ActivationShape) -> bool {
+        if self.arguments_slot.is_none() {
+            // A rest body's activation keeps every value passed
+            // (`CallEntry::Gathers`), which legacy reflection reads.
+            !shape.addresses_locals
+                && (!shape.legacy_reflection || shape.live_parameters || self.rest)
+        } else {
+            shape.reaches_only_forwarded_arguments
         }
     }
 
@@ -3491,7 +3741,14 @@ impl Function {
         };
         let mut pc = 0;
         loop {
-            match self.initializer_step(&instructions, pc, constants, &mut scan)? {
+            let cursor = ScanCursor {
+                instructions: &instructions,
+                pc,
+                constants,
+                params: self.params,
+            };
+            cursor.window::<1>()?;
+            match scan.step(cursor) {
                 Some(length) => pc += length,
                 None => break,
             }
@@ -3509,143 +3766,43 @@ impl Function {
             .then(|| scan.stores.into_boxed_slice())
     }
 
-    /// One step of the initializer scan at `pc`: the records it consumed, or `None` where the
-    /// body's initializer stores end. The outer `None` is a `pc` past the last record.
-    fn initializer_step(
-        &self,
-        instructions: &[WideInstruction],
-        pc: usize,
-        constants: &[Constant],
-        scan: &mut InitializerScan,
-    ) -> Option<Option<usize>> {
-        let number = |load: &WideInstruction| match constants.get(load.constant_index()) {
-            Some(Constant::Number(number)) if load.op() == Op::LoadConst => Some(*number),
-            _ => None,
-        };
-        let parameter = |register: Register| (register < self.params).then_some(register);
-        let store = |instruction: &WideInstruction| instruction.stores_to_this().then_some(());
-        let at = |offset: usize| instructions.get(pc + offset);
-        let target = |offset: usize| (pc + offset) as u32;
-        let InitializerScan {
-            fallbacks,
-            stores,
-            temporaries,
-        } = scan;
-        Some(match at(0)? {
-            // `if (!p) p = k`, before any store of `p`.
-            jump if jump.op() == Op::JumpTrue
-                && let Some(p) = parameter(jump.register_a())
-                && jump.jump_target() == target(2)
-                && let Some(load) = at(1)
-                && load.result_register() == p
-                && let Some(k) = number(load)
-                && fallbacks[usize::from(p)].is_none()
-                && !stores
-                    .iter()
-                    .any(|stored: &InitializerStore| stored.parameter() == Some(p)) =>
-            {
-                fallbacks[usize::from(p)] = Some(k);
-                Some(2)
-            }
-            // `this.f = (p ? p : k)`.
-            jump if jump.op() == Op::JumpFalse
-                && let Some(p) = parameter(jump.register_a())
-                && jump.jump_target() == target(3)
-                && let (Some(copy), Some(skip), Some(load), Some(set)) =
-                    (at(1), at(2), at(3), at(4))
-                && copy.op() == Op::Move
-                && copy.register_b() == p
-                && copy.result_register() >= self.params
-                && skip.op() == Op::Jump
-                && skip.jump_target() == target(4)
-                && load.result_register() == copy.result_register()
-                && let Some(k) = number(load)
-                && store(set).is_some()
-                && set.register_a() == copy.result_register()
-                && fallbacks[usize::from(p)].is_none() =>
-            {
-                stores.push(InitializerStore {
-                    atom: set.imm(),
-                    site: set.c(),
-                    value: InitializerValue::Parameter {
-                        parameter: p,
-                        fallback: Some(k),
-                    },
-                });
-                Some(5)
-            }
-            set if store(set).is_some()
-                && let Some(p) = parameter(set.register_a()) =>
-            {
-                stores.push(InitializerStore {
-                    atom: set.imm(),
-                    site: set.c(),
-                    value: InitializerValue::Parameter {
-                        parameter: p,
-                        fallback: fallbacks[usize::from(p)],
-                    },
-                });
-                Some(1)
-            }
-            // `this.f = k` or `this.f = p op k` of a temporary (`Temporaries::value`).
-            set if store(set).is_some()
-                && let Some(value) = temporaries.value(set.register_a()) =>
-            {
-                stores.push(InitializerStore {
-                    atom: set.imm(),
-                    site: set.c(),
-                    value,
-                });
-                Some(1)
-            }
-            _ if let Some(length) = temporaries.consume(
-                instructions,
-                pc,
-                (self.params, &*fallbacks, constants),
-                stores,
-            ) =>
-            {
-                Some(length)
-            }
-            _ => None,
-        })
-    }
-
     /// Whether the records from the end of the initializer stores return `undefined` from the
-    /// body, through a constant load or a temporary `scan` holds one in.
+    /// body: a constant load of `undefined` that returns, or the return of a register that is
+    /// `undefined` in the body's start or by its temporary's constant.
     fn completes_with_undefined(
         &self,
         tail: &[WideInstruction],
         constants: &[Constant],
         scan: &InitializerScan,
     ) -> bool {
-        let undefined_load = |load: &WideInstruction| {
-            load.op() == Op::LoadConst
-                && matches!(
-                    constants.get(load.constant_index()),
-                    Some(Constant::Undefined)
-                )
-        };
         match tail {
-            [completion] => {
-                (undefined_load(completion) && completion.returns_from_frame())
-                    || (completion.op() == Op::Return
-                        && completion.register_a() >= self.params
-                        && match scan.temporaries.value(completion.register_a()) {
-                            Some(value) => {
-                                value == InitializerValue::Constant(InitializerConstant::Undefined)
-                            }
-                            None => self.initial_register == InitialRegister::Undefined,
-                        })
-            }
+            [completion] => self.completion_returns_undefined(completion, constants, scan),
             [load, completion] => {
-                undefined_load(load)
+                loads_undefined_constant(load, constants)
                     && !load.returns_from_frame()
                     && completion.op() == Op::Return
                     && completion.register_a() == load.result_register()
             }
             _ => false,
         }
+    }
+
+    /// Whether the one record left returns `undefined` from the body.
+    fn completion_returns_undefined(
+        &self,
+        completion: &WideInstruction,
+        constants: &[Constant],
+        scan: &InitializerScan,
+    ) -> bool {
+        (loads_undefined_constant(completion, constants) && completion.returns_from_frame())
+            || (completion.op() == Op::Return
+                && completion.register_a() >= self.params
+                && match scan.temporaries.value(completion.register_a()) {
+                    Some(value) => {
+                        value == InitializerValue::Constant(InitializerConstant::Undefined)
+                    }
+                    None => self.initial_register == InitialRegister::Undefined,
+                })
     }
 
     /// Whether the body reaches its `arguments` binding only by reading its length or an
@@ -3732,7 +3889,10 @@ impl Function {
     fn forwarding_records(
         &self,
         shaped_records: usize,
-    ) -> Option<(SmallVec<[WideInstruction; 16]>, Option<(Register, Register)>)> {
+    ) -> Option<(
+        SmallVec<[WideInstruction; 16]>,
+        Option<(Register, Register)>,
+    )> {
         let fits = |count: usize| {
             if self.rest {
                 count >= shaped_records
@@ -3960,7 +4120,9 @@ impl Function {
         };
         let mut reached = crate::bitset::BitSet::new(instructions.len());
         let mut work = Vec::new();
-        passes.iter().for_each(|&pass| successors_of(pass, &mut work));
+        passes
+            .iter()
+            .for_each(|&pass| successors_of(pass, &mut work));
         while let Some(pc) = work.pop() {
             let Some(instruction) = instructions.get(pc) else {
                 continue;
@@ -5099,7 +5261,8 @@ impl ResidualProgram {
                 if self.constants.spare() == 0 && !self.constants.reserve_unshared(1) {
                     return None;
                 }
-                self.constants.append(std::iter::once(Constant::Number(value)));
+                self.constants
+                    .append(std::iter::once(Constant::Number(value)));
                 self.constants.len() - 1
             }
         };

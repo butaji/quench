@@ -24,8 +24,8 @@ impl PacingState {
 /// What a minor collection would have kept: the previous live weight and this cycle's expected
 /// survivors.
 fn expected_live_weight(state: &PacingState, outcome: CollectionOutcome) -> usize {
-    let survivors = (outcome.allocated as u64 * u64::from(state.survival)
-        / u64::from(SURVIVAL_SCALE)) as usize;
+    let survivors =
+        (outcome.allocated as u64 * u64::from(state.survival) / u64::from(SURVIVAL_SCALE)) as usize;
     outcome.previous_live_weight.saturating_add(survivors)
 }
 

@@ -1,7 +1,7 @@
 //! The host-operation catalog's compile-time projections: name order, ABI hash, the
 //! bit set of operations that run beside activations, and name-to-identity resolution.
 
-use super::OPERATION_DESCRIPTORS;
+use super::catalog::OPERATION_DESCRIPTORS;
 use quench_runtime::HostFunctionId;
 use quench_runtime::property_names::same_text;
 

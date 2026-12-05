@@ -60,7 +60,9 @@ fn deliver_read_runtime(
     let prepared = runtime.call_rooted(prepare, handle, &[token]);
     runtime.release_root(prepare);
     match prepared {
-        Ok(value) => runtime.release_root(value),
+        Ok(value) => {
+            runtime.release_root(value);
+        }
         Err(error) => {
             return crate::modules::process_shared_vm::route_callback_failure(
                 runtime, program, error,

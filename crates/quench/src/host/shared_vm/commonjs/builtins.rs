@@ -88,7 +88,7 @@ impl BuiltinModule {
 
     /// The builder key of a builtin with no shared cache entry (`uncached_builtin`), as
     /// `specifier` names it.
-    fn uncached_key(self, specifier: &str) -> Option<&'static str> {
+    pub(super) fn uncached_key(self, specifier: &str) -> Option<&'static str> {
         match self {
             Self::AsyncHooks => Some(async_hooks_key(specifier)),
             _ => uncached_fixed_key(self),
@@ -322,14 +322,14 @@ pub(crate) fn builtin_operation(key: &str) -> Option<quench_runtime::HostFunctio
 
 /// The name operation `id` is registered as.
 pub(crate) fn operation_name(id: u32) -> &'static str {
-    super::super::OPERATION_DESCRIPTORS
+    super::super::catalog::OPERATION_DESCRIPTORS
         .get(id as usize)
         .map_or("", |descriptor| descriptor.name)
 }
 
 /// The builder operations of every internal binding (`binding:NAME`).
 pub(crate) fn binding_operations() -> impl Iterator<Item = quench_runtime::HostFunctionId> {
-    super::super::OPERATION_DESCRIPTORS
+    super::super::catalog::OPERATION_DESCRIPTORS
         .iter()
         .enumerate()
         .filter(|(_, descriptor)| descriptor.name.starts_with("binding:"))
@@ -339,7 +339,7 @@ pub(crate) fn binding_operations() -> impl Iterator<Item = quench_runtime::HostF
 /// The host operation registered as `name`, found as the code runs: a call through it links
 /// nothing, so the image keeps it only where something marks it.
 pub(crate) fn named_operation(name: &str) -> Option<quench_runtime::HostFunctionId> {
-    super::super::OPERATION_DESCRIPTORS
+    super::super::catalog::OPERATION_DESCRIPTORS
         .iter()
         .position(|descriptor| descriptor.name == name)
         .map(|index| quench_runtime::HostFunctionId(index as u32))

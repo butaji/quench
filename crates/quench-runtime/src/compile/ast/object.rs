@@ -6,9 +6,60 @@ use smallvec::SmallVec;
 /// literal defines its fields one by one, so its registers stay within the encoded domain.
 const OBJECT_LITERAL_WINDOW_MAX: usize = SET_THIS_REGISTER as usize / 4;
 
+/// The constant of a string-literal key, when it is UTF-16 units (`Constant::StringUnits`).
+fn wide_string_constant(key: &PropertyKey<'_>) -> Option<Constant> {
+    let PropertyKey::StringLiteral(value) = key else {
+        return None;
+    };
+    let constant = super::super::string::constant(value);
+    matches!(&constant, Constant::StringUnits(_)).then_some(constant)
+}
+
 impl FunctionCompiler<'_, '_> {
     pub(super) fn object_expression(&mut self, value: &ObjectExpression<'_>) -> Register {
         let dst = self.reg();
+        if self.two_field_literal(dst, value) || self.data_field_literal(dst, value) {
+            return dst;
+        }
+        // A literal led by `__proto__: value` starts as an object of that prototype
+        // (`object_literal_create`): its new object is unobservable before the value is.
+        let leading_prototype = self.start_literal(dst, value);
+        let super_atom = value
+            .properties
+            .iter()
+            .any(|property| {
+                matches!(property, ObjectPropertyKind::ObjectProperty(property)
+                if property.method || property.kind != PropertyKind::Init)
+            })
+            .then(|| self.hidden_local(&format!("\0quench:object-home:{}", value.span.start)));
+        if let Some(super_atom) = super_atom {
+            // Each evaluation's methods find their own home only through `super`: a literal
+            // whose methods cannot reference it shares the binding, rather than cloning the
+            // environment, which every later closure of the scope would then capture.
+            if Self::object_methods_may_reference_super(value) {
+                self.clone_environment_slots(vec![self.local_slots[&super_atom]]);
+            }
+            self.store_atom(super_atom, dst);
+        }
+        // Each property's temporaries are dead once it is defined on `dst`.
+        let temporaries = self.next_reg;
+        for property in &value.properties[usize::from(leading_prototype)..] {
+            self.next_reg = temporaries;
+            match property {
+                ObjectPropertyKind::ObjectProperty(property) => {
+                    self.define_literal_property(dst, property, super_atom);
+                }
+                ObjectPropertyKind::SpreadProperty(spread) => {
+                    self.object_spread(dst, &spread.argument);
+                }
+            }
+        }
+        self.next_reg = temporaries;
+        dst
+    }
+
+    /// A literal of two plain data fields with distinct static keys: `MakeObject2` defines both at once.
+    fn two_field_literal(&mut self, dst: Register, value: &ObjectExpression<'_>) -> bool {
         if let [
             ObjectPropertyKind::ObjectProperty(first),
             ObjectPropertyKind::ObjectProperty(second),
@@ -33,8 +84,14 @@ impl FunctionCompiler<'_, '_> {
                 smallvec::smallvec![self.owner.atom(first_key), self.owner.atom(second_key)];
             self.owner.object_sites.push(ObjectSite { atoms });
             self.emit(Op::MakeObject2, dst, first_value, second_value, site);
-            return dst;
+            return true;
         }
+        false
+    }
+
+    /// A literal of static data fields, one or more than `MakeObject2`'s two: its values are computed into
+    /// registers and defined by one `MakeObjectLiteral`.
+    fn data_field_literal(&mut self, dst: Register, value: &ObjectExpression<'_>) -> bool {
         if let Some(properties) = Self::static_object_data_properties(value)
             // One field or more than `MakeObject2`'s two: a one-field literal is the same
             // allocation of its site's shape, never an empty object and a field definition.
@@ -61,11 +118,15 @@ impl FunctionCompiler<'_, '_> {
             }
             self.next_reg = temporaries;
             self.emit(Op::MakeObjectLiteral, dst, value_registers[0], count, site);
-            return dst;
+            return true;
         }
-        // A literal led by `__proto__: value` starts as an object of that prototype
-        // (`object_literal_create`): its new object is unobservable before the value is.
-        let leading_prototype = match value.properties.first() {
+        false
+    }
+
+    /// Starts `dst` as the literal's object: of the prototype its leading `__proto__` names, else a plain
+    /// object. Whether the leading property was that prototype is returned.
+    fn start_literal(&mut self, dst: Register, value: &ObjectExpression<'_>) -> bool {
+        match value.properties.first() {
             Some(ObjectPropertyKind::ObjectProperty(first))
                 if Self::is_object_literal_prototype(first) =>
             {
@@ -77,127 +138,124 @@ impl FunctionCompiler<'_, '_> {
                 self.emit(Op::MakeObject, dst, 0, 0, 0);
                 false
             }
+        }
+    }
+
+    /// Defines one property of a literal on `dst`, in the order the literal names it.
+    fn define_literal_property(
+        &mut self,
+        dst: Register,
+        property: &ObjectProperty<'_>,
+        super_atom: Option<Atom>,
+    ) {
+        if Self::is_object_literal_prototype(property) {
+            let prototype = self.expression(&property.value);
+            self.object_literal_prototype(dst, prototype);
+            return;
+        }
+        if let Some(accessor) = match property.kind {
+            PropertyKind::Get => Some("get"),
+            PropertyKind::Set => Some("set"),
+            PropertyKind::Init => None,
+        } {
+            self.object_accessor_property(dst, property, accessor, super_atom);
+        } else if property.computed {
+            self.define_computed_property(dst, property, super_atom);
+        } else if let Some(key) = wide_string_constant(&property.key) {
+            self.define_wide_string_property(dst, property, key, super_atom);
+        } else {
+            self.define_named_property(dst, property, super_atom);
+        }
+    }
+
+    /// A property whose key is an expression, computed before its value.
+    fn define_computed_property(
+        &mut self,
+        dst: Register,
+        property: &ObjectProperty<'_>,
+        super_atom: Option<Atom>,
+    ) {
+        let Some(key) = self.computed_object_key(&property.key) else {
+            self.owner
+                .reject(property.span, "computed object key expression unsupported");
+            return;
         };
-        let super_atom = value
-            .properties
-            .iter()
-            .any(|property| {
-                matches!(property, ObjectPropertyKind::ObjectProperty(property)
-                if property.method || property.kind != PropertyKind::Init)
-            })
-            .then(|| self.hidden_local(&format!("\0quench:object-home:{}", value.span.start)));
-        if let Some(super_atom) = super_atom {
-            // Each evaluation's methods find their own home only through `super`: a literal
-            // whose methods cannot reference it shares the binding, rather than cloning the
-            // environment, which every later closure of the scope would then capture.
-            if Self::object_methods_may_reference_super(value) {
-                self.clone_environment_slots(vec![self.local_slots[&super_atom]]);
-            }
-            self.store_atom(super_atom, dst);
+        let property_key = self.reg();
+        self.emit(Op::ToPropertyKey, property_key, key, 0, 0);
+        let item =
+            self.object_property_value(&property.value, property.method, super_atom, property.span);
+        if Self::anonymous_function_definition(&property.value) {
+            self.emit(Op::SetFunctionNameKey, item, property_key, 0, 0);
         }
-        // Each property's temporaries are dead once it is defined on `dst`.
-        let temporaries = self.next_reg;
-        for property in &value.properties[usize::from(leading_prototype)..] {
-            self.next_reg = temporaries;
-            let property = match property {
-                ObjectPropertyKind::ObjectProperty(property) => property,
-                ObjectPropertyKind::SpreadProperty(spread) => {
-                    self.object_spread(dst, &spread.argument);
-                    continue;
-                }
-            };
-            if Self::is_object_literal_prototype(property) {
-                let prototype = self.expression(&property.value);
-                self.object_literal_prototype(dst, prototype);
-                continue;
-            }
-            if let Some(accessor) = match property.kind {
-                PropertyKind::Get => Some("get"),
-                PropertyKind::Set => Some("set"),
-                PropertyKind::Init => None,
-            } {
-                self.object_accessor_property(dst, property, accessor, super_atom);
-                continue;
-            }
-            if property.computed {
-                let Some(key) = self.computed_object_key(&property.key) else {
-                    self.owner
-                        .reject(property.span, "computed object key expression unsupported");
-                    continue;
-                };
-                let property_key = self.reg();
-                self.emit(Op::ToPropertyKey, property_key, key, 0, 0);
-                let item = self.object_property_value(
-                    &property.value,
-                    property.method,
-                    super_atom,
-                    property.span,
-                );
-                if Self::anonymous_function_definition(&property.value) {
-                    self.emit(Op::SetFunctionNameKey, item, property_key, 0, 0);
-                }
-                self.emit(Op::DefineComputedField, item, dst, property_key, 0);
-                continue;
-            }
-            if let PropertyKey::StringLiteral(value) = &property.key {
-                let key = super::super::string::constant(value);
-                if matches!(&key, Constant::StringUnits(_)) {
-                    let key = self.literal(key);
-                    let item = self.object_property_value(
-                        &property.value,
-                        property.method,
-                        super_atom,
-                        property.span,
-                    );
-                    if Self::anonymous_function_definition(&property.value) {
-                        self.emit(Op::SetFunctionNameKey, item, key, 0, 0);
-                    }
-                    self.emit(Op::DefineComputedField, item, dst, key, 0);
-                    continue;
-                }
-            }
-            let key = match &property.key {
-                PropertyKey::StaticIdentifier(id) => id.name.as_str(),
-                PropertyKey::StringLiteral(value) => value.value.as_str(),
-                _ => {
-                    if let Some(expression) = property.key.as_expression() {
-                        let key = self.expression(expression);
-                        let item = self.object_property_value(
-                            &property.value,
-                            property.method,
-                            super_atom,
-                            property.span,
-                        );
-                        if Self::anonymous_function_definition(&property.value) {
-                            let property_key = self.reg();
-                            self.emit(Op::ToPropertyKey, property_key, key, 0, 0);
-                            self.emit(Op::SetFunctionNameKey, item, property_key, 0, 0);
-                            self.emit(Op::DefineComputedField, item, dst, property_key, 0);
-                            continue;
-                        }
-                        self.emit(Op::DefineComputedField, item, dst, key, 0);
-                        continue;
-                    }
-                    self.owner
-                        .reject(property.span, "computed object keys are unsupported");
-                    continue;
-                }
-            };
-            let item = self.object_property_value(
-                &property.value,
-                property.method,
-                super_atom,
-                property.span,
-            );
-            let atom = self.owner.atom(key);
-            if Self::anonymous_function_definition(&property.value) {
-                self.emit_function_name(item, atom);
-            }
-            let cache = self.owner.cache_site();
-            self.emit(Op::DefineField, item, dst, cache, atom);
+        self.emit(Op::DefineComputedField, item, dst, property_key, 0);
+    }
+
+    /// A string-literal key whose constant is UTF-16 units, defined through the constant as a computed key.
+    fn define_wide_string_property(
+        &mut self,
+        dst: Register,
+        property: &ObjectProperty<'_>,
+        key: Constant,
+        super_atom: Option<Atom>,
+    ) {
+        let key = self.literal(key);
+        let item =
+            self.object_property_value(&property.value, property.method, super_atom, property.span);
+        if Self::anonymous_function_definition(&property.value) {
+            self.emit(Op::SetFunctionNameKey, item, key, 0, 0);
         }
-        self.next_reg = temporaries;
-        dst
+        self.emit(Op::DefineComputedField, item, dst, key, 0);
+    }
+
+    /// A property whose key is a name, or a string the name is read from; any other key is an expression.
+    fn define_named_property(
+        &mut self,
+        dst: Register,
+        property: &ObjectProperty<'_>,
+        super_atom: Option<Atom>,
+    ) {
+        let key = match &property.key {
+            PropertyKey::StaticIdentifier(id) => id.name.as_str(),
+            PropertyKey::StringLiteral(value) => value.value.as_str(),
+            _ => {
+                self.define_expression_keyed_property(dst, property, super_atom);
+                return;
+            }
+        };
+        let item =
+            self.object_property_value(&property.value, property.method, super_atom, property.span);
+        let atom = self.owner.atom(key);
+        if Self::anonymous_function_definition(&property.value) {
+            self.emit_function_name(item, atom);
+        }
+        let cache = self.owner.cache_site();
+        self.emit(Op::DefineField, item, dst, cache, atom);
+    }
+
+    /// A property keyed by an expression that is not a computed key (`property.key` is not an identifier or
+    /// a string): the key is evaluated, then the value.
+    fn define_expression_keyed_property(
+        &mut self,
+        dst: Register,
+        property: &ObjectProperty<'_>,
+        super_atom: Option<Atom>,
+    ) {
+        let Some(expression) = property.key.as_expression() else {
+            self.owner
+                .reject(property.span, "computed object keys are unsupported");
+            return;
+        };
+        let key = self.expression(expression);
+        let item =
+            self.object_property_value(&property.value, property.method, super_atom, property.span);
+        if Self::anonymous_function_definition(&property.value) {
+            let property_key = self.reg();
+            self.emit(Op::ToPropertyKey, property_key, key, 0, 0);
+            self.emit(Op::SetFunctionNameKey, item, property_key, 0, 0);
+            self.emit(Op::DefineComputedField, item, dst, property_key, 0);
+            return;
+        }
+        self.emit(Op::DefineComputedField, item, dst, key, 0);
     }
 
     /// Defines a `get` or `set` accessor of an object literal on `dst`.

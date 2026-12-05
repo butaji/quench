@@ -257,7 +257,10 @@ fn join_write_class(types: &mut Types, key: Key, stored: Class, pass: usize, fid
         && *class != Class::Many
         && class.join(stored) == Class::Many
     {
-        eprintln!("CLASSDBG pass {pass} f{fid} {key:?} {:?} <- {stored:?}", *class);
+        eprintln!(
+            "CLASSDBG pass {pass} f{fid} {key:?} {:?} <- {stored:?}",
+            *class
+        );
     }
     *class = class.join(stored);
 }

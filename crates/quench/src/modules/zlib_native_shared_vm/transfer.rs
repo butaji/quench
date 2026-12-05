@@ -146,7 +146,7 @@ fn write_views(
     delivery: &Delivery,
 ) -> Option<Option<Result<Step, Failure>>> {
     let range = delivery.offset..delivery.offset + delivery.capacity;
-    let step = |from: &[u8], bytes: &mut [u8]| {
+    let mut step = |from: &[u8], bytes: &mut [u8]| {
         bytes
             .get_mut(range.clone())
             .map(|to| engine.write(flush, from, to))

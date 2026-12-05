@@ -222,7 +222,11 @@ impl FunctionCompiler<'_, '_> {
     }
 
     /// Names `right`, the value of `assignment`, when it is an anonymous function the identifier it writes names.
-    fn name_anonymous_assignment(&mut self, assignment: &AssignmentExpression<'_>, right: Register) {
+    fn name_anonymous_assignment(
+        &mut self,
+        assignment: &AssignmentExpression<'_>,
+        right: Register,
+    ) {
         if Self::anonymous_function_definition(&assignment.right)
             && let Some(name) = self.assignment_identifier_name(&assignment.left)
         {

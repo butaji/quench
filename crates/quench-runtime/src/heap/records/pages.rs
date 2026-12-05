@@ -4,7 +4,7 @@ use super::reservation::{page_bytes, return_pages};
 use super::*;
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
-    pub(super) fn for_each_live(&self, mut visit: impl FnMut(RecordId, &T)) {
+    pub(in crate::heap) fn for_each_live(&self, mut visit: impl FnMut(RecordId, &T)) {
         let cursor = self.cursor;
         for (block_index, block) in self.blocks.iter().enumerate() {
             for (word_index, word) in block.occupied.iter().copied().enumerate() {
@@ -25,7 +25,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         }
     }
 
-    pub(super) fn for_each_live_mut(&mut self, mut visit: impl FnMut(RecordId, &mut T)) {
+    pub(in crate::heap) fn for_each_live_mut(&mut self, mut visit: impl FnMut(RecordId, &mut T)) {
         let base = self.base;
         let cursor = self.cursor;
         for (block_index, block) in self.blocks.iter().enumerate() {
@@ -57,7 +57,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     #[inline(always)]
-    pub(super) fn is_live(&self, id: RecordId) -> bool {
+    pub(in crate::heap) fn is_live(&self, id: RecordId) -> bool {
         id < self.next_id && self.is_occupied(id)
     }
 
@@ -95,7 +95,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// blocks whose pages are still resident (`dirty`). `return_free_pages` gives a block's
     /// pages back and clears its `dirty` bit, so the ledger falls with them: the block count
     /// is a high-water mark that a full collection never lowers.
-    pub(super) fn allocated_bytes(&self) -> usize {
+    pub(in crate::heap) fn allocated_bytes(&self) -> usize {
         let resident_blocks = self.dirty.iter().filter(|&&dirty| dirty).count();
         self.blocks.len() * size_of::<RecordBlock>()
             + resident_blocks * RECORDS_PER_BLOCK * size_of::<T>()
@@ -103,7 +103,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// Keeps the freed `id` from reuse until `release_withheld`, so a Value naming the
     /// record it held names no other record meanwhile; how many ids are withheld.
-    pub(super) fn withhold(&mut self, id: RecordId) -> usize {
+    pub(in crate::heap) fn withhold(&mut self, id: RecordId) -> usize {
         let (block_index, record_index) = Self::split_id(id);
         let Some(block) = self.blocks.get_mut(block_index) else {
             return self.withheld;
@@ -122,7 +122,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// Makes every withheld id reusable again, scanning down from the high water.
-    pub(super) fn release_withheld(&mut self) {
+    pub(in crate::heap) fn release_withheld(&mut self) {
         if self.withheld == 0 {
             return;
         }
@@ -148,7 +148,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     ///
     /// A returned page reads back as zero. That is no record: a record is read only where its
     /// occupancy bit is set, and the sweep, the marks and the drop all read occupancy first.
-    pub(super) fn return_free_pages(&mut self) -> usize {
+    pub(in crate::heap) fn return_free_pages(&mut self) -> usize {
         if !self.is_reserved() || self.cursor.next < self.cursor.limit || self.free_word != 0 {
             return 0;
         }
@@ -226,11 +226,11 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         returned
     }
 
-    pub(super) fn reusable_ids(&self) -> usize {
+    pub(in crate::heap) fn reusable_ids(&self) -> usize {
         self.next_id as usize - self.live
     }
 
-    pub(super) fn allocation_scan_cursor(&self) -> usize {
+    pub(in crate::heap) fn allocation_scan_cursor(&self) -> usize {
         self.free_cursor as usize
     }
 }

@@ -44,7 +44,7 @@ fn event_channel(
         {
             let channel = get(c, source, event)?;
             if !is_channel(c, channel)? {
-                return Err(super::util_shared_vm::argument_type_error(
+                return Err(crate::modules::util_shared_vm::argument_type_error(
                     c,
                     channel,
                     &format!("nameOrChannels.{event}"),
@@ -53,12 +53,14 @@ fn event_channel(
             }
             Ok(channel)
         }
-        None => Err(super::util_shared_vm::argument_type_error_with_expected(
-            c,
-            source,
-            "nameOrChannels",
-            "of type string or an instance of TracingChannel or Object",
-        )?),
+        None => Err(
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                source,
+                "nameOrChannels",
+                "of type string or an instance of TracingChannel or Object",
+            )?,
+        ),
     }
 }
 

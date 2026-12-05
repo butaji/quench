@@ -2,8 +2,9 @@
 //! again alone (`lazy_bodies`), in the wrapper that gives it the `this`, `super` and
 //! `new.target` it had (`replay::arrow_wrapper`): the skim leaves a body that names any of
 //! them to the whole parse, so what the arrow reads of them is what its wrapper gives it.
-use super::{Nesting, is_stand_in, reparse, text_alone};
+use super::{is_stand_in, text_alone};
 use crate::compile::{Compiler, LAZY_FUNCTION_BODY_NOT_ALONE, replay};
+use oxc_allocator::Allocator;
 use oxc_ast::ast::{ArrowFunctionBody, ArrowFunctionExpression};
 
 /// Whether the block body of `arrow` is a released body's stand-in.
@@ -43,37 +44,31 @@ impl Compiler<'_> {
             .lazy_arenas
             .pop()
             .unwrap_or_else(|| super::arena(&text));
-        let saved_names = self.body_type_names();
-        let nesting = if self.replay_target.is_some() {
-            Nesting::Recorded(&self.lazy_bodies)
-        } else {
-            Nesting::Parse(&mut self.first_call.free_names, self.first_call.direct)
-        };
-        let mut reparsed = reparse(
-            &allocator,
-            &text,
-            offset,
-            arrow.span.start.wrapping_sub(offset),
-            self.source_type,
-            nesting,
-            saved_names,
-        );
-        // The arrow's declarations join the program's, and it resolves its annotations against the names they were admitted with.
-        let names = match reparsed.as_mut() {
-            Ok(reparsed) => {
-                let declared = std::mem::take(&mut reparsed.declared);
-                let names = declared.type_names.clone();
-                self.declared_types.append(declared);
-                names
-            }
-            Err(_) => None,
-        };
-        let id = match reparsed
+        let id = self.compile_reparsed_arrow(arrow, context, &text, offset, &allocator);
+        super::release_after(&mut allocator);
+        self.lazy_arenas.push(allocator);
+        id
+    }
+
+    /// `arrow` compiled from its source `text` (at `offset`) parsed again alone into `allocator`;
+    /// where that parse does not reproduce `arrow`, `arrow` itself compiles, and the failure is
+    /// rejected.
+    fn compile_reparsed_arrow(
+        &mut self,
+        arrow: &ArrowFunctionExpression<'_>,
+        context: &replay::ArrowContext,
+        text: &str,
+        offset: u32,
+        allocator: &Allocator,
+    ) -> u32 {
+        let (reparsed, names) =
+            self.reparse_released(allocator, text, offset, arrow.span.start.wrapping_sub(offset));
+        let again = reparsed
             .as_ref()
             .ok()
             .and_then(|reparsed| reparsed.arrow())
-            .filter(|again| again.span == arrow.span)
-        {
+            .filter(|again| again.span == arrow.span);
+        match again {
             Some(again) => {
                 self.with_type_names(names, |this| this.compile_arrow_function(again, context))
             }
@@ -81,10 +76,6 @@ impl Compiler<'_> {
                 self.reject(arrow.span, LAZY_FUNCTION_BODY_NOT_ALONE);
                 self.compile_arrow_function(arrow, context)
             }
-        };
-        drop(reparsed);
-        super::release_after(&mut allocator);
-        self.lazy_arenas.push(allocator);
-        id
+        }
     }
 }

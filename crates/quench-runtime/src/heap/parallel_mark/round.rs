@@ -4,28 +4,32 @@
 use super::visit::Visit;
 use super::*;
 
+/// The divisor of a split: the marker keeps the lower part of its stack, and hands the worker
+/// the upper half.
+const SPLIT_DIVISOR: usize = 2;
+
 /// What every marker of one parallel round shares.
 #[derive(Clone, Copy)]
-pub(super) struct ParallelRound<'scope> {
-    pub(super) view: ParallelMarkView<'scope>,
-    pub(super) batches: &'scope Mutex<Vec<ParallelMarkBatch>>,
-    pub(super) object_roots: Option<&'scope ParallelObjectRootTrace<'scope>>,
-    pub(super) trace_kind: GcTraceKind,
+struct ParallelRound<'scope> {
+    view: ParallelMarkView<'scope>,
+    batches: &'scope Mutex<Vec<ParallelMarkBatch>>,
+    object_roots: Option<&'scope ParallelObjectRootTrace<'scope>>,
+    trace_kind: GcTraceKind,
     /// The stacks split off for the pool that no worker has taken yet.
-    pub(super) waiting: &'scope AtomicUsize,
+    waiting: &'scope AtomicUsize,
     /// The pool's workers: a marker splits its stack only while fewer stacks than this wait.
     /// A waiting stack is one an idle worker can take; more would only queue. Splitting at
     /// every crossing of `PARALLEL_MARK_SPLIT_THRESHOLD` spawned a job every few marks on a
     /// wide record graph: bounding it cut a synthetic Throughput run's explicit full
     /// collections from 1514 to 1283 ms with two markers and from 690 to 617 ms with four
     /// (4-vCPU Linux x86_64).
-    pub(super) workers: usize,
+    workers: usize,
 }
 
 impl<'scope> ParallelRound<'scope> {
     /// Marks from `work` until it is empty, splitting half of it off for an idle worker when
     /// it grows past `PARALLEL_MARK_SPLIT_THRESHOLD`, and hands its batch to the collector.
-    pub(super) fn visit(self, scope: &Scope<'scope>, mut work: Vec<Value>) {
+    fn visit(self, scope: &Scope<'scope>, mut work: Vec<Value>) {
         let mut batch = ParallelMarkBatch::default();
         #[cfg(feature = "profile-aggregate")]
         {
@@ -64,7 +68,7 @@ impl<'scope> ParallelRound<'scope> {
             && self.waiting.load(Ordering::Relaxed) < self.workers
         {
             self.waiting.fetch_add(1, Ordering::Relaxed);
-            let spawned = work.split_off(work.len() / 2);
+            let spawned = work.split_off(work.len() / SPLIT_DIVISOR);
             scope.spawn(move |scope| {
                 self.waiting.fetch_sub(1, Ordering::Relaxed);
                 self.visit(scope, spawned);

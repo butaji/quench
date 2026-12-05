@@ -68,13 +68,7 @@ impl Snap for IteratorHelper {
                 input,
                 global,
                 unicode,
-            } => {
-                writer.u8(helper_tag::REGEXP_STRING_MATCH_ALL);
-                writer.value(*input);
-                writer.bool(*global);
-                writer.bool(*unicode);
-                Ok(())
-            }
+            } => snap_regexp_string_match_all(writer, *input, *global, *unicode),
             Self::Map { callback, index } => {
                 snap_callback_index(writer, helper_tag::MAP, *callback, *index)
             }
@@ -87,11 +81,7 @@ impl Snap for IteratorHelper {
                 callback,
                 index,
                 inner,
-            } => {
-                snap_callback_index(writer, helper_tag::FLAT_MAP, *callback, *index)?;
-                writer.option_value(*inner);
-                Ok(())
-            }
+            } => snap_flat_map(writer, *callback, *index, *inner),
             Self::Concat {
                 items,
                 methods,
@@ -152,6 +142,31 @@ fn snap_callback_index(
     writer.u8(code);
     writer.value(callback);
     index.snap(writer)
+}
+
+fn snap_regexp_string_match_all(
+    writer: &mut Writer,
+    input: Value,
+    global: bool,
+    unicode: bool,
+) -> SnapshotResult<()> {
+    writer.u8(helper_tag::REGEXP_STRING_MATCH_ALL);
+    writer.value(input);
+    writer.bool(global);
+    writer.bool(unicode);
+    Ok(())
+}
+
+/// A `flatMap` helper: its callback and index, then the inner iterator it is draining.
+fn snap_flat_map(
+    writer: &mut Writer,
+    callback: Value,
+    index: usize,
+    inner: Option<Value>,
+) -> SnapshotResult<()> {
+    snap_callback_index(writer, helper_tag::FLAT_MAP, callback, index)?;
+    writer.option_value(inner);
+    Ok(())
 }
 
 /// A helper that counts down what is left: `take` and `drop`.

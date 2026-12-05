@@ -43,14 +43,7 @@ pub(super) fn loose_equality(
         return Ok(());
     }
     let operator = if expect_equal { "==" } else { "!=" };
-    Err(fail_with(
-        c,
-        actual,
-        expected,
-        operator,
-        message,
-        call,
-    )?)
+    Err(fail_with(c, actual, expected, operator, message, call)?)
 }
 
 /// `strictEqual`/`notStrictEqual`: `Object.is`.

@@ -109,44 +109,47 @@ impl Object {
     #[inline]
     pub(super) fn encode_other_proto(proto: Value) -> u32 {
         match proto.heap_reference() {
-            Some(HeapReference::LegacySlot(index)) => {
-                windowed(proto, 0, LEGACY_SLOT_CAPACITY, index)
+            Some(reference) => Self::encode_referenced_proto(proto, reference),
+            None if proto.is_null() => PROTO_NULL,
+            None => {
+                debug_assert!(proto.is_undefined(), "a prototype is an object or null");
+                PROTO_UNDEFINED
             }
-            Some(HeapReference::ObjectRecord(id)) => {
+        }
+    }
+
+    /// The link of a prototype that is a heap record: its window, or an overflow link.
+    fn encode_referenced_proto(proto: Value, reference: HeapReference) -> u32 {
+        match reference {
+            HeapReference::LegacySlot(index) => windowed(proto, 0, LEGACY_SLOT_CAPACITY, index),
+            HeapReference::ObjectRecord(id) => {
                 windowed(proto, PROTO_OBJECT_RECORD_BASE, OBJECT_PROTO_WINDOW, id)
             }
-            Some(HeapReference::ArrayRecord(id)) => {
+            HeapReference::ArrayRecord(id) => {
                 windowed(proto, PROTO_ARRAY_RECORD_BASE, ARRAY_PROTO_WINDOW, id)
             }
-            Some(HeapReference::FunctionRecord(id)) => {
+            HeapReference::FunctionRecord(id) => {
                 windowed(proto, PROTO_FUNCTION_RECORD_BASE, FUNCTION_PROTO_WINDOW, id)
             }
-            Some(HeapReference::PromiseRecord(id)) => {
+            HeapReference::PromiseRecord(id) => {
                 windowed(proto, PROTO_PROMISE_RECORD_BASE, PROMISE_PROTO_WINDOW, id)
             }
-            Some(HeapReference::IteratorRecord(id)) => {
+            HeapReference::IteratorRecord(id) => {
                 windowed(proto, PROTO_ITERATOR_RECORD_BASE, ITERATOR_PROTO_WINDOW, id)
             }
-            Some(HeapReference::CollectionRecord(id)) => windowed(
+            HeapReference::CollectionRecord(id) => windowed(
                 proto,
                 PROTO_COLLECTION_RECORD_BASE,
                 COLLECTION_PROTO_WINDOW,
                 id,
             ),
             // A Wasm GC object is a prototype past every window: its link is an overflow link.
-            Some(HeapReference::WasmGcRecord(_)) => overflow_link(proto),
-            Some(
-                reference @ (HeapReference::SymbolRecord(_)
-                | HeapReference::AwaitRecord(_)
-                | HeapReference::StringRecord(_)
-                | HeapReference::V128Record(_)
-                | HeapReference::EnvironmentRecord(_)),
-            ) => unreachable_prototype(reference),
-            None if proto.is_null() => PROTO_NULL,
-            None => {
-                debug_assert!(proto.is_undefined(), "a prototype is an object or null");
-                PROTO_UNDEFINED
-            }
+            HeapReference::WasmGcRecord(_) => overflow_link(proto),
+            reference @ (HeapReference::SymbolRecord(_)
+            | HeapReference::AwaitRecord(_)
+            | HeapReference::StringRecord(_)
+            | HeapReference::V128Record(_)
+            | HeapReference::EnvironmentRecord(_)) => unreachable_prototype(reference),
         }
     }
 

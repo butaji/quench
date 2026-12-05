@@ -16,7 +16,12 @@ pub(super) struct Visit<'a> {
 
 impl Visit<'_> {
     /// `Heap::object_children` of `object`, owned by `owner`, into this visit's state.
-    pub(super) fn object_children(&mut self, owner: Value, object: &Object, properties: &ValueArena) {
+    pub(super) fn object_children(
+        &mut self,
+        owner: Value,
+        object: &Object,
+        properties: &ValueArena,
+    ) {
         Heap::object_children(
             owner,
             object,
@@ -85,14 +90,9 @@ impl<'heap> ParallelMarkView<'heap> {
                 Some(HeapReference::StringRecord(string)) => {
                     string_parts::mark_leaf_string_if_new(&strings, &small_strings, string, work)
                 }
-                Some(HeapReference::ArrayRecord(array)) => self.mark_leaf_array_if_new(
-                    child,
-                    array,
-                    roots,
-                    trace_kind,
-                    last_proto,
-                    work,
-                ),
+                Some(HeapReference::ArrayRecord(array)) => {
+                    self.mark_leaf_array_if_new(child, array, roots, trace_kind, last_proto, work)
+                }
                 _ => false,
             },
             visit.work,
@@ -131,12 +131,7 @@ impl<'heap> ParallelMarkView<'heap> {
 
     /// The function kind of `mark_value`: marked if new, with its children, and its closure
     /// environment followed by the round or by the collector.
-    fn mark_function(
-        &self,
-        value: Value,
-        id: RecordId,
-        visit: &mut Visit<'_>,
-    ) -> Option<CellKind> {
+    fn mark_function(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) -> Option<CellKind> {
         if !self.functions.mark_if_new(id) {
             return None;
         }

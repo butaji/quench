@@ -291,7 +291,10 @@ fn check_chunk(c: &mut Context<'_>, chunk: RootId) -> Result<(), RootedError> {
 }
 
 /// Why a write must fail now: the message has ended, or its socket was destroyed.
-fn write_failure(c: &mut Context<'_>, this: RootId) -> Result<Option<StreamError>, RootedError> {
+fn write_failure(
+    c: &mut Context<'_>,
+    this: RootId,
+) -> Result<Option<StreamError<'static>>, RootedError> {
     if truthy_member(c, this, "finished")? {
         Ok(Some(StreamError::WriteAfterEnd))
     } else if truthy_member(c, this, "destroyed")? {

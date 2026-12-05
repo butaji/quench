@@ -109,8 +109,7 @@ fn discovered_function_graph_is_deduplicated_and_defers_invalid_source() {
             "void 1;"
         ))
     );
-    let entry = compiler.finish(entry).unwrap();
-    assert_discovered_programs_share_entry_atoms(&sources, &entry);
+    assert_discovered_programs_share_entry_atoms(&sources, &compiler.finish(entry).unwrap());
 }
 
 fn assert_discovered_programs_share_entry_atoms(

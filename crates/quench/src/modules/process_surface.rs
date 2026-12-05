@@ -107,7 +107,8 @@ fn define_proto_throw(
     let no = c.boolean(false);
     c.assign_named_property_rooted(descriptor, "configurable", yes)?;
     c.assign_named_property_rooted(descriptor, "enumerable", no)?;
-    c.define_property_descriptor_rooted(object_prototype, proto_key, descriptor)
+    c.define_property_descriptor_rooted(object_prototype, proto_key, descriptor)?;
+    Ok(())
 }
 
 /// `process[Symbol.toStringTag]` is `"process"` unless something set it.

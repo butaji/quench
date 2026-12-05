@@ -168,7 +168,7 @@ pub(crate) fn channel_subscribe(c: &mut Context<'_>, receiver: RootId, args: &[R
     };
     activate(c, receiver)?;
     if !c.is_callable_rooted(subscription)? {
-        return Err(super::util_shared_vm::argument_type_error(
+        return Err(crate::modules::util_shared_vm::argument_type_error(
             c,
             subscription,
             "subscription",
@@ -325,12 +325,14 @@ pub(super) fn channel_named(c: &mut Context<'_>, name: RootId) -> Outcome {
         c.value_type_rooted(name),
         Some(ValueType::String | ValueType::Symbol)
     ) {
-        return Err(super::util_shared_vm::argument_type_error_with_expected(
-            c,
-            name,
-            "channel",
-            "one of type string or symbol",
-        )?);
+        return Err(
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                name,
+                "channel",
+                "one of type string or symbol",
+            )?,
+        );
     }
     let class = api_member(c, api::CHANNEL_CLASS)?;
     c.construct_rooted(class, class, &[name])

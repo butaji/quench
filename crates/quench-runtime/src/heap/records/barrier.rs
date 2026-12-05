@@ -5,7 +5,7 @@ use super::*;
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     /// The write barrier for a write into record `id`: the generational log (`remember`).
     #[inline(always)]
-    pub(super) fn barrier(&mut self, id: RecordId, properties: &crate::value_vec::ValueArena)
+    pub(in crate::heap) fn barrier(&mut self, id: RecordId, properties: &crate::value_vec::ValueArena)
     where
         T: TraceRecord,
     {
@@ -49,7 +49,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// `id` must come from a live direct Value of this record family, and
     /// the caller must have exclusive access to the heap.
     #[inline(always)]
-    pub(super) unsafe fn get_live_mut_unbarriered(&mut self, id: RecordId) -> &mut T {
+    pub(in crate::heap) unsafe fn get_live_mut_unbarriered(&mut self, id: RecordId) -> &mut T {
         debug_assert!(
             self.is_occupied(id),
             "live slot names an initialized record"
@@ -62,7 +62,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// record the last collection left marked and no store has logged since. Any other
     /// store passes the barrier without effect.
     #[inline(always)]
-    pub(super) fn store_logs(&self, id: RecordId, stored: Value) -> bool {
+    pub(in crate::heap) fn store_logs(&self, id: RecordId, stored: Value) -> bool {
         // Under counts, overwriting a reference with any value deletes an edge.
         if stored.heap_index().is_none() && !self.rc {
             return false;
@@ -81,7 +81,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     #[inline(always)]
-    pub(super) fn remember(&mut self, id: RecordId) {
+    pub(in crate::heap) fn remember(&mut self, id: RecordId) {
         if self.barrier_marked(id) {
             self.unmark_and_log(id);
         }
@@ -107,17 +107,17 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// The records the barrier logged since the last collection; each is unmarked.
-    pub(super) fn take_remembered(&mut self) -> Vec<RecordId> {
+    pub(in crate::heap) fn take_remembered(&mut self) -> Vec<RecordId> {
         std::mem::take(&mut self.remembered)
     }
 
     #[cfg(any(test, feature = "profile-aggregate"))]
-    pub(super) fn remembered_count(&self) -> usize {
+    pub(in crate::heap) fn remembered_count(&self) -> usize {
         self.remembered.len()
     }
 
     #[cfg(test)]
-    pub(super) fn remove_live(&mut self, id: RecordId) -> T {
+    pub(in crate::heap) fn remove_live(&mut self, id: RecordId) -> T {
         debug_assert!(self.is_occupied(id), "sweep removes an initialized record");
         let (block_index, record_index) = Self::split_id(id);
         self.blocks[block_index].release(record_index);

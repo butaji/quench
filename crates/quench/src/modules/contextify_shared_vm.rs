@@ -284,8 +284,10 @@ pub(crate) fn compile_function(
     let offsets = Offsets::read(c, args, 2, 3)?;
     let parsing_context = arg(c, args, 6);
     let record = parsing_record(c, parsing_context)?;
-    let extensions = context_extensions(c, arg(c, args, 7))?;
-    let parameters = parameter_names(c, arg(c, args, 8))?;
+    let extension_values = arg(c, args, 7);
+    let extensions = context_extensions(c, extension_values)?;
+    let parameter_values = arg(c, args, 8);
+    let parameters = parameter_names(c, parameter_values)?;
     let prefix = wrapper_prefix(extensions.len(), &parameters);
     let (wrapper_lines, _) = quench_runtime::wrapper_origin(&prefix).unwrap_or_default();
     let suffix = "\n}; })";

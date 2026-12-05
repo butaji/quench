@@ -217,7 +217,7 @@ pub(crate) fn trace_callback(c: &mut Context<'_>, receiver: RootId, args: &[Root
         None => c.undefined(),
     };
     if !c.is_callable_rooted(callback)? {
-        return Err(super::util_shared_vm::argument_type_error(
+        return Err(crate::modules::util_shared_vm::argument_type_error(
             c, callback, "callback", "function",
         )?);
     }

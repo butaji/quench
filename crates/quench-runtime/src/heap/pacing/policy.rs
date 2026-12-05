@@ -48,7 +48,7 @@ impl MemoryPolicy {
     }
 
     /// The policy's own pacing table.
-    const fn table(self) -> GenerationalPacing {
+    pub(super) const fn table(self) -> GenerationalPacing {
         match self {
             Self::Throughput => THROUGHPUT_PACING,
             Self::MemoryFirst => MEMORY_FIRST_PACING,

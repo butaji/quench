@@ -14,7 +14,7 @@ const _: () = assert!(
 /// the access differs. Workers read records and set bits, nothing else: no record is
 /// inserted, removed or written, and no block is added, until the marking scope joins
 /// (the stopped-mutator invariant of `parallel_mark::ParallelMarkView`).
-pub(super) struct ParallelRecordMarks<'space, T> {
+pub(in crate::heap) struct ParallelRecordMarks<'space, T> {
     blocks: *mut RecordBlock,
     block_count: usize,
     records: *const T,
@@ -32,7 +32,7 @@ impl<'space, T> ParallelRecordMarks<'space, T> {
     /// Sets record `id`'s mark bit when the record is occupied and the bit is clear: `true`
     /// for the one caller that set it, as `RecordSpace::mark` answers serially.
     #[inline(always)]
-    pub(super) fn mark_if_new(&self, id: RecordId) -> bool {
+    pub(in crate::heap) fn mark_if_new(&self, id: RecordId) -> bool {
         let (block_index, record_index) = (
             id as usize / RECORDS_PER_BLOCK,
             id as usize % RECORDS_PER_BLOCK,
@@ -68,7 +68,7 @@ impl<'space, T> ParallelRecordMarks<'space, T> {
 
     /// Whether record `id` is occupied.
     #[inline(always)]
-    pub(super) fn occupied(&self, id: RecordId) -> bool {
+    pub(in crate::heap) fn occupied(&self, id: RecordId) -> bool {
         let (block_index, record_index) = (
             id as usize / RECORDS_PER_BLOCK,
             id as usize % RECORDS_PER_BLOCK,
@@ -91,7 +91,7 @@ impl<'space, T> ParallelRecordMarks<'space, T> {
     /// `mark_if_new(id)` must have answered `true` (or the record be otherwise known to be
     /// occupied) through this view.
     #[inline(always)]
-    pub(super) unsafe fn get(&self, id: RecordId) -> &'space T {
+    pub(in crate::heap) unsafe fn get(&self, id: RecordId) -> &'space T {
         // SAFETY: an occupied id names an initialized record, which no one writes or frees
         // while the view lives.
         unsafe { &*self.records.add(id as usize) }

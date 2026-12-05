@@ -55,13 +55,13 @@ pub(crate) fn set_raw_mode(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     match set_raw(fd, flag) {
         Ok(()) => put_bool(c, this, "isRaw", flag)?,
         Err(error) => {
-            let error = super::util_system_error_shared_vm::UV_ERRORS
+            let error = crate::modules::util_system_error_shared_vm::UV_ERRORS
                 .iter()
                 .find(|(errno, ..)| Some(-*errno) == error.raw_os_error())
                 .map(|(_, code, description)| format!("setRawMode {code} ({description})"))
                 .unwrap_or_else(|| format!("setRawMode {error}"));
             let error = c.error_rooted(&error)?;
-            super::stream_shared_vm::emit(c, this, "error", &[error])?;
+            crate::modules::stream_shared_vm::emit(c, this, "error", &[error])?;
         }
     }
     Ok(this)
@@ -106,7 +106,7 @@ pub(crate) fn read(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let chunk = if bytes.is_empty() {
         c.null()
     } else {
-        super::buffer_shared_vm::from_vec(c, bytes)?
+        crate::modules::buffer_shared_vm::from_vec(c, bytes)?
     };
     call_method(c, this, "push", &[chunk])?;
     Ok(c.undefined())
@@ -114,7 +114,7 @@ pub(crate) fn read(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
 
 pub(crate) fn read_retry(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let stream = c.host_function_data()?;
-    if super::stream_shared_vm::truthy_member(c, stream, "destroyed")? {
+    if crate::modules::stream_shared_vm::truthy_member(c, stream, "destroyed")? {
         return Ok(c.undefined());
     }
     let size = c.number(READ_CHUNK_BYTES as f64);
@@ -162,7 +162,7 @@ pub(crate) fn refresh_size(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
     let Some((columns, rows)) = window_size(fd) else {
         let error = std::io::Error::last_os_error();
         let error = c.error_rooted(&format!("getWindowSize {error}"))?;
-        super::stream_shared_vm::emit(c, this, "error", &[error])?;
+        crate::modules::stream_shared_vm::emit(c, this, "error", &[error])?;
         return Ok(c.undefined());
     };
     let (columns, rows) = (f64::from(columns), f64::from(rows));
@@ -172,9 +172,9 @@ pub(crate) fn refresh_size(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
         c.rooted_value(value).and_then(|value| value.as_number()) == Some(now)
     };
     if !same(c, old_columns, columns) || !same(c, old_rows, rows) {
-        super::stream_shared_vm::put_number(c, this, "columns", columns)?;
-        super::stream_shared_vm::put_number(c, this, "rows", rows)?;
-        super::stream_shared_vm::emit(c, this, "resize", &[])?;
+        crate::modules::stream_shared_vm::put_number(c, this, "columns", columns)?;
+        crate::modules::stream_shared_vm::put_number(c, this, "rows", rows)?;
+        crate::modules::stream_shared_vm::emit(c, this, "resize", &[])?;
     }
     Ok(c.undefined())
 }
@@ -190,7 +190,7 @@ pub(crate) fn get_window_size(c: &mut Context<'_>, this: RootId, _: &[RootId]) -
 pub(crate) fn cursor_helper(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let name = c.host_function_data()?;
     let name = c.to_string(name)?;
-    let readline = super::readline_shared_vm::module(c)?;
+    let readline = crate::modules::readline_shared_vm::module(c)?;
     let function = get(c, readline, &name)?;
     let mut values = vec![this];
     values.extend_from_slice(args);

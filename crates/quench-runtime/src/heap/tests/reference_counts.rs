@@ -20,34 +20,64 @@ fn reference_counts_match_the_heap_references_after_each_collection() {
             let mut now: Vec<Value> = reachable(&roots, &fields).into_iter().collect();
             now.sort_by_key(|value| value.to_bits());
             match next(8) {
-                0 | 1 => {
-                    let node = make_node(&mut heap, &mut fields, next(3) == 0);
-                    let owner = now[next(now.len())];
-                    let slot = next(fields[&owner].len());
-                    store_field(&mut heap, &mut fields, owner, slot, node);
-                    store_field(&mut heap, &mut fields, node, 0, now[next(now.len())]);
-                }
-                2..=5 => {
-                    let owner = now[next(now.len())];
-                    let slot = next(fields[&owner].len());
-                    let value = if next(3) == 0 {
-                        Value::NULL
-                    } else {
-                        now[next(now.len())]
-                    };
-                    store_field(&mut heap, &mut fields, owner, slot, value);
-                }
+                0 | 1 => grow_graph(&mut heap, &mut fields, &mut next, &now),
+                2..=5 => rewrite_field(&mut heap, &mut fields, &mut next, &now),
                 full => {
-                    if full == 7 && next(4) == 0 {
-                        heap.collect(roots.iter().copied());
-                    } else {
-                        collect_minor(&mut heap, roots.iter().copied());
-                    }
-                    check_after_collection(&heap, &roots, &mut fields, seed, step);
+                    let full_collection = full == 7 && next(4) == 0;
+                    collect_and_check(&mut heap, &roots, &mut fields, full_collection, seed, step);
                 }
             }
         }
     }
+}
+
+/// Adds a node, stores it in a live owner's slot, and stores a live node in the new node's
+/// first slot.
+fn grow_graph(
+    heap: &mut Heap,
+    fields: &mut HashMap<Value, Vec<Value>>,
+    next: &mut impl FnMut(usize) -> usize,
+    now: &[Value],
+) {
+    let node = make_node(heap, fields, next(3) == 0);
+    let owner = now[next(now.len())];
+    let slot = next(fields[&owner].len());
+    store_field(heap, fields, owner, slot, node);
+    store_field(heap, fields, node, 0, now[next(now.len())]);
+}
+
+/// Stores a live node, or null, in a slot of a live owner.
+fn rewrite_field(
+    heap: &mut Heap,
+    fields: &mut HashMap<Value, Vec<Value>>,
+    next: &mut impl FnMut(usize) -> usize,
+    now: &[Value],
+) {
+    let owner = now[next(now.len())];
+    let slot = next(fields[&owner].len());
+    let value = if next(3) == 0 {
+        Value::NULL
+    } else {
+        now[next(now.len())]
+    };
+    store_field(heap, fields, owner, slot, value);
+}
+
+/// Collects from `roots`, fully or minor, then checks the counts against the model.
+fn collect_and_check(
+    heap: &mut Heap,
+    roots: &[Value],
+    fields: &mut HashMap<Value, Vec<Value>>,
+    full: bool,
+    seed: u64,
+    step: usize,
+) {
+    if full {
+        heap.collect(roots.iter().copied());
+    } else {
+        collect_minor(heap, roots.iter().copied());
+    }
+    check_after_collection(heap, roots, fields, seed, step);
 }
 
 /// A deterministic stream of indices below a bound, seeded by `seed`.

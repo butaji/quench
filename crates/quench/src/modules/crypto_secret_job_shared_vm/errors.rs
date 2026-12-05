@@ -39,6 +39,13 @@ pub(super) fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError
         #[cfg(quench_openssl_provider)]
         Failure::Kem { decapsulation } => kem_error(c, decapsulation),
         Failure::WorkerDisconnected => thrown_error(c, "Secret key worker disconnected"),
+        #[cfg(quench_openssl_provider)]
+        Failure::Pbkdf2(_)
+        | Failure::Argon2(_)
+        | Failure::DhBits(_)
+        | Failure::Cipher(_)
+        | Failure::Hkdf(_)
+        | Failure::Kmac(_) => unreachable!("split_job_failure answers the fixed-message stacks"),
     }
 }
 /// The failures that report an OpenSSL stack under one fixed message.

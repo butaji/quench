@@ -29,8 +29,8 @@ use super::outgoing;
 use super::parser::{HeadOutcome, Kind, is_informational};
 use super::parsing::{self, Executed};
 use super::{
-    Class, ErrorClass, MAX_SAFE_INTEGER, Slot, captured, class, connection_reset, constructor,
-    current, format, function, get_slot, methods, put_slot, set_class, throw_coded,
+    Class, ErrorClass, MAX_SAFE_INTEGER, Slot, captured, class, connection_reset, current, format,
+    function, get_slot, put_slot, throw_coded,
 };
 use crate::modules::http_shared_vm::agent::DEFAULT_PORT;
 use crate::modules::js::{

@@ -10,9 +10,9 @@ use crate::modules::stream_shared_vm::inherit;
 use crate::modules::zlib_constants as constants;
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
-use super::buffers::flush_buffers;
-use super::families::Family;
-use super::tables::{CODES, CONVENIENCE, FACTORIES, PUBLIC_CLASSES, UNEXPORTED_CONSTANTS};
+use self::buffers::flush_buffers;
+use self::families::Family;
+use self::tables::{CODES, CONVENIENCE, FACTORIES, PUBLIC_CLASSES, UNEXPORTED_CONSTANTS};
 
 #[path = "zlib_shared_vm/base.rs"]
 mod base;

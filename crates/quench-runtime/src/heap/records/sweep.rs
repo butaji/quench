@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) enum RecordSweep<'a, T> {
+pub(in crate::heap) enum RecordSweep<'a, T> {
     Keep(RecordId, &'a T),
     Dead(RecordId, T),
 }
@@ -24,7 +24,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// `PromotionAge::Second` a minor sweep ages its newborn survivors instead and promotes its
     /// aged ones (`sweep_aging_word`). Every minor sweep frees or promotes the aged records
     /// it finds, whatever its age, so the age may change between collections.
-    pub(super) fn sweep(
+    pub(in crate::heap) fn sweep(
         &mut self,
         full: bool,
         age: PromotionAge,
@@ -37,7 +37,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// `sweep`, which first hands each dead record in place to `dispose`, which frees what it
     /// owns and answers whether anything is left for its drop: a record it answers `false`
     /// for is forgotten, neither moved out of the space nor dropped, nor shown to `visit`.
-    pub(super) fn sweep_disposing(
+    pub(in crate::heap) fn sweep_disposing(
         &mut self,
         full: bool,
         age: PromotionAge,

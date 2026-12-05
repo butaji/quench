@@ -80,29 +80,43 @@ fn write_buffer_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
             object,
             buffer,
             length,
-        } => {
-            writer.u8(tag::TYPED_ARRAY);
-            typed_array_kind::write(writer, object.native.kind());
-            write_object(writer, &object.object)?;
-            writer.u64(object.offset as u64);
-            writer.value(*buffer);
-            write_view_length(writer, *length);
-            Ok(())
-        }
+        } => write_typed_array(writer, object, *buffer, *length),
         Cell::DataView {
             object,
             buffer,
             length,
-        } => {
-            writer.u8(tag::DATA_VIEW);
-            write_object(writer, &object.object)?;
-            writer.u64(object.offset as u64);
-            writer.value(*buffer);
-            write_view_length(writer, *length);
-            Ok(())
-        }
+        } => write_data_view(writer, object, *buffer, *length),
         _ => unreachable!("the buffer group holds only array buffers and views"),
     }
+}
+
+fn write_typed_array(
+    writer: &mut Writer,
+    object: &BufferViewObject,
+    buffer: Value,
+    length: ViewLength,
+) -> SnapshotResult<()> {
+    writer.u8(tag::TYPED_ARRAY);
+    typed_array_kind::write(writer, object.native.kind());
+    write_object(writer, &object.object)?;
+    writer.u64(object.offset as u64);
+    writer.value(buffer);
+    write_view_length(writer, length);
+    Ok(())
+}
+
+fn write_data_view(
+    writer: &mut Writer,
+    object: &BufferViewObject,
+    buffer: Value,
+    length: ViewLength,
+) -> SnapshotResult<()> {
+    writer.u8(tag::DATA_VIEW);
+    write_object(writer, &object.object)?;
+    writer.u64(object.offset as u64);
+    writer.value(buffer);
+    write_view_length(writer, length);
+    Ok(())
 }
 
 fn write_array_buffer(

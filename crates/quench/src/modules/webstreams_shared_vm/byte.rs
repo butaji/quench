@@ -31,7 +31,7 @@ mod setup;
 #[path = "byte/tee_steps.rs"]
 mod tee_steps;
 
-pub(crate) use byob_read::*;
+use byob_read::*;
 pub(crate) use controller::*;
 pub(crate) use queue::*;
 pub(crate) use setup::*;

@@ -68,7 +68,10 @@ fn normalize_chunk(
 }
 
 /// The failure a write to a stream that is ending or destroyed is refused with.
-fn refusal(c: &mut Context<'_>, state: RootId) -> Result<Option<StreamError>, RootedError> {
+fn refusal(
+    c: &mut Context<'_>,
+    state: RootId,
+) -> Result<Option<StreamError<'static>>, RootedError> {
     let field = bits(c, state)?;
     Ok(if field & ENDING != 0 {
         Some(StreamError::WriteAfterEnd)

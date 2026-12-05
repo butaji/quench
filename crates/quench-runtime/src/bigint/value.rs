@@ -406,6 +406,18 @@ pub(crate) enum Bitwise {
     Xor,
 }
 
+impl std::fmt::Display for JsBigInt {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.to_str_radix(10))
+    }
+}
+
+impl std::fmt::Debug for JsBigInt {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{self}n")
+    }
+}
+
 #[path = "value/traits.rs"]
 mod traits;
 

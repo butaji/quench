@@ -148,7 +148,8 @@ impl ProcessControl {
 
     pub(crate) fn fail_fatal_exception_handler(&self) {
         let code =
-            super::node_protocol_constants::ExitCode::ExceptionInFatalExceptionHandler as i32;
+            crate::modules::node_protocol_constants::ExitCode::ExceptionInFatalExceptionHandler
+                as i32;
         self.0.exit_code.set(Some(code));
         self.0
             .requested_exit

@@ -11,7 +11,7 @@ use super::{
     released_error, require_new, resolved, resolved_undefined, run_algorithm, set_length, settle,
     settle_undefined, size_algorithm, slots, state_of, this_state, throw, upon,
 };
-use crate::modules::host_members::{captured, current, function, members};
+use crate::modules::host_members::{function, members};
 use quench_runtime::{RootId, RootedError};
 
 members!(
@@ -123,7 +123,7 @@ mod stream;
 #[path = "readable/tee_steps.rs"]
 mod tee_steps;
 
-pub(crate) use async_iteration::*;
+use async_iteration::*;
 pub(crate) use constructors::*;
 pub(crate) use controller::*;
 pub(crate) use dispatch::member;

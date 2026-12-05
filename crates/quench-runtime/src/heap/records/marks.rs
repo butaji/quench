@@ -4,7 +4,7 @@ use super::*;
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     #[inline(always)]
-    pub(super) fn mark(&mut self, id: RecordId) -> bool {
+    pub(in crate::heap) fn mark(&mut self, id: RecordId) -> bool {
         let (block_index, record_index) = Self::split_id(id);
         self.blocks
             .get_mut(block_index)
@@ -15,14 +15,14 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// `PromotionAge::First` names (`age_newborns`), or a candidate counts unmarked
     /// (`rc_unmark`).
     #[inline(always)]
-    pub(super) fn is_aged(&self, id: RecordId) -> bool {
+    pub(in crate::heap) fn is_aged(&self, id: RecordId) -> bool {
         let (block_index, record_index) = Self::split_id(id);
         self.blocks[block_index].aged[record_index / OCCUPANCY_WORD_BITS]
             & (1_u64 << (record_index % OCCUPANCY_WORD_BITS))
             != 0
     }
 
-    pub(super) fn is_marked(&self, id: RecordId) -> bool {
+    pub(in crate::heap) fn is_marked(&self, id: RecordId) -> bool {
         let (block_index, record_index) = Self::split_id(id);
         self.blocks
             .get(block_index)
@@ -32,7 +32,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// This space's records and mark words as the parallel full mark shares them
     /// (`ParallelRecordMarks`). The exclusive borrow is what lets workers set mark bits
     /// through it: nothing else reads or writes the space until the view's last use.
-    pub(super) fn parallel_marks(&mut self) -> ParallelRecordMarks<'_, T> {
+    pub(in crate::heap) fn parallel_marks(&mut self) -> ParallelRecordMarks<'_, T> {
         ParallelRecordMarks {
             blocks: self.blocks.as_mut_ptr(),
             block_count: self.blocks.len(),
@@ -42,7 +42,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     #[cfg(debug_assertions)]
-    pub(super) fn snapshot_marks(&self) -> Vec<u64> {
+    pub(in crate::heap) fn snapshot_marks(&self) -> Vec<u64> {
         self.blocks
             .iter()
             .flat_map(|block| block.marked.iter().copied())
@@ -51,7 +51,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// Visits every old (marked) record.
     #[cfg(debug_assertions)]
-    pub(super) fn for_each_marked(&self, mut visit: impl FnMut(RecordId)) {
+    pub(in crate::heap) fn for_each_marked(&self, mut visit: impl FnMut(RecordId)) {
         for (block_index, block) in self.blocks.iter().enumerate() {
             for (word_index, word) in block.marked.iter().copied().enumerate() {
                 let mut marked = word;
@@ -66,7 +66,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// Every record becomes young: a full collection's starting state.
-    pub(super) fn clear_marks(&mut self) {
+    pub(in crate::heap) fn clear_marks(&mut self) {
         for block in &mut self.blocks {
             block.marked.fill(0);
         }
@@ -74,7 +74,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     #[cfg(debug_assertions)]
-    pub(super) fn restore_marks(&mut self, marks: &[u64]) {
+    pub(in crate::heap) fn restore_marks(&mut self, marks: &[u64]) {
         let expected_len = self.blocks.len() * BLOCK_WORDS;
         assert_eq!(marks.len(), expected_len);
         for (block, block_marks) in self
@@ -86,12 +86,12 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         }
     }
 
-    pub(super) fn live_count(&self) -> usize {
+    pub(in crate::heap) fn live_count(&self) -> usize {
         self.live
     }
 
     #[cfg(any(feature = "profile-aggregate", feature = "profile-memory"))]
-    pub(super) fn high_water(&self) -> usize {
+    pub(in crate::heap) fn high_water(&self) -> usize {
         self.next_id as usize
     }
 
@@ -125,7 +125,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// aged in place: the sweep then frees or promotes them alike, and shows its young
     /// survivors as the marked aged ones, with no list. Listing them cost acorn-wtb a
     /// quarter of a megabyte of max RSS, the capacity those lists kept.
-    pub(super) fn prepare_minor(&mut self, logged: &[RecordId], age: PromotionAge) {
+    pub(in crate::heap) fn prepare_minor(&mut self, logged: &[RecordId], age: PromotionAge) {
         debug_assert!(self.minor_words.is_empty());
         // The newborns are named from occupancy: an unallocated run id is not one.
         self.retire_cursor();
@@ -187,7 +187,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// Every aged record becomes old, as a full collection leaves every survivor.
-    pub(super) fn forget_ages(&mut self) {
+    pub(in crate::heap) fn forget_ages(&mut self) {
         for base in self.aged_words.drain(..) {
             let (block_index, word_index) = Self::word_position(base);
             self.blocks[block_index].aged[word_index] = 0;

@@ -276,63 +276,66 @@ mod tests {
         }
     }
 
-    fn numeric_test_function(code: &[Instr]) -> Function {
-        Function {
-            parent: None,
-            name: None,
-            inferred_name: None,
-            is_arrow: false,
-            self_binding_slot: None,
-            source_span: None,
-            params: 0,
-            length: 0,
-            parameter_end_pc: 0,
-            parameter_atoms: vec![].into(),
-            rare: None,
-            rest: false,
-            is_async: false,
-            is_generator: false,
-            is_class_constructor: false,
-            derived_constructor: false,
-            constant_fields: Default::default(),
-            super_home_atom: None,
-            constructible: true,
-            class_initializer: false,
-            parameter_eval_arguments_error: false,
-            unaliased_arguments: false,
-            rest_alias: false,
-            prototype_unobservable: false,
-            arguments_slot: None,
-            simple_parameters: true,
-            strict: false,
-            locals: 4,
-            local_atoms: vec![].into(),
-            environment_atoms: vec![].into(),
-            selective_capture_slots: None,
-            declared_functions: Default::default(),
-            declared_captures: Default::default(),
-            local_registers: Vec::new().into(),
-            inherited_with_scope: false,
-            lexical_atoms: vec![].into(),
-            name_bindings: Default::default(),
-            binding_sites: vec![].into(),
-            source_positions: Default::default(),
-            environment_clones: vec![].into(),
-            code: code.to_vec(),
-            wide: vec![],
-            registers: 3,
-            dispatch: crate::bytecode::DispatchClass::Numeric,
-            decoded: Default::default(),
-            plain_locals: Default::default(),
-            caches: Default::default(),
-            lazy_flags: Default::default(),
-            call_plan: Default::default(),
-            handlers: vec![].into(),
-            register_roots: Default::default(),
-            undefined_register: None,
-            parameter_registers: None,
-            initial_register: Default::default(),
-        }
+    /// A numeric-dispatch `Function` running `$code`, every field named as in `one_function!`.
+    macro_rules! numeric_function {
+        ($code:expr) => {
+            Function {
+                parent: None,
+                name: None,
+                inferred_name: None,
+                is_arrow: false,
+                self_binding_slot: None,
+                source_span: None,
+                params: 0,
+                length: 0,
+                parameter_end_pc: 0,
+                parameter_atoms: vec![].into(),
+                rare: None,
+                rest: false,
+                is_async: false,
+                is_generator: false,
+                is_class_constructor: false,
+                derived_constructor: false,
+                constant_fields: Default::default(),
+                super_home_atom: None,
+                constructible: true,
+                class_initializer: false,
+                parameter_eval_arguments_error: false,
+                unaliased_arguments: false,
+                rest_alias: false,
+                prototype_unobservable: false,
+                arguments_slot: None,
+                simple_parameters: true,
+                strict: false,
+                locals: 4,
+                local_atoms: vec![].into(),
+                environment_atoms: vec![].into(),
+                selective_capture_slots: None,
+                declared_functions: Default::default(),
+                declared_captures: Default::default(),
+                local_registers: Vec::new().into(),
+                inherited_with_scope: false,
+                lexical_atoms: vec![].into(),
+                name_bindings: Default::default(),
+                binding_sites: vec![].into(),
+                source_positions: Default::default(),
+                environment_clones: vec![].into(),
+                code: $code,
+                wide: vec![],
+                registers: 3,
+                dispatch: crate::bytecode::DispatchClass::Numeric,
+                decoded: Default::default(),
+                plain_locals: Default::default(),
+                caches: Default::default(),
+                lazy_flags: Default::default(),
+                call_plan: Default::default(),
+                handlers: vec![].into(),
+                register_roots: Default::default(),
+                undefined_register: None,
+                parameter_registers: None,
+                initial_register: Default::default(),
+            }
+        };
     }
 
     fn compact_and_remove_nops(function: &mut Function, live: &[RegisterSet]) {
@@ -351,12 +354,12 @@ mod tests {
             Instr::new(Op::StoreLocal, 2, 0, 0, 3),
             Instr::new(Op::Return, 0, 0, 0, 0),
         ];
-        let mut dead = numeric_test_function(&code);
+        let mut dead = numeric_function!(code.to_vec());
         compact_and_remove_nops(&mut dead, &[RegisterSet::default(); 4]);
         assert_eq!(dead.code.len(), 2);
         assert_eq!(dead.code[0].a(), NUMERIC_LOCAL_TARGET | 3);
 
-        let mut live = numeric_test_function(&code);
+        let mut live = numeric_function!(code.to_vec());
         compact_and_remove_nops(
             &mut live,
             &[
@@ -377,7 +380,7 @@ mod tests {
             Instr::new(Op::GetIndex, 2, 0, 1, 0),
             Instr::new(Op::Return, 2, 0, 0, 0),
         ];
-        let mut dead = numeric_test_function(&code);
+        let mut dead = numeric_function!(code.to_vec());
         compact_and_remove_nops(
             &mut dead,
             &[
@@ -392,7 +395,7 @@ mod tests {
         assert_eq!(crate::bytecode::Operand(dead.code[0].b()).tag(), 3);
         assert_eq!(crate::bytecode::Operand(dead.code[0].c()).tag(), 3);
 
-        let mut live = numeric_test_function(&code);
+        let mut live = numeric_function!(code.to_vec());
         compact_and_remove_nops(
             &mut live,
             &[

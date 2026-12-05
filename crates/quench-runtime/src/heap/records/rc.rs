@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// `RecordBlock` (whose layout native code reads): two bits per record, a saturating count of
 /// 0..=3 where 3 is stuck. Atomic only so a count changes through a shared view of the space
 /// (one thread; relaxed loads and stores, no read-modify-write).
-pub(super) struct RcBlock {
+pub(in crate::heap) struct RcBlock {
     lo: [AtomicU64; BLOCK_WORDS],
     hi: [AtomicU64; BLOCK_WORDS],
     /// Records whose count passed `RC_STUCK + RC_OVERFLOW_LIMIT`: no longer counted, they are
@@ -36,7 +36,7 @@ impl RcBlock {
 /// Reference counts (`super::rc`).
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     /// Turns counting on or off; off forgets the epoch's buffers.
-    pub(super) fn set_rc(&mut self, on: bool) {
+    pub(in crate::heap) fn set_rc(&mut self, on: bool) {
         self.rc = on;
         self.rc_decrements.clear();
         self.rc_logged.clear();
@@ -49,7 +49,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// Gives every record block its counts, zero for the blocks made since the last call: the
     /// collector calls it before it reads or changes counts.
-    pub(super) fn rc_ensure(&mut self) {
+    pub(in crate::heap) fn rc_ensure(&mut self) {
         while self.rc_blocks.len() < self.blocks.len() {
             self.rc_blocks.push(RcBlock::new());
         }
@@ -57,7 +57,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// The count of live record `id`: 0..=3, 3 stuck.
     #[inline(always)]
-    pub(super) fn rc_count(&self, id: RecordId) -> u8 {
+    pub(in crate::heap) fn rc_count(&self, id: RecordId) -> u8 {
         let (block_index, record_index) = Self::split_id(id);
         let block = &self.rc_blocks[block_index];
         let (word, bit) = (
@@ -71,7 +71,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// The exact count of `id`, with its overflow entry; `u32::MAX` when stuck.
     #[cfg(test)]
-    pub(super) fn rc_exact_count(&self, id: RecordId) -> u32 {
+    pub(in crate::heap) fn rc_exact_count(&self, id: RecordId) -> u32 {
         if self.rc_stuck(id) {
             return u32::MAX;
         }
@@ -91,7 +91,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// Adds a reference to live record `id`; past `RC_STUCK`, in the overflow table. The
     /// count's low bit is set first: 0 -> 1 and 2 -> 3 set it, 1 -> 2 carries into the high bit.
     #[inline(always)]
-    pub(super) fn rc_increment(&self, id: RecordId) {
+    pub(in crate::heap) fn rc_increment(&self, id: RecordId) {
         let (block_index, record_index) = Self::split_id(id);
         let block = &self.rc_blocks[block_index];
         let (word, mask) = (
@@ -113,7 +113,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// Makes `id`'s count stuck (`Heap::rc_pin`), dropping its overflow entry.
-    pub(super) fn rc_pin(&self, id: RecordId) {
+    pub(in crate::heap) fn rc_pin(&self, id: RecordId) {
         let (block_index, record_index) = Self::split_id(id);
         let block = &self.rc_blocks[block_index];
         let (word, mask) = (
@@ -168,7 +168,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// over-decrement, which a deletion the barrier missed cannot cause: those only
     /// over-count) stays 0.
     #[inline(always)]
-    pub(super) fn rc_decrement(&self, id: RecordId) -> bool {
+    pub(in crate::heap) fn rc_decrement(&self, id: RecordId) -> bool {
         let (block_index, record_index) = Self::split_id(id);
         let block = &self.rc_blocks[block_index];
         let (word, mask) = (
@@ -223,7 +223,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// collection's mark re-marks it if anything it traces names it, and its word goes to the
     /// minor sweep's list (`aged_words`), which frees it otherwise. `false` when it is not
     /// marked: logged by the barrier this epoch, young, or a candidate already.
-    pub(super) fn rc_unmark(&mut self, id: RecordId) -> bool {
+    pub(in crate::heap) fn rc_unmark(&mut self, id: RecordId) -> bool {
         let (block_index, record_index) = Self::split_id(id);
         let (word_index, mask) = (
             record_index / OCCUPANCY_WORD_BITS,
@@ -274,7 +274,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// Every count becomes 0, as a recount starts.
-    pub(super) fn rc_clear(&mut self) {
+    pub(in crate::heap) fn rc_clear(&mut self) {
         self.rc_overflow
             .get_mut()
             .unwrap_or_else(|poison| poison.into_inner())
@@ -289,7 +289,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// The records old as a full collection starts, one bit per id, `BLOCK_WORDS` words per
     /// block: the marked ones and the barrier's `logged` (old, though it unmarked them).
-    pub(super) fn rc_old_bits(&self, logged: &[RecordId]) -> Vec<u64> {
+    pub(in crate::heap) fn rc_old_bits(&self, logged: &[RecordId]) -> Vec<u64> {
         let mut bits = Vec::with_capacity(self.blocks.len() * BLOCK_WORDS);
         for block in &self.blocks {
             bits.extend_from_slice(&block.marked);
@@ -305,7 +305,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// After a full collection's mark, before its sweep: shows `visit` each record old at its
     /// start (`old`, from `rc_old_bits`) the mark left (`false`), and each record young then
     /// the mark kept (`true`).
-    pub(super) fn rc_full_changes(&self, old: &[u64], mut visit: impl FnMut(RecordId, bool)) {
+    pub(in crate::heap) fn rc_full_changes(&self, old: &[u64], mut visit: impl FnMut(RecordId, bool)) {
         for (block_index, block) in self.blocks.iter().enumerate() {
             for word_index in 0..BLOCK_WORDS {
                 let was = old
@@ -326,7 +326,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// The children the barrier copied and the records it logged this epoch, emptied.
-    pub(super) fn take_rc_epoch(&mut self) -> (Vec<Value>, Vec<RecordId>) {
+    pub(in crate::heap) fn take_rc_epoch(&mut self) -> (Vec<Value>, Vec<RecordId>) {
         self.rc_ensure();
         (
             std::mem::take(&mut self.rc_decrements),
@@ -337,7 +337,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// Under `PromotionAge::First`, after a minor collection's mark and before its sweep: the
     /// young records the mark reached (the marked aged ones of the young words), which the
     /// sweep makes old.
-    pub(super) fn for_each_young_survivor(&self, mut visit: impl FnMut(RecordId)) {
+    pub(in crate::heap) fn for_each_young_survivor(&self, mut visit: impl FnMut(RecordId)) {
         self.for_each_young_survivor_word(|base, _block_index, _word_index, mut survivors| {
             while survivors != 0 {
                 visit(base + survivors.trailing_zeros());
@@ -368,7 +368,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// The young survivors (`for_each_young_survivor`) whose count is 0, a word of counts at
     /// a time; the counts cover every block (`rc_ensure`).
-    pub(super) fn rc_zero_survivors(&self, mut visit: impl FnMut(RecordId)) {
+    pub(in crate::heap) fn rc_zero_survivors(&self, mut visit: impl FnMut(RecordId)) {
         self.for_each_young_survivor_word(|base, block_index, word_index, survivors| {
             let counts = &self.rc_blocks[block_index];
             let mut zero = survivors
@@ -384,6 +384,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
 /// The largest count the bits hold: references past it are counted in the overflow table.
 #[cfg(test)]
-pub(super) const RC_STUCK: u8 = 3;
+pub(in crate::heap) const RC_STUCK: u8 = 3;
 /// The references past `RC_STUCK` the overflow table counts before the record's count sticks.
 const RC_OVERFLOW_LIMIT: u32 = 64;

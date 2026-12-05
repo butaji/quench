@@ -289,42 +289,50 @@ pub(super) fn append_module_link_statement(
                 "default".into(),
             ));
         }
-        Statement::ExportNamedDeclaration(export) => {
-            plan.locals
-                .extend(export.specifiers.iter().map(|specifier| {
-                    (
-                        module_export_name(&specifier.local),
-                        module_export_name(&specifier.exported),
-                    )
-                }));
-        }
+        Statement::ExportNamedDeclaration(export) => push_local_exports(&export.specifiers, plan),
         Statement::ExportFromDeclaration(export) => {
-            let source = export.source.value.to_string();
-            plan.reexports
-                .extend(
-                    export
-                        .specifiers
-                        .iter()
-                        .map(|specifier| StaticModuleReexport::Named {
-                            source: source.clone(),
-                            imported: module_export_name(&specifier.local),
-                            exported: module_export_name(&specifier.exported),
-                        }),
-                );
+            push_named_reexports(&export.specifiers, export.source.value.to_string(), plan);
         }
         Statement::ExportAllDeclaration(export) => {
-            let source = export.source.value.to_string();
-            plan.reexports.push(match &export.exported {
-                Some(name) => StaticModuleReexport::Namespace {
-                    source,
-                    exported: module_export_name(name),
-                },
-                None => StaticModuleReexport::Star { source },
-            });
+            push_star_reexport(export.source.value.to_string(), export.exported.as_ref(), plan);
         }
         _ => {}
     }
     Some(())
+}
+
+/// The local exports of `specifiers`: `export { local as exported }`.
+fn push_local_exports(specifiers: &[ExportSpecifier<'_>], plan: &mut ModuleLinkPlan) {
+    plan.locals.extend(specifiers.iter().map(|specifier| {
+        (
+            module_export_name(&specifier.local),
+            module_export_name(&specifier.exported),
+        )
+    }));
+}
+
+/// The named re-exports of `specifiers` from `source`: `export { imported as exported } from`.
+fn push_named_reexports(specifiers: &[ExportSpecifier<'_>], source: String, plan: &mut ModuleLinkPlan) {
+    plan.reexports.extend(specifiers.iter().map(|specifier| StaticModuleReexport::Named {
+        source: source.clone(),
+        imported: module_export_name(&specifier.local),
+        exported: module_export_name(&specifier.exported),
+    }));
+}
+
+/// The re-export of all of `source`'s exports: `export * from` or `export * as exported from`.
+fn push_star_reexport(
+    source: String,
+    exported: Option<&ModuleExportName<'_>>,
+    plan: &mut ModuleLinkPlan,
+) {
+    plan.reexports.push(match exported {
+        Some(name) => StaticModuleReexport::Namespace {
+            source,
+            exported: module_export_name(name),
+        },
+        None => StaticModuleReexport::Star { source },
+    });
 }
 
 pub(super) fn default_export_binding(

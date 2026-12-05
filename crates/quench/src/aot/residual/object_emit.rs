@@ -261,7 +261,7 @@ impl Emitter<'_, '_> {
             Allocation::Closure { function } if self.module.analysis.facts.bound(function) => {
                 Ok(allocated_plan(self.record_of(self.index)))
             }
-            Allocation::Concat { window } => self.concat_plan(pc, state, window),
+            Allocation::Concat { window } => self.concat_window_plan(pc, state, window),
             _ => Ok(ClosedPlans::default()),
         }
     }

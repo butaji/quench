@@ -86,7 +86,7 @@ impl Emitter<'_, '_> {
 
     /// The plan of a concatenation the build holds as Static pieces (`Val::Concat`): each part's value captured as its
     /// piece, as a `+`'s operands are (`Emitter::concat_plan`).
-    pub(super) fn concat_plan(
+    pub(super) fn concat_window_plan(
         &mut self,
         pc: usize,
         state: &[Val],

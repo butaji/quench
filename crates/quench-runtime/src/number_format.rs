@@ -432,7 +432,12 @@ fn put_exponential_form(
 }
 
 /// Writes the `significant` rounded digits with the point after the first `exponent + 1` of them (`exponent` >= 0).
-fn put_digits_with_point(writer: &mut Writer<'_>, rounded: &[u8; ROUND_MAX], significant: usize, exponent: i64) {
+fn put_digits_with_point(
+    writer: &mut Writer<'_>,
+    rounded: &[u8; ROUND_MAX],
+    significant: usize,
+    exponent: i64,
+) {
     let integer_digits = exponent as usize + 1;
     for index in 0..significant {
         if index == integer_digits {
@@ -443,7 +448,12 @@ fn put_digits_with_point(writer: &mut Writer<'_>, rounded: &[u8; ROUND_MAX], sig
 }
 
 /// Writes a value below one as `0.` followed by its leading zeros and then its rounded digits.
-fn put_leading_zeros_fraction(writer: &mut Writer<'_>, rounded: &[u8; ROUND_MAX], significant: usize, exponent: i64) {
+fn put_leading_zeros_fraction(
+    writer: &mut Writer<'_>,
+    rounded: &[u8; ROUND_MAX],
+    significant: usize,
+    exponent: i64,
+) {
     writer.put(b'0');
     writer.put(b'.');
     for _ in 0..(-exponent - 1) {
