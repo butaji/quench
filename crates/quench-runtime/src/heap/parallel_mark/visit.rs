@@ -81,25 +81,31 @@ impl<'heap> ParallelMarkView<'heap> {
         let object = unsafe { self.objects.get(id) };
         let (strings, small_strings) = (self.strings, self.small_strings);
         let (roots, trace_kind) = (visit.object_roots, visit.trace_kind);
-        let mut object_roots = object_roots_sink(roots, &mut visit.batch.object_roots);
-        Heap::object_children_marking(
-            value,
-            object,
-            self.properties,
-            |child, work, last_proto| match child.heap_reference() {
-                Some(HeapReference::StringRecord(string)) => {
-                    string_parts::mark_leaf_string_if_new(&strings, &small_strings, string, work)
-                }
-                Some(HeapReference::ArrayRecord(array)) => {
-                    self.mark_leaf_array_if_new(child, array, roots, trace_kind, last_proto, work)
-                }
-                _ => false,
-            },
-            visit.work,
-            &mut object_roots,
-            trace_kind,
-            visit.last_proto,
-        );
+        {
+            let mut object_roots = object_roots_sink(roots, &mut visit.batch.object_roots);
+            Heap::object_children_marking(
+                value,
+                object,
+                self.properties,
+                |child, work, last_proto| match child.heap_reference() {
+                    Some(HeapReference::StringRecord(string)) => {
+                        string_parts::mark_leaf_string_if_new(
+                            &strings,
+                            &small_strings,
+                            string,
+                            work,
+                        )
+                    }
+                    Some(HeapReference::ArrayRecord(array)) => self
+                        .mark_leaf_array_if_new(child, array, roots, trace_kind, last_proto, work),
+                    _ => false,
+                },
+                visit.work,
+                &mut object_roots,
+                trace_kind,
+                visit.last_proto,
+            );
+        }
         self.note_marked_key(value, visit.batch);
         Some(CellKind::Object)
     }
@@ -113,17 +119,20 @@ impl<'heap> ParallelMarkView<'heap> {
         // SAFETY: this view just marked the occupied record.
         let array = unsafe { self.arrays.get(id) };
         let strings = self.strings;
-        let mut object_roots = object_roots_sink(visit.object_roots, &mut visit.batch.object_roots);
-        Heap::array_children(
-            value,
-            array,
-            self.properties,
-            |string| string_parts::mark_flat_if_new(&strings, string),
-            visit.work,
-            &mut object_roots,
-            visit.trace_kind,
-            visit.last_proto,
-        );
+        {
+            let mut object_roots =
+                object_roots_sink(visit.object_roots, &mut visit.batch.object_roots);
+            Heap::array_children(
+                value,
+                array,
+                self.properties,
+                |string| string_parts::mark_flat_if_new(&strings, string),
+                visit.work,
+                &mut object_roots,
+                visit.trace_kind,
+                visit.last_proto,
+            );
+        }
         self.sparse_elements(value, visit.work);
         self.note_marked_key(value, visit.batch);
         Some(CellKind::Array)
@@ -137,16 +146,19 @@ impl<'heap> ParallelMarkView<'heap> {
         }
         // SAFETY: this view just marked the occupied record.
         let function = unsafe { self.functions.get(id) };
-        let mut object_roots = object_roots_sink(visit.object_roots, &mut visit.batch.object_roots);
-        Heap::function_children(
-            value,
-            function,
-            self.properties,
-            visit.work,
-            &mut object_roots,
-            visit.trace_kind,
-            visit.last_proto,
-        );
+        {
+            let mut object_roots =
+                object_roots_sink(visit.object_roots, &mut visit.batch.object_roots);
+            Heap::function_children(
+                value,
+                function,
+                self.properties,
+                visit.work,
+                &mut object_roots,
+                visit.trace_kind,
+                visit.last_proto,
+            );
+        }
         if self.reads_closures {
             visit.batch.closures.push(id);
         } else {

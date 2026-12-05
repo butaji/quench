@@ -1,7 +1,6 @@
 //! The realm's intact-intrinsic fuses: the proofs the dependency table keeps and the writes
 //! that pop them.
 
-
 /// How a fuse's holder names its method.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FuseKey {

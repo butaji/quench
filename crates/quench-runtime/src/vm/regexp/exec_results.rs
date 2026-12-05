@@ -74,7 +74,14 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         this: Value,
-    ) -> Result<(Rc<quench_regexp::Regex>, RegExpFlags, crate::heap::RegExpLegacyOwner), JsError> {
+    ) -> Result<
+        (
+            Rc<quench_regexp::Regex>,
+            RegExpFlags,
+            crate::heap::RegExpLegacyOwner,
+        ),
+        JsError,
+    > {
         match self.heap.get(this) {
             Some(Cell::RegExp { meta, .. }) => Ok((
                 Self::regexp_matcher(meta)?,

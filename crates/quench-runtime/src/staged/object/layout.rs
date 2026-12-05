@@ -94,12 +94,17 @@ pub(crate) fn proved_own_layout<S: Stage>(
 ) -> Option<Layout<S::Word, S::Cond>> {
     let slots = match bits {
         bits if bits == OBJECT.inline_form => Slots::Packed(Packed::Record(shaped.record())),
-        0 => Slots::Flat(arena_run(stage, payload_word(stage, shaped.record()))),
+        0 => {
+            let payload = payload_word(stage, shaped.record());
+            Slots::Flat(arena_run(stage, payload))
+        }
         bits if bits == OBJECT.narrow_form => {
-            Slots::Narrow(arena_run(stage, payload_word(stage, shaped.record())))
+            let payload = payload_word(stage, shaped.record());
+            Slots::Narrow(arena_run(stage, payload))
         }
         bits if bits == OBJECT.extras_form || bits == OBJECT.extras_form | OBJECT.inline_form => {
-            let pointer = extras_pointer(stage, payload_word(stage, shaped.record()));
+            let payload = payload_word(stage, shaped.record());
+            let pointer = extras_pointer(stage, payload);
             if bits == OBJECT.extras_form {
                 let start = stage.load_u32(
                     Region::Payload.mutable(),
