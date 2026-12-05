@@ -14,7 +14,10 @@ fn run(mode: &[&str], program: &Path) -> (Option<i32>, String) {
         .env_remove("NODE_OPTIONS")
         .output()
         .expect("run quench");
-    (output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned())
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+    )
 }
 
 fn agrees(name: &str) {
