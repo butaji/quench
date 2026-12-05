@@ -7,7 +7,7 @@ use super::region_facts::StableFacts;
 use super::tier_policy::Tiers;
 use super::{
     CompiledOsrRegion, DumpSite, LaneHelpers, LoopRegion, NativeCompileRejection, NativeFieldLoad,
-    Observation, dump_native_bytes, dump_native_code, lane_unit, native_dump_directory,
+    Observation, dump_native_code, lane_unit, native_dump_directory,
     publish_body,
 };
 #[allow(unused_imports)]
@@ -63,6 +63,8 @@ pub(crate) struct LoopLowered {
     stable: StableFacts,
     roots: quench_runtime::folded_roots::FoldedRoots,
     clif: Option<String>,
+    /// The row table of the code (`link::row_map`), empty unless dumping.
+    rows: String,
     code: Result<Vec<u8>, NativeCompileRejection>,
 }
 
@@ -423,6 +425,7 @@ impl PendingOsrRegion {
             stable,
             roots,
             clif,
+            rows,
             code,
         } = lowered;
         let (mut facts, programs) = vm.fact_watch();
@@ -471,8 +474,14 @@ impl PendingOsrRegion {
             return Ok(OsrCompile::Failed);
         };
         super::entry_cell::reserve_lane_scratch(calls.window());
-        if let (Some(directory), Some(clif)) = (native_dump_directory(), clif) {
-            dump_native_code(directory, DumpSite::Loop { header }, &memory, &clif, "");
+        if let Some(directory) = native_dump_directory() {
+            dump_native_code(
+                directory,
+                DumpSite::Loop { header },
+                &memory,
+                clif.as_deref().unwrap_or(""),
+                &rows,
+            );
         }
         Ok(OsrCompile::Done(CompiledOsrRegion {
             code: memory,
@@ -554,18 +563,6 @@ fn fast_pending(
     else {
         return Some(None);
     };
-    if let Some(directory) = native_dump_directory() {
-        dump_native_bytes(
-            directory,
-            DumpSite::Loop {
-                header: region.header,
-            },
-            &code,
-            None,
-            "",
-            &rows,
-        );
-    }
     let held = calls
         .callees
         .captured_identities(region.header as usize..=region.backedge as usize)
@@ -599,6 +596,7 @@ fn fast_pending(
         stable: StableFacts::default(),
         roots: Default::default(),
         clif: None,
+        rows,
         code: Ok(code),
     }));
     let call_frame = (registers, calls.invalidation.clone());
