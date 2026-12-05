@@ -32,38 +32,49 @@ fn string_raw_roots_fresh_raw_views_and_original_substitutions() {
         ] {
             for phase in phases {
                 for abrupt in [false, true] {
-                    let mut vm = Vm::new(TestHost::default().with_test262());
                     let source = raw_roots_source(kind, phase, abrupt);
                     let program = compile(&source, "string-raw-roots.js").unwrap();
-                    vm.execute(&program).unwrap();
-                    let (values, owners) = call_raw_factories(&mut vm, &program, kind);
-                    let handles = values
-                        .iter()
-                        .map(|value| vm.heap.weak_handle(*value).unwrap())
-                        .collect::<Vec<_>>();
-                    let roots = vm.heap.root_count_for_test();
-                    let calls = vm.active_call_roots.len();
-                    let outcome = vm.string_raw(&program, &values);
-                    assert_eq!(outcome.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
-                    let label = format!("{kind}/{phase}/{abrupt}");
-                    assert_inputs_kept(&vm, &handles, &values, roots, calls, &label);
-                    match outcome {
-                        Ok(value) => assert_raw_result(&mut vm, &program, value),
-                        Err(error) => assert_thrown_kind(
-                            &mut vm,
-                            &program,
-                            error.thrown_value().unwrap(),
-                            phase,
-                        ),
-                    }
-                    for owner in owners {
-                        vm.heap.release_root(owner);
-                    }
-                    assert_collected(&mut vm, &program, handles);
+                    assert_raw_case(program, kind, phase, abrupt);
                 }
             }
         }
     }
+}
+
+/// One raw call over fresh views: its inputs stay rooted and the outcome matches the phase.
+fn assert_raw_case(
+    program: quench_runtime::ResidualProgram,
+    kind: &str,
+    phase: &str,
+    abrupt: bool,
+) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    vm.execute(&program).unwrap();
+    let (values, owners) = call_raw_factories(&mut vm, &program, kind);
+    let handles = values
+        .iter()
+        .map(|value| vm.heap.weak_handle(*value).unwrap())
+        .collect::<Vec<_>>();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let outcome = vm.string_raw(&program, &values);
+    assert_eq!(outcome.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
+    let label = format!("{kind}/{phase}/{abrupt}");
+    assert_inputs_kept(&vm, &handles, &values, roots, calls, &label);
+    match outcome {
+        Ok(value) => assert_raw_result(&mut vm, &program, value),
+        Err(error) => {
+            let atom = vm.intern_atom("kind");
+            let value = vm
+                .own_property(error.thrown_value().unwrap(), atom)
+                .unwrap();
+            assert_eq!(vm.to_string(&program, value).unwrap(), phase);
+        }
+    }
+    for owner in owners {
+        vm.heap.release_root(owner);
+    }
+    assert_collected(&mut vm, &program, handles);
 }
 
 fn raw_roots_source(kind: &str, phase: &str, abrupt: bool) -> String {
@@ -126,18 +137,6 @@ fn assert_raw_result(vm: &mut Vm, program: &quench_runtime::ResidualProgram, val
     vm.collect_now(program);
     assert_eq!(vm.to_string(program, value).unwrap(), "aXbYc");
     vm.heap.release_root(owner);
-}
-
-/// Checks that a thrown error carries the `kind` of the phase that threw it.
-fn assert_thrown_kind(
-    vm: &mut Vm,
-    program: &quench_runtime::ResidualProgram,
-    thrown: Value,
-    phase: &str,
-) {
-    let atom = vm.intern_atom("kind");
-    let value = vm.own_property(thrown, atom).unwrap();
-    assert_eq!(vm.to_string(program, value).unwrap(), phase);
 }
 
 /// After a collection, the weak handles of the released inputs are dead.

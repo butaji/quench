@@ -107,6 +107,28 @@ fn closure_identity_cache_rejects_reused_function_slots() {
 fn finalization_unregister_does_not_match_a_reused_dead_token_slot() {
     let mut vm = Vm::new(TestHost::default());
     let program = Engine::specialize("", "finalization-token-reuse.js").unwrap();
+    let (target, token, registry) = alloc_registry_with_token(&mut vm);
+    let target_root = vm.heap.root(target);
+    let registry_root = vm.heap.root(registry);
+
+    collect_entry_token(&mut vm, target, registry);
+    let replacement = reuse_token_slot(&mut vm, token);
+    assert_eq!(
+        vm.call_finalization_registry_native(
+            &program,
+            Native::FinalizationRegistryUnregister,
+            registry,
+            &[replacement],
+        )
+        .unwrap(),
+        Value::FALSE
+    );
+    assert!(vm.heap.release_root(target_root));
+    assert!(vm.heap.release_root(registry_root));
+}
+
+/// Allocates a target and a token, and a registry whose one entry holds `target` under `token`.
+fn alloc_registry_with_token(vm: &mut Vm) -> (Value, Value, Value) {
     let target = vm.heap.alloc_object(Vm::empty_object(Value::NULL));
     let token = vm.heap.alloc_object(Vm::empty_object(Value::NULL));
     let target_handle = vm.heap.weak_handle(target).unwrap();
@@ -122,35 +144,29 @@ fn finalization_unregister_does_not_match_a_reused_dead_token_slot() {
             },
         ])),
     });
-    let target_root = vm.heap.root(target);
-    let registry_root = vm.heap.root(registry);
+    (target, token, registry)
+}
 
+/// Collects with `target` and `registry` as the only roots, then checks the dead token was cleared.
+fn collect_entry_token(vm: &mut Vm, target: Value, registry: Value) {
     assert!(vm.heap.collect([target, registry]).is_empty());
     assert!(vm.heap.is_live(target));
-    let quench_runtime::heap::Cell::FinalizationRegistry { entries, .. } = vm.heap.get(registry).unwrap()
+    let quench_runtime::heap::Cell::FinalizationRegistry { entries, .. } =
+        vm.heap.get(registry).unwrap()
     else {
         panic!("registry remains live");
     };
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].token, None);
+}
 
+/// Allocates objects until the freed `token` slot is reused, and returns the object that took it.
+fn reuse_token_slot(vm: &mut Vm, token: Value) -> Value {
     let allocation_bound = vm.heap.stats().2 + 1;
-    let replacement = (0..allocation_bound)
+    (0..allocation_bound)
         .map(|_| vm.heap.alloc_object(Vm::empty_object(Value::NULL)))
         .find(|value| *value == token)
-        .expect("freed token slot is reused");
-    assert_eq!(
-        vm.call_finalization_registry_native(
-            &program,
-            Native::FinalizationRegistryUnregister,
-            registry,
-            &[replacement],
-        )
-        .unwrap(),
-        Value::FALSE
-    );
-    assert!(vm.heap.release_root(target_root));
-    assert!(vm.heap.release_root(registry_root));
+        .expect("freed token slot is reused")
 }
 
 #[test]
@@ -220,42 +236,51 @@ fn owned_host_script_code_reclaims_after_owners_and_escaped_functions_drop() {
     let program = Engine::specialize("void 0", "owned-code-lifetime.js").unwrap();
     vm.execute(&program).unwrap();
     let before = vm.programs.live_count();
+    owned_script_reclaims_after_owner_drop(&mut vm, &program, before);
+    escaped_function_outlives_script_owner(&mut vm, &program, before);
+}
+
+/// A script whose object value is rooted only by the host is reclaimed once both are released.
+fn owned_script_reclaims_after_owner_drop(vm: &mut Vm, program: &ResidualProgram, before: usize) {
     let script = vm
         .compile_embedding_host_script("({value:42})", "owned-object.js", (0, 0))
         .unwrap();
     let owner = Rc::downgrade(&script.state);
-    vm.collect_now(&program);
-    vm.collect_now(&program);
+    vm.collect_now(program);
+    vm.collect_now(program);
     let value = vm.evaluate_embedding_compiled_script(&script).unwrap();
     let root = vm.heap.root(value);
-    vm.collect_now(&program);
-    vm.collect_now(&program);
+    vm.collect_now(program);
+    vm.collect_now(program);
     assert!(vm.compiled_script_is_current(&script));
     drop(script);
     assert!(owner.upgrade().is_none());
     vm.heap.release_root(root);
-    vm.collect_now(&program);
-    vm.collect_now(&program);
+    vm.collect_now(program);
+    vm.collect_now(program);
     assert_eq!(vm.programs.live_count(), before);
+}
 
+/// A function escaping its script keeps the script's code alive until it is released.
+fn escaped_function_outlives_script_owner(vm: &mut Vm, program: &ResidualProgram, before: usize) {
     let script = vm
         .compile_embedding_host_script("(()=>41)", "escaped-owned.js", (0, 0))
         .unwrap();
     let function = vm.evaluate_embedding_compiled_script(&script).unwrap();
     let root = vm.heap.root(function);
     drop(script);
-    vm.collect_now(&program);
-    vm.collect_now(&program);
+    vm.collect_now(program);
+    vm.collect_now(program);
     assert!(vm.programs.live_count() > before);
     let function = vm.heap.root_value(root).unwrap();
     assert_eq!(
-        vm.call_value(&program, function, Value::UNDEFINED, &[])
+        vm.call_value(program, function, Value::UNDEFINED, &[])
             .unwrap(),
         Value::number(41.0)
     );
     vm.heap.release_root(root);
-    vm.collect_now(&program);
-    vm.collect_now(&program);
+    vm.collect_now(program);
+    vm.collect_now(program);
     assert_eq!(vm.programs.live_count(), before);
 }
 

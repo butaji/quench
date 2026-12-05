@@ -1,6 +1,8 @@
 //! VM regressions: typed array roots.
 
+use super::string_replace_split_roots::Compile;
 use super::*;
+use quench_runtime::ResidualProgram;
 
 #[test]
 fn typed_array_index_stores_convert_and_ignore_out_of_range_indices() {
@@ -16,146 +18,166 @@ fn typed_array_index_stores_convert_and_ignore_out_of_range_indices() {
     assert_eq!(global_text(source, "result"), "44,255,7,0|255|0||44|0");
 }
 
+/// Array-like and iterable initializers for typed array construction, each with whether it throws.
+const INITIALIZATION_SOURCES: [(&str, bool); 8] = [
+    ("({length: Number.MAX_SAFE_INTEGER + 1})", true),
+    (
+        "({length: 2, 0: {valueOf() {$262.gc(); return '7'}}, 1: '8'})",
+        false,
+    ),
+    (
+        "({length: 2, 0: {valueOf() {$262.gc(); throw new Error('convert')}}, 1: '8'})",
+        true,
+    ),
+    (
+        "({[Symbol.iterator]() {let index = 0; return {get next() {$262.gc(); return function() {return index++ ? {done: true} : {value: {valueOf() {$262.gc(); return '7'}}, done: false}}}}}})",
+        false,
+    ),
+    (
+        "({[Symbol.iterator]() {return {next() {$262.gc(); throw new Error('next')}}}})",
+        true,
+    ),
+    (
+        "({[Symbol.iterator]() {return {next() {return {get done() {$262.gc(); throw new Error('done')}}}}}})",
+        true,
+    ),
+    (
+        "({[Symbol.iterator]() {return {next() {return {done: false, get value() {$262.gc(); throw new Error('value')}}}}}})",
+        true,
+    ),
+    (
+        "({[Symbol.iterator]() {let index = 0; return {next() {return index++ ? {done: true} : {value: {valueOf() {$262.gc(); throw new Error('convert')}}, done: false}}}}})",
+        true,
+    ),
+];
+
 #[test]
 fn typed_initialization_roots_release_after_iterator_and_conversion_errors() {
-    let sources = [
-        ("({length: Number.MAX_SAFE_INTEGER + 1})", true),
-        (
-            "({length: 2, 0: {valueOf() {$262.gc(); return '7'}}, 1: '8'})",
-            false,
-        ),
-        (
-            "({length: 2, 0: {valueOf() {$262.gc(); throw new Error('convert')}}, 1: '8'})",
-            true,
-        ),
-        (
-            "({[Symbol.iterator]() {let index = 0; return {get next() {$262.gc(); return function() {return index++ ? {done: true} : {value: {valueOf() {$262.gc(); return '7'}}, done: false}}}}}})",
-            false,
-        ),
-        (
-            "({[Symbol.iterator]() {return {next() {$262.gc(); throw new Error('next')}}}})",
-            true,
-        ),
-        (
-            "({[Symbol.iterator]() {return {next() {return {get done() {$262.gc(); throw new Error('done')}}}}}})",
-            true,
-        ),
-        (
-            "({[Symbol.iterator]() {return {next() {return {done: false, get value() {$262.gc(); throw new Error('value')}}}}}})",
-            true,
-        ),
-        (
-            "({[Symbol.iterator]() {let index = 0; return {next() {return index++ ? {done: true} : {value: {valueOf() {$262.gc(); throw new Error('convert')}}, done: false}}}}})",
-            true,
-        ),
-    ];
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
+    for compile in [Engine::specialize as Compile, Engine::specialize_unspecialized] {
         for (name, kind) in [
             ("Uint8Array", TypedArrayKind::Uint8),
             ("BigInt64Array", TypedArrayKind::BigInt64),
             ("BigUint64Array", TypedArrayKind::BigUint64),
         ] {
-            for (source, fails) in sources {
+            for (initializer, fails) in INITIALIZATION_SOURCES {
                 for from in [false, true] {
-                    let mut vm = Vm::new(TestHost::default().with_test262());
-                    let program = compile(
-                        &format!("var source = {source};"),
-                        "typed-initialization-roots.js",
-                    )
-                    .unwrap();
-                    vm.execute(&program).unwrap();
-                    let atom = vm.intern_atom("source");
-                    let source = vm.own_property(vm.realm.globals, atom).unwrap();
-                    let atom = vm.intern_atom(name);
-                    let constructor = vm.own_property(vm.realm.globals, atom).unwrap();
-                    let roots = vm.heap.root_count_for_test();
-                    let outcome = if from {
-                        vm.array_modern_native(
-                            &program,
-                            Native::TypedArrayFrom,
-                            constructor,
-                            &[source],
-                        )
-                    } else {
-                        vm.construct_typed_array_native(&program, &[source], kind, name)
-                    };
-                    assert_eq!(outcome.is_err(), fails, "{name}, from={from}, {source:?}");
-                    assert_eq!(vm.heap.root_count_for_test(), roots);
-                    if let Ok(result) = outcome {
-                        let handle = vm.heap.weak_handle(result).unwrap();
-                        vm.collect_now(&program);
-                        assert!(vm.heap.weak_value(handle).is_none());
-                    }
+                    initialization_case(compile, name, kind, initializer, fails, from);
                 }
             }
         }
     }
 }
 
+fn initialization_case(
+    compile: Compile,
+    name: &str,
+    kind: TypedArrayKind,
+    initializer: &str,
+    fails: bool,
+    from: bool,
+) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let program = compile(
+        &format!("var source = {initializer};"),
+        "typed-initialization-roots.js",
+    )
+    .unwrap();
+    vm.execute(&program).unwrap();
+    let atom = vm.intern_atom("source");
+    let source = vm.own_property(vm.realm.globals, atom).unwrap();
+    let atom = vm.intern_atom(name);
+    let constructor = vm.own_property(vm.realm.globals, atom).unwrap();
+    let roots = vm.heap.root_count_for_test();
+    let outcome = if from {
+        vm.array_modern_native(&program, Native::TypedArrayFrom, constructor, &[source])
+    } else {
+        vm.construct_typed_array_native(&program, &[source], kind, name)
+    };
+    assert_eq!(outcome.is_err(), fails, "{name}, from={from}, {source:?}");
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    if let Ok(result) = outcome {
+        let handle = vm.heap.weak_handle(result).unwrap();
+        vm.collect_now(&program);
+        assert!(vm.heap.weak_value(handle).is_none());
+    }
+}
+
 #[test]
 fn typed_fill_and_assignment_roots_release_after_coercion() {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
+    for compile in [Engine::specialize as Compile, Engine::specialize_unspecialized] {
         for constructor in ["Uint8Array", "BigInt64Array", "BigUint64Array"] {
             let element = if constructor == "Uint8Array" {
                 "7"
             } else {
                 "7n"
             };
-            for (setup, fails) in [
-                (format!("var value = {element}; var start = 0; var end = undefined;"), false),
-                ("var value = {valueOf() {$262.gc(); throw new Error('value')}}; var start = 0; var end = undefined;".into(), true),
-                (format!("var value = {element}; var start = {{valueOf() {{$262.gc(); throw new Error('start')}}}}; var end = undefined;"), true),
-                (format!("var value = {element}; var start = 0; var end = {{valueOf() {{$262.gc(); throw new Error('end')}}}};"), true),
-                (format!("var value = {element}; var start = {{valueOf() {{$262.detachArrayBuffer(source.buffer); $262.gc(); return 0}}}}; var end = undefined;"), true),
-                (format!("var value = {element}; var start = 0; var end = {{valueOf() {{$262.detachArrayBuffer(source.buffer); $262.gc(); return 1}}}};"), true),
-            ] {
-                let mut vm = Vm::new(TestHost::default().with_test262());
-                let program = compile(&format!("var source = new {constructor}(3); {setup}"), "typed-fill-roots.js").unwrap();
-                vm.execute(&program).unwrap();
-                let mut values = Vec::new();
-                for name in ["source", "value", "start", "end"] {
-                    let atom = vm.intern_atom(name);
-                    values.push(vm.own_property(vm.realm.globals, atom).unwrap());
-                }
-                let roots = vm.heap.root_count_for_test();
-                let result = vm.typed_array_native(&program, Native::Uint8ArrayFill, values[0], &values[1..]);
-                assert_eq!(result.is_err(), fails, "{constructor}: {setup}");
-                assert_eq!(vm.heap.root_count_for_test(), roots);
+            for (setup, fails) in fill_setups(element) {
+                fill_case(compile, constructor, &setup, fails);
             }
             for fails in [false, true] {
-                let mut vm = Vm::new(TestHost::default().with_test262());
-                let coercion = if fails {
-                    "throw new Error('value')".to_owned()
-                } else {
-                    format!("return {element}")
-                };
-                let program = compile(&format!("var source = new {constructor}(1); var value = {{valueOf() {{$262.gc(); {coercion}}}}};"), "typed-set-roots.js").unwrap();
-                vm.execute(&program).unwrap();
-                let source_atom = vm.intern_atom("source");
-                let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
-                let value_atom = vm.intern_atom("value");
-                let value = vm.own_property(vm.realm.globals, value_atom).unwrap();
-                let roots = vm.heap.root_count_for_test();
-                let result = vm.typed_array_set(&program, source, 0, value);
-                assert_eq!(result.is_err(), fails);
-                assert_eq!(vm.heap.root_count_for_test(), roots);
+                set_case(compile, constructor, element, fails);
             }
         }
     }
 }
 
+/// The fill setups for `element`, each with whether the fill must throw.
+fn fill_setups(element: &str) -> [(String, bool); 6] {
+    [
+        (format!("var value = {element}; var start = 0; var end = undefined;"), false),
+        ("var value = {valueOf() {$262.gc(); throw new Error('value')}}; var start = 0; var end = undefined;".into(), true),
+        (format!("var value = {element}; var start = {{valueOf() {{$262.gc(); throw new Error('start')}}}}; var end = undefined;"), true),
+        (format!("var value = {element}; var start = 0; var end = {{valueOf() {{$262.gc(); throw new Error('end')}}}};"), true),
+        (format!("var value = {element}; var start = {{valueOf() {{$262.detachArrayBuffer(source.buffer); $262.gc(); return 0}}}}; var end = undefined;"), true),
+        (format!("var value = {element}; var start = 0; var end = {{valueOf() {{$262.detachArrayBuffer(source.buffer); $262.gc(); return 1}}}};"), true),
+    ]
+}
+
+fn fill_case(compile: Compile, constructor: &str, setup: &str, fails: bool) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let program = compile(
+        &format!("var source = new {constructor}(3); {setup}"),
+        "typed-fill-roots.js",
+    )
+    .unwrap();
+    vm.execute(&program).unwrap();
+    let mut values = Vec::new();
+    for name in ["source", "value", "start", "end"] {
+        let atom = vm.intern_atom(name);
+        values.push(vm.own_property(vm.realm.globals, atom).unwrap());
+    }
+    let roots = vm.heap.root_count_for_test();
+    let result = vm.typed_array_native(&program, Native::Uint8ArrayFill, values[0], &values[1..]);
+    assert_eq!(result.is_err(), fails, "{constructor}: {setup}");
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+}
+
+fn set_case(compile: Compile, constructor: &str, element: &str, fails: bool) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let coercion = if fails {
+        "throw new Error('value')".to_owned()
+    } else {
+        format!("return {element}")
+    };
+    let program = compile(
+        &format!("var source = new {constructor}(1); var value = {{valueOf() {{$262.gc(); {coercion}}}}};"),
+        "typed-set-roots.js",
+    )
+    .unwrap();
+    vm.execute(&program).unwrap();
+    let source_atom = vm.intern_atom("source");
+    let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
+    let value_atom = vm.intern_atom("value");
+    let value = vm.own_property(vm.realm.globals, value_atom).unwrap();
+    let roots = vm.heap.root_count_for_test();
+    let result = vm.typed_array_set(&program, source, 0, value);
+    assert_eq!(result.is_err(), fails);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+}
+
 #[test]
 fn typed_sort_snapshot_roots_release_after_comparator_errors() {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
+    for compile in [Engine::specialize as Compile, Engine::specialize_unspecialized] {
         for constructor in ["Uint8Array", "BigInt64Array", "BigUint64Array"] {
             for (comparator, fails) in [
                 ("undefined", false),
@@ -171,90 +193,110 @@ fn typed_sort_snapshot_roots_release_after_comparator_errors() {
                     Native::TypedArrayToSorted,
                     Native::TypedArrayToReversed,
                 ] {
-                    let mut vm = Vm::new(TestHost::default());
-                    let values = if constructor == "Uint8Array" {
-                        "[3, 1, 2]"
-                    } else {
-                        "[3n, 1n, 2n]"
-                    };
-                    let source = format!(
-                        "var source = new {constructor}({values}); var comparator = {comparator};"
-                    );
-                    let program = compile(&source, "typed-sort-roots.js").unwrap();
-                    vm.execute(&program).unwrap();
-                    let source_atom = vm.intern_atom("source");
-                    let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
-                    let comparator_atom = vm.intern_atom("comparator");
-                    let comparator = vm.own_property(vm.realm.globals, comparator_atom).unwrap();
-                    let roots_before = vm.heap.root_count_for_test();
-                    let outcome = vm.typed_array_native(&program, native, source, &[comparator]);
-                    assert_eq!(
-                        outcome.is_err(),
-                        fails && native != Native::TypedArrayToReversed
-                    );
-                    assert_eq!(vm.heap.root_count_for_test(), roots_before);
-                    if native != Native::TypedArraySort
-                        && let Ok(result) = outcome
-                    {
-                        let handle = vm.heap.weak_handle(result).unwrap();
-                        vm.collect_now(&program);
-                        assert!(vm.heap.weak_value(handle).is_none());
-                    }
+                    sort_snapshot_case(compile, constructor, comparator, fails, native);
                 }
             }
         }
     }
 }
 
+fn sort_snapshot_case(
+    compile: Compile,
+    constructor: &str,
+    comparator: &str,
+    fails: bool,
+    native: Native,
+) {
+    let mut vm = Vm::new(TestHost::default());
+    let values = if constructor == "Uint8Array" {
+        "[3, 1, 2]"
+    } else {
+        "[3n, 1n, 2n]"
+    };
+    let source = format!(
+        "var source = new {constructor}({values}); var comparator = {comparator};"
+    );
+    let program = compile(&source, "typed-sort-roots.js").unwrap();
+    vm.execute(&program).unwrap();
+    let source_atom = vm.intern_atom("source");
+    let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
+    let comparator_atom = vm.intern_atom("comparator");
+    let comparator = vm.own_property(vm.realm.globals, comparator_atom).unwrap();
+    let roots_before = vm.heap.root_count_for_test();
+    let outcome = vm.typed_array_native(&program, native, source, &[comparator]);
+    assert_eq!(
+        outcome.is_err(),
+        fails && native != Native::TypedArrayToReversed
+    );
+    assert_eq!(vm.heap.root_count_for_test(), roots_before);
+    if native != Native::TypedArraySort
+        && let Ok(result) = outcome
+    {
+        let handle = vm.heap.weak_handle(result).unwrap();
+        vm.collect_now(&program);
+        assert!(vm.heap.weak_value(handle).is_none());
+    }
+}
+
 #[test]
 fn completed_typed_array_iterators_release_source_and_backing() {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
+    for compile in [Engine::specialize as Compile, Engine::specialize_unspecialized] {
         for native in [
             Native::Uint8ArrayKeys,
             Native::Uint8ArrayValues,
             Native::Uint8ArrayEntries,
         ] {
-            let mut vm = Vm::new(TestHost::default().with_test262());
-            let program = compile(
-                "function source() {return new Uint8Array([42]);}",
-                "typed-iterator-release.js",
-            )
-            .unwrap();
-            vm.execute(&program).unwrap();
-            let atom = vm.intern_atom("source");
-            let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-            let source = vm
-                .call_value(&program, factory, Value::UNDEFINED, &[])
-                .unwrap();
-            let buffer = match vm.heap.get(source) {
-                Some(super::super::Cell::TypedArray { buffer, .. }) => *buffer,
-                _ => panic!("typed source"),
-            };
-            let iterator = vm.array_iterator_native(&program, native, source).unwrap();
-            let handles = [iterator, source, buffer].map(|v| vm.heap.weak_handle(v).unwrap());
-            let owner = vm.heap.root(iterator);
-            vm.collect_now(&program);
-            for (handle, value) in handles.iter().zip([iterator, source, buffer]) {
-                assert_eq!(vm.heap.weak_value(*handle), Some(value));
-            }
-            vm.iterator_next(&program, iterator).unwrap();
-            let result = vm.iterator_next(&program, iterator).unwrap();
-            let atom = vm.intern_atom("done");
-            assert_eq!(vm.own_property(result, atom), Some(Value::TRUE));
-            vm.collect_now(&program);
-            assert_eq!(vm.heap.weak_value(handles[0]), Some(iterator));
-            assert!(vm.heap.weak_value(handles[1]).is_none());
-            assert!(vm.heap.weak_value(handles[2]).is_none());
-            let result = vm.iterator_next(&program, iterator).unwrap();
-            assert_eq!(vm.own_property(result, atom), Some(Value::TRUE));
-            vm.heap.release_root(owner);
-            vm.collect_now(&program);
-            assert!(vm.heap.weak_value(handles[0]).is_none());
+            completed_iterator_case(compile, native);
         }
     }
+}
+
+fn completed_iterator_case(compile: Compile, native: Native) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let program = compile(
+        "function source() {return new Uint8Array([42]);}",
+        "typed-iterator-release.js",
+    )
+    .unwrap();
+    vm.execute(&program).unwrap();
+    let atom = vm.intern_atom("source");
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let source = vm
+        .call_value(&program, factory, Value::UNDEFINED, &[])
+        .unwrap();
+    let buffer = typed_array_backing(&vm, source);
+    let iterator = vm.array_iterator_native(&program, native, source).unwrap();
+    let handles = [iterator, source, buffer].map(|v| vm.heap.weak_handle(v).unwrap());
+    let owner = vm.heap.root(iterator);
+    vm.collect_now(&program);
+    for (handle, value) in handles.iter().zip([iterator, source, buffer]) {
+        assert_eq!(vm.heap.weak_value(*handle), Some(value));
+    }
+    vm.iterator_next(&program, iterator).unwrap();
+    assert_step_done(&mut vm, &program, iterator);
+    vm.collect_now(&program);
+    assert_eq!(vm.heap.weak_value(handles[0]), Some(iterator));
+    assert!(vm.heap.weak_value(handles[1]).is_none());
+    assert!(vm.heap.weak_value(handles[2]).is_none());
+    assert_step_done(&mut vm, &program, iterator);
+    vm.heap.release_root(owner);
+    vm.collect_now(&program);
+    assert!(vm.heap.weak_value(handles[0]).is_none());
+}
+
+/// The backing buffer of the typed array `source`.
+fn typed_array_backing(vm: &Vm, source: Value) -> Value {
+    match vm.heap.get(source) {
+        Some(super::super::Cell::TypedArray { buffer, .. }) => *buffer,
+        _ => panic!("typed source"),
+    }
+}
+
+/// Steps `iterator` and checks that the step reports `done`.
+fn assert_step_done(vm: &mut Vm, program: &ResidualProgram, iterator: Value) {
+    let result = vm.iterator_next(program, iterator).unwrap();
+    let atom = vm.intern_atom("done");
+    assert_eq!(vm.own_property(result, atom), Some(Value::TRUE));
 }
 
 #[test]

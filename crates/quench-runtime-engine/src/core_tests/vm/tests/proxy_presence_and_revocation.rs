@@ -1,8 +1,8 @@
 //! VM regressions: proxy presence and revocation.
 
 use super::*;
-use quench_runtime::heap::WeakHandle;
 use quench_runtime::ResidualProgram;
+use quench_runtime::heap::WeakHandle;
 
 #[path = "proxy_presence_and_revocation/revocation.rs"]
 mod revocation;
@@ -34,6 +34,24 @@ fn proxy_reads_never_take_a_plain_object_read_cache() {
     assert_eq!(global_text(source, "result"), "Rule,42");
 }
 
+/// The failure phases of the presence and deletion matrix. `coercion` is skipped for
+/// symbol keys, whose key operand is not coerced.
+const PRESENCE_PHASES: [&str; 13] = [
+    "success",
+    "skip-validation",
+    "getter",
+    "trap",
+    "descriptor",
+    "field",
+    "extensible",
+    "invalid-trap",
+    "fallback",
+    "nonconfig",
+    "nonext",
+    "revoked",
+    "coercion",
+];
+
 #[test]
 fn proxy_presence_and_delete_root_fresh_operands_and_restore_scopes() {
     for compile in [
@@ -42,21 +60,7 @@ fn proxy_presence_and_delete_root_fresh_operands_and_restore_scopes() {
     ] {
         for remove in [false, true] {
             for symbol in [false, true] {
-                for phase in [
-                    "success",
-                    "skip-validation",
-                    "getter",
-                    "trap",
-                    "descriptor",
-                    "field",
-                    "extensible",
-                    "invalid-trap",
-                    "fallback",
-                    "nonconfig",
-                    "nonext",
-                    "revoked",
-                    "coercion",
-                ] {
+                for phase in PRESENCE_PHASES {
                     if symbol && phase == "coercion" {
                         continue;
                     }
@@ -84,6 +88,16 @@ struct PresenceCase<'a> {
     remove: bool,
     symbol: bool,
     phase: &'a str,
+}
+
+impl PresenceCase<'_> {
+    fn native(self) -> Native {
+        if self.remove {
+            Native::ReflectDeleteProperty
+        } else {
+            Native::ReflectHas
+        }
+    }
 }
 
 fn presence_operands_source(phase: &str, method: &str, remove: bool) -> String {
@@ -133,12 +147,7 @@ fn check_presence_case(program: &ResidualProgram, case: PresenceCase) {
     let handles = [proxy, key].map(|value| vm.heap.weak_handle(value).unwrap());
     let roots = vm.heap.root_count_for_test();
     let calls = vm.active_call_roots.len();
-    let native = if remove {
-        Native::ReflectDeleteProperty
-    } else {
-        Native::ReflectHas
-    };
-    let result = vm.call_reflect_native(program, native, &[proxy, key]);
+    let result = vm.call_reflect_native(program, case.native(), &[proxy, key]);
     assert_eq!(
         result.is_ok(),
         matches!(phase, "success" | "skip-validation" | "fallback"),

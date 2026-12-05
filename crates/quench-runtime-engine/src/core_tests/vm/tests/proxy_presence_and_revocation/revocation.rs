@@ -79,47 +79,72 @@ fn check_revocation_case(
     vm: &mut Vm,
     program: &ResidualProgram,
     case: RevocationCase,
-    (callable, constructable): (bool, bool),
+    shape: (bool, bool),
 ) {
-    let RevocationCase { kind, owner, entry } = case;
     let values = revocation_fixture(vm, program);
-    let [target, handler, proxy, revoke, record] = values;
+    let [_, _, proxy, revoke, record] = values;
     let handles = values.map(|value| vm.heap.weak_handle(value).unwrap());
     let baseline = revocation_baseline(vm);
     let revoke_root = vm.heap.root(revoke);
-    let owner_root = retain_revocation_owner(vm, owner, proxy, record);
-    if owner == "record" {
+    let owner_root = retain_revocation_owner(vm, case.owner, proxy, record);
+    if case.owner == "record" {
         delete_record_proxy_key(vm, program, record);
     }
     vm.collect_now(program);
-    for (handle, value) in handles[..4].iter().zip([target, handler, proxy, revoke]) {
+    assert_revocation_live(vm, &handles, values, case);
+    revoke_twice(vm, program, case.entry, revoke, &baseline);
+    assert_revocation_shape(vm, proxy, shape, case);
+    if case.owner != "revoker" {
+        vm.heap.release_root(revoke_root);
+    }
+    vm.collect_now(program);
+    assert_revocation_survivors(vm, &handles, values, case);
+    if case.owner != "proxy" {
+        assert_revoked_function_detached(vm, program, revoke);
+    }
+    release_revocation_roots(vm, owner_root, revoke_root);
+    assert_eq!(vm.heap.root_count_for_test(), baseline.roots);
+    vm.collect_now(program);
+    assert_all_collected(vm, &handles, case);
+}
+
+/// The captured target, handler and proxy stay alive until the revoke completes.
+fn assert_revocation_live(
+    vm: &Vm,
+    handles: &[WeakHandle; 5],
+    values: [Value; 5],
+    case: RevocationCase,
+) {
+    let RevocationCase { kind, owner, entry } = case;
+    for (handle, value) in handles[..4].iter().zip(values) {
         assert_eq!(
             vm.heap.weak_value(*handle),
             Some(value),
             "{kind} {owner} {entry}"
         );
     }
-    revoke_twice(vm, program, entry, revoke, &baseline);
+}
+
+fn assert_revocation_shape(
+    vm: &Vm,
+    proxy: Value,
+    (callable, constructable): (bool, bool),
+    case: RevocationCase,
+) {
+    let RevocationCase { kind, owner, entry } = case;
     assert_eq!(vm.is_function(proxy), callable, "{kind} {owner} {entry}");
     assert_eq!(
         vm.is_constructable(proxy),
         constructable,
         "{kind} {owner} {entry}"
     );
-    if owner != "revoker" {
-        vm.heap.release_root(revoke_root);
-    }
-    vm.collect_now(program);
-    assert_revocation_survivors(vm, &handles, values, case);
-    if owner != "proxy" {
-        assert_revoked_function_detached(vm, program, revoke);
-    }
-    release_revocation_roots(vm, owner_root, revoke_root);
-    assert_eq!(vm.heap.root_count_for_test(), baseline.roots);
-    vm.collect_now(program);
+}
+
+fn assert_all_collected(vm: &Vm, handles: &[WeakHandle; 5], case: RevocationCase) {
+    let RevocationCase { kind, owner, entry } = case;
     for handle in handles {
         assert!(
-            vm.heap.weak_value(handle).is_none(),
+            vm.heap.weak_value(*handle).is_none(),
             "{kind} {owner} {entry}"
         );
     }

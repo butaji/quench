@@ -5,7 +5,7 @@ use quench_runtime::heap::WeakHandle;
 use quench_runtime::{Diagnostic, ResidualProgram};
 
 /// An engine entry point under test: the specialized or the unspecialized compiler.
-type Compile = fn(&str, &str) -> Result<ResidualProgram, Vec<Diagnostic>>;
+pub(super) type Compile = fn(&str, &str) -> Result<ResidualProgram, Vec<Diagnostic>>;
 
 /// Calls the global factories `names`; each value stays rooted until all are made.
 fn factory_results(vm: &mut Vm, program: &ResidualProgram, names: &[&str]) -> Vec<Value> {

@@ -379,6 +379,26 @@ pub(super) unsafe fn literal_value_in_lane(
     let parts = &code.superinstructions.get(i.imm() as usize)?.wide;
     let [array, first, second, object] =
         [parts[0], parts[1], parts[WIDE_SECOND], parts[WIDE_OBJECT]];
+    const_array_in_lane(cx, vm, r, array)?;
+    fused_binary_parts_in_lane(cx, vm, r, code, [first, second])?;
+    let value = vm.object_pair(
+        code,
+        object.object_site_index(),
+        r.get(object.register_b()),
+        r.get(object.register_c()),
+    );
+    note_allocation(vm);
+    Some(value)
+}
+
+/// The array of the constant elements `array` names, set in its result register
+/// (`literal_value_in_lane`); `None` where the program has no such constant run.
+fn const_array_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    array: WideInstruction,
+) -> Option<()> {
     let start = array.constant_index();
     let elements = vm.programs.const_array(
         unsafe { (*cx).program },
@@ -390,7 +410,19 @@ pub(super) unsafe fn literal_value_in_lane(
         elements,
     ));
     r.set(array.result_register(), array_value);
-    for part in [first, second] {
+    Some(())
+}
+
+/// The two fused `Binary` parts of a `SuperConstArrayObject2` record, each result in its register
+/// (`literal_value_in_lane`); `None` where an operand is an object or the operation throws.
+fn fused_binary_parts_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    code: &ResidualProgram,
+    parts: [WideInstruction; 2],
+) -> Option<()> {
+    for part in parts {
         let left = operand_value_in_lane(cx, r, part.operand_b().0)?;
         let right = operand_value_in_lane(cx, r, part.operand_c().0)?;
         if vm.is_object_like(left) || vm.is_object_like(right) {
@@ -399,12 +431,5 @@ pub(super) unsafe fn literal_value_in_lane(
         let value = vm.binary(code, part.binary_operator(), left, right).ok()?;
         r.set(part.result_register(), value);
     }
-    let value = vm.object_pair(
-        code,
-        object.object_site_index(),
-        r.get(object.register_b()),
-        r.get(object.register_c()),
-    );
-    note_allocation(vm);
-    Some(value)
+    Some(())
 }

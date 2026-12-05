@@ -68,7 +68,11 @@ const NATIVE_DISPATCH_CASES: [(Native, &str, &[&str]); 3] = [
         "substring",
         &["input", "first", "second"],
     ),
-    (Native::StringConcat, "concat", &["input", "first", "second"]),
+    (
+        Native::StringConcat,
+        "concat",
+        &["input", "first", "second"],
+    ),
     (Native::StringAnchor, "anchor", &["input", "first"]),
 ];
 
@@ -287,7 +291,11 @@ fn entrypoint_case_source(kind: &str, phase: &str, abrupt: bool) -> String {
 }
 
 /// Calls the receiver and argument factories of one entrypoint case, rooted until the call starts.
-fn entrypoint_values(vm: &mut Vm, program: &quench_runtime::ResidualProgram, kind: &str) -> Vec<Value> {
+fn entrypoint_values(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    kind: &str,
+) -> Vec<Value> {
     let (values, owners) = call_factories(
         vm,
         program,
@@ -394,19 +402,7 @@ fn native_dispatch_roots_raw_inputs_through_receiver_normalization_and_calls() {
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        for (native, kind, phases) in [
-            (
-                Native::StringSubstring,
-                "substring",
-                &["input", "first", "second"][..],
-            ),
-            (
-                Native::StringConcat,
-                "concat",
-                &["input", "first", "second"][..],
-            ),
-            (Native::StringAnchor, "anchor", &["input", "first"][..]),
-        ] {
+        for (native, kind, phases) in NATIVE_DISPATCH_CASES {
             for phase in phases {
                 for abrupt in [false, true] {
                     for entry in ["direct", "guarded"] {
@@ -489,7 +485,13 @@ fn check_native_dispatch_case(
         let function = vm.native_with_env(native, Value::UNDEFINED);
         (function, vm.heap.weak_handle(function).unwrap())
     });
-    let outcome = call_native_case(&mut vm, &program, native, &values, callee.map(|(function, _)| function));
+    let outcome = call_native_case(
+        &mut vm,
+        &program,
+        native,
+        &values,
+        callee.map(|(function, _)| function),
+    );
     let case = format!("{kind}/{phase}/{abrupt}");
     assert_eq!(vm.host_frame_count(), active_native);
     if let Some((function, handle)) = callee {

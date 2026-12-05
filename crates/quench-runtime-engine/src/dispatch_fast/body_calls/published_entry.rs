@@ -1,0 +1,146 @@
+//! The entry of a published body (`enter_published_body`) on the lane's activation, and the start of a
+//! root frame at its first instruction where an AOT image holds its body (`enter_frame_body`).
+use super::*;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+
+/// The one entry of `function`'s published body, from a prologue record `ip` or a frame's first instruction
+/// (`enter_frame_body`); an AOT image's body installs at the first entry. The lane continues where the run ends.
+pub(crate) fn enter_published_body(
+    cx: *mut LaneContext,
+    ip: Ip,
+    r: Registers,
+    view: Carried,
+    function: u32,
+    binds_this: bool,
+) -> Resumed {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the activation just set the context to its own function's.
+    let (program, base, code) = unsafe { ((*cx).program, (*cx).base, &*(*cx).code) };
+    // SAFETY: the program's views outlive the lane run; this record is the view's.
+    let own = unsafe { &*(*cx).views }
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)
+        .expect("a published body's entry runs in its view");
+    if image_body_declined(cx, vm, own, function, program, code) {
+        own.release_from_tier();
+        return Resumed::At(r, base, Carried::script_in(cx, view));
+    }
+    // A body a lifecycle edge retired gives its prologue back and warms again.
+    // The cell's body is borrowed: its publication wrote it there once, and the view pins it while the run
+    // lasts (`cell_method`); only a body the cell does not hold is leased from the view.
+    let mut leased = None;
+    let method: &crate::compiled::LaneMethod = match own.cell_method() {
+        Some(method) => method,
+        None => match own.body_view_in_lane() {
+            Some(method) => &*leased.insert(method),
+            None => {
+                own.settle_retired_body();
+                return Resumed::At(r, base, Carried::script_in(cx, view));
+            }
+        },
+    };
+    // A body whose rows write past the frame's registers runs where the frame's storage reaches them.
+    let reaches = frame_reaches_in_lane(cx, method.caller_registers(), method.frame_reach());
+    if !reaches || !body_admits_in_lane(cx, method, NO_PENDING_ACTIVATIONS) {
+        if reaches && body_prepare_recovery_in_lane(cx, method) {
+            return Resumed::Exit(exit(base));
+        }
+        drop(leased);
+        body_refused_in_lane(vm, own);
+        return Resumed::At(r, base, Carried::script_in(cx, view));
+    }
+    let receiver = entry_receiver_in_lane(cx, binds_this);
+    // SAFETY: the activation just set the context to its own captures.
+    let captures = unsafe { (*cx).registers }.capture();
+    // A frame entered while another body runs keeps that body's entry words (`run_nested_lane_method`).
+    let left = run_entry_body(cx, vm, method, (program, code), r, receiver, captures);
+    body_concluded_in_lane(cx, r, ip, own, method, left, function)
+}
+
+/// Whether `own`'s entry finds no body and the AOT image's body for `function` declines to be specialized
+/// from it (`enter_published_body`).
+fn image_body_declined(
+    cx: *mut LaneContext,
+    vm: &Vm,
+    own: &LaneView,
+    function: u32,
+    program: ProgramId,
+    code: &ResidualProgram,
+) -> bool {
+    // A function of a program with a loaded AOT image takes the image's body at its first entry, no warm-up.
+    // One the image holds no lane body for gives its prologue back, once: its entries run its records,
+    // not this path and the image lookup again (as `tier_enter_in_lane` releases a declined body).
+    !own.entry_published()
+        && own.body_view_in_lane().is_none()
+        && !own.declined_in_lane()
+        && vm.programs.ahead_images(program, code).is_some()
+        && !specialize_in_lane(cx, own, function, true, &[], None)
+}
+
+/// Runs the entry body `method` of the entered frame over `registers`: nested under a body that is
+/// running, else as the lane's own run (`enter_published_body`).
+fn run_entry_body(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    method: &crate::compiled::LaneMethod,
+    (program, code): (ProgramId, &ResidualProgram),
+    r: Registers,
+    receiver: Value,
+    captures: *const usize,
+) -> crate::compiled::LaneExit {
+    if crate::compiled::body_running_in_lane() {
+        vm.run_nested_lane_method(method, program, code, r.0, receiver, captures, cx.cast())
+    } else {
+        vm.run_lane_method(
+            method,
+            direct_calls_in_lane(cx),
+            program,
+            code,
+            r.0,
+            receiver,
+            captures,
+            cx.cast(),
+        )
+    }
+}
+
+/// A root frame's start at its first instruction where the program has an AOT image: the record or exit
+/// the run continues at after `enter_published_body`; `None` without an image.
+pub(crate) fn enter_frame_body(cx: *mut LaneContext, function: u32) -> Option<Ip> {
+    // SAFETY: the context is the root frame's (`context_for_start`); the program's views outlive the lane run.
+    let (program, base, code, registers, views) = unsafe {
+        (
+            (*cx).program,
+            (*cx).base,
+            &*(*cx).code,
+            (*cx).registers,
+            &*(*cx).views,
+        )
+    };
+    unsafe { vm(cx) }.programs.ahead_images(program, code)?;
+    views
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
+    let binds_this = code
+        .function_get(function as usize)
+        .is_some_and(|body| !body.is_arrow);
+    Some(
+        match enter_published_body(
+            cx,
+            base,
+            registers,
+            Carried::script(cx),
+            function,
+            binds_this,
+        ) {
+            Resumed::Exit(ip) => ip,
+            // SAFETY: the lane dispatches from the context's state (`dispatch_in_lane`).
+            Resumed::At(r, ip, carried) => unsafe {
+                (*cx).registers = r;
+                (*cx).resumed_acc = carried.acc;
+                ip
+            },
+        },
+    )
+}
