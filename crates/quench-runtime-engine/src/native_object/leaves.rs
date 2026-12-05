@@ -1,0 +1,99 @@
+//! Splicing a module's leaf functions into their callers (Cranelift's inliner, `cranelift_codegen::inline`): a defined
+//! function that calls nothing, cannot trap and is a few instructions long is the composition of its caller's call with its body,
+//! so the caller holds the body itself, and the call's argument moves, frame and return fold away. A leaf has no
+//! safepoint, raises nothing and needs no site of its own, so the splice changes no table the image reads. The leaf
+//! stays defined for any caller that keeps its call.
+use super::{NATIVE_FUNCTION_NAMESPACE, NativeFunction};
+use cranelift_codegen::inline::{Inline, InlineCommand};
+use cranelift_codegen::control::ControlPlane;
+use cranelift_codegen::isa::TargetIsa;
+use cranelift_codegen::{Context, ir};
+use std::borrow::Cow;
+
+/// The most instructions a leaf's optimized body spliced into its callers has. Measured on deltablue's image
+/// (2026-12-05): 12 left its hot accessor bodies called (11.41M Ir), 32 spliced them (10.97M Ir at 40) within the
+/// same image pages; a longer body would add more to each caller than its call costs.
+const LEAF_MOST_INSTRUCTIONS: usize = 32;
+
+/// The instructions of `function`, or `None` where one calls (it has a call signature) or may trap: a trap's site
+/// is its function's (a fault under a protected call resumes at that call's handler), which a splice would move.
+fn call_free_size(function: &ir::Function) -> Option<usize> {
+    let mut count = 0;
+    for block in function.layout.blocks() {
+        for inst in function.layout.block_insts(block) {
+            let data = &function.dfg.insts[inst];
+            let traps = data.opcode().can_trap()
+                || data.trap_code().is_some()
+                || data.memflags_trap_code(&function.dfg).is_some();
+            if traps || function.dfg.call_signature(inst).is_some() {
+                return None;
+            }
+            count += 1;
+        }
+    }
+    Some(count)
+}
+
+/// `function` as a leaf body: optimized for `isa` (folded, legalized, as the inliner takes a callee), where it calls
+/// nothing and the optimized body has at most `LEAF_MOST_INSTRUCTIONS` instructions.
+fn leaf(function: &ir::Function, isa: &dyn TargetIsa) -> Option<ir::Function> {
+    call_free_size(function)?;
+    let mut context = Context::for_function(function.clone());
+    context.optimize(isa, &mut ControlPlane::default()).ok()?;
+    (call_free_size(&context.func)? <= LEAF_MOST_INSTRUCTIONS).then_some(context.func)
+}
+
+/// The module's leaves by declaration index (`NATIVE_FUNCTION_NAMESPACE`), which the inliner gives a call of one.
+struct Leaves<'a> {
+    functions: &'a [Option<ir::Function>],
+}
+
+impl Inline for Leaves<'_> {
+    fn inline(
+        &mut self,
+        caller: &ir::Function,
+        _call: ir::Inst,
+        opcode: ir::Opcode,
+        callee: ir::FuncRef,
+        _arguments: &[ir::Value],
+    ) -> InlineCommand<'_> {
+        // A protected call keeps its callee's frame: a fault in the callee (a null object's field read) resumes at
+        // the call's handler through that frame (`residual::unwind::Table::from_fault`).
+        let ir::ExternalName::User(name) = &caller.dfg.ext_funcs[callee].name else {
+            return InlineCommand::KeepCall;
+        };
+        if opcode != ir::Opcode::Call {
+            return InlineCommand::KeepCall;
+        }
+        let name = &caller.params.user_named_funcs()[*name];
+        let leaf = (name.namespace == NATIVE_FUNCTION_NAMESPACE)
+            .then(|| self.functions.get(name.index as usize).and_then(Option::as_ref))
+            .flatten();
+        match leaf {
+            Some(callee) => InlineCommand::Inline { callee: Cow::Borrowed(callee), visit_callee: false },
+            None => InlineCommand::KeepCall,
+        }
+    }
+}
+
+/// Splices every leaf of `functions` (`leaf`, for `isa`) into each defined function that calls it.
+pub(super) fn inline_leaves(functions: &mut [NativeFunction], isa: &dyn TargetIsa) -> Result<(), String> {
+    let leaves: Vec<Option<ir::Function>> = functions
+        .iter()
+        .map(|function| match function {
+            NativeFunction::Definition { function, .. } => leaf(function, isa),
+            _ => None,
+        })
+        .collect();
+    for function in functions.iter_mut() {
+        let NativeFunction::Definition { function, .. } = function else {
+            continue;
+        };
+        let mut context = Context::for_function(std::mem::replace(function, ir::Function::new()));
+        context
+            .inline(Leaves { functions: &leaves })
+            .map_err(|error| format!("splicing leaves: {error}"))?;
+        *function = context.func;
+    }
+    Ok(())
+}
