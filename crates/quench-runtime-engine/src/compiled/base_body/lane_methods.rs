@@ -38,6 +38,7 @@ impl LaneMethod {
                 },
                 &memory,
                 "",
+                &body.rows,
             );
         }
         // SAFETY: `base_region::function` links its code behind `entry_body`, of the lane body ABI.

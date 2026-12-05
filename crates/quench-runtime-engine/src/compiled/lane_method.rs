@@ -66,6 +66,7 @@ pub(crate) fn finish_lane_method(
             DumpSite::Body { function, scalar },
             &memory,
             clif,
+            "",
         );
     }
     // SAFETY: the lane region lowers a body with the lane body ABI (`body_signature_in_lane`).
