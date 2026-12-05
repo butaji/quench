@@ -1,5 +1,7 @@
 //! `Units`: a borrowed run of a string's code units, its comparisons and its iterator.
 
+use std::borrow::Cow;
+
 use super::*;
 
 /// A borrowed run of a string's code units.

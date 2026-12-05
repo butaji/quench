@@ -203,7 +203,7 @@ mod tests {
     use super::*;
     use crate::vm::push_child;
     use crate::vm::{
-        DEFAULT_SHAPE_ATTRIBUTES, DictionaryTrigger, ShapeAttributes, property_key::PropertyKey,
+        DEFAULT_SHAPE_ATTRIBUTES, DataAttributes, DictionaryTrigger, property_key::PropertyKey,
     };
 
     /// Pushes an add of `key` from the root shape and the dictionary shape that enters from
@@ -211,7 +211,7 @@ mod tests {
     fn push_add_and_dictionary(
         shapes: &mut Vec<Shape>,
         key: PropertyKey,
-        attributes: ShapeAttributes,
+        attributes: DataAttributes,
     ) -> (u32, u32) {
         let added = shapes.len() as u32;
         let facts = shapes[0].facts;
@@ -251,7 +251,7 @@ mod tests {
     fn assert_restored_origin(
         shapes: &[Shape],
         key: PropertyKey,
-        attributes: ShapeAttributes,
+        attributes: DataAttributes,
         child: u32,
     ) {
         let mut index = ShapeTransitionIndex::default();

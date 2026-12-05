@@ -129,7 +129,8 @@ impl Vm {
         target: Value,
     ) -> Result<Value, JsError> {
         let length_key = self.heap.alloc_string(JsString::from_str("length"));
-        let length_descriptor = self.object_get_own_property_descriptor(p, &[target, length_key])?;
+        let length_descriptor =
+            self.object_get_own_property_descriptor(p, &[target, length_key])?;
         if length_descriptor.is_undefined() {
             return Ok(Value::number(0.0));
         }

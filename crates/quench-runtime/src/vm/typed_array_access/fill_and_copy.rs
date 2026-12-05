@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// One side of an element copy: a typed array's element kind, backing buffer and byte offset.
+#[derive(Clone, Copy)]
+struct CopySide {
+    kind: TypedArrayKind,
+    buffer: Value,
+    offset: usize,
+}
+
 impl Vm {
     /// Coercion and live-view checks precede this effect-free non-shared fast path.
     pub(in crate::vm) fn typed_array_fill_elements(
@@ -85,39 +93,29 @@ impl Vm {
         target_start: usize,
         length: usize,
     ) -> Result<(), JsError> {
-        let Some(Cell::TypedArray { buffer, object, .. }) = self.heap.get(source) else {
+        let Some(src) = self.copy_side(source) else {
             unreachable!("typed copy source was validated");
         };
-        let (source_kind, source_buffer, source_offset) =
-            (object.native.kind(), *buffer, object.offset);
-        let Some(Cell::TypedArray { buffer, object, .. }) = self.heap.get(target) else {
+        let Some(dst) = self.copy_side(target) else {
             unreachable!("typed copy target was validated");
         };
-        let (target_kind, target_buffer, target_offset) =
-            (object.native.kind(), *buffer, object.offset);
-        if source_kind.is_bigint() != target_kind.is_bigint() {
+        if src.kind.is_bigint() != dst.kind.is_bigint() {
             return Err(self.type_error(p, super::super::operations::MIXED_BIGINT_TYPES.into()));
         }
-        if source_kind == target_kind {
-            let target_offset = target_offset + target_start * target_kind.width();
-            let byte_length = length * source_kind.width();
-            self.copy_same_kind_bytes(
-                source_buffer,
-                target_buffer,
-                source_offset,
-                target_offset,
-                byte_length,
-            );
+        let dst_start = dst.offset + target_start * dst.kind.width();
+        if src.kind == dst.kind {
+            let byte_length = length * src.kind.width();
+            self.copy_same_kind_bytes(src.buffer, dst.buffer, src.offset, dst_start, byte_length);
             return Ok(());
         }
-        if !source_kind.is_bigint()
+        if !src.kind.is_bigint()
             && self.typed_array_convert_numbers(
-                source_buffer,
-                source_offset,
-                source_kind,
-                target_buffer,
-                target_offset + target_start * target_kind.width(),
-                target_kind,
+                src.buffer,
+                src.offset,
+                src.kind,
+                dst.buffer,
+                dst_start,
+                dst.kind,
                 length,
             )
         {
@@ -129,10 +127,22 @@ impl Vm {
             target,
             target_start,
             length,
-            target_kind,
-            source_buffer,
-            target_buffer,
+            dst.kind,
+            src.buffer,
+            dst.buffer,
         )
+    }
+
+    /// The element kind, backing buffer and byte offset of the typed array `view`, `None` for any other value.
+    fn copy_side(&self, view: Value) -> Option<CopySide> {
+        let Some(Cell::TypedArray { buffer, object, .. }) = self.heap.get(view) else {
+            return None;
+        };
+        Some(CopySide {
+            kind: object.native.kind(),
+            buffer: *buffer,
+            offset: object.offset,
+        })
     }
 
     /// Copies `byte_length` bytes between two buffers of the same element kind, a snapshot of
@@ -211,5 +221,22 @@ impl Vm {
             self.typed_array_write_element(target, target_start + index, value);
         }
         Ok(())
+    }
+}
+
+/// Fills `span` with `element` repeated to its end: a memset when the element is one byte or uniform,
+/// else one copy and doubling `copy_within` copies, so a long span takes O(log n) copies.
+fn fill_repeated_element(span: &mut [u8], element: &[u8]) {
+    let width = element.len();
+    if width == 1 || element.iter().all(|byte| *byte == element[0]) {
+        span.fill(element[0]);
+    } else {
+        span[..width].copy_from_slice(element);
+        let mut filled = width;
+        while filled < span.len() {
+            let count = filled.min(span.len() - filled);
+            span.copy_within(..count, filled);
+            filled += count;
+        }
     }
 }

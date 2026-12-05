@@ -46,17 +46,10 @@ impl Vm {
             }
             return;
         }
-        let Some((holder, slot, depth)) = self.accessor_holder_walk(atom, prototype) else {
+        let Some(walk) = self.accessor_holder_walk(atom, prototype) else {
             return;
         };
-        self.record_inherited_accessor(
-            site,
-            object,
-            atom,
-            receiver_entry,
-            (holder, slot, depth),
-            stores,
-        );
+        self.record_inherited_accessor(site, object, atom, receiver_entry, walk, stores);
     }
 
     /// The entry of an accessor `slot` of the prototype `holder`, `depth` links above the receiver

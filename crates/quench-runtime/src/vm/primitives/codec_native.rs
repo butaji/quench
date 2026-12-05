@@ -24,6 +24,39 @@ impl Vm {
         }
     }
 
+    /// Routes the codec, `Number` and `Math` natives to their helpers.
+    pub(super) fn call_codec_or_number_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::EncodeUri
+            | Native::EncodeUriComponent
+            | Native::GlobalEscape
+            | Native::GlobalUnescape
+            | Native::DecodeUri
+            | Native::DecodeUriComponent
+            | Native::StringFromCharCode
+            | Native::StringFromCodePoint
+            | Native::ParseInt => self.codec_native(p, native, args),
+            Native::NumberParseFloat | Native::NumberToLocaleString | Native::NumberString => {
+                self.number_text_native(p, native, this, args)
+            }
+            Native::MathAtan2
+            | Native::MathMin
+            | Native::MathMax
+            | Native::MathHypot
+            | Native::MathImul
+            | Native::MathSumPrecise
+            | Native::MathRandom => self.math_native(p, native, args),
+            native if super::number::is_math_unary(native) => self.math_native(p, native, args),
+            _ => unreachable!("non-primitive native routed to primitive library"),
+        }
+    }
+
     /// `encodeURI`, `encodeURIComponent`, `decodeURI` and `decodeURIComponent`.
     fn uri_codec_native(
         &mut self,
@@ -69,7 +102,11 @@ impl Vm {
     }
 
     /// `String.fromCharCode` of the arguments' code units.
-    fn from_char_code_native(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    fn from_char_code_native(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         if let Some(text) = self.from_char_code_numbers(args) {
             return Ok(text);
         }
@@ -83,7 +120,11 @@ impl Vm {
     }
 
     /// `String.fromCodePoint` of the arguments, each a code point in range.
-    fn from_code_point_native(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    fn from_code_point_native(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let mut units = Vec::with_capacity(args.len());
         for value in args {
             let number = self.to_number(p, *value)?;
@@ -115,9 +156,9 @@ impl Vm {
             return Ok(Value::integer(int));
         }
         Ok(Value::number(match (&text, self.heap.string(value)) {
-            (None, Some(string)) => string.read_units(|units| {
-                string_extra::parse_integer_units(units, radix)
-            }),
+            (None, Some(string)) => {
+                string.read_units(|units| string_extra::parse_integer_units(units, radix))
+            }
             _ => string_extra::parse_integer(text.as_deref().unwrap_or_default(), radix),
         }))
     }

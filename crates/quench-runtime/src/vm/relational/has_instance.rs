@@ -143,27 +143,43 @@ impl Vm {
             if !vm.is_object_like(prototype) {
                 return Err(vm.type_error(p, "instanceof prototype is not an object".into()));
             }
-            vm.with_call_roots([prototype], |vm| {
-                let current_root = vm.heap.root(value);
-                let result = (|| {
-                    loop {
-                        let current = vm
-                            .root_value(current_root)
-                            .expect("rooted instanceof traversal object");
-                        let next = vm.object_get_prototype_of(p, current)?;
-                        vm.heap.update_root(current_root, next);
-                        if next.is_null() {
-                            return Ok(false);
-                        }
-                        if next == prototype {
-                            return Ok(true);
-                        }
-                    }
-                })();
-                vm.heap.release_root(current_root);
-                result
-            })
+            vm.with_call_roots([prototype], |vm| vm.prototype_on_chain(p, value, prototype))
         })
+    }
+
+    /// Whether `prototype` is on the chain above `value`: the `OrdinaryHasInstance` walk.
+    fn prototype_on_chain(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        prototype: Value,
+    ) -> Result<bool, JsError> {
+        let current_root = self.heap.root(value);
+        let result = self.walk_prototype_chain(p, current_root, prototype);
+        self.heap.release_root(current_root);
+        result
+    }
+
+    /// The walk of `prototype_on_chain`, one link per step from the value rooted at `current_root`.
+    fn walk_prototype_chain(
+        &mut self,
+        p: &ResidualProgram,
+        current_root: crate::heap::RootId,
+        prototype: Value,
+    ) -> Result<bool, JsError> {
+        loop {
+            let current = self
+                .root_value(current_root)
+                .expect("rooted instanceof traversal object");
+            let next = self.object_get_prototype_of(p, current)?;
+            self.heap.update_root(current_root, next);
+            if next.is_null() {
+                return Ok(false);
+            }
+            if next == prototype {
+                return Ok(true);
+            }
+        }
     }
 
     /// `InstanceofOperator(value, constructor)` when it reduces to a prototype-chain walk:

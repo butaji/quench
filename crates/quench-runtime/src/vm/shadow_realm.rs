@@ -41,7 +41,11 @@ impl Vm {
     }
 
     /// The `evaluate` and `importValue` methods of a realm's ShadowRealm prototype.
-    fn install_shadow_realm_methods(&mut self, prototype: Value, global: Value) -> Result<(), JsError> {
+    fn install_shadow_realm_methods(
+        &mut self,
+        prototype: Value,
+        global: Value,
+    ) -> Result<(), JsError> {
         for (name, native, length) in [
             ("evaluate", Native::ShadowRealmEvaluate, 1.0),
             (

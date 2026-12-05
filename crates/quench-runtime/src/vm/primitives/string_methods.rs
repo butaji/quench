@@ -69,12 +69,48 @@ impl Vm {
         let text = self.string_receiver_text(this)?;
         let length = text.units().len() as i64;
         let start = self.argument_integer(p, args, 0, 0)?;
-        let count =
-            self.argument_integer(p, args, 1, crate::staged::string_search::SUBSTR_REST)?;
+        let count = self.argument_integer(p, args, 1, crate::staged::string_search::SUBSTR_REST)?;
         self.string_substring(
             &text,
             crate::staged::string_search::cut(Native::StringSubstr, length, start, count),
         )
+    }
+
+    /// Routes the natives that search, transform or build the receiver's text; every other
+    /// native goes on to `call_codec_or_number_native`.
+    pub(super) fn call_string_transform_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::StringIsWellFormed
+            | Native::StringToWellFormed
+            | Native::StringReplace
+            | Native::StringReplaceAll
+            | Native::StringSplit
+            | Native::StringTrim
+            | Native::StringTrimStart
+            | Native::StringTrimEnd
+            | Native::StringMatch
+            | Native::StringSearch
+            | Native::StringMatchAll => self.string_pattern_native(p, native, this, args),
+            Native::StringAt
+            | Native::StringCodePointAt
+            | Native::StringToUpperCase
+            | Native::StringToLowerCase
+            | Native::StringToLocaleUpperCase
+            | Native::StringToLocaleLowerCase
+            | Native::StringLocaleCompare
+            | Native::StringConcat
+            | Native::StringNormalize
+            | Native::StringRepeat
+            | Native::StringPadStart
+            | Native::StringPadEnd => self.string_build_native(p, native, this, args),
+            _ => self.call_codec_or_number_native(p, native, this, args),
+        }
     }
 
     /// Runs the pattern native `native` (well-formedness, trimming, replace, split and match).
@@ -115,9 +151,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         match native {
             Native::StringRepeat => self.string_repeat(p, this, args),
-            Native::StringPadStart | Native::StringPadEnd => {
-                self.string_pad(p, native, this, args)
-            }
+            Native::StringPadStart | Native::StringPadEnd => self.string_pad(p, native, this, args),
             Native::StringAt
             | Native::StringCodePointAt
             | Native::StringToUpperCase
@@ -179,7 +213,12 @@ impl Vm {
     }
 
     /// `repeat`: the receiver's text written `count` times.
-    fn string_repeat(&mut self, p: &ResidualProgram, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn string_repeat(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let Some(receiver) = self.heap.string(this).cloned() else {
             return Err(JsError("string method receiver is not a string".into()));
         };
@@ -259,7 +298,13 @@ impl Vm {
             }
             Some(value) => self.coerce_js_string(p, value)?,
         };
-        self.pad_units(this, &receiver, &fill, length, native == Native::StringPadEnd)
+        self.pad_units(
+            this,
+            &receiver,
+            &fill,
+            length,
+            native == Native::StringPadEnd,
+        )
     }
 
     /// The receiver's text padded to `length` units with `fill`, at its end or its start; an

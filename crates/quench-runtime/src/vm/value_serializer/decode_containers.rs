@@ -164,21 +164,76 @@ impl Vm {
             let key_value = self.heap.root_value(key).unwrap();
             self.heap.release_root(key);
             let value = value?;
-            let object = self.heap.root_value(target).unwrap();
-            if self
-                .ordinary_own_property(program, object, key_value)?
-                .is_some()
-                || !self.define_own_property_record(
-                    program,
-                    object,
-                    key_value,
-                    PropertyDescriptorRecord::data(value),
-                )?
-            {
-                return Err(ReadFailure::Invalid);
-            }
+            self.wire_define_fresh_property(program, target, key_value, value)?;
             count += 1;
         }
+    }
+
+    /// Defines `key` on the object `target` as a data property holding `value`; a key the object
+    /// already owns is invalid input.
+    fn wire_define_fresh_property(
+        &mut self,
+        program: &ResidualProgram,
+        target: RootId,
+        key: Value,
+        value: Value,
+    ) -> Read<()> {
+        let object = self.heap.root_value(target).unwrap();
+        if self.ordinary_own_property(program, object, key)?.is_some()
+            || !self.define_own_property_record(
+                program,
+                object,
+                key,
+                PropertyDescriptorRecord::data(value),
+            )?
+        {
+            return Err(ReadFailure::Invalid);
+        }
+        Ok(())
+    }
+
+    /// `BEGIN_JS_OBJECT`: a plain object, its properties, then the count they must match.
+    pub(super) fn wire_read_plain_object<D: ReadHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        deserializer: &mut ValueDeserializer,
+        hooks: &mut D,
+    ) -> Read<Value> {
+        let id = Self::wire_reserve_id(deserializer);
+        let object = self
+            .heap
+            .alloc_object(Self::empty_object(self.object_proto));
+        let root = self.wire_add_object(deserializer, id, object);
+        let count =
+            self.wire_read_properties(program, deserializer, hooks, root, tag::END_JS_OBJECT)?;
+        let expected = valid(deserializer.input.borrow_mut().read_uint32())?;
+        if count != expected {
+            return Err(ReadFailure::Invalid);
+        }
+        Ok(self.heap.root_value(root).unwrap())
+    }
+
+    /// `BEGIN_SPARSE_JS_ARRAY`: an array of the length it names, its properties, then the trailer.
+    pub(super) fn wire_read_sparse_array<D: ReadHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        deserializer: &mut ValueDeserializer,
+        hooks: &mut D,
+    ) -> Read<Value> {
+        let length = valid(deserializer.input.borrow_mut().read_uint32())?;
+        let id = Self::wire_reserve_id(deserializer);
+        let array = self.new_wire_array();
+        let root = self.wire_add_object(deserializer, id, array);
+        self.set_array_length(program, array, Value::number(f64::from(length)))?;
+        let count = self.wire_read_properties(
+            program,
+            deserializer,
+            hooks,
+            root,
+            tag::END_SPARSE_JS_ARRAY,
+        )?;
+        self.wire_read_array_trailer(deserializer, count, length)?;
+        Ok(self.heap.root_value(root).unwrap())
     }
 
     /// `ReadJSArrayBufferView` over the buffer just read.
@@ -231,39 +286,63 @@ impl Vm {
         length_tracking: bool,
     ) -> Read<Value> {
         if subtag == DATA_VIEW_TAG {
-            let program = self.embedding_program()?;
-            self.materialize_global_intrinsic(&program, "DataView")?;
-            let prototype = self.intrinsic_builtin_prototype(Native::DataView);
-            Ok(self.heap.alloc(Cell::DataView {
-                object: Box::new(crate::heap::BufferViewObject {
-                    native: Default::default(),
-                    object: Self::empty_object(prototype),
-                    offset,
-                }),
-                buffer,
-                length: crate::heap::ViewLength::new(byte_length, length_tracking),
-            }))
+            self.alloc_wire_data_view(buffer, offset, byte_length, length_tracking)
         } else {
-            let kind = valid(
-                VIEW_TAGS
-                    .iter()
-                    .find(|(_, tag)| *tag == subtag)
-                    .map(|(kind, _)| *kind),
-            )?;
-            if !offset.is_multiple_of(kind.width()) || !byte_length.is_multiple_of(kind.width()) {
-                return Err(ReadFailure::Invalid);
-            }
-            let prototype = self.typed_array_proto(kind);
-            Ok(self.heap.alloc(Cell::TypedArray {
-                object: Box::new(crate::heap::BufferViewObject {
-                    native: crate::heap::NativeView::typed(kind),
-                    object: Self::empty_object(prototype),
-                    offset,
-                }),
-                buffer,
-                length: crate::heap::ViewLength::new(byte_length / kind.width(), length_tracking),
-            }))
+            self.alloc_wire_typed_view(subtag, buffer, offset, byte_length, length_tracking)
         }
+    }
+
+    /// A DataView over `buffer`, materializing the DataView intrinsic first.
+    fn alloc_wire_data_view(
+        &mut self,
+        buffer: Value,
+        offset: usize,
+        byte_length: usize,
+        length_tracking: bool,
+    ) -> Read<Value> {
+        let program = self.embedding_program()?;
+        self.materialize_global_intrinsic(&program, "DataView")?;
+        let prototype = self.intrinsic_builtin_prototype(Native::DataView);
+        Ok(self.heap.alloc(Cell::DataView {
+            object: Box::new(crate::heap::BufferViewObject {
+                native: Default::default(),
+                object: Self::empty_object(prototype),
+                offset,
+            }),
+            buffer,
+            length: crate::heap::ViewLength::new(byte_length, length_tracking),
+        }))
+    }
+
+    /// A typed array over `buffer` of the kind `subtag` names; its offset and length must be whole
+    /// elements.
+    fn alloc_wire_typed_view(
+        &mut self,
+        subtag: u8,
+        buffer: Value,
+        offset: usize,
+        byte_length: usize,
+        length_tracking: bool,
+    ) -> Read<Value> {
+        let kind = valid(
+            VIEW_TAGS
+                .iter()
+                .find(|(_, tag)| *tag == subtag)
+                .map(|(kind, _)| *kind),
+        )?;
+        if !offset.is_multiple_of(kind.width()) || !byte_length.is_multiple_of(kind.width()) {
+            return Err(ReadFailure::Invalid);
+        }
+        let prototype = self.typed_array_proto(kind);
+        Ok(self.heap.alloc(Cell::TypedArray {
+            object: Box::new(crate::heap::BufferViewObject {
+                native: crate::heap::NativeView::typed(kind),
+                object: Self::empty_object(prototype),
+                offset,
+            }),
+            buffer,
+            length: crate::heap::ViewLength::new(byte_length / kind.width(), length_tracking),
+        }))
     }
 
     /// The `message` property of a decoded error.
@@ -282,28 +361,17 @@ impl Vm {
         hooks: &mut D,
     ) -> Read<Value> {
         let id = Self::wire_reserve_id(deserializer);
-        let next = |deserializer: &mut ValueDeserializer| {
-            valid(deserializer.input.borrow_mut().read_byte_varint())
-        };
-        let mut tag = next(deserializer)?;
-        let mut native = Native::Error;
-        if let Some((_, constructor, _)) = ERROR_PROTOTYPES
-            .iter()
-            .find(|(_, _, prototype)| *prototype == tag)
-        {
-            native = *constructor;
-            tag = next(deserializer)?;
-        }
+        let (native, mut tag) = read_error_constructor(deserializer)?;
         let mut message = None;
         if tag == error_tag::MESSAGE {
             message = Some(self.wire_read_tagged_string(program, deserializer, hooks)?);
-            tag = next(deserializer)?;
+            tag = next_error_tag(deserializer)?;
         }
         let mut stack = Value::UNDEFINED;
         if tag == error_tag::STACK {
             let text = self.wire_read_tagged_string(program, deserializer, hooks)?;
             stack = self.heap.alloc_string(text);
-            tag = next(deserializer)?;
+            tag = next_error_tag(deserializer)?;
         }
         let prototype = self.intrinsic_builtin_prototype(native);
         let error = self.heap.alloc_object(Object::error(prototype));
@@ -313,16 +381,47 @@ impl Vm {
             self.set_decoded_error_message(root, message)?;
         }
         if tag == error_tag::CAUSE {
-            let cause = self.wire_read(program, deserializer, hooks)?;
-            let error = self.heap.root_value(root).unwrap();
-            self.set_builtin_value_named(error, "cause", cause)?;
-            tag = next(deserializer)?;
+            tag = self.wire_read_error_cause(program, deserializer, hooks, root)?;
         }
         if tag != error_tag::END {
             return Err(ReadFailure::Invalid);
         }
         Ok(self.heap.root_value(root).unwrap())
     }
+
+    /// The `cause` of a decoded error: the value read next, then the tag after it.
+    fn wire_read_error_cause<D: ReadHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        deserializer: &mut ValueDeserializer,
+        hooks: &mut D,
+        root: RootId,
+    ) -> Read<u8> {
+        let cause = self.wire_read(program, deserializer, hooks)?;
+        let error = self.heap.root_value(root).unwrap();
+        self.set_builtin_value_named(error, "cause", cause)?;
+        next_error_tag(deserializer)
+    }
+}
+
+/// The next tag byte of an error record.
+fn next_error_tag(deserializer: &mut ValueDeserializer) -> Read<u8> {
+    valid(deserializer.input.borrow_mut().read_byte_varint())
+}
+
+/// The native constructor an error record names (`Error` when no native error owns its tag), and
+/// the tag that follows it.
+fn read_error_constructor(deserializer: &mut ValueDeserializer) -> Read<(Native, u8)> {
+    let mut tag = next_error_tag(deserializer)?;
+    let mut native = Native::Error;
+    if let Some((_, constructor, _)) = ERROR_PROTOTYPES
+        .iter()
+        .find(|(_, _, prototype)| *prototype == tag)
+    {
+        native = *constructor;
+        tag = next_error_tag(deserializer)?;
+    }
+    Ok((native, tag))
 }
 
 /// Whether a view's flags contradict the buffer it is over.

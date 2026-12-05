@@ -27,9 +27,7 @@ impl Vm {
             Native::NumberParseFloat => {
                 let value = args.first().copied().unwrap_or(Value::UNDEFINED);
                 if let Some(string) = self.heap.string(value) {
-                    return Ok(Value::number(
-                        string.read_units(number::parse_float_units),
-                    ));
+                    return Ok(Value::number(string.read_units(number::parse_float_units)));
                 }
                 let text = self.to_string(p, value)?;
                 Ok(Value::number(number::parse_float(&text)))
@@ -44,7 +42,12 @@ impl Vm {
     }
 
     /// `Number.prototype.toString` at the radix of the first argument (ten when absent).
-    fn number_string_native(&mut self, p: &ResidualProgram, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn number_string_native(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let number = self.number_receiver_value(p, this)?;
         let radix = match args.first().copied() {
             Some(value) if !value.is_undefined() => self.to_number(p, value)? as u32,
@@ -54,9 +57,7 @@ impl Vm {
             return Err(self.range_error(p, "Invalid radix".into()));
         }
         if radix == DECIMAL_RADIX || !number.is_finite() {
-            return Ok(self
-                .heap
-                .alloc_string(wtf16::JsString::from_number(number)));
+            return Ok(self.heap.alloc_string(wtf16::JsString::from_number(number)));
         }
         Ok(self
             .heap
@@ -82,7 +83,12 @@ impl Vm {
     }
 
     /// `Math.atan2` and `Math.imul` of the first two arguments, as numbers.
-    fn math_pair_native(&mut self, p: &ResidualProgram, native: Native, args: &[Value]) -> Result<Value, JsError> {
+    fn math_pair_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let first = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let second = self.to_number(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
         let result = if native == Native::MathAtan2 {
@@ -94,7 +100,12 @@ impl Vm {
     }
 
     /// `Math.min` and `Math.max` of all the arguments, as numbers.
-    fn math_extremum(&mut self, p: &ResidualProgram, native: Native, args: &[Value]) -> Result<Value, JsError> {
+    fn math_extremum(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let mut numbers = smallvec::SmallVec::<[f64; number::MATH_INLINE_ARGUMENTS]>::new();
         for value in args {
             numbers.push(self.to_number(p, *value)?);
@@ -105,7 +116,12 @@ impl Vm {
     }
 
     /// A one-argument `Math` function of the first argument, as a number.
-    fn math_unary_native(&mut self, p: &ResidualProgram, native: Native, args: &[Value]) -> Result<Value, JsError> {
+    fn math_unary_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let value = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         Ok(Value::number(
             number::math_unary(native, value).expect("a unary Math native"),

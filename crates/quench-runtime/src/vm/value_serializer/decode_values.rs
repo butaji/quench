@@ -156,6 +156,20 @@ impl Vm {
             | tag::BEGIN_DENSE_JS_ARRAY
             | tag::BEGIN_JS_MAP
             | tag::BEGIN_JS_SET => self.wire_read_container(program, deserializer, hooks, tag),
+            _ => self.wire_read_record(program, deserializer, hooks, tag),
+        }
+    }
+
+    /// The records that are neither values nor containers: exotic objects, buffers, errors and
+    /// host objects.
+    fn wire_read_record<D: ReadHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        deserializer: &mut ValueDeserializer,
+        hooks: &mut D,
+        tag: u8,
+    ) -> Read<Value> {
+        match tag {
             tag::DATE
             | tag::TRUE_OBJECT
             | tag::FALSE_OBJECT
@@ -211,40 +225,9 @@ impl Vm {
         tag: u8,
     ) -> Read<Value> {
         match tag {
-            tag::BEGIN_JS_OBJECT => {
-                let id = Self::wire_reserve_id(deserializer);
-                let object = self
-                    .heap
-                    .alloc_object(Self::empty_object(self.object_proto));
-                let root = self.wire_add_object(deserializer, id, object);
-                let count = self.wire_read_properties(
-                    program,
-                    deserializer,
-                    hooks,
-                    root,
-                    tag::END_JS_OBJECT,
-                )?;
-                let expected = valid(deserializer.input.borrow_mut().read_uint32())?;
-                if count != expected {
-                    return Err(ReadFailure::Invalid);
-                }
-                Ok(self.heap.root_value(root).unwrap())
-            }
+            tag::BEGIN_JS_OBJECT => self.wire_read_plain_object(program, deserializer, hooks),
             tag::BEGIN_SPARSE_JS_ARRAY => {
-                let length = valid(deserializer.input.borrow_mut().read_uint32())?;
-                let id = Self::wire_reserve_id(deserializer);
-                let array = self.new_wire_array();
-                let root = self.wire_add_object(deserializer, id, array);
-                self.set_array_length(program, array, Value::number(f64::from(length)))?;
-                let count = self.wire_read_properties(
-                    program,
-                    deserializer,
-                    hooks,
-                    root,
-                    tag::END_SPARSE_JS_ARRAY,
-                )?;
-                self.wire_read_array_trailer(deserializer, count, length)?;
-                Ok(self.heap.root_value(root).unwrap())
+                self.wire_read_sparse_array(program, deserializer, hooks)
             }
             tag::BEGIN_DENSE_JS_ARRAY => self.wire_read_dense_array(program, deserializer, hooks),
             tag::BEGIN_JS_MAP | tag::BEGIN_JS_SET => {

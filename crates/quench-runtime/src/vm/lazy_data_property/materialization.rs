@@ -129,17 +129,12 @@ impl Vm {
         p: &ResidualProgram,
         group: Value,
     ) -> Result<(), JsError> {
-        let slot = |vm: &Self, slot: GroupSlot| {
-            vm.heap
-                .environment_slot(group, slot as usize)
-                .unwrap_or(Value::UNDEFINED)
-        };
         if self.lazy_group_state(group) != GroupState::Pending {
             return Ok(());
         }
         self.set_lazy_group_state(group, GroupState::Running);
-        let holder = slot(self, GroupSlot::Holder);
-        let initializer = slot(self, GroupSlot::Initializer);
+        let holder = self.group_slot(group, GroupSlot::Holder);
+        let initializer = self.group_slot(group, GroupSlot::Initializer);
         self.with_call_roots([group, holder, initializer], |vm| {
             // The bindings standing for pending members receive their values once the
             // group is defined.

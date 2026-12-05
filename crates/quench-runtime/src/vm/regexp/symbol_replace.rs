@@ -397,7 +397,8 @@ impl Vm {
                 build,
             );
         }
-        let matches = self.fast_replacement_matches(p, receiver, input, &subject, matcher, flags)?;
+        let matches =
+            self.fast_replacement_matches(p, receiver, input, &subject, matcher, flags)?;
         self.record_fast_last_match(receiver, input, &matches)?;
         self.fast_replacement_string(p, input, input_value, replacement, matches)
     }

@@ -160,45 +160,51 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let _stack = self.enter_stack()?;
         let holder_root = self.heap.root(holder);
-        let mut value_root = None;
-        let mut key_root = None;
-        let mut context_root = None;
+        let mut value_held = None;
+        let mut key_held = None;
+        let mut context_held = None;
         let result = (|| {
             let holder = self.heap.root_value(holder_root).unwrap();
             let value = self.get_property(p, holder, key_atom)?;
-            let value_handle = self.heap.root(value);
-            value_root = Some(value_handle);
+            let value_root = self.heap.root(value);
+            value_held = Some(value_root);
             let source_text = source.and_then(|node| self.json_source_text(snapshot, node, value));
-            if self.is_array(p, value)? {
-                self.json_internalize_elements(p, value_handle, source, snapshot, reviver_root)?;
-            } else if self.is_object_like(value) {
-                self.json_internalize_members(p, value_handle, source, snapshot, reviver_root)?;
-            }
+            self.json_internalize_children(p, value, value_root, source, snapshot, reviver_root)?;
             let key_value = self.atom_string(key_atom);
-            let key_handle = self.heap.root(key_value);
-            key_root = Some(key_handle);
+            let key_root = self.heap.root(key_value);
+            key_held = Some(key_root);
             let context = self.json_object();
-            let context_handle = self.heap.root(context);
-            context_root = Some(context_handle);
+            let context_root = self.heap.root(context);
+            context_held = Some(context_root);
             if let Some(source) = source_text {
-                self.json_set_source_context(context_handle, source)?;
+                self.json_set_source_context(context_root, source)?;
             }
-            self.json_call_reviver(
-                p,
-                reviver_root,
-                holder_root,
-                value_handle,
-                key_handle,
-                context_handle,
-            )
+            self.json_call_reviver(p, reviver_root, holder_root, value_root, key_root, context_root)
         })();
-        for root in [Some(holder_root), value_root, key_root, context_root]
-            .into_iter()
-            .flatten()
-        {
+        let held = [Some(holder_root), value_held, key_held, context_held];
+        for root in held.into_iter().flatten() {
             self.heap.release_root(root);
         }
         result
+    }
+
+    /// Walks the children of the object or array `value`, held as `value_root`, when it has any.
+    fn json_internalize_children(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        value_root: RootId,
+        source: Option<u32>,
+        snapshot: &JsonSnapshot,
+        reviver_root: RootId,
+    ) -> Result<(), JsError> {
+        if self.is_array(p, value)? {
+            self.json_internalize_elements(p, value_root, source, snapshot, reviver_root)
+        } else if self.is_object_like(value) {
+            self.json_internalize_members(p, value_root, source, snapshot, reviver_root)
+        } else {
+            Ok(())
+        }
     }
 
     /// InternalizeJSONProperty of each element of the array `value_handle`, the walk's children.

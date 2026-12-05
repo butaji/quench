@@ -84,84 +84,137 @@ impl Vm {
                     && vm.symbol_property(object, key).is_some());
             }
             if let Some((target, handler)) = vm.proxy_parts(object) {
-                if handler.is_null() {
-                    return Err(vm.type_error(p, "cannot access a revoked proxy".into()));
-                }
-                return vm.with_call_roots([target, handler], |vm| {
-                    let trap_atom = vm.trap_atom(ProxyTrap::Has);
-                    let trap = vm.get_property(p, handler, trap_atom)?;
-                    if trap.is_null() || trap.is_undefined() {
-                        return vm.has_property_key(p, target, key);
-                    }
-                    if !vm.is_function(trap) {
-                        return Err(vm.type_error(p, "proxy has trap is not callable".into()));
-                    }
-                    let result = vm.call_value(p, trap, handler, &[target, key])?;
-                    if vm.truthy(result) {
-                        return Ok(true);
-                    }
-                    vm.validate_proxy_property_absence(p, target, key, ProxyTrap::Has.name())?;
-                    Ok(false)
-                });
+                return vm.has_property_through_proxy(p, target, handler, key);
             }
             let key_atom = vm.string_key_atom(key);
-            if matches!(vm.heap.get(object), Some(Cell::TypedArray { .. }))
-                && let Some(name) = vm.heap.string(key).cloned()
-            {
-                match Self::typed_array_index_key(name.host_string()) {
-                    super::object_descriptors::TypedArrayIndexKey::Index(index) => {
-                        return Ok(vm
-                            .typed_array_length(object)
-                            .is_some_and(|length| index < length));
-                    }
-                    super::object_descriptors::TypedArrayIndexKey::Invalid => return Ok(false),
-                    super::object_descriptors::TypedArrayIndexKey::NotCanonical => {}
-                }
+            if let Some(present) = vm.typed_array_key_presence(object, key) {
+                return Ok(present);
             }
-            let current_root = vm.heap.root(object);
-            let result = (|| {
-                loop {
-                    let current = vm
-                        .root_value(current_root)
-                        .expect("rooted property lookup object");
-                    if matches!(vm.heap.get(current), Some(Cell::Proxy { .. })) {
-                        return vm.has_property_key(p, current, key);
-                    }
-                    if let Some(atom) = key_atom
-                        && vm
-                            .object_data(current)
-                            .is_some_and(Object::is_module_namespace)
-                    {
-                        vm.evaluate_deferred_namespace_for_key(
-                            p,
-                            current,
-                            Some(crate::vm::property_key::PropertyKey::string(atom)),
-                        )?;
-                        if vm.module_binding_value(current, atom).is_some()
-                            || vm.own_property(current, atom).is_some()
-                        {
-                            return Ok(true);
-                        }
-                    }
-                    // [[GetOwnProperty]] itself: presence needs no descriptor object, and an
-                    // authoritative shape needs no property lookup either.
-                    let own = match key_atom.and_then(|atom| vm.shape_own_presence(current, atom)) {
-                        Some(present) => present,
-                        None => vm.ordinary_get_own_property(p, current, key)?.is_some(),
-                    };
-                    if own {
-                        return Ok(true);
-                    }
-                    let next = vm.object_get_prototype_of(p, current)?;
-                    vm.heap.update_root(current_root, next);
-                    if next.is_null() {
-                        return Ok(false);
-                    }
-                }
-            })();
-            vm.heap.release_root(current_root);
-            result
+            vm.has_property_walk(p, object, key, key_atom)
         })
+    }
+
+    /// `HasProperty` of `key` through the proxy `target` with `handler`: its `has` trap, or its
+    /// target when the handler has none.
+    fn has_property_through_proxy(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        handler: Value,
+        key: Value,
+    ) -> Result<bool, JsError> {
+        if handler.is_null() {
+            return Err(self.type_error(p, "cannot access a revoked proxy".into()));
+        }
+        self.with_call_roots([target, handler], |vm| {
+            let trap_atom = vm.trap_atom(ProxyTrap::Has);
+            let trap = vm.get_property(p, handler, trap_atom)?;
+            if trap.is_null() || trap.is_undefined() {
+                return vm.has_property_key(p, target, key);
+            }
+            if !vm.is_function(trap) {
+                return Err(vm.type_error(p, "proxy has trap is not callable".into()));
+            }
+            let result = vm.call_value(p, trap, handler, &[target, key])?;
+            if vm.truthy(result) {
+                return Ok(true);
+            }
+            vm.validate_proxy_property_absence(p, target, key, ProxyTrap::Has.name())?;
+            Ok(false)
+        })
+    }
+
+    /// The presence of `key` in the typed array `object` when `key` is a canonical numeric
+    /// string: an index within the length is present. `None` for any other key.
+    fn typed_array_key_presence(&mut self, object: Value, key: Value) -> Option<bool> {
+        if !matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
+            return None;
+        }
+        let name = self.heap.string(key).cloned()?;
+        match Self::typed_array_index_key(name.host_string()) {
+            super::object_descriptors::TypedArrayIndexKey::Index(index) => Some(
+                self.typed_array_length(object)
+                    .is_some_and(|length| index < length),
+            ),
+            super::object_descriptors::TypedArrayIndexKey::Invalid => Some(false),
+            super::object_descriptors::TypedArrayIndexKey::NotCanonical => None,
+        }
+    }
+
+    /// `HasProperty` of `key` from `object` up its prototype chain, which is kept rooted while
+    /// it is walked.
+    fn has_property_walk(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        key: Value,
+        key_atom: Option<crate::bytecode::Atom>,
+    ) -> Result<bool, JsError> {
+        let current_root = self.heap.root(object);
+        let result = self.has_property_chain(p, current_root, key, key_atom);
+        self.heap.release_root(current_root);
+        result
+    }
+
+    /// The walk of `has_property_walk`, one link per step from the object rooted at
+    /// `current_root`.
+    fn has_property_chain(
+        &mut self,
+        p: &ResidualProgram,
+        current_root: crate::heap::RootId,
+        key: Value,
+        key_atom: Option<crate::bytecode::Atom>,
+    ) -> Result<bool, JsError> {
+        loop {
+            let current = self
+                .root_value(current_root)
+                .expect("rooted property lookup object");
+            if let Some(present) = self.has_property_link(p, current, key, key_atom)? {
+                return Ok(present);
+            }
+            let next = self.object_get_prototype_of(p, current)?;
+            self.heap.update_root(current_root, next);
+            if next.is_null() {
+                return Ok(false);
+            }
+        }
+    }
+
+    /// Whether `current` answers `key` itself, as one link of `has_property_chain`: `None` leaves
+    /// the answer to its prototype.
+    fn has_property_link(
+        &mut self,
+        p: &ResidualProgram,
+        current: Value,
+        key: Value,
+        key_atom: Option<crate::bytecode::Atom>,
+    ) -> Result<Option<bool>, JsError> {
+        if matches!(self.heap.get(current), Some(Cell::Proxy { .. })) {
+            return self.has_property_key(p, current, key).map(Some);
+        }
+        if let Some(atom) = key_atom
+            && self
+                .object_data(current)
+                .is_some_and(Object::is_module_namespace)
+        {
+            self.evaluate_deferred_namespace_for_key(
+                p,
+                current,
+                Some(crate::vm::property_key::PropertyKey::string(atom)),
+            )?;
+            if self.module_binding_value(current, atom).is_some()
+                || self.own_property(current, atom).is_some()
+            {
+                return Ok(Some(true));
+            }
+        }
+        // [[GetOwnProperty]] itself: presence needs no descriptor object, and an
+        // authoritative shape needs no property lookup either.
+        let own = match key_atom.and_then(|atom| self.shape_own_presence(current, atom)) {
+            Some(present) => present,
+            None => self.ordinary_get_own_property(p, current, key)?.is_some(),
+        };
+        Ok(own.then_some(true))
     }
 
     /// Whether an ordinary object has an own property `atom`, read from its shape where the
@@ -301,7 +354,6 @@ impl Vm {
             },
         }
     }
-
 }
 
 fn compare_numbers(left: f64, right: f64, operator: super::operations::RelationalOperator) -> bool {
