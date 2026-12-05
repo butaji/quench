@@ -283,9 +283,10 @@ mod tests {
             return trace.split("\n").slice(1, 1 + n).map(function (l) { return l.trim().split(" ")[1]; }).join(",");
           }
           function run() {
-            var first = round();
-            for (var i = 0; i < 3000; i++) {
+            var first;
+            for (var i = -1; i < 3000; i++) {
               var got = round();
+              if (first === undefined) { first = got; continue; }
               for (var k = 0; k < got.length; k++) {
                 if (got[k] !== first[k]) return "round " + i + " case " + k + "\n" + first[k] + "\n--\n" + got[k];
               }

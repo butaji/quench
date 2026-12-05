@@ -202,8 +202,9 @@ fn packed_words(
     })
 }
 
-/// Whether `instruction` is a global name store or `typeof`, a call-out the VM makes in place
-/// (`LaneHelper::VmStep`) that writes at most one register.
+/// Whether `instruction` is a global name store or `typeof`, or an access of a script-top-level lexical by
+/// declaration index whose binding no row reads, a call-out the VM makes in place (`LaneHelper::VmStep`)
+/// that writes at most one register.
 fn calls_out(instruction: WideInstruction) -> bool {
     let call = quench_runtime::staged::Operation::<(), ()>::decode(
         instruction,
@@ -215,7 +216,9 @@ fn calls_out(instruction: WideInstruction) -> bool {
             call,
             Some((
                 quench_runtime::staged::CallOut::GlobalWrite { .. }
-                    | quench_runtime::staged::CallOut::GlobalTypeof { .. },
+                    | quench_runtime::staged::CallOut::GlobalTypeof { .. }
+                    | quench_runtime::staged::CallOut::GlobalLexicalLoad { .. }
+                    | quench_runtime::staged::CallOut::GlobalLexicalStore { .. },
                 _
             ))
         )

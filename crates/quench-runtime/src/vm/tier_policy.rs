@@ -153,14 +153,10 @@ pub struct Loops {
 
 /// The frameless lane-body tier (`LaneView::tier_lane`).
 pub struct LaneBody {
-    /// The entries a function makes before its lane body specializes: enough that its call
-    /// sites have linked their targets, which the body inlines (`lane_unit::unit`), and that
-    /// only a function called repeatedly pays for compiling one.
-    pub warmup_entries: u16,
-    /// The same under `--b-jit`, whose whole-function body (`Vm::base_body_work`) is stitched
-    /// from stencils in microseconds, with no register allocator or code generator thread to
-    /// pay for: a few entries show a function's parameters their types (the int32s its entry
-    /// rows assume), where a Cranelift body waits for hundreds to have its call sites linked.
+    /// The entries a function makes before its lane body specializes (`LaneBody::warmup`). Its
+    /// whole-function body (`Vm::base_body_work`) is stitched from stencils in microseconds, with
+    /// no register allocator or code generator thread to pay for: a few entries show a function's
+    /// parameters their types (the int32s its entry rows assume).
     pub(crate) base_entries: u16,
     /// The share of a body's runs, in percent, its leaves may reach, from `reoptimize_exits`
     /// leaves on, before it specializes again.
@@ -256,6 +252,9 @@ pub struct Speculation {
     /// The standard-normal deviate of the posterior's lower 5% quantile: the Beta's quantile is
     /// taken as mean minus this many standard deviations (conservative for a skewed Beta).
     pub lower_quantile_z: f64,
+    /// The executions a site's record is credited with at planning, before its misses: the
+    /// floor its function's warm-up and loops ran it, as the site keeps no counter of its own.
+    pub planned_executions: u32,
 }
 
 /// A guarded read is a load and a compare; the probe is the VM cache's hit path; an exit costs
@@ -266,6 +265,7 @@ pub const SPECULATION: Speculation = Speculation {
     probe_read_ns: 6,
     guard_exit_ns: 200,
     lower_quantile_z: 1.645,
+    planned_executions: 400,
 };
 /// The trips a loop is assumed to take, in weighing the call sites it holds (`lane_unit`'s
 /// inlining plan), before a native run of it has measured its mean: enough that a site in a loop
@@ -324,13 +324,6 @@ impl LaneBody {
 
     /// The entries before a function's body specializes in this process's mode.
     pub fn warmup(&self) -> u16 {
-        self.base_entries
-    }
-
-    /// The entries before a body's first attempt where the stencil tier serves it first: under
-    /// `--b-jit`, and in the default mode until its b-jit body is promoted to u-jit
-    /// (`LaneBodyHistory::base_first`), since a stitch costs a fiftieth of a compile.
-    pub fn base_warmup(&self) -> u16 {
         self.base_entries
     }
 }

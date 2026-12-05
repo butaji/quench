@@ -410,16 +410,7 @@ impl LaneView {
     /// The entries before its next body specializes: the warm-up, doubled per dropped body.
     pub(crate) fn warmup_entries(&self) -> u32 {
         let history = self.tier().history.get();
-        // The default mode starts a body on b-jit (`specialize_in_lane`), whose stitch warms as `--b-jit`'s does, where
-        // the function has no loop: a loop tiers on its own, b-jit region first, then u-jit once its iterations repay it,
-        // and a b-jit body stitched early would run that loop at b-jit's speed in place of its u-jit region.
-        let warmup =
-            if !history.promoted && self.loops.is_empty() && !self.tiers.admits_all && false {
-                self.tiers.lane_body.base_warmup()
-            } else {
-                self.tiers.lane_body.warmup()
-            };
-        u32::from(warmup) << history.lifetimes.min(MAX_DOUBLINGS)
+        u32::from(self.tiers.lane_body.warmup()) << history.lifetimes.min(MAX_DOUBLINGS)
     }
 
     /// The bytecodes one entry runs in the interpreter inside its loops: each loop that runs in no
@@ -643,7 +634,7 @@ impl LaneView {
         });
         unsafe { (*self.prologue.get()).handler = *tier_prologue };
         let next = LaneBody::Unspecialized {
-            entries: u32::from(self.tiers.lane_body.warmup_entries) - 1,
+            entries: u32::from(self.tiers.lane_body.warmup()) - 1,
             recompiles: *recompiles,
             stuck: *stuck,
         };

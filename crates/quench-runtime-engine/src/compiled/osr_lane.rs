@@ -81,9 +81,10 @@ pub(crate) unsafe fn bind_captures(
     // calls may also test a captured callee's identity at its entry (`CAPTURE_IDENTITY_ROW`).
     // A region that calls reads its captures live too where the lane has them: a callee may
     // store one, which a copy would not see. Where it has none, the copy as before.
-    let live = (calls || !region.stored_captures.is_empty())
+    let stores = !region.stored_captures.is_empty();
+    let live = (calls || stores)
         // SAFETY: the caller's contract.
-        .then(|| unsafe { super::dispatch_fast::context_captures(lane_context) })
+        .then(|| unsafe { super::dispatch_fast::context_captures(lane_context, stores) })
         .flatten();
     if let Some(((values, len), stores)) = live {
         // SAFETY: as the caller promises.

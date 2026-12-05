@@ -2717,7 +2717,7 @@ pub(crate) mod capture_append;
 pub(crate) mod mapped_windows;
 pub(crate) mod string_case_filter;
 
-script_handler! {
+lane_handler! {
     /// An instruction whose general step only continues or throws (`Op::steps_in_lane`),
     /// run in place by that step when the lane runs the frame's own code: the frame's
     /// registers are the lane's, and its PC is published as the general loop publishes it.
@@ -2777,12 +2777,17 @@ script_handler! {
 
 script_handler! {
     /// A `Binary` row its words leave (an operator past the Number rows: `instanceof`, `in`, `**`, a
-    /// string comparison): the lane's pure operation (`binary_value`) answers it in place, which
+    /// string comparison): the lane's pure operation (`binary_values`) answers it in place, which
     /// runs no guest code, before the general step; the step beside activations would make them
     /// frames, and every return into them would leave the lane again.
     #[inline(never)]
     fn binary_miss_in_lane<>(cx, r, ip, i, view) {
-        if let Some(value) = unsafe { binary_value(cx, r, i) } {
+        let (Some(left), Some(right)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+        };
+        // SAFETY: the record is an arithmetic record of the running view.
+        unsafe { note_operands(cx, ip, left, right) };
+        if let Some(value) = unsafe { binary_values(cx, i.imm(), left, right) } {
             note_allocation(unsafe { vm(cx) });
             r.set(i.a, value);
             next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })
@@ -2799,9 +2804,12 @@ script_handler! {
     #[inline(never)]
     pub(crate) fn binary_operator_miss<OPERATOR: u8>(cx, r, ip, i, view) {
         debug_assert_eq!(i.imm(), u32::from(OPERATOR), "an operator row's record names its operator");
-        if let (Some(left), Some(right)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c))
-            && let Some(value) = unsafe { binary_values(cx, u32::from(OPERATOR), left, right) }
-        {
+        let (Some(left), Some(right)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+        };
+        // SAFETY: the record is an arithmetic record of the running view.
+        unsafe { note_operands(cx, ip, left, right) };
+        if let Some(value) = unsafe { binary_values(cx, u32::from(OPERATOR), left, right) } {
             note_allocation(unsafe { vm(cx) });
             r.set(i.a, value);
             next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })

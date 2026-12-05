@@ -119,7 +119,7 @@ fn assert_bodies_never_leave(source: &str) {
     );
 }
 
-/// The same loop as `capture_reads_run_in_a_body` in a Script's root runs whole in the root's
+/// The same loop as `capture_reads_run_in_a_region` in a Script's root runs whole in the root's
 /// loop region: the root's block bindings are registers, its global declarations environment
 /// slots, and nothing leaves.
 #[test]

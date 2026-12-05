@@ -109,12 +109,7 @@ impl LoopKernel {
                 i64::from(r.get(affine.register).as_int()?) + i64::from(affine.offset);
             state.steps[slot] = stride(affine.step, r)?;
         }
-        // Every induction steps an int32 by an int32 (`i += 1`, `i -= h`), including one no
-        // element access reads (`s += h` over a string is no induction, and declines here).
-        for &(register, step) in &shape.inductions {
-            r.get(register).as_int()?;
-            stride(step, r)?;
-        }
+        let int32_trips = self.int32_trips(r)?;
         let start = state.firsts[usize::from(shape.counter)];
         self.scalars(cx, state, r)?;
         let step = state.steps[usize::from(shape.counter)];
@@ -123,7 +118,8 @@ impl LoopKernel {
             step as f64,
             shape.relation,
             state.scalars[usize::from(shape.bound)],
-        );
+        )
+        .min(int32_trips);
         if state.trip < KERNEL_MIN_TRIP {
             self.declines.set(self.declines.get() + 1);
             state.chunk = DECLINE_COUNTED;
@@ -140,6 +136,29 @@ impl LoopKernel {
         state.limit = self.limit(state)?;
         state.chunk = self.chunk_length(state)?;
         Some(())
+    }
+
+    /// The iterations every induction stays an int32 for. Every induction steps an int32 by an
+    /// int32 (`i += 1`, `i -= h`), including one no element access reads (`s += h` over a string
+    /// is no induction, and declines here). One that would leave int32 ends the run before it
+    /// does: the loop's own records widen it, and their row notes the widening at its site
+    /// (`operand_feedback`), which a run in f64 would hide.
+    fn int32_trips(&self, r: Registers) -> Option<u64> {
+        let mut trips = u64::MAX;
+        for &(register, step) in &self.shape.inductions {
+            let entry = i64::from(r.get(register).as_int()?);
+            let step = stride(step, r)?;
+            let room = if step > 0 {
+                i64::from(i32::MAX) - entry
+            } else {
+                entry - i64::from(i32::MIN)
+            };
+            // A step of zero never leaves int32.
+            if let Some(span) = room.checked_div(step.abs()) {
+                trips = trips.min(span as u64);
+            }
+        }
+        Some(trips)
     }
 
     /// The scalars' values at entry: constants, unwritten registers, and the loop-invariant

@@ -403,7 +403,16 @@ view_handler! {
             frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, records));
             }
         }
-        match row_step!(LaneFields::<OP, FLAG>::OPCODE, &mut stage, &mut frame, operation) {
+        // An arithmetic row completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it
+        // notes its operand pair where the step left int32 (`note_unless_int32`), read before the step writes.
+        let notes = const { crate::dispatch_fast::operand_feedback::notes_number_operands(LaneFields::<OP, FLAG>::OPCODE) };
+        let operands = if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
+        let step = row_step!(LaneFields::<OP, FLAG>::OPCODE, &mut stage, &mut frame, operation);
+        if notes && let Step::Value(value) = step {
+            // SAFETY: the record is this arithmetic record of the running view.
+            unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, Value::from_bits(value)) };
+        }
+        match step {
             Step::Value(_) if store => {
                 let script: *mut LaneContext = view.memory.bytes.cast();
                 // The form the VM's own-field store left for the record (`field_store_host`).

@@ -614,6 +614,11 @@ impl Traits {
     /// An op whose receiver is the frame's `this`, not a register: a field store or a method call on `this`.
     /// Tagged: `SetThisField`, `SetThisFieldStrict`, `CallThisMethod`.
     pub const THIS_RECEIVER: Self = Self(0, 1 << 21);
+    /// A JavaScript op that Wasm lowering also emits (`staged::wasm_emit`): a Wasm view, whose bytes are its
+    /// linear memory and carry no lane context, dispatches its rows too, so they read the thread's context
+    /// (`row_context`). Tagged: `Move`, `LoadConst`, `LoadLocal`, `StoreLocal`, `Jump`, `Return`, `Call`,
+    /// `CallKnown`, `GetIndex`, `MakeArray`, `DefineArrayElement`.
+    pub const WASM_LOWERED: Self = Self(0, 1 << 22);
 
     #[inline(always)]
     pub const fn has(self, other: Self) -> bool {

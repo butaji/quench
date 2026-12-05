@@ -122,7 +122,7 @@ fn slot_row(known: Known, instruction: WideInstruction, access: Access) -> Optio
 /// The row of an access of a global lexical binding's word at its address: a load reads it, leaving where it is in its dead zone, and a store
 /// writes it where it is initialized. Any other access is the VM's.
 fn lexical_row(instruction: WideInstruction, slot: LexicalSlot) -> Option<Decoded> {
-    let row = if named_load(instruction) {
+    let row = if named_load(instruction) || reads_global_lexical(instruction) {
         Decoded {
             also: receiver(instruction),
             ..Decoded::heap(
@@ -151,18 +151,16 @@ fn lexical_row(instruction: WideInstruction, slot: LexicalSlot) -> Option<Decode
 
 /// Whether `instruction` stores to a global name, which may write a field of the global object that a
 /// loop's entry record holds (`Facts::Entry`), or to a script-top-level lexical, which writes the realm's record.
-// HAND-WRITTEN [Operation GlobalLexicalStore]
-// Why: matches a decoded GlobalLexicalStore row by variant to decide whether an instruction writes a global name
-// Delete by: a writes query on the staged row (staged/effects.rs) should answer for every store, replacing this decode and match
 pub(crate) fn stores_name(instruction: WideInstruction) -> bool {
     crate::compiled::meaning_compiled::stores_name(instruction)
-        || matches!(
-            quench_runtime::staged::Operation::<(), ()>::decode(
-                instruction,
-                quench_runtime::staged::DecodeContext::EMPTY
-            ),
-            Some(quench_runtime::staged::Operation::GlobalLexicalStore { .. })
-        )
+        || quench_runtime::staged::global_lexical_access(instruction)
+            .is_some_and(|access| access.store)
+}
+
+/// Whether `instruction` reads a script-top-level lexical by its declaration index, which its table entry
+/// resolved to the binding's word (`lane_sites::lexical_loads`).
+fn reads_global_lexical(instruction: WideInstruction) -> bool {
+    quench_runtime::staged::global_lexical_access(instruction).is_some_and(|access| !access.store)
 }
 
 /// Whether `instruction` is a by-name read, `LoadName` or a call's `LoadNameCall`: the decode names both
