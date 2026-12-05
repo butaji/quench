@@ -314,12 +314,11 @@ fn note_same_instance_target(context: &CallContext, site: u64, function: Option<
 /// Notes the same-instance compiled target a call enters: the root that keeps its function cell
 /// alive, its counts, and the native call's hit.
 fn note_direct_target<const DIAGNOSTICS: bool>(
-    vm_pointer: *mut Vm,
     context: &CallContext,
     state: &mut CalloutState,
     (callee, compiled, function): (Value, &Rc<CompiledProgram>, usize),
 ) {
-    state.direct_target_root = Some(unsafe { &mut *vm_pointer }.hold_root(callee));
+    state.direct_target_root = Some(unsafe { &mut *context.vm.cast::<Vm>() }.hold_root(callee));
     if DIAGNOSTICS {
         state.reference_target_function = Some(function);
         state.hits.same_artifact_direct =
@@ -366,7 +365,6 @@ unsafe fn run_native_entry(
 /// Enters the same-instance compiled body of the resolved target when it has one. `false` leaves
 /// the call to the VM.
 unsafe fn enter_same_instance_target<const DIAGNOSTICS: bool>(
-    vm_pointer: *mut Vm,
     context: &CallContext,
     resolved: &ResolvedReference,
     (args, out): (*const u64, *mut u64),
@@ -375,7 +373,7 @@ unsafe fn enter_same_instance_target<const DIAGNOSTICS: bool>(
     // The VM is borrowed only to read the target: the native body re-enters it.
     let Some((compiled, function, entry, (base, length), record)) =
         resolved.same_instance.and_then(|function| {
-            let vm = unsafe { &mut *vm_pointer };
+            let vm = unsafe { &mut *context.vm.cast::<Vm>() };
             compiled_reference_target(vm, context.program, function as usize, context.compiled)
                 .and_then(|compiled| {
                     direct_reference_entry(
@@ -391,12 +389,7 @@ unsafe fn enter_same_instance_target<const DIAGNOSTICS: bool>(
     else {
         return Ok(false);
     };
-    note_direct_target::<DIAGNOSTICS>(
-        vm_pointer,
-        context,
-        state,
-        (resolved.callee, &compiled, function),
-    );
+    note_direct_target::<DIAGNOSTICS>(context, state, (resolved.callee, &compiled, function));
     let status = unsafe {
         run_native_entry(
             context,
@@ -443,13 +436,7 @@ unsafe fn run_reference_callout<const DIAGNOSTICS: bool>(
         resolve_callee::<DIAGNOSTICS>(context, (table_slot, index, signature_index, site), state)
     }?;
     let entered = unsafe {
-        enter_same_instance_target::<DIAGNOSTICS>(
-            context.vm.cast::<Vm>(),
-            context,
-            &resolved,
-            (args, out),
-            state,
-        )
+        enter_same_instance_target::<DIAGNOSTICS>(context, &resolved, (args, out), state)
     }?;
     if entered {
         return Ok(());

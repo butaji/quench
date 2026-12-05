@@ -196,7 +196,6 @@ impl Vm {
         let slots = guard_dependencies(&images.image, self, &lane.code);
         let holders = holder_dependencies(&images.image, self, &lane.code);
         lane_compile::LaneMethodFacts {
-            unit,
             stable: region_facts::StableFacts {
                 roots,
                 slots,
@@ -215,6 +214,7 @@ impl Vm {
             // An image body dumps its linked code like a JIT body (`jit-dump`), for instruction-level profiles.
             clif: super::native_dump_directory().map(|_| String::new()),
             proven_calls: has_proven_calls(&images.image, function),
+            unit,
         }
     }
 

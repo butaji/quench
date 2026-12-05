@@ -36,7 +36,6 @@ impl Emitter<'_, '_> {
         self.branch_if(same_signature, (resolve, &[]), (slow, &[]));
         self.enter(resolve);
         let body = self.present_body(address, TableTarget::BODY, slow);
-        let body = self.present_body(address, TableTarget::BODY, slow);
         self.native_instance_call(
             (address, body),
             (instruction, signature),

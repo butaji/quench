@@ -11,55 +11,66 @@ fn proxy_introspection_roots_release_after_nested_validation() {
         Engine::specialize_unspecialized,
     ] {
         for operation in ["prototype", "descriptor", "extensible"] {
-            let phases: &[&str] = match operation {
-                "prototype" => &[
-                    "success",
-                    "getter",
-                    "trap",
-                    "extensible",
-                    "target-prototype",
-                    "fallback",
-                    "revoke-fallback",
-                    "invalid-trap",
-                    "invalid-result",
-                    "mismatch",
-                    "revoked",
-                    "sealed",
-                ],
-                "descriptor" => &[
-                    "success",
-                    "key",
-                    "getter",
-                    "trap",
-                    "target-descriptor",
-                    "extensible",
-                    "descriptor-value",
-                    "fallback",
-                    "revoke-fallback",
-                    "invalid-trap",
-                    "invalid-result",
-                    "mismatch",
-                    "revoked",
-                    "hide-absent",
-                    "hide-present",
-                    "hide-frozen",
-                ],
-                _ => &[
-                    "success",
-                    "getter",
-                    "trap",
-                    "extensible",
-                    "fallback",
-                    "revoke-fallback",
-                    "invalid-trap",
-                    "mismatch",
-                    "revoked",
-                ],
-            };
-            for phase in phases {
-                let mut vm = Vm::new(TestHost::default().with_test262());
-                let source = format!(
-                    r#"
+            for &phase in introspection_phases(operation) {
+                let source = introspection_source(operation, phase);
+                let program = compile(&source, "proxy-introspection-roots.js").unwrap();
+                check_introspection_roots(&program, operation, phase);
+            }
+        }
+    }
+}
+
+fn introspection_phases(operation: &str) -> &'static [&'static str] {
+    match operation {
+        "prototype" => &[
+            "success",
+            "getter",
+            "trap",
+            "extensible",
+            "target-prototype",
+            "fallback",
+            "revoke-fallback",
+            "invalid-trap",
+            "invalid-result",
+            "mismatch",
+            "revoked",
+            "sealed",
+        ],
+        "descriptor" => &[
+            "success",
+            "key",
+            "getter",
+            "trap",
+            "target-descriptor",
+            "extensible",
+            "descriptor-value",
+            "fallback",
+            "revoke-fallback",
+            "invalid-trap",
+            "invalid-result",
+            "mismatch",
+            "revoked",
+            "hide-absent",
+            "hide-present",
+            "hide-frozen",
+        ],
+        _ => &[
+            "success",
+            "getter",
+            "trap",
+            "extensible",
+            "fallback",
+            "revoke-fallback",
+            "invalid-trap",
+            "mismatch",
+            "revoked",
+        ],
+    }
+}
+
+fn introspection_source(operation: &str, phase: &str) -> String {
+    format!(
+        r#"
                     function operands() {{
                         var raw=Object.create({{rank:46}});raw.entry={{rank:42}};
                         if ('{phase}'==='hide-frozen') Object.defineProperty(raw,'entry',{{configurable:false}});
@@ -87,105 +98,133 @@ fn proxy_introspection_roots_release_after_nested_validation() {
                         return [revocable.proxy,{{toString() {{$262.gc();if ('{phase}'==='key') throw {{kind:'key'}};return '{phase}'==='hide-absent' ? 'missing' : 'entry';}}}}];
                     }}
                 "#
-                );
-                let program = compile(&source, "proxy-introspection-roots.js").unwrap();
-                vm.execute(&program).unwrap();
-                let atom = vm.intern_atom("operands");
-                let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-                let operands = vm
-                    .call_value(&program, factory, Value::UNDEFINED, &[])
-                    .unwrap();
-                let args = vm
-                    .heap
-                    .array_elements(operands)
-                    .map(|elements| elements.to_vec())
-                    .expect("operands");
-                let handles = args
-                    .iter()
-                    .map(|value| vm.heap.weak_handle(*value).unwrap())
-                    .collect::<Vec<_>>();
-                let roots = vm.heap.root_count_for_test();
-                let calls = vm.active_call_roots.len();
-                let result = match operation {
-                    "prototype" => vm.object_get_prototype_of(&program, args[0]),
-                    "descriptor" => vm.object_get_own_property_descriptor(&program, &args),
-                    _ => vm.object_is_extensible(&program, &args[..1]),
-                };
-                let succeeds = matches!(
-                    *phase,
-                    "success"
-                        | "fallback"
-                        | "revoke-fallback"
-                        | "sealed"
-                        | "hide-absent"
-                        | "hide-present"
-                );
-                assert_eq!(result.is_ok(), succeeds, "{operation} {phase}");
-                assert_eq!(vm.heap.root_count_for_test(), roots);
-                assert_eq!(vm.active_call_roots.len(), calls);
-                let result_handle = match result {
-                    Ok(result) if operation == "extensible" => {
-                        assert_eq!(result, Value::TRUE);
-                        None
-                    }
-                    Ok(result) if phase.starts_with("hide-") => {
-                        assert!(result.is_undefined());
-                        None
-                    }
-                    Ok(result) => {
-                        let rank_atom = vm.intern_atom("rank");
-                        let value_atom = vm.intern_atom("value");
-                        let value = if operation == "descriptor" {
-                            vm.own_property(result, value_atom).unwrap()
-                        } else {
-                            result
-                        };
-                        let expected = if operation == "descriptor" {
-                            if phase.ends_with("fallback") {
-                                42.0
-                            } else {
-                                43.0
-                            }
-                        } else if phase.ends_with("fallback") || *phase == "sealed" {
-                            46.0
-                        } else {
-                            44.0
-                        };
-                        assert_eq!(
-                            vm.own_property(value, rank_atom),
-                            Some(Value::number(expected))
-                        );
-                        Some(vm.heap.weak_handle(result).unwrap())
-                    }
-                    Err(error) => {
-                        if matches!(
-                            *phase,
-                            "invalid-trap"
-                                | "invalid-result"
-                                | "mismatch"
-                                | "revoked"
-                                | "hide-frozen"
-                        ) {
-                            assert!(vm.format_error(&program, &error).contains("TypeError"));
-                        } else {
-                            let atom = vm.intern_atom("kind");
-                            let value = vm
-                                .own_property(error.thrown_value().unwrap(), atom)
-                                .unwrap();
-                            assert_eq!(vm.to_string(&program, value).unwrap(), *phase);
-                        }
-                        None
-                    }
-                };
-                vm.collect_now(&program);
-                for handle in handles {
-                    assert!(vm.heap.weak_value(handle).is_none(), "{operation} {phase}");
-                }
-                if let Some(handle) = result_handle {
-                    assert!(vm.heap.weak_value(handle).is_none());
-                }
-            }
+    )
+}
+
+fn call_operands(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -> Vec<Value> {
+    let atom = vm.intern_atom("operands");
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let operands = vm
+        .call_value(program, factory, Value::UNDEFINED, &[])
+        .unwrap();
+    vm.heap
+        .array_elements(operands)
+        .map(|elements| elements.to_vec())
+        .expect("operands")
+}
+
+fn check_introspection_roots(
+    program: &quench_runtime::ResidualProgram,
+    operation: &str,
+    phase: &str,
+) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    vm.execute(program).unwrap();
+    let args = call_operands(&mut vm, program);
+    let handles = args
+        .iter()
+        .map(|value| vm.heap.weak_handle(*value).unwrap())
+        .collect::<Vec<_>>();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let result = introspection_result(&mut vm, program, operation, &args);
+    let succeeds = matches!(
+        phase,
+        "success" | "fallback" | "revoke-fallback" | "sealed" | "hide-absent" | "hide-present"
+    );
+    assert_eq!(result.is_ok(), succeeds, "{operation} {phase}");
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
+    let result_handle = match result {
+        Ok(result) => assert_introspection_result(&mut vm, program, operation, phase, result),
+        Err(error) => {
+            assert_introspection_error(&mut vm, program, phase, &error);
+            None
         }
+    };
+    vm.collect_now(program);
+    for handle in handles {
+        assert!(vm.heap.weak_value(handle).is_none(), "{operation} {phase}");
+    }
+    if let Some(handle) = result_handle {
+        assert!(vm.heap.weak_value(handle).is_none());
+    }
+}
+
+fn introspection_result(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    operation: &str,
+    args: &[Value],
+) -> Result<Value, quench_runtime::vm::JsError> {
+    match operation {
+        "prototype" => vm.object_get_prototype_of(program, args[0]),
+        "descriptor" => vm.object_get_own_property_descriptor(program, args),
+        _ => vm.object_is_extensible(program, &args[..1]),
+    }
+}
+
+fn assert_introspection_result(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    operation: &str,
+    phase: &str,
+    result: Value,
+) -> Option<WeakHandle> {
+    if operation == "extensible" {
+        assert_eq!(result, Value::TRUE);
+        None
+    } else if phase.starts_with("hide-") {
+        assert!(result.is_undefined());
+        None
+    } else {
+        assert_introspection_rank(vm, operation, phase, result);
+        Some(vm.heap.weak_handle(result).unwrap())
+    }
+}
+
+fn assert_introspection_rank(vm: &mut Vm, operation: &str, phase: &str, result: Value) {
+    let rank_atom = vm.intern_atom("rank");
+    let value_atom = vm.intern_atom("value");
+    let value = if operation == "descriptor" {
+        vm.own_property(result, value_atom).unwrap()
+    } else {
+        result
+    };
+    assert_eq!(
+        vm.own_property(value, rank_atom),
+        Some(Value::number(expected_introspection_rank(operation, phase)))
+    );
+}
+
+fn expected_introspection_rank(operation: &str, phase: &str) -> f64 {
+    let fallback = phase.ends_with("fallback");
+    if operation == "descriptor" {
+        if fallback { 42.0 } else { 43.0 }
+    } else if fallback || phase == "sealed" {
+        46.0
+    } else {
+        44.0
+    }
+}
+
+fn assert_introspection_error(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    phase: &str,
+    error: &quench_runtime::vm::JsError,
+) {
+    if matches!(
+        phase,
+        "invalid-trap" | "invalid-result" | "mismatch" | "revoked" | "hide-frozen"
+    ) {
+        assert!(vm.format_error(program, error).contains("TypeError"));
+    } else {
+        let atom = vm.intern_atom("kind");
+        let value = vm
+            .own_property(error.thrown_value().unwrap(), atom)
+            .unwrap();
+        assert_eq!(vm.to_string(program, value).unwrap(), phase);
     }
 }
 
@@ -283,10 +322,9 @@ fn proxy_read_setup(
         .collect::<Vec<_>>();
     let atom = vm.intern_atom("entry");
     let property = if symbol {
-        super::super::property_key::PropertyKey::symbol(
-            vm.heap
-                .alloc_symbol(quench_runtime::heap::SymbolData::public(Some("entry".into()))),
-        )
+        super::super::property_key::PropertyKey::symbol(vm.heap.alloc_symbol(
+            quench_runtime::heap::SymbolData::public(Some("entry".into())),
+        ))
     } else {
         super::super::property_key::PropertyKey::string(atom)
     };

@@ -123,12 +123,9 @@ fn check_construction_case(compile: CompileFn, kind: &str, phase: &str, abrupt: 
     };
     let target = construct.then(|| *values.last().unwrap());
     let outcome = vm.construct_regexp_native(&program, args, target);
-    assert_eq!(outcome.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
-    for (handle, value) in handles.iter().zip(&values) {
-        assert_eq!(vm.heap.weak_value(*handle), Some(*value));
-    }
+    let case = format!("{kind}/{phase}/{abrupt}");
+    assert_eq!(outcome.is_ok(), !abrupt, "{case}");
+    assert_call_roots_held(&vm, &case, roots, calls, &handles, &values);
     assert_construction_outcome(
         &mut vm,
         &program,
@@ -136,7 +133,32 @@ fn check_construction_case(compile: CompileFn, kind: &str, phase: &str, abrupt: 
         &values,
         outcome,
     );
-    vm.collect_now(&program);
+    collect_and_assert_released(&mut vm, &program, handles);
+}
+
+/// Checks that a call left the root and call-root counts unchanged and kept each rooted value alive.
+fn assert_call_roots_held(
+    vm: &Vm,
+    case: &str,
+    roots: usize,
+    calls: usize,
+    handles: &[quench_runtime::heap::WeakHandle],
+    values: &[Value],
+) {
+    assert_eq!(vm.heap.root_count_for_test(), roots, "{case}");
+    assert_eq!(vm.active_call_roots.len(), calls, "{case}");
+    for (handle, value) in handles.iter().zip(values) {
+        assert_eq!(vm.heap.weak_value(*handle), Some(*value), "{case}");
+    }
+}
+
+/// Collects, then checks that every weakly held value was released.
+fn collect_and_assert_released(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    handles: Vec<quench_runtime::heap::WeakHandle>,
+) {
+    vm.collect_now(program);
     for handle in handles {
         assert!(vm.heap.weak_value(handle).is_none());
     }
@@ -236,28 +258,7 @@ fn regexp_entrypoints_root_receivers_and_arguments_through_callbacks() {
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        for (kind, phases) in [
-            ("compile", &["input", "flags-string"][..]),
-            (
-                "format",
-                &["source", "source-string", "flags", "flags-string"][..],
-            ),
-            (
-                "flags",
-                &[
-                    "hasIndices",
-                    "global",
-                    "ignoreCase",
-                    "multiline",
-                    "dotAll",
-                    "unicode",
-                    "unicodeSets",
-                    "sticky",
-                ][..],
-            ),
-            ("exec", &["input", "last-index"][..]),
-            ("test", &["input", "exec-get", "exec-call"][..]),
-        ] {
+        for (kind, phases) in ENTRYPOINT_CASES {
             for phase in phases {
                 for abrupt in [false, true] {
                     check_entrypoint_case(compile, kind, phase, abrupt);
@@ -285,14 +286,11 @@ fn entrypoint_case_source(kind: &str, phase: &str, abrupt: bool) -> String {
     )
 }
 
-fn check_entrypoint_case(compile: CompileFn, kind: &str, phase: &str, abrupt: bool) {
-    let mut vm = Vm::new(TestHost::default().with_test262());
-    let source = entrypoint_case_source(kind, phase, abrupt);
-    let program = compile(&source, "regexp-entrypoint-roots.js").unwrap();
-    vm.execute(&program).unwrap();
+/// Calls the receiver and argument factories of one entrypoint case, rooted until the call starts.
+fn entrypoint_values(vm: &mut Vm, program: &quench_runtime::ResidualProgram, kind: &str) -> Vec<Value> {
     let (values, owners) = call_factories(
-        &mut vm,
-        &program,
+        vm,
+        program,
         [
             Some("receiver"),
             matches!(kind, "compile" | "exec" | "test").then_some("input"),
@@ -301,28 +299,40 @@ fn check_entrypoint_case(compile: CompileFn, kind: &str, phase: &str, abrupt: bo
         .into_iter()
         .flatten(),
     );
-    release_roots(&mut vm, &owners);
+    release_roots(vm, &owners);
+    values
+}
+
+/// Calls the entrypoint of `kind` on its receiver and arguments.
+fn call_entrypoint(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    kind: &str,
+    values: &[Value],
+) -> Result<Value, JsError> {
+    match kind {
+        "compile" => vm.regexp_compile_native(program, values[0], &values[1..]),
+        "format" => vm.regexp_to_string_native(program, values[0]),
+        "flags" => vm.regexp_flags_native(program, values[0]),
+        "exec" => vm.regexp_builtin_exec(program, values[0], &values[1..]),
+        "test" => vm.regexp_test(program, values[0], &values[1..]),
+        _ => unreachable!(),
+    }
+}
+
+fn check_entrypoint_case(compile: CompileFn, kind: &str, phase: &str, abrupt: bool) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let source = entrypoint_case_source(kind, phase, abrupt);
+    let program = compile(&source, "regexp-entrypoint-roots.js").unwrap();
+    vm.execute(&program).unwrap();
+    let values = entrypoint_values(&mut vm, &program, kind);
     let handles = regexp_entrypoint_weak_handles(&vm, &values);
     let roots = vm.heap.root_count_for_test();
     let calls = vm.active_call_roots.len();
-    let outcome = match kind {
-        "compile" => vm.regexp_compile_native(&program, values[0], &values[1..]),
-        "format" => vm.regexp_to_string_native(&program, values[0]),
-        "flags" => vm.regexp_flags_native(&program, values[0]),
-        "exec" => vm.regexp_builtin_exec(&program, values[0], &values[1..]),
-        "test" => vm.regexp_test(&program, values[0], &values[1..]),
-        _ => unreachable!(),
-    };
-    assert_eq!(outcome.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
-    for (handle, value) in handles.iter().zip(&values) {
-        assert_eq!(
-            vm.heap.weak_value(*handle),
-            Some(*value),
-            "{kind}/{phase}/{abrupt}"
-        );
-    }
+    let case = format!("{kind}/{phase}/{abrupt}");
+    let outcome = call_entrypoint(&mut vm, &program, kind, &values);
+    assert_eq!(outcome.is_ok(), !abrupt, "{case}");
+    assert_call_roots_held(&vm, &case, roots, calls, &handles, &values);
     match outcome {
         Ok(value) => assert_entrypoint_result(&mut vm, &program, kind, value, values[0]),
         Err(error) => {
@@ -333,10 +343,7 @@ fn check_entrypoint_case(compile: CompileFn, kind: &str, phase: &str, abrupt: bo
             assert_eq!(vm.to_string(&program, value).unwrap(), phase);
         }
     }
-    vm.collect_now(&program);
-    for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none());
-    }
+    collect_and_assert_released(&mut vm, &program, handles);
 }
 
 /// Checks the value an entrypoint returned, which stays rooted while the program collects.
@@ -423,6 +430,41 @@ fn native_dispatch_source(kind: &str, phase: &str, abrupt: bool) -> String {
     )
 }
 
+/// Calls the raw receiver and argument factories of one native dispatch case.
+fn native_dispatch_values(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    kind: &str,
+) -> (Vec<Value>, Vec<quench_runtime::RootId>) {
+    call_factories(
+        vm,
+        program,
+        [
+            Some("receiver"),
+            Some("first"),
+            (kind != "anchor").then_some("second"),
+        ]
+        .into_iter()
+        .flatten(),
+    )
+}
+
+/// Calls the native directly, or through the guarded callee when one is given.
+fn call_native_case(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    native: Native,
+    values: &[Value],
+    callee: Option<Value>,
+) -> Result<Value, JsError> {
+    match callee {
+        Some(function) => {
+            vm.call_native_guarded(program, native, values[0], &values[1..], function)
+        }
+        None => vm.call_native(program, native, values[0], &values[1..]),
+    }
+}
+
 fn check_native_dispatch_case(
     compile: CompileFn,
     native: Native,
@@ -435,17 +477,7 @@ fn check_native_dispatch_case(
     let source = native_dispatch_source(kind, phase, abrupt);
     let program = compile(&source, "native-dispatch-roots.js").unwrap();
     vm.execute(&program).unwrap();
-    let (values, owners) = call_factories(
-        &mut vm,
-        &program,
-        [
-            Some("receiver"),
-            Some("first"),
-            (kind != "anchor").then_some("second"),
-        ]
-        .into_iter()
-        .flatten(),
-    );
+    let (values, owners) = native_dispatch_values(&mut vm, &program, kind);
     if kind != "substring" {
         release_roots(&mut vm, &owners);
     }
@@ -457,34 +489,19 @@ fn check_native_dispatch_case(
         let function = vm.native_with_env(native, Value::UNDEFINED);
         (function, vm.heap.weak_handle(function).unwrap())
     });
-    let outcome = match callee {
-        Some((function, _)) => {
-            vm.call_native_guarded(&program, native, values[0], &values[1..], function)
-        }
-        None => vm.call_native(&program, native, values[0], &values[1..]),
-    };
+    let outcome = call_native_case(&mut vm, &program, native, &values, callee.map(|(function, _)| function));
+    let case = format!("{kind}/{phase}/{abrupt}");
     assert_eq!(vm.host_frame_count(), active_native);
     if let Some((function, handle)) = callee {
         assert_eq!(vm.heap.weak_value(handle), Some(function));
     }
-    assert_eq!(outcome.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active_call_roots.len(), calls);
-    for (handle, value) in handles.iter().zip(&values) {
-        assert_eq!(
-            vm.heap.weak_value(*handle),
-            Some(*value),
-            "{kind}/{phase}/{abrupt}"
-        );
-    }
+    assert_eq!(outcome.is_ok(), !abrupt, "{case}");
+    assert_call_roots_held(&vm, &case, roots, calls, &handles, &values);
     assert_native_dispatch_outcome(&mut vm, &program, (kind, phase), outcome);
     if kind == "substring" {
         release_roots(&mut vm, &owners);
     }
-    vm.collect_now(&program);
-    for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none());
-    }
+    collect_and_assert_released(&mut vm, &program, handles);
     if let Some((_, handle)) = callee {
         assert!(vm.heap.weak_value(handle).is_none());
     }
