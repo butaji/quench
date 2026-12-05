@@ -337,7 +337,7 @@ impl Vm {
             || self.heap.should_collect()
             || self.static_module_jobs_pending()
             || !self.chain_roots_hold(ended)
-            || !self.lane_stack.activation_count() == 0
+            || self.lane_stack.activation_count() != 0
             || self.lane_deferred.is_some()
     }
 

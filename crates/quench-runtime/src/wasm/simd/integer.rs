@@ -353,6 +353,7 @@ pub(super) fn pairwise_add(value: u128, width: u32, sign: Signedness) -> WasmVal
 /// computed in i32 as the operator is defined, so the kernel stays a few instructions where
 /// the vector region inlines it.
 #[inline(always)]
+#[allow(unreachable_code)]
 pub(super) fn dot(left: u128, right: u128) -> WasmValue {
     // x86-64 always has SSE2, whose `pmaddwd` is exactly this operation: each i32 lane the
     // wrapping sum of two i16 products (only -32768 * -32768 twice wraps, as here).
@@ -367,7 +368,13 @@ pub(super) fn dot(left: u128, right: u128) -> WasmValue {
             ))
         });
     }
-    #[allow(unreachable_code)]
+    dot_by_lanes(left, right)
+}
+
+/// `dot` by lane arithmetic, for targets whose `dot` does not take the SSE2 instruction.
+#[cold]
+#[inline(never)]
+fn dot_by_lanes(left: u128, right: u128) -> WasmValue {
     // The i16 lanes as arrays, so each sum of two products is plain lane arithmetic.
     let lanes = |bits: u128| {
         let bytes = bits.to_le_bytes();
@@ -435,6 +442,48 @@ mod tests {
 
     /// The lanewise fast paths (`Lanes`) agree with the per-lane scalar rule (`binary_lane`)
     /// for every width and operator they admit.
+    const LANEWISE_BINARY_OPS: [Binary; 6] = [
+        Binary::Add,
+        Binary::Subtract,
+        Binary::Multiply,
+        Binary::And,
+        Binary::Or,
+        Binary::Xor,
+    ];
+    const LANEWISE_SHIFT_OPS: [Binary; 3] = [
+        Binary::ShiftLeft,
+        Binary::ShiftRightUnsigned,
+        Binary::ShiftRightSigned,
+    ];
+
+    /// Each operator, at every lane width, on one pair of operands agrees with the scalar
+    /// lane rule applied lane by lane.
+    fn assert_operators_match_lanes(left: u128, right: u128, count: u32) {
+        for width in [8, 16, 32, 64] {
+            for op in LANEWISE_BINARY_OPS {
+                let expected = map_lanes(left, Some(right), width, |a, b| {
+                    binary_lane(a, b.unwrap(), width, op)
+                });
+                assert_eq!(
+                    binary(left, right, width, op),
+                    expected,
+                    "{op:?} width {width}"
+                );
+            }
+            for op in LANEWISE_SHIFT_OPS {
+                let total_lanes = u64::from(count % width);
+                let expected = map_lanes(left, None, width, |bits, _| {
+                    binary_lane(bits, total_lanes, width, op)
+                });
+                assert_eq!(
+                    shift(left, count, width, op),
+                    expected,
+                    "{op:?} width {width}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn lanewise_operators_match_the_scalar_lane_rule() {
         let mut state = 0x9e37_79b9_7f4a_7c15_u64;
@@ -444,46 +493,11 @@ mod tests {
             state ^= state << 17;
             state
         };
-        let binaries = [
-            Binary::Add,
-            Binary::Subtract,
-            Binary::Multiply,
-            Binary::And,
-            Binary::Or,
-            Binary::Xor,
-        ];
-        let shifts = [
-            Binary::ShiftLeft,
-            Binary::ShiftRightUnsigned,
-            Binary::ShiftRightSigned,
-        ];
         for _ in 0..200 {
             let left = u128::from(next()) << 64 | u128::from(next());
             let right = u128::from(next()) << 64 | u128::from(next());
             let count = (next() % 200) as u32;
-            for width in [8, 16, 32, 64] {
-                for op in binaries {
-                    let expected = map_lanes(left, Some(right), width, |a, b| {
-                        binary_lane(a, b.unwrap(), width, op)
-                    });
-                    assert_eq!(
-                        binary(left, right, width, op),
-                        expected,
-                        "{op:?} width {width}"
-                    );
-                }
-                for op in shifts {
-                    let total_lanes = u64::from(count % width);
-                    let expected = map_lanes(left, None, width, |bits, _| {
-                        binary_lane(bits, total_lanes, width, op)
-                    });
-                    assert_eq!(
-                        shift(left, count, width, op),
-                        expected,
-                        "{op:?} width {width}"
-                    );
-                }
-            }
+            assert_operators_match_lanes(left, right, count);
         }
     }
 }

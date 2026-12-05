@@ -126,6 +126,14 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         }
     }
 
+    /// The layout of the innermost object `frames` hold: the one a new object is a member of.
+    fn enclosing_layout(frames: &[JsonFrame<B::Layout>]) -> Option<&B::Layout> {
+        frames.iter().rev().find_map(|frame| match frame {
+            JsonFrame::Object { layout, .. } => Some(layout),
+            JsonFrame::Array { .. } => None,
+        })
+    }
+
     /// Opens the object at the current unit: an empty object is complete, and an object with
     /// members is opened on `frames`, its first key read.
     pub(super) fn open_object(
@@ -133,11 +141,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         frames: &mut Vec<JsonFrame<B::Layout>>,
     ) -> Result<JsonOpened<B::Value>, JsonParseError> {
         self.index += 1;
-        let parent = frames.iter().rev().find_map(|frame| match frame {
-            JsonFrame::Object { layout, .. } => Some(layout),
-            JsonFrame::Array { .. } => None,
-        });
-        let layout = self.builder.layout(parent);
+        let layout = self.builder.layout(Self::enclosing_layout(frames));
         let (values, keys) = (self.values.len(), self.keys.len());
         // One read of the next token decides both the empty object and the first key, which
         // `quoted_key` takes from the quote already read.
@@ -361,20 +365,16 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// The escape after a backslash.
     pub(super) fn escape(&mut self, output: &mut Vec<u16>) -> Result<(), JsonParseError> {
-        let escaped = match self.peek() {
-            None => return Err(self.error(JsonSyntax::Unexpected)),
-            Some(unit) if unit == JSON_QUOTE || unit == JSON_ESCAPE || unit == b'/' as u16 => unit,
-            Some(unit) if unit == b'b' as u16 => JSON_BACKSPACE,
-            Some(unit) if unit == b'f' as u16 => JSON_FORM_FEED,
-            Some(unit) if unit == b'n' as u16 => LINE_FEED,
-            Some(unit) if unit == b'r' as u16 => CARRIAGE_RETURN,
-            Some(unit) if unit == b't' as u16 => b'\t' as u16,
-            Some(unit) if unit == b'u' as u16 => {
-                self.index += 1;
-                output.push(self.hex_escape()?);
-                return Ok(());
-            }
-            Some(_) => return Err(self.error(JsonSyntax::BadEscape)),
+        let Some(unit) = self.peek() else {
+            return Err(self.error(JsonSyntax::Unexpected));
+        };
+        if unit == b'u' as u16 {
+            self.index += 1;
+            output.push(self.hex_escape()?);
+            return Ok(());
+        }
+        let Some(escaped) = simple_escape(unit) else {
+            return Err(self.error(JsonSyntax::BadEscape));
         };
         self.index += 1;
         output.push(escaped);
@@ -388,7 +388,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
                 return Err(self.error(JsonSyntax::BadUnicodeEscape));
             };
             self.index += 1;
-            value = value * 16 + digit;
+            value = value * HEXADECIMAL_RADIX as u16 + digit;
         }
         Ok(value)
     }
@@ -425,6 +425,27 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     pub(super) fn peek(&self) -> Option<u16> {
         self.units.get(self.index).map(|unit| unit.unit())
     }
+}
+
+/// What the escape letters that stand for one unit each unescape to (`simple_escape`).
+const JSON_LETTER_ESCAPES: [(u8, u16); 5] = [
+    (b'b', JSON_BACKSPACE),
+    (b'f', JSON_FORM_FEED),
+    (b'n', LINE_FEED),
+    (b'r', CARRIAGE_RETURN),
+    (b't', b'\t' as u16),
+];
+
+/// The unit an escape of `unit` after a backslash stands for, bar `\u`, which takes hex digits.
+/// The quote, the backslash and the slash stand for themselves.
+fn simple_escape(unit: u16) -> Option<u16> {
+    if unit == JSON_QUOTE || unit == JSON_ESCAPE || unit == b'/' as u16 {
+        return Some(unit);
+    }
+    JSON_LETTER_ESCAPES
+        .iter()
+        .find(|(letter, _)| u16::from(*letter) == unit)
+        .map(|&(_, escaped)| escaped)
 }
 
 fn hex_digit(unit: u16) -> Option<u16> {

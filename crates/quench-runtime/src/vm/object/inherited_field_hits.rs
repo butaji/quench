@@ -224,9 +224,7 @@ impl Vm {
         // SAFETY: a site's index names a recorded entry (`record_inherited_field`), and a
         // hint's was found in the cache.
         let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
-        if !cache.proved || function_receiver && !cache.function_links {
-            return None;
-        }
+        (cache.proved && (cache.function_links || !function_receiver)).then_some(())?;
         // The layout the proof last answered proves the receiver shape and prototype link
         // at once; another layout compares them and, matching, becomes that layout.
         if layout != cache.proved_layout {

@@ -3,7 +3,7 @@ use super::number_parse::{decimal_value, exact_integer, scan_decimal};
 use super::object_descriptors::PropertyDescriptorRecord;
 use super::wtf16::{JsString, Units};
 use super::*;
-use crate::units::{CARRIAGE_RETURN, DECIMAL_RADIX, LINE_FEED};
+use crate::units::{CARRIAGE_RETURN, DECIMAL_RADIX, HEXADECIMAL_RADIX, LINE_FEED};
 use crate::{number_to_string::AppendBytes as _, unicode};
 use std::hash::BuildHasher as _;
 use std::io::Write as _;

@@ -2,9 +2,6 @@
 
 use super::*;
 
-/// Slots a Map entry takes in the count the wire writes: its key and its value.
-const MAP_ENTRY_SLOTS: u32 = 2;
-
 impl Vm {
     /// Deserialize a message into this heap; `host_objects` replace the sender's in order.
     pub(crate) fn embedding_deserialize(
@@ -293,70 +290,6 @@ impl Vm {
             self.wire_read_properties(program, deserializer, hooks, root, tag::END_DENSE_JS_ARRAY)?;
         self.wire_read_array_trailer(deserializer, count, length)?;
         Ok(self.heap.root_value(root).unwrap())
-    }
-
-    /// `BEGIN_JS_MAP` and `BEGIN_JS_SET`: entries until their end tag, then the count they must match.
-    fn wire_read_collection<D: ReadHooks + ?Sized>(
-        &mut self,
-        program: &ResidualProgram,
-        deserializer: &mut ValueDeserializer,
-        hooks: &mut D,
-        tag: u8,
-    ) -> Read<Value> {
-        let map = tag == tag::BEGIN_JS_MAP;
-        let id = Self::wire_reserve_id(deserializer);
-        let collection = self.alloc_wire_collection(map);
-        let root = self.wire_add_object(deserializer, id, collection);
-        let end = if map {
-            tag::END_JS_MAP
-        } else {
-            tag::END_JS_SET
-        };
-        let mut length = 0u32;
-        loop {
-            if valid(deserializer.input.borrow().peek_tag())? == end {
-                deserializer.input.borrow_mut().read_tag();
-                break;
-            }
-            if map {
-                let key = self.wire_read(program, deserializer, hooks)?;
-                let key = self.heap.root(key);
-                let value = self.wire_read(program, deserializer, hooks);
-                let key_value = self.heap.root_value(key).unwrap();
-                self.heap.release_root(key);
-                let value = value?;
-                let collection = self.heap.root_value(root).unwrap();
-                self.call_collection_native(
-                    program,
-                    Native::MapSet,
-                    collection,
-                    &[key_value, value],
-                )?;
-                length += MAP_ENTRY_SLOTS;
-            } else {
-                let value = self.wire_read(program, deserializer, hooks)?;
-                let collection = self.heap.root_value(root).unwrap();
-                self.call_collection_native(program, Native::SetAdd, collection, &[value])?;
-                length += 1;
-            }
-        }
-        if valid(deserializer.input.borrow_mut().read_uint32())? != length {
-            return Err(ReadFailure::Invalid);
-        }
-        Ok(self.heap.root_value(root).unwrap())
-    }
-
-    /// An empty Map, or an empty Set when `map` is false.
-    fn alloc_wire_collection(&mut self, map: bool) -> Value {
-        if map {
-            let prototype = self.intrinsic_builtin_prototype(Native::Map);
-            self.heap
-                .alloc_map(Self::empty_object(prototype), Default::default())
-        } else {
-            let prototype = self.intrinsic_builtin_prototype(Native::Set);
-            self.heap
-                .alloc_set(Self::empty_object(prototype), Default::default())
-        }
     }
 
     /// `DATE`, the primitive wrappers and `REGEXP`: the record's payload, then the object.

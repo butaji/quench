@@ -42,22 +42,10 @@ impl Vm {
         end: usize,
         value: &TypedArrayElement,
     ) -> bool {
-        let width = view.kind.width();
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            shared: false,
-            ..
-        }) = self.heap.get(view.buffer)
-        else {
-            return false;
-        };
-        let Some(elements) = view.length.within(view.offset, width, bytes.len()) else {
-            return false;
-        };
-        if end > elements {
+        if !self.fill_reaches(view, end) {
             return false;
         }
+        let width = view.kind.width();
         let encoded = Self::typed_array_element_bytes(view.kind, value);
         let element = &encoded[..width];
         let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(view.buffer) else {
@@ -68,18 +56,24 @@ impl Vm {
         else {
             return false;
         };
-        if width == 1 || element.iter().all(|byte| *byte == element[0]) {
-            span.fill(element[0]);
-        } else {
-            span[..width].copy_from_slice(element);
-            let mut filled = width;
-            while filled < span.len() {
-                let count = filled.min(span.len() - filled);
-                span.copy_within(..count, filled);
-                filled += count;
-            }
-        }
+        fill_repeated_element(span, element);
         true
+    }
+
+    /// Whether `view`'s buffer is attached and not shared, and the view's length covers its first `end` elements.
+    fn fill_reaches(&self, view: TypedArrayView, end: usize) -> bool {
+        let Some(Cell::ArrayBuffer {
+            bytes,
+            detached: false,
+            shared: false,
+            ..
+        }) = self.heap.get(view.buffer)
+        else {
+            return false;
+        };
+        view.length
+            .within(view.offset, view.kind.width(), bytes.len())
+            .is_some_and(|elements| end <= elements)
     }
 
     /// Copies validated views without guest effects; callers retain roots for both views.

@@ -103,6 +103,22 @@ impl Vm {
         }
     }
 
+    /// The bytes of `buffer` a view writes alone (`BufferBytes::mut_in_lane`), with whether the buffer is
+    /// resizable; `None` for a detached buffer or a store another cell shares.
+    fn owned_mutable_store(&mut self, buffer: Value) -> Option<(&mut [u8], bool)> {
+        let Some(Cell::ArrayBuffer {
+            bytes,
+            detached: false,
+            resizable,
+            ..
+        }) = self.heap.buffer_bytes_mut(buffer)
+        else {
+            return None;
+        };
+        let resizable = *resizable;
+        Some((bytes.mut_in_lane()?, resizable))
+    }
+
     /// `typed_array_set_number` of an integer into an integer typed array whose buffer the
     /// view owns alone (`BufferBytes::mut_in_lane`): an integer's ToInt8 through ToUint32 is its low
     /// bytes, and Uint8Clamped clamps it. False leaves the store to the general write.
@@ -197,4 +213,17 @@ fn canonical_numeric_index(name: &str) -> Option<Option<usize>> {
             .ok()
             .filter(|index| index.to_string() == name && number == *index as f64),
     )
+}
+
+/// The byte width of an integer element kind, the kinds an integer store writes in place (`None` for any
+/// other kind, whose store takes the general write).
+fn integer_element_width(kind: TypedArrayKind) -> Option<usize> {
+    match kind {
+        TypedArrayKind::Uint8Clamped | TypedArrayKind::Uint8 | TypedArrayKind::Int8 => {
+            Some(size_of::<u8>())
+        }
+        TypedArrayKind::Uint16 | TypedArrayKind::Int16 => Some(size_of::<u16>()),
+        TypedArrayKind::Uint32 | TypedArrayKind::Int32 => Some(size_of::<u32>()),
+        _ => None,
+    }
 }

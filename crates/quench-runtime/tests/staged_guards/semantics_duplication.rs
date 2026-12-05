@@ -283,7 +283,7 @@ fn settle(hits: &[Hit]) -> (Vec<String>, Vec<String>) {
         .filter(|hit| !claim(&mut allowed, hit, true))
         .collect();
     pending.retain(|hit| !claim(&mut allowed, hit, false));
-    let unallowed = pending
+    let unallowed: Vec<String> = pending
         .iter()
         .map(|hit| {
             format!(
@@ -292,7 +292,7 @@ fn settle(hits: &[Hit]) -> (Vec<String>, Vec<String>) {
             )
         })
         .collect();
-    let stale = allowed
+    let stale: Vec<String> = allowed
         .iter()
         .filter(|a| !a.used)
         .map(|a| format!("{} {}:{}", a.fingerprint, a.path, a.text))

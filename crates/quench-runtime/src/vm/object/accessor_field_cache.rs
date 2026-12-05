@@ -39,15 +39,10 @@ impl Vm {
         };
         let (receiver_shape, prototype, receiver_layout) =
             (receiver.shape(), receiver.proto(), receiver.layout_id());
+        let receiver_entry = (receiver_shape, receiver_layout, prototype);
         if let Some(slot) = self.shape_slot(receiver_shape, atom) {
             if self.own_accessor_holds(receiver, slot, stores) {
-                self.record_own_accessor(
-                    site,
-                    object,
-                    atom,
-                    (receiver_shape, receiver_layout, prototype),
-                    slot,
-                );
+                self.record_own_accessor(site, object, atom, receiver_entry, slot);
             }
             return;
         }
@@ -58,7 +53,7 @@ impl Vm {
             site,
             object,
             atom,
-            (receiver_shape, receiver_layout, prototype),
+            receiver_entry,
             (holder, slot, depth),
             stores,
         );

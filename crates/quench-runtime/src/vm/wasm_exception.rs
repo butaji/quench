@@ -255,9 +255,9 @@ mod tests {
             .unwrap();
     }
 
-    #[test]
-    fn exception_transport_keeps_identity_classification_and_owned_payload_through_gc() {
-        let mut vm = Vm::new(crate::SystemHost);
+    /// A new exception of a tag with one i64 parameter, thrown with a 64-bit payload: its tag, payload
+    /// and exception values.
+    fn new_wasm_exception(vm: &mut Vm) -> (Value, Value, Value) {
         let declarations = crate::WasmTypes::from_functions([wasmparser::FuncType::new(
             [wasmparser::ValType::I64],
             [],
@@ -269,6 +269,13 @@ mod tests {
         });
         let bits = vm.heap.alloc(Cell::WasmBits64(0x7ffc_1234_5678_9abc));
         let exception = vm.wasm_exception_new(tag, vec![bits]).unwrap();
+        (tag, bits, exception)
+    }
+
+    #[test]
+    fn exception_transport_keeps_identity_and_owned_payload_through_gc() {
+        let mut vm = Vm::new(crate::SystemHost);
+        let (tag, bits, exception) = new_wasm_exception(&mut vm);
         let handle = vm.root(exception);
         vm.heap.collect([exception]);
         assert!(vm.heap.is_live(tag));
@@ -277,6 +284,18 @@ mod tests {
         assert_eq!(thrown.wasm_exception(), Some(exception));
         assert_eq!(thrown.thrown_value(), Some(exception));
         assert_eq!(thrown.wasm_trap(), None);
+        vm.release_root(handle);
+        vm.heap.collect([]);
+        assert!(!vm.heap.is_live(exception));
+        assert!(!vm.heap.is_live(tag));
+        assert!(!vm.heap.is_live(bits));
+    }
+
+    #[test]
+    fn exception_transport_classifies_throws_and_admits_only_exception_references() {
+        let mut vm = Vm::new(crate::SystemHost);
+        let (_, _, exception) = new_wasm_exception(&mut vm);
+        let handle = vm.root(exception);
         assert_eq!(
             vm.wasm_throw_ref(exception).wasm_exception(),
             Some(exception)
@@ -302,9 +321,5 @@ mod tests {
             assert_eq!(vm.decode_wasm_value(exception, ty).is_ok(), admitted);
         }
         vm.release_root(handle);
-        vm.heap.collect([]);
-        assert!(!vm.heap.is_live(exception));
-        assert!(!vm.heap.is_live(tag));
-        assert!(!vm.heap.is_live(bits));
     }
 }

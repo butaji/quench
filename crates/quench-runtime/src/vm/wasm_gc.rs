@@ -76,9 +76,7 @@ impl Vm {
             .struct_fields(index)
             .ok_or_else(|| JsError::validation("invalid Wasm struct declaration".into()))?;
         self.check_wasm_struct_descriptor(declarations, index, descriptor)?;
-        if let Some((len, _)) = values
-            && len != fields.len()
-        {
+        if values.is_some_and(|(len, _)| len != fields.len()) {
             return Err(JsError::validation(
                 "Wasm struct field count mismatch".into(),
             ));
