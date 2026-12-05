@@ -28,7 +28,7 @@ impl Vm {
             .filter(|entry| entry.function == start)
             .filter_map(|entry| {
                 let register =
-                    super::region_facts::parameter_register(body, usize::from(entry.parameter))?;
+                    crate::compiled::region_facts::parameter_register(body, usize::from(entry.parameter))?;
                 let value = *parameters.get(usize::from(register))?;
                 self.class_prototype_of(program, code, (register, value), entry.class)
             })

@@ -1,17 +1,23 @@
 //! Wasm host import tests: emscripten memcpy.
 
 use super::*;
+use quench_runtime::heap::{WasmHostMemcpyTarget, WasmHostTarget};
+use std::ops::Range;
 
 #[path = "emscripten_memcpy/same_memory.rs"]
 mod same_memory;
 
-#[test]
-fn compiled_emscripten_memcpy_import_reads_current_view_and_honors_method_replacement() {
-    let signature = WasmSignature {
+/// The signature of `_emscripten_memcpy_js(dest, src, num)`.
+fn memcpy_signature() -> WasmSignature {
+    WasmSignature {
         params: vec![WasmType::I32, WasmType::I32, WasmType::I32],
         results: vec![],
-    };
-    let module = Engine::lower_wasm_module_with_imports(
+    }
+}
+
+/// A module whose function 1 calls its import 0, `_emscripten_memcpy_js`, with (7, 11, 13).
+fn memcpy_caller(signature: &WasmSignature) -> quench_runtime::WasmModule {
+    Engine::lower_wasm_module_with_imports(
         "compiled-emscripten-memcpy-import",
         [WasmFunctionBody {
             ty: quench_runtime::WasmCallableType::Embedded(WasmSignature {
@@ -45,27 +51,57 @@ fn compiled_emscripten_memcpy_import_reads_current_view_and_honors_method_replac
             },
         }],
     )
-    .unwrap();
+    .unwrap()
+}
 
+/// Compiles `source` as an embedding host script named `name` and evaluates it.
+fn evaluate_host(vm: &mut Vm, source: &str, name: &str) -> Value {
+    let script = vm
+        .compile_embedding_host_script(source, name, (0, 0))
+        .unwrap();
+    vm.evaluate_embedding_compiled_script(&script).unwrap()
+}
+
+/// The own property `name` of `object`.
+fn export(vm: &mut Vm, object: Value, name: &str) -> Value {
+    let atom = vm.intern_atom(name);
+    vm.own_property(object, atom).unwrap()
+}
+
+/// The `bytes` of the typed array `view` at the indices in `range`.
+fn view_bytes(vm: &mut Vm, view: Value, range: Range<usize>) -> Vec<u8> {
+    range
+        .map(|index| {
+            vm.typed_array_get(view, index)
+                .unwrap()
+                .as_number()
+                .unwrap() as u8
+        })
+        .collect()
+}
+
+/// A compiled VM whose script exports `helper`, the exact memcpy function over a lexical
+/// `HEAPU8`, and `replacement`, the view it is meant to copy through.
+fn memcpy_fixture() -> (Vm, Value, Value) {
     let mut vm = Vm::new(quench_runtime::SystemHost);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     let owner = Engine::specialize("void 0", "compiled-emscripten-memcpy-owner.js").unwrap();
     vm.execute(&owner).unwrap();
-    let script = vm
-        .compile_embedding_host_script(
-            "(() => { var HEAPU8 = new Uint8Array(Array.from({length: 32}, (_, i) => i)); const replacement = new Uint8Array(Array.from({length: 32}, (_, i) => 100 + i)); return { helper: (dest, src, num) => HEAPU8.copyWithin(dest, src, src + num), replacement }; })()",
-            "compiled-emscripten-memcpy-helper.js",
-            (0, 0),
-        )
-        .unwrap();
-    let exports = vm.evaluate_embedding_compiled_script(&script).unwrap();
+    let exports = evaluate_host(
+        &mut vm,
+        "(() => { var HEAPU8 = new Uint8Array(Array.from({length: 32}, (_, i) => i)); const replacement = new Uint8Array(Array.from({length: 32}, (_, i) => 100 + i)); return { helper: (dest, src, num) => HEAPU8.copyWithin(dest, src, src + num), replacement }; })()",
+        "compiled-emscripten-memcpy-helper.js",
+    );
     // The helper and its replacement view are reached only through `exports` until the
     // test stores them; collections in between must keep them.
     let _exports_root = vm.root(exports);
-    let helper_atom = vm.intern_atom("helper");
-    let helper = vm.own_property(exports, helper_atom).unwrap();
-    let replacement_atom = vm.intern_atom("replacement");
-    let replacement = vm.own_property(exports, replacement_atom).unwrap();
+    let helper = export(&mut vm, exports, "helper");
+    let replacement = export(&mut vm, exports, "replacement");
+    (vm, helper, replacement)
+}
+
+/// The environment and slot of the lexical view that the exact memcpy `helper` copies through.
+fn memcpy_view_slot(vm: &Vm, helper: Value, signature: &WasmSignature) -> (Value, usize) {
     let FunctionRecord {
         kind: FunctionKind::User(program_id, function_id),
         env,
@@ -93,23 +129,87 @@ fn compiled_emscripten_memcpy_import_reads_current_view_and_honors_method_replac
         vm.outer_environment_binding(*env, view_atom).is_some(),
         "the helper closure should expose its HEAPU8 lexical binding"
     );
-    let (view_environment, view_slot) = vm
-        .emscripten_memcpy_view_capture(helper, &signature)
-        .expect("the exact helper and its lexical view should be recognized");
-    let target = quench_runtime::heap::WasmHostTarget::JsEmscriptenMemcpy(Box::new(
-        quench_runtime::heap::WasmHostMemcpyTarget {
-            function: helper,
-            view_environment,
-            view_slot,
-        },
-    ));
+    vm.emscripten_memcpy_view_capture(helper, signature)
+        .expect("the exact helper and its lexical view should be recognized")
+}
+
+/// The import target that runs the exact memcpy `helper` through its captured view slot.
+fn memcpy_target(helper: Value, view_environment: Value, view_slot: usize) -> WasmHostTarget {
+    WasmHostTarget::JsEmscriptenMemcpy(Box::new(WasmHostMemcpyTarget {
+        function: helper,
+        view_environment,
+        view_slot,
+    }))
+}
+
+/// Instantiates `module` with `_emscripten_memcpy_js` bound to `target`.
+fn instantiate_with_memcpy_import(
+    vm: &mut Vm,
+    module: &quench_runtime::WasmModule,
+    target: WasmHostTarget,
+    signature: WasmSignature,
+) -> quench_runtime::WasmInstance {
     let imported = vm
-        .create_wasm_host_function("_emscripten_memcpy_js", target, signature.clone())
+        .create_wasm_host_function("_emscripten_memcpy_js", target, signature)
         .unwrap();
     let imported_root = vm.root(imported);
-    let instance = vm
-        .instantiate_wasm_module_with_imports(&module, &[imported_root])
+    vm.instantiate_wasm_module_with_imports(module, &[imported_root])
+        .unwrap()
+}
+
+/// Replaces the `copyWithin` method of `view` with one that writes 99 at index 0.
+fn replace_copy_within(vm: &mut Vm, view: Value) {
+    let custom_method = evaluate_host(
+        vm,
+        "(function replacementCopyWithin() { this[0] = 99; return this; })",
+        "compiled-emscripten-memcpy-custom-method.js",
+    );
+    vm.set_builtin_value_named(view, "copyWithin", custom_method)
         .unwrap();
+}
+
+/// A helper whose free `HEAPU8` is shadowed by a `with` object is not the exact helper: it
+/// copies through the object's view, and the outer lexical view keeps its bytes.
+fn assert_with_shadow_keeps_lexical_view(
+    vm: &mut Vm,
+    module: &quench_runtime::WasmModule,
+    signature: WasmSignature,
+) {
+    let shadowed = evaluate_host(
+        vm,
+        "(() => { let HEAPU8 = new Uint8Array(Array.from({length: 32}, (_, i) => i)); const alternate = new Uint8Array(Array.from({length: 32}, (_, i) => 100 + i)); let helper; with ({ HEAPU8: alternate }) { helper = (dest, src, num) => HEAPU8.copyWithin(dest, src, src + num); } return { helper, HEAPU8, alternate }; })()",
+        "compiled-emscripten-memcpy-with-shadow.js",
+    );
+    let shadowed_helper = export(vm, shadowed, "helper");
+    let lexical_view = export(vm, shadowed, "HEAPU8");
+    let alternate_view = export(vm, shadowed, "alternate");
+    assert_eq!(
+        vm.emscripten_memcpy_view_capture(shadowed_helper, &signature),
+        None,
+        "a with-shadowed free name must not specialize to an outer lexical slot"
+    );
+    let instance =
+        instantiate_with_memcpy_import(vm, module, WasmHostTarget::Js(shadowed_helper), signature);
+    vm.invoke_wasm(&instance, 1, &[]).unwrap();
+    assert_eq!(
+        view_bytes(vm, alternate_view, 7..20),
+        (111..124).map(|value| value as u8).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        view_bytes(vm, lexical_view, 7..20),
+        (7..20).collect::<Vec<u8>>(),
+        "the with object shadows the outer lexical HEAPU8"
+    );
+}
+
+#[test]
+fn compiled_emscripten_memcpy_import_reads_current_view_and_honors_method_replacement() {
+    let signature = memcpy_signature();
+    let module = memcpy_caller(&signature);
+    let (mut vm, helper, replacement) = memcpy_fixture();
+    let (view_environment, view_slot) = memcpy_view_slot(&vm, helper, &signature);
+    let target = memcpy_target(helper, view_environment, view_slot);
+    let instance = instantiate_with_memcpy_import(&mut vm, &module, target, signature.clone());
 
     vm.invoke_wasm(&instance, 1, &[]).unwrap();
     let original = vm
@@ -117,14 +217,8 @@ fn compiled_emscripten_memcpy_import_reads_current_view_and_honors_method_replac
         .environment_slot(view_environment, view_slot)
         .unwrap();
     assert_eq!(
-        (7..20)
-            .map(|index| vm
-                .typed_array_get(original, index)
-                .unwrap()
-                .as_number()
-                .unwrap() as u8)
-            .collect::<Vec<_>>(),
-        (11..24).collect::<Vec<_>>()
+        view_bytes(&mut vm, original, 7..20),
+        (11..24).collect::<Vec<u8>>()
     );
 
     *vm.heap
@@ -132,85 +226,17 @@ fn compiled_emscripten_memcpy_import_reads_current_view_and_honors_method_replac
         .expect("captured HEAPU8 slot") = replacement;
     vm.invoke_wasm(&instance, 1, &[]).unwrap();
     assert_eq!(
-        (7..20)
-            .map(|index| vm
-                .typed_array_get(replacement, index)
-                .unwrap()
-                .as_number()
-                .unwrap() as u8)
-            .collect::<Vec<_>>(),
+        view_bytes(&mut vm, replacement, 7..20),
         (111..124).map(|value| value as u8).collect::<Vec<_>>()
     );
 
-    let custom_method = vm
-        .compile_embedding_host_script(
-            "(function replacementCopyWithin() { this[0] = 99; return this; })",
-            "compiled-emscripten-memcpy-custom-method.js",
-            (0, 0),
-        )
-        .unwrap();
-    let custom_method = vm
-        .evaluate_embedding_compiled_script(&custom_method)
-        .unwrap();
-    vm.set_builtin_value_named(replacement, "copyWithin", custom_method)
-        .unwrap();
+    replace_copy_within(&mut vm, replacement);
     vm.invoke_wasm(&instance, 1, &[]).unwrap();
     assert_eq!(
         vm.typed_array_get(replacement, 0).unwrap().as_number(),
         Some(99.0)
     );
-
-    let shadowed = vm
-        .compile_embedding_host_script(
-            "(() => { let HEAPU8 = new Uint8Array(Array.from({length: 32}, (_, i) => i)); const alternate = new Uint8Array(Array.from({length: 32}, (_, i) => 100 + i)); let helper; with ({ HEAPU8: alternate }) { helper = (dest, src, num) => HEAPU8.copyWithin(dest, src, src + num); } return { helper, HEAPU8, alternate }; })()",
-            "compiled-emscripten-memcpy-with-shadow.js",
-            (0, 0),
-        )
-        .unwrap();
-    let shadowed = vm.evaluate_embedding_compiled_script(&shadowed).unwrap();
-    let shadowed_helper = vm.own_property(shadowed, helper_atom).unwrap();
-    let lexical_view_atom = vm.intern_atom("HEAPU8");
-    let lexical_view = vm.own_property(shadowed, lexical_view_atom).unwrap();
-    let alternate_atom = vm.intern_atom("alternate");
-    let alternate_view = vm.own_property(shadowed, alternate_atom).unwrap();
-    assert_eq!(
-        vm.emscripten_memcpy_view_capture(shadowed_helper, &signature),
-        None,
-        "a with-shadowed free name must not specialize to an outer lexical slot"
-    );
-    let shadowed_import = vm
-        .create_wasm_host_function(
-            "_emscripten_memcpy_js",
-            quench_runtime::heap::WasmHostTarget::Js(shadowed_helper),
-            signature,
-        )
-        .unwrap();
-    let shadowed_root = vm.root(shadowed_import);
-    let shadowed_instance = vm
-        .instantiate_wasm_module_with_imports(&module, &[shadowed_root])
-        .unwrap();
-    vm.invoke_wasm(&shadowed_instance, 1, &[]).unwrap();
-    assert_eq!(
-        (7..20)
-            .map(|index| vm
-                .typed_array_get(alternate_view, index)
-                .unwrap()
-                .as_number()
-                .unwrap() as u8)
-            .collect::<Vec<_>>(),
-        (111..124).map(|value| value as u8).collect::<Vec<_>>()
-    );
-    assert_eq!(
-        (7..20)
-            .map(|index| vm
-                .typed_array_get(lexical_view, index)
-                .unwrap()
-                .as_number()
-                .unwrap() as u8)
-            .collect::<Vec<_>>(),
-        (7..20).collect::<Vec<_>>(),
-        "the with object shadows the outer lexical HEAPU8"
-    );
+    assert_with_shadow_keeps_lexical_view(&mut vm, &module, signature);
     assert!(vm.host_frame_count() == 0);
     assert!(vm.active_call_roots.is_empty());
 }
@@ -223,10 +249,7 @@ fn memory_copy_helper_is_recognized_by_shape_not_spelling() {
     let mut vm = Vm::new(quench_runtime::SystemHost);
     let owner = Engine::specialize("void 0", "memory-copy-shape-owner.js").unwrap();
     vm.execute(&owner).unwrap();
-    let signature = WasmSignature {
-        params: vec![WasmType::I32, WasmType::I32, WasmType::I32],
-        results: vec![],
-    };
+    let signature = memcpy_signature();
     let mut helper = |source: &str| {
         let script = vm
             .compile_embedding_host_script(source, "memory-copy-shape.js", (0, 0))

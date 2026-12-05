@@ -156,7 +156,7 @@ impl Vm {
                 &inputs.region,
                 &spec,
                 &inputs.callees,
-                super::process_lane_helpers(),
+                crate::compiled::process_lane_helpers(),
             )
         }
     }

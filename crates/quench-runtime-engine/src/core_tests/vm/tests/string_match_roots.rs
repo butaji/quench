@@ -114,7 +114,11 @@ fn search_fallback_source(name: &str, phase: &str, abrupt: bool) -> String {
 }
 
 /// Calls the global factory `name` of the program and returns its result.
-fn call_global_factory(vm: &mut Vm, program: &quench_runtime::ResidualProgram, name: &str) -> Value {
+fn call_global_factory(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    name: &str,
+) -> Value {
     let atom = vm.intern_atom(name);
     let factory = vm.own_property(vm.realm.globals, atom).unwrap();
     vm.call_value(program, factory, Value::UNDEFINED, &[])
@@ -150,7 +154,12 @@ fn assert_inputs_kept(
 }
 
 /// Checks that a custom dispatch result still holds its `argument` and `receiver` after a collection.
-fn assert_echoed_inputs(vm: &mut Vm, program: &quench_runtime::ResidualProgram, value: Value, inputs: [Value; 2]) {
+fn assert_echoed_inputs(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    value: Value,
+    inputs: [Value; 2],
+) {
     let owner = vm.heap.root(value);
     vm.collect_now(program);
     for (key, expected) in [("argument", inputs[0]), ("receiver", inputs[1])] {
@@ -162,7 +171,11 @@ fn assert_echoed_inputs(vm: &mut Vm, program: &quench_runtime::ResidualProgram, 
 
 /// Checks a fallback result after a collection: the intrinsic matcher over the converted input.
 /// Returns the matcher for further checks.
-fn assert_fallback_result(vm: &mut Vm, program: &quench_runtime::ResidualProgram, value: Value) -> Value {
+fn assert_fallback_result(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    value: Value,
+) -> Value {
     let owner = vm.heap.root(value);
     vm.collect_now(program);
     let atom = vm.intern_atom("matcher");
@@ -227,13 +240,12 @@ fn string_match_all_custom_dispatch_roots_flags_and_original_receiver() {
                 assert_eq!(outcome.is_ok(), !abrupt, "{phase}/{abrupt}");
                 assert_inputs_kept(&vm, &handles, [receiver, pattern], roots, calls);
                 match outcome {
-                    Ok(value) => assert_echoed_inputs(&mut vm, &program, value, [receiver, pattern]),
-                    Err(error) => assert_thrown_kind(
-                        &mut vm,
-                        &program,
-                        error.thrown_value().unwrap(),
-                        phase,
-                    ),
+                    Ok(value) => {
+                        assert_echoed_inputs(&mut vm, &program, value, [receiver, pattern])
+                    }
+                    Err(error) => {
+                        assert_thrown_kind(&mut vm, &program, error.thrown_value().unwrap(), phase)
+                    }
                 }
                 assert_collected(&mut vm, &program, handles);
             }
@@ -284,7 +296,9 @@ fn string_match_all_fallback_roots_input_and_intrinsic_matcher() {
                     match outcome {
                         Ok(value) => {
                             let matcher = assert_fallback_result(&mut vm, &program, value);
-                            assert!(matches!(vm.heap.get(matcher), Some(super::super::Cell::RegExp{meta,..}) if meta.flags.text()=="g"));
+                            assert!(
+                                matches!(vm.heap.get(matcher), Some(super::super::Cell::RegExp{meta,..}) if meta.flags.text()=="g")
+                            );
                         }
                         Err(error) => assert_thrown_kind(
                             &mut vm,

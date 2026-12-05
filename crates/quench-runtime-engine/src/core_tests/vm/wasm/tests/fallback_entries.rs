@@ -4,18 +4,24 @@ use super::*;
 use crate::compiled::CompiledProgramOps1 as _;
 use crate::compiled::WasmDriverVm as _;
 
-/// A function body with no declared locals whose operators are supplied as a list.
+/// The operator stream of a test function body: literal operators, read infallibly.
+type OperatorStream = std::iter::Map<
+    std::vec::IntoIter<Operator<'static>>,
+    fn(Operator<'static>) -> Result<Operator<'static>, wasmparser::BinaryReaderError>,
+>;
+
+/// A function body with the given signature, locals and operators.
 fn embedded_body(
     signature: quench_runtime::WasmSignature,
     locals: Vec<wasmparser::ValType>,
     operators: Vec<Operator<'static>>,
-) -> quench_runtime::WasmFunctionBody<
-    impl Iterator<Item = Result<Operator<'static>, wasmparser::BinaryReaderError>> + Clone,
-> {
+) -> quench_runtime::WasmFunctionBody<OperatorStream> {
+    let read: fn(Operator<'static>) -> Result<Operator<'static>, wasmparser::BinaryReaderError> =
+        Ok;
     quench_runtime::WasmFunctionBody {
         ty: quench_runtime::WasmCallableType::Embedded(signature),
         locals,
-        operators: operators.into_iter().map(Ok),
+        operators: operators.into_iter().map(read),
     }
 }
 
@@ -127,44 +133,7 @@ fn fallback_caller_module() -> quench_runtime::WasmModule {
     quench_runtime::Engine::lower_wasm_module_for(
         quench_runtime::ExecutionMode::Compiled,
         "compiled-wasm-fallback-caller",
-        [
-            embedded_body(
-                i32_result_signature(),
-                vec![],
-                vec![
-                    Operator::Call { function_index: 1 },
-                    Operator::I32Const { value: 0 },
-                    Operator::I32Add,
-                    Operator::End,
-                ],
-            ),
-            embedded_body(
-                i32_result_signature(),
-                vec![],
-                vec![
-                    // This helper is interpreter-only. Its call to the
-                    // compiled leaf must still leave the fast lane.
-                    Operator::TableSize { table: 0 },
-                    Operator::Call { function_index: 2 },
-                    Operator::I32Const { value: 0 },
-                    Operator::I32Add,
-                    Operator::End,
-                ],
-            ),
-            embedded_body(
-                quench_runtime::WasmSignature {
-                    params: vec![quench_runtime::WasmType::I32],
-                    results: vec![quench_runtime::WasmType::I32],
-                },
-                vec![],
-                vec![
-                    Operator::LocalGet { local_index: 0 },
-                    Operator::I32Const { value: 1 },
-                    Operator::I32Add,
-                    Operator::End,
-                ],
-            ),
-        ],
+        fallback_caller_bodies(),
         &quench_runtime::WasmTypes::default(),
         &[],
         &[],
@@ -175,6 +144,47 @@ fn fallback_caller_module() -> quench_runtime::WasmModule {
         &[],
     )
     .unwrap()
+}
+
+fn fallback_caller_bodies() -> [quench_runtime::WasmFunctionBody<OperatorStream>; 3] {
+    [
+        embedded_body(
+            i32_result_signature(),
+            vec![],
+            vec![
+                Operator::Call { function_index: 1 },
+                Operator::I32Const { value: 0 },
+                Operator::I32Add,
+                Operator::End,
+            ],
+        ),
+        embedded_body(
+            i32_result_signature(),
+            vec![],
+            vec![
+                // This helper is interpreter-only. Its call to the
+                // compiled leaf must still leave the fast lane.
+                Operator::TableSize { table: 0 },
+                Operator::Call { function_index: 2 },
+                Operator::I32Const { value: 0 },
+                Operator::I32Add,
+                Operator::End,
+            ],
+        ),
+        embedded_body(
+            quench_runtime::WasmSignature {
+                params: vec![quench_runtime::WasmType::I32],
+                results: vec![quench_runtime::WasmType::I32],
+            },
+            vec![],
+            vec![
+                Operator::LocalGet { local_index: 0 },
+                Operator::I32Const { value: 1 },
+                Operator::I32Add,
+                Operator::End,
+            ],
+        ),
+    ]
 }
 
 fn assert_fallback_caller_entries_without_root(module: &quench_runtime::WasmModule) {
@@ -287,49 +297,57 @@ fn known_fallback_module() -> quench_runtime::WasmModule {
     quench_runtime::Engine::lower_wasm_module_for(
         quench_runtime::ExecutionMode::Compiled,
         "compiled-wasm-known-fallback-index",
-        [
-            embedded_body(
-                i32_result_signature(),
-                vec![],
-                // The imported function occupies absolute index zero, so
-                // defined function one is absolute index two/local index
-                // one in this residual program.
-                vec![Operator::Call { function_index: 2 }, Operator::End],
-            ),
-            embedded_body(
-                i32_result_signature(),
-                vec![],
-                // TableSize remains interpreter-only. Its known call to
-                // the native leaf must survive the fallback boundary.
-                vec![
-                    Operator::TableSize { table: 0 },
-                    Operator::Drop,
-                    Operator::Call { function_index: 3 },
-                    Operator::End,
-                ],
-            ),
-            embedded_body(
-                i32_result_signature(),
-                vec![],
-                vec![Operator::I32Const { value: 42 }, Operator::End],
-            ),
-        ],
+        known_fallback_bodies(),
         &quench_runtime::WasmTypes::default(),
         &[],
         &[],
         &[],
         &[null_funcref_table()],
         &[],
-        &[quench_runtime::WasmFunctionImport {
-            exact: false,
-            ty: quench_runtime::WasmCallableType::Embedded(i32_result_signature()),
-            name: quench_runtime::WasmImportName {
-                index: 0,
-                module: "owner".into(),
-                name: "get".into(),
-            },
-        }],
+        &[owner_import()],
         &[],
     )
     .unwrap()
+}
+
+fn known_fallback_bodies() -> [quench_runtime::WasmFunctionBody<OperatorStream>; 3] {
+    [
+        embedded_body(
+            i32_result_signature(),
+            vec![],
+            // The imported function occupies absolute index zero, so
+            // defined function one is absolute index two/local index
+            // one in this residual program.
+            vec![Operator::Call { function_index: 2 }, Operator::End],
+        ),
+        embedded_body(
+            i32_result_signature(),
+            vec![],
+            // TableSize remains interpreter-only. Its known call to
+            // the native leaf must survive the fallback boundary.
+            vec![
+                Operator::TableSize { table: 0 },
+                Operator::Drop,
+                Operator::Call { function_index: 3 },
+                Operator::End,
+            ],
+        ),
+        embedded_body(
+            i32_result_signature(),
+            vec![],
+            vec![Operator::I32Const { value: 42 }, Operator::End],
+        ),
+    ]
+}
+
+fn owner_import() -> quench_runtime::WasmFunctionImport {
+    quench_runtime::WasmFunctionImport {
+        exact: false,
+        ty: quench_runtime::WasmCallableType::Embedded(i32_result_signature()),
+        name: quench_runtime::WasmImportName {
+            index: 0,
+            module: "owner".into(),
+            name: "get".into(),
+        },
+    }
 }

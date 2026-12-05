@@ -172,22 +172,30 @@ fn a_prototype_change_retires_only_the_chains_that_hold_it() {
     );
     assert!(!b.holds(), "a change to B.prototype retires its own chain");
 
-    let [a, b, c] = cells(&mut vm);
-    call(&mut vm, "addToC");
+    retire_chains_below_b(&mut vm, &program, protos);
+    retire_b_chain_changes(&mut vm, &program, protos);
+}
+
+fn retire_chains_below_b(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    protos: [Value; 3],
+) {
+    let [a, b, c] = chain_cells(vm, protos);
+    call_global(vm, program, "addToC");
     assert!(
         a.holds() && b.holds(),
         "a change below A.prototype keeps A's chain"
     );
     assert!(!c.holds());
 
-    let [a, b, c] = cells(&mut vm);
-    call(&mut vm, "addToA");
+    let [a, b, c] = chain_cells(vm, protos);
+    call_global(vm, program, "addToA");
     assert!(b.holds(), "a change to A.prototype keeps B's chain");
     assert!(
         !a.holds() && !c.holds(),
         "a change to A.prototype retires every chain through it"
     );
-    retire_b_chain_changes(&mut vm, &program, protos);
 }
 
 fn retire_b_chain_changes(

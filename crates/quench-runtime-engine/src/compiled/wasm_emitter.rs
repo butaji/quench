@@ -282,9 +282,39 @@ impl Emitter<'_, '_> {
         signature: &quench_runtime::WasmSignature,
         instruction: WideInstruction,
     ) {
-        use quench_runtime::staged::machine::{Lane, Unary};
+        use quench_runtime::staged::machine::Lane;
         let word = types::I64.bytes();
         let signature = signature.clone();
+        let slot = self.spill_callout_arguments(&signature, instruction, word);
+        let result_offset = (signature.params.len() as u32 * word) as i32;
+        let args = self.slot_address(slot, 0);
+        let out = self.slot_address(slot, result_offset);
+        let callout_signature = self.import_callout_signature();
+        let context = self.body.core.context;
+        let target = self.entry_target(
+            crate::compiled::slow_paths::EngineEntry::WasmCallOut,
+            invariant(),
+            context,
+            CONTEXT_CALLOUT,
+        );
+        let function = self.raw_const(Lane::I64, i64::from(function));
+        let roots = self.root();
+        let status =
+            self.call_signature(callout_signature, target, &[context, function, args, out])[0];
+        self.unroot(roots);
+        self.propagate(status);
+        self.read_callout_result(instruction, signature.results.first().copied(), out);
+    }
+
+    /// The stack slot a callout's arguments are spilled to: one word per parameter of
+    /// `signature`, each zero-extended from its i32 form, read from `instruction`'s call window.
+    fn spill_callout_arguments(
+        &mut self,
+        signature: &quench_runtime::WasmSignature,
+        instruction: WideInstruction,
+        word: u32,
+    ) -> ir::StackSlot {
+        use quench_runtime::staged::machine::{Lane, Unary};
         let words = signature.params.len() + 1;
         let slot = self
             .body
@@ -312,10 +342,12 @@ impl Emitter<'_, '_> {
                 0,
             );
         }
-        let result_offset = (signature.params.len() as u32 * word) as i32;
-        let args = self.slot_address(slot, 0);
-        let out = self.slot_address(slot, result_offset);
-        let callout_signature = match self.callout_signature {
+        slot
+    }
+
+    /// The signature of the callout, imported once per function.
+    fn import_callout_signature(&mut self) -> ir::SigRef {
+        match self.callout_signature {
             Some(signature) => signature,
             None => {
                 let callout = call_signature::word_signature(
@@ -328,24 +360,22 @@ impl Emitter<'_, '_> {
                 self.callout_signature = Some(callout);
                 callout
             }
-        };
-        let context = self.body.core.context;
-        let target = self.entry_target(
-            crate::compiled::slow_paths::EngineEntry::WasmCallOut,
-            invariant(),
-            context,
-            CONTEXT_CALLOUT,
-        );
-        let function = self.raw_const(Lane::I64, i64::from(function));
-        let roots = self.root();
-        let status =
-            self.call_signature(callout_signature, target, &[context, function, args, out])[0];
-        self.unroot(roots);
-        self.propagate(status);
+        }
+    }
+
+    /// Writes the result a callout left at `out` to the destination of `instruction`, narrowed to
+    /// its kind; a callee with no result writes zero.
+    fn read_callout_result(
+        &mut self,
+        instruction: WideInstruction,
+        result: Option<quench_runtime::WasmType>,
+        out: ir::Value,
+    ) {
+        use quench_runtime::staged::machine::{Lane, Unary};
         let destination = instruction.result_register();
-        match signature.results.first() {
+        match result {
             Some(ty) => {
-                let kind = Kind::of(*ty).expect("planned");
+                let kind = Kind::of(ty).expect("planned");
                 let bits = self.raw_load(Lane::I64, MemFlagsData::trusted(), out, 0);
                 let value = match kind {
                     Kind::I32 => self.raw_unary(Unary::Narrow(Lane::I32), bits),
