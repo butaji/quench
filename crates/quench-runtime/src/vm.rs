@@ -2562,7 +2562,7 @@ pub struct Vm {
     /// The last proof that a promise's species constructor is `%Promise%` (`promise_species_proved`).
     promise_species_proof: std::cell::RefCell<Option<promise::PromiseSpeciesProof>>,
     /// The `then` a resolution read from promises of one layout (`Vm::memoized_resolution_then`).
-    promise_then_memo: std::cell::Cell<Option<promise::PromiseThenMemo>>,
+    promise_then_memo: std::cell::RefCell<Option<promise::PromiseThenMemo>>,
     enumerable_keys: enumerable_key_memo::EnumerableKeyMemo,
     /// Each shape's own enumerable string keys as atoms, by shape id (`Vm::own_enumerable_keys_cached`).
     enumerable_key_lists: Vec<Option<std::rc::Rc<[Atom]>>>,

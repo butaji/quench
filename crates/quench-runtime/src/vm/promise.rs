@@ -13,30 +13,27 @@ use crate::{ModuleSource, module_identity::ModuleIdentity};
 /// that proved it found `constructor` in a data slot of a prototype and the constructor's own
 /// `@@species` holding the intrinsic getter, and both objects are watched prototypes whose
 /// values it watches (`heap::watch_prototype_values`, holder then constructor): a write to their
-/// slots advances the intrinsic epoch, and a change to the layout of a prototype up to the
-/// holder, or of the constructor, retires one of its cells (`Vm::chain_cell`); either retires
-/// it, as does a collection that frees one. A use reads no slot: a layout id, an epoch and two
-/// cells.
+/// slots retires a watch, and a change to the layout of a prototype up to the holder, or of the
+/// constructor, retires one of its cells (`Vm::chain_cell`); either retires it, as does a
+/// collection that frees one. A use reads no slot: a layout id, two watches and two cells.
 pub(super) struct PromiseSpeciesProof {
     layout: u32,
-    intrinsic_epoch: u64,
     /// The cells of the chain from the receiver's prototype to the holder, and of the
     /// constructor, whose own `@@species` the proof read.
     cells: [crate::heap::ChainCell; 2],
     realm: Value,
-    /// Keeps the subscriptions whose retirement advances the intrinsic epoch.
-    _watches: [crate::heap::PrototypeValueWatch; 2],
+    /// The holder's and the constructor's values the proof read: published while they hold.
+    watches: [crate::heap::PrototypeValueWatch; 2],
 }
 
 /// That promises of one layout read `then` as plain data inherited from their prototype,
 /// holding `then`: the receiver's layout fixes its own keys and prototype link, the
-/// prototype's cell its layout (`Vm::chain_cell`), and the intrinsic epoch the prototype's
-/// values, which a write to them advances while the prototype's values are watched
-/// (`heap::watch_prototype_values`).
-#[derive(Clone, Copy)]
+/// prototype's cell its layout (`Vm::chain_cell`), and the watch on the prototype's values
+/// (`heap::watch_prototype_values`) those values, which a write to them retires.
 pub(super) struct PromiseThenMemo {
     layout: u32,
-    intrinsic_epoch: u64,
+    /// The holder's values, `then` among them: published while they hold.
+    watch: crate::heap::PrototypeValueWatch,
     cell: crate::heap::ChainCell,
     realm: Value,
     then: Value,

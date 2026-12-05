@@ -13,7 +13,6 @@ use crate::value_vec::{
 use crate::vm::program_store::ProgramId;
 use crate::vm::wtf16::JsString;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 mod array_object;
 #[cfg(test)]
@@ -62,25 +61,6 @@ pub use wasm_fields::{TableTarget, TableWords, WasmGcFields, WasmGcRecord, WasmT
 /// prototype changing layout): a layout change moves what a slot holds.
 pub(crate) fn advance_prototype_layout_epoch() {
     prototype_values::reset();
-}
-
-/// Changes whenever a builtin a fast path assumes may no longer be the intrinsic: an intact
-/// fuse pops or must be proved again (`code_dependencies::Fuses`), or a heap forgets its
-/// proofs. A memo that found a native intrinsic under one value keeps the answer while the
-/// value holds: one compare instead of re-proving the builtin's identity. One counter for the
-/// process: a change another heap made only sends memos back to the proof.
-static INTRINSIC_EPOCH: AtomicU64 = AtomicU64::new(0);
-
-/// The current `INTRINSIC_EPOCH`.
-#[inline(always)]
-pub(crate) fn intrinsic_epoch() -> u64 {
-    INTRINSIC_EPOCH.load(Ordering::Relaxed)
-}
-
-/// Retires every memo made under the current `INTRINSIC_EPOCH`.
-#[cold]
-pub(crate) fn note_intrinsic_change() {
-    INTRINSIC_EPOCH.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Declares `Native`, one entry per builtin function kind, in discriminant order. The order fixes

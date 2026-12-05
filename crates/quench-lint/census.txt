@@ -14,11 +14,11 @@ entry_kinds 8
 untagged_memory_accesses 32
 stencil_opcodes 0
 fact_homes 44
-epoch_fields 27
+epoch_fields 25
 guest_reentries 147
-wall_clock_reads 36
+wall_clock_reads 31
 mode_reads_outside_policy 14
-stable_epoch_reads 4
+stable_epoch_reads 0
 tier_runtime_internals 193
 fallback_jit_rejects 3
 fallback_helper_calls 1

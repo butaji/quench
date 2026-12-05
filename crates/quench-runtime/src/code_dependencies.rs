@@ -520,7 +520,6 @@ impl Fuses {
             {
                 record.state = FuseState::Popped;
                 self.changed |= 1 << fuse;
-                crate::heap::note_intrinsic_change();
             }
         }
     }
@@ -532,7 +531,6 @@ impl Fuses {
             if record.subject == subject && record.state == FuseState::Intact {
                 record.state = FuseState::Unproved;
                 self.changed |= 1 << fuse;
-                crate::heap::note_intrinsic_change();
             }
         }
     }
@@ -543,7 +541,6 @@ impl Fuses {
             if record.subject == subject {
                 if record.state == FuseState::Intact {
                     self.changed |= 1 << fuse;
-                    crate::heap::note_intrinsic_change();
                 }
                 *record = FuseRecord::default();
             }
@@ -558,7 +555,6 @@ impl Fuses {
             guarded: self.guarded,
             ..Self::default()
         };
-        crate::heap::note_intrinsic_change();
     }
 }
 

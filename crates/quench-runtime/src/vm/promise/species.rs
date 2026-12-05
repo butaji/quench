@@ -29,9 +29,9 @@ impl Vm {
     }
 
     /// Whether the `PromiseSpeciesProof` answers `promise`: a receiver of the proved layout
-    /// (shape and prototype), with no side descriptors, under the epoch and cells the proof was
+    /// (shape and prototype), with no side descriptors, under the watches and cells the proof was
     /// made in.
-    #[inline]  // AUDIT(TOD-2538 #54) open work order (do it, then delete this comment; never delete it unfixed): drop the per-use intrinsic_epoch compare; subscribe the species proof via code_dependencies and remove its census_metrics allowlist entry.
+    #[inline]
     pub(in crate::vm) fn promise_species_proved(&self, promise: Value) -> bool {
         let proofs = self.promise_species_proof.borrow();
         let Some(proof) = proofs.as_ref() else {
@@ -41,7 +41,7 @@ impl Vm {
             return false;
         };
         data.layout_id() == proof.layout
-            && proof.intrinsic_epoch == crate::heap::intrinsic_epoch()
+            && proof.watches.iter().all(|watch| watch.is_published())
             && proof.cells.iter().all(|cell| cell.holds())
             && !data.has_side_descriptors()
             && proof.realm == self.realm.globals
@@ -95,10 +95,9 @@ impl Vm {
                 .zip(watch(constructor))
                 .map(|(holder, constructor)| PromiseSpeciesProof {
                     layout,
-                    intrinsic_epoch: crate::heap::intrinsic_epoch(),
                     cells: [chain, own],
                     realm: self.realm.globals,
-                    _watches: [holder, constructor],
+                    watches: [holder, constructor],
                 });
     }
 

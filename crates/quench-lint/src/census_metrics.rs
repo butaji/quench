@@ -34,7 +34,7 @@ const WALL_CLOCK: [&str; 2] = ["Instant", "now"];
 /// The calls that read the process's JIT mode, by their path's last segments.
 const MODE_READERS: [&[&str]; 2] = [&["JitMode", "process"], &["tiers_allowed"]];
 const EXECUTION_MODE: &str = "ExecutionMode";
-const STABLE_EPOCH_READS: [&str; 2] = ["prototype_layout_epoch", "intrinsic_epoch"];  // AUDIT(TOD-2538 #54) open work order (do it, then delete this comment; never delete it unfixed): remove this allowlist entry for intrinsic_epoch once the promise species and reaction memos subscribe via code_dependencies.
+const STABLE_EPOCH_READS: [&str; 1] = ["prototype_layout_epoch"];
 
 /// The items of a module tree, nested inline modules flattened, test modules left out.
 pub fn module_items(items: &[Item]) -> Vec<&Item> {

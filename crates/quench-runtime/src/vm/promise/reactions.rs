@@ -83,13 +83,14 @@ impl Vm {
     }
 
     /// The `then` a resolution reads from promise `value` (`PromiseThenMemo`), where the memo
-    /// holds for it: one layout compare, an epoch compare and a cell's instead of the read.
-    #[inline(always)]  // AUDIT(TOD-2538 #54) open work order (do it, then delete this comment; never delete it unfixed): drop the per-use intrinsic_epoch compare; subscribe the memo to the intrinsic set via code_dependencies and retire it on change.
+    /// holds for it: one layout compare, its watch's flag and a cell's instead of the read.
+    #[inline(always)]
     fn memoized_resolution_then(&self, value: Value) -> Option<Value> {
-        let memo = self.promise_then_memo.get()?;
+        let memo = self.promise_then_memo.borrow();
+        let memo = memo.as_ref()?;
         let object = &self.heap.promise(value)?.object;
         (object.layout_id() == memo.layout
-            && memo.intrinsic_epoch == crate::heap::intrinsic_epoch()
+            && memo.watch.is_published()
             && memo.cell.holds()
             && memo.realm == self.realm.globals)
             .then_some(memo.then)
@@ -97,7 +98,7 @@ impl Vm {
 
     /// Remembers `then`, which a plain read of promise `value` found inherited as data
     /// (`plain_named_load`): its prototype becomes a watched prototype whose value writes
-    /// advance the intrinsic epoch. Any other value, an own `then` or no prototype records
+    /// retire the memo's watch. Any other value, an own `then` or no prototype records
     /// nothing.
     #[cold]
     #[inline(never)]
@@ -128,15 +129,15 @@ impl Vm {
         {
             return;
         }
-        if crate::heap::watch_prototype_values(holder.exact_shape()).is_none() {
+        let Some(watch) = crate::heap::watch_prototype_values(holder.exact_shape()) else {
             return;
-        }
+        };
         let Some(cell) = self.chain_cell(prototype, 1) else {
             return;
         };
-        self.promise_then_memo.set(Some(PromiseThenMemo {
+        self.promise_then_memo.replace(Some(PromiseThenMemo {
             layout,
-            intrinsic_epoch: crate::heap::intrinsic_epoch(),
+            watch,
             cell,
             realm: self.realm.globals,
             then,
