@@ -299,15 +299,26 @@ fn define_functions(
     let mut context = FunctionBuilderContext::new();
     let mut provenance = Provenance::default();
     let mut defined: Vec<Option<NativeFunction>> = (0..reached.len()).map(|_| None).collect();
+    // Every function's refusal, not the first one's: one compile names each blocker (R-cb).
+    let mut refusals = Vec::new();
     for at in super::collects::order(module.program, module.analysis, reached) {
         let (index, kinds) = reached[at];
-        let (function, emitted) = emit_function(module, data, &mut context, index, kinds)?;
+        let (function, emitted) = match emit_function(module, data, &mut context, index, kinds) {
+            Ok(emitted) => emitted,
+            Err(refusal) => {
+                refusals.push(refusal);
+                continue;
+            }
+        };
         provenance += emitted;
         let name = match index == module.analysis.entry {
             true => "main".to_owned(),
             false => format!("quench_residual_function_{index}"),
         };
         defined[at] = Some(NativeFunction::Definition { name, function });
+    }
+    if !refusals.is_empty() {
+        return Err(refusals.join("; "));
     }
     Ok((defined.into_iter().flatten().collect(), provenance))
 }
@@ -418,6 +429,12 @@ impl Variables {
 
 /// The function `index` as a Cranelift function, with its provenance. A call the field table cannot summarize (the
 /// emitter reports it) makes the function re-emitted without the table: every call then kills every cached field.
+/// Clears what an aborted emission leaves behind: the builder context's state and the data's symbols.
+fn forget(context: &mut FunctionBuilderContext, data: &mut crate::aot::replay::Data) {
+    *context = FunctionBuilderContext::new();
+    data.forget_symbols();
+}
+
 fn emit_function(
     module: &Module<'_>,
     data: &mut crate::aot::replay::Data,
@@ -426,12 +443,15 @@ fn emit_function(
     kinds: &FunctionKinds,
 ) -> Result<(ir::Function, Provenance), String> {
     match emit_with(module, data, context, index, kinds, true) {
-        // The aborted attempt leaves the shared builder context and the data's symbols of the thrown-away function
-        // dirty: the retry, and every function after it, starts from fresh ones.
+        // An aborted attempt leaves the shared builder context and the data's symbols of the thrown-away function
+        // dirty: the retry, and every function after either attempt, starts from fresh ones.
         Err(_) => {
-            *context = FunctionBuilderContext::new();
-            data.forget_symbols();
-            emit_with(module, data, context, index, kinds, false)
+            forget(context, data);
+            let retried = emit_with(module, data, context, index, kinds, false);
+            if retried.is_err() {
+                forget(context, data);
+            }
+            retried
         }
         emitted => emitted,
     }
