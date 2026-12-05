@@ -62,11 +62,32 @@ const HEAP_BYTES: usize = 1 << 35;
 const LEAST_HEAP_BYTES: usize = 1 << 26;
 /// The least bytes of pages taken between two collections.
 const LEAST_BUDGET: usize = 1 << 20;
-/// The budget past `LEAST_BUDGET` is the bytes the last collection found live shifted right by this: a quarter, so a
-/// program whose live objects stay (splay's tree) peaks at 1.25 times them, as C that frees each one peaks at about
-/// once them plus its allocator's slack. A collection's work is the live bytes, so allocation pays four times them
-/// per budget: a growing heap still collects a bounded number of times per doubling.
-const LIVE_BUDGET_SHIFT: u32 = 2;
+/// The marking's cost per live byte, in milli-Ir: splay's image spends 32.2M Ir per collection over its ~26 MB of
+/// live objects (674d178, callgrind), every word of each read once.
+const MARK_MILLI_IR_PER_BYTE: u64 = 1_240;
+/// The price of one byte kept resident past the live objects, in milli-Ir, over the allocation of one live set's
+/// worth of bytes. A resident byte past C's peak fails the RSS target outright, while marking only spends score a
+/// program has headroom on (splay's image is 5.7x C's), so a resident byte is priced at sixteen markings of it.
+const RESIDENT_MILLI_IR_PER_BYTE: u64 = 16 * MARK_MILLI_IR_PER_BYTE;
+/// The budget past `LEAST_BUDGET` is the bytes the last collection found live shifted right by this: pick = argmin
+/// cost over the shifts 0..=3. Allocating one live set's worth of bytes with a budget of `live >> shift` collects
+/// `1 << shift` times, each marking the live bytes, and keeps `live >> shift` bytes resident past them; both scale
+/// with `live`, so the pick is one shift for every program. At the prices above it is 2, a quarter: the heap peaks
+/// at 1.25 times the live objects, as C that frees each one peaks at about once them plus its allocator's slack.
+const LIVE_BUDGET_SHIFT: u32 = budget_shift();
+
+/// `LIVE_BUDGET_SHIFT`: the shift of least cost per live byte, marking plus residency.
+const fn budget_shift() -> u32 {
+    let (mut best, mut best_cost, mut shift) = (0, u64::MAX, 0);
+    while shift <= 3 {
+        let cost = (MARK_MILLI_IR_PER_BYTE << shift) + (RESIDENT_MILLI_IR_PER_BYTE >> shift);
+        if cost < best_cost {
+            (best, best_cost) = (shift, cost);
+        }
+        shift += 1;
+    }
+    best
+}
 /// Words of a mark-stack entry: an object's start and its bytes.
 const ENTRY_WORDS: usize = 2;
 /// Words of the mark bitmap that cover one page.
@@ -180,7 +201,7 @@ pub(super) fn allocate_unzeroed(bytes: usize, collects: bool, scanned: bool) -> 
             return (large, 0);
         };
         let cursor = heap.cursor.as_mut_ptr().add(class);
-        if *cursor >= *heap.end.as_ptr().add(class) {
+        if *cursor >= *heap.end.as_ptr().add(class) && heap.take_run(class) == 0 {
             heap.refill(class, collects);
         }
         let cell = *cursor;
@@ -198,8 +219,11 @@ pub(super) fn small_class(bytes: usize, scanned: bool) -> Option<usize> {
     Some(if scanned { class } else { class + CLASSES })
 }
 
-/// The next cell of `class` where its cursor has one, else null: `allocate`'s fast path, which never collects. The
-/// cell is not zeroed: its site writes every word of it, as its compile knows the class's bytes (`class_bytes`).
+/// The next cell of `class` where its cursor has one, else the first of its next run of free cells, else null:
+/// `allocate`'s fast path, which never collects. A swept heap's runs are short where live objects lie between dead
+/// ones (splay's tree after each collection), so taking the next run here keeps the site off the collecting row,
+/// whose entry costs tens of instructions more than this pop. The cell is not zeroed: its site writes every word of
+/// it, as its compile knows the class's bytes (`class_bytes`).
 #[inline(always)]
 pub(super) fn bump(class: usize) -> *mut u8 {
     // SAFETY: the run's one thread owns the heap; `class` is a class index.
@@ -207,12 +231,16 @@ pub(super) fn bump(class: usize) -> *mut u8 {
         let heap = &mut *core::ptr::addr_of_mut!(HEAP);
         let cursor = heap.cursor.as_mut_ptr().add(class);
         let size = class_bytes(class);
-        if *cursor >= *heap.end.as_ptr().add(class) {
-            return core::ptr::null_mut();
-        }
         let cell = *cursor;
-        *cursor = cell + size;
-        cell as *mut u8
+        if cell < *heap.end.as_ptr().add(class) {
+            *cursor = cell + size;
+            return cell as *mut u8;
+        }
+        let run = heap.take_run(class);
+        if run != 0 {
+            *cursor = run + size;
+        }
+        run as *mut u8
     }
 }
 
@@ -259,10 +287,10 @@ impl Heap {
             if self.base == 0 {
                 self.reserve();
             }
-            if self.take_run(class) {
+            if self.take_run(class) != 0 {
                 return;
             }
-            if self.budget_spent() && self.collect_where(collects) && self.take_run(class) {
+            if self.budget_spent() && self.collect_where(collects) && self.take_run(class) != 0 {
                 return;
             }
             let page = self.take_page();
@@ -273,21 +301,22 @@ impl Heap {
         }
     }
 
-    /// Whether `class`'s cursor now carves its next run of free cells, taken off its list.
+    /// The first cell of `class`'s next run of free cells, taken off its list, which its cursor now carves; 0 where
+    /// the list is empty.
     ///
     /// # Safety
     /// The run's one thread owns the heap.
-    unsafe fn take_run(&mut self, class: usize) -> bool {
+    unsafe fn take_run(&mut self, class: usize) -> usize {
         unsafe {
             let list = self.free.as_mut_ptr().add(class);
             let run = *list;
             if run == 0 {
-                return false;
+                return 0;
             }
             *list = *(run as *const usize);
             *self.cursor.as_mut_ptr().add(class) = run;
             *self.end.as_mut_ptr().add(class) = *(run as *const usize).add(1);
-            true
+            run
         }
     }
 
