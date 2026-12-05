@@ -75,13 +75,16 @@ pub use environment_record::EnvironmentScopeRef;
 pub use environment_record::EnvironmentSlots;
 pub use environment_record::IN_PLACE_SLOTS_WORDS;
 use environment_record::INLINE_SCOPE_TAG;
+#[quench_macros::test_visible]
 pub(crate) use environment_record::SPARSE_CLONE_MIN_SLOTS;
 use environment_record::SPARSE_ENTRIES_START;
 use environment_record::SPARSE_ENTRY_WORDS;
 pub(crate) use environment_slot::EnvironmentSlot;
 pub(crate) use environment_slot::EnvironmentSlotState;
 pub(crate) use environment_slot::SlotUse;
+#[quench_macros::test_visible]
 pub(crate) use host_records::FinalizationEntries;
+#[quench_macros::test_visible]
 pub(crate) use host_records::FinalizationEntry;
 pub use host_records::PrivateBrand;
 pub use host_records::ProxyKind;
@@ -167,7 +170,9 @@ pub use stack_records::CallSiteName;
 pub use stack_records::CallSiteRecord;
 pub use stack_records::StackData;
 pub(crate) use wasm_cells::WasmGlobalHeader;
+#[quench_macros::test_visible]
 pub(crate) use wasm_cells::WasmHostMemcpyTarget;
+#[quench_macros::test_visible]
 pub(crate) use wasm_cells::WasmHostTarget;
 pub use wasm_cells::WasmMemoryHeader;
 pub(crate) use wasm_cells::WasmObjectSlot;

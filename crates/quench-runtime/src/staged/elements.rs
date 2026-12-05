@@ -20,6 +20,8 @@ pub use backing::{
     plain_array_of, record_backing, writable_backing,
 };
 pub(crate) use backing::{any_backing_element, resizable_backing};
+#[cfg(test)]
+pub(crate) use backing::array_header;
 pub(crate) use concrete::{
     concrete_append_in_room, concrete_array_length, concrete_other, concrete_recount,
     concrete_record_element,
