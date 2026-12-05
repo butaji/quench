@@ -3,7 +3,7 @@
 //! as `this`; a comparison's value is a byte; an array literal is its words, each read at the
 //! index the build fixes (`ops::static_index`) with no bounds test.
 use super::emit::{Emitter, Held};
-use super::heap::{FIELD_BYTES, GROWN_WORDS};
+use super::heap::{FIELD_BYTES, GROWN_CAPACITY, GROWN_VALUES, GROWN_WORDS, INLINE_VALUES};
 use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::{Edge, Key};
 use super::ops;
@@ -61,18 +61,27 @@ impl Emitter<'_, '_> {
             let size = code::constant(self.b, pointer, bytes.next_multiple_of(FIELD_BYTES) as i64);
             return self.edge_call(Edge::RegionAllocate, &[size])[0];
         }
-        let size = code::constant(self.b, pointer, bytes as i64);
         let Some(class) = super::host::allocation_class(bytes) else {
+            let size = code::constant(self.b, pointer, bytes as i64);
             return self.edge_call(Edge::ArenaAllocate, &[size])[0];
         };
+        // The bump row takes the class's whole cell and zeroes none of it: the marking reads every word of a cell, so
+        // the site writes each, its count the class's fact (`host::cell_bytes`), before any field store.
+        let cell = super::host::cell_bytes(class);
+        let size = code::constant(self.b, pointer, cell as i64);
         let class = code::constant(self.b, pointer, class as i64);
         let bumped = self.edge_call(Edge::ArenaBump, &[size, class])[0];
         let (have, grow, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
         let object = self.b.append_block_param(done, pointer);
         code::branch(self.b, bumped, have, grow);
         self.b.switch_to_block(have);
+        let zero = code::constant(self.b, pointer, 0);
+        for word in 0..cell / FIELD_BYTES {
+            closed::field_write(self.b, bumped, sealed::Place::word(word, sealed::Held::Word), zero);
+        }
         code::jump(self.b, done, &[bumped]);
         self.b.switch_to_block(grow);
+        let size = code::constant(self.b, pointer, bytes as i64);
         let grown = self.edge_call(Edge::ArenaAllocate, &[size])[0];
         code::jump(self.b, done, &[grown]);
         self.b.switch_to_block(done);
@@ -176,15 +185,22 @@ impl Emitter<'_, '_> {
         {
             return self.allocate(pc, length.max(1) * FIELD_BYTES);
         }
-        let allocated = self.allocate(pc, GROWN_WORDS * FIELD_BYTES);
-        let zero = code::constant(self.b, self.module.pointer, 0);
-        for word in 0..GROWN_WORDS {
-            closed::field_write(
-                self.b,
-                allocated,
-                sealed::Place::word(word, sealed::Held::Word),
-                zero,
-            );
+        // The record holds its first values past its own words (`heap::INLINE_VALUES`): an array of a few pushes never
+        // grows, and the record's one allocation is its values'. Every word is written, since a stack or region object
+        // starts unzeroed and the marking reads every word of the record.
+        let words = GROWN_WORDS + INLINE_VALUES;
+        let allocated = self.allocate(pc, words * FIELD_BYTES);
+        let pointer = self.module.pointer;
+        let zero = code::constant(self.b, pointer, 0);
+        let values = code::offset(self.b, allocated, (GROWN_WORDS * FIELD_BYTES) as i64);
+        let capacity = code::constant(self.b, pointer, INLINE_VALUES as i64);
+        for word in 0..words {
+            let value = match word {
+                GROWN_VALUES => values,
+                GROWN_CAPACITY => capacity,
+                _ => zero,
+            };
+            closed::field_write(self.b, allocated, sealed::Place::word(word, sealed::Held::Word), value);
         }
         allocated
     }

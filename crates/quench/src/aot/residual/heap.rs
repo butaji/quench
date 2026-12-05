@@ -80,8 +80,13 @@ pub(super) struct Facts {
 pub(super) const GROWN_LENGTH: usize = 0;
 /// The word that holds the address of its values.
 pub(super) const GROWN_VALUES: usize = 1;
+/// The word that holds its values' capacity.
+pub(super) const GROWN_CAPACITY: usize = 2;
 /// The words of its record: its length, its values' address, their capacity.
 pub(super) const GROWN_WORDS: usize = 3;
+/// The values a grown array's record holds past its words from its construction, its first capacity: a growing
+/// array's values move out only past them (`arena::quench_array_push`), as the C analogue's first block holds four.
+pub(super) const INLINE_VALUES: usize = 4;
 
 impl Facts {
     /// The facts of a program of `functions` functions and `classes` classes (`Bodies::classes`), before any store.

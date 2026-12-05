@@ -80,10 +80,11 @@ pub extern "C" fn quench_region_allocate(size: usize) -> *mut u8 {
     }
 }
 
-/// `bytes` of memory for a new object of the collected heap's class `class` (`collector::small_class`, which the
-/// site's compile read off its static size), where neither arena must grow: the region arena's next bytes inside an
-/// open region, else the class's next free cell. Null where the arena or the class's run is spent: the site then
-/// calls `quench_arena_allocate`, which may collect. This row never collects, so its call is no safepoint.
+/// `bytes` of memory, the cell bytes of the collected heap's class `class` (`collector::small_class`, which the site's
+/// compile read off its static size), where neither arena must grow: the region arena's next bytes inside an open
+/// region, else the class's next free cell. Neither is zeroed: the site writes each of the cell's words, which its
+/// compile knows. Null where the arena or the class's run is spent: the site then calls `quench_arena_allocate`, which
+/// may collect. This row never collects, so its call is no safepoint.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_arena_bump(bytes: usize, class: usize) -> *mut u8 {
     // SAFETY: the run's one thread owns the arena.

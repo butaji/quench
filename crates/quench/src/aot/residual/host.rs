@@ -40,6 +40,11 @@ pub(super) fn allocation_class(bytes: usize) -> Option<usize> {
     collector::small_class(bytes, true)
 }
 
+/// The bytes of a cell of the collected heap's class `class` (`allocation_class`): what a site that bumps one writes.
+pub(super) fn cell_bytes(class: usize) -> usize {
+    collector::class_bytes(class)
+}
+
 /// The guest's arguments after its entry (`process.argv.slice(2)`).
 static ARGUMENTS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
 

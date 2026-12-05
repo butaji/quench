@@ -179,8 +179,8 @@ pub(super) fn small_class(bytes: usize, scanned: bool) -> Option<usize> {
     Some(if scanned { class } else { class + CLASSES })
 }
 
-/// The next cell of `class` where its cursor has one, zeroed (`clear`), else null: `allocate`'s fast path, which
-/// never collects.
+/// The next cell of `class` where its cursor has one, else null: `allocate`'s fast path, which never collects. The
+/// cell is not zeroed: its site writes every word of it, as its compile knows the class's bytes (`class_bytes`).
 #[inline(always)]
 pub(super) fn bump(class: usize) -> *mut u8 {
     // SAFETY: the run's one thread owns the heap; `class` is a class index.
@@ -193,7 +193,6 @@ pub(super) fn bump(class: usize) -> *mut u8 {
         }
         let cell = *cursor;
         *cursor = cell + size;
-        clear(cell, size);
         cell as *mut u8
     }
 }
@@ -461,7 +460,7 @@ pub(super) unsafe fn clear(cell: usize, size: usize) {
 }
 
 /// The cell bytes of class `class`, a class index (either half of `KINDS`).
-fn class_bytes(class: usize) -> usize {
+pub(super) fn class_bytes(class: usize) -> usize {
     KIND_BYTES.get(class).copied().unwrap_or(SMALL_MOST)
 }
 
