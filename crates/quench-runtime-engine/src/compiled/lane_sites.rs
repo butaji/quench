@@ -115,9 +115,6 @@ impl Vm {
     /// The by-name load at `pc` of a global object's own data property that holds a scalar native (`parseInt`), as the
     /// lane reads it: a `NativeSlot` the call guards by identity (`lane_region::native_calls`), where the load is a
     /// `Stable` read of that same function; `read` otherwise.
-    // HAND-WRITTEN [Operation LoadName; lane handler]
-    // Why: checks the LoadName row by hand and rewrites a stable global read into its native slot.
-    // Delete by: a global-read plan from the staged LoadName row (staged/names.rs) replaces this rewrite.
     fn native_read_in_lane(
         &mut self,
         unit: &lane_unit::Unit,

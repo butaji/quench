@@ -119,11 +119,6 @@ fn typeof_is_row<const NEGATED: bool>(s: S) -> Out {
 /// through `Places::call_out_fast`, `iteration::for_in_next`), which moves the state's cursor; a hit
 /// continues at TAKEN. `names::for_in_next` branches on the exhausted marker, which the fast arm never yields.
 #[inline(always)]
-/// `ForInNext`'s fast arm: the for-in state (hole 1) yields its next key to the destination (hole 0)
-/// where the state's memo proves the snapshot current (`Frame::vm_step` answers `CallOut::ForInNext`
-/// through `Places::call_out_fast`, `iteration::for_in_next`), which moves the state's cursor; a hit
-/// continues at TAKEN. `names::for_in_next` branches on the exhausted marker, which the fast arm never yields.
-#[inline(always)]
 fn for_in_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let mut stage = StencilStage::from_hole(0);
@@ -136,9 +131,6 @@ fn for_in_row(s: S) -> Out {
 
 /// The key or iteration row of kind `KIND`.
 #[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: dispatches the key and iteration row kinds with a match on a const kind, deciding each row's meaning here.
-// Delete by: one staged row per kind should replace the match; the stencil generator should select rows from the staged table.
 pub(crate) fn run<const KIND: u8>(s: S, _payload: usize) -> Out {
     match KIND {
         OBJECT_ROW => object_row(s),

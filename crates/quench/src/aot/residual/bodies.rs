@@ -715,9 +715,6 @@ struct Planned {
 }
 
 /// The callee of the call `instruction` at which `inline` unfolds it into the window at `base`.
-// HAND-WRITTEN [op Call; dispatches per opcode or row]
-// Why: decides by hand which call sites the residual compiler splices, from the call's flags and its state.
-// Delete by: a call-site query on the staged Call row (its result flags and its callee fact), replacing the flag match.
 fn call_site(
     facts: &CalleeFacts,
     state: &[Val],

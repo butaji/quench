@@ -372,9 +372,6 @@ pub enum Operation<W, P> {
         destination: Register,
         value: Register,
     },
-    // HAND-WRITTEN [list Nop]
-    // Why: declares the Nop variant by hand for records a rewrite empties, so the row kind itself carries the no-op fact.
-    // Delete by: a reads/writes query on the staged row (staged/effects.rs) reports an empty record, so no Nop variant is needed.
     /// Continue: a record a rewrite emptied (`Op::Nop`), which reads and writes nothing.
     Nop,
     /// The value `base.name` reads through `lookup`'s plan (`property::read_with`); the tier
@@ -843,9 +840,6 @@ impl<W, P> Operation<W, P> {
     /// The register moves and control transfers of `decode`, from any record a tier holds
     /// (`Fields`): the one flow decoder, the bytecode's and the lane's alike.
     #[inline(always)]
-    // HAND-WRITTEN [list LoadConst; list Nop; dispatches per opcode or row]
-    // Why: a per-opcode match that maps Move, LoadConst, jumps and others to their rows by hand.
-    // Delete by: the opcode-to-row table in staged/decode.rs should own this match; route through Operation decode instead.
     pub fn decode_flow<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
         Some(match instruction.op() {
             Op::Await | Op::Yield | Op::YieldStar => {
@@ -902,16 +896,10 @@ impl<W, P> Operation<W, P> {
         record
     }
 
-    // HAND-WRITTEN [list Nop]
-    // Why: builds the Nop record by hand and asserts that it decodes back to the Nop row.
-    // Delete by: an emit projection of the staged Nop row replaces this builder and its decode assertion.
     /// The record the `Op::Nop` arm of `decode_flow` reads as `Nop`: a marker a rewrite leaves or a
     /// slot a residual clears.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    // HAND-WRITTEN [list Nop]
-    // Why: repeats the Nop tag for the same record builder, so the record shape is fixed here, not by the row.
-    // Delete by: one staged row encoder in staged/decode.rs replaces this record build; this duplicate tag goes with it.
     pub fn encode_nop() -> WideInstruction {
         let record = WideInstruction::new(Op::Nop, 0, 0, 0, 0);
         debug_assert!(matches!(
@@ -939,9 +927,6 @@ impl<W, P> Operation<W, P> {
     /// receiver and arguments from `c` as `imm` lays them out.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    // HAND-WRITTEN [list Call]
-    // Why: builds the plain Call record by hand and asserts that it decodes as a call site.
-    // Delete by: an emit projection of the staged Call row replaces this hand-built record and its assertion.
     pub fn encode_call(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Call, a, b, c, imm);
         debug_assert!(matches!(
@@ -954,9 +939,6 @@ impl<W, P> Operation<W, P> {
     /// The construction record `decode_call` reads, over the operands of an original construction.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    // HAND-WRITTEN [list Construct; dispatches per opcode or row]
-    // Why: builds the Construct record by hand and asserts that it decodes as a call or super call.
-    // Delete by: an emit projection of the staged Construct row, through staged/call.rs, replaces this builder.
     pub fn encode_construct(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Construct, a, b, c, imm);
         debug_assert!(matches!(
@@ -975,9 +957,6 @@ impl<W, P> Operation<W, P> {
 
     /// The property operations of `decode`: a plain named read, a named store and `delete`.
     #[inline(always)]
-    // HAND-WRITTEN [list GetField; dispatches per opcode or row]
-    // Why: per-opcode match that picks the GetField, Delete and field-store rows by hand.
-    // Delete by: decode the row with Operation decode; a property row query in staged/property.rs should own the field-store family.
     pub fn decode_property(instruction: WideInstruction) -> Option<Self> {
         match instruction.op() {
             Op::GetField => Self::decode_get_field(instruction),
@@ -1022,9 +1001,6 @@ impl<W, P> Operation<W, P> {
     /// the decode leaves to the frame, as it leaves any such read.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    // HAND-WRITTEN [list GetField]
-    // Why: builds the GetField record by hand and checks its result register against the decoded lookup.
-    // Delete by: an emit projection of the staged GetField row replaces this builder and its destination check.
     pub fn encode_get_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::GetField, a, b, c, imm);
         debug_assert!(
@@ -1040,9 +1016,6 @@ impl<W, P> Operation<W, P> {
     /// object in `b`, through the lookup in `c` and atom `imm`.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    // HAND-WRITTEN [list SetField]
-    // Why: builds the SetField record by hand and checks the store with its own helper.
-    // Delete by: an emit projection of the staged SetField row replaces this builder; the store check moves into the row.
     pub fn encode_set_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::SetField, a, b, c, imm);
         debug_assert!(Self::stores_field(record, a));
@@ -1068,9 +1041,6 @@ impl<W, P> Operation<W, P> {
 
     /// The value-level operations of `decode`.
     #[inline(always)]
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: per-opcode match that maps LoadThis, LoadCallee and coercion opcodes to value rows by hand.
-    // Delete by: decode the row with Operation decode; the value rows in staged/decode.rs should own this opcode map.
     pub fn decode_value(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::LoadThis => Self::LoadThis {
@@ -1216,9 +1186,6 @@ impl<W, P> Operation<W, P> {
 
     /// The local-slot operations of `decode`.
     #[inline(always)]
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: per-opcode match mapping plain and checked local loads and stores to their rows by hand.
-    // Delete by: a slot and register query on the staged row (staged/effects.rs) replaces this opcode match.
     pub fn decode_local(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::LoadLocalPlain => Self::LoadLocalPlain {
@@ -1396,9 +1363,6 @@ impl Operation<u64, ()> {
     /// The lane's own rows (`Decoder::Lane`): a string-case index over the constants the record names, and an
     /// `await` the lane's frame suspends.
     #[inline(always)]
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: per-opcode match choosing the string case, tier prologue and body entry rows by hand.
-    // Delete by: the lane rows in staged/decode.rs should decode these; route through Operation decode, not this match.
     pub fn decode_lane(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::StringCaseIndex => Self::StringCaseIndex {

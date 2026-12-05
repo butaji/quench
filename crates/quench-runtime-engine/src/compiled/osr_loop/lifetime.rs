@@ -146,9 +146,6 @@ fn array_root(
 
 /// The entry register `definition` copies: an entry value the loop never writes, or a plain
 /// move of one.
-// HAND-WRITTEN [Operation Move; dispatches per opcode or row]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn definition_root(
     flow: &LoopRegion,
     values: &Webs,

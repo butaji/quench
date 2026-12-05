@@ -50,9 +50,6 @@ pub(crate) enum FrameArm {
 }
 
 /// The loop arm of `op`.
-// HAND-WRITTEN [list JumpTrue; dispatches per opcode or row]
-// Why: maps the local, move, jump and field opcodes to frame arms by hand, before the past-fields match.
-// Delete by: a frame arm query on the staged row in staged/ should answer the arm; this match moves into the staged table.
 pub(crate) const fn frame_arm(op: Op) -> FrameArm {
     match op {
         Op::LoadLocalPlain => FrameArm::LoadLocalPlain,
@@ -70,9 +67,6 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
 }
 
 /// `frame_arm` past its local, jump and field rows: the arithmetic, index, control and call rows.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: maps arithmetic, field, index and call opcodes to frame arms by hand.
-// Delete by: the staged rows should carry their frame arm; a staged table lookup replaces this match.
 const fn frame_arm_past_fields(op: Op) -> FrameArm {
     match op {
         Op::Binary => FrameArm::Binary,

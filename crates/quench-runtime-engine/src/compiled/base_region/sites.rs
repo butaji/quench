@@ -265,9 +265,6 @@ fn instanceof_jump(
 
 /// The rows of a `JumpBinaryFalse` of `instanceof` or `in` the VM remembers an answer for: the comparison's row, writing its boolean to
 /// the register `scratch`, then the jump to the instruction's target where that boolean is false.
-// HAND-WRITTEN [Operation CompareJump]
-// Why: checks the CompareJump opcode, then picks an instanceof or membership row by hand to build the jump pair.
-// Delete by: the staged compare row should decide instanceof and membership by query, so one decode row replaces this pairing.
 pub(crate) fn compare_jump(
     known: Known,
     pc: u32,

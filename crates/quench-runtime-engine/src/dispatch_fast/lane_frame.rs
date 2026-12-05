@@ -5319,9 +5319,6 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
     /// view fixes per record) is a safepoint. `TEST` (not `NO_LINK`) is a backward jump's `FUSED_TARGET`
     /// target run: its target's `PREFIX` row (or none), then the `COPY` row (or none), then the test `TEST`,
     /// run in this record (`target_run`). Any other `TEST` takes the jump as it always does.
-    // HAND-WRITTEN [Operation CompareJump; dispatches per opcode or row]
-    // Why: chooses the comparison-jump and backward-jump handling by hand from record flags and fused row kinds
-    // Delete by: route each jump through its staged row and let tier_model pick the loop tier instead of matching these flags
     pub(crate) fn row_jump<OP: u16, BACKWARD: bool, FLAG: u8, PREFIX: u16, COPY: u16, TEST: u16>(cx, r, ip, i, view) {
         let cx: *mut LaneContext = row_context::<OP>(cx);
         // A loop site's backward jump (`FLAG_LOOP`) warming up takes its jump here, with the fuel
@@ -6219,9 +6216,6 @@ script_handler! {
     /// int32 constant, where the operation is `numeric::int32_binary_operation`'s, else
     /// `numeric::binary_operation`'s, over the record's own operands. Any step but a value hands the
     /// record to its generated row for good (`requicken`), which decides every operand pair.
-    // HAND-WRITTEN [Operation Number; dispatches per opcode or row]
-    // Why: dispatches the operator form by hand (registers, constant, int32, proven, guarded) and picks the Number operation
-    // Delete by: a staged Number row per operand form should be selected by decode, with operand kinds carried by an edge fact at publish
     pub(crate) fn operator_row<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view) {
         let generic: Handler = generated_row!(OP, ACC, FLAG_UNREAD);
         // SAFETY: `specialize_plain_operators` chose `FORM` from the record's own operand kinds.

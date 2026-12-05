@@ -1,8 +1,5 @@
 /// The result of a shift pair: the right shift, optionally xored with the left shift and masked by
 /// the filter, at the width `ty` and widened to 64 bits.
-// HAND-WRITTEN [emits machine code by hand]
-// Why: emits the xor, mask and widen instructions for the pair's result by hand at the chosen width
-// Delete by: the mask and widen steps should come from the row's Emit projection through the emit driver, not hand built
 
 /// The one signed bitfield extract a 64-bit shift pair selects for the logical consumers of `code`.
 #[cfg(target_arch = "aarch64")]

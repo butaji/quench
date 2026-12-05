@@ -55,9 +55,6 @@ fn inlinable_in_lane(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` is inlinable where it is a scalar, element, `this`, capture, field or unary
 /// operation, given whether it is `plain`; `None` for the other instructions.
-// HAND-WRITTEN [Operation LoadCapture; dispatches per opcode or row]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn inlinable_pure(instruction: WideInstruction, plain: bool) -> Option<bool> {
     Some(match () {
         _ if instruction.op().traits().has(
@@ -82,9 +79,6 @@ fn inlinable_pure(instruction: WideInstruction, plain: bool) -> Option<bool> {
 
 /// Whether `instruction` is an inlinable field or unary operation, given whether it is `plain`
 /// (see `inlinable_pure`); `None` for the other instructions.
-// HAND-WRITTEN [Operation GetField; Operation SetField; dispatches per opcode or row]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn inlinable_access(instruction: WideInstruction, plain: bool) -> Option<bool> {
     Some(match () {
         // A nested lookup's chain names its base by the function's registers; the lowering

@@ -85,9 +85,6 @@ fn pass(shape: &Shape) -> Option<recur::Recurrence> {
 /// the backedge; a register the masks do not cover stays.
 /// `false` where a register the body writes under a branch only (`Shape::guarded`) may be live
 /// past the loop, or no masks say: such a loop has no kernel.
-// HAND-WRITTEN [Meaning CompareJump]
-// Why: scans for CompareJump meanings by hand to find loop exits and prune dead temps from the kernel shape.
-// Delete by: a loop exit query on the staged row (staged/control.rs) should give the exits, replacing this scan.
 fn drop_dead_temps(
     shape: &mut Shape,
     decoded: &[WideInstruction],

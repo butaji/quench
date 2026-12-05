@@ -93,9 +93,6 @@ impl WasmJump {
     /// right operand is `b` (a register, or a signed constant for an immediate form), and an add's
     /// addend is `c`.
     #[cfg(not(stencil_build))]
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: classifies the i32 jump from its opcode by hand, choosing compare or add by which operator table matches
-    // Delete by: decode the i32 jump from its staged row with Operation decode, so the opcode test is not written here
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
         let op = instruction.op();
         if let Some(operator) = I32BinaryOperator::from_jump_op(op) {

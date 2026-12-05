@@ -290,9 +290,6 @@ impl<'a> Graph<'a> {
     /// predicate is their sum). A write under a predicate is `r = r ± k` as a select
     /// (`r - (0 - p * k)`, which keeps `-0` where `p` is 0), or a write to a register only
     /// that path reads (`Sym::Poison` past it).
-    // HAND-WRITTEN [Operation ElementWrite]
-    // Why: matches the ElementWrite record by hand to decide which register a predicated write sets.
-    // Delete by: a writes query on the staged ElementWrite row (staged/effects.rs) answers this, replacing the match.
     pub(super) fn pass(
         &mut self,
         body: &[WideInstruction],

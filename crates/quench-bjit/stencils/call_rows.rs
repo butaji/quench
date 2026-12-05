@@ -50,10 +50,11 @@ use crate::codes::{LAST_INT_PIN, PIN, PINF};
 use crate::direct_frame::{DirectFrame, Ended, LEXICAL, SLOPPY, STRICT};
 use crate::heap_rows::{payload, word_at};
 use crate::layout::call_record::{
-    CALLEE_EXIT, DirectHole, HelperHole, LaneStatus, Outcome, helper_outcome,
+    DirectHole, HelperHole, Leave, Outcome, helper_outcome,
 };
 use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
 use crate::stage::StencilStage;
+use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
 use crate::staged::{Stage, Step};
 use crate::words::{Out, S, dead, hole64, leaving};
@@ -90,12 +91,11 @@ unsafe extern "C" {
 }
 
 
-/// The caller's own end by the exception a callee raised (`Vm::lane_raised`): the record that raised it is
-/// in the payload for the lane to unwind from (`LANE_BODY_THREW`).
+/// The lane left by `leave` at the call `pc` (`protocol::step_leave_of` records a raise's pc in the payload).
 #[inline(always)]
-unsafe fn raising(s: &S, payload: usize, pc: u64) -> S {
-    crate::staged::protocol::record_raised_pc(&mut StencilStage::from_hole(0), payload as u64, pc);
-    leaving(s, LaneStatus::Threw as u32, 0)
+fn leave_by(s: &S, leave: Leave, payload: usize, pc: u64) -> S {
+    let (status, word) = step_leave_of(&mut StencilStage::from_hole(0), leave, payload as u64, pc);
+    leaving(s, status, word)
 }
 
 macro_rules! go {
@@ -148,17 +148,9 @@ macro_rules! helper_row {
                         core::hint::cold_path();
                         go!(HOLE_EXIT0, dead(&s))
                     }
-                    Outcome::Left => {
+                    Outcome::Leaves(leave) => {
                         core::hint::cold_path();
-                        go!(HOLE_EXIT1, leaving(&s, LaneStatus::NativeJsStopped as u32, CALLEE_EXIT))
-                    }
-                    Outcome::Raised => {
-                        core::hint::cold_path();
-                        go!(HOLE_EXIT1, raising(&s, payload, hole64::<{ HelperHole::CallPc as u8 }>()))
-                    }
-                    Outcome::Terminated => {
-                        core::hint::cold_path();
-                        go!(HOLE_EXIT1, leaving(&s, LaneStatus::Terminated as u32, 0))
+                        go!(HOLE_EXIT1, leave_by(&s, leave, payload, hole64::<{ HelperHole::CallPc as u8 }>()))
                     }
                 }
             }
@@ -237,7 +229,7 @@ macro_rules! direct_row {
                         core::hint::cold_path();
                         go!(
                             HOLE_EXIT0,
-                            raising(&s, payload(&s), hole64::<{ DirectHole::CallPc as u8 }>())
+                            leave_by(&s, Leave::Raised, payload(&s), hole64::<{ DirectHole::CallPc as u8 }>())
                         )
                     }
                     Ended::Left(status, word) => {
