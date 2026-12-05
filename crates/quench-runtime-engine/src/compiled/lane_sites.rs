@@ -4,11 +4,13 @@ use super::*;
 mod helpers;
 use helpers::*;
 
+use super::base_region::callees::Held;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::global_facts::{
     GlobalRead, GlobalReads, GlobalSlot, GlobalTable, ReceiverLink, StableCell, scalar_native,
 };
+use quench_runtime::vm::native_rows::Holder;
 
 #[quench_macros::ext(CompiledLaneSitesVm)]
 impl Vm {
@@ -171,17 +173,7 @@ impl Vm {
         slot: GlobalSlot,
         atom: quench_runtime::bytecode::Atom,
     ) -> Option<GlobalRead> {
-        let Some(Some(value)) = self.own_plain_data(slot.global, atom) else {
-            return None;
-        };
-        let quench_runtime::tier_surface::FunctionRecord {
-            kind: quench_runtime::tier_surface::FunctionKind::Native(native),
-            ..
-        } = self.function_record(value)?
-        else {
-            return None;
-        };
-        let native = *native;
+        let (value, native) = self.own_native(slot.global, atom)?;
         if !scalar_native(native) {
             return None;
         }
@@ -278,7 +270,6 @@ impl Vm {
         code: &[quench_runtime::bytecode::WideInstruction],
         recorded: &[Option<quench_runtime::value::Value>],
     ) -> Vec<Option<super::base_region::callees::Held>> {
-        use super::base_region::callees::Held;
         let entered = branch_targets(code);
         recorded
             .iter()
@@ -290,26 +281,9 @@ impl Vm {
                     quench_runtime::staged::Operation::<u64, ()>::of(load),
                     Some(quench_runtime::staged::Operation::LoadCapture { depth: 0, .. })
                 ) {
-                    let declared = program
-                        .function_get(function as usize)?
-                        .declared_captures
-                        .contains(&load.capture_slot());
-                    return declared.then_some(Held::Captured {
-                        slot: load.capture_slot(),
-                        callee: callee.to_bits(),
-                    });
+                    return declared_capture_callee(program, function, load, callee);
                 }
-                if !quench_runtime::staged::meaning::means(
-                    load,
-                    quench_runtime::staged::meaning::Meaning::ThrowingNameLoad,
-                ) {
-                    return None;
-                }
-                let atom = load.atom_index();
-                if !self.reads_global_scope(program, function, atom) {
-                    return None;
-                }
-                match self.stable_global_read(program, atom, load.cache_site_index()) {
+                match self.throwing_global_name_read(program, function, load)? {
                     GlobalRead::Stable { value, fact, .. } if value == callee => {
                         Some(Held::Global(fact))
                     }
@@ -372,42 +346,13 @@ impl Vm {
         {
             return Some((value, native, holder));
         }
-        if code[member].op().immediate_role()
-            != quench_runtime::bytecode::ImmediateRole::FieldLookup
-        {
-            return None;
-        }
-        let quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. } =
-            code[member].field_lookup()?
-        else {
-            return None;
-        };
-        let read = member.checked_sub(1)?;
-        if entered.contains(member) || base.register_index()? != code[read].result_register() {
-            return None;
-        }
-        let load = code[read];
-        if !quench_runtime::staged::meaning::means(
-            load,
-            quench_runtime::staged::meaning::Meaning::ThrowingNameLoad,
-        ) || !self.reads_global_scope(program, function, load.atom_index())
-        {
-            return None;
-        }
+        let (atom, load) = defined_field_read(code, entered, member)?;
         let GlobalRead::Stable { value: object, .. } =
-            self.stable_global_read(program, load.atom_index(), load.cache_site_index())
+            self.throwing_global_name_read(program, function, load)?
         else {
             return None;
         };
-        let value = self.own_plain_data(object, atom)??;
-        let quench_runtime::tier_surface::FunctionRecord {
-            kind: quench_runtime::tier_surface::FunctionKind::Native(native),
-            ..
-        } = self.function_record(value)?
-        else {
-            return None;
-        };
-        let native = *native;
+        let (value, native) = self.own_native(object, atom)?;
         Some((value, native, self.native_holder(object)?))
     }
 
@@ -430,28 +375,30 @@ impl Vm {
         let Some(row) = quench_runtime::vm::native_rows::lane_method(name) else {
             return self.cached_method_native(instruction);
         };
-        let native = row.native;
-        let holder = match row.holder {
-            quench_runtime::vm::native_rows::Holder::ArrayPrototype => self.array_proto,
-            quench_runtime::vm::native_rows::Holder::DataViewPrototype => self.data_view_proto,
+        self.lane_method_read(atom, row.holder, row.native)
+    }
+
+    /// The read of the lane method `atom` where `kind`'s prototype holds `native` as an own data property now.
+    fn lane_method_read(
+        &mut self,
+        atom: quench_runtime::bytecode::Atom,
+        kind: Holder,
+        native: quench_runtime::tier_surface::Native,
+    ) -> Option<GlobalRead> {
+        let prototype = match kind {
+            Holder::ArrayPrototype => self.array_proto,
+            Holder::DataViewPrototype => self.data_view_proto,
             _ => self.string_proto,
         };
-        let value = self.own_plain_data(holder, atom)??;
-        let quench_runtime::tier_surface::FunctionRecord {
-            kind: quench_runtime::tier_surface::FunctionKind::Native(held),
-            ..
-        } = self.function_record(value)?
-        else {
-            return None;
-        };
-        let link = match row.holder {
-            quench_runtime::vm::native_rows::Holder::ArrayPrototype => {
-                ReceiverLink::Array(quench_runtime::tier_surface::ProtoLink::of(holder).bits())
+        let (value, held) = self.own_native(prototype, atom)?;
+        let link = match kind {
+            Holder::ArrayPrototype => {
+                ReceiverLink::Array(quench_runtime::tier_surface::ProtoLink::of(prototype).bits())
             }
             _ => ReceiverLink::None,
         };
-        (*held == native)
-            .then(|| self.native_holder(holder))
+        (held == native)
+            .then(|| self.native_holder(prototype))
             .flatten()
             .map(|holder| GlobalRead::NativeMember {
                 value,
@@ -483,46 +430,44 @@ impl Vm {
         let observed = self.field_cache_entry(cache_site);
         // The prototype the read's cache saw hold the member, where it is Map's or Set's: the read folds on
         // receivers of the shape it saw (`ReceiverLink::Collection`); else the row's own prototype names the call.
-        let seen = [self.map_proto, self.set_proto]
-            .into_iter()
-            .find(|prototype| {
-                self.native_holder(*prototype) == Some(observed.holder)
-                    && observed.receiver != quench_runtime::vm::NO_FIELD_RECEIVER
-            });
-        let holder = seen.or_else(|| match row.holder {
-            quench_runtime::vm::native_rows::Holder::MapPrototype => Some(self.map_proto),
-            quench_runtime::vm::native_rows::Holder::SetPrototype => Some(self.set_proto),
-            quench_runtime::vm::native_rows::Holder::WeakMapPrototype => Some(self.weak_map_proto),
-            quench_runtime::vm::native_rows::Holder::WeakSetPrototype => Some(self.weak_set_proto),
-            _ => None,
-        })?;
-        let value = self.own_plain_data(holder, atom)??;
-        let quench_runtime::tier_surface::FunctionRecord {
-            kind: quench_runtime::tier_surface::FunctionKind::Native(native),
-            ..
-        } = self.function_record(value)?
-        else {
-            return None;
-        };
-        let native = *native;
+        let seen = self.seen_collection_prototype(observed);
+        let holder = seen.or_else(|| self.collection_prototype(row.holder))?;
+        let (value, native) = self.own_native(holder, atom)?;
         if !quench_runtime::vm::engine_calls::in_place_in_loop(native) {
             return None;
         }
-        let link = match seen {
-            Some(prototype) => ReceiverLink::Collection {
-                shape: observed.receiver,
-                link: quench_runtime::tier_surface::ProtoLink::of(prototype).bits(),
-            },
-            None => ReceiverLink::None,
-        };
         Some(GlobalRead::NativeMember {
             value,
             native,
             holder: self.native_holder(holder)?,
             folds: false,
             cell: None,
-            link,
+            link: collection_link(seen, observed),
         })
+    }
+
+    /// The Map or Set prototype a read's cache saw hold the member, where the read saw that collection's receiver.
+    fn seen_collection_prototype(
+        &mut self,
+        observed: quench_runtime::vm::FieldCache,
+    ) -> Option<Value> {
+        [self.map_proto, self.set_proto]
+            .into_iter()
+            .find(|prototype| {
+                self.native_holder(*prototype) == Some(observed.holder)
+                    && observed.receiver != quench_runtime::vm::NO_FIELD_RECEIVER
+            })
+    }
+
+    /// The prototype a collection method row names: Map's, Set's, WeakMap's or WeakSet's.
+    fn collection_prototype(&self, kind: Holder) -> Option<Value> {
+        match kind {
+            Holder::MapPrototype => Some(self.map_proto),
+            Holder::SetPrototype => Some(self.set_proto),
+            Holder::WeakMapPrototype => Some(self.weak_map_proto),
+            Holder::WeakSetPrototype => Some(self.weak_set_proto),
+            _ => None,
+        }
     }
 
     /// The PCs of `unit` whose `StoreName` (not a declaration's) or `LoadNameTypeof` reaches the
@@ -594,51 +539,9 @@ impl Vm {
         else {
             return None;
         };
-        let cell = match *read {
-            GlobalRead::Stable {
-                fact,
-                global,
-                realm_offset,
-                value,
-                ..
-            } => Some(StableCell {
-                fact,
-                global,
-                realm_offset,
-                value,
-            }),
-            _ => None,
-        };
-        let (base, member) = (
-            unit.instructions.get(pc)?.result_register(),
-            unit.instructions.get(pc + 1)?,
-        );
-        if !matches!(
-            quench_runtime::staged::Operation::<u64, ()>::of(*member),
-            Some(quench_runtime::staged::Operation::GetField { .. })
-        ) {
-            return None;
-        }
-        let Some(quench_runtime::bytecode::FieldLookup::Atom {
-            base: read_base,
-            atom,
-            ..
-        }) = member.field_lookup()
-        else {
-            return None;
-        };
-        if read_base.register_index() != Some(base) {
-            return None;
-        }
-        let value = self.own_plain_data(object, atom)??;
-        let quench_runtime::tier_surface::FunctionRecord {
-            kind: quench_runtime::tier_surface::FunctionKind::Native(native),
-            ..
-        } = self.function_record(value)?
-        else {
-            return None;
-        };
-        let native = *native;
+        let cell = stable_cell(*read);
+        let atom = folded_member_atom(unit, pc)?;
+        let (value, native) = self.own_native(object, atom)?;
         Some((
             pc + 1,
             GlobalRead::NativeMember {
@@ -650,6 +553,40 @@ impl Vm {
                 link: ReceiverLink::None,
             },
         ))
+    }
+
+    /// The native function own data property `atom` of `holder` holds now, with its value.
+    fn own_native(
+        &self,
+        holder: Value,
+        atom: quench_runtime::bytecode::Atom,
+    ) -> Option<(Value, quench_runtime::tier_surface::Native)> {
+        let value = self.own_plain_data(holder, atom)??;
+        let quench_runtime::tier_surface::FunctionRecord {
+            kind: quench_runtime::tier_surface::FunctionKind::Native(native),
+            ..
+        } = self.function_record(value)?
+        else {
+            return None;
+        };
+        Some((value, *native))
+    }
+
+    /// The read a by-name load of a global name makes, where the load throws on a name the global scope answers.
+    fn throwing_global_name_read(
+        &mut self,
+        program: &ResidualProgram,
+        function: u32,
+        load: quench_runtime::bytecode::WideInstruction,
+    ) -> Option<GlobalRead> {
+        if !quench_runtime::staged::meaning::means(
+            load,
+            quench_runtime::staged::meaning::Meaning::ThrowingNameLoad,
+        ) || !self.reads_global_scope(program, function, load.atom_index())
+        {
+            return None;
+        }
+        Some(self.stable_global_read(program, load.atom_index(), load.cache_site_index()))
     }
 
     /// The exact shape of `holder`, an object whose own native functions code calls inline,
@@ -673,6 +610,100 @@ fn branch_targets(
         });
     }
     entered
+}
+
+/// The captured callee a depth-zero `LoadCapture` holds, where its function declares the capture slot.
+fn declared_capture_callee(
+    program: &ResidualProgram,
+    function: u32,
+    load: quench_runtime::bytecode::WideInstruction,
+    callee: Value,
+) -> Option<Held> {
+    let declared = program
+        .function_get(function as usize)?
+        .declared_captures
+        .contains(&load.capture_slot());
+    declared.then_some(Held::Captured {
+        slot: load.capture_slot(),
+        callee: callee.to_bits(),
+    })
+}
+
+/// The field read at `member` of the register its straight-line predecessor loads: the atom it reads and that load.
+fn defined_field_read(
+    code: &[quench_runtime::bytecode::WideInstruction],
+    entered: &quench_runtime::dataflow::BitSet,
+    member: usize,
+) -> Option<(
+    quench_runtime::bytecode::Atom,
+    quench_runtime::bytecode::WideInstruction,
+)> {
+    if code[member].op().immediate_role() != quench_runtime::bytecode::ImmediateRole::FieldLookup {
+        return None;
+    }
+    let quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. } =
+        code[member].field_lookup()?
+    else {
+        return None;
+    };
+    let read = member.checked_sub(1)?;
+    if entered.contains(member) || base.register_index()? != code[read].result_register() {
+        return None;
+    }
+    Some((atom, code[read]))
+}
+
+/// The receiver link of a Map or Set member read: the shape its cache saw, with the prototype it saw hold the member.
+fn collection_link(seen: Option<Value>, observed: quench_runtime::vm::FieldCache) -> ReceiverLink {
+    match seen {
+        Some(prototype) => ReceiverLink::Collection {
+            shape: observed.receiver,
+            link: quench_runtime::tier_surface::ProtoLink::of(prototype).bits(),
+        },
+        None => ReceiverLink::None,
+    }
+}
+
+/// The slot-and-value cell a Stable global read holds, for a folded member read to subscribe to.
+fn stable_cell(read: GlobalRead) -> Option<StableCell> {
+    match read {
+        GlobalRead::Stable {
+            fact,
+            global,
+            realm_offset,
+            value,
+            ..
+        } => Some(StableCell {
+            fact,
+            global,
+            realm_offset,
+            value,
+        }),
+        _ => None,
+    }
+}
+
+/// The atom of the `GetField` at `pc + 1` that reads the register the instruction at `pc` defines: the member a global read holds.
+fn folded_member_atom(unit: &lane_unit::Unit, pc: usize) -> Option<quench_runtime::bytecode::Atom> {
+    let (base, member) = (
+        unit.instructions.get(pc)?.result_register(),
+        unit.instructions.get(pc + 1)?,
+    );
+    if !matches!(
+        quench_runtime::staged::Operation::<u64, ()>::of(*member),
+        Some(quench_runtime::staged::Operation::GetField { .. })
+    ) {
+        return None;
+    }
+    let Some(quench_runtime::bytecode::FieldLookup::Atom {
+        base: read_base,
+        atom,
+        ..
+    }) = member.field_lookup()
+    else {
+        return None;
+    };
+    (read_base.register_index() == Some(base)).then_some(atom)
 }
 
 /// The PC of the instruction defining the callee register of the call at `call`, if it is the only

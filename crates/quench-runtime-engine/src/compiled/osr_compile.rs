@@ -1,29 +1,29 @@
 //! Loop-region code compiled beside the program: the loop runs in the lane while the code
 //! generator's thread compiles, and the next look publishes the code.
 
-use super::base_region::function::{Body, BodySpec, build_region};
 use super::lane_compile::LaneDependencies;
 use super::region_facts::StableFacts;
 use super::tier_policy::Tiers;
 use super::{
     CompiledOsrRegion, DumpSite, LaneHelpers, LoopRegion, NativeCompileRejection, NativeFieldLoad,
-    Observation, dump_native_bytes, dump_native_code, lane_unit, native_dump_directory,
-    publish_body,
+    Observation, dump_native_code, lane_unit, native_dump_directory, publish_body,
 };
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::code_dependencies::Invalidation;
+#[cfg(feature = "jit")]
+mod b_jit;
 mod loop_shapes;
 #[cfg(feature = "jit")]
-use loop_shapes::*;
-
+use b_jit::{LoopFacts, b_jit_globals, fast_pending, with_known};
 
 pub(crate) mod calls;
 pub(crate) mod inlined_unit;
 use super::DirectCallee;
 pub(crate) use calls::{CallCode, RegionCalls};
 use quench_runtime::bytecode::{FieldLookup, Function, ResidualProgram};
-use quench_runtime::vm::global_facts::GlobalTable;
+use quench_runtime::vm::global_facts::{GlobalReads, GlobalTable};
+use quench_runtime::vm::method_cache::AtomBits;
 use std::rc::Rc;
 
 pub(crate) use quench_runtime::vm::engine_types::OsrFacts;
@@ -53,8 +53,6 @@ pub(crate) struct PendingOsrRegion {
     pub function: u32,
 }
 
-
-
 /// What a loop region's lowering and code generation came to: the plan it took (an index of
 /// `PendingOsrRegion::directs`), the Stable facts and roots its code folded, its CLIF text where
 /// dumps are on, and its code.
@@ -65,8 +63,6 @@ pub(crate) struct LoopLowered {
     clif: Option<String>,
     code: Result<Vec<u8>, NativeCompileRejection>,
 }
-
-
 
 /// What a loop region's lowering takes from the VM to fold Stable facts under its code's
 /// dependencies (`Division::Online`): the names method caches hold and the running program's constants.
@@ -82,6 +78,12 @@ pub(crate) enum OsrCompile {
     Stale,
     Failed,
 }
+
+/// The global reads a region's start takes from the VM, by table (`Vm::global_table`).
+pub(crate) type GlobalReader<'a> = dyn FnMut(&lane_unit::Unit, GlobalTable) -> GlobalReads + 'a;
+
+/// The widened slots of a loop (`widened`) and the atoms method caches name (`stores`).
+pub(crate) type WidenedStores<'a, 'b> = (&'a [usize], Option<&'b AtomBits>);
 
 /// The function's full decoded code as a plain lane unit: the loop coverage selects
 /// `header..=backedge`, so every other PC is an exact-PC exit and the loop's PCs stay the
@@ -131,8 +133,6 @@ impl OsrFacts {
     }
 }
 
-
-
 /// Starts compiling `region`'s code over its entry's element `views` from `observation`, or
 /// `None` where it lowers no code (a typed plan hoisting no view would leave at an access), or
 /// without the JIT's routes (`jit_routes`).
@@ -146,14 +146,8 @@ pub(crate) fn start_osr_region(
     program: &ResidualProgram,
     function_id: u32,
     helpers: LaneHelpers,
-    global_reads: &mut dyn FnMut(
-        &lane_unit::Unit,
-        GlobalTable,
-    ) -> quench_runtime::vm::global_facts::GlobalReads,
-    widened_stores: (
-        &[usize],
-        Option<&quench_runtime::vm::method_cache::AtomBits>,
-    ),
+    global_reads: &mut GlobalReader<'_>,
+    widened_stores: WidenedStores<'_, '_>,
     calls: RegionCalls,
     base: bool,
     admitted: super::admission::CompiledUnit,
@@ -185,17 +179,15 @@ pub(crate) type RegionStart = fn(
     &ResidualProgram,
     u32,
     LaneHelpers,
-    &mut dyn FnMut(&lane_unit::Unit, GlobalTable) -> quench_runtime::vm::global_facts::GlobalReads,
-    (
-        &[usize],
-        Option<&quench_runtime::vm::method_cache::AtomBits>,
-    ),
+    &mut GlobalReader<'_>,
+    WidenedStores<'_, '_>,
     RegionCalls,
     bool,
     super::admission::CompiledUnit,
     Option<OsrOnline>,
 ) -> Option<PendingOsrRegion>;
 
+#[cfg_attr(not(feature = "jit"), allow(unused_variables))]
 pub(crate) fn compile_osr_region(
     region: &LoopRegion,
     views: super::ElementViews,
@@ -204,17 +196,11 @@ pub(crate) fn compile_osr_region(
     program: &ResidualProgram,
     function_id: u32,
     helpers: LaneHelpers,
-    global_reads: &mut dyn FnMut(
-        &lane_unit::Unit,
-        GlobalTable,
-    ) -> quench_runtime::vm::global_facts::GlobalReads,
-    (widened, stores): (
-        &[usize],
-        Option<&quench_runtime::vm::method_cache::AtomBits>,
-    ),
+    global_reads: &mut GlobalReader<'_>,
+    widened_stores: WidenedStores<'_, '_>,
     calls: RegionCalls,
     base: bool,
-    admitted: super::admission::CompiledUnit,
+    _admitted: super::admission::CompiledUnit,
     online: Option<OsrOnline>,
 ) -> Option<PendingOsrRegion> {
     #[cfg(feature = "jit")]
@@ -228,38 +214,20 @@ pub(crate) fn compile_osr_region(
             function_id,
             helpers,
             global_reads,
-            (widened, stores),
+            widened_stores,
             calls,
             base,
-            admitted,
             online,
         )
     }
     #[cfg(not(feature = "jit"))]
     {
-        let _ = (
-            region,
-            views,
-            observation,
-            tiers,
-            program,
-            function_id,
-            helpers,
-            global_reads,
-            widened,
-            stores,
-            calls,
-            base,
-            admitted,
-            online,
-        );
         None
     }
 }
 
 /// An execution-only build (no `jit`) starts no run-time region compile.
 #[cfg(feature = "jit")]
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn start_osr_region_compiled(
     region: &LoopRegion,
     views: super::ElementViews,
@@ -268,96 +236,33 @@ pub(crate) fn start_osr_region_compiled(
     program: &ResidualProgram,
     function_id: u32,
     helpers: LaneHelpers,
-    global_reads: &mut dyn FnMut(
-        &lane_unit::Unit,
-        GlobalTable,
-    ) -> quench_runtime::vm::global_facts::GlobalReads,
-    (widened, stores): (
-        &[usize],
-        Option<&quench_runtime::vm::method_cache::AtomBits>,
-    ),
-    mut calls: RegionCalls,
+    global_reads: &mut GlobalReader<'_>,
+    (widened, stores): WidenedStores<'_, '_>,
+    calls: RegionCalls,
     base: bool,
-    _admitted: super::admission::CompiledUnit,
     online: Option<OsrOnline>,
 ) -> Option<PendingOsrRegion> {
-    if !cfg!(feature = "jit") {
-        return None; // no run-time compile without the JIT: only image bodies run natively
-    }
     let _isa = quench_runtime::vm::jit_backend::target_isa()?;
-    // The word the code reads where a call may have changed a Stable fact it folded (`Known::invalidation`).
     let invalidation = Invalidation::default();
-    // The b-jit's rows hold global slots where the VM and the program run specialized (`stores` is that fact).
-    let globals = (base && region.inlining.is_none() && stores.is_some()).then(|| {
-        global_reads(
-            &loop_unit(program.function(function_id as usize)),
-            GlobalTable::Base,
-        )
-    });
-    // The field sites' loads the observation recorded, which its facts name (`OsrFacts::observed`): a
-    // shape compaction retires the region, so its inline-cache rows may patch these shapes in.
-    let fields = loop_fields(region, observation);
-    let mut row_fields = fields.clone();
-    stored_after_reads(region.instructions(), &mut row_fields);
-    let reads = |site: u16| {
-        row_fields
-            .get(usize::from(site))
-            .cloned()
-            .flatten()
-            .unwrap_or_default()
-    };
-    // A field site the observation recorded a load for is filled, so its packed field rows may run direct
-    // (`function::feedback_admits`); a loop's rows need the same admission a body's do.
-    let filled = |site: u16| !reads(site).is_empty();
-    let filled = stores.is_some().then_some(&filled as &dyn Fn(u16) -> bool);
-    let reads = stores
-        .is_some()
-        .then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>);
-    let shapes = loop_shapes(region, observation);
-    // The constants a non-Number `LoadConst` row writes as it is (`base_region::decode::value_row`), as a body's rows do: the
-    // VM's own where the compile has them, else the immediates alone. With none, every `null` or `true` load in a loop
-    // was a helper step, which the stitch refuses in a loop (`interprets in the loop`), so the whole region was refused.
-    let constants: Vec<quench_runtime::value::Value> = online
-        .as_ref()
-        .map(|online| online.constants.clone())
-        .unwrap_or_else(|| {
-            program
-                .constants
-                .iter()
-                .map(|constant| {
-                    super::facts::immediate(constant)
-                        .unwrap_or(quench_runtime::value::Value::DELETED)
-                })
-                .collect()
-        });
-    let known = super::base_region::Known {
+    with_known(
         program,
+        tiers,
         stores,
-        reads,
-        adds: None,
-        names: None,
-        invalidation: Some(invalidation.address()),
-        constants: &constants,
-        typeof_names: &[],
-        instanceofs: None,
-        presences: None,
-        fields: filled,
-        globals: globals.as_ref(),
-        stitch: &tiers.stitch,
-        classes: &[],
-        shapes: &shapes,
-    };
-    let _unit_calls = std::mem::take(&mut calls.direct);
-    // BaseJIT's stitched region is the only run-time loop region: a loop it declines stays interpreted.
-    fast_pending(
-        region,
-        views,
-        known,
-        widened,
-        observation,
-        helpers,
-        (function_id, calls, invalidation),
-        base,
+        b_jit_globals(region, program, function_id, base, stores, global_reads).as_ref(),
+        &LoopFacts::of(region, observation, program, online),
+        invalidation.address(),
+        |known| {
+            fast_pending(
+                region,
+                views,
+                known,
+                widened,
+                observation,
+                helpers,
+                (function_id, calls, invalidation),
+                base,
+            )
+        },
     )
     .flatten()
 }
@@ -429,65 +334,88 @@ impl PendingOsrRegion {
         let Ok(code) = code else {
             return Ok(OsrCompile::Failed);
         };
-        let calls = match self.calls.take() {
-            Some(calls) => calls,
-            None => {
-                let (registers, invalidation) = self.call_frame.clone();
-                let direct = self
-                    .directs
-                    .get_mut(plan)
-                    .map(std::mem::take)
-                    .unwrap_or_default();
-                let calls = if direct.is_empty() {
-                    CallCode::holding(invalidation)
-                } else {
-                    CallCode::of((Vec::new(), direct, Vec::new()), registers, invalidation)
-                };
-                self.facts.roots = roots;
-                self.facts.stable = stable;
-                self.facts.calls = LaneDependencies::of(std::iter::empty(), &calls.direct);
-                facts.hold_roots(&self.watch, self.facts.roots.clone());
-                let watch: Rc<dyn quench_runtime::code_dependencies::DependentCode> =
-                    self.watch.clone();
-                if !self
-                    .facts
-                    .calls
-                    .subscribe(&self.facts.stable, &watch, &mut facts)
-                    || !programs.subscribe_root_constants(&self.facts.root_programs(), &watch)
-                {
-                    return Ok(OsrCompile::Stale);
-                }
-                calls
-            }
+        let Some(calls) = lowered_calls(&mut self, plan, stable, roots, &mut facts, programs)
+        else {
+            return Ok(OsrCompile::Stale);
         };
-        let Self {
-            header,
-            facts,
-            crossing,
-            resumes,
-            ..
-        } = *self;
-        let Some((memory, entry)) = publish_body(&code) else {
-            return Ok(OsrCompile::Failed);
-        };
-        super::entry_cell::reserve_lane_scratch(calls.window());
-        if let (Some(directory), Some(clif)) = (native_dump_directory(), clif) {
-            dump_native_code(directory, DumpSite::Loop { header }, &memory, &clif);
+        match publish_lowered(*self, code, calls, clif) {
+            Some(region) => Ok(OsrCompile::Done(region)),
+            None => Ok(OsrCompile::Failed),
         }
-        Ok(OsrCompile::Done(CompiledOsrRegion {
-            code: memory,
-            entry,
-            facts,
-            crossing,
-            resumes,
-            calls,
-            parked: std::cell::Cell::new(None),
-            made: std::cell::Cell::new(false),
-            region_calls: std::cell::OnceCell::new(),
-            dense: std::cell::Cell::new(Vec::new()),
-            stamp: std::cell::Cell::new(None),
-        }))
     }
+}
+
+/// The calls a lowered region's code owns: those the region took at its start where it has them, else
+/// the direct callees of the plan the lowering took. `None` where a fact the code folds changed meanwhile
+/// (the watch fails its subscription).
+fn lowered_calls(
+    pending: &mut PendingOsrRegion,
+    plan: usize,
+    stable: StableFacts,
+    roots: quench_runtime::folded_roots::FoldedRoots,
+    facts: &mut quench_runtime::vm::tier_queries::FactWatch<'_>,
+    programs: &quench_runtime::vm::program_store::ProgramStore,
+) -> Option<CallCode> {
+    if let Some(calls) = pending.calls.take() {
+        return Some(calls);
+    }
+    let (registers, invalidation) = pending.call_frame.clone();
+    let direct = pending
+        .directs
+        .get_mut(plan)
+        .map(std::mem::take)
+        .unwrap_or_default();
+    let calls = if direct.is_empty() {
+        CallCode::holding(invalidation)
+    } else {
+        CallCode::of((Vec::new(), direct, Vec::new()), registers, invalidation)
+    };
+    pending.facts.roots = roots;
+    pending.facts.stable = stable;
+    pending.facts.calls = LaneDependencies::of(std::iter::empty(), &calls.direct);
+    facts.hold_roots(&pending.watch, pending.facts.roots.clone());
+    let watch: Rc<dyn quench_runtime::code_dependencies::DependentCode> = pending.watch.clone();
+    (pending
+        .facts
+        .calls
+        .subscribe(&pending.facts.stable, &watch, facts)
+        && programs.subscribe_root_constants(&pending.facts.root_programs(), &watch))
+    .then_some(calls)
+}
+
+/// Publishes a lowered region's code as the compiled region the next look enters, with its CLIF dump
+/// where dumps are on. `None` where the code cannot be published.
+fn publish_lowered(
+    pending: PendingOsrRegion,
+    code: Vec<u8>,
+    calls: CallCode,
+    clif: Option<String>,
+) -> Option<CompiledOsrRegion> {
+    let PendingOsrRegion {
+        header,
+        facts,
+        crossing,
+        resumes,
+        ..
+    } = pending;
+    let (memory, entry) = publish_body(&code)?;
+    super::entry_cell::reserve_lane_scratch(calls.window());
+    if let (Some(directory), Some(clif)) = (native_dump_directory(), clif) {
+        dump_native_code(directory, DumpSite::Loop { header }, &memory, &clif);
+    }
+    Some(CompiledOsrRegion {
+        code: memory,
+        entry,
+        facts,
+        crossing,
+        resumes,
+        calls,
+        parked: std::cell::Cell::new(None),
+        made: std::cell::Cell::new(false),
+        region_calls: std::cell::OnceCell::new(),
+        dense: std::cell::Cell::new(Vec::new()),
+        stamp: std::cell::Cell::new(None),
+    })
 }
 
 #[cfg(test)]
@@ -499,145 +427,3 @@ pub(crate) mod method_tests;
 #[cfg(test)]
 #[path = "osr_compile/tests.rs"]
 pub(crate) mod tests;
-
-/// The BaseJIT tier's answer for `region`: `Some(code)` where it builds or (under `--b-jit`) declines the
-/// region, `None` where Cranelift compiles it. A region BaseJIT builds skips Cranelift: every instruction has a lowering (`base_region::steps`).
-/// Its small monomorphic calls run as their callees' rows (`calls`, the function's and the realm's they were found in).
-fn fast_pending(
-    region: &LoopRegion,
-    views: super::ElementViews,
-    known: super::base_region::Known,
-    widened: &[usize],
-    observation: &Observation<'_>,
-    helpers: LaneHelpers,
-    (function, calls, invalidation): (u32, RegionCalls, Invalidation),
-    base: bool,
-) -> Option<Option<PendingOsrRegion>> {
-    let base_only = true;
-    // A u-jit region lowers in Cranelift. A b-jit region BaseJIT declines is declined here, in every mode: the default
-    // mode compiles the site again as a u-jit region, from the u-jit region's own inputs (`loop_compile_in_lane`).
-    if !base {
-        return base_only.then_some(None);
-    }
-    if region.inlining.is_some() {
-        return Some(None);
-    }
-    let registers = known.program.function(function as usize).registers;
-    let spec = BodySpec {
-        function,
-        registers,
-        known,
-        realm: Some(calls.realm),
-        widened,
-        seen: observation.entry_types,
-        kinds: observation.operand_kinds,
-        typed: observation.typed_rows,
-    };
-    // SAFETY: `calls` was made of the call sites' records this compile (`Vm::region_calls`), whose entry cells are live.
-    let built = unsafe { build_region(region, &spec, views, &calls.callees, helpers) };
-    let Ok(Body {
-        code,
-        bare,
-        frames,
-        records,
-        stable,
-        atoms,
-        holders,
-        chains,
-        instanceofs,
-        layouts,
-        slot_types,
-        resumes,
-        ..
-    }) = built
-    else {
-        return Some(None);
-    };
-    if let Some(directory) = native_dump_directory() {
-        dump_native_bytes(
-            directory,
-            DumpSite::Loop {
-                header: region.header,
-            },
-            &code,
-            None,
-            "",
-        );
-    }
-    let held = calls
-        .callees
-        .captured_identities(region.header as usize..=region.backedge as usize)
-        .map(|(_, callee)| callee)
-        .collect();
-    let calls = CallCode {
-        held,
-        ..CallCode::of(
-            (frames, calls.callees.owned, records),
-            registers,
-            invalidation,
-        )
-    };
-    let facts = OsrFacts {
-        stable: StableFacts {
-            globals: stable,
-            holders,
-            chains,
-            instanceofs,
-            atoms,
-            layouts,
-            slots: slot_types,
-            ..Default::default()
-        },
-        calls: LaneDependencies::of(std::iter::empty(), &calls.direct),
-        ..OsrFacts::observed(observation)
-    };
-    let watch = Rc::new(quench_runtime::code_dependencies::PublishedCode::new(()));
-    let code = quench_runtime::vm::jit_backend::OffThread::ready(Some(LoopLowered {
-        plan: 0,
-        stable: StableFacts::default(),
-        roots: Default::default(),
-        clif: None,
-        code: Ok(code),
-    }));
-    let call_frame = (registers, calls.invalidation.clone());
-    Some(Some(PendingOsrRegion {
-        code,
-        watch,
-        header: region.header,
-        crossing: if bare {
-            super::Crossing::Bare
-        } else {
-            super::Crossing::Lean
-        },
-        resumes,
-        facts,
-        calls: Some(calls),
-        directs: Vec::new(),
-        call_frame,
-        function,
-    }))
-}
-
-/// The loop's cached field reads, keyed by their field-cache site: the lane specializer's
-/// field-site map, from the observation's descriptors.
-fn loop_fields(
-    region: &LoopRegion,
-    observation: &Observation<'_>,
-) -> Vec<Option<Vec<NativeFieldLoad>>> {
-    let reads = region.field_reads().iter().filter_map(|(&offset, &index)| {
-        let Some(FieldLookup::Atom { cache_site, .. }) =
-            region.instructions()[offset as usize].field_lookup()
-        else {
-            return None;
-        };
-        Some((
-            usize::from(cache_site),
-            observation.native_field_loads.get(index)?.clone(),
-        ))
-    });
-    let stores = observation
-        .store_loads
-        .iter()
-        .map(|(site, loads)| (usize::from(*site), loads.clone()));
-    super::region_facts::flat_table(reads.chain(stores))
-}

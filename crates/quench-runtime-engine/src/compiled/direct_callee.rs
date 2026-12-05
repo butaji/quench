@@ -11,6 +11,9 @@ use crate::dispatch_fast::{
 use quench_runtime::bytecode::ImmediateLayout;
 pub(crate) use quench_runtime::vm::engine_types::DirectCallee;
 
+mod rebind;
+pub(crate) use rebind::{rebind_closure, rebind_region_call};
+
 #[quench_macros::ext(DirectCalleeOps1)]
 impl DirectCallee {
     /// The type summary of the callee's published body (`region_facts::TypeSummary`): its entry
@@ -57,95 +60,6 @@ pub(crate) fn frame_env(frame: quench_runtime::vm::engine_types::ActivationView)
         unsafe { *(frame.window as *const Value).sub(quench_runtime::staged::frame::CONTEXT_ENV) },
         _ => callee.target.env,
     }
-}
-
-/// Rebinds the running region's direct calls at `ip` (`LaneContext::region_calls`) to `target`, another closure of the
-/// function they call (`DirectCallee::bound`): the guard of a closure made per call of the caller misses once, not on
-/// every call. Only a closure the lane would call the same way rebinds: the same cell, receiver binding, window and
-/// capture slots, and only where the code reads the bound words (a b-jit record rebinds itself, `rebind_region_call`).
-/// True where the site calls `target` by its entry now: the call is no late callee (`record_late_call`).
-pub(crate) fn rebind_closure(
-    cx: *mut quench_runtime::vm::engine_types::LaneContext,
-    ip: quench_runtime::vm::engine_types::Ip,
-    target: &crate::dispatch_fast::ScriptCallTarget,
-    argc: u16,
-) -> bool {
-    // SAFETY: the running region's code (and its `CallCode`) outlives its run, which named it.
-    let Some(calls) = (unsafe {
-        ((*cx).region_calls as *const quench_runtime::vm::engine_types::CallCode).as_ref()
-    })
-    .filter(|_| unsafe { (*cx).region_payload } != 0) else {
-        return false;
-    };
-    let (call, word) = (ip.addr(), target.callee.to_bits());
-    let mut sites = calls
-        .direct
-        .iter()
-        .filter(|direct| {
-            direct.call == call
-                && direct.bound.read.get()
-                && direct.target.function == target.function
-        })
-        .peekable();
-    if sites.peek().is_none() {
-        return false;
-    }
-    // SAFETY: the running lane's context; its decoded site is the call being made.
-    let (vm, Some((_, function, pc, _))) = (unsafe { &*(*cx).vm }, unsafe { (*cx).body_site })
-    else {
-        return false;
-    };
-    let Some(caller) = (unsafe { &*(*cx).views })
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
-    else {
-        return false;
-    };
-    let (mut fresh, mut planned) = (None, false);
-    for direct in sites {
-        if direct.bound.callee.get() == word {
-            planned = true;
-            continue;
-        }
-        let Some(fresh) = fresh
-            .get_or_insert_with(|| {
-                crate::dispatch_fast::direct_callee_in_lane(
-                    vm,
-                    caller,
-                    function,
-                    pc as usize,
-                    argc,
-                    *target,
-                )
-            })
-            .as_ref()
-        else {
-            return planned;
-        };
-        if fresh.call != call
-            || (
-                fresh.cell,
-                fresh.sloppy,
-                fresh.lexical,
-                fresh.registers,
-                fresh.capture_len,
-                fresh.capture_stores,
-            ) != (
-                direct.cell,
-                direct.sloppy,
-                direct.lexical,
-                direct.registers,
-                direct.capture_len,
-                direct.capture_stores,
-            )
-        {
-            continue;
-        }
-        direct.bound.callee.set(word);
-        direct.bound.captures.set(fresh.capture_word());
-        planned = true;
-    }
-    planned
 }
 
 /// The callees a call site reached that a body may call by their entries, the latest first.
@@ -210,42 +124,62 @@ pub(crate) fn direct_callees_in_lane(
         .enumerate()
         .map(|(pc, packed)| {
             let instruction = body.widened(*packed);
-            let direct = quench_runtime::staged::calls(instruction.op())
-                && !instruction.direct_eval()
-                && !instruction.parameter_eval()
-                && !(tail_calls && instruction.returns_from_frame());
-            let mut callees = crate::compiled::DirectCandidates::new();
-            if quench_runtime::staged::construction_family(instruction.op()) {
-                callees.extend(construct_callee_in_lane(
-                    vm,
-                    view,
-                    function,
-                    pc,
-                    ImmediateLayout::argument_count(instruction.imm()),
-                ));
-                return callees;
-            }
-            let Some(argc) = direct_argc(program, instruction) else {
-                return callees;
-            };
-            callees.extend(
-                body_tier_in_lane::site_targets(vm, view, pc)
-                    .filter(|_| direct)
-                    .filter_map(|target| {
-                        direct_callee_in_lane(vm, view, function, pc, argc, target)
-                    }),
-            );
-            // A site that made a closure of one function per run calls the latest, and rebinds to the next (`BoundClosure`).
-            if callees.len() == crate::compiled::tier_policy::POLYMORPHISM
-                && callees
-                    .iter()
-                    .all(|callee| callee.target.function == callees[0].target.function)
-            {
-                callees.truncate(1);
-            }
-            callees
+            let direct = direct_row(instruction, tail_calls);
+            pc_callees(vm, view, function, program, pc, instruction, direct)
         })
         .collect()
+}
+
+/// The callees the call at `pc` reached that its lane may call by their entries, the latest first.
+fn pc_callees(
+    vm: &Vm,
+    view: &LaneView,
+    function: u32,
+    program: &quench_runtime::bytecode::ResidualProgram,
+    pc: usize,
+    instruction: WideInstruction,
+    direct: bool,
+) -> crate::compiled::DirectCandidates {
+    let mut callees = crate::compiled::DirectCandidates::new();
+    if quench_runtime::staged::construction_family(instruction.op()) {
+        callees.extend(construct_callee_in_lane(
+            vm,
+            view,
+            function,
+            pc,
+            ImmediateLayout::argument_count(instruction.imm()),
+        ));
+        return callees;
+    }
+    let Some(argc) = direct_argc(program, instruction) else {
+        return callees;
+    };
+    callees.extend(
+        body_tier_in_lane::site_targets(vm, view, pc)
+            .filter(|_| direct)
+            .filter_map(|target| direct_callee_in_lane(vm, view, function, pc, argc, target)),
+    );
+    one_function_latest(&mut callees);
+    callees
+}
+
+/// A site that made a closure of one function per run calls the latest, and rebinds to the next (`BoundClosure`).
+fn one_function_latest(callees: &mut crate::compiled::DirectCandidates) {
+    if callees.len() == crate::compiled::tier_policy::POLYMORPHISM
+        && callees
+            .iter()
+            .all(|callee| callee.target.function == callees[0].target.function)
+    {
+        callees.truncate(1);
+    }
+}
+
+/// Whether the call row `instruction` is direct: a call that is not an eval, nor a tail call the lane leaves to its caller.
+fn direct_row(instruction: WideInstruction, tail_calls: bool) -> bool {
+    quench_runtime::staged::calls(instruction.op())
+        && !instruction.direct_eval()
+        && !instruction.parameter_eval()
+        && !(tail_calls && instruction.returns_from_frame())
 }
 
 /// The arguments a call instruction passes its direct row: a method call's are its method site's count, which only the
@@ -284,31 +218,42 @@ fn construct_callee_in_lane(
                 *vm.script_call_entry(callee)?,
             )
         };
-        let method = *vm
-            .lane_stack
-            .forwarded_methods
-            .get(constructor.forwarded_method as usize)?;
-        if !constructor.forwards()
-            || !constructor.constructs()
-            || holding_construct_plan(vm, through).is_none_or(|plan| plan.forwarded.is_none())
-        {
-            return None;
-        }
+        let forwarder = skipped_forwarder(vm, constructor, through)?;
         let mut direct = direct_callee_in_lane(vm, view, function, pc, argc, initializer)?;
         direct.callee = through;
         direct.bound = quench_runtime::vm::engine_types::BoundClosure::new(
             through.to_bits(),
             direct.capture_word(),
         );
-        direct.forwarder = Some(SkippedForwarder {
-            function: constructor.function,
-            callee: through,
-            env: constructor.env,
-            method,
-        });
+        direct.forwarder = Some(forwarder);
         return Some(direct);
     }
     None
+}
+
+/// The forwarder a construction through `constructor` (entered at `through`) skips, where the constructor forwards, constructs
+/// and its plan holds the forwarded initializer.
+fn skipped_forwarder(
+    vm: &Vm,
+    constructor: ScriptCallTarget,
+    through: Value,
+) -> Option<SkippedForwarder> {
+    let method = *vm
+        .lane_stack
+        .forwarded_methods
+        .get(constructor.forwarded_method as usize)?;
+    if !constructor.forwards()
+        || !constructor.constructs()
+        || holding_construct_plan(vm, through).is_none_or(|plan| plan.forwarded.is_none())
+    {
+        return None;
+    }
+    Some(SkippedForwarder {
+        function: constructor.function,
+        callee: through,
+        env: constructor.env,
+        method,
+    })
 }
 
 /// The `compiled::DirectCallee` of `target`, the callee the call at `pc` of `view` passes
@@ -321,28 +266,14 @@ pub(crate) fn direct_callee_in_lane(
     argc: u16,
     target: ScriptCallTarget,
 ) -> Option<crate::compiled::DirectCallee> {
-    // Only BaseJIT's direct row binds an arrow's `this`; an arrow that never reads it calls as strict.
-    let (sloppy, lexical) = match target.this_binding {
-        ThisBinding::Sloppy => (Some(vm.realm.globals), false),
-        ThisBinding::Strict => (None, false),
-        ThisBinding::Lexical => (None, true),
-        _ => return None,
-    };
-    (target.admission.current(vm.lane_stack.admission)
-        && target.entry.activates()
-        && !target.view.is_null()
-        && argc <= target.params)
-        .then_some(())?;
+    let (sloppy, lexical) = direct_this_binding(vm, target)?;
+    if !lane_activates(vm, target, argc) {
+        return None;
+    }
     // SAFETY: a resolved target's view outlives its program.
     let view_of = unsafe { &*target.view };
     let (method, body) = view_of.pinned_callee(target.function == function);
-    // SAFETY: a live environment's slots never move (`ScriptCallTarget::capture`).
-    let (capture_values, capture_len) = unsafe {
-        quench_runtime::tier_surface::EnvironmentSlots::native_storage_view(capture_reads(
-            target.capture,
-        ))
-    }
-    .unwrap_or((std::ptr::null(), 0));
+    let (capture_values, capture_len, capture_stores) = capture_slots(target);
     Some(crate::compiled::DirectCallee {
         target,
         method,
@@ -356,90 +287,43 @@ pub(crate) fn direct_callee_in_lane(
         lexical,
         capture_values,
         capture_len,
-        capture_stores: capture_stores(target.capture).is_some(),
+        capture_stores,
         forwarder: None,
         bound: quench_runtime::vm::engine_types::BoundClosure::new(
             target.callee.to_bits(),
-            crate::compiled::entry_cell::capture_word(
-                capture_values,
-                capture_len,
-                capture_stores(target.capture).is_some(),
-            ),
+            crate::compiled::entry_cell::capture_word(capture_values, capture_len, capture_stores),
         ),
     })
 }
 
-/// The most closures one region's records rebind to (`rebind_region_call`): past it the site's calls keep the
-/// helper, so code calling a fresh closure each time does not grow its descriptors without end.
-const REGION_REBINDS: usize = 64;
+/// The global a sloppy callee binds and whether an arrow takes its environment's `this`, as `target`'s direct row binds it.
+fn direct_this_binding(vm: &Vm, target: ScriptCallTarget) -> Option<(Option<Value>, bool)> {
+    // Only BaseJIT's direct row binds an arrow's `this`; an arrow that never reads it calls as strict.
+    match target.this_binding {
+        ThisBinding::Sloppy => Some((Some(vm.realm.globals), false)),
+        ThisBinding::Strict => Some((None, false)),
+        ThisBinding::Lexical => Some((None, true)),
+        _ => None,
+    }
+}
 
-/// Rebinds the running loop region's record of `call` (`LaneContext::region_calls`) to `target`, a closure of the
-/// function the record was planned for whose identity guard missed: the record's run-time words become the new
-/// closure's (its identity, captures, receiver binding, context words and descriptor), as `BoundCalls::bind` makes
-/// an image's, so its row calls this closure by its entry from now on instead of this helper. A closure made per
-/// call of the region's function (`const f = (x) => ..` above the loop) is the common case.
-///
-/// # Safety
-/// `target` is the resolved script target of the call at `ip`, a call of the running region's activation.
-pub(crate) unsafe fn rebind_region_call(
-    cx: *mut quench_runtime::vm::engine_types::LaneContext,
-    vm: &Vm,
-    ip: quench_runtime::vm::engine_types::Ip,
-    argc: u16,
-    target: &ScriptCallTarget,
-) {
-    let calls = unsafe { (*cx).region_calls } as *const quench_runtime::vm::engine_types::CallCode;
-    // SAFETY: the region's code (and its `CallCode`) outlives its run, which named it.
-    let Some(calls) = (unsafe { calls.as_ref() }) else {
-        return;
-    };
-    let site = ip.addr() as u64;
-    let Some(record) = calls
-        .records
-        .iter()
-        .find(|record| record.call == site && record.callee != 0)
-    else {
-        return;
-    };
-    if record.callee == target.callee.to_bits()
-        || record.packed & u64::from(u32::MAX) != u64::from(target.function)
-    {
-        return;
+/// Whether the lane activates `target` in place for `argc` arguments: its admission is current, its entry activates,
+/// it has a view and takes the arguments.
+fn lane_activates(vm: &Vm, target: ScriptCallTarget, argc: u16) -> bool {
+    target.admission.current(vm.lane_stack.admission)
+        && target.entry.activates()
+        && !target.view.is_null()
+        && argc <= target.params
+}
+
+/// The native view of `target`'s captured slots (null and empty where it captures none), and whether they take direct stores.
+fn capture_slots(target: ScriptCallTarget) -> (*const Value, usize, bool) {
+    // SAFETY: a live environment's slots never move (`ScriptCallTarget::capture`).
+    let (values, len) = unsafe {
+        quench_runtime::tier_surface::EnvironmentSlots::native_storage_view(capture_reads(
+            target.capture,
+        ))
     }
-    let mut rebound = calls.rebound.borrow_mut();
-    if rebound.len() >= REGION_REBINDS {
-        return;
-    }
-    // SAFETY: the context's decoded site is the call being made.
-    let Some((_, function, pc, _)) = (unsafe { (*cx).body_site }) else {
-        return;
-    };
-    let Some(view) = (unsafe { &*(*cx).views })
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
-    else {
-        return;
-    };
-    let Some(mut direct) = direct_callee_in_lane(vm, view, function, pc as usize, argc, *target)
-    else {
-        return;
-    };
-    if direct.call as u64 != site || direct.cell as u64 != record.cell {
-        return;
-    }
-    (direct.method, direct.body) = (None, None);
-    rebound.push(Box::new(direct));
-    let Some(direct) = rebound.last() else { return };
-    let (env, capture) = direct.target.context_words();
-    let words = std::ptr::from_ref(&**record).cast_mut();
-    // SAFETY: the record is the region's, read in place by its code on this thread, none of which runs while
-    // its helper does; the descriptor is boxed in `rebound`, which keeps it for the code's life.
-    unsafe {
-        (*words).captures = direct.capture_word();
-        (*words).global_this = direct.sloppy.map_or(0, Value::to_bits);
-        (*words).descriptor = std::ptr::from_ref(&**direct) as u64;
-        (*words).env = env;
-        (*words).capture = capture;
-        (*words).callee = direct.callee.to_bits();
-    }
+    .unwrap_or((std::ptr::null(), 0));
+    (values, len, capture_stores(target.capture).is_some())
 }

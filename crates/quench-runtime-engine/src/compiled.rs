@@ -338,7 +338,6 @@ pub(crate) use field_emit_arrays::*;
 mod field_emit_lanes;
 use field_emit_lanes::*;
 
-
 mod lane_helpers;
 pub(crate) use lane_helpers::*;
 pub use lane_helpers::{define_lane_helper_symbols, native_js_lane_helpers};
@@ -382,9 +381,6 @@ impl Vm {
         }
     }
 }
-
-
-
 
 pub use quench_runtime::vm::engine_types::ExecutionMode;
 
@@ -627,15 +623,39 @@ impl JsStepDispatch {
         run: impl FnOnce(&mut Self, &mut Vm) -> R,
     ) -> Option<R> {
         let program = vm.programs.get(program_id)?;
+        let mut dispatch = Self::bind_activation(
+            vm,
+            &program,
+            program_id,
+            (frame, function),
+            start_pc,
+            allow_inline_calls,
+        )?;
+        if views {
+            dispatch.refresh_heap_bases(vm, &program);
+        }
+        Some(run(&mut dispatch, vm))
+    }
+
+    /// The dispatch of `function` of `program_id` over VM frame `frame`'s register file and
+    /// locals, its body read from `program`, with the receiver the activation starts with.
+    fn bind_activation(
+        vm: &mut Vm,
+        program: &Rc<ResidualProgram>,
+        program_id: ProgramId,
+        (frame, function): (usize, u32),
+        start_pc: usize,
+        allow_inline_calls: bool,
+    ) -> Option<Self> {
         let body = program.function_get(function as usize)? as *const _;
         let vm_word = vm as *mut Vm as usize;
         let activation = &mut vm.frames[frame];
-        let mut dispatch = JsStepDispatch {
+        let dispatch = JsStepDispatch {
             head: JsStepHead {
                 native_locals: activation.locals.as_mut_ptr(),
                 local_count: activation.locals.len(),
                 vm: vm_word,
-                residual: Rc::as_ptr(&program) as usize,
+                residual: Rc::as_ptr(program) as usize,
                 ..JsStepDispatch::idle().head
             },
             program_id,
@@ -647,20 +667,21 @@ impl JsStepDispatch {
             body,
             ..JsStepDispatch::idle()
         };
-        // The prologue already coerced `this` (`Vm::call_this_value`); a frame that has not
-        // initialized it leaves the receiver `DELETED`, at which a body's `LoadThis` leaves.
-        let frame = &vm.frames[frame];
+        dispatch.seed_receiver(&vm.frames[frame]);
+        Some(dispatch)
+    }
+
+    /// Writes the receiver an activation of `frame` starts with into its register file's header:
+    /// `this` once the prologue has initialized it (`Vm::call_this_value`), else `DELETED`, at
+    /// which a body's `LoadThis` leaves.
+    fn seed_receiver(&self, frame: &Frame) {
         let this = if frame.fixed_this {
             frame.this
         } else {
             Value::DELETED
         };
         // SAFETY: the activation's register file is live for this run, and its header is its own.
-        unsafe { set_frame_word(dispatch.native_registers, CONTEXT_THIS, this.to_bits()) };
-        if views {
-            dispatch.refresh_heap_bases(vm, &program);
-        }
-        Some(run(&mut dispatch, vm))
+        unsafe { set_frame_word(self.native_registers, CONTEXT_THIS, this.to_bits()) };
     }
 }
 
@@ -766,6 +787,30 @@ const FUNCTION_ALIGNMENT: usize = 64;
 mod js_tier_methods;
 pub use js_tier_methods::*;
 
+/// The installed body a direct call of `function_id` enters: promoted, and of `params`
+/// parameters. Any other tier state, or a body of another arity, declines the call.
+fn direct_entry_body(
+    programs: &quench_runtime::vm::program_store::ProgramStore,
+    program_id: ProgramId,
+    function_id: u32,
+    params: usize,
+) -> Option<&CompiledJsFunction> {
+    let compiled = match programs.js_tier_ref(program_id, function_id)? {
+        quench_runtime::vm::program_store::JsTierState::Compiled(compiled) => compiled.as_ref(),
+        _ => return None,
+    };
+    (compiled.params() == params).then_some(compiled)
+}
+
+/// The `Return` that ends `body`, where it ends in one: its PC and the register it returns.
+fn terminal_return(
+    body: &quench_runtime::bytecode::Function,
+) -> Option<(usize, quench_runtime::bytecode::Register)> {
+    let return_pc = body.code.len().checked_sub(1)?;
+    let terminal = body.code.get(return_pc)?.as_wide();
+    meaning_compiled::is_return(terminal).then_some((return_pc, terminal.register_a()))
+}
+
 #[quench_macros::ext(CompiledVm4)]
 impl Vm {
     /// Try the per-function JavaScript tier at an already-initialized frame's
@@ -789,22 +834,39 @@ impl Vm {
         }
         let (program_id, function_id) = (entry.program, entry.function);
         let function = program.function_get(function_id as usize)?;
-        let facts = &*entry.facts;
+        let tier = self.claimed_entry_tier(program, entry)?;
+        let params = usize::from(function.params);
+        let arguments = entry.parameters.get(..params)?;
+        let numeric = arguments.iter().all(|value| value.as_number().is_some());
+        self.programs
+            .record_js_jit_entry(program_id, function_id, numeric, function.params);
+        let compiled = self.promoted_entry_body((program_id, function_id), tier, numeric, unit)?;
+        if compiled.params() != params {
+            return None;
+        }
+        self.programs
+            .record_js_jit_native_entry(program_id, function_id);
+        let poll_page = self.compiled_poll_page();
+        let value = compiled.call(arguments, &self.execution_interrupt, poll_page)?;
+        terminal_return(function).map(|(pc, register)| (pc, register, value))
+    }
+
+    /// The tier state of `entry`'s function, where a tier may claim the entry. Outer `None`:
+    /// the entry is declined here (`decline_unclaimed_entry`), as no tier claims it.
+    fn claimed_entry_tier(
+        &mut self,
+        program: &ResidualProgram,
+        entry: &TierEntry,
+    ) -> Option<Option<quench_runtime::vm::program_store::JsTierState>> {
         #[cfg(test)]
         if !self.programs.js_entry_specializations_enabled() {
             return None;
         }
         // Most entries are of functions no entry path can claim.
-        if !facts.candidate {
-            self.programs.observe_unclaimed_entry(
-                program,
-                program_id,
-                function_id,
-                &entry.parameters,
-            );
-            return None;
+        if !entry.facts.candidate {
+            return self.decline_unclaimed_entry(program, entry);
         }
-        let tier = self.programs.js_tier(program_id, function_id);
+        let tier = self.programs.js_tier(entry.program, entry.function);
         if matches!(
             tier.as_ref(),
             Some(
@@ -812,30 +874,44 @@ impl Vm {
                     | quench_runtime::vm::program_store::JsTierState::Rejected { .. }
             )
         ) {
-            self.programs.observe_unclaimed_entry(
-                program,
-                program_id,
-                function_id,
-                &entry.parameters,
-            );
-            return None;
+            return self.decline_unclaimed_entry(program, entry);
         }
-        let params = usize::from(function.params);
-        let arguments = entry.parameters.get(..params)?;
-        let numeric = arguments.iter().all(|value| value.as_number().is_some());
-        self.programs
-            .record_js_jit_entry(program_id, function_id, numeric, function.params);
-        let compiled = match tier {
+        Some(tier)
+    }
+
+    /// Records `entry` as one no tier claims, for the diagnostics, and declines it.
+    fn decline_unclaimed_entry<T>(
+        &mut self,
+        program: &ResidualProgram,
+        entry: &TierEntry,
+    ) -> Option<T> {
+        self.programs.observe_unclaimed_entry(
+            program,
+            entry.program,
+            entry.function,
+            &entry.parameters,
+        );
+        None
+    }
+
+    /// The installed body a numeric entry of `(program_id, function_id)` runs, whose tier state is
+    /// `tier`. Where the entry runs in the interpreter instead, `None`: a function not yet promoted
+    /// is noted for promotion, gated by `unit`.
+    fn promoted_entry_body(
+        &mut self,
+        (program_id, function_id): (ProgramId, u32),
+        tier: Option<quench_runtime::vm::program_store::JsTierState>,
+        numeric: bool,
+        unit: admission::CompiledUnit,
+    ) -> Option<Rc<CompiledJsFunction>> {
+        match tier {
             Some(quench_runtime::vm::program_store::JsTierState::Compiled(compiled)) => {
-                if !numeric {
-                    return None;
-                }
-                compiled
+                numeric.then_some(compiled)
             }
             Some(
                 quench_runtime::vm::program_store::JsTierState::Unsupported
                 | quench_runtime::vm::program_store::JsTierState::Rejected { .. },
-            ) => return None,
+            ) => None,
             Some(quench_runtime::vm::program_store::JsTierState::Hot { .. })
             | Some(quench_runtime::vm::program_store::JsTierState::PromotionPending)
             | None => {
@@ -845,19 +921,9 @@ impl Vm {
                         .note_js_function_entry(program_id, function_id, numeric, numeric),
                     unit,
                 );
-                return None;
+                None
             }
-        };
-        if compiled.params() != params {
-            return None;
         }
-        self.programs
-            .record_js_jit_native_entry(program_id, function_id);
-        let poll_page = self.compiled_poll_page();
-        let value = compiled.call(arguments, &self.execution_interrupt, poll_page)?;
-        let last_pc = function.code.len().checked_sub(1)?;
-        let terminal = function.code.get(last_pc)?.as_wide();
-        (meaning_compiled::is_return(terminal)).then_some((last_pc, terminal.register_a(), value))
     }
 
     /// Records a compile for the diagnostics: its time, the installed code's size, and why
@@ -903,19 +969,13 @@ impl Vm {
         let (programs, interrupt) = (&mut self.programs, &self.execution_interrupt);
         let function = program.function_get(function_id as usize)?;
         let diagnostics = programs.js_jit_diagnostics_enabled();
-        let native_result = {
-            let compiled = match programs.js_tier_ref(program_id, function_id)? {
-                quench_runtime::vm::program_store::JsTierState::Compiled(compiled) => {
-                    compiled.as_ref()
-                }
-                _ => return None,
-            };
-            let params = usize::from(function.params);
-            if compiled.params() != params {
-                return None;
-            }
-            direct_call(compiled, arguments, interrupt)
-        };
+        let compiled = direct_entry_body(
+            programs,
+            program_id,
+            function_id,
+            usize::from(function.params),
+        )?;
+        let native_result = direct_call(compiled, arguments, interrupt);
         if diagnostics {
             programs.record_js_jit_entry(program_id, function_id, true, function.params);
             programs.record_js_jit_native_entry(program_id, function_id);
@@ -941,13 +1001,11 @@ impl Vm {
         let body = program.function_get(function as usize)?;
         let params = usize::from(body.params);
         (compiled.params() == params).then_some(())?;
-        let return_pc = body.code.len().checked_sub(1)?;
-        let terminal = body.code.get(return_pc)?.as_wide();
-        (meaning_compiled::is_return(terminal)).then_some(())?;
+        let (return_pc, return_register) = terminal_return(body)?;
         Some(DirectTierEntry {
             compiled: Rc::downgrade(compiled),
             return_pc,
-            return_register: terminal.register_a(),
+            return_register,
             function: (id, function),
             params: body.params,
         })
@@ -1073,24 +1131,9 @@ impl JsStepDispatch {
     #[inline]
     pub(super) fn refresh_object_bases(&mut self, vm: &Vm) {
         let layout = vm.heap_reads().native_layout_epoch();
-        let atoms = vm.method_cache_atoms.words();
-        let (directory, pages) = vm.heap_reads().typed_view_directory();
         if self.bases_vm == (vm as *const Vm).addr()
-            && self.layout_seen == layout
-            && self.method_cache_atoms == atoms.as_ptr() as usize
-            && self.method_cache_atom_words == atoms.len()
-            && self.typed_view_directory == directory.addr()
-            && self.typed_view_pages == pages
-            && self.store_watch == vm.heap_reads().store_watch_word()
-            && self.empty_string != Value::DELETED.to_bits()
-            && self.ascii_unit_strings != 0
-            && self.empty_object_proto == vm.realm_object_prototype(vm.realm.globals).to_bits()
-            && self.empty_array_proto == vm.array_prototype_for_realm(vm.realm.globals).to_bits()
-            && self.collection_record_base
-                == vm
-                    .heap_reads()
-                    .collection_record_base()
-                    .map_or(0, |base| base as usize)
+            && self.heap_layout_stands(vm, layout)
+            && self.realm_values_stand(vm)
         {
             return;
         }
@@ -1098,18 +1141,72 @@ impl JsStepDispatch {
         (self.layout_seen, self.bases_vm) = (layout, (vm as *const Vm).addr());
     }
 
+    /// Whether the heap layout the bases were read from still stands: the record layout epoch
+    /// `layout`, the method cache atoms, the typed view directory, the store watch and the
+    /// collection record base.
+    #[inline]
+    fn heap_layout_stands(&self, vm: &Vm, layout: u64) -> bool {
+        let atoms = vm.method_cache_atoms.words();
+        let (directory, pages) = vm.heap_reads().typed_view_directory();
+        self.layout_seen == layout
+            && self.method_cache_atoms == atoms.as_ptr() as usize
+            && self.method_cache_atom_words == atoms.len()
+            && self.typed_view_directory == directory.addr()
+            && self.typed_view_pages == pages
+            && self.store_watch == vm.heap_reads().store_watch_word()
+            && self.collection_record_base
+                == vm
+                    .heap_reads()
+                    .collection_record_base()
+                    .map_or(0, |base| base as usize)
+    }
+
+    /// Whether the realm values the bases name still stand: the lazily made empty and unit
+    /// strings exist, and the realm's empty object and array prototypes are as read.
+    #[inline]
+    fn realm_values_stand(&self, vm: &Vm) -> bool {
+        self.empty_string != Value::DELETED.to_bits()
+            && self.ascii_unit_strings != 0
+            && self.empty_object_proto == vm.realm_object_prototype(vm.realm.globals).to_bits()
+            && self.empty_array_proto == vm.array_prototype_for_realm(vm.realm.globals).to_bits()
+    }
+
     #[cold]
     #[inline(never)]
     pub(super) fn reread_object_bases(&mut self, vm: &Vm) {
-        // The empty object's template is dropped with the bases: the next empty allocation's helper
-        // makes an object again, which captures the template anew (`capture_empty_object`).
+        self.reread_empty_templates(vm);
+        self.reread_record_bases(vm);
+        let (directory, pages) = vm.heap_reads().typed_view_directory();
+        (self.typed_view_directory, self.typed_view_pages) = (directory.addr(), pages);
+        self.buffer_relocations = quench_runtime::tier_surface::buffer_relocations_address().addr();
+        self.epoch = vm.heap_reads().collection_epoch();
+        let (blocks, count) = vm.heap_reads().native_object_mark_blocks();
+        (self.object_mark_blocks, self.object_mark_block_count) = (blocks as usize, count);
+        let (blocks, count) = vm.heap_reads().native_function_mark_blocks();
+        (self.function_mark_blocks, self.function_mark_block_count) = (blocks as usize, count);
+        let (blocks, count) = vm.heap_reads().native_array_mark_blocks();
+        (self.array_mark_blocks, self.array_mark_block_count) = (blocks as usize, count);
+        self.empty_string = vm.empty_string_word().to_bits();
+        self.store_watch = vm.heap_reads().store_watch_word();
+        let atoms = vm.method_cache_atoms.words();
+        (self.method_cache_atoms, self.method_cache_atom_words) =
+            (atoms.as_ptr() as usize, atoms.len());
+    }
+
+    /// Rereads the empty object's and array's templates and allocation cursors. Their templates
+    /// are dropped with the bases: the next empty allocation's helper makes the object or array
+    /// again, which captures the template anew (`capture_empty_object`, `capture_empty_array`).
+    fn reread_empty_templates(&mut self, vm: &Vm) {
         self.empty_object_proto = vm.realm_object_prototype(vm.realm.globals).to_bits();
         (self.empty_object_layout, self.empty_object_payload) = (0, 0);
         self.object_cursor = vm.heap_reads().native_object_cursor();
-        // The empty array's template is dropped with the bases, as the object's is (`capture_empty_array`).
         self.empty_array_proto = vm.array_prototype_for_realm(vm.realm.globals).to_bits();
         (self.empty_array_layout, self.empty_array_payload) = (0, 0);
         self.array_cursor = vm.heap_reads().native_array_cursor();
+    }
+
+    /// Rereads the record base of each heap kind and the base of the ASCII unit strings.
+    fn reread_record_bases(&mut self, vm: &Vm) {
         self.object_record_base = vm
             .heap_reads()
             .object_record_base()
@@ -1134,21 +1231,6 @@ impl JsStepDispatch {
             .heap_reads()
             .ascii_unit_strings_base()
             .map_or(0, |base| base as usize);
-        let (directory, pages) = vm.heap_reads().typed_view_directory();
-        (self.typed_view_directory, self.typed_view_pages) = (directory.addr(), pages);
-        self.buffer_relocations = quench_runtime::tier_surface::buffer_relocations_address().addr();
-        self.epoch = vm.heap_reads().collection_epoch();
-        let (blocks, count) = vm.heap_reads().native_object_mark_blocks();
-        (self.object_mark_blocks, self.object_mark_block_count) = (blocks as usize, count);
-        let (blocks, count) = vm.heap_reads().native_function_mark_blocks();
-        (self.function_mark_blocks, self.function_mark_block_count) = (blocks as usize, count);
-        let (blocks, count) = vm.heap_reads().native_array_mark_blocks();
-        (self.array_mark_blocks, self.array_mark_block_count) = (blocks as usize, count);
-        self.empty_string = vm.empty_string_word().to_bits();
-        self.store_watch = vm.heap_reads().store_watch_word();
-        let atoms = vm.method_cache_atoms.words();
-        (self.method_cache_atoms, self.method_cache_atom_words) =
-            (atoms.as_ptr() as usize, atoms.len());
     }
 
     /// The run state a region's run leaves, reset to `idle`'s.
@@ -1271,7 +1353,6 @@ impl LaneExit {
 /// Direct calls a run nests natively: past them, a call takes the lane's helper path. The
 /// machine stack each costs a frame; the bound keeps a native recursion within it.
 pub(super) const SHADOW_FRAMES: usize = 64;
-
 
 /// The words of `JsStepDispatch` one lane body entry owns (`Vm::run_lane_method`).
 #[derive(Clone, Copy)]
