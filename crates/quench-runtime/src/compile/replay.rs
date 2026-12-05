@@ -803,11 +803,6 @@ fn configure_replay<'p>(
     compiler.source_type = replay.source_type;
     compiler.root_strict = replay.root_strict;
     compiler.module_goal = replay.module_goal;
-    // The load compiled every function knowing the script's own lexicals (`root_lexical_atoms`),
-    // so a function compiled again reads them by declaration index as the load's did.
-    if !replay.module_goal && program.kind == crate::bytecode::ProgramKind::Script {
-        compiler.root_lexical_atoms = std::borrow::Cow::Borrowed(program.global_lexical_atoms());
-    }
     compiler.constant_index = ConstantIndex::Replay {
         hashes: replay
             .views

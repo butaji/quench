@@ -142,6 +142,7 @@ fn compile_recompiled<'a>(
     let mut compiler = replay_compiler(program, replay, text, &atoms);
     configure_replay(&mut compiler, program, replay, parsed, (delta, start, end));
     configure_sites(&mut compiler, program, id, replay);
+    compiler.root_lexical_atoms = root_lexicals(program, replay, id);
     compiler.lazy_bodies = lazy_bodies;
     compiler.seek(function_replay.entry);
     compile_replayed_call(&mut compiler, &function_replay.call, parsed, id)?;
@@ -149,6 +150,27 @@ fn compile_recompiled<'a>(
     let entries = replay_entries(&compiler, program);
     Ok((function, entries))
 }
+/// The script's own lexicals, which the load compiled every function knowing
+/// (`Compiler::root_lexical_atoms`): a function compiled again reads them by declaration index
+/// as the load's did. The root's are its own record's, which a replay of the root is building.
+fn root_lexicals<'a>(
+    program: &'a crate::bytecode::ResidualProgram,
+    replay: &ProgramReplay,
+    id: u32,
+) -> std::borrow::Cow<'a, [crate::bytecode::Atom]> {
+    let script = !replay.module_goal && program.kind == crate::bytecode::ProgramKind::Script;
+    let root_index = crate::vm::ROOT_FUNCTION_ID as usize;
+    let root = if id == crate::vm::ROOT_FUNCTION_ID {
+        program.functions[root_index].record()
+    } else {
+        Some(program.function(root_index))
+    };
+    std::borrow::Cow::Borrowed(
+        root.filter(|_| script)
+            .map_or(&[], |root| root.global_lexical_atoms()),
+    )
+}
+
 pub(super) fn replay_snippet(
     program: &crate::bytecode::ResidualProgram,
     text: &str,
