@@ -98,6 +98,7 @@ unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     };
     unsafe {
         (*cx).callee_resume = resume;
+        (*cx).callee_entry = (*cx).callee_resume;
         (*cx).callee_acc = Value::UNDEFINED;
     }
     LANE_CALL_LEFT
@@ -232,6 +233,7 @@ unsafe fn frames_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruc
 unsafe fn left_operand_at(cx: *mut LaneContext, resume: Ip) -> u64 {
     unsafe {
         (*cx).callee_resume = resume;
+        (*cx).callee_entry = (*cx).callee_resume;
         (*cx).callee_acc = Value::UNDEFINED;
     }
     crate::compiled::LANE_CALL_LEFT

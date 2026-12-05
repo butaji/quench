@@ -557,7 +557,7 @@ pub(crate) use quench_bjit::call_record::{LANE_BODY_RETURNED, LANE_BODY_THREW};
 /// Termination is terminal: the outer native body must not reconstruct or replay a call.
 pub(crate) use quench_bjit::call_record::{
     LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_LEFT, LANE_CALL_MISSED,
-    LANE_CALL_RAISED, LANE_CALL_TERMINATED,
+    LANE_CALL_TERMINATED,
 };
 
 mod lane_callouts;
