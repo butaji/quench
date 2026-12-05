@@ -300,9 +300,10 @@ fn global_declarations_survive_abrupt_script_evaluation() {
         vm.realm.global_lexical_bindings.get(&atom),
         Some(&Value::DELETED)
     );
-    let reference = vm.resolve_name(&program, crate::vm::VarOwner::Frame(vm.frames.len().saturating_sub(1)), atom, true).unwrap();
+    // The binding stays in its dead zone for good: a later script's assignment throws, as
+    // Node's `vm.runInThisContext` does ("Cannot access 'laterBinding' before initialization").
     let error = vm
-        .store_resolved_name(&program, reference, atom, Value::number(2.0), true)
+        .eval_script_source(&program, "laterBinding = 2;", "assigning-script.js")
         .unwrap_err();
     assert!(vm.format_error(&program, &error).contains("ReferenceError"));
 }
