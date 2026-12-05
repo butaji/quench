@@ -11,7 +11,7 @@ use super::engine_types::*;
 use super::*;
 use cranelift_codegen::ir;
 
-unsafe extern "Rust" {
+crate::vm::layer_hooks::engine_hooks! {
     safe fn quench_engine_vm_nested_lane_run(
         this: &mut Vm,
         innermost: [Value; 2],

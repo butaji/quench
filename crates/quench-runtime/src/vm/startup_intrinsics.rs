@@ -148,6 +148,7 @@ impl Vm {
 
     /// Records the intrinsics: every own shape property of the global object, of each object a
     /// global property holds, and of that object's `prototype`.
+    #[quench_macros::test_visible]
     pub(crate) fn seal_startup_intrinsics(&mut self) {
         let globals = self.realm.globals;
         let prototype_atom = self.intern_atom("prototype");
@@ -249,6 +250,7 @@ impl Vm {
 
     /// Puts every recorded intrinsic back to its sealed state until the matching
     /// `leave_startup_intrinsics`. A property the script made non-configurable keeps its state.
+    #[quench_macros::test_visible]
     pub(crate) fn enter_startup_intrinsics(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         self.startup_intrinsics.roots_old = false;
         self.startup_intrinsics.depth += 1;
@@ -285,6 +287,7 @@ impl Vm {
     /// Returns the script's own state after the outermost `enter_startup_intrinsics`. A holder
     /// the host changed meanwhile (a lazy data property it materialized) keeps the change: its
     /// state, with the originals still in place, becomes its sealed state.
+    #[quench_macros::test_visible]
     pub(crate) fn leave_startup_intrinsics(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         self.startup_intrinsics.roots_old = false;
         self.startup_intrinsics.depth -= 1;

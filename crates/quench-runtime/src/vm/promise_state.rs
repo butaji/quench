@@ -18,6 +18,7 @@ impl Vm {
             .map(|promise| &mut promise.record)
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn is_promise(&self, value: Value) -> bool {
         self.promise_record(value).is_some()
     }
@@ -145,6 +146,7 @@ impl Vm {
             .push_back(RejectionNotification::Unhandled(promise));
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn promise_settle(
         &mut self,
         p: &ResidualProgram,

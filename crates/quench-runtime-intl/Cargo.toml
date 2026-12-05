@@ -9,6 +9,10 @@ description = "Intl and Temporal for the Quench runtime: a layer crate above the
 [lib]
 doctest = false
 
+[features]
+# What quench-runtime-engine's tests of the core reach of this layer (`quench_macros::test_visible`).
+test-support = []
+
 [dependencies]
 quench-runtime = { path = "../quench-runtime", default-features = false }
 quench-macros = { path = "../quench-macros" }

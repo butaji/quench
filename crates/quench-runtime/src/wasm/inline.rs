@@ -45,10 +45,10 @@ const RETAIN_CALLS: usize = 0;
 /// runs, and larger modules keep every call.
 const COMPILED_INLINING_MODULE_OPERATORS: usize = 32_768;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Set by tests of compiled calls themselves: compiled lowering then keeps every call.
-    pub(crate) static COMPILED_CALLS_KEPT_FOR_TEST: std::cell::Cell<bool> =
+    pub static COMPILED_CALLS_KEPT_FOR_TEST: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
 }
 
@@ -60,7 +60,7 @@ pub(super) fn leaf_budget(
 ) -> usize {
     match mode {
         crate::ExecutionMode::Interpreted => INTERPRETED_LEAF_OPERATORS,
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         crate::ExecutionMode::Compiled
             if COMPILED_CALLS_KEPT_FOR_TEST.with(std::cell::Cell::get) =>
         {

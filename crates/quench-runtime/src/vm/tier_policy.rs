@@ -16,6 +16,7 @@ use tables::*;
 const REGEXP_STITCH_DIVISOR: u32 = 32;
 
 /// The thresholds every tier controller reads.
+#[quench_macros::test_visible]
 pub struct Tiers {
     pub loops: Loops,
     pub lane_body: LaneBody,
@@ -201,6 +202,7 @@ pub struct LaneBody {
 }
 
 /// The per-function JavaScript tier: the numeric optimizing tier.
+#[quench_macros::test_visible]
 pub(crate) struct JsFunction {
     /// Prespecified looks for the Number-entry profile. Critical counts are the exact
     /// one-sided Binomial( n, 0.80 ) cutoffs at alpha = 0.05 / 4 per look. A union bound caps
@@ -210,6 +212,7 @@ pub(crate) struct JsFunction {
 }
 
 /// The Wasm function and module tiers.
+#[quench_macros::test_visible]
 pub struct Wasm {
     /// Promote a Wasm function only after repeated interpreter entries, or the loop work of as
     /// many (`backedges_per_entry`). Wasm signatures and bytecode are fixed, so this is a
@@ -284,6 +287,7 @@ pub enum TierRows {
 
 impl TierRows {
     /// The rows a process starts with: the floor under a `tier-stress` build, the measured otherwise.
+    #[quench_macros::test_visible]
     pub(crate) const PROCESS: Self = if cfg!(feature = "tier-stress") {
         Self::Floor
     } else {

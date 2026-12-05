@@ -6,8 +6,6 @@ use super::{
 #[cfg(feature = "profile-memory")]
 mod memory_profile;
 mod prefetch;
-#[cfg(all(test, feature = "bench-primitives"))]
-mod primitive_bench;
 mod reservation;
 pub(super) mod sweep_support;
 #[cfg(test)]

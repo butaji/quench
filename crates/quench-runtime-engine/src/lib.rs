@@ -3,16 +3,11 @@
 //! They hold most of the runtime's generated code, so they build in their own crate.
 #![deny(warnings)]
 #![allow(dead_code, private_interfaces, private_bounds)]
-// Crate-level attributes: the core's library tests mount this file as a module
-// (`quench_runtime_core`, `quench-runtime/src/lib.rs`), whose crate root names the same features.
-#![cfg_attr(not(quench_runtime_core), feature(rust_preserve_none_cc))]
-#![cfg_attr(
-    all(quench_lane_tail_calls, not(quench_runtime_core)),
-    feature(explicit_tail_calls)
-)]
+#![feature(rust_preserve_none_cc)]
+#![cfg_attr(quench_lane_tail_calls, feature(explicit_tail_calls))]
 #![cfg_attr(quench_lane_tail_calls, allow(incomplete_features))]
-#![cfg_attr(not(quench_runtime_core), feature(thread_local))]
-#![cfg_attr(not(quench_runtime_core), feature(stmt_expr_attributes))]
+#![feature(thread_local)]
+#![feature(stmt_expr_attributes)]
 
 pub(crate) mod ahead_runner;
 pub mod aot_image;
@@ -28,19 +23,21 @@ pub mod native_program;
 #[cfg(feature = "jit")]
 pub mod regexp_native;
 pub(crate) mod symbol_words;
-/// Links the intl layer's entry points the core names into the test binary (the core's own
-/// library tests mount the intl layer instead).
-#[cfg(all(test, not(quench_runtime_core)))]
+/// Links the intl layer's entry points the core names into the test binary.
+#[cfg(test)]
 extern crate quench_runtime_intl;
 /// Links the stencil tables the b-jit reads into the test binary.
 #[cfg(test)]
 extern crate quench_stencils;
 /// The core's staged forms, at the path the stencil layout files the tests mount name them by.
-#[cfg(all(test, not(quench_runtime_core)))]
+#[cfg(test)]
 pub(crate) use quench_runtime::staged;
 /// The differential oracle the engine's tier tests run a program through.
 #[cfg(test)]
 pub(crate) mod test_oracle;
+/// The core's tests that run programs, which need the engine linked (`core_tests`).
+#[cfg(test)]
+mod core_tests;
 
 /// What every layer module sees: the VM core, the layer's modules and its extension traits.
 #[allow(unused_imports)]

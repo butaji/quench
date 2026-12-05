@@ -34,6 +34,7 @@ impl Vm {
             })
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn object_prototype_define_accessor(
         &mut self,
         p: &ResidualProgram,

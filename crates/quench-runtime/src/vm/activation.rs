@@ -7,8 +7,11 @@ mod generator_record;
 mod suspension_live;
 pub use frame_record::FrameRecord;
 pub use frame_record::extend_this_env_roots;
-#[cfg(test)]
-pub(in crate::vm) use frame_record::{frames_made, note_frame_made};
+#[quench_macros::test_visible]
+#[cfg(any(test, feature = "test-support"))]
+pub(in crate::vm) use frame_record::frames_made;
+#[cfg(any(test, feature = "test-support"))]
+pub(in crate::vm) use frame_record::note_frame_made;
 pub use generator_record::GeneratorRecord;
 
 /// The only state that crosses an activation boundary. The value is kept as a
@@ -291,6 +294,7 @@ impl std::fmt::Debug for Continuation {
     }
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AsyncGeneratorOperation {
     Next,
@@ -298,6 +302,7 @@ pub(crate) enum AsyncGeneratorOperation {
     Throw,
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AsyncGeneratorRequest {
     pub(crate) operation: AsyncGeneratorOperation,
@@ -308,6 +313,7 @@ pub(crate) struct AsyncGeneratorRequest {
 impl Continuation {
     /// `frame`, suspended with `completion`; `resume_register` receives the value it resumes
     /// with, and `promise` is an async activation's result.
+    #[quench_macros::test_visible]
     pub(super) fn suspend(
         frame: Box<super::Frame>,
         completion: Completion,

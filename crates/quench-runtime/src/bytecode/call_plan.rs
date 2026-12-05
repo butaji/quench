@@ -43,6 +43,7 @@ call_plan_bits!(
     admits_direct_eval,
 );
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug)]
 pub struct CallPlan {
     /// `plain_activation`.

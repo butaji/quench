@@ -147,7 +147,8 @@ impl Dependencies {
     }
 
     /// How many inherited entries the cache holds.
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn inherited_count(&self) -> usize {
         self.table().inherited.len()
     }

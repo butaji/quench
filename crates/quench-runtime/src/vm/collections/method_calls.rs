@@ -6,6 +6,7 @@ mod iterator_natives;
 mod weak_natives;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn call_collection_native(
         &mut self,
         p: &ResidualProgram,

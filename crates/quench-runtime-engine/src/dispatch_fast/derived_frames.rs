@@ -93,10 +93,6 @@ pub(crate) fn push_construction_frame(
     arguments: *const [Value],
 ) -> Ip {
     let vm = unsafe { vm(cx) };
-    #[cfg(feature = "profile-lane-exits")]
-    if let Some(body) = frame_entry_census(vm, program, id) {
-        quench_runtime::vm::lane_exits::record_detail(format!("frame construct {body}"));
-    }
     // Allocating the receiver can make a collection due.
     note_allocation(vm);
     let call_pc = record_construct_call(cx, ip, vm, frame);

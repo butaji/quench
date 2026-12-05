@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn typed_array_get(&mut self, object: Value, index: usize) -> Option<Value> {
         let view = self.typed_array_view(object)?;
         let kind = view.kind;

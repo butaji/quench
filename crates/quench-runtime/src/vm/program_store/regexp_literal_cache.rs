@@ -133,6 +133,7 @@ impl ProgramStore {
         true
     }
 
+    #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn regexp_literal_record_count(&self, id: ProgramId) -> usize {
         self.entry(id).map_or(0, |entry| {

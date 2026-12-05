@@ -78,6 +78,7 @@ impl NativeView {
     }
 
     /// The kind of a typed array's view; a DataView's has none.
+    #[quench_macros::test_visible]
     #[inline]
     pub(crate) fn kind(&self) -> TypedArrayKind {
         TYPED_ARRAYS[usize::from(self.kind)].kind

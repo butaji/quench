@@ -298,13 +298,17 @@ impl CallOut {
     }
 
     /// Whether the step is an activation variable's (`Protocol::Owned`: a local, a `var` binding or a TDZ of the
-    /// running activation), which the owner of the running activation makes, as `names_activation` steps are.
+    /// running activation), or resolves a name through its scope (`ResolveName`: a `with` object or a direct
+    /// eval's binding of a resumed generator's window), which the owner of the running activation makes, as
+    /// `names_activation` steps are.
     #[cfg(not(stencil_build))]
     fn owns_activation_variable(self) -> bool {
+        use super::protocol_values::ValueStep;
         matches!(
             self,
             Self::Protocol {
-                step: Protocol::Owned(_),
+                step: Protocol::Owned(_)
+                    | Protocol::Value(ValueStep::ResolveName { .. }),
                 ..
             }
         )

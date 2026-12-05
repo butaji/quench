@@ -9,6 +9,7 @@ impl Vm {
     /// the chain object by object: an ordinary object's names come from its shape through the
     /// same per-object step (`for_in_ordinary_names`), an exotic one (Proxy, array, typed array,
     /// String wrapper, module namespace) through its own key and [[GetOwnProperty]] reads.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn object_for_in_keys(
         &mut self,
         p: &ResidualProgram,
@@ -167,6 +168,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn object_for_in_key_is_enumerable(
         &mut self,
         p: &ResidualProgram,

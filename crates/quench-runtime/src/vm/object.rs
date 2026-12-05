@@ -20,8 +20,6 @@ use mru_chain::record_mru_entry;
 pub(super) const FIELD_LEAVES_SHIFT: u32 = 24;  // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the field-cache leaves byte into staged/field_cache_layout and derive FIELD_LEAVES_SHIFT there, not from a second const.
 pub const FIELD_BYTE: u32 = 0xff;  // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the leaves byte mask into staged/field_cache_layout beside the shift; extend the decode-location test to cover it.
 
-#[cfg(test)]
-mod tests;
 
 const PRIVATE_NAME_PREFIX: &str = "\0quench:private:"; // AUDIT(TOD-2540 #69) open work order (do it, then delete this comment; never delete it unfixed): Replace the NUL-prefix binding kind with an atom-kind column set at intern, then delete this prefix const.
 
@@ -68,31 +66,10 @@ const EMPTY_SHAPE: u32 = 0;
 pub(super) const SHAPE_INDEX_WALK_DISTANCE: usize = 32;
 /// Long walks from one shape after which that shape gets a lookup index.
 pub(super) const SHAPE_INDEX_LONG_WALKS: u8 = 8;
+#[quench_macros::test_visible]
 pub(super) const FIELD_CACHE_SLOT_CAPACITY: usize = u16::MAX as usize + 1;
 /// `AccessorFieldCache::holder` of an accessor the receiver holds itself.
 pub(super) const OWN_ACCESSOR: Value = Value::UNDEFINED;
-/// The field probe outcomes `lane_exits::field_probe` counts (0 to 7, as its docs list them).
-#[cfg(feature = "profile-lane-exits")]
-const PROBE_PRIMARY_HIT: u8 = 0;
-#[cfg(feature = "profile-lane-exits")]
-const PROBE_PRIMARY_MISS: u8 = 1;
-#[cfg(feature = "profile-lane-exits")]
-const PROBE_PRIMARY_INELIGIBLE: u8 = 2;
-#[cfg(feature = "profile-lane-exits")]
-const PROBE_INHERITED_HIT: u8 = 3;
-#[cfg(feature = "profile-lane-exits")]
-const PROBE_SHAPED_DATA: u8 = 4;
-#[cfg(feature = "profile-lane-exits")]
-const PROBE_INHERITED_LOOKUP: u8 = 5;
-#[cfg(feature = "profile-lane-exits")]
-const PROBE_GETTER_CALL: u8 = 6;
-#[cfg(feature = "profile-lane-exits")]
-const PROBE_GENERIC_LOOKUP: u8 = 7;
-/// The source-field part codes a field probe records: the sink part, and no source field.
-#[cfg(feature = "profile-lane-exits")]
-const PROBE_PART_SINK: u8 = 2;
-#[cfg(feature = "profile-lane-exits")]
-const PROBE_PART_NONE: u8 = 3;
 /// The entry counts that bound `field_site_report`'s size buckets: a site of at most 2 entries,
 /// of at most 4, of at most 16, and of more is in the next bucket after each bound, the last
 /// bucket taking the rest.
@@ -241,6 +218,7 @@ impl Vm {
     pub fn shape_slot(&self, shape: u32, atom: Atom) -> Option<usize> {
         self.property_shape_slot(shape, PropertyKey::string(atom))
     }
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(super) fn property_shape_slot(&self, shape: u32, key: PropertyKey) -> Option<usize> {
         // A shape's lookup index, once it has one, is the home of its key -> slot facts; the
@@ -597,6 +575,7 @@ impl Vm {
         let entry = &self.shapes[shape as usize];
         entry.facts.is_dictionary() || entry.facts.has_symbol_key()
     }
+    #[quench_macros::test_visible]
     pub(super) fn mark_object_dictionary(&mut self, object: Value, trigger: DictionaryTrigger) {
         let Some(shape) = self.object_data(object).map(Object::shape) else {
             return;
@@ -933,6 +912,7 @@ impl FieldCacheSet {
     pub(super) fn recorded(&self) -> impl Iterator<Item = &FieldCache> {
         self.entries.iter().take(usize::from(self.len))
     }
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(super) fn get(&self, receiver: u32, holder: u32) -> Option<FieldCache> {
         let key = field_cache_key(receiver, holder);
@@ -1198,6 +1178,7 @@ impl Vm {
     pub fn object_data(&self, value: Value) -> Option<&Object> {
         self.heap.object(value)
     }
+    #[quench_macros::test_visible]
     pub(super) fn object_data_mut(&mut self, value: Value) -> Option<&mut Object> {
         self.heap.object_mut(value)
     }
@@ -1222,16 +1203,6 @@ impl Vm {
             return Ok(length);
         }
         let probe = self.cached_field_hit(p, object, site);
-        #[cfg(feature = "profile-lane-exits")]
-        self.record_field_probe_path(
-            site as usize,
-            atom,
-            match probe {
-                FieldCacheProbe::Hit(_) => PROBE_PRIMARY_HIT,
-                FieldCacheProbe::OrdinaryMiss => PROBE_PRIMARY_MISS,
-                FieldCacheProbe::Ineligible => PROBE_PRIMARY_INELIGIBLE,
-            },
-        );
         match probe {
             FieldCacheProbe::Hit(value) => Ok(value),
             FieldCacheProbe::OrdinaryMiss => {
@@ -1243,33 +1214,6 @@ impl Vm {
         }
     }
 
-    #[cfg(feature = "profile-lane-exits")]
-    fn record_field_probe_path(&self, site: usize, atom: Atom, outcome: u8) {
-        let Some(frame) = self.frames.last() else {
-            return;
-        };
-        let (field_site, part) =
-            frame
-                .source_field
-                .map_or((u32::MAX, PROBE_PART_NONE), |(field_site, part)| {
-                    let part = match part {
-                        crate::bytecode::FieldPart::First => 0,
-                        crate::bytecode::FieldPart::Second => 1,
-                        crate::bytecode::FieldPart::Sink => PROBE_PART_SINK,
-                    };
-                    (field_site as u32, part)
-                });
-        super::lane_exits::field_probe(
-            frame.program.raw(),
-            frame.function,
-            frame.pc as u32,
-            field_site,
-            site,
-            atom as u32,
-            part,
-            outcome,
-        );
-    }
 
     /// `array.length`: an array's own `length` is a data property no definition can turn
     /// into an accessor or hide, so reading it needs no lookup.
@@ -2611,6 +2555,7 @@ impl Vm {
 
     /// `primary_own_field_hit` for a receiver any heap cell holds, such as a function's own
     /// static field (`Strength.REQUIRED`), which a direct object's record lookup misses.
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(super) fn cell_own_field_hit(
         &mut self,
@@ -3903,38 +3848,12 @@ impl Vm {
         }
         self.record_accessor_field_cache(object, atom, site, false);
         let getter = self.cached_field_getter(object, atom, site);
-        #[cfg(feature = "profile-lane-exits")]
-        if getter.is_none() {
-            self.record_field_miss_detail(object, atom);
-        }
-        #[cfg(feature = "profile-lane-exits")]
-        self.record_field_probe_path(
-            site,
-            atom,
-            if getter.is_some() {
-                PROBE_GETTER_CALL
-            } else {
-                PROBE_GENERIC_LOOKUP
-            },
-        );
         match getter {
             Some(getter) => self.call_value(p, getter, object, &[]),
             None => self.get_property(p, object, atom),
         }
     }
 
-    /// The diagnostic record of a field miss that found no getter (`QUENCH_TRACE`, lane exits).
-    #[cfg(feature = "profile-lane-exits")]
-    fn record_field_miss_detail(&self, object: Value, atom: Atom) {
-        super::lane_exits::record_detail(format!(
-            "field miss {} function={} shape_answers={} dictionary={}",
-            self.atom_name(atom),
-            self.heap.function(object).is_some(),
-            self.shape_property_lookup(object, atom).is_some(),
-            self.object_data(object)
-                .is_some_and(|data| self.shape_is_dictionary(data.shape())),
-        ));
-    }
 
     /// Records the accessor a field read (a store, with `stores`) at `site` meets on `object` or a prototype of it,
     /// when shapes answer every lookup from `object` to the holder. An own accessor's entry
@@ -4317,8 +4236,6 @@ impl Vm {
             self.cached_inherited_field_value(site, receiver, function_receiver)
         {
             let value = self.finish_inherited_field_hit(hit, proof);
-            #[cfg(feature = "profile-lane-exits")]
-            self.record_field_probe_path(site, atom, PROBE_INHERITED_HIT);
             return Some(value);
         }
         let own = self.shape_slot(receiver.shape(), atom);
@@ -4326,14 +4243,10 @@ impl Vm {
             return None;
         }
         if let Some((entry, slot, value)) = self.shaped_data_entry(object, receiver, own, atom) {
-            #[cfg(feature = "profile-lane-exits")]
-            self.record_field_probe_path(site, atom, PROBE_SHAPED_DATA);
             return Some(self.record_data_field_hit(site, slot, entry, value));
         }
         let shape_holds_own = self.shape_holds_own_name(object, atom);
         let (cache, shapes, value) = self.inherited_field(receiver, shape_holds_own, atom)?;
-        #[cfg(feature = "profile-lane-exits")]
-        self.record_field_probe_path(site, atom, PROBE_INHERITED_LOOKUP);
         self.record_walked_inherited_field(site, cache, &shapes);
         Some(value)
     }
@@ -5729,6 +5642,7 @@ fn cached_holder_matches(holder: &crate::heap::Object, shape: u32) -> bool {
 
 impl Vm {
     /// The shape table as the heap registers it (`Heap::track_slot_representations`).
+    #[quench_macros::test_visible]
     pub(super) fn shape_layouts(&self) -> Vec<(usize, Option<(u32, usize)>)> {
         super::shape_layouts(&self.shapes)
     }

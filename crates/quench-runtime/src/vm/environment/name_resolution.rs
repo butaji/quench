@@ -135,98 +135,79 @@ impl Vm {
         self.reference_error(p, format!("{} is not defined", self.atom_name(atom)))
     }
 
+    #[quench_macros::test_visible]
+    /// ResolveName from the running activation `owner`: the reference base of `atom`.
     pub(in crate::vm) fn resolve_name(
         &mut self,
         p: &ResidualProgram,
+        owner: VarOwner,
         atom: Atom,
         strict: bool,
     ) -> Result<Value, JsError> {
         // Only the global object can bind the name, and owns it: no scope to walk (`names_resolve_to_global_object`).
-        let global = strict
-            && self.names_resolve_to_global_object(
-                p,
-                VarOwner::Frame(self.frames.len().saturating_sub(1)),
-                atom,
-            );
+        let global = strict && self.names_resolve_to_global_object(p, owner, atom);
         if global && self.own_property(self.realm.globals, atom).is_some() {
             return Ok(self.realm.globals);
         }
-        if strict && !self.has_name_binding(p, atom)? {
+        if strict && !self.has_name_binding(p, owner, atom)? {
             return Ok(UNRESOLVABLE_NAME_REFERENCE);
         }
-        Ok(self.resolve_name_reference(p, atom)?.0)
+        self.resolve_name_reference(p, owner, atom)
     }
 
     pub(super) fn has_name_binding(
         &mut self,
         p: &ResidualProgram,
+        owner: VarOwner,
         atom: Atom,
     ) -> Result<bool, JsError> {
-        if self.atom_name(atom).starts_with('\0') {
-            return Ok(true);
-        }
-        let frame = self.frames.len().checked_sub(1);
-        if let Some(frame) = frame
-            && self
-                .find_with_binding(p, VarOwner::Frame(frame), atom)?
-                .is_some()
+        if self.atom_name(atom).starts_with('\0')
+            || self.find_with_binding(p, owner, atom)?.is_some()
         {
             return Ok(true);
         }
-        let caller = frame.map(|frame| self.frame_caller(frame));
-        Ok(caller
-            .and_then(|caller| self.dynamic_binding(caller, atom))
-            .is_some()
+        let caller = self.owner_view(owner);
+        let scoped = self.dynamic_binding(caller, atom).is_some()
             || self.realm.global_lexical_declarations.contains(&atom)
+            || self.function_environment_binding(p, caller.function(), atom)
+            || self.name_binding(caller, atom).is_some()
             || self
-                .frames
-                .last()
-                .is_some_and(|frame| self.function_environment_binding(p, frame.function, atom))
-            || caller.is_some_and(|caller| self.name_binding(caller, atom).is_some())
-            || self
-                .outer_environment_binding(
-                    self.captured_parent_environment(
-                        self.frame_caller(self.frames.len().saturating_sub(1)),
-                    ),
-                    atom,
-                )
-                .is_some()
-            || self.has_global_object_binding(p, atom)?)
+                .outer_environment_binding(self.captured_parent_environment(caller), atom)
+                .is_some();
+        Ok(scoped || self.has_global_object_binding(p, atom)?)
     }
 
+    /// The reference base of `atom` from `owner`: a `with` object, the environment of an
+    /// eval-declared binding, an outer dynamic scope, or the global lexical scope or object.
     pub(super) fn resolve_name_reference(
         &mut self,
         p: &ResidualProgram,
+        owner: VarOwner,
         atom: Atom,
-    ) -> Result<(Value, bool), JsError> {
-        if let Some(frame) = self.frames.len().checked_sub(1)
-            && let Some((object, _)) = self.find_with_binding(p, VarOwner::Frame(frame), atom)?
-        {
-            return Ok((object, true));
+    ) -> Result<Value, JsError> {
+        if let Some((object, _)) = self.find_with_binding(p, owner, atom)? {
+            return Ok(object);
         }
-        if let Some(frame) = self.frames.len().checked_sub(1) {
-            let caller = self.frame_caller(frame);
-            if self
-                .own_dynamic_bindings(caller)
-                .is_some_and(|bindings| bindings.iter().any(|(candidate, _)| *candidate == atom))
-            {
-                return Ok((self.promote_frame_environment(frame), true));
-            }
-            if !self.activation_has_static_binding(caller, atom)
-                && let Some((env, _)) = self.outer_dynamic_binding(caller, atom)
-            {
-                return Ok((env, true));
-            }
+        let caller = self.owner_view(owner);
+        let owns_binding = self
+            .own_dynamic_bindings(caller)
+            .is_some_and(|bindings| bindings.iter().any(|(candidate, _)| *candidate == atom));
+        if owns_binding && let Some(environment) = self.owner_binding_environment(owner) {
+            return Ok(environment);
         }
-        if let Some(frame) = self.frames.len().checked_sub(1)
-            && let Some(binding) = self.name_binding(self.frame_caller(frame), atom)
+        let caller = self.owner_view(owner);
+        if !self.activation_has_static_binding(caller, atom)
+            && let Some((env, _)) = self.outer_dynamic_binding(caller, atom)
         {
-            return Ok((self.eval_binding_reference(frame, binding)?, true));
+            return Ok(env);
+        }
+        if let Some(binding) = self.name_binding(self.owner_view(owner), atom) {
+            return self.eval_binding_reference(owner, binding);
         }
         if self.realm.global_lexical_declarations.contains(&atom) {
-            return Ok((GLOBAL_LEXICAL_NAME_REFERENCE, false));
+            return Ok(GLOBAL_LEXICAL_NAME_REFERENCE);
         }
-        Ok((self.realm.globals, false))
+        Ok(self.realm.globals)
     }
 
     /// The value an intrinsic name (`bytecode::intrinsic_name_native`, or the RegExp

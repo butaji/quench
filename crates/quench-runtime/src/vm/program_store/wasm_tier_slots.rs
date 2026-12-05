@@ -102,12 +102,14 @@ impl ProgramStore {
 
     /// Keep every Wasm module to its hot roots (`WasmModuleCompile::NEVER`): tests of root
     /// promotion.
+    #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn keep_wasm_modules_selective(&mut self) {
         self.wasm_module_compile = WasmModuleCompile::NEVER;
     }
 
     /// Compile a Wasm module whole at `work`, never by time: a deterministic test policy.
+    #[quench_macros::test_visible]
     #[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
     pub(in crate::vm) fn compile_wasm_modules_after_work(&mut self, work: u32) {
         self.wasm_module_compile = WasmModuleCompile {
@@ -265,6 +267,7 @@ impl ProgramStore {
         true
     }
 
+    #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn wasm_tier_state(
         &self,

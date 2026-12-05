@@ -45,6 +45,7 @@ pub enum AwaitState {
 }
 impl AwaitState {
     /// A state awaiting, the only way to make one pending.
+    #[quench_macros::test_visible]
     pub(crate) fn arm(kind: AwaitKind, realm: Value, promise: Value) -> Self {
         Self::Pending {
             kind,
@@ -147,7 +148,8 @@ impl AwaitState {
     }
 
     /// Takes an async function's continuation off a pending state (tests).
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn take_function_continuation(&mut self) -> Option<Continuation> {
         let continuation = match self {
             Self::Pending {
@@ -161,7 +163,8 @@ impl AwaitState {
     }
 
     /// Whether its suspended continuation still waits for its reaction.
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn holds_continuation(&self) -> bool {
         matches!(
             self,

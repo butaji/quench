@@ -273,7 +273,8 @@ impl<T: SiteEntry> CacheSiteTable<T> {
         self.set(self.len - 1, value);
     }
 
-    #[cfg(any(test, feature = "profile-memory"))]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support", feature = "profile-memory"))]
     pub(super) fn iter(&self) -> impl Iterator<Item = T> + '_ {
         (0..self.len).map(|index| self.get(index))
     }

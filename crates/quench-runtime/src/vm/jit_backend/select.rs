@@ -365,6 +365,7 @@ fn arm(
 /// joins them and tests the join, more instructions than the two tests it replaced (the first of which often decides
 /// alone). Each round therefore merges and predicates a copy, and the heads that still branch there are skipped in
 /// the next round; the first round with none left is kept. The skipped heads only grow, so the rounds end.
+#[quench_macros::test_visible]
 pub(super) fn after_branches(function: &mut ir::Function) -> bool {
     let mut skipped = Vec::new();
     loop {
@@ -386,6 +387,7 @@ pub(super) fn after_branches(function: &mut ir::Function) -> bool {
 // HAND-WRITTEN [emits machine code by hand]
 // Why: rewrites branch arms into a single head edge by hand, emitting the control flow itself.
 // Delete by: a row's Emit projection through the emit driver (compiled/emit_machine) should own the branch layout.
+#[quench_macros::test_visible]
 pub(super) fn convert(function: &mut ir::Function) -> usize {
     // Replacing two arm edges by one head edge only reduces join indegrees.
     // The original CFG therefore remains conservative for single-entry tests.
@@ -499,5 +501,3 @@ pub(super) fn convert(function: &mut ir::Function) -> usize {
     converted
 }
 
-#[cfg(test)]
-mod tests;

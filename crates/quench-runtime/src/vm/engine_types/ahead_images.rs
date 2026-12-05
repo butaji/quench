@@ -254,8 +254,8 @@ pub type NativeFromLinkedImageHook =
     unsafe fn(ResidualProgram, *const u8) -> Result<NativeJsProgram, String>;
 pub type EngineBuildIdHook = fn() -> u64;
 
-unsafe extern "Rust" {
-    fn quench_engine_native_from_linked_image(
+crate::vm::layer_hooks::engine_hooks! {
+    unsafe fn quench_engine_native_from_linked_image(
         program: ResidualProgram,
         image: *const u8,
     ) -> Result<NativeJsProgram, String>;

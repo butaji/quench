@@ -77,6 +77,7 @@ const REGEXP_LEGACY_ACCESSOR_GROUPS: &[(&[&str], bool)] = &[
     (&["rightContext", "$'"], false),
 ];
 
+#[quench_macros::test_visible]
 #[derive(Clone)]
 pub(super) struct RegExpIntrinsics {
     pub(super) constructor: Value,
@@ -190,6 +191,7 @@ impl RegExpResultSlots {
 const REGEXP_RESULT_PROPERTY_COUNT: usize = 3;
 
 impl RegExpIntrinsics {
+    #[quench_macros::test_visible]
     pub(super) fn new(constructor: Value, prototype: Value) -> Self {
         Self {
             constructor,
@@ -548,6 +550,7 @@ impl RegExpFlags {
     }
 
     /// The flags' letters in accessor order, the order the `flags` getter spells them.
+    #[quench_macros::test_visible]
     pub(crate) fn text(self) -> String {
         REGEXP_FLAG_ACCESSORS
             .iter()

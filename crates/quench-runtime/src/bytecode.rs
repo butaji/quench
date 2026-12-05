@@ -131,6 +131,7 @@ pub const RETURN_REGISTER: Register = 1 << 15;
 /// Property cache sites are 16-bit. A program with more sites than that gives every site
 /// past the range this last one, for which the VM never records a cache entry, so those
 /// sites always take the uncached lookup.
+#[quench_macros::test_visible]
 pub(crate) const SHARED_UNCACHED_SITE: u16 = u16::MAX - 1;
 /// The sites below `SHARED_UNCACHED_SITE` a program shares by property name once its
 /// `UNIQUE_CACHE_SITES` run out: every named load, or every named store, of one atom past
@@ -141,6 +142,7 @@ pub(crate) const SHARED_UNCACHED_SITE: u16 = u16::MAX - 1;
 /// symbol constructors, whose `this` field adds went uncached.
 pub(crate) const NAME_SHARED_CACHE_SITES: u16 = 8192;
 /// The sites a program numbers one per instruction, below the name-shared ones.
+#[quench_macros::test_visible]
 pub(crate) const UNIQUE_CACHE_SITES: u16 = SHARED_UNCACHED_SITE - NAME_SHARED_CACHE_SITES;
 /// The realm index a global lexical declaration's slot holds while the active realm binds no
 /// binding of its name there (`GlobalDeclarations::slots`).
@@ -1422,6 +1424,7 @@ impl GlobalDeclarations {
     }
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub struct Function {
     pub parent: Option<u32>,
@@ -2026,6 +2029,7 @@ impl FactTables for ResidualProgram {
 /// receiver, so its receiver may be allocated already holding them (`vm::preshaped_receiver`);
 /// the `DefineField`s then find each in place, and the compiler skips the run where the receiver
 /// holds it (`Op::ConstantFieldsHeld`).
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ConstantField {
     pub(crate) atom: Atom,
@@ -2035,10 +2039,12 @@ pub(crate) struct ConstantField {
 /// The most leading constant fields a receiver is allocated holding (`vm::preshaped_receiver`):
 /// a longer run gives its first ones, and the compiler's skip over the run covers as many
 /// (`compile::class::emit_instance_fields`).
+#[quench_macros::test_visible]
 pub(crate) const PRESHAPED_FIELDS: usize = 16;
 
 /// The primitive a constant field holds; a string is named by its atom, whose string the VM
 /// keeps.
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum FieldConstant {
     Undefined,
@@ -4183,6 +4189,7 @@ pub(crate) struct ObjectSite {
 /// stack of values: a constant pushes its value, and an array or an object replaces the
 /// element or property values on top of the stack with a fresh container of them. A
 /// template's steps leave exactly one value, the literal.
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LiteralStep {
     Constant(u32),
@@ -4333,6 +4340,7 @@ binary_tags!(ProgramKind { Script = 0, Module = 1, Eval = 2, Wasm = 3 });
 /// own copy, static host text (an embedded library) the compiled source wrapped, or the text
 /// its compile-cache entry keeps after its encoding (`binary::append_kept_source`), read in
 /// place from the host's mapping.
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub(crate) enum SourceText {
     Shared(std::sync::Arc<str>),
@@ -4610,6 +4618,7 @@ fn ascii_prefix_len(bytes: &[u8]) -> Option<usize> {
 }
 
 /// Compiler source snapshot and wrapper origin, retained for diagnostics.
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub struct ProgramSource {
     pub(crate) text: SourceText,
@@ -4904,6 +4913,7 @@ impl CacheSiteCounts {
     }
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub struct ResidualProgram {
     pub specialized: bool,
@@ -4979,10 +4989,12 @@ pub type KeptBytes = std::rc::Rc<dyn AsRef<[u8]>>;
 /// That a program is valid without validating it: this build's compiler output, compiled and
 /// validated or decoded from its checksummed form by `Runtime::compile_entry`, which hands it
 /// to its embedder unchanged. A clone, which its owner may change, starts unproven.
+#[quench_macros::test_visible]
 #[derive(Debug, Default)]
 pub(crate) struct ValidationProof(std::cell::Cell<bool>);
 
 impl ValidationProof {
+    #[quench_macros::test_visible]
     pub(crate) fn holds(&self) -> bool {
         self.0.get()
     }
@@ -5427,7 +5439,8 @@ impl ResidualProgram {
     }
 
     /// Every function, compiled where its slot is not yet (tests).
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn compiled_functions(&self) -> impl Iterator<Item = &Function> {
         (0..self.function_count()).map(|index| self.function(index))
     }
@@ -5462,6 +5475,7 @@ impl ResidualProgram {
 
     /// This program as an application entry's cached form: its own atom ids, its source and a
     /// checksum (`binary::encode_trusted_program`). Every released record compiles first.
+    #[quench_macros::test_visible]
     pub(crate) fn encode_trusted(&self) -> Vec<u8> {
         binary::encode_trusted_program(self)
     }
@@ -5476,6 +5490,7 @@ impl ResidualProgram {
         binary::decode_trusted_program_interned(bytes, intern)
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn decode_trusted(bytes: KeptBytes) -> Result<Self, String> {
         let program = binary::decode_trusted_program(bytes)?;
         program.validated.establish();
@@ -5502,6 +5517,7 @@ impl ResidualProgram {
 
     /// Primes the loop decoding of every function record the program holds; a released
     /// record primes as it compiles again (`ResidualProgram::function`).
+    #[quench_macros::test_visible]
     pub(crate) fn prime_loop_decoding(&self) {
         for function in self.functions.iter().filter_map(FunctionSlot::record) {
             function.decoded.prime_loop(&function.code, &function.wide);

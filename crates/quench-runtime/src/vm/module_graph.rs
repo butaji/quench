@@ -290,6 +290,7 @@ fn same_static_module_binding(left: &StaticModuleValue, right: &StaticModuleValu
     }
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub(super) struct DynamicImportJob {
     pub(super) cache_key: String,

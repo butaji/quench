@@ -4,6 +4,7 @@ use super::*;
 
 impl Vm {
     /// ArrayAccumulation of a spread: each value `source` iterates is appended to literal `array`.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn spread_into_array(
         &mut self,
         p: &ResidualProgram,

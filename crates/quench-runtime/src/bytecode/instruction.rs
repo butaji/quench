@@ -952,6 +952,7 @@ impl Instr {
         Self::pack_immediate(op, value).is_some()
     }
 
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn new(op: Op, a: Register, b: Register, c: Register, imm: u32) -> Self {
         Self::try_new(op, a, b, c, imm).expect("instruction exceeds packed domain")
@@ -1016,6 +1017,7 @@ impl Instr {
         unsafe { std::mem::transmute::<u16, Op>((self.0 & ((1 << Self::OP_BITS) - 1)) as u16) }
     }
 
+    #[quench_macros::test_visible]
     #[inline]
     pub(crate) const fn a(self) -> u16 {
         if self.is_wide() {
@@ -1024,6 +1026,7 @@ impl Instr {
         Self::unpack_field(self.op(), 0, (self.0 >> Self::A_SHIFT) as u16)
     }
 
+    #[quench_macros::test_visible]
     #[inline]
     pub(crate) const fn b(self) -> u16 {
         if self.is_wide() {
@@ -1032,6 +1035,7 @@ impl Instr {
         Self::unpack_field(self.op(), 1, (self.0 >> Self::B_SHIFT) as u16)
     }
 
+    #[quench_macros::test_visible]
     #[inline]
     pub(crate) const fn c(self) -> u16 {
         if self.is_wide() {

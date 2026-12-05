@@ -4,9 +4,6 @@ use std::fmt;
 pub use crate::staged::value_encoding::*;
 
 mod distinct_heap;
-#[cfg(all(test, feature = "bench-primitives"))]
-#[path = "value/encoding_bench.rs"]
-mod encoding_bench;
 pub(crate) use distinct_heap::DistinctHeapPair;
 mod number_conversion;
 pub use crate::vm::operations::WORD32_SHIFT_MASK;
@@ -102,6 +99,7 @@ impl Value {
     }
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HeapReference {
     LegacySlot(u32),
@@ -592,6 +590,7 @@ impl Value {
         ((self.0 & TAG_MASK) == TAG_HEAP).then_some((self.0 & PAYLOAD_MASK) as u32)
     }
 
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn heap_reference(self) -> Option<HeapReference> {
         if self.0 & TAG_MASK != TAG_HEAP {

@@ -10,6 +10,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn clear_kept_objects(&mut self) {
         for (_, root) in self.kept_alive.drain() {
             self.heap.release_root(root);
