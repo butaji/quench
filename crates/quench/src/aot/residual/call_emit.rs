@@ -7,6 +7,14 @@ use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::RegisterWindow;
 
+/// The values a call passes: the registers of its window, or the arguments its function was called with (a forwarding
+/// call's, `f.apply(t, arguments)`), its saved parameters at its count.
+#[derive(Clone, Copy)]
+pub(super) enum Passed {
+    Window(RegisterWindow),
+    Forwarded(usize),
+}
+
 /// Bytes of the stack slot an argument's length is read from: the length is a 64-bit count.
 const LENGTH_SLOT_BYTES: u32 = 8;
 /// The alignment of that slot as a power of two: 2^3 bytes, a 64-bit word.
@@ -82,9 +90,21 @@ impl Emitter<'_, '_> {
         this: Option<ir::Value>,
         window: RegisterWindow,
     ) -> Result<Held, String> {
+        self.call_passing(state, function, (environment, this), Passed::Window(window))
+    }
+
+    /// A call of a known function with the values `passed`, its record where it is bound and its object where it takes
+    /// one (`call_function`).
+    pub(super) fn call_passing(
+        &mut self,
+        state: &[Val],
+        function: u32,
+        (environment, this): (Option<ir::Value>, Option<ir::Value>),
+        passed: Passed,
+    ) -> Result<Held, String> {
         self.note_call();
         let (index, signature) = self.declaration_of(function)?;
-        let arguments = self.call_arguments(state, function, environment, this, window)?;
+        let arguments = self.passed_arguments(state, function, (environment, this), passed)?;
         let name = self
             .b
             .func
@@ -138,6 +158,17 @@ impl Emitter<'_, '_> {
         this: Option<ir::Value>,
         window: RegisterWindow,
     ) -> Result<Vec<ir::Value>, String> {
+        self.passed_arguments(state, function, (environment, this), Passed::Window(window))
+    }
+
+    /// `call_arguments` of the values `passed`.
+    fn passed_arguments(
+        &mut self,
+        state: &[Val],
+        function: u32,
+        (environment, this): (Option<ir::Value>, Option<ir::Value>),
+        passed: Passed,
+    ) -> Result<Vec<ir::Value>, String> {
         let callee = self.callee(function)?;
         if self.module.analysis.facts.bound(function) != environment.is_some() {
             return Err("a call of a bound closure without its record".into());
@@ -154,17 +185,28 @@ impl Emitter<'_, '_> {
             {
                 continue;
             }
-            let held = match window.count > at as u16 {
-                true => {
-                    let kind = kinds::register(state, window.base + at as u16)?;
-                    let held = self.read(usize::from(window.base) + at, &kind);
-                    self.conform(held, &kind, param)?
-                }
-                false => Held::Known,
+            let held = match self.passed(state, passed, at)? {
+                Some((held, kind)) => self.conform(held, &kind, param)?,
+                None => Held::Known,
             };
             self.push_argument(&mut arguments, held, param)?;
         }
         Ok(arguments)
+    }
+
+    /// The value `passed` holds at positional argument `at`, with its kind; `None` past its count (`undefined`).
+    fn passed(&mut self, state: &[Val], passed: Passed, at: usize) -> Result<Option<(Held, Val)>, String> {
+        match passed {
+            Passed::Window(window) if window.count > at as u16 => {
+                let kind = kinds::register(state, window.base + at as u16)?;
+                Ok(Some((self.read(usize::from(window.base) + at, &kind), kind)))
+            }
+            Passed::Forwarded(count) if at < count => {
+                let kind = self.kinds.params.get(at).cloned().ok_or("an argument past the parameters")?;
+                Ok(Some((self.argument_held(at)?, kind)))
+            }
+            _ => Ok(None),
+        }
     }
 
     /// Appends the words `held` passes a parameter of kind `param` in.

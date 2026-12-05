@@ -518,7 +518,7 @@ impl Emitter<'_, '_> {
         };
         let (function, pc) = site;
         if shared && !self.guarded(at) {
-            let key = kinds::operand(&self.context(), state, instruction.operand_c())?;
+            let key = kinds::index_kind(kinds::operand(&self.context(), state, instruction.operand_c())?);
             return match key {
                 Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_) => {
                     self.unbounded_element_plan(at, instruction, site, &key)
@@ -529,16 +529,17 @@ impl Emitter<'_, '_> {
         // An index the relations of this point bound below the literal's length (`trails::in_bounds`).
         let bounded = self.guarded(at)
             || instruction.operand_c().register_index().is_some_and(|key| {
-                trails::in_bounds(state, &self.kinds.relations[at], key, (function, pc))
+                let holder = super::ops::holder(&self.context(), at, instruction.register_b());
+                trails::in_bounds(state, &self.kinds.relations[at], key, kinds::Bound { site: (function, pc), holder })
             });
         // A key that is an int32 in the literal's bounds or absent reads its element or `undefined` (`Val::Optional`).
         if let Ok(key @ Val::Optional(range, _)) =
-            kinds::operand(&self.context(), state, instruction.operand_c())
+            kinds::operand(&self.context(), state, instruction.operand_c()).map(kinds::index_kind)
         {
             return self.optional_element_plan(at, instruction, (function, pc), (&key, range));
         }
         // A Number key, or a growing array's int32 key no comparison bounded, is tested (`ops::element`).
-        match kinds::operand(&self.context(), state, instruction.operand_c()) {
+        match kinds::operand(&self.context(), state, instruction.operand_c()).map(kinds::index_kind) {
             Ok(key @ (Val::Number | Val::Real(..) | Val::Integer(_))) => {
                 return self.unbounded_element_plan(at, instruction, (function, pc), &key);
             }
@@ -811,7 +812,8 @@ impl Emitter<'_, '_> {
         (site, shared): ((u32, u32), bool),
         element: &Val,
     ) -> Result<Option<closed::ElementGrow>, String> {
-        if self.guarded(at) || (!shared && trails::in_bounds(state, &self.kinds.relations[at], instruction.register_c(), site)) {
+        let array = kinds::Bound { site, holder: super::ops::holder(&self.context(), at, instruction.register_b()) };
+        if self.guarded(at) || (!shared && trails::in_bounds(state, &self.kinds.relations[at], instruction.register_c(), array)) {
             return Ok(None);
         }
         let array = kinds::register(state, instruction.register_b())?;
@@ -871,14 +873,19 @@ impl Emitter<'_, '_> {
         receiver: u16,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let this = match kinds::register(state, receiver) {
+        let this = self.receiver_word(state, receiver);
+        self.call_function(state, function, environment, this, window)
+    }
+
+    /// The object word register `receiver` holds as a call's `this`; `None` where its kind is no object.
+    pub(super) fn receiver_word(&mut self, state: &[Val], receiver: u16) -> Option<ir::Value> {
+        match kinds::register(state, receiver) {
             Ok(kind) if kind.is_pointer() => match self.read(usize::from(receiver), &kind) {
                 Held::Pointer(value) => Some(value),
                 _ => None,
             },
             _ => None,
-        };
-        self.call_function(state, function, environment, this, window)
+        }
     }
 }
 

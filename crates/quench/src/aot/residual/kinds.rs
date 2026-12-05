@@ -8,7 +8,7 @@ use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_call_opcode, is_construct_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_call_opcode, is_construct_opcode, is_forwarding_call_opcode,
     is_define_array_element_opcode, is_jump_opcode, is_load_const_opcode, is_make_closure_opcode,
     is_return_opcode,
 };
@@ -16,6 +16,42 @@ use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::ResidualProgram;
 use std::rc::Rc;
+
+/// The one array a `Length` and a `Below` hold to: its literal's site, and the frame slot (a register or a local) that
+/// held it where its length was read (`ops::holder`). Two arrays of one site are told apart by the slot, which keeps
+/// the array until a write of the slot ends the bound (`unbind`); a length read through no slot holds to `UNHELD`,
+/// which no read's base matches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Bound {
+    pub(super) site: (u32, u32),
+    pub(super) holder: u16,
+}
+
+/// The holder of a length read through no frame slot (`Bound`).
+pub(super) const UNHELD: u16 = u16::MAX;
+
+/// Ends each bound of `state` that holds to frame slot `slot`, which an instruction rewrites: a `Below` index is then
+/// the int32 it is, a `Length` the count it was.
+pub(super) fn unbind(state: &mut [Val], slot: usize) {
+    for kind in state.iter_mut() {
+        *kind = match kind {
+            Val::Below(bound, range) if usize::from(bound.holder) == slot => Val::Int(*range),
+            Val::Length(bound) if usize::from(bound.holder) == slot => {
+                Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL))
+            }
+            _ => continue,
+        };
+    }
+}
+
+/// An element key's kind as a read of an array the key may not bound reads it: a `Below` index proves its own array's
+/// reads in bounds alone (`trails::in_bounds`), so of any other array it is the int32 it is.
+pub(super) fn index_kind(kind: Val) -> Val {
+    match kind {
+        Val::Below(_, range) => Val::Int(range),
+        kind => kind,
+    }
+}
 
 /// A register's value at one instruction, ordered by `join`.
 #[derive(Clone, Debug, PartialEq)]
@@ -124,12 +160,16 @@ pub(super) enum Val {
     /// `call` of `Function.prototype` read from closure `f`, a Static method no program writes: its call is `f`'s,
     /// with its first argument as `this` (`ops::call`).
     Invoke(u32),
-    /// The length of the array literal built at (function, pc) when it was read: an int32 at least 0. Arrays only
-    /// grow (a residual array is never shortened), so an index below it stays below the array's length.
-    Length((u32, u32)),
-    /// An int32 in this range, at least 0 and below a `Length` of the array literal at (function, pc): an index the
-    /// build proved in bounds at the comparison that bounded it (`ops::bounded`), so its element read needs no test.
-    Below((u32, u32), IntRange),
+    /// `apply` of `Function.prototype` read from closure `f`: a forwarding call (`f.apply(t, arguments)`) is `f`'s,
+    /// with `t` as `this` and the caller's arguments as its own (`ops::forwarding_call`).
+    Apply(u32),
+    /// The length of an array of the literal at `Bound::site` when it was read, from the frame slot `Bound::holder`:
+    /// an int32 at least 0. Arrays only grow (a residual array is never shortened), so an index below it stays below
+    /// that array's length.
+    Length(Bound),
+    /// An int32 in this range, at least 0 and below a `Length` of the array `Bound` names: an index the build proved
+    /// in bounds at the comparison that bounded it (`ops::bounded`), so a read of that array at it needs no test.
+    Below(Bound, IntRange),
     /// `push` of the array literal at (function, pc), a Static method: its call appends to the array, whose words
     /// then grow (`heap::Facts::grown`).
     Push((u32, u32)),
@@ -386,7 +426,7 @@ impl Val {
     pub(super) fn borrowed(&self) -> bool {
         match self {
             Self::LinePromise | Self::LineStep | Self::Line => true,
-            Self::Length(site) | Self::Below(site, _) => *site == super::stdin_lines::LINE_SITE,
+            Self::Length(bound) | Self::Below(bound, _) => bound.site == super::stdin_lines::LINE_SITE,
             _ => false,
         }
     }
@@ -435,6 +475,7 @@ impl Val {
                 | Self::Text(_)
                 | Self::Closure(_)
                 | Self::Invoke(_)
+                | Self::Apply(_)
                 | Self::Prototype(_)
                 | Self::Process
                 | Self::Math
@@ -467,6 +508,7 @@ impl Val {
             Self::Bool(value) => Some(*value),
             Self::Closure(_)
             | Self::Invoke(_)
+            | Self::Apply(_)
             | Self::Bound(_)
             | Self::Object(_)
             | Self::Union(_, false)
@@ -638,9 +680,9 @@ impl Val {
             // Booleans the build knows on different paths, or one it does not: a byte, 0 or 1.
             (Self::Bool(_) | Self::Boolean, Self::Bool(_) | Self::Boolean) => Self::Boolean,
             // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
-            (Self::Below(site, a), Self::Below(other, b)) if site == other => {
+            (Self::Below(bound, a), Self::Below(other, b)) if bound == other => {
                 let indices = IntRange::bounds(0, IntRange::FULL.max - 1).unwrap_or(IntRange::FULL);
-                Self::Below(*site, widen(*a, *b).intersect(indices).unwrap_or(indices))
+                Self::Below(*bound, widen(*a, *b).intersect(indices).unwrap_or(indices))
             }
             (left, right)
                 if left.rank() == Some(RANK_INT32) && right.rank() == Some(RANK_INT32) =>
@@ -926,7 +968,7 @@ pub(super) fn called(
         return Some(Vec::new());
     }
     match state.get(usize::from(instruction.register_b()))? {
-        Val::Closure(function) | Val::Bound(function) | Val::Invoke(function) => {
+        Val::Closure(function) | Val::Bound(function) | Val::Invoke(function) | Val::Apply(function) => {
             Some(vec![*function])
         }
         Val::Closures(functions, _) => Some(functions.to_vec()),
@@ -1110,7 +1152,6 @@ fn set_thresholds(program: &ResidualProgram) {
 pub(super) fn analyze(
     program: &mut ResidualProgram,
     stdin_alone: bool,
-    aligned: bool,
 ) -> Result<Analysis, String> {
     super::stdin_lines::begin(stdin_alone);
     set_thresholds(program);
@@ -1164,30 +1205,28 @@ pub(super) fn analyze(
         Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
         None => first,
     };
-    let mut solved = unfold_rounds(program, solved);
-    if aligned {
-        super::union::align_fields(&mut solved.facts, &solved.functions);
-    }
+    let solved = unfold_rounds(program, solved);
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
     Ok(solved)
 }
 
 /// `lower` of the analysis of the program `specialized` makes. Where the lowering declines a union whose classes keep
-/// a field at different places, the program is analyzed again with its layouts aligned (`analyze`'s `aligned`): a
-/// program that lowers as it is keeps its layout.
+/// a field at different places, the same analysis lowers again with its layouts aligned (`union::align_fields`): the
+/// layout is the one fact the alignment changes, so no solve runs twice. A program that lowers as it is keeps its
+/// layout.
 pub(super) fn lowered<T>(
-    specialized: impl Fn() -> Result<ResidualProgram, String>,
+    specialized: impl FnOnce() -> Result<ResidualProgram, String>,
     stdin_alone: bool,
     lower: impl Fn(&ResidualProgram, &Analysis) -> Result<T, String>,
 ) -> Result<T, String> {
     let mut program = specialized()?;
-    let analysis = analyze(&mut program, stdin_alone, false)?;
+    let mut analysis = analyze(&mut program, stdin_alone)?;
     match lower(&program, &analysis) {
         // A lowering that found a split field (`Analysis::split_fields`) asks for aligned layouts.
         Err(_) if analysis.split_fields.get() => {
-            let mut program = specialized()?;
-            let analysis = analyze(&mut program, stdin_alone, true)?;
+            super::union::align_fields(&mut analysis.facts, &analysis.functions);
+            analysis.split_fields.set(false);
             lower(&program, &analysis)
         }
         built => built,
@@ -1488,10 +1527,21 @@ fn join_group(
     })
 }
 
-/// Whether `callee`'s code reads its arguments (`ArgumentsLength`, `ArgumentGet`), so its count is a fact of each copy.
+/// Whether `callee` makes a closure whose prototype two replacements set to different objects (`Facts::clashed`).
+fn makes_clashed_class(bodies: &super::bodies::Bodies, facts: &super::heap::Facts, callee: u32) -> bool {
+    bodies
+        .code(callee)
+        .iter()
+        .any(|instruction| is_make_closure_opcode(*instruction) && facts.clashed.contains(&instruction.imm()))
+}
+
+/// Whether `callee`'s code reads its arguments (`ArgumentsLength`, `ArgumentGet`, a call that forwards them), so its
+/// count is a fact of each copy.
 fn reads_arguments(bodies: &super::bodies::Bodies, callee: u32) -> bool {
     bodies.code(callee).iter().any(|instruction| {
-        is_arguments_length_opcode(*instruction) || is_argument_get_opcode(*instruction)
+        is_arguments_length_opcode(*instruction)
+            || is_argument_get_opcode(*instruction)
+            || is_forwarding_call_opcode(*instruction)
     })
 }
 
@@ -1519,12 +1569,14 @@ fn group_sites(
     for (callee, arguments, this, site) in calls {
         let Some((caller, pc)) = *site else { continue };
         let reads = reads_arguments(bodies, *callee);
-        let needed = clashing(*callee) || (reads && varies(*callee));
+        let maker = makes_clashed_class(bodies, facts, *callee);
+        let needed = maker || clashing(*callee) || (reads && varies(*callee));
         if !needed || !copyable((program, bodies, facts), caller, *callee) {
             continue;
         }
         let count = if reads { arguments.len() } else { 0 };
-        let group = join_group(&mut groups, (*callee, count, this, arguments, (caller, pc)));
+        // A maker of a class whose prototype clashes runs as one copy per site: each makes a class of its own.
+        let group = if maker { (caller, pc) } else { join_group(&mut groups, (*callee, count, this, arguments, (caller, pc))) };
         let argc = reads.then(|| arguments.len() as u16);
         grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group, argc });
     }
@@ -1722,6 +1774,7 @@ fn solve(
                         None => None,
                     };
                     if let Some(slot) = slot {
+                        unbind(&mut caught, slot);
                         *caught
                             .get_mut(slot)
                             .ok_or("a thrown value past the frame")? = thrown;
@@ -2043,8 +2096,12 @@ pub(super) fn transfer(
         }
         // An indexed store (the catalog's element-store column).
         _ if instruction.op().stores_element() => {
-            super::heap::store_element(cx, state, rels, instruction, &mut out.facts)?;
+            super::heap::store_element(cx, (pc, state), rels, instruction, &mut out.facts)?;
             return Ok(None);
+        }
+        _ if is_forwarding_call_opcode(instruction) => {
+            super::heap::called_out(cx, state, &mut out.facts);
+            super::ops::forwarding_call(cx, state, pc, instruction, out)?
         }
         _ if is_call_opcode(instruction) => {
             super::heap::called_out(cx, state, &mut out.facts);
@@ -2075,6 +2132,8 @@ pub(super) fn transfer(
         }
     };
     // A returning instruction defines its result register too: a row's step writes it there, and the return reads it.
+    // The write ends the bounds that held to the register's last value.
+    unbind(state, usize::from(instruction.result_register()));
     *state
         .get_mut(usize::from(instruction.result_register()))
         .ok_or("a result past the frame")? = value.clone();
@@ -2110,10 +2169,12 @@ fn local(
         .then(|| instruction.optional_register_b())
         .flatten()
     {
+        unbind(state, usize::from(result));
         *state
             .get_mut(usize::from(result))
             .ok_or("a result past the frame")? = value.clone();
     }
+    unbind(state, cx.registers + slot);
     *state
         .get_mut(cx.registers + slot)
         .ok_or("a local past the frame")? = value;

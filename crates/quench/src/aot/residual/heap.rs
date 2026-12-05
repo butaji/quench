@@ -36,6 +36,10 @@ pub(super) struct Facts {
     /// the prototype the constructor was made with, whose next link is `Object.prototype`. The entry past every class
     /// is `Object.prototype`'s, whose methods are those the program stores there (`object_prototype`).
     pub(super) protos: Vec<Val>,
+    /// Each class whose prototype two replacements set to different objects: one closure the maker makes per call
+    /// (`Class.create`'s), whose calls the analysis then copies per site so each makes a class of its own
+    /// (`kinds::group_sites`).
+    pub(super) clashed: Vec<u32>,
     /// Each class's fields its prototype holds `null` for (`C.prototype.f = null`): a field of the class whose
     /// every object starts with `null` there, which its construction writes, until its own store shadows it.
     pub(super) defaults: Vec<Vec<u32>>,
@@ -88,6 +92,7 @@ impl Facts {
             classes: vec![Vec::new(); classes],
             methods: vec![Vec::new(); classes + 1],
             protos: vec![Val::Unset; classes + 1],
+            clashed: Vec::new(),
             defaults: vec![Vec::new(); classes],
             arrays: Vec::new(),
             statics: vec![Vec::new(); functions + super::ops::INTRINSICS.len() + 1],
@@ -190,35 +195,36 @@ impl Facts {
     }
 
     /// The closure method `atom` of `class` is, where its prototype chain holds one: its prototype's own methods, then
-    /// each next link's (`protos`), ending at `Object.prototype`'s.
+    /// each next link's (`protos`), ending at `Object.prototype`'s. A link that is an object (a prototype replaced by
+    /// a literal, `C.prototype = { m: function () {} }`) holds its own fields first: a closure there is the method.
     pub(super) fn method(&self, class: u32, atom: u32) -> Option<&Val> {
-        self.find_link(class, |at| {
-            self.methods
-                .get(at as usize)?
-                .iter()
-                .find(|(method, _)| *method == atom)
-                .map(|(_, kind)| kind)
+        self.find_link(class, |at, object| {
+            let own = object.then(|| self.field(at, atom)).flatten().map(|(_, kind)| kind);
+            own.filter(|kind| matches!(kind, Val::Closure(_))).or_else(|| {
+                self.methods.get(at as usize)?.iter().find(|(method, _)| *method == atom).map(|(_, kind)| kind)
+            })
         })
     }
 
     /// Whether a link of `class`'s prototype chain holds field `atom` (`field`), which an object of `class` reads.
     pub(super) fn inherits_field(&self, class: u32, atom: u32) -> bool {
-        self.find_link(class, |at| self.field(at, atom)).is_some()
+        self.find_link(class, |at, _| self.field(at, atom)).is_some()
     }
 
     /// The first link of `class`'s prototype chain `find` answers for: each link is a prototype (`prototype`), then the
-    /// next link (`protos`), ending at `Object.prototype`'s. A chain is at most every class long.
-    fn find_link<T>(&self, class: u32, find: impl Fn(u32) -> Option<T>) -> Option<T> {
-        let mut at = class;
+    /// next link (`protos`), ending at `Object.prototype`'s. `find` learns whether the link is an object (another
+    /// link's replacement), whose own fields it holds. A chain is at most every class long.
+    fn find_link<T>(&self, class: u32, find: impl Fn(u32, bool) -> Option<T>) -> Option<T> {
+        let (mut at, mut object) = (class, false);
         for _ in 0..self.methods.len() {
             at = self.prototype(at);
-            if let Some(found) = find(at) {
+            if let Some(found) = find(at, object) {
                 return Some(found);
             }
-            at = match self.protos.get(at as usize)? {
+            (at, object) = match self.protos.get(at as usize)? {
                 _ if at == self.object_prototype() => return None,
-                Val::Object(next) => *next,
-                _ => self.object_prototype(),
+                Val::Object(next) => (*next, true),
+                _ => (self.object_prototype(), false),
             };
         }
         None
@@ -252,7 +258,12 @@ impl Facts {
                 *proto = joined;
                 Ok(())
             }
-            other => Err(format!("a prototype replaced by {other:?}")),
+            other => {
+                if !self.clashed.contains(&class) {
+                    self.clashed.push(class);
+                }
+                Err(format!("a prototype replaced by {other:?}"))
+            }
         }
     }
 
@@ -442,6 +453,7 @@ pub(super) fn store_capture(
         return Err("a capture store of a union's method".into());
     }
     if let Some(home) = capture_home(cx, instruction) {
+        super::kinds::unbind(state, home);
         state[home] = value.clone();
     }
     let scopes = scopes(cx.facts, cx.function, instruction.capture_depth());
@@ -458,20 +470,30 @@ fn forget_captures(cx: &Context<'_>, state: &mut [Val]) {
     let start =
         cx.registers + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals);
     let end = field_homes(cx);
-    for home in state.iter_mut().take(end).skip(start) {
-        *home = Val::Top;
+    for home in start..end.min(state.len()) {
+        super::kinds::unbind(state, home);
+        state[home] = Val::Top;
     }
 }
 
 /// A call or construction leaves this activation: what it wrote of `this` is published first (`publish`), as the
 /// callee may read it, and what it knew of its captures and `this`'s fields is what the heap holds after it.
 pub(super) fn called_out(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts) {
+    // A call may pop any array a `pop` shrinks (`Facts::popped`): no bound of one holds past it.
+    for kind in state.iter_mut() {
+        let holder = match kind {
+            Val::Below(bound, _) | Val::Length(bound) if facts.popped.contains(&bound.site) => bound.holder,
+            _ => continue,
+        };
+        super::kinds::unbind(std::slice::from_mut(kind), usize::from(holder));
+    }
     publish(cx, state, facts);
     forget_captures(cx, state);
     let Some(class) = this_class(cx) else {
         return;
     };
     for (at, atom) in cx.bodies.this_fields(cx.function).iter().enumerate() {
+        super::kinds::unbind(state, field_homes(cx) + 2 * at);
         if let Some(home) = state.get_mut(field_homes(cx) + 2 * at) {
             *home = facts
                 .field(class, *atom)
@@ -787,6 +809,8 @@ pub(super) fn store_field(
     let atom = instruction.atom_index();
     if !matches!(value, Val::Method(_)) {
         if let Some(home) = this_home(cx, atom) {
+            // The store ends the bounds that held to the field's last value.
+            super::kinds::unbind(state, home);
             // A store through `this` is the field's value from here on, published where another can read it.
             if this_atom(instruction).is_some() {
                 state[home] = value;
@@ -894,7 +918,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         },
         // An array literal's length, and its `push`, a Static method of the array.
         Val::Array(function, pc) => match cx.program.atoms.get(atom as usize) {
-            Some("length") => Ok(Val::Length((*function, *pc))),
+            Some("length") => Ok(Val::Length(super::kinds::Bound { site: (*function, *pc), holder: super::kinds::UNHELD })),
             Some("push") => Ok(Val::Push((*function, *pc))),
             Some("pop") => Ok(Val::Pop((*function, *pc))),
             Some("join") => Ok(Val::Join((*function, *pc))),
@@ -946,7 +970,7 @@ pub(super) fn define_element(
 /// comparison bounded below its length), so the store replaces a present element and never adds one.
 pub(super) fn store_element(
     cx: &Context<'_>,
-    state: &[Val],
+    (pc, state): (usize, &[Val]),
     rels: &LeTable,
     instruction: WideInstruction,
     facts: &mut Facts,
@@ -962,6 +986,7 @@ pub(super) fn store_element(
         Val::Unset => return Ok(()),
         other => return Err(format!("an element store into {other:?}")),
     };
+    let array = super::kinds::Bound { site, holder: super::ops::holder(cx, pc, instruction.register_b()) };
     // A store into a growing array (or a literal of no elements, which a store grows as a push does) joins its value
     // into the array's values; at a key no comparison bounded below its length, it may land past the end, whose edge
     // grows the array with holes (`Edge::ArrayReserve`), each `undefined`.
@@ -970,7 +995,7 @@ pub(super) fn store_element(
         let key = instruction.register_c();
         let past = match register(state, key)? {
             Val::Unset => return Ok(()),
-            _ if !shared && trails::in_bounds(state, rels, key, site) => false,
+            _ if !shared && trails::in_bounds(state, rels, key, array) => false,
             Val::Int(range) | Val::Integer(range) if range.min >= 0 => true,
             other => {
                 return Err(format!(
@@ -1003,7 +1028,7 @@ pub(super) fn store_element(
     let key = instruction.register_c();
     let (low, high) = match register(state, key)? {
         Val::Unset => return Ok(()),
-        kind if trails::in_bounds(state, rels, key, site) => {
+        kind if trails::in_bounds(state, rels, key, array) => {
             let range = kind.range().ok_or("a bounded index of no range")?;
             (range.min.max(0) as usize, length.saturating_sub(1))
         }
