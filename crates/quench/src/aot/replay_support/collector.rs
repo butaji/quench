@@ -93,10 +93,10 @@ struct Heap {
     cursor: [usize; KINDS],
     end: [usize; KINDS],
     /// Bytes handed out since the last collection (the free cells its sweep left, which allocation reuses first, then
-    /// each page taken), and the bytes past `LEAST_BUDGET` that start the next one: 0 at the start, so the heap's
-    /// record is all zero and costs the image no bytes.
-    taken: usize,
-    over_least: usize,
+    /// each page taken) less the budget's bytes past `LEAST_BUDGET`, as a signed count: the next collection starts
+    /// where it reaches `LEAST_BUDGET`, one compare with a constant on each page taken (`budget_spent`). 0 at the
+    /// start, so the heap's record is all zero and costs the image no bytes.
+    spent: isize,
     /// The bytes the marking found live.
     live: usize,
     /// The frame of the residual entry, the last frame the marking reads; the image's root table.
@@ -116,8 +116,7 @@ static mut HEAP: Heap = Heap {
     pool: 0,
     cursor: [0; KINDS],
     end: [0; KINDS],
-    taken: 0,
-    over_least: 0,
+    spent: 0,
     live: 0,
     stack_base: 0,
     roots: core::ptr::null(),
@@ -257,11 +256,8 @@ impl Heap {
             if self.take_run(class) {
                 return;
             }
-            if collects && self.taken >= LEAST_BUDGET + self.over_least {
-                self.collect();
-                if self.take_run(class) {
-                    return;
-                }
+            if self.budget_spent() && self.collect_where(collects) && self.take_run(class) {
+                return;
             }
             let page = self.take_page();
             *self.kinds.add(self.page_index(page)) = class as u8;
@@ -289,13 +285,33 @@ impl Heap {
         }
     }
 
+    /// Whether the pages taken since the last collection reach its budget (`spent`).
+    fn budget_spent(&self) -> bool {
+        self.spent >= LEAST_BUDGET as isize
+    }
+
+    /// Collects where `collects`, once the budget is spent (`budget_spent`), and says whether it did. Out of line and
+    /// cold, so the allocation's test is the one compare of `spent` with a constant: folded into the caller, the
+    /// compiler joins it with `collects` into a flag computed on every refill.
+    ///
+    /// # Safety
+    /// As `collect`.
+    #[cold]
+    #[inline(never)]
+    unsafe fn collect_where(&mut self, collects: bool) -> bool {
+        if collects {
+            unsafe { self.collect() };
+        }
+        collects
+    }
+
     /// A page: from the pool, or the heap's top.
     ///
     /// # Safety
     /// The run's one thread owns the heap.
     unsafe fn take_page(&mut self) -> usize {
         unsafe {
-            self.taken += PAGE_BYTES;
+            self.spent += PAGE_BYTES as isize;
             if self.pool != 0 {
                 let page = self.pool;
                 self.pool = *(page as *const usize);
@@ -331,10 +347,10 @@ impl Heap {
             if self.base == 0 {
                 self.reserve();
             }
-            if collects && self.taken >= LEAST_BUDGET + self.over_least {
-                self.collect();
+            if self.budget_spent() {
+                self.collect_where(collects);
             }
-            self.taken += pages << PAGE_SHIFT;
+            self.spent += (pages << PAGE_SHIFT) as isize;
             let start = self.take_span(pages);
             let first = self.page_index(start);
             *self.kinds.add(first) = if scanned { PAGE_LARGE } else { PAGE_LARGE_BYTES };
@@ -371,9 +387,10 @@ impl Heap {
             }
             let (region, region_top) = super::arena::live_range();
             self.mark_range(region, region_top);
-            self.taken = 0;
+            // The next budget is the bytes the marking found live, at least `LEAST_BUDGET`: what lies past it starts
+            // the count negative, and the free cells the sweep leaves count as handed out.
+            self.spent = -(self.live.saturating_sub(LEAST_BUDGET) as isize);
             self.sweep();
-            self.over_least = self.live.saturating_sub(LEAST_BUDGET);
         }
     }
 
