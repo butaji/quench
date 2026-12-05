@@ -76,6 +76,13 @@ pub const RESIDUAL_UNFOLD_ROUNDS: usize = 2;
 /// bounded into their literals; four leave a margin.
 pub const RESIDUAL_THRESHOLD_ROUNDS: usize = 4;
 
+/// The fewest classes a residual method call on a union dispatches through a table of its methods by the class word
+/// (`aot::residual::union_emit::table_dispatch`) rather than comparing the class word with each class. Two classes are
+/// one compare, cheaper than the indirect call; from three the chain loses. Measured on x86_64 (4 cores, Linux 6.18,
+/// pinned medians of 15 interleaved runs, 2026-12-05): richards' four-class `run` call 79.7k -> 87.8k with the table
+/// from three classes and 85.6k from two; deltablue 94.2k -> 95.3k from three and 92.1k from two.
+pub const RESIDUAL_TABLE_DISPATCH_CLASSES: usize = 3;
+
 /// Parts per thousand, the unit of a prior's share.
 pub const PER_MILLE: u64 = 1000;
 

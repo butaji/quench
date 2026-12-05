@@ -1,10 +1,10 @@
 //! The call sites of compiled functions, as a residual image's site table holds them (`aot::residual::unwind`):
 //! for each function its span (its code's bytes, and whether it keeps a frame record), then each call site that
 //! catches or may collect: its return address's offset, its handler's, the stack pointer's distance below the frame
-//! pointer and the count of its roots. Past the entries, each site's roots in the sites' order, a 32-bit word each:
-//! its frame slot's offset from the stack pointer at the call (Cranelift's stack map), which the collector reads
-//! (`collector`). A root is one word, not an entry: they are most of the table (richards, 2026-12-05: 984 roots of
-//! 59 sites, 23.6 of the table's 26 KB as entries).
+//! pointer and the count of its root words. Past the entries, each site's roots in the sites' order: a bitmap of the
+//! word slots above the stack pointer at the call (Cranelift's stack map), bit `i` of word `w` the slot at
+//! `(w * 32 + i) * ROOT_SLOT_BYTES`, which the collector reads (`collector`). A bitmap, not an offset per root: the
+//! roots were most of the table (richards, 2026-12-05: 987 roots of 60 sites, 3.9 of the table's 6.4 KB).
 use cranelift_codegen::{CompiledCode, MachExceptionHandler};
 
 /// The first word of a span entry (`unwind::SPAN`), and a site's handler where it catches nothing.
@@ -12,6 +12,8 @@ pub const SPAN: u32 = u32::MAX;
 /// The bytes of the table's header (the entry count) and of one entry (a function's address and four words).
 pub const HEADER_BYTES: usize = 8;
 pub const ENTRY_BYTES: usize = 24;
+/// The bytes of a root slot, the unit of a site's root bitmap: a word.
+pub const ROOT_SLOT_BYTES: u32 = 8;
 
 /// What a function's compiled code says of its frames.
 #[derive(Clone, Debug, Default)]
@@ -22,13 +24,15 @@ pub struct CodeSites {
     /// distance below the frame pointer at the call.
     pub sites: Vec<(u32, u32, u32)>,
     /// Each call site that may collect: its return address's offset, the stack pointer's distance below the frame
-    /// pointer at the call, and its roots' frame slots, as offsets from that stack pointer.
+    /// pointer at the call, and its roots' frame slots, as offsets from that stack pointer (each a whole slot,
+    /// `ROOT_SLOT_BYTES`).
     pub roots: Vec<(u32, u32, Vec<u32>)>,
 }
 
 impl CodeSites {
     /// The sites of `compiled`: a call with a default handler catches; any other call site is passed by its frame
-    /// record. `None` where a catching site has no frame offset or names a handler other than a default.
+    /// record. `None` where a catching site has no frame offset or names a handler other than a default, or a root
+    /// is no whole slot.
     pub fn of(compiled: &CompiledCode) -> Option<Self> {
         let mut sites = Vec::new();
         for site in compiled.buffer.call_sites() {
@@ -43,12 +47,15 @@ impl CodeSites {
             }
             sites.push((site.ret_addr, target.as_offset(), site.frame_offset?));
         }
-        let roots = compiled
+        let roots: Vec<(u32, u32, Vec<u32>)> = compiled
             .buffer
             .user_stack_maps()
             .iter()
             .map(|(ret, frame, map)| (*ret, *frame, map.entries().map(|(_, offset)| offset).collect()))
             .collect();
+        if roots.iter().flat_map(|root| &root.2).any(|offset| offset % ROOT_SLOT_BYTES != 0) {
+            return None;
+        }
         Some(Self {
             roots,
             bytes: u32::try_from(compiled.code_buffer().len()).ok()?,
@@ -96,8 +103,21 @@ fn function_entries(function: u32, sites: &CodeSites, (entries, roots): (&mut Ve
         let (handler, frame) = site.map_or((SPAN, 0), |site| (site.1, site.2));
         let root = sites.roots.iter().find(|root| root.0 == ret);
         let frame = root.map_or(frame, |root| root.1);
-        let slots = root.map_or(&[][..], |root| &root.2[..]);
-        entries.push((function, [ret, handler, frame, slots.len() as u32]));
-        roots.extend_from_slice(slots);
+        let bitmap = slot_bitmap(root.map_or(&[][..], |root| &root.2[..]));
+        entries.push((function, [ret, handler, frame, bitmap.len() as u32]));
+        roots.extend(bitmap);
     }
+}
+
+/// The bitmap of root `offsets` (whole slots, `CodeSites::of`): bit `i` of word `w` is the slot `w * 32 + i`.
+fn slot_bitmap(offsets: &[u32]) -> Vec<u32> {
+    let mut words = Vec::new();
+    for slot in offsets.iter().map(|offset| offset / ROOT_SLOT_BYTES) {
+        let word = (slot / u32::BITS) as usize;
+        if words.len() <= word {
+            words.resize(word + 1, 0);
+        }
+        words[word] |= 1 << (slot % u32::BITS);
+    }
+    words
 }

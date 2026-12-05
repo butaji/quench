@@ -212,7 +212,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         kinds::transfer(
             &self.context(),
             pc,
-            self.code[pc],
+            (self.code[pc], Operation::<u64, ()>::of(self.code[pc].split_return().0).as_ref()),
             &mut state,
             &self.kinds.relations[pc],
             &mut scratch,

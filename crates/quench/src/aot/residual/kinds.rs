@@ -7,6 +7,7 @@ use super::trails::{self, LeTable};
 use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
+use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning_residual::{
     is_argument_get_opcode, is_arguments_length_opcode, is_call_opcode, is_construct_opcode, is_forwarding_call_opcode,
     is_define_array_element_opcode, is_jump_opcode, is_load_const_opcode, is_make_closure_opcode,
@@ -278,6 +279,7 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
     if a.contains(b) {
         return a;
     }
+    super::reuse::note(|reads| reads.widened = true);
     let hull = a.join(b);
     // A bound that grew stops first at the nearest int32 constant of the program past it (widening with
     // thresholds): a join of the constants a program passes (ids, sizes) keeps their hull, which an index into a
@@ -620,12 +622,10 @@ impl Val {
         match (self, other) {
             (Self::Unset, value) | (value, Self::Unset) => value.clone(),
             (left, right) if left == right => left.clone(),
-            (left, right) if optional(left, right, widen).is_some() => {
-                optional(left, right, widen).unwrap_or(Self::Top)
-            }
-            (left, right) if number_optional(left, right).is_some() => {
-                number_optional(left, right).unwrap_or(Self::Top)
-            }
+            // Two int32 ranges meet no arm before their ranks' (`integers`).
+            (Self::Int(_), Self::Int(_)) => integers(self, other, widen),
+            (left, right) if let Some(joined) = optional(left, right, widen) => joined,
+            (left, right) if let Some(joined) = number_optional(left, right) => joined,
             // `undefined` joined into `null` or an object kind is a word 0 too, read only where it reads as `null` does.
             (left, right)
                 if left.nullish() && right.nullish() && (left.undefined() || right.undefined()) =>
@@ -689,13 +689,9 @@ impl Val {
             {
                 integers(left, right, widen)
             }
-            (left, right) if integer_hull(left, right, widen).is_some() => {
-                integer_hull(left, right, widen).unwrap_or(Self::Top)
-            }
+            (left, right) if let Some(joined) = integer_hull(left, right, widen) => joined,
             // Intervals join as their hull: a Number bounded by both (an int32 bounds as its own value).
-            (left, right) if super::reals::hull(left, right).is_some() => {
-                super::reals::hull(left, right).unwrap_or(Self::Top)
-            }
+            (left, right) if let Some(joined) = super::reals::hull(left, right) => joined,
             (left, right) => match (left.objects(), right.objects(), left.rank(), right.rank()) {
                 (Some(a), Some(b), ..) => super::union::union(a, b),
                 (_, _, Some(a), Some(b)) => Self::of_rank(a.max(b)),
@@ -1091,6 +1087,12 @@ const MOST_ROUNDS: usize = 64;
 const EXACT_ARGUMENT_ROUNDS: usize = 4;
 
 std::thread_local! {
+    /// The state values `analyze`'s solves may still visit before the compile declines
+    /// (`tier_policy::RESIDUAL_WORK_PER_INSTRUCTION`).
+    static WORK_LEFT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+    /// The most state values one function's solve may hold, a value per slot per pc
+    /// (`tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION`).
+    static STATE_LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
     /// The thresholds a widening bound stops at (`widened`), sorted, set by `analyze` for its run: every int32
     /// constant of the program, and the ones it compares a value with (`compared_constants`), which the late rounds of
     /// a solve keep (`LATE_WIDENING`).
@@ -1159,6 +1161,15 @@ pub(super) fn analyze(
 ) -> Result<Analysis, String> {
     super::stdin_lines::begin(stdin_alone);
     set_thresholds(program);
+    let instructions: usize = (0..program.function_count())
+        .map(|index| program.function(index).instructions().count())
+        .sum();
+    WORK_LEFT.with(|left| {
+        left.set(instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION)
+    });
+    STATE_LIMIT.with(|limit| {
+        limit.set(instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION)
+    });
     // The names the program reads that the residual does not hold (`ops::host_name`): the engine's realm, asked once
     // at this edge, proves which of them no binding holds.
     let mut read: Vec<u32> = (0..program.function_count())
@@ -1194,6 +1205,7 @@ pub(super) fn analyze(
         let bodies = super::bodies::Bodies::of(program, &clones).unrolled(program);
         match analyze_bodies(program, bodies, &mut splits) {
             Ok(analysis) => break analysis,
+            Err(reason) if exhausted() => return Err(reason),
             Err(reason) => {
                 splits.retain(|split| !clones.contains(split));
                 let copies = super::bodies::copies_of(&clones).len() + super::bodies::copies_of(&splits).len();
@@ -1305,6 +1317,11 @@ fn analyze_bodies(
         let solved = solve_round((program, &bodies), &mut functions, &facts, &mut out, &mut reuse, (splits, round < EXACT_ARGUMENT_ROUNDS))?;
         let calls = std::mem::take(&mut out.calls);
         let entered = enter_calls((program, &bodies, entry, &out.facts), &mut functions, calls, (splits, round < EXACT_ARGUMENT_ROUNDS), &mut reuse)?;
+        // Past the exact rounds, a clash that names a copy the bodies lack decides the retry over copies (`analyze`):
+        // the rounds left would settle kinds it discards.
+        if round >= EXACT_ARGUMENT_ROUNDS && bodies.lacks_copy(splits) {
+            return Err("calls of a function clash: each site takes a copy".into());
+        }
         let mut changed = solved || entered;
         super::union::link_arrays(&functions, &mut out.facts);
         changed |= out.facts != facts;
@@ -1334,6 +1351,22 @@ fn analyze_bodies(
     // The refusals of the last round, where it holds any, name what kept the kinds from settling as well.
     refused(&functions)?;
     Err("the kinds did not settle".into())
+}
+
+/// Takes `values` from the analysis's work budget, or declines the compile once it is spent.
+fn spend(values: usize) -> Result<(), String> {
+    WORK_LEFT.with(|left| match left.get().checked_sub(values as u64) {
+        Some(rest) => Ok(left.set(rest)),
+        None => {
+            left.set(0);
+            Err("the analysis spent its work budget".into())
+        }
+    })
+}
+
+/// Whether the analysis has spent its work budget (`spend`).
+fn exhausted() -> bool {
+    WORK_LEFT.with(std::cell::Cell::get) == 0
 }
 
 /// Every refusal of the settled `functions` at once (`FunctionKinds::refusals`), so one compile names each blocker.
@@ -1379,7 +1412,7 @@ fn enter_calls(
 }
 
 /// Solves each reached function once, in order, over the round's `facts`: a function none of whose inputs changed
-/// since its last solve takes that solve's kinds and calls (`reuse::Reuse`).
+/// since its last solve takes that solve's kinds and calls (`reuse::Reuse`). Whether any solve changed its function.
 fn solve_round(
     (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
     functions: &mut [Option<FunctionKinds>],
@@ -1418,10 +1451,9 @@ fn solve_pass(
             continue;
         }
         let first = out.calls.len();
-        super::heap::take_class_reads();
-        super::heap::take_array_reads();
+        super::reuse::take_reads();
         let mut solved = solve((program, bodies), index, current, functions, facts, out)?;
-        let (classes, arrays) = (super::heap::take_class_reads(), super::heap::take_array_reads());
+        let reads = super::reuse::take_reads();
         // A late round widens what a function answers against its last answer, as it widens its joins: a recursion
         // whose result grows a step a round (`1 + f(tail)`) would otherwise never settle.
         if LATE_WIDENING.with(std::cell::Cell::get) {
@@ -1430,7 +1462,7 @@ fn solve_pass(
         }
         // The solve read the signatures as they stood before its own: a change of its own is one it did not read.
         let signed = (&solved.returns, &solved.throws) != (&current.returns, &current.throws);
-        reuse.keep(index, (facts, bodies.captures(index as u32)), &solved, (out.calls[first..].to_vec(), classes, arrays));
+        reuse.keep(index, (facts, bodies.captures(index as u32)), &solved, (out.calls[first..].to_vec(), reads));
         if signed {
             reuse.signature_changed(index);
         }
@@ -1792,6 +1824,11 @@ fn solve(
                 .store_env(index as u32, usize::from(argument), param);
         }
     }
+    let held = (code.len() * entry.len()) as u64;
+    if held > STATE_LIMIT.with(std::cell::Cell::get) {
+        WORK_LEFT.with(|left| left.set(0));
+        return Err(format!("function {index}'s states would hold {held} values, past the program's budget"));
+    }
     let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
     let mut tables = vec![LeTable::default(); code.len()];
     let mut heads = trails::Heads::new(code, trails::indexed_keys(&cx, code));
@@ -1800,13 +1837,16 @@ fn solve(
     let mut work = Worklist::starting(code.len());
     let mut refusals = Vec::new();
     states[0] = Some(entry);
+    // The point's state the instruction steps, and the one it started from: buffers each step refills.
+    let (mut state, mut before) = (Vec::new(), Vec::new());
     while let Some(pc) = work.pop() {
-        let mut state = states[pc]
-            .clone()
-            .ok_or("an unreached instruction was queued")?;
+        state.clone_from(states[pc].as_ref().ok_or("an unreached instruction was queued")?);
+        spend(state.len())?;
         // What the instruction may raise goes to the handler that protects it, with the state before it, or leaves
         // the function.
-        let thrown = match raised(&cx, &state, pc, code[pc]) {
+        // The staged operation the record performs, decoded once for the step (`Operation::of`).
+        let operation = Operation::<u64, ()>::of(code[pc].split_return().0);
+        let thrown = match raised(&cx, &state, pc, (code[pc], operation.as_ref())) {
             Ok(thrown) => thrown,
             Err(reason) => {
                 refusals.push(format!("{reason} (function {index} pc {pc})"));
@@ -1864,12 +1904,12 @@ fn solve(
         }
         let mut rels = tables[pc].clone();
         // Only a point that holds rows settles them, so only it keeps the state it started from.
-        let before = if rels.is_empty() {
-            Vec::new()
+        if rels.is_empty() {
+            before.clear();
         } else {
-            state.clone()
-        };
-        let returned = match transfer(&cx, pc, code[pc], &mut state, &rels, out) {
+            before.clone_from(&state);
+        }
+        let returned = match transfer(&cx, pc, (code[pc], operation.as_ref()), &mut state, &rels, out) {
             Ok(returned) => returned,
             Err(reason) => {
                 let name = function
@@ -2050,7 +2090,7 @@ pub(super) fn is_int32(number: f64) -> bool {
 pub(super) fn transfer(
     cx: &Context<'_>,
     pc: usize,
-    instruction: WideInstruction,
+    (instruction, performed): (WideInstruction, Option<&Operation<u64, ()>>),
     state: &mut [Val],
     rels: &LeTable,
     out: &mut Out,
@@ -2102,6 +2142,7 @@ pub(super) fn transfer(
             other => Err(format!("a branch on {other:?}")),
         };
     }
+    let compare_jump = matches!(performed, Some(Operation::CompareJump { .. }));
     // A constant array's elements are its program constants' kinds, joined as its definitions are (`heap::define_constants`).
     if let Some((_, quench_runtime::staged::Allocation::ConstArray { constant, count })) =
         quench_runtime::staged::Allocation::decode(instruction, &[])
@@ -2110,7 +2151,7 @@ pub(super) fn transfer(
     }
     // RequireObjectCoercible guards its operand and writes no result (its result register is a real register, 0):
     // an operand proved present folds away (`Emitter::decided`); any other may be `null` or `undefined`, which declines.
-    if quench_runtime::staged::meaning::is_require_object_coercible(instruction) {
+    if matches!(performed, Some(Operation::RequireObjectCoercible { .. })) {
         return match register(state, instruction.register_b())? {
             Val::Unset => Ok(None),
             kind if present(&kind) => Ok(None),
@@ -2118,7 +2159,7 @@ pub(super) fn transfer(
         };
     }
     // An iteration of standard input's lines (`stdin_lines::transfer`).
-    match super::stdin_lines::transfer(instruction, state)? {
+    match super::stdin_lines::transfer(performed, instruction, state)? {
         Some(Some(value)) => {
             *state
                 .get_mut(usize::from(instruction.result_register()))
@@ -2128,15 +2169,13 @@ pub(super) fn transfer(
         Some(None) => return Ok(None),
         None => {}
     }
-    super::heap::observe_identity(cx, state, instruction, &mut out.facts)?;
+    super::heap::observe_identity(cx, state, (instruction, compare_jump), &mut out.facts)?;
     let value = match instruction.op() {
         _ if is_return_opcode(instruction) => {
             return Ok(Some(register(state, instruction.register_a())?));
         }
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
-        _ if quench_runtime::staged::Operation::<u64, ()>::is_throw(instruction) => {
-            return Ok(None);
-        }
+        _ if matches!(performed, Some(Operation::Throw { .. })) => return Ok(None),
         _ if is_jump_opcode(instruction) => return Ok(None),
         // A branch table (a dense `switch`) picks its entry by its int32 selector (`ops::value`'s case slot).
         _ if instruction.op().control_flow_layout()
@@ -2148,7 +2187,7 @@ pub(super) fn transfer(
                 other => Err(format!("a branch table on {other:?}")),
             };
         }
-        _ if quench_runtime::staged::meaning::is_jump_binary_false(instruction) => {
+        _ if compare_jump => {
             let operator = instruction.binary_operator_field();
             let (left, right) = (
                 operand(cx, state, instruction.operand_b())?,
@@ -2193,7 +2232,7 @@ pub(super) fn transfer(
             super::heap::define_literal(cx, pc, state, instruction, &mut out.facts)?
         }
         _ => {
-            let value = super::ops::value(cx, pc, instruction, state, rels)?;
+            let value = super::ops::value(cx, (pc, performed), instruction, state, rels)?;
             match super::heap::this_atom(instruction) {
                 Some(atom) => super::heap::forwarded(cx, state, atom, value),
                 None => value,
@@ -2308,10 +2347,10 @@ fn raised(
     cx: &Context<'_>,
     state: &[Val],
     pc: usize,
-    instruction: WideInstruction,
+    (instruction, operation): (WideInstruction, Option<&Operation<u64, ()>>),
 ) -> Result<Option<Val>, String> {
     let instruction = instruction.split_return().0;
-    if quench_runtime::staged::Operation::<u64, ()>::is_throw(instruction) {
+    if matches!(operation, Some(Operation::Throw { .. })) {
         return match register(state, instruction.register_a())? {
             Val::Failure => Ok(Some(Val::Failure)),
             Val::Unset => Ok(None),

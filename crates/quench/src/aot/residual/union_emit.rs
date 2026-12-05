@@ -16,7 +16,7 @@ use quench_layers::engine::closed_code::{
 };
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
 use quench_runtime::staged::sealed;
-use quench_runtime::vm::tier_policy::POLYMORPHISM;
+use quench_runtime::vm::tier_policy::RESIDUAL_TABLE_DISPATCH_CLASSES;
 
 /// The widest span of class numbers one dispatch table covers (and, shifted, the bound of its lowest class, whose
 /// bias is a load displacement).
@@ -101,12 +101,11 @@ impl Emitter<'_, '_> {
         Ok(self.merged(merge, &returns))
     }
 
-    /// A method call on a union of more than `POLYMORPHISM` classes whose methods are called alike (one signature,
-    /// the same parameters and return, no record, no handler to land in): one indirect call through a table of the
-    /// methods indexed by the class word, where a compare chain would test the classes one by one. The classes with
-    /// no method are tested first (`throw_arms`), so the table holds only the classes that have one. `None` where the
-    /// targets differ or are few, so the dispatch compares: a small union's indirect call goes to a target that
-    /// alternates, which the branch predictor misses, while each compare's direct call is predicted.
+    /// A method call on a union of at least `RESIDUAL_TABLE_DISPATCH_CLASSES` classes whose methods are called alike
+    /// (one signature, the same parameters and return, no record, no handler to land in): one indirect call through a
+    /// table of the methods indexed by the class word, where a compare chain would test the classes one by one. The
+    /// classes with no method are tested first (`throw_arms`), so the table holds only the classes that have one.
+    /// `None` where the targets differ or are fewer, so the dispatch compares.
     /// Where every class's method is one function, the call is that function's direct call: the class needs no table.
     fn table_dispatch(
         &mut self,
@@ -195,7 +194,7 @@ impl Emitter<'_, '_> {
         }
         // Every class must hold its class word: a class the union tells apart last needs none (`tag`).
         let tagged = targets.iter().all(|target| self.module.analysis.is_tagged(target.class()));
-        if targets.len() <= POLYMORPHISM || !tagged {
+        if targets.len() < RESIDUAL_TABLE_DISPATCH_CLASSES || !tagged {
             return Ok(None);
         }
         if !calls.iter().all(|(_, function)| self.alike(first, *function)) {

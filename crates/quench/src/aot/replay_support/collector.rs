@@ -68,6 +68,9 @@ const PAGE_MARK_WORDS: usize = PAGE_BYTES / WORD_BYTES / BITMAP_WORD_BITS;
 
 /// The sweep: free runs and the pool rebuilt from the marks.
 mod sweep;
+/// The cells of a page: how many, and which one holds an address.
+mod cells;
+use cells::{KIND_CELLS, KIND_RECIPROCALS, RECIPROCAL_SHIFT, cells};
 
 /// The collector's state: the reservation and its tables, the free lists and the roots. One thread owns it.
 struct Heap {
@@ -90,9 +93,10 @@ struct Heap {
     cursor: [usize; KINDS],
     end: [usize; KINDS],
     /// Bytes handed out since the last collection (the free cells its sweep left, which allocation reuses first, then
-    /// each page taken), and the bytes that start the next one.
+    /// each page taken), and the bytes past `LEAST_BUDGET` that start the next one: 0 at the start, so the heap's
+    /// record is all zero and costs the image no bytes.
     taken: usize,
-    budget: usize,
+    over_least: usize,
     /// The bytes the marking found live.
     live: usize,
     /// The frame of the residual entry, the last frame the marking reads; the image's root table.
@@ -113,7 +117,7 @@ static mut HEAP: Heap = Heap {
     cursor: [0; KINDS],
     end: [0; KINDS],
     taken: 0,
-    budget: LEAST_BUDGET,
+    over_least: 0,
     live: 0,
     stack_base: 0,
     roots: core::ptr::null(),
@@ -253,7 +257,7 @@ impl Heap {
             if self.take_run(class) {
                 return;
             }
-            if collects && self.taken >= self.budget {
+            if collects && self.taken >= LEAST_BUDGET + self.over_least {
                 self.collect();
                 if self.take_run(class) {
                     return;
@@ -327,7 +331,7 @@ impl Heap {
             if self.base == 0 {
                 self.reserve();
             }
-            if collects && self.taken >= self.budget {
+            if collects && self.taken >= LEAST_BUDGET + self.over_least {
                 self.collect();
             }
             self.taken += pages << PAGE_SHIFT;
@@ -369,7 +373,7 @@ impl Heap {
             self.mark_range(region, region_top);
             self.taken = 0;
             self.sweep();
-            self.budget = self.live.max(LEAST_BUDGET);
+            self.over_least = self.live.saturating_sub(LEAST_BUDGET);
         }
     }
 
@@ -447,9 +451,11 @@ impl Heap {
                     Some((page_start, (*self.spans.add(page) as usize) << PAGE_SHIFT, kind == PAGE_LARGE))
                 }
                 class => {
-                    let size = class_bytes(usize::from(class));
-                    let cell = (address - page_start).checked_div(size)?;
-                    (cell < cells(size)).then_some((page_start + cell * size, size, usize::from(class) < CLASSES))
+                    let kind = usize::from(class);
+                    let offset = (address - page_start) as u64;
+                    let cell = (offset * KIND_RECIPROCALS.get(kind)? >> RECIPROCAL_SHIFT) as usize;
+                    let size = class_bytes(kind);
+                    (cell < *KIND_CELLS.get(kind)?).then_some((page_start + cell * size, size, kind < CLASSES))
                 }
             }
         }
@@ -472,9 +478,4 @@ pub(super) unsafe fn clear(cell: usize, size: usize) {
 /// The cell bytes of class `class`, a class index (either half of `KINDS`).
 pub(super) fn class_bytes(class: usize) -> usize {
     KIND_BYTES.get(class).copied().unwrap_or(SMALL_MOST)
-}
-
-/// The cells of `size` bytes a page holds.
-fn cells(size: usize) -> usize {
-    PAGE_BYTES.checked_div(size).unwrap_or(0)
 }

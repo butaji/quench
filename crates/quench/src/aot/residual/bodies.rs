@@ -149,6 +149,11 @@ impl Bodies {
         self.origin[function as usize] as usize
     }
 
+    /// Whether `splits` names a call site these bodies run as no copy of (`clones`).
+    pub(super) fn lacks_copy(&self, splits: &[Specialized]) -> bool {
+        splits.iter().any(|split| !self.clones.contains(split))
+    }
+
     /// Each specialized copy (`copies`, not the closures a copy makes) with the program function it copies.
     pub(super) fn copy_origins(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         (self.own..self.own + self.copies.len())
