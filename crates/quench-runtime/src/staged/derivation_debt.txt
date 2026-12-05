@@ -1,7 +1,7 @@
 # Derivation debt: each place a tier decides an opcode's meaning outside its staged row
 # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are
 # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 409
+# total 408
 ../../quench-bjit/stencils/call_rows.rs fn:stencil_hand 9
 ../../quench-bjit/stencils/environment_rows.rs Operation:GlobalWrite 2
 ../../quench-bjit/stencils/environment_rows.rs Operation:LoadCapture 1
@@ -207,7 +207,6 @@
 ../../quench-runtime-engine/src/dispatch_fast/vm_steps.rs fn:lane_* 3
 ../../quench-runtime-engine/src/dispatch_fast/wasm_instance.rs fn:lane_* 2
 ../../quench-runtime-engine/src/string_case_derivation.rs Meaning:StringCaseIndex 1
-../../quench/src/aot/image.rs fn:lane_* 1
 bytecode/validate.rs is:is_call_with_eval_flags 2
 bytecode/validate/domains.rs is:is_relocatable_local_access 2
 staged/alias_pins.rs Operation:BranchTable 1

@@ -84,7 +84,12 @@ pub(super) fn stage_image(
     let restored = strict && startup_held.is_some();
     // The heaps the image starts from: each saved run's, else the startup snapshot's.
     let heaps = start_heaps(startup_held, &saved);
-    let lane_opcodes = lane_opcodes_of(&heaps, !saved.is_empty());
+    // An image with saved runs installs the lane rows of the opcodes its saved heaps hold: the set of
+    // the opcodes each heap recorded where it was saved (`prefix::HeldOperations`).
+    let lane_opcodes = (!saved.is_empty()).then(|| {
+        heaps.iter().flat_map(|heap| heap.2.iter().copied()).collect::<std::collections::BTreeSet<u16>>()
+            .into_iter().collect::<Vec<u16>>()
+    });
     append_image_flags(&inputs, &saved, lane_opcodes.as_deref(), restored, graph)?;
     // An image that starts from a saved heap (a saved run's, or the startup snapshot's) starts
     // from the operations that heap holds, and the builders of the builtins its program may
@@ -106,23 +111,6 @@ fn append_image_flags(
         .and_then(|mut catalog| catalog.write_all(format!("{}const MAKES_CODE: bool = {};\nconst RUNS_WASM: bool = {};\nconst RESTORED: bool = {restored};\nconst REACHES_INTL: bool = {};\n",
             resumes_at_rest(saved, lane_opcodes), makes_code(graph), runs_wasm(graph), reaches_intl(graph)).as_bytes()))
         .map_err(|error| error.to_string())
-}
-
-/// The opcodes the saved heaps' programs hold, sorted and without repeats, when the image has saved
-/// runs (`saved`): its lane rows are installed for them.
-// HAND-WRITTEN [lane handler]
-// Why: a lane handler that collects the saved heaps' opcodes by hand to choose which lane rows install.
-// Delete by: the image takes its installed row list from a staged row query at publish, deleting this handler.
-fn lane_opcodes_of(heaps: &[super::prefix::HeldOperations], saved: bool) -> Option<Vec<u16>> {
-    saved.then(|| {
-        let mut opcodes: Vec<u16> = heaps
-            .iter()
-            .flat_map(|heap| heap.2.iter().copied())
-            .collect();
-        opcodes.sort_unstable();
-        opcodes.dedup();
-        opcodes
-    })
 }
 
 /// The host operations the image keeps: those of the saved heaps, the builders of the builtins its
