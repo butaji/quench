@@ -48,7 +48,7 @@ impl<const K: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8> Cons
 /// The supernode: the first constituent's step, then the second's where the first continues at NEXT; any other
 /// outcome of the first leaves as it is.
 #[inline(always)]
-pub(crate) fn run<First: Constituent, Second: Constituent>(s: S) -> Out {
+pub(crate) fn fuse<First: Constituent, Second: Constituent>(s: S) -> Out {
     match First::step(s) {
         Out::Next(s) => Second::step(s),
         stopped => stopped,

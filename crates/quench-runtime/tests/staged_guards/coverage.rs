@@ -715,11 +715,22 @@ fn stencil_rows_reach_their_step_through_own_helpers_only_when_every_route_is_st
         stencil_functions_staged(code, &Default::default()),
         [true, true, false, false, true]
     );
+    // A macro's template rows (`fn $name`) are no callees of each other: each runs what it calls.
+    let templates = "fn helper() { step_of::<1, _, _>(a, b, c) }\n\
+        macro_rules! a { () => { fn $name() { helper() } } }\n\
+        macro_rules! b { () => { fn $name() { word_at(1) } } }\n";
+    assert_eq!(
+        stencil_functions_staged(templates, &Default::default()),
+        [true, true, false]
+    );
 }
 
 /// Whether `body` calls the function `name` (`name(`, or `name::<..>(`), at an identifier boundary
-/// and not as a method.
+/// and not as a method. A macro's template function (`fn $name`) has no name to call it by.
 fn calls_function(body: &str, name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
     body.match_indices(name).any(|(at, _)| {
         if body[..at].ends_with(|c: char| ident_char(c) || c == '.') {
             return false;
