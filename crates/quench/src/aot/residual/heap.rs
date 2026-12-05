@@ -305,6 +305,7 @@ impl Facts {
 
     /// The kind of every value the array literal at `site` grows by, where a `push` grows it.
     pub(super) fn grown(&self, site: (u32, u32)) -> Option<&Val> {
+        super::reuse::note(|reads| reads.array(site));
         self.grown
             .iter()
             .find(|(at, _)| *at == site)
