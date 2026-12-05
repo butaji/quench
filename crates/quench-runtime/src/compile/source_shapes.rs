@@ -38,14 +38,16 @@ pub(super) fn closure_reads_of(
                 None => capture_layout::InstanceInitializer::Known(None),
             })
             .collect();
-        let dynamic_scopes = if names_private_members {
-            vec![true; facts.len()]
+        // A function without an entry reads as dynamic (`closure_reads`): an empty table marks
+        // every scope.
+        let dynamic_scopes: &[bool] = if names_private_members {
+            &[]
         } else {
-            reachable.to_vec()
+            reachable
         };
         std::rc::Rc::new(capture_layout::closure_reads(
             facts,
-            &dynamic_scopes,
+            dynamic_scopes,
             &initializers,
         ))
     })

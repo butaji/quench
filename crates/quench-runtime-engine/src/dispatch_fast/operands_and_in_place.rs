@@ -164,34 +164,42 @@ unsafe fn clone_window_environment(
     source: Value,
     plan: u32,
 ) -> bool {
-    let Some(function) = vm
-        .lane_stack
-        .top_frame()
-        .map(|activation| activation.function())
-    else {
-        return false;
-    };
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let body = code.function(function as usize);
-    let Some(clone) = body.environment_clones.get(plan as usize) else {
-        return false;
-    };
-    // It checks the environment before it allocates the copy, so an error leaves the activation for
-    // the general path to raise it from.
-    let Ok(environment) = vm.iteration_environment(
-        source,
-        unsafe { (*cx).program },
-        function,
-        &clone.fresh,
-        body.environment_clones.resets(clone),
-    ) else {
+    // SAFETY: `cx` is the running lane's context (this function's contract).
+    let Some(environment) = (unsafe { iteration_copy(cx, vm, source, plan) }) else {
         return false;
     };
     note_allocation(vm);
     // SAFETY: `entries` is the window's first register (this function's contract).
     unsafe { write_iteration_window(vm, entries, environment) };
     true
+}
+
+/// The iteration copy of `source` under the running activation's environment clone `plan`, or
+/// `None` when the activation has no such clone or its environment fails the check.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn iteration_copy(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    source: Value,
+    plan: u32,
+) -> Option<Value> {
+    let function = vm.lane_stack.top_frame()?.function();
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let body = code.function(function as usize);
+    let clone = body.environment_clones.get(plan as usize)?;
+    // It checks the environment before it allocates the copy, so an error leaves the activation for
+    // the general path to raise it from.
+    vm.iteration_environment(
+        source,
+        unsafe { (*cx).program },
+        function,
+        &clone.fresh,
+        body.environment_clones.resets(clone),
+    )
+    .ok()
 }
 
 /// Writes the iteration copy `environment` into the window at `entries`, with the copy's slot storage

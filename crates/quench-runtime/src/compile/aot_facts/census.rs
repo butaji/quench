@@ -3,6 +3,7 @@
 
 use super::flow::FunctionFlow;
 use super::value::{Fact, Key, Origin, PrototypeBase};
+use crate::bitset::BitSet;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The most closures a method read's closed set may hold (`candidates`): a test per arm.
@@ -17,8 +18,8 @@ pub(super) struct Census {
     writes: BTreeMap<Key, (u32, Fact)>,
     /// Whether a write the analysis cannot follow reaches the globals.
     global_wild: bool,
-    /// Per function, whether a write it cannot follow reaches its own slots.
-    wild_owner: Vec<bool>,
+    /// The functions no write it cannot follow reaches the slots of; any other function is wild.
+    calm_owners: BitSet,
     /// Whether a store through a key the analysis cannot name may write a named property.
     member_wild: bool,
     /// Per named property, the closures its stores of closures write: a method read's closed set of callees.
@@ -41,7 +42,7 @@ impl Census {
             members_on: BTreeMap::new(),
             writes,
             global_wild: flows.iter().any(|flow| flow.global_wild),
-            wild_owner: flows.iter().map(|flow| flow.wild_owner).collect(),
+            calm_owners: BitSet::from_fn(flows.len(), |owner| !flows[owner].wild_owner),
         };
         census.record_method_stores(flows);
         census
@@ -110,7 +111,7 @@ impl Census {
     fn single(&self, key: Key) -> Option<u32> {
         let wild = match key {
             Key::Global(_) => self.global_wild,
-            Key::Slot { owner, .. } => self.wild_owner.get(owner as usize).copied().unwrap_or(true),
+            Key::Slot { owner, .. } => !self.calm_owners.contains(owner as usize),
             Key::Member(_) => self.member_wild,
             Key::MemberOn { .. } | Key::Return(_) | Key::Element(_) => return None,
         };

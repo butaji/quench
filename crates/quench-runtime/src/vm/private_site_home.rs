@@ -22,6 +22,7 @@
 //! code can see, disables only the sites of its own names.
 
 use super::{Atom, ProgramId, ResidualProgram, Value, Vm};
+use crate::bitset::BitSet;
 use crate::heap::PrivateBrand;
 use rustc_hash::FxHashMap;
 
@@ -68,9 +69,9 @@ pub struct PrivateClasses {
     homes: FxHashMap<Value, u32>,
     /// The class id each registered name belongs to, or `SHARED_NAME`.
     owners: FxHashMap<Atom, u32>,
-    /// Per atom: whether its name belongs to a class evaluated once (`owners`), the one word
-    /// a site's shape-alone answer reads.
-    unique: Vec<bool>,
+    /// The atoms whose names belong to a class evaluated once (`owners`): the one bit a
+    /// site's shape-alone answer reads.
+    unique: BitSet,
 }
 
 crate::snapshot::snap_struct!(PrivateClasses {
@@ -114,7 +115,7 @@ impl PrivateClasses {
                     .flatten()
                 {
                     self.owners.insert(name, SHARED_NAME);
-                    self.unique[name as usize] = false;
+                    self.unique.remove(name as usize);
                 }
                 homes.for_each(|home| {
                     self.homes.remove(&home);
@@ -137,18 +138,14 @@ impl PrivateClasses {
             std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(class);
                 names.push(name);
-                let index = name as usize;
-                if self.unique.len() <= index {
-                    self.unique.resize(index + 1, false);
-                }
-                self.unique[index] = true;
+                self.unique.insert_growing(name as usize);
                 true
             }
             std::collections::hash_map::Entry::Occupied(mut entry) => {
                 let owner = *entry.get();
                 if owner != class && owner != SHARED_NAME {
                     entry.insert(SHARED_NAME);
-                    self.unique[name as usize] = false;
+                    self.unique.remove(name as usize);
                 }
                 owner == class
             }
@@ -163,7 +160,7 @@ impl PrivateClasses {
             .insert(name, SHARED_NAME)
             .is_some_and(|owner| owner != SHARED_NAME)
         {
-            self.unique[name as usize] = false;
+            self.unique.remove(name as usize);
         }
     }
 
@@ -172,7 +169,7 @@ impl PrivateClasses {
     /// one, then answers from the receiver's shape alone.
     #[inline(always)]
     pub fn unique_name(&self, name: Atom) -> bool {
-        self.unique.get(name as usize).is_some_and(|unique| *unique)
+        self.unique.contains(name as usize)
     }
 
     /// Drops the homes `live` reports freed: no site meets them again, and a cell that takes

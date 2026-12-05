@@ -2,6 +2,7 @@
 //! every tag, with the function records left in the encoding's region until their first read.
 
 use super::*;
+use crate::compile::replay::RewriteRanges;
 
 /// How a decoder reads atoms (`AtomEncoding`).
 pub(super) enum ReadAtoms<'a> {
@@ -303,8 +304,6 @@ fn assemble_program(
     encoded_records: Option<std::rc::Rc<crate::bytecode::EncodedRecords>>,
     deferred_rewrites: Vec<u32>,
 ) -> crate::bytecode::ResidualProgram {
-    let rewrite_room = tables.rewrite_room;
-    let chunk_room = tables.chunk_room;
     let mut program = crate::bytecode::ResidualProgram {
         specialized: head.specialized, kind: head.kind, module_requests: head.module_requests,
         module_imports: head.module_imports, module_link_plan: head.module_link_plan,
@@ -314,12 +313,12 @@ fn assemble_program(
         method_arguments: tables.method_arguments.into(), field_sites: tables.field_sites.into(),
         object_sites: tables.object_sites.into(), regexp_literal_sites: tables.regexp_literal_sites.into(),
         literal_templates: tables.literal_templates.into(), superinstructions: tables.superinstructions.into(),
-        rewrite_ranges: crate::compile::replay::RewriteRanges::new(tables.rewrite_room.is_some(), deferred_rewrites),
+        rewrite_ranges: RewriteRanges::new(tables.rewrite_room.is_some(), deferred_rewrites),
         replay: None, first_call_scopes: tables.first_call_scopes, encoded_records,
         validated: Default::default(), undefined_constant: Default::default(),
         load_encoding: Default::default(), closure_reads: tables.closure_reads, wasm_lazy: None,
     };
-    restore_rooms(&mut program, rewrite_room, chunk_room.as_ref());
+    restore_rooms(&mut program, tables.rewrite_room, tables.chunk_room.as_ref());
     program
 }
 

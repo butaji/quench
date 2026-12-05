@@ -3,6 +3,7 @@
 //! (`replay_support::arena`), or keeps an object it builds once in its frame (`Emitter::allocate`).
 use super::heap::{Facts, written_object};
 use super::kinds::{FunctionKinds, Val};
+use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{ImmediateRole, Traits, WideInstruction};
 
 /// Marks each function that owns the objects it and its callees allocate: one that constructs,
@@ -36,9 +37,9 @@ pub(super) fn mark_regions(
         .map(|(index, kinds)| function_calls(bodies, index as u32, kinds, facts))
         .collect();
     let pushes = close_pushes(&calls);
-    for (kinds, pushes) in functions.iter_mut().zip(pushes) {
+    for (index, kinds) in functions.iter_mut().enumerate() {
         if let Some(kinds) = kinds {
-            kinds.region &= !pushes;
+            kinds.region &= !pushes.contains(index);
         }
     }
 }
@@ -176,21 +177,18 @@ fn method_callees(
 
 /// Closes the pushing flags over the callees: a function pushes when it does itself, when it may call anything
 /// while some function pushes, or when one of its callees pushes.
-fn close_pushes(calls: &[PushCalls]) -> Vec<bool> {
-    let mut pushes: Vec<bool> = calls.iter().map(|(push, ..)| *push).collect();
+fn close_pushes(calls: &[PushCalls]) -> BitSet {
+    let mut pushes = BitSet::from_fn(calls.len(), |index| calls[index].0);
     loop {
-        let anyone = pushes.iter().any(|push| *push);
-        let next: Vec<bool> = calls
-            .iter()
-            .zip(&pushes)
-            .map(|((_, callees, any), push)| {
-                *push
-                    || (*any && anyone)
-                    || callees
-                        .iter()
-                        .any(|callee| pushes.get(*callee as usize) == Some(&true))
-            })
-            .collect();
+        let anyone = pushes.iter().next().is_some();
+        let next = BitSet::from_fn(calls.len(), |index| {
+            let (_, callees, any) = &calls[index];
+            pushes.contains(index)
+                || (*any && anyone)
+                || callees
+                    .iter()
+                    .any(|callee| pushes.contains(*callee as usize))
+        });
         if next == pushes {
             return pushes;
         }

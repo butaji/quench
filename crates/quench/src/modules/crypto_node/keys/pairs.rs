@@ -12,7 +12,7 @@ use crate::modules::crypto_node::hash::digest_by_name;
 use crate::modules::crypto_node::{
     callback_argument, complete, errors, object_argument, string_argument,
 };
-use crate::modules::js::{Context, Outcome, arg, is_undefined, put};
+use crate::modules::js::{Context, Outcome, THIRD_ARGUMENT, arg, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 
@@ -165,7 +165,11 @@ pub(crate) fn generate_key_pair_sync(c: &mut Context<'_>, _: RootId, args: &[Roo
 
 /// `crypto.generateKeyPair(type[, options], callback)`.
 pub(crate) fn generate_key_pair(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (key_type, mut options, mut callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (key_type, mut options, mut callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     if c.is_callable_rooted(options)? {
         callback = options;
         options = c.undefined();

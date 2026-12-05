@@ -215,6 +215,20 @@ fn promoted_local_registers(
     local_registers
 }
 
+/// The local slot of each local name, its position in `locals`; a function past the slot limit is rejected.
+fn local_slot_map(owner: &mut Compiler<'_>, locals: &[Atom]) -> Rc<FxHashMap<Atom, u16>> {
+    if locals.len() > usize::from(u16::MAX) {
+        owner.reject(Span::default(), "function exceeds the local-slot limit");
+    }
+    Rc::new(
+        locals
+            .iter()
+            .enumerate()
+            .map(|(slot, atom)| (*atom, slot as u16))
+            .collect(),
+    )
+}
+
 impl<'a, 'b> FunctionCompiler<'a, 'b> {
     pub(super) fn new(
         owner: &'a mut Compiler<'b>,
@@ -232,16 +246,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         promoted_local_slots: &[u16],
         clobbered_local_slots: &[u16],
     ) -> Self {
-        if locals.len() > usize::from(u16::MAX) {
-            owner.reject(Span::default(), "function exceeds the local-slot limit");
-        }
-        let local_slots = Rc::new(
-            locals
-                .iter()
-                .enumerate()
-                .map(|(slot, atom)| (*atom, slot as u16))
-                .collect(),
-        );
+        let local_slots = local_slot_map(owner, &locals);
         let local_registers = promoted_local_registers(owner, locals.len(), promoted_local_slots);
         let mut clobbered_locals = vec![false; locals.len()];
         for &slot in clobbered_local_slots {

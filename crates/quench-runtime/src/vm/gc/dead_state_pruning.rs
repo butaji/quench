@@ -9,11 +9,9 @@ impl Vm {
     /// or activation can run any more, with their constants and caches. Runs
     /// after a full collection, when only live cells remain in the heap.
     pub(super) fn reclaim_unreferenced_programs(&mut self) {
-        let mut referenced = vec![false; self.programs.len()];
+        let mut referenced = crate::bitset::BitSet::new(self.programs.len());
         let mut reference = |program: ProgramId| {
-            if let Some(slot) = referenced.get_mut(program.raw() as usize) {
-                *slot = true;
-            }
+            referenced.checked_insert(program.raw() as usize);
         };
         reference(ProgramId::MAIN);
         reference(self.active_program);

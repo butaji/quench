@@ -331,51 +331,25 @@ impl FrameRecord {
     /// for itself (the operation's field and binding site, the capture cache,
     /// the `with` base) is not kept.
     pub(in crate::vm) fn capture(frame: Box<Frame>) -> Box<Self> {
-        let Frame {
-            context,
-            reflected_parameters,
-            original_arguments,
-            program,
-            function,
-            pc,
-            env,
-            this,
-            locals,
-            dynamic_bindings,
-            captured,
-            registers,
-            active_iterators,
-            with_objects,
-            pc_is_resume: _,
-            source_field: _,
-            binding_site_pc: _,
-            initialized_registers: _,
-            capture_cache: _,
-            with_base: _,
-            js_jit_interpreter_started: _,
-            fixed_this,
-            js_jit_skip_entry_once,
-        } = *frame;
-        let cold = FrameCold {
-            reflected_parameters,
-            original_arguments,
-            dynamic_bindings,
-            with_objects,
-            binding_site_pc: None,
-        }
-        .boxed();
         Box::new(Self {
-            receiver: this.to_bits(),
-            context,
-            cold,
-            pc,
-            env,
-            locals,
-            captured,
-            active_iterators,
-            js_jit_skip_entry_once,
-            fixed_this,
-            ..Self::at_rest(program, function, registers)
+            receiver: frame.this.to_bits(),
+            context: frame.context,
+            cold: FrameCold {
+                reflected_parameters: frame.reflected_parameters,
+                original_arguments: frame.original_arguments,
+                dynamic_bindings: frame.dynamic_bindings,
+                with_objects: frame.with_objects,
+                binding_site_pc: None,
+            }
+            .boxed(),
+            pc: frame.pc,
+            env: frame.env,
+            locals: frame.locals,
+            captured: frame.captured,
+            active_iterators: frame.active_iterators,
+            js_jit_skip_entry_once: frame.js_jit_skip_entry_once,
+            fixed_this: frame.fixed_this,
+            ..Self::at_rest(frame.program, frame.function, frame.registers)
         })
     }
 
@@ -393,58 +367,31 @@ impl FrameRecord {
     /// no run reads its values again.
     pub(in crate::vm) fn into_buffers(self: Box<Self>, with_base: usize) -> Box<Frame> {
         let this = self.this();
-        let Self {
-            receiver: _,
-            context,
-            cold,
-            program,
-            function,
-            pc,
-            env,
-            locals,
-            captured,
-            registers,
-            active_iterators,
-            traces_live: _,
-            suspended_epoch: _,
-            suspension_live: _,
-            window_plan: _,
-            js_jit_skip_entry_once,
-            environment_window: _,
-            resuming_generator: _,
-            fixed_this,
-        } = *self;
-        let FrameCold {
-            reflected_parameters,
-            original_arguments,
-            dynamic_bindings,
-            with_objects,
-            binding_site_pc: _,
-        } = FrameCold::unbox(cold);
+        let cold = FrameCold::unbox(self.cold);
         Box::new(Frame {
-            context,
-            reflected_parameters,
-            original_arguments,
-            program,
-            function,
-            pc,
+            context: self.context,
+            reflected_parameters: cold.reflected_parameters,
+            original_arguments: cold.original_arguments,
+            program: self.program,
+            function: self.function,
+            pc: self.pc,
             pc_is_resume: true,
-            js_jit_skip_entry_once,
+            js_jit_skip_entry_once: self.js_jit_skip_entry_once,
             source_field: None,
             binding_site_pc: None,
-            env,
+            env: self.env,
             this,
-            locals,
-            dynamic_bindings,
-            captured,
-            initialized_registers: registers.len(),
-            registers,
+            locals: self.locals,
+            dynamic_bindings: cold.dynamic_bindings,
+            captured: self.captured,
+            initialized_registers: self.registers.len(),
+            registers: self.registers,
             capture_cache: CaptureCache::default(),
-            active_iterators,
-            with_objects,
+            active_iterators: self.active_iterators,
+            with_objects: cold.with_objects,
             with_base,
             js_jit_interpreter_started: None,
-            fixed_this,
+            fixed_this: self.fixed_this,
         })
     }
 

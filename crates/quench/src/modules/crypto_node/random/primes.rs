@@ -7,7 +7,7 @@ use crate::modules::crypto_node::{
     Completion, array_buffer, buffer_bytes, callback_argument, complete_as, integer_argument,
     object_argument, option,
 };
-use crate::modules::js::{Context, Outcome, arg, get, is_undefined};
+use crate::modules::js::{Context, Outcome, THIRD_ARGUMENT, arg, get, is_undefined};
 use openssl::bn::{BigNum, BigNumContext};
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -68,7 +68,7 @@ fn trailing_callback(
         let undefined = c.undefined();
         return Ok((first, vec![arg(c, args, 0), undefined]));
     }
-    let callback = arg(c, args, 2);
+    let callback = arg(c, args, THIRD_ARGUMENT);
     let callback = callback_argument(c, callback, "callback")?;
     Ok((callback, vec![arg(c, args, 0), first]))
 }

@@ -8,7 +8,7 @@ use crate::modules::crypto_node::{
     random, string_argument, string_bytes,
 };
 use crate::modules::crypto_secret_material::Material;
-use crate::modules::js::{Context, Outcome, arg, get, is_string};
+use crate::modules::js::{Context, Outcome, THIRD_ARGUMENT, arg, get, is_string};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 
@@ -104,7 +104,11 @@ pub(crate) fn generate_key_sync(c: &mut Context<'_>, _: RootId, args: &[RootId])
 
 /// `crypto.generateKey(type, options, callback)`.
 pub(crate) fn generate_key(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (key_type, mut options, mut callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (key_type, mut options, mut callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     if c.is_callable_rooted(options)? {
         callback = options;
         options = c.undefined();

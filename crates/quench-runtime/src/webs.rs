@@ -8,7 +8,7 @@
 //!   rows (`bitset::BitRows`): each row kills and generates its own bits, and control goes to a
 //!   row or leaves to a PC outside, whose incoming states it keeps as well.
 
-use crate::bitset::BitRows;
+use crate::bitset::{BitRows, BitSet};
 
 /// Union-find over definition nodes, numbered from 0.
 #[derive(Clone, Debug, Default)]
@@ -135,7 +135,7 @@ pub fn solve(
     if count == 0 {
         return flow;
     }
-    let mut visited = vec![false; count];
+    let mut visited = BitSet::new(count);
     let mut out = seed.to_vec();
     let mut work = vec![0];
     flow.rows.join(0, seed);
@@ -176,9 +176,9 @@ fn empty_reaching(
 }
 
 /// The first row no propagation has visited, when `reseed` takes such rows as entered.
-fn unreached_seed_row(reseed: bool, visited: &[bool]) -> Option<usize> {
+fn unreached_seed_row(reseed: bool, visited: &BitSet) -> Option<usize> {
     reseed
-        .then(|| visited.iter().position(|seen| !seen))
+        .then(|| (0..visited.len()).find(|&row| !visited.contains(row)))
         .flatten()
 }
 
@@ -201,7 +201,7 @@ fn leaf_pcs_of(count: usize, successors: &dyn Fn(usize, &mut dyn FnMut(Next))) -
 /// their leaves, marking the rows it visits (and, on the first pass, `reached`).
 fn propagate(
     flow: &mut Reaching,
-    visited: &mut [bool],
+    visited: &mut BitSet,
     work: &mut Vec<usize>,
     out: &mut [u64],
     first: bool,
@@ -209,7 +209,7 @@ fn propagate(
     successors: &dyn Fn(usize, &mut dyn FnMut(Next)),
 ) {
     while let Some(row) = work.pop() {
-        visited[row] = true;
+        visited.insert(row);
         if first {
             flow.reached[row] = true;
         }
@@ -217,8 +217,8 @@ fn propagate(
         transfer(row, out);
         successors(row, &mut |next| match next {
             Next::Row(next) => {
-                if flow.rows.join(next, out) || !visited[next] {
-                    visited[next] = true;
+                if flow.rows.join(next, out) || !visited.contains(next) {
+                    visited.insert(next);
                     work.push(next);
                 }
             }

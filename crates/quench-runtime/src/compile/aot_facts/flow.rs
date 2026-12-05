@@ -5,6 +5,7 @@ use super::blocks::Blocks;
 use super::effects::{Ctx, Events, step};
 use super::scope::Scope;
 use super::value::{Fact, Key, PrototypeBase};
+use crate::bitset::BitSet;
 use crate::bytecode::{ControlEdge, Function, Successors, Traits, WideInstruction, used_registers};
 use crate::dataflow::{Dataflow, solve};
 use crate::typed_ir::{Representation, Type};
@@ -189,8 +190,8 @@ struct Record {
     prototype_writes: Vec<(PrototypeBase, u32)>,
     /// Per register, the join of the facts it is defined with.
     defs: Vec<Option<Fact>>,
-    /// Per register, whether a read saw a value that is not a Number.
-    unsafe_reads: Vec<bool>,
+    /// The registers a read saw a value that is not a Number of.
+    unsafe_reads: BitSet,
     field_owners: std::collections::BTreeMap<u32, super::value::Class>,
 }
 
@@ -204,7 +205,7 @@ impl Record {
             wild_member: false,
             prototype_writes: Vec::new(),
             defs: vec![None; registers],
-            unsafe_reads: vec![false; registers],
+            unsafe_reads: BitSet::new(registers),
             field_owners: std::collections::BTreeMap::new(),
         }
     }
@@ -213,7 +214,7 @@ impl Record {
     fn observe(&mut self, ctx: &Ctx<'_>, instruction: WideInstruction, pc: usize, state: &[Fact]) {
         for register in used_registers(instruction) {
             if !state[usize::from(register)].is_number() {
-                self.unsafe_reads[usize::from(register)] = true;
+                self.unsafe_reads.insert(usize::from(register));
             }
         }
         self.note_field_owner(ctx, instruction, pc, state);
@@ -286,9 +287,9 @@ impl Record {
         let numbers: Box<[Option<Representation>]> = self
             .defs
             .iter()
-            .zip(&self.unsafe_reads)
-            .map(|(def, &unsafe_read)| {
-                if unsafe_read {
+            .enumerate()
+            .map(|(index, def)| {
+                if self.unsafe_reads.contains(index) {
                     None
                 } else {
                     def.and_then(Fact::representation)

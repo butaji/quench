@@ -9,7 +9,9 @@ use crate::modules::crypto_digest::Digest;
 use crate::modules::crypto_node::{
     binary_like, buffer, callback_argument, complete, string_argument,
 };
-use crate::modules::js::{Context, Outcome, arg, is_nullish, is_undefined};
+use crate::modules::js::{
+    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, is_nullish, is_undefined,
+};
 use openssl::md_ctx::MdCtx;
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
@@ -115,8 +117,8 @@ pub(crate) fn sign_one_shot(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
     let (algorithm, data, key, callback) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
+        arg(c, args, THIRD_ARGUMENT),
+        arg(c, args, FOURTH_ARGUMENT),
     );
     let request = one_shot(c, algorithm, data, key, KeyUse::ConsumePrivate, callback)?;
     let signature = sign_message(
@@ -140,9 +142,9 @@ pub(crate) fn verify_one_shot(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     let (algorithm, data, key, signature, callback) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
-        arg(c, args, 4),
+        arg(c, args, THIRD_ARGUMENT),
+        arg(c, args, FOURTH_ARGUMENT),
+        arg(c, args, FIFTH_ARGUMENT),
     );
     let request = one_shot(c, algorithm, data, key, KeyUse::ConsumePublic, callback)?;
     let undefined = c.undefined();

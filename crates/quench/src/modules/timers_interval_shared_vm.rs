@@ -140,40 +140,83 @@ fn start(c: &mut Context<'_>, state: RootId) -> Result<Option<RootId>, RootedErr
     let (signal, referenced) = if is_undefined(c, options) {
         (c.undefined(), true)
     } else {
-        let valid = c.is_object_rooted(options)?
-            && !c.is_callable_rooted(options)?
-            && !c.is_array_rooted(options)?
-            && !c.rooted_value(options).is_some_and(|value| value.is_null());
-        if !valid {
-            return thrown(super::util_shared_vm::argument_type_error(
-                c, options, "options", "Object",
-            ));
+        match option_fields(c, options)? {
+            Ok(fields) => fields,
+            Err(reason) => return Ok(Some(reason)),
         }
-        let signal = get(c, options, SIGNAL)?;
-        if let Err(error) =
-            super::util_shared_vm::validate_abort_signal(c, signal, "options.signal")
-        {
-            return thrown(Ok(error));
-        }
-        let referenced = get(c, options, "ref")?;
-        let referenced = if is_undefined(c, referenced) {
-            true
-        } else if let Some(flag) = c.rooted_value(referenced).and_then(|value| value.as_bool()) {
-            flag
-        } else {
-            return thrown(super::util_shared_vm::argument_type_error(
-                c,
-                referenced,
-                "options.ref",
-                "boolean",
-            ));
-        };
-        (signal, referenced)
     };
     put(c, state, SIGNAL, signal)?;
     if !is_undefined(c, signal) && aborted(c, signal)? {
         return super::timers_shared_vm::abort_error(c, signal).map(Some);
     }
+    arm_interval(c, state, signal, referenced)?;
+    Ok(None)
+}
+
+/// The prologue's outcome: the value it continues with, or the rejection reason of a throw.
+type Prologue<T> = Result<T, RootId>;
+
+/// The `options` argument's abort signal and `ref` flag, validated.
+fn option_fields(
+    c: &mut Context<'_>,
+    options: RootId,
+) -> Result<Prologue<(RootId, bool)>, RootedError> {
+    let valid = c.is_object_rooted(options)?
+        && !c.is_callable_rooted(options)?
+        && !c.is_array_rooted(options)?
+        && !c.rooted_value(options).is_some_and(|value| value.is_null());
+    if !valid {
+        let error = super::util_shared_vm::argument_type_error(c, options, "options", "Object");
+        return reject(error);
+    }
+    let signal = get(c, options, SIGNAL)?;
+    if let Err(error) = super::util_shared_vm::validate_abort_signal(c, signal, "options.signal") {
+        return reject(Ok(error));
+    }
+    let referenced = match option_ref(c, options)? {
+        Ok(flag) => flag,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    Ok(Ok((signal, referenced)))
+}
+
+/// The `ref` option: `true` when absent, otherwise its boolean value.
+fn option_ref(c: &mut Context<'_>, options: RootId) -> Result<Prologue<bool>, RootedError> {
+    let referenced = get(c, options, "ref")?;
+    if is_undefined(c, referenced) {
+        return Ok(Ok(true));
+    }
+    let flag = c.rooted_value(referenced).and_then(|value| value.as_bool());
+    match flag {
+        Some(flag) => Ok(Ok(flag)),
+        None => {
+            let error = super::util_shared_vm::argument_type_error(
+                c,
+                referenced,
+                "options.ref",
+                "boolean",
+            );
+            reject(error)
+        }
+    }
+}
+
+/// A throw of the prologue as its rejection reason.
+fn reject<T>(error: Result<RootedError, RootedError>) -> Result<Prologue<T>, RootedError> {
+    let error = error?;
+    match error.exception {
+        Some(exception) => Ok(Err(exception)),
+        None => Err(error),
+    }
+}
+
+/// The interval timer, and its abort listener when there is a signal.
+fn arm_interval(
+    c: &mut Context<'_>,
+    state: RootId,
+    signal: RootId,
+    referenced: bool,
+) -> Result<(), RootedError> {
     let tick = c.host_function_with_data(
         crate::host::shared_vm::operation!("timersIntervalTick"),
         state,
@@ -182,28 +225,25 @@ fn start(c: &mut Context<'_>, state: RootId) -> Result<Option<RootId>, RootedErr
     let handle = super::timers_shared_vm::schedule_timer(c, &[tick, delay], true, referenced)?;
     put(c, state, HANDLE, handle)?;
     if !is_undefined(c, signal) {
-        let listener = c.host_function_with_data(
-            crate::host::shared_vm::operation!("timersIntervalAbort"),
-            state,
-        )?;
-        put(c, state, LISTENER, listener)?;
-        let add = get(c, signal, "addEventListener")?;
-        let event = c.string_rooted(ABORT_EVENT);
-        let options = c.object_rooted()?;
-        let yes = c.boolean(true);
-        put(c, options, "once", yes)?;
-        c.call_rooted(add, signal, &[event, listener, options])?;
+        listen_for_abort(c, state, signal)?;
     }
-    Ok(None)
+    Ok(())
 }
 
-/// A throw of the generator's prologue as its rejection reason.
-fn thrown(error: Result<RootedError, RootedError>) -> Result<Option<RootId>, RootedError> {
-    let error = error?;
-    match error.exception {
-        Some(exception) => Ok(Some(exception)),
-        None => Err(error),
-    }
+/// Registers the interval's abort listener, once, on `signal`.
+fn listen_for_abort(c: &mut Context<'_>, state: RootId, signal: RootId) -> Result<(), RootedError> {
+    let listener = c.host_function_with_data(
+        crate::host::shared_vm::operation!("timersIntervalAbort"),
+        state,
+    )?;
+    put(c, state, LISTENER, listener)?;
+    let add = get(c, signal, "addEventListener")?;
+    let event = c.string_rooted(ABORT_EVENT);
+    let options = c.object_rooted()?;
+    let yes = c.boolean(true);
+    put(c, options, "once", yes)?;
+    c.call_rooted(add, signal, &[event, listener, options])?;
+    Ok(())
 }
 
 fn aborted(c: &mut Context<'_>, signal: RootId) -> Result<bool, RootedError> {

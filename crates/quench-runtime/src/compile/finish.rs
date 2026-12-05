@@ -359,12 +359,7 @@ impl Compiler<'_> {
                     NameSharedSites::Load { next, .. } => *next,
                     _ => crate::bytecode::SHARED_UNCACHED_SITE,
                 }),
-                name_shared_sites: match &mut self.name_shared_sites {
-                    NameSharedSites::Load { sites, .. } => std::mem::take(sites),
-                    NameSharedSites::Replay(sites) | NameSharedSites::Chunk(sites, _) => {
-                        (*sites).clone()
-                    }
-                },
+                name_shared_sites: self.replay_name_shared_sites(),
                 functions: replays,
                 #[cfg(feature = "verify-replay")]
                 released: released
@@ -374,6 +369,15 @@ impl Compiler<'_> {
                 views: replay::ReplayViews::default(),
             })
         })
+    }
+
+    /// The name-sharing sites the replay keeps: the load's own, taken, or those a replay or
+    /// chunk shares.
+    fn replay_name_shared_sites(&mut self) -> NameSharedSiteMap {
+        match &mut self.name_shared_sites {
+            NameSharedSites::Load { sites, .. } => std::mem::take(sites),
+            NameSharedSites::Replay(sites) | NameSharedSites::Chunk(sites, _) => (*sites).clone(),
+        }
     }
 
     /// The program's kind: a module, an eval, or a script. Eval code is code compiled for an

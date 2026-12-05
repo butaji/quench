@@ -8,6 +8,7 @@ use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::Edge;
 use quench_layers::engine::closed::{self, ClosedPlans};
 use quench_layers::engine::closed_code::{self as code, ir};
+use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
 use quench_runtime::staged::{Allocation, sealed};
 
@@ -311,7 +312,7 @@ impl Emitter<'_, '_> {
     /// Whether no path from the instruction at `pc` comes back to it.
     fn built_once(&self, pc: usize) -> bool {
         let code = self.module.analysis.bodies.code(self.index);
-        let (mut seen, mut work) = (vec![false; code.len()], vec![pc]);
+        let (mut seen, mut work) = (BitSet::new(code.len()), vec![pc]);
         while let Some(at) = work.pop() {
             let mut next = Vec::new();
             quench_runtime::bytecode::for_each_instruction_successor(at, code[at], |to| {
@@ -321,7 +322,7 @@ impl Emitter<'_, '_> {
                 if to == pc {
                     return false;
                 }
-                if !std::mem::replace(&mut seen[to], true) {
+                if seen.insert(to) {
                     work.push(to);
                 }
             }

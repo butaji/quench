@@ -99,6 +99,20 @@ impl<T: Snap> Snap for Vec<T> {
     }
 }
 
+/// A bitset as its bound and one flag per position, the bytes a `Vec<bool>` of the same
+/// members writes.
+impl Snap for crate::bitset::BitSet {
+    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        writer.len(self.len());
+        (0..self.len()).for_each(|index| writer.bool(self.contains(index)));
+        Ok(())
+    }
+    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+        let flags = read_list(reader, Reader::bool)?;
+        Ok(Self::from_fn(flags.len(), |index| flags[index]))
+    }
+}
+
 impl<T: Snap> Snap for Box<[T]> {
     fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
         writer.len(self.len());

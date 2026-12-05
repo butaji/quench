@@ -10,6 +10,7 @@ use super::*;
 use crate::aot_image::Symbol;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::bitset::BitSet;
 /// The bytes an absolute relocation writes: one 64-bit word.
 const RELOC_WORD_BYTES: usize = 8;
 
@@ -51,10 +52,10 @@ pub(crate) fn rows(
         .iter()
         .map(|plan| plan.as_ref().map(Plan::interface))
         .collect();
-    let mut callable: Vec<bool> = plans.iter().map(Option::is_some).collect();
+    let mut callable = BitSet::from_fn(plans.len(), |index| plans[index].is_some());
     loop {
         let stitched = stitch_callable(&analysis, &full_plans, (&plans, &callable), memory_slot);
-        let kept: Vec<bool> = stitched.iter().map(Option::is_some).collect();
+        let kept = BitSet::from_fn(stitched.len(), |index| stitched[index].is_some());
         if kept == callable {
             break (memory_slot, stitched);
         }
@@ -66,12 +67,13 @@ pub(crate) fn rows(
 fn stitch_callable(
     analysis: &Analysis<'_>,
     full_plans: &[Option<Plan>],
-    (plans, callable): (&[Option<Plan>], &[bool]),
+    (plans, callable): (&[Option<Plan>], &BitSet),
     memory_slot: Option<u32>,
 ) -> Vec<Option<WasmImageRows>> {
     (0..callable.len())
         .map(|index| {
-            callable[index]
+            callable
+                .contains(index)
                 .then(|| {
                     function_rows(
                         analysis,
@@ -90,7 +92,7 @@ fn stitch_callable(
 fn function_rows(
     analysis: &Analysis<'_>,
     index: usize,
-    (plans, callable): (&[Option<Plan>], &[bool]),
+    (plans, callable): (&[Option<Plan>], &BitSet),
     memory_slot: Option<u32>,
     full_plan: &Plan,
 ) -> Option<WasmImageRows> {
@@ -125,13 +127,12 @@ fn function_rows(
 
 /// The word of the entry cell of `callee` when it is `callable` here, else `None`.
 fn entry_cell_word(
-    callable: &[bool],
+    callable: &BitSet,
     symbols: &std::cell::RefCell<Vec<Symbol>>,
     callee: usize,
 ) -> Option<u64> {
     callable
-        .get(callee)
-        .copied()?
+        .contains(callee)
         .then(|| intern_symbol(symbols, Symbol::EntryCell(callee as u32)))
 }
 

@@ -74,6 +74,27 @@ fn finish_submission(
     };
     Ok(c.number(f64::from(error)))
 }
+/// The socket address a `connect` call names: an IP of the requested family and an integral
+/// port in range. `None` for any other target, which fails with `EINVAL` before submission.
+fn connect_address(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    ipv6: bool,
+) -> Result<Option<std::net::SocketAddr>, RootedError> {
+    let input = args.get(1).copied().unwrap_or_else(|| c.undefined());
+    let text = c.to_string(input)?;
+    let ip = match text.parse::<std::net::IpAddr>() {
+        Ok(ip) if ip.is_ipv6() == ipv6 => ip,
+        _ => return Ok(None),
+    };
+    let input = args.get(2).copied().unwrap_or_else(|| c.undefined());
+    let port = c.to_number(input)?;
+    if !port.is_finite() || port.fract() != 0.0 || !(0.0..=f64::from(u16::MAX)).contains(&port) {
+        return Ok(None);
+    }
+    Ok(Some(std::net::SocketAddr::new(ip, port as u16)))
+}
+
 fn connect(
     c: &mut Context<'_>,
     receiver: RootId,
@@ -82,17 +103,9 @@ fn connect(
 ) -> Result<RootId, RootedError> {
     let socket = crate::modules::net_reference_shared_vm::handle_id(c, receiver)?;
     let request = args.first().copied().unwrap_or_else(|| c.undefined());
-    let input = args.get(1).copied().unwrap_or_else(|| c.undefined());
-    let text = c.to_string(input)?;
-    let ip = match text.parse::<std::net::IpAddr>() {
-        Ok(ip) if ip.is_ipv6() == ipv6 => ip,
-        _ => return Ok(c.number(-f64::from(libc::EINVAL))),
-    };
-    let input = args.get(2).copied().unwrap_or_else(|| c.undefined());
-    let port = c.to_number(input)?;
-    if !port.is_finite() || port.fract() != 0.0 || !(0.0..=f64::from(u16::MAX)).contains(&port) {
+    let Some(address) = connect_address(c, args, ipv6)? else {
         return Ok(c.number(-f64::from(libc::EINVAL)));
-    }
+    };
     let parent = active_parent(c, receiver)?;
     let (request, handle) = retain_request(c, receiver, request, RequestKind::Connect)?;
     let lease = match activate_request(c, request, RequestKind::Connect, parent) {
@@ -104,12 +117,7 @@ fn connect(
         }
     };
     let shared = node_state(c);
-    let result = net::native_tcp_connect(
-        &mut shared.borrow_mut().tcp,
-        socket,
-        request,
-        std::net::SocketAddr::new(ip, port as u16),
-    );
+    let result = net::native_tcp_connect(&mut shared.borrow_mut().tcp, socket, request, address);
     finish_submission(
         c,
         socket,

@@ -19,7 +19,7 @@ enum SetRecord {
 #[derive(Default)]
 struct SetResultIndex {
     slots: rustc_hash::FxHashMap<u64, smallvec::SmallVec<[u32; 2]>>,
-    removed: Vec<bool>,
+    removed: crate::bitset::BitSet,
 }
 
 /// A union's result under construction: the values, their roots, and their index.
@@ -30,15 +30,15 @@ impl SetResultIndex {
     fn kept(&self, values: Vec<Value>) -> Vec<Value> {
         values
             .into_iter()
-            .zip(&self.removed)
-            .filter(|(_, removed)| !**removed)
+            .zip(0..self.removed.len())
+            .filter(|&(_, slot)| !self.removed.contains(slot))
             .map(|(value, _)| value)
             .collect()
     }
 
     /// Compacts `values` in place, dropping the removed slots, when a removal happened.
     fn compact_into(&self, values: &mut Vec<Value>) {
-        if self.removed.contains(&true) {
+        if !self.removed.is_empty() {
             *values = self.kept(std::mem::take(values));
         }
     }
@@ -219,7 +219,7 @@ impl Vm {
             return;
         }
         slots.push(values.len() as u32);
-        index.removed.push(false);
+        index.removed.grow(values.len() + 1);
         roots.push(self.heap.root(value));
         values.push(value);
     }
@@ -233,7 +233,7 @@ impl Vm {
                 .iter()
                 .position(|&slot| self.same_value_zero(values[slot as usize], value))
         {
-            index.removed[slots.swap_remove(at) as usize] = true;
+            index.removed.insert(slots.swap_remove(at) as usize);
         }
     }
 

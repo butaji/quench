@@ -1,6 +1,7 @@
 //! ProgramStore: reclaim store.
 
 use super::*;
+use crate::bitset::BitSet;
 
 impl ProgramStore {
     /// Inserts dynamic code that `reclaim_unreferenced` may later drop.
@@ -32,29 +33,21 @@ impl ProgramStore {
                 .any(|script| script.owner.strong_count() == 0)
     }
 
-    /// Drops every reclaimable program that `referenced` does not mark and that
-    /// predates the previous pass. A program therefore survives the first pass
-    /// after its insertion, while its first closure or frame is still being
-    /// created. Returns the reclaimed ids.
     /// Marks the references an owned script keeps: its source, while it is owned or an instance lives,
     /// and its instances, while it is owned.
-    fn mark_owned_script_references(&self, referenced: &mut [bool]) {
+    fn mark_owned_script_references(&self, referenced: &mut BitSet) {
         for (&source, script) in &self.owned_scripts {
             let owned = script.owner.strong_count() != 0;
             let live_instance = script
                 .instances
                 .iter()
-                .any(|(_, id)| referenced.get(id.index()).copied().unwrap_or(false));
-            if (owned || live_instance)
-                && let Some(mark) = referenced.get_mut(source.index())
-            {
-                *mark = true;
+                .any(|(_, id)| referenced.contains(id.index()));
+            if owned || live_instance {
+                referenced.checked_insert(source.index());
             }
             if owned {
                 for (_, id) in &script.instances {
-                    if let Some(mark) = referenced.get_mut(id.index()) {
-                        *mark = true;
-                    }
+                    referenced.checked_insert(id.index());
                 }
             }
         }
@@ -101,7 +94,11 @@ impl ProgramStore {
         }
     }
 
-    pub(crate) fn reclaim_unreferenced(&mut self, mut referenced: Vec<bool>) -> Vec<ProgramId> {
+    /// Drops every reclaimable program that `referenced` does not mark and that
+    /// predates the previous pass. A program therefore survives the first pass
+    /// after its insertion, while its first closure or frame is still being
+    /// created. Returns the reclaimed ids.
+    pub(crate) fn reclaim_unreferenced(&mut self, mut referenced: BitSet) -> Vec<ProgramId> {
         // Owning a Script retains its code and live-realm execution state. An
         // escaped function retains its source record even after the owner drops.
         self.mark_owned_script_references(&mut referenced);
@@ -134,14 +131,15 @@ impl ProgramStore {
 
     /// Drops each reclaimable program that `referenced` does not mark and that predates
     /// `previous_pass`, tallying what it held.
-    fn drop_unreferenced_slots(&mut self, referenced: &[bool], previous_pass: u64) -> ReclaimTally {
+    fn drop_unreferenced_slots(&mut self, referenced: &BitSet, previous_pass: u64) -> ReclaimTally {
         let mut tally = ReclaimTally::default();
         for (index, slot) in self.programs.iter_mut().enumerate() {
             let Some(entry) = slot else { continue };
             let Some(footprint) = entry.reclaimable else {
                 continue;
             };
-            if referenced.get(index).copied().unwrap_or(true) {
+            // A program inserted after the marks were taken is not judged by them.
+            if index >= referenced.len() || referenced.contains(index) {
                 if entry.pass < previous_pass {
                     tally.settled = tally.settled.saturating_add(footprint);
                 }

@@ -77,18 +77,25 @@ impl Vm {
         }
         if let Some(words) = elements.narrow_words() {
             let words = &words[range];
-            let (base, len) = (words.as_ptr(), words.len());
             // SAFETY: as for a wide backing.
-            return Some(
-                self.heap
-                    .alloc_literal_array(self.array_proto, len, |index| {
-                        Value::from_narrow(unsafe { *base.add(index) })
-                    }),
-            );
+            return Some(unsafe { self.array_of_narrow_words(words.as_ptr(), words.len()) });
         }
         let mut values = smallvec::SmallVec::<[Value; 16]>::new();
         self.extend_present_dense(source, range, &mut values)
             .then(|| self.array_of(&values))
+    }
+
+    /// A new array of the `len` narrow words at `words`, read at once: the narrow backing's run
+    /// `array_of_dense_range` copies.
+    ///
+    /// # Safety
+    /// `words` starts `len` live narrow words that the copy neither moves nor frees.
+    unsafe fn array_of_narrow_words(&mut self, words: *const u32, len: usize) -> Value {
+        self.heap
+            .alloc_literal_array(self.array_proto, len, |index| {
+                // SAFETY: as the caller guarantees, `index` is below `len`.
+                Value::from_narrow(unsafe { *words.add(index) })
+            })
     }
 
     /// `concat` when no step of it can be observed: ArraySpeciesCreate is this realm's

@@ -24,6 +24,7 @@ use super::kinds::Analysis;
 use folding::fold_capture;
 use index::Index;
 use nested::{nested_pieces, nested_reads};
+use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::unfold;
 use quench_runtime::bytecode::{
     ConstructArguments, FieldSite, ImmediateLayout, ImmediateRole, Initialized, InitializedSlot,
@@ -43,8 +44,8 @@ pub(super) struct Bodies {
     /// callee's instructions keep their program's, so a call names its source.
     sites: Vec<Vec<ProgramPc>>,
     registers: Vec<u16>,
-    /// Per function and instruction, whether every use of its integer value truncates (`aot_facts::truncated`).
-    truncated: Vec<Vec<bool>>,
+    /// Per function, the instructions whose every use of their integer value truncates (`aot_facts::truncated`).
+    truncated: Vec<BitSet>,
     /// Per function, the facts of its code the analysis reads per instruction (`Index`), kept with the code.
     index: Vec<Index>,
     /// Per function, the local slots initialized before every read (`bytecode::Initialized`), proven at the edge
@@ -124,7 +125,7 @@ impl Bodies {
             exposes_calls: false,
             argc,
             literals: literals(&code),
-            truncated: code.iter().map(|code| truncated(code)).collect(),
+            truncated: code.iter().map(|code| truncation_set(code)).collect(),
             index: code.iter().map(|code| Index::of(code)).collect(),
             initialized: functions
                 .clone()
@@ -245,10 +246,7 @@ impl Bodies {
 
     /// Whether every use of the integer value the instruction at `pc` of `function` defines applies ToInt32.
     pub(super) fn truncated(&self, function: u32, pc: usize) -> bool {
-        self.truncated[function as usize]
-            .get(pc)
-            .copied()
-            .unwrap_or(false)
+        self.truncated[function as usize].contains(pc)
     }
 
     /// The definite-initialization fact of local `slot` of `function`, where it holds.
@@ -291,7 +289,11 @@ impl Bodies {
             }
         }
         if any {
-            bodies.truncated = bodies.code.iter().map(|code| truncated(code)).collect();
+            bodies.truncated = bodies
+                .code
+                .iter()
+                .map(|code| truncation_set(code))
+                .collect();
             bodies.index = bodies.code.iter().map(|code| Index::of(code)).collect();
         }
         any.then_some(bodies)
@@ -309,7 +311,7 @@ impl Bodies {
                 shape,
             );
             if let Some((code, sites)) = unrolled {
-                self.truncated[function] = truncated(&code);
+                self.truncated[function] = truncation_set(&code);
                 self.index[function] = Index::of(&code);
                 self.code[function] = code;
                 self.sites[function] = sites;
@@ -349,7 +351,7 @@ impl Bodies {
             if let Some((code, sites, registers, exposes)) =
                 splice(program, analysis, &facts, function)
             {
-                bodies.truncated[function as usize] = truncated(&code);
+                bodies.truncated[function as usize] = truncation_set(&code);
                 bodies.index[function as usize] = Index::of(&code);
                 bodies.code[function as usize] = code;
                 bodies.sites[function as usize] = sites;
@@ -424,6 +426,12 @@ pub(super) fn is_literal(instruction: WideInstruction) -> bool {
             allocation,
             Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. }
         )
+}
+
+/// The instructions of `code` whose integer value every use truncates (`aot_facts::truncated`), as a set of pcs.
+fn truncation_set(code: &[WideInstruction]) -> BitSet {
+    let flags = truncated(code);
+    BitSet::from_fn(code.len(), |pc| flags[pc])
 }
 
 /// The site (function, pc) of each object literal of `code`, in program order (`is_literal`).

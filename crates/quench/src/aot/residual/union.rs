@@ -7,6 +7,7 @@
 //! (`tagged`); the rest keep their layout.
 use super::heap::{FIELD_BYTES, Facts};
 use super::kinds::{Analysis, Context, FunctionKinds, Val, register};
+use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{FieldBase, FieldLookup, Register, WideInstruction};
 use quench_runtime::staged::meaning_residual::is_get_field_opcode;
 use quench_runtime::vm::native_rows::object_prototype_has;
@@ -210,7 +211,7 @@ fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom
     let entered = jump_targets(code);
     let (callee, receiver) = (call.register_b(), call.register_c());
     let mut at = pc;
-    while at > 0 && !entered[at] {
+    while at > 0 && !entered.contains(at) {
         at -= 1;
         let read = code[at];
         if read.written_registers().any(|written| written == callee) {
@@ -233,9 +234,9 @@ fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom
 
 /// Whether registers `a` and `b` hold one value at `pc`: the straight run before it copies one into the other (a
 /// register copy), and nothing in the run writes either after the copy.
-fn copies(code: &[WideInstruction], entered: &[bool], pc: usize, a: Register, b: Register) -> bool {
+fn copies(code: &[WideInstruction], entered: &BitSet, pc: usize, a: Register, b: Register) -> bool {
     let mut at = pc;
-    while at > 0 && !entered[at] {
+    while at > 0 && !entered.contains(at) {
         at -= 1;
         let step = code[at];
         // A register copy (the catalog's register-copy column) of one into the other.
@@ -256,12 +257,12 @@ fn copies(code: &[WideInstruction], entered: &[bool], pc: usize, a: Register, b:
 }
 
 /// Which instructions a jump reaches other than by falling through.
-fn jump_targets(code: &[WideInstruction]) -> Vec<bool> {
-    let mut entered = vec![false; code.len() + 1];
+fn jump_targets(code: &[WideInstruction]) -> BitSet {
+    let mut entered = BitSet::new(code.len() + 1);
     for (at, instruction) in code.iter().enumerate() {
         quench_runtime::bytecode::for_each_instruction_successor(at, *instruction, |next| {
             if next != at + 1 && next < entered.len() {
-                entered[next] = true
+                entered.insert(next);
             }
         });
     }

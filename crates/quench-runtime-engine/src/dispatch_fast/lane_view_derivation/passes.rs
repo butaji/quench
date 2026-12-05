@@ -9,6 +9,7 @@ mod state;
 #[path = "passes/view_facts.rs"]
 mod view_facts;
 use hazards::{hazard, plain_served};
+use quench_runtime::bitset::BitSet;
 use state::{FunctionFacts, Specialized};
 use view_facts::{
     fresh_prologue, has_operand_feedback_in, hinted_records, loop_backedge_index,
@@ -102,7 +103,6 @@ impl<'a, 'live> Lane<'a, 'live> {
             {
                 self.scanned.records[pc].handler = exit_lane as Handler as *const ();
                 self.scanned.exits[pc] = true;
-                self.scanned.reads_accumulator[pc] = false;
                 self.scanned.accumulator_registers[pc] = NO_ACCUMULATOR;
             }
         }
@@ -312,22 +312,20 @@ impl<'a, 'live> Lane<'a, 'live> {
         }
     }
 
-    /// Per record, whether its handler differs from the one the scan selected.
-    fn changed_records(&self) -> Vec<bool> {
-        self.scanned
-            .records
-            .iter()
-            .zip(&self.scanned.selected)
-            .map(|(record, &selected)| record.handler != selected)
-            .collect()
+    /// The records whose handler differs from the one the scan selected.
+    fn changed_records(&self) -> BitSet {
+        let records = &self.scanned.records;
+        BitSet::from_fn(records.len(), |pc| {
+            records[pc].handler != self.scanned.selected[pc]
+        })
     }
 
     /// Whether a change within reach of the reader at `pc` can leave it without the carry it expects.
-    fn reaches_hazard(&self, changed: &[bool], fused_last: &[Option<usize>], pc: usize) -> bool {
+    fn reaches_hazard(&self, changed: &BitSet, fused_last: &[Option<usize>], pc: usize) -> bool {
         let publishes = self.scanned.produced[pc - 1].is_some()
             && lane_frame::row_produces(self.facts.decoded[pc - 1].op());
         (pc.saturating_sub(FUSED_REACH)..pc)
-            .any(|head| changed[head] && hazard(fused_last, head, pc, publishes))
+            .any(|head| changed.contains(head) && hazard(fused_last, head, pc, publishes))
     }
 
     /// The operator specializations that run last, past the fusions and the accumulator check.
@@ -365,13 +363,18 @@ impl<'a, 'live> Lane<'a, 'live> {
             !self.facts.wasm,
         );
         let mut entries = vec![0u64; runs.len().div_ceil(u64::BITS as usize)];
-        for (pc, (run, reads)) in runs.iter().zip(&self.scanned.reads_accumulator).enumerate() {
-            if *run >= min_run && !reads {
+        for (pc, (run, &register)) in runs
+            .iter()
+            .zip(&self.scanned.accumulator_registers)
+            .enumerate()
+        {
+            if *run >= min_run && register == NO_ACCUMULATOR {
                 entries[pc / u64::BITS as usize] |= 1 << (pc % u64::BITS as usize);
             }
         }
         self.spec.entries = entries.into_boxed_slice();
-        self.spec.returns_from_entry = self.scanned.reads_accumulator.first() == Some(&false)
+        self.spec.returns_from_entry = self.scanned.accumulator_registers.first()
+            == Some(&NO_ACCUMULATOR)
             && entry_run_returns(&self.facts.decoded, &self.scanned.exits);
     }
 

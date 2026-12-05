@@ -65,46 +65,53 @@ const HIGH_SURROGATES: std::ops::RangeInclusive<u16> = 0xD800..=0xDBFF;
 /// keep none.
 pub(crate) fn incomplete_tail(encoding: &str, bytes: &[u8]) -> usize {
     match encoding {
-        "utf-8" => {
-            let start = bytes.len().saturating_sub(UTF8_MAX_SEQUENCE - 1);
-            for lead_index in (start..bytes.len()).rev() {
-                let Some((second, continuation)) = utf8_lead(bytes[lead_index]) else {
-                    continue;
-                };
-                let tail = &bytes[lead_index + 1..];
-                let valid = tail.iter().enumerate().all(|(index, byte)| {
-                    if index == 0 {
-                        second.contains(byte)
-                    } else {
-                        UTF8_CONTINUATION.contains(byte)
-                    }
-                });
-                return if valid && tail.len() < continuation {
-                    bytes.len() - lead_index
-                } else {
-                    0
-                };
-            }
-            0
-        }
-        "utf-16le" | "utf-16be" => {
-            let odd = bytes.len() % UTF16_UNIT;
-            let whole = bytes.len() - odd;
-            if whole < UTF16_UNIT {
-                return odd;
-            }
-            let unit = [bytes[whole - UTF16_UNIT], bytes[whole - 1]];
-            let unit = if encoding == "utf-16le" {
-                u16::from_le_bytes(unit)
-            } else {
-                u16::from_be_bytes(unit)
-            };
-            if HIGH_SURROGATES.contains(&unit) {
-                odd + UTF16_UNIT
-            } else {
-                odd
-            }
-        }
+        "utf-8" => utf8_incomplete_tail(bytes),
+        "utf-16le" | "utf-16be" => utf16_incomplete_tail(encoding, bytes),
         _ => 0,
+    }
+}
+
+/// The UTF-8 tail: the last lead byte within reach whose sequence is still short and whose
+/// bytes so far are valid.
+fn utf8_incomplete_tail(bytes: &[u8]) -> usize {
+    let start = bytes.len().saturating_sub(UTF8_MAX_SEQUENCE - 1);
+    for lead_index in (start..bytes.len()).rev() {
+        let Some((second, continuation)) = utf8_lead(bytes[lead_index]) else {
+            continue;
+        };
+        let tail = &bytes[lead_index + 1..];
+        let valid = tail.iter().enumerate().all(|(index, byte)| {
+            if index == 0 {
+                second.contains(byte)
+            } else {
+                UTF8_CONTINUATION.contains(byte)
+            }
+        });
+        return if valid && tail.len() < continuation {
+            bytes.len() - lead_index
+        } else {
+            0
+        };
+    }
+    0
+}
+
+/// The UTF-16 tail: an odd trailing byte, and a final high surrogate awaiting its low half.
+fn utf16_incomplete_tail(encoding: &str, bytes: &[u8]) -> usize {
+    let odd = bytes.len() % UTF16_UNIT;
+    let whole = bytes.len() - odd;
+    if whole < UTF16_UNIT {
+        return odd;
+    }
+    let unit = [bytes[whole - UTF16_UNIT], bytes[whole - 1]];
+    let unit = if encoding == "utf-16le" {
+        u16::from_le_bytes(unit)
+    } else {
+        u16::from_be_bytes(unit)
+    };
+    if HIGH_SURROGATES.contains(&unit) {
+        odd + UTF16_UNIT
+    } else {
+        odd
     }
 }

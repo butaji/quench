@@ -1,6 +1,7 @@
 //! A fold's word DAG (`Words`): the nodes it computes as int32 words over a chunk, with the
 //! ranges that prove each word the exact Number.
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 /// The most nodes a fold's word DAG computes (`Words`).
 const MAX_WORDS: usize = 16;
@@ -54,12 +55,11 @@ pub(crate) struct Words {
 /// The nodes a fold's word DAG may hold, from the root `root` down through their operands
 /// (`Words::of`): iotas, bitwise, relational and `+ - *` nodes, reached through arguments that are
 /// columns of such nodes. `None` where a reached operand is a recurrence or an affine value.
-fn member_set(shape: &Shape, side: &[u16], root: u16) -> Option<Vec<bool>> {
-    let count = shape.nodes.len();
-    let mut set = vec![false; count];
+fn member_set(shape: &Shape, side: &[u16], root: u16) -> Option<BitSet> {
+    let mut set = BitSet::new(shape.nodes.len());
     let mut work = vec![root];
     while let Some(m) = work.pop() {
-        if set[usize::from(m)] || !walkable(shape, side, m) {
+        if set.contains(usize::from(m)) || !walkable(shape, side, m) {
             continue;
         }
         match shape.nodes[usize::from(m)].op {
@@ -76,7 +76,7 @@ fn member_set(shape: &Shape, side: &[u16], root: u16) -> Option<Vec<bool>> {
             }
             _ => continue,
         }
-        set[usize::from(m)] = true;
+        set.insert(usize::from(m));
     }
     Some(set)
 }
@@ -101,7 +101,7 @@ fn push_operand(arg: Arg, work: &mut Vec<u16>) -> Option<()> {
 
 /// Drops from the word DAG each node another node outside it reads, until none does: such a
 /// node keeps its column, and only the fold (through `root`) reads the DAG's root (`Words::of`).
-fn settle_members(shape: &Shape, set: &mut [bool], fold: u16, root: u16) {
+fn settle_members(shape: &Shape, set: &mut BitSet, fold: u16, root: u16) {
     let mut changed = true;
     while changed {
         changed = (0..shape.nodes.len()).fold(false, |changed, m| {
@@ -111,30 +111,30 @@ fn settle_members(shape: &Shape, set: &mut [bool], fold: u16, root: u16) {
 }
 
 /// Drops node `m` from the member set when a node outside it reads it; whether it did (`settle_members`).
-fn settle_member(shape: &Shape, set: &mut [bool], m: usize, fold: u16, root: u16) -> bool {
-    if set[m] && read_from_outside(shape, set, m, fold, root) {
-        set[m] = false;
+fn settle_member(shape: &Shape, set: &mut BitSet, m: usize, fold: u16, root: u16) -> bool {
+    if set.contains(m) && read_from_outside(shape, set, m, fold, root) {
+        set.remove(m);
         return true;
     }
     false
 }
 
 /// Whether a node outside the member set reads node `m`, other than the fold reading the root.
-fn read_from_outside(shape: &Shape, set: &[bool], m: usize, fold: u16, root: u16) -> bool {
+fn read_from_outside(shape: &Shape, set: &BitSet, m: usize, fold: u16, root: u16) -> bool {
     let read = Arg::Col(m as u16);
     shape.nodes.iter().enumerate().any(|(id, other)| {
         !other.dead
-            && !set[id]
+            && !set.contains(id)
             && (other.a == read || other.b == read)
             && !(id == usize::from(fold) && m == usize::from(root))
     })
 }
 
 /// The word nodes of a DAG's member set, in node order, with their operands as word sources.
-fn word_nodes(shape: &Shape, set: &[bool]) -> Vec<WordNode> {
+fn word_nodes(shape: &Shape, set: &BitSet) -> Vec<WordNode> {
     let mut nodes: Vec<WordNode> = Vec::new();
     for (id, node) in shape.nodes.iter().enumerate() {
-        if !set[id] {
+        if !set.contains(id) {
             continue;
         }
         let source = |arg: Arg| match arg {
@@ -169,7 +169,7 @@ impl Words {
     fn of(shape: &Shape, side: &[u16], fold: u16, root: u16) -> Option<Self> {
         let mut set = member_set(shape, side, root)?;
         settle_members(shape, &mut set, fold, root);
-        if !set[usize::from(root)] || set.iter().filter(|&&s| s).count() > MAX_WORDS {
+        if !set.contains(usize::from(root)) || set.iter().count() > MAX_WORDS {
             return None;
         }
         let nodes = word_nodes(shape, &set);

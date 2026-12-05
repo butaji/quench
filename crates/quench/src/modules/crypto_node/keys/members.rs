@@ -7,7 +7,7 @@ use super::{Key, key_object_key, this_key};
 use crate::modules::crypto_asymmetric::{KeyKind, OwnedKey};
 use crate::modules::crypto_node::errors::CryptoError;
 use crate::modules::crypto_node::{buffer, errors, object_argument, web};
-use crate::modules::js::{Context, Outcome, arg, get, is_undefined, put};
+use crate::modules::js::{Context, Outcome, THIRD_ARGUMENT, arg, get, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
 
 /// `new KeyObject(type, handle)`: Node's validation; handles are never exposed.
@@ -182,7 +182,11 @@ pub(crate) fn from(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
 /// `keyObject.toCryptoKey(algorithm, extractable, keyUsages)`.
 pub(crate) fn to_crypto_key(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     this_key(c, this)?;
-    let (algorithm, extractable, usages) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (algorithm, extractable, usages) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     web::key_object_to_crypto_key(c, this, algorithm, extractable, usages)
 }
 

@@ -187,7 +187,8 @@ fn digits_value<S: Stage>(
     )
 }
 
-/// The value of the digit run from `start` to the end, all ones once a unit is no digit or it passes 2^31.
+/// The value of the digit run from `start` to the end: all ones once a unit is no digit or the value
+/// passes 2^31.
 #[inline(always)]
 fn digit_run_value<S: Stage>(
     stage: &mut S,

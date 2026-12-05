@@ -47,7 +47,10 @@ quench_runtime::number_bitwise_rows!(bitwise_table);
 /// The `NumberOperation` rows whose operator is a table row, with the shapes a tier decodes them
 /// into. Remainder and increment are single rows of the Number family, enumerated here by hand.
 pub(crate) const REMAINDER_DOMAINS: [Domain; 2] = [Domain::Int32, Domain::Float64];
-pub(crate) const INCREMENT_DIRECTIONS: [bool; 2] = [false, true];
+/// An `IncDec` row's `decrement` flag, which takes both values.
+fn increment_directions() -> impl Iterator<Item = bool> {
+    [false, true].into_iter()
+}
 
 /// One row: its operation with its decoded fields (operands in registers 0 and 1, destination
 /// register 2), and the operand states it runs on. An increment reads register 0 alone.
@@ -161,7 +164,7 @@ fn push_remainder_and_increment_rows(rng: &mut Rng, cases: usize, rows: &mut Vec
             },
         });
     }
-    for decrement in INCREMENT_DIRECTIONS {
+    for decrement in increment_directions() {
         for overflow in [Overflow::Exit, Overflow::Wrap, Overflow::Widen] {
             let states = int_states(rng, cases)
                 .into_iter()
@@ -192,7 +195,7 @@ pub(crate) fn expected_row_count() -> usize {
         + relation_rows().len() * 2
         + bitwise_rows().len()
         + REMAINDER_DOMAINS.len()
-        + INCREMENT_DIRECTIONS.len() * 3
+        + increment_directions().count() * 3
 }
 
 // ---------------------------------------------------------------------------------------------

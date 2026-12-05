@@ -1,6 +1,7 @@
 //! dispatch_fast: loop site installation.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
 const MOVE_PAIR_SPAN: usize = 2;
@@ -139,19 +140,17 @@ fn parked_sites<'live>(
     ctx: &SiteContext<'_>,
     sites: &[(usize, LoopSite)],
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
-) -> Vec<bool> {
-    sites
-        .iter()
-        .map(|(pc, site)| {
-            loop_kernel::LoopKernel::beats_rows(
-                ctx.decoded,
-                ctx.constants,
-                ctx.function,
-                (site.header as usize, *pc),
-                live().map(|masks| &**masks),
-            )
-        })
-        .collect()
+) -> BitSet {
+    BitSet::from_fn(sites.len(), |index| {
+        let (pc, site) = &sites[index];
+        loop_kernel::LoopKernel::beats_rows(
+            ctx.decoded,
+            ctx.constants,
+            ctx.function,
+            (site.header as usize, *pc),
+            live().map(|masks| &**masks),
+        )
+    })
 }
 
 fn fused_into(records: &[LaneInstruction], table_entries: &InstructionSet, pc: usize) -> bool {
@@ -172,14 +171,14 @@ fn fused_into(records: &[LaneInstruction], table_entries: &InstructionSet, pc: u
 fn finish_sites(
     records: &mut [LaneInstruction],
     mut sites: Vec<(usize, LoopSite)>,
-    parked: &[bool],
+    parked: &BitSet,
 ) -> Box<[LoopSite]> {
     settle_hookable(&mut sites);
     let sites: Box<[LoopSite]> = sites.into_iter().map(|(_, site)| site).collect();
     set_enclosing(&sites);
-    for (site, &parked) in sites.iter().zip(parked) {
+    for (index, site) in sites.iter().enumerate() {
         let (head, tail) = records.split_at_mut(site.backedge as usize);
-        if parked {
+        if parked.contains(index) {
             park_loop_site(&mut tail[0], site);
         } else {
             place_loop_site(&mut tail[0], &head[site.header as usize], site);

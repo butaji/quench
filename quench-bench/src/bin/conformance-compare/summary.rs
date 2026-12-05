@@ -12,6 +12,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 const KIB: f64 = 1024.0;
+/// The median of `n` sorted values is the element at index `n / MEDIAN_DIVISOR`.
+const MEDIAN_DIVISOR: usize = 2;
 
 #[derive(Default, Clone)]
 struct Totals {
@@ -60,7 +62,7 @@ pub(super) const METRICS: [&str; 4] = ["cpu_s", "wall_s", "rss_median_mib", "rss
 fn medians(samples: &[Sample]) -> Vec<Sample> {
     fn median(mut values: Vec<f64>) -> f64 {
         values.sort_by(f64::total_cmp);
-        values[values.len() / 2]
+        values[values.len() / MEDIAN_DIVISOR]
     }
     samples
         .chunk_by(|left, right| (left.case, left.engine) == (right.case, right.engine))
@@ -136,12 +138,6 @@ pub(super) fn summarize(
             .or_insert_with(|| vec![Totals::default(); ENGINES.len()])[sample.engine]
             .add(sample);
     }
-    let host = json!({
-        "cpus": thread::available_parallelism().map_or(0, |jobs| jobs.get()),
-        "cpu_model": fs::read_to_string("/proc/cpuinfo").ok().and_then(|info| info.lines()
-            .find(|line| line.starts_with("model name")).map(|line| line.split(':').nth(1).unwrap_or("").trim().to_owned())),
-        "memory": fs::read_to_string("/proc/meminfo").ok().and_then(|info| info.lines().next().map(str::to_owned)),
-    });
     json!({
         "suite": match options.suite { Suite::Test262 => "test262", Suite::Wasm => "wasm" },
         "mode": options.mode.name(),
@@ -151,7 +147,7 @@ pub(super) fn summarize(
         "rounds": options.rounds,
         "elapsed_s": elapsed.as_secs_f64(),
         "excluded_cases": excluded,
-        "host": host,
+        "host": host_json(),
         "versions": {
             "quench": git_head(), "quench_binary": options.quench,
             "node": version(&options.node), "bun": version(&options.bun),
@@ -159,6 +155,16 @@ pub(super) fn summarize(
         "win_margin": WIN_MARGIN,
         "overall": compare_totals(&overall),
         "areas": areas.iter().map(|(area, totals)| (area.to_string(), compare_totals(totals))).collect::<serde_json::Map<_, _>>(),
+    })
+}
+
+/// The measuring machine: its CPU count, CPU model and the first line of `/proc/meminfo`.
+fn host_json() -> Value {
+    json!({
+        "cpus": thread::available_parallelism().map_or(0, |jobs| jobs.get()),
+        "cpu_model": fs::read_to_string("/proc/cpuinfo").ok().and_then(|info| info.lines()
+            .find(|line| line.starts_with("model name")).map(|line| line.split(':').nth(1).unwrap_or("").trim().to_owned())),
+        "memory": fs::read_to_string("/proc/meminfo").ok().and_then(|info| info.lines().next().map(str::to_owned)),
     })
 }
 

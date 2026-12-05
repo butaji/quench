@@ -16,9 +16,9 @@ pub(super) struct Scanned {
     /// Per instruction: the general path executes it, and its record reads
     /// the accumulator.
     pub(super) exits: Vec<bool>, // AUDIT(TOD-2539 #14) open work order (do it, then delete this comment; never delete it unfixed): Store exits as a bitset, one bit per record, instead of Vec<bool>.
-    pub(super) reads_accumulator: Vec<bool>, // AUDIT(TOD-2539 #14) open work order (do it, then delete this comment; never delete it unfixed): Delete this field; derive reads_accumulator from accumulator_registers != NO_ACCUMULATOR instead of storing it.
     /// Per instruction: the register whose value a record reading the accumulator reads
-    /// there, `NO_ACCUMULATOR` for a record that reads none.
+    /// there, `NO_ACCUMULATOR` for a record that reads none; a record reads the accumulator
+    /// exactly when this is not `NO_ACCUMULATOR`.
     pub(super) accumulator_registers: Vec<u16>,
     /// Per instruction: the register its selected record carries as the
     /// accumulator to the record after it.
@@ -51,7 +51,6 @@ pub(super) fn scan_records<'live>(scan: Scan<'_, 'live>) -> Scanned {
         records: Vec::with_capacity(count),
         selected: Vec::new(),
         exits: Vec::with_capacity(count),
-        reads_accumulator: Vec::with_capacity(count),
         accumulator_registers: Vec::with_capacity(count),
         produced: Vec::with_capacity(count),
     };
@@ -88,7 +87,6 @@ fn scan_record<'live>(
     let reads = selected.is_some() && acc != ACC_NONE;
     out.produced.push(*producer);
     out.exits.push(selected.is_none());
-    out.reads_accumulator.push(reads);
     out.accumulator_registers
         .push(carried.filter(|_| reads).unwrap_or(NO_ACCUMULATOR));
     let handler = selected.map_or(exit_lane as Handler, |selected| selected.handler) as *const ();

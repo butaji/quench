@@ -63,18 +63,16 @@ fn note_reference_target(
     hits: &TargetHits,
 ) {
     let mut targets = targets.borrow_mut();
-    let target_index = if let Some(target_index) = targets
+    let target_index = targets
         .iter()
         .position(|target| target.function == function)
-    {
-        target_index
-    } else {
-        targets.push(ReferenceCallTargetCounts {
-            function,
-            ..ReferenceCallTargetCounts::default()
+        .unwrap_or_else(|| {
+            targets.push(ReferenceCallTargetCounts {
+                function,
+                ..ReferenceCallTargetCounts::default()
+            });
+            targets.len() - 1
         });
-        targets.len() - 1
-    };
     let target = &mut targets[target_index];
     target.total = target.total.saturating_add(1);
     if hits.native {
@@ -445,6 +443,24 @@ unsafe fn run_reference_callout<const DIAGNOSTICS: bool>(
     unsafe { reference_callout_fallback::<DIAGNOSTICS>(vm, context, &resolved, (args, out), state) }
 }
 
+/// Settles one callout once its target returned: releases its root, counts its site when
+/// diagnostics are recorded, and refreshes the memory and GC records it may have changed.
+fn settle_reference_callout<const DIAGNOSTICS: bool>(
+    context: &mut CallContext,
+    vm: &mut Vm,
+    site: u64,
+    state: &CalloutState,
+) {
+    if let Some(root) = state.direct_target_root {
+        vm.drop_root(root);
+    }
+    if DIAGNOSTICS {
+        note_reference_call_site(context, site, state);
+    }
+    refresh_memory_length(context, vm);
+    refresh_wasm_gc_records(context, vm);
+}
+
 /// Shared implementation, monomorphized so ordinary callouts have no
 /// diagnostic counter branch or extra site lookup.
 unsafe fn reference_callout_inner<const DIAGNOSTICS: bool>(
@@ -476,14 +492,7 @@ unsafe fn reference_callout_inner<const DIAGNOSTICS: bool>(
     }));
     ACTIVE_CONTEXT.with(|current| current.set(active));
     let vm = unsafe { &mut *vm_pointer };
-    if let Some(root) = state.direct_target_root {
-        vm.drop_root(root);
-    }
-    if DIAGNOSTICS {
-        note_reference_call_site(context, site, &state);
-    }
-    refresh_memory_length(context, vm);
-    refresh_wasm_gc_records(context, vm);
+    settle_reference_callout::<DIAGNOSTICS>(context, vm, site, &state);
     state
         .direct_status
         .map_or_else(|| finish_callout(context, called), i64::from)

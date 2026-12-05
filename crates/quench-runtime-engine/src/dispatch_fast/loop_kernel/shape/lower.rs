@@ -2,6 +2,7 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::bitset::BitSet;
 
 impl Lowering<'_> {
     /// The shape of `graph`, whose pass ended with the register file `file`.
@@ -121,7 +122,7 @@ impl Lowering<'_> {
 
 /// Marks the operators no recurrence, temp or store reads, directly or through other nodes.
 fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stores: &[Store]) {
-    let mut live = vec![false; nodes.len()];
+    let mut live = BitSet::new(nodes.len());
     let mut work: Vec<u16> = phis
         .iter()
         .chain(temps)
@@ -130,7 +131,7 @@ fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stor
         .filter_map(|arg| if let Arg::Col(n) = arg { Some(n) } else { None })
         .collect();
     while let Some(n) = work.pop() {
-        if std::mem::replace(&mut live[usize::from(n)], true) {
+        if !live.insert(usize::from(n)) {
             continue;
         }
         let node = nodes[usize::from(n)];
@@ -140,8 +141,8 @@ fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stor
                 .filter_map(|arg| if let Arg::Col(m) = arg { Some(m) } else { None }),
         );
     }
-    for (node, live) in nodes.iter_mut().zip(live) {
-        node.dead = !live
+    for (index, node) in nodes.iter_mut().enumerate() {
+        node.dead = !live.contains(index)
             && matches!(
                 node.op,
                 NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) | NodeOp::Iota { .. }

@@ -42,6 +42,28 @@ fn interface_entry(
 ) -> Result<RootId, RootedError> {
     let netmask = netmask_of(address, prefix);
     let entry = context.object_rooted()?;
+    set_address_fields(context, entry, address, &netmask, mac)?;
+    set_checked_string(
+        context,
+        entry,
+        "cidr",
+        &format!("{address}/{prefix}"),
+        OS_INSTALL_OWNER,
+    )?;
+    set_number(context, entry, "scopeid", 0.0)?;
+    Ok(entry)
+}
+
+/// The identity fields of a sysinfo address record: address, family, netmask, MAC and the
+/// loopback flag.
+#[cfg(not(target_os = "macos"))]
+fn set_address_fields(
+    context: &mut NativeContext<'_>,
+    entry: RootId,
+    address: IpAddr,
+    netmask: &IpAddr,
+    mac: &str,
+) -> Result<(), RootedError> {
     set_checked_string(
         context,
         entry,
@@ -64,16 +86,7 @@ fn interface_entry(
         OS_INSTALL_OWNER,
     )?;
     set_checked_string(context, entry, "mac", mac, OS_INSTALL_OWNER)?;
-    set_bool(context, entry, "internal", address.is_loopback())?;
-    set_checked_string(
-        context,
-        entry,
-        "cidr",
-        &format!("{address}/{prefix}"),
-        OS_INSTALL_OWNER,
-    )?;
-    set_number(context, entry, "scopeid", 0.0)?;
-    Ok(entry)
+    set_bool(context, entry, "internal", address.is_loopback())
 }
 
 /// The netmask of a sysinfo address: the prefix's ones, in the address's family.

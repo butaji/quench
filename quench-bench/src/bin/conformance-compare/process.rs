@@ -17,6 +17,10 @@ const WATCHDOG_INTERVAL: Duration = Duration::from_millis(50);
 const STDERR_FILE_MODE: libc::mode_t = 0o600;
 /// The line `rss-exec` ends its stderr with: `rss-exec maxrss_kib=N status=S`.
 const RSS_EXEC_PREFIX: &str = "rss-exec maxrss_kib=";
+/// Samples between the progress lines `measure` writes to stderr.
+const PROGRESS_INTERVAL: usize = 1000;
+/// The position of the report path in the quench worker command `quench --worker FILE REPORT`.
+const WORKER_REPORT_ARGUMENT: usize = 3;
 
 /// Starts `argv` with `posix_spawn`; stdin and stdout are `/dev/null`, stderr is `stderr`.  // AUDIT(TOD-2545 #50) open work order (do it, then delete this comment; never delete it unfixed): delete this spawn and call the quench-test262 bounded-process spawn primitive instead.
 fn spawn(argv: &[String], environment: &[CString], stderr: &Path) -> Result<libc::pid_t, String> {
@@ -147,7 +151,7 @@ pub(super) fn measure(options: &Options, cases: &[Case]) -> Result<Vec<Sample>, 
                     sample.round = round;
                     let mut samples = samples.lock().unwrap();
                     samples.push(sample);
-                    if samples.len() % 1000 == 0 {
+                    if samples.len() % PROGRESS_INTERVAL == 0 {
                         eprintln!("progress={}/{total}", samples.len());
                     }
                 }
@@ -177,6 +181,13 @@ fn reported_maxrss(stderr: &Path, fallback: i64) -> i64 {
         .unwrap_or(fallback)
 }
 
+/// The `rss-exec` command line for `engine`'s case: the wrapper, `--`, then the case's command.
+fn measured_argv(options: &Options, case: &Case, engine: usize) -> Vec<String> {
+    let mut argv = vec![options.rss_exec.display().to_string(), "--".into()];
+    argv.extend(case.commands[engine].iter().cloned());
+    argv
+}
+
 fn run_one(
     options: &Options,
     case: &Case,
@@ -184,8 +195,7 @@ fn run_one(
     engine: usize,
     watchdog: &Mutex<HashMap<i32, Instant>>,
 ) -> Sample {
-    let mut argv = vec![options.rss_exec.display().to_string(), "--".into()];
-    argv.extend(case.commands[engine].iter().cloned());
+    let argv = measured_argv(options, case, engine);
     let environment = environment(engine, options);
     let stderr = options
         .out
@@ -225,7 +235,7 @@ fn outcome_passed(options: &Options, case: &Case, engine: usize) -> bool {
     if options.suite != Suite::Wasm || ENGINES[engine] != "quench" {
         return true;
     }
-    let report = PathBuf::from(&case.commands[engine][3]);
+    let report = PathBuf::from(&case.commands[engine][WORKER_REPORT_ARGUMENT]);
     let passed = fs::read_to_string(&report)
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())

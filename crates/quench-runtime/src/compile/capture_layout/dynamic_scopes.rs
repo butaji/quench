@@ -1,4 +1,5 @@
 use super::*;
+use crate::bitset::BitSet;
 
 pub(super) fn ancestor(
     functions: &[FunctionFacts],
@@ -41,7 +42,9 @@ pub(in crate::compile) fn dynamic_name_resolution(functions: &[FunctionFacts]) -
         .iter()
         .enumerate()
         .map(|(id, function)| {
-            function.dynamic_access || inherited_dynamic_scope[id] || function.contains_with
+            function.dynamic_access
+                || inherited_dynamic_scope.contains(id)
+                || function.contains_with
         })
         .collect()
 }
@@ -64,13 +67,15 @@ pub(super) fn dynamic_scope_ancestors(functions: &[FunctionFacts], dynamic: &[bo
     unsafe_layout
 }
 
-pub(super) fn inherited_dynamic_scope(functions: &[FunctionFacts]) -> Vec<bool> {
-    let mut inherited = vec![false; functions.len()];
+pub(super) fn inherited_dynamic_scope(functions: &[FunctionFacts]) -> BitSet {
+    let mut inherited = BitSet::new(functions.len());
     for (id, function) in functions.iter().enumerate() {
         let Some(parent) = function.parent.map(|parent| parent as usize) else {
             continue;
         };
-        inherited[id] = inherited[parent] || functions[parent].binding_sites;
+        if inherited.contains(parent) || functions[parent].binding_sites {
+            inherited.insert(id);
+        }
     }
     inherited
 }

@@ -274,6 +274,21 @@ fn samples_of(counts: &HashMap<u64, u64>, locator: &Locator) -> BTreeMap<(usize,
     samples
 }
 
+/// One bit per symbol, set when its name contains one of the `dense` patterns.
+fn dense_symbol_bits(symbols: &[Symbol], dense: &[String]) -> Vec<u64> {
+    symbols
+        .chunks(u64::BITS as usize)
+        .map(|chunk| {
+            chunk.iter().enumerate().fold(0, |word, (bit, symbol)| {
+                let is_dense = dense
+                    .iter()
+                    .any(|pattern| symbol.name.contains(pattern.as_str()));
+                word | (u64::from(is_dense) << bit)
+            })
+        })
+        .collect()
+}
+
 /// Counts every instruction of the `dense` functions as executed once, so they stay whole in hot
 /// text.
 fn add_dense(
@@ -283,16 +298,13 @@ fn add_dense(
     locator: &Locator,
     samples: &mut BTreeMap<(usize, u64), u64>,
 ) -> Result<(), String> {
-    let is_dense: Vec<bool> = symbols
-        .iter()
-        .map(|symbol| {
-            dense
-                .iter()
-                .any(|pattern| symbol.name.contains(pattern.as_str()))
-        })
-        .collect();
+    let dense_bits = dense_symbol_bits(symbols, dense);
+    let is_dense = |index: usize| {
+        let word = dense_bits[index / u64::BITS as usize];
+        (word >> (index % u64::BITS as usize)) & 1 != 0
+    };
     instructions(binary, |address| {
-        if let Some(index) = locator.containing(address).filter(|&index| is_dense[index]) {
+        if let Some(index) = locator.containing(address).filter(|&index| is_dense(index)) {
             samples
                 .entry((index, address - symbols[index].address))
                 .or_insert(1);
