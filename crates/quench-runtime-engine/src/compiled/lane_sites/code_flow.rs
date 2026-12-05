@@ -1,5 +1,4 @@
 //! The control flow of a unit's code the lane sites read: where jumps enter, and the definition a callee register takes.
-use super::*;
 use quench_runtime::vm::global_facts::GlobalRead;
 
 /// The PCs a jump or a branch table enters: where control may arrive other than by falling through.

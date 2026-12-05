@@ -46,7 +46,23 @@ pub(in crate::dispatch_fast) fn window_closure_value_in_lane(
     // innermost activation's and whose environment's parent is the context's.
     let window =
         |vm: &mut Vm| unsafe { activation_window(vm, cx, r, registers, activation, code, parent) };
-    let value = match vm.closure_template_in_lane(function) {
+    let value = closure_over_window(vm, cx, code, function, owner, parent, window);
+    note_allocation(vm);
+    value
+}
+
+/// The closure of `function` over the window `window` makes, from its recorded template where it has one
+/// (`window_closure_value_in_lane`); the `parent` environment and `owner` are the activation's.
+fn closure_over_window(
+    vm: &mut Vm,
+    cx: *mut LaneContext,
+    code: &ResidualProgram,
+    function: u32,
+    owner: u32,
+    parent: Value,
+    window: impl FnOnce(&mut Vm) -> Value,
+) -> Option<Value> {
+    match vm.closure_template_in_lane(function) {
         // A recorded closure is made from its template once: over another environment where
         // it reads nothing of this activation's (`Vm::maker_free_environment`), so the
         // activation needs none of its own for it, else over the activation's. A template
@@ -65,9 +81,7 @@ pub(in crate::dispatch_fast) fn window_closure_value_in_lane(
             let environment = window(vm);
             closure_in_lane(vm, code, function, environment)
         }
-    };
-    note_allocation(vm);
-    value
+    }
 }
 
 /// The closure of `function` that makes no window, `Some` of its value: none for a module's hoisted

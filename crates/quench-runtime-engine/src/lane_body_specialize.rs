@@ -110,8 +110,7 @@ impl LaneView {
         if awaits_look(body) {
             return true;
         }
-        let (outcome, entries, recompiles, stuck) = match self.take_body_attempt(body, looped, work)
-        {
+        let (outcome, entries, recompiles, stuck) = match self.take_attempt(body, looped, work) {
             Ok(attempt) => attempt,
             Err(answer) => return answer,
         };
@@ -133,7 +132,7 @@ impl LaneView {
     /// Takes the body out of the view for one specialization attempt: `Ok` with the attempt's
     /// outcome and the state it carries over, or `Err` with the answer the view gives where
     /// no compile work runs. A body that stays as it was is put back.
-    fn take_body_attempt(
+    fn take_attempt(
         &self,
         body: &mut LaneBody,
         looped: bool,
@@ -160,12 +159,10 @@ impl LaneView {
                 recompiles,
                 stuck,
                 ..
-            } => Ok((
-                work(crate::compiled::LaneBodyWork::Poll(pending)),
-                0,
-                recompiles,
-                stuck,
-            )),
+            } => {
+                let outcome = work(crate::compiled::LaneBodyWork::Poll(pending));
+                Ok((outcome, 0, recompiles, stuck))
+            }
             settled => {
                 *body = settled;
                 Err(!matches!(body, LaneBody::Declined))

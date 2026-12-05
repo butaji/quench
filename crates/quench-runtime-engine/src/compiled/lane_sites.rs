@@ -8,6 +8,8 @@ mod global_stores;
 mod helpers;
 #[path = "lane_sites/native_members.rs"]
 mod native_members;
+pub(crate) use global_stores::LaneSitesGlobalStores;
+pub(crate) use native_members::LaneSitesNativeMembers;
 use code_flow::*;
 use helpers::*;
 

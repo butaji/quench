@@ -2,6 +2,7 @@
 use super::*;
 use quench_runtime::vm::global_facts::GlobalRead;
 
+#[quench_macros::ext(LaneSitesGlobalStores)]
 impl Vm {
     /// The stores of `unit` (not a declaration's) of a global lexical binding, by name (`StoreName`) or by declaration index
     /// (`global_lexical_sites`), that is assignable and that no code holds the value of (`Vm::global_lexical_slot`), each with the

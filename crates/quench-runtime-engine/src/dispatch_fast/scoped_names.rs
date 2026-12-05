@@ -13,6 +13,16 @@ use super::*;
 use crate::ext_traits::*;
 use quench_runtime::bytecode::Atom;
 
+/// The `with` objects of the activation at `depth`'s chain (`LaneStack::with_chain`), which only a `with` statement
+/// that has been entered leaves; none before that.
+fn entered_with_chain(vm: &Vm, depth: usize) -> WithChain {
+    if vm.with_scope_entered {
+        WithChain::from_iter(vm.lane_stack.with_chain(depth))
+    } else {
+        WithChain::new()
+    }
+}
+
 /// The scope of the innermost activation, when it is an environment window: registers `r` and
 /// the record at `ip` of its function are the access's. `at_site` where the access is an
 /// instruction a binding site scopes (`Frame::binding_site_pc`). `None` in a frame's run.
@@ -46,11 +56,7 @@ pub(crate) fn window_scope(
         captured,
         record: script.record,
         site: at_site.then_some(pc as u32 + 1),
-        chain: if vm.with_scope_entered {
-            WithChain::from_iter(vm.lane_stack.with_chain(depth))
-        } else {
-            WithChain::new()
-        },
+        chain: entered_with_chain(vm, depth),
         registers: r,
         locals: unsafe { entries.add(usize::from(WINDOW_LOCALS)) },
         local_count: usize::from(body.locals),
@@ -151,6 +157,52 @@ fn scoped_store(vm: &mut Vm, scope: &WindowScope, atom: Atom, value: Value) -> S
     }
 }
 
+/// The environment a window activation's closure is made over: its entries at `registers` make it, with the record's
+/// dynamic bindings, which the environment takes over as a frame's promotion takes its own (`window_environment`).
+fn window_closure_environment(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    cx: *mut LaneContext,
+    r: Registers,
+    registers: u16,
+    scope: &WindowScope,
+) -> Value {
+    let bindings = scope.record_bindings().map(std::mem::take);
+    // SAFETY: the running window activation's entries start at `registers`, and its
+    // environment's parent is the context's.
+    unsafe {
+        window_environment(
+            vm,
+            code,
+            r.0.add(usize::from(registers)),
+            scope.function,
+            (*cx).registers.env(),
+            scope.program,
+            (*cx).registers.this(),
+            bindings,
+        )
+    }
+}
+
+/// The closure of `function` over `environment` at the window's binding site, if it is at one (`site_environment`),
+/// capturing the `with` objects it entered (`closure_over_scope`). `None` where either fails.
+fn closure_in_scope(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    function: u32,
+    environment: Value,
+    scope: &WindowScope,
+) -> Option<Value> {
+    let site = scope
+        .site
+        .filter(|pc| vm.site_has_bindings(scope.program, scope.function, *pc));
+    vm.site_environment(environment, site)
+        .and_then(|environment| {
+            vm.closure_over_scope(code, function, environment, vm.realm.globals, &scope.chain)
+        })
+        .ok()
+}
+
 /// The closure of `function` a window activation makes at `ip`: over its environment, which a
 /// frame's promotion would make, carrying the activation's dynamic bindings
 /// (`window_environment`) and, at a binding site, the site's scope
@@ -168,31 +220,8 @@ fn scoped_closure_value(
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    // The environment takes over the record's bindings, as a frame's promotion takes its own.
-    let bindings = scope.record_bindings().map(std::mem::take);
-    // SAFETY: the running window activation's entries start at `registers`, and its
-    // environment's parent is the context's.
-    let environment = unsafe {
-        window_environment(
-            vm,
-            code,
-            r.0.add(usize::from(registers)),
-            scope.function,
-            (*cx).registers.env(),
-            scope.program,
-            (*cx).registers.this(),
-            bindings,
-        )
-    };
-    let site = scope
-        .site
-        .filter(|pc| vm.site_has_bindings(scope.program, scope.function, *pc));
-    let value = vm
-        .site_environment(environment, site)
-        .and_then(|environment| {
-            vm.closure_over_scope(code, function, environment, vm.realm.globals, &scope.chain)
-        })
-        .ok();
+    let environment = window_closure_environment(vm, code, cx, r, registers, &scope);
+    let value = closure_in_scope(vm, code, function, environment, &scope);
     note_allocation(vm);
     value
 }

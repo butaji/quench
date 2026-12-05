@@ -6,6 +6,8 @@ use super::*;
 mod state;
 #[path = "frame_trait/memory.rs"]
 mod memory;
+#[path = "frame_trait/vm_step.rs"]
+mod vm_step;
 
 impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     type Fact = Boxing;

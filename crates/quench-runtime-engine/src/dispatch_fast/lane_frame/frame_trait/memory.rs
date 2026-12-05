@@ -2,6 +2,16 @@
 
 use super::*;
 
+/// The completion of a `Return` record in each leaf form, by the form's index.
+const RETURN_IN_LANE: [fn(*mut LaneContext, Registers, Value) -> Option<Resumed>;
+    crate::dispatch_fast::protocol_misses::returns::LEAF_FORMS as usize] = [
+    return_record_in_lane::<0>,
+    return_record_in_lane::<1>,
+    return_record_in_lane::<2>,
+    return_record_in_lane::<3>,
+    return_record_in_lane::<4>,
+];
+
 impl<const ACC: u8> LaneFrame<ACC> {
     #[inline]
     pub(super) fn frame_scoped_name(&mut self, _stage: &mut Concrete, destination: Register, receiver: Option<Register>, atom: u32) -> Option<()> {
@@ -131,13 +141,9 @@ impl<const ACC: u8> LaneFrame<ACC> {
     pub(super) fn frame_ret(&mut self, _stage: &mut Concrete, register: Register) -> Option<LaneControl> {
         let (cx, leaf) = self.returns?;
         let value = self.read_value(register);
-        let resumed = match leaf {
-            0 => return_record_in_lane::<0>(cx, self.registers, value),
-            1 => return_record_in_lane::<1>(cx, self.registers, value),
-            2 => return_record_in_lane::<2>(cx, self.registers, value),
-            3 => return_record_in_lane::<3>(cx, self.registers, value),
-            _ => return_record_in_lane::<4>(cx, self.registers, value),
-        }?;
+        // A leaf past the table's last form completes as the last form.
+        let form = usize::from(leaf).min(RETURN_IN_LANE.len() - 1);
+        let resumed = RETURN_IN_LANE[form](cx, self.registers, value)?;
         Some(LaneControl::Resumed(resumed))
     }
 

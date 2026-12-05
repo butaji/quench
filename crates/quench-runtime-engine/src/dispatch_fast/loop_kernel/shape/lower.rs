@@ -21,16 +21,7 @@ impl Lowering<'_> {
         let (counter, relation, bound) = traced(self.test(test), "the loop test")?;
         let inductions = traced(self.inductions(file), "an induction")?;
         let (phis, temps, guarded) = traced(self.finals(file), "a written register's final value")?;
-        for affine in &mut self.affines {
-            affine.step = inductions
-                .iter()
-                .find(|(register, _)| *register == affine.register)
-                .map_or(Stride::Const(0), |&(_, step)| step);
-        }
-        traced(
-            disjoint_stores(&stores, &self.affines).then_some(()),
-            "stores into one array",
-        )?;
+        self.affine_steps(&inductions, &stores)?;
         mark_dead(&mut nodes, &phis, &temps, &stores);
         let seq = sequential(&mut nodes, &phis);
         Some(Shape {
@@ -49,6 +40,21 @@ impl Lowering<'_> {
             temps,
             guarded,
         })
+    }
+
+    /// Gives each affine value its induction's step, then checks that the stores write disjoint
+    /// elements.
+    fn affine_steps(&mut self, inductions: &[(u16, Stride)], stores: &[Store]) -> Option<()> {
+        for affine in &mut self.affines {
+            affine.step = inductions
+                .iter()
+                .find(|(register, _)| *register == affine.register)
+                .map_or(Stride::Const(0), |&(_, step)| step);
+        }
+        traced(
+            disjoint_stores(stores, &self.affines).then_some(()),
+            "stores into one array",
+        )
     }
 
     /// The body's stores.
@@ -192,9 +198,7 @@ fn reads_recurrence(nodes: &[Node], lagged: &[Option<(u16, u8)>], id: usize) -> 
         Arg::Col(n) => nodes[usize::from(n)].seq,
         _ => false,
     };
-    !node.dead
-        && node.op.is_operator()
-        && (reads(node.a) || reads(node.b))
+    !node.dead && node.op.is_operator() && (reads(node.a) || reads(node.b))
 }
 
 /// The lags of the recurrences after one more round of `sequential`: each recurrence whose value

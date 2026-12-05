@@ -3,6 +3,7 @@
 use super::*;
 use quench_runtime::vm::global_facts::{GlobalRead, ReceiverLink};
 
+#[quench_macros::ext(LaneSitesNativeMembers)]
 impl Vm {
     /// The native function each call site's callee register holds, by PC, where a field read defines it: a method
     /// of strings or arrays (`method_native`), or a member of a Stable global read by name (`Math.floor`). Each

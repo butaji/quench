@@ -4,9 +4,7 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_complete::{
-    concrete_returns_callee_completion, concrete_write_call_result,
-};
+use quench_runtime::staged::call_complete::concrete_returns_callee_completion;
 use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
 mod body_natives;
 mod in_place_bodies;

@@ -61,9 +61,7 @@ impl Vm {
         Self::runs_in_lane(view, 0) || !view.is_null() && unsafe { (*view).returns_from_entry }
     }
 
-    /// Run lane instructions from `pc` in `frame` and return the PC of the first one that needs the
-    /// general path; lane calls and returns update `frame` and `pending` as the general loop would.
-    /// Out of line, so the general loop's code generation does not depend on the lane.
+    /// Run lane instructions from `pc` in `frame` up to the first one that needs the general path.
     #[cfg(feature = "jit")]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
@@ -80,14 +78,13 @@ impl Vm {
     ) -> usize {
         // SAFETY: the cursor's view outlives the lane run.
         let view = unsafe { &*view };
-        let base = view.records();
         let registers = Registers(self.frames[*frame].registers.as_mut_ptr());
         let entered = self.enter_lane_floor(code, program);
         let start = self.frame_lane_start(
             code,
             program,
             *frame,
-            base,
+            view,
             registers,
             entered.cell,
             pending,
@@ -97,14 +94,14 @@ impl Vm {
         let mut context = self.context_for_start(start);
         let function = self.frames[*frame].function;
         let ip = self.drive_lane(&mut context, entered, |cx| {
-            frame_start_record(cx, view, registers, function, pc, base)
+            frame_start_record(cx, view, registers, function, pc)
         });
         *frame = context.frame();
         // SAFETY: handlers only return records of the active view.
         unsafe { pc_in_view(context.base, ip) }
     }
 
-    /// The start of a lane run entering `frame` of `code` at `base`: its `this`, the calls the run may
+    /// The start of a lane run entering `frame` of `code` at `view`: its `this`, the calls the run may
     /// make in the lane (`script_calls`, `script_constructs`), and the floor it entered.
     #[allow(clippy::too_many_arguments)]
     fn frame_lane_start<'a>(
@@ -112,7 +109,7 @@ impl Vm {
         code: &'a ResidualProgram,
         program: ProgramId,
         frame: usize,
-        base: Ip,
+        view: &LaneView,
         registers: Registers,
         floor: *const std::sync::atomic::AtomicUsize,
         pending: &mut Vec<PendingGeneralCall>,
@@ -124,7 +121,7 @@ impl Vm {
             program,
             root: LaneRoot::Frame(frame),
             registers,
-            base,
+            base: view.records(),
             this: self.frame_lane_this(frame),
             pending,
             executing,
@@ -228,7 +225,6 @@ fn frame_start_record(
     registers: Registers,
     function: u32,
     pc: usize,
-    base: Ip,
 ) -> Ip {
     // SAFETY: `cx` is the only access path to the context during the run. A frame at its first
     // instruction enters its published body as an activation does.
@@ -240,5 +236,5 @@ fn frame_start_record(
     }
     // SAFETY: the view has one record per instruction, and residual
     // validation establishes every reachable PC.
-    unsafe { base.add(pc) }
+    unsafe { view.records().add(pc) }
 }
