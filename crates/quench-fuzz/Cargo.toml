@@ -1,0 +1,10 @@
+[package]
+name = "quench-fuzz"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Differential fuzzer: generated programs must print the same in every tier (no-jit, b-jit, default) and in the Node oracle"
+
+[lints]
+workspace = true
