@@ -25,13 +25,11 @@ impl Vm {
             .get(program)
             .ok_or_else(|| JsError::validation("missing compiled Wasm program".into()))?;
         let (params, result_type) = self.import_shape(program, function)?;
-        let callee = self.import_callee(program, &code, env, function)?;
-        let receiver = self.void_receiver(program)?;
+        let (callee, receiver) = self.import_endpoints(program, &code, env, function)?;
         // Allocation never collects, so the encoded arguments stay live.
         // SAFETY: the caller passes a word per parameter.
         let values = unsafe { self.import_values(&params, args) };
-        let defined = self.run_defined_import(program, env, function, &values, result_type)?;
-        if let Some(bits) = defined {
+        if let Some(bits) = self.run_defined_import(program, env, function, &values, result_type)? {
             // SAFETY: the caller passes a result word.
             return Ok(unsafe { *out = bits });
         }
@@ -107,6 +105,18 @@ impl Vm {
         let callee = self.wasm_function_reference(code, function, env);
         self.set_active_program(active_program);
         callee
+    }
+
+    /// The function reference of imported `function` and the `this` value of its call.
+    fn import_endpoints(
+        &mut self,
+        program: ProgramId,
+        code: &ResidualProgram,
+        env: Value,
+        function: u32,
+    ) -> Result<(Value, Value), JsError> {
+        let callee = self.import_callee(program, code, env, function)?;
+        Ok((callee, self.void_receiver(program)?))
     }
 
     /// The `this` value of an import call: the void constant of `program`.

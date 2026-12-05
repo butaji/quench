@@ -26,6 +26,8 @@ pub(crate) use admission::{InlineScope, inlinable};
 use admission::{inline_recovery, returns_or_keeps};
 #[path = "lane_unit/inlining.rs"]
 mod inlining;
+#[path = "lane_unit/masks.rs"]
+mod masks;
 #[path = "lane_unit/weights.rs"]
 pub(crate) mod weights;
 
@@ -108,9 +110,6 @@ impl Unit {
         program: &'a quench_runtime::ResidualProgram,
         caller: u32,
     ) -> Option<std::borrow::Cow<'a, quench_runtime::compile::liveness::RegisterMasks>> {
-        use quench_runtime::compile::liveness::{
-            ROOT_MAP_REGISTERS, RegisterMasks, RegisterSet, register_bit,
-        };
         let caller_masks = program
             .register_root_masks(caller)
             .filter(|masks| !masks.is_windowed())?;
@@ -123,137 +122,26 @@ impl Unit {
         {
             return Some(std::borrow::Cow::Borrowed(caller_masks));
         }
-        if self.registers > ROOT_MAP_REGISTERS {
+        if self.registers > quench_runtime::compile::liveness::ROOT_MAP_REGISTERS {
             return None;
         }
-        let (suspended, callees) = self.frame_masks(program, caller_masks)?;
-        let mut masks = self.origin_masks(caller_masks, &suspended, &callees)?;
-        masks.push(caller_masks.get(self.end as usize)?);
-        let mut transfers: Vec<_> = self
-            .instructions
-            .iter()
-            .map(|instruction| {
-                quench_runtime::compile::liveness::transfer(
-                    *instruction,
-                    program,
-                    &program.field_sites,
-                    &program.superinstructions,
-                )
-            })
-            .collect();
-        // A marker defines its callee's registers: call admission binds every one.
-        for (frame, pc) in self.frames.iter().zip(&self.markers) {
-            transfers[*pc].1 = (0..frame.registers)
-                .fold(RegisterSet::default(), |mask, register| {
-                    mask | register_bit(frame.base + register)
-                });
-        }
-        // A returning instruction continues at the function's terminal `Return` where it has
-        // one, whose register then holds its value; otherwise it completes the activation.
-        let terminal = self.instructions.len().checked_sub(1).filter(|terminal| {
+        let masks = self.origin_mask_table(program, caller_masks)?;
+        Some(std::borrow::Cow::Owned(self.live_masks(
+            program,
+            masks,
+            self.terminal_pc(),
+        )))
+    }
+
+    /// The PC of the function's terminal `Return`, which a returning instruction continues at, its
+    /// register then holding the value.
+    fn terminal_pc(&self) -> Option<usize> {
+        self.instructions.len().checked_sub(1).filter(|terminal| {
             matches!(
                 Operation::<u64, ()>::of(self.instructions[*terminal]),
                 Some(Operation::Return { .. })
             )
-        });
-        let (starts, successors, returning) = self.successor_graph(terminal);
-        if let Some(terminal) = terminal {
-            for pc in returning {
-                transfers[pc].1 |= register_bit(self.instructions[terminal].register_a());
-            }
-        }
-        let live = quench_runtime::compile::liveness::analyze_graph(
-            &transfers,
-            &starts,
-            &successors,
-            &[],
-            |pc| masks[pc],
-        );
-        Some(std::borrow::Cow::Owned(RegisterMasks::new(live)))
-    }
-
-    /// The masks of each frame: the registers its suspended caller keeps across its call, and the
-    /// callee's own root masks.
-    fn frame_masks<'a>(
-        &self,
-        program: &'a quench_runtime::ResidualProgram,
-        caller_masks: &'a quench_runtime::compile::liveness::RegisterMasks,
-    ) -> Option<(
-        Vec<quench_runtime::compile::liveness::RegisterSet>,
-        Vec<&'a quench_runtime::compile::liveness::RegisterMasks>,
-    )> {
-        use quench_runtime::compile::liveness::{RegisterSet, register_bit};
-        let mut suspended: Vec<RegisterSet> = Vec::with_capacity(self.frames.len());
-        let mut callees = Vec::with_capacity(self.frames.len());
-        for frame in &self.frames {
-            let (parent, outer) = match frame.parent {
-                None => (caller_masks, RegisterSet::default()),
-                Some(parent) => (callees[parent], suspended[parent]),
-            };
-            let call = frame.call as usize;
-            let around = parent.get(call)?
-                | (parent.get(call + 1).unwrap_or_default()
-                    & !frame.result.map_or_else(RegisterSet::default, |result| {
-                        register_bit(result - frame.parent_base(&self.frames))
-                    }));
-            suspended.push(outer | around.checked_shl(u32::from(frame.parent_base(&self.frames)))?);
-            callees.push(
-                program
-                    .register_root_masks(frame.target.function)
-                    .filter(|masks| !masks.is_windowed())?,
-            );
-        }
-        Some((suspended, callees))
-    }
-
-    /// The mask of each origin: the caller's own, or an inlined instruction's within its frame.
-    fn origin_masks(
-        &self,
-        caller_masks: &quench_runtime::compile::liveness::RegisterMasks,
-        suspended: &[quench_runtime::compile::liveness::RegisterSet],
-        callees: &[&quench_runtime::compile::liveness::RegisterMasks],
-    ) -> Option<Vec<quench_runtime::compile::liveness::RegisterSet>> {
-        self.origins
-            .iter()
-            .map(|origin| match *origin {
-                Origin::Caller(pc) => caller_masks.get(pc as usize),
-                Origin::Inlined { frame, pc } => Some(
-                    suspended[frame]
-                        | callees[frame]
-                            .get(pc as usize)?
-                            .checked_shl(u32::from(self.frames[frame].base))?,
-                ),
-            })
-            .collect::<Option<Vec<_>>>()
-    }
-
-    /// The successor table of the instructions: their starts and successors, and the returning
-    /// instructions that continue at `terminal` (when there is one).
-    fn successor_graph(&self, terminal: Option<usize>) -> (Vec<usize>, Vec<usize>, Vec<usize>) {
-        let mut starts = Vec::with_capacity(self.instructions.len() + 1);
-        let mut successors = Vec::new();
-        let mut returning = Vec::new();
-        for (pc, instruction) in self.instructions.iter().enumerate() {
-            starts.push(successors.len());
-            if instruction.returns_from_frame() {
-                if let Some(terminal) = terminal {
-                    returning.push(pc);
-                    successors.push(terminal);
-                }
-                continue;
-            }
-            if let Some(frame) = self.markers.iter().position(|marker| *marker == pc) {
-                successors.extend(self.frames[frame].alternative);
-            }
-            // The one successor table: a branch table continues at every one of its entries.
-            quench_runtime::bytecode::for_each_instruction_successor(
-                pc,
-                *instruction,
-                |successor| successors.push(successor),
-            );
-        }
-        starts.push(successors.len());
-        (starts, successors, returning)
+        })
     }
 }
 
@@ -430,29 +318,11 @@ impl Planner<'_, '_> {
         let mut through_call = vec![None; code.len()];
         let mut called = Vec::new();
         let site_weights = weights::loop_weights(&code, &|header| (self.trips)(function, header));
-        let calls = code
-            .iter()
-            .enumerate()
-            .map(|(pc, instruction)| {
-                // A call through a forwarding native inlines as the call of the function it calls.
-                let through = self.through_call(function, pc as u32, *instruction);
-                // Strict terminal calls retain the VM's proper-tail-call policy.
-                // A root completion must name a real Return, never the completed Call.
-                let (calls, ran) = if Operation::<u64, ()>::is_plain_call(*instruction)
-                    && instruction.returns_from_frame()
-                    && (strict || (depth == 0 && terminal_return(&code).is_none()))
-                {
-                    (Vec::new(), true)
-                } else {
-                    self.inline(
-                        function,
-                        pc as u32,
-                        through.map_or(*instruction, |(call, _)| call),
-                        depth,
-                        through.is_some(),
-                        self.weight.saturating_mul(site_weights[pc]),
-                    )
-                };
+        let calls = (0..code.len())
+            .map(|pc| {
+                let weight = self.weight.saturating_mul(site_weights[pc]);
+                let (calls, ran, through) =
+                    self.planned_site(function, &code, pc, strict, depth, weight);
                 blocked |= calls.is_empty() && ran;
                 if let Some((call, native)) = through.filter(|_| !calls.is_empty()) {
                     called.push((pc, call));
@@ -470,6 +340,44 @@ impl Planner<'_, '_> {
             blocked,
             through_call,
         }
+    }
+
+    /// The callees the call at `pc` of `function` inlines, whether a call the plan leaves un-inlined ran, and the
+    /// forwarding native the call goes through (`through_call`).
+    fn planned_site(
+        &mut self,
+        function: u32,
+        code: &[WideInstruction],
+        pc: usize,
+        strict: bool,
+        depth: usize,
+        weight: u64,
+    ) -> (
+        Vec<InlinedPlan>,
+        bool,
+        Option<(WideInstruction, (Register, Value))>,
+    ) {
+        let instruction = code[pc];
+        // A call through a forwarding native inlines as the call of the function it calls.
+        let through = self.through_call(function, pc as u32, instruction);
+        // Strict terminal calls retain the VM's proper-tail-call policy.
+        // A root completion must name a real Return, never the completed Call.
+        let (calls, ran) = if Operation::<u64, ()>::is_plain_call(instruction)
+            && instruction.returns_from_frame()
+            && (strict || (depth == 0 && terminal_return(code).is_none()))
+        {
+            (Vec::new(), true)
+        } else {
+            self.inline(
+                function,
+                pc as u32,
+                through.map_or(instruction, |(call, _)| call),
+                depth,
+                through.is_some(),
+                weight,
+            )
+        };
+        (calls, ran, through)
     }
 
     /// The call at `pc` of `function` as the call of the function it forwards to, where its

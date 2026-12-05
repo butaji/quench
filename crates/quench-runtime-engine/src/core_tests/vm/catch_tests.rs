@@ -112,6 +112,20 @@ fn an_uncaught_throw_in_a_hot_loop_reaches_the_outer_handler() {
 /// (`EntryCell::raised_runs`), which only direct calls make.
 pub(super) type BodyRuns = (u32, u32, u32);
 
+/// The index of the function of `program` named `name`.
+fn function_index(program: &quench_runtime::ResidualProgram, name: &str) -> usize {
+    program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap()
+}
+
 /// Runs `source` compiled and returns the `BodyRuns` of each function of `names`: a throw that
 /// crossed native frames made no frame, so no run left.
 fn body_runs(source: &str, names: &[&str]) -> Vec<BodyRuns> {
@@ -129,16 +143,7 @@ fn body_runs(source: &str, names: &[&str]) -> Vec<BodyRuns> {
     names
         .iter()
         .map(|name| {
-            let id = program
-                .functions
-                .iter()
-                .position(|function| {
-                    function
-                        .header()
-                        .name
-                        .is_some_and(|atom| &program.atoms[atom as usize] == *name)
-                })
-                .unwrap();
+            let id = function_index(&program, name);
             let view = views
                 .get(id)
                 .and_then(super::program_store::derived_lane_view)

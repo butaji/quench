@@ -17,7 +17,8 @@ const NODE_HMAC_END: usize = TICKET_NAME_LENGTH + TICKET_HALF_LENGTH;
 /// The start of OpenSSL's AES key, after the name and its 32-byte HMAC key.
 const OPENSSL_AES_START: usize = TICKET_NAME_LENGTH + OPENSSL_HALF_LENGTH;
 /// The length of OpenSSL 3.5's ticket key set: a name, then 32-byte HMAC and AES keys.
-const OPENSSL_TICKET_KEYS_LENGTH: usize = TICKET_NAME_LENGTH + OPENSSL_HALF_LENGTH + OPENSSL_HALF_LENGTH;
+const OPENSSL_TICKET_KEYS_LENGTH: usize =
+    TICKET_NAME_LENGTH + OPENSSL_HALF_LENGTH + OPENSSL_HALF_LENGTH;
 
 /// `setCiphers`, `setCipherSuites`, `setSigalgs` and `setECDHCurve`: one cipher, signature or group policy.
 pub(super) fn set_cipher_policy(

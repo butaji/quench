@@ -87,22 +87,10 @@ impl Emitter<'_, '_> {
         let replaces = is_tail_call(instruction) && plan.result == self.plan.result;
         let arguments = self.known_arguments(instruction, plan);
         let target = self.known_target(callee, plan);
-        // A tail call leaves the frame's references to the callee, which roots its own before its
-        // calls; a call that returns keeps them rooted around it.
-        let roots = if replaces {
-            self.interrupt_safepoint();
-            None
-        } else {
-            self.root()
-        };
+        let roots = self.known_call_roots(replaces);
         let window = instruction.call_window();
         let destination = instruction.result_register();
-        let mut frame = KnownCall {
-            target,
-            arguments,
-            replaces,
-            settled: None,
-        };
+        let mut frame = KnownCall::new(target, arguments, replaces);
         let builder = &mut self.body.core.builder;
         let miss = builder.create_block();
         let step = step_known_call_of(
@@ -119,6 +107,17 @@ impl Emitter<'_, '_> {
         let settled = frame.settled.expect("a returned call settled");
         self.settle_known(settled, roots, (plan.result, destination, value));
         self.return_if_tail(instruction);
+    }
+
+    /// The roots around a known call. A tail call leaves the frame's references to the callee,
+    /// which roots its own before its calls; a call that returns keeps them rooted around it.
+    fn known_call_roots(&mut self, replaces: bool) -> Option<ir::Value> {
+        if replaces {
+            self.interrupt_safepoint();
+            None
+        } else {
+            self.root()
+        }
     }
 
     /// Settles a known call that returned to this function: the step left the returned path's
@@ -311,6 +310,17 @@ struct KnownCall {
     replaces: bool,
     /// The settled call's status and the block a status other than returned takes.
     settled: Option<(ir::Value, ir::Block)>,
+}
+
+impl KnownCall {
+    fn new(target: ir::FuncRef, arguments: Vec<ir::Value>, replaces: bool) -> Self {
+        Self {
+            target,
+            arguments,
+            replaces,
+            settled: None,
+        }
+    }
 }
 
 impl Frame<Emit<'_, '_>> for KnownCall {

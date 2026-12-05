@@ -69,11 +69,10 @@ impl Emitter {
         if frame.is_none() {
             return self.emit_caller_instruction(instruction, origin, &target_of);
         }
-        let register = |register: Register| base + register;
         self.emit_inlined(
             instruction,
             origin,
-            &register,
+            &|register: Register| base + register,
             receiver,
             result,
             continuation,

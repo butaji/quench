@@ -18,7 +18,8 @@ pub(super) fn add_ca_certs(
             .configuration(op.index)?
             .cert_store_mut()
             .add_cert(cert);
-        result.map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
+        result
+            .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     }
     Ok(context.undefined())
 }
@@ -37,7 +38,8 @@ pub(super) fn add_root_certs(
             .configuration(op.index)?
             .cert_store_mut()
             .add_cert(root);
-        result.map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
+        result
+            .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     }
     Ok(context.undefined())
 }
@@ -47,7 +49,12 @@ fn root_certificates(
     context: &mut NativeContext<'_>,
     op: &Operation<'_>,
 ) -> Result<Vec<openssl::x509::X509>, RootedError> {
-    let defaults = op.shared.borrow().tls_contexts.default_ca_certificates.clone();
+    let defaults = op
+        .shared
+        .borrow()
+        .tls_contexts
+        .default_ca_certificates
+        .clone();
     let roots: Vec<openssl::x509::X509> = if let Some(defaults) = defaults {
         if defaults.is_empty() {
             Vec::new()

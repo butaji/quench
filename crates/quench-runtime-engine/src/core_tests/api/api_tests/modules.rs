@@ -2,125 +2,10 @@
 
 use super::*;
 
-const SOURCE_TEXT_IMPORT_SOURCE: &str = r#"async function checkSources(){
-  globalThis.qq_source_runs=0;globalThis.qq_bad_runs=0;globalThis.qq_effect_runs=0;
-  var leaf='./task20-module-source-fixtures/leaf.mjs', reasons=[];
-  for(var i=0;i<2;i++){var promise=import.source(leaf);print(promise instanceof Promise);try{await promise;print(false);}catch(e){$262.gc();print(e instanceof SyntaxError);reasons.push(e);}}
-  print(reasons[0]!==reasons[1]);print(qq_source_runs===0);
-  for(var file of ['bad','mixed','parent','reexport']){
-    var path='./task20-module-source-fixtures/'+file+'.mjs', first;
-    try{await import(path);print(false);}catch(e){$262.gc();print(e instanceof SyntaxError);first=e;}
-    try{await import(path);print(false);}catch(e){print(e!==first);}
-    print(qq_source_runs===0 && qq_bad_runs===0 && qq_effect_runs===0);
-  }
-  var effect=await import('./task20-module-source-fixtures/effect.mjs');print(effect.value===43 && qq_effect_runs===1);
-  var ns=await import(leaf);print(ns.answer===42 && qq_source_runs===1);ns.bump();print(ns.answer===43);print(await import(leaf)===ns);
-  try{await import.source(leaf);print(false);}catch(e){print(e instanceof SyntaxError);}print(qq_source_runs===1);
-  var events=[], specifier={toString(){events.push('specifier');$262.gc();return leaf;}};
-  try{await import.source(specifier);print(false);}catch(e){print(e instanceof SyntaxError);}print(events.join('|')==='specifier');
-  var reason={};try{await import.source({toString(){throw reason;}});print(false);}catch(e){print(e===reason);}
-  var proto=$262.AbstractModuleSource.prototype, getter=Object.getOwnPropertyDescriptor(proto,Symbol.toStringTag).get;
-  for(var value of [undefined,null,1,{},Object.create(proto)])print(getter.call(value)===undefined);
-}
-checkSources().then(()=>print('done'),e=>{print('unexpected');print(e);});
-"#;
+#[path = "modules/source_text.rs"]
+mod source_text;
 
-#[test]
-fn regression_source_text_modules_reject_source_imports_before_execution() {
-    let source = SOURCE_TEXT_IMPORT_SOURCE;
-    const MODULES: &[(&str, &str)] = &[
-        (
-            "bad.mjs",
-            "import source x from './leaf.mjs';globalThis.qq_bad_runs++;\n",
-        ),
-        (
-            "effect.mjs",
-            "globalThis.qq_effect_runs++;export const value=43;\n",
-        ),
-        (
-            "leaf.mjs",
-            "globalThis.qq_source_runs++;export let answer=42;export function bump(){answer++;}\n",
-        ),
-        (
-            "mixed.mjs",
-            "import './effect.mjs';import source x from './leaf.mjs';globalThis.qq_bad_runs++;\n",
-        ),
-        (
-            "parent.mjs",
-            "import './bad.mjs';globalThis.qq_bad_runs++;\n",
-        ),
-        (
-            "reexport.mjs",
-            "import source x from './leaf.mjs';export {x};\n",
-        ),
-    ];
-    let modules = |host: TestHost| {
-        host.with_modules(
-            |specifier: &str| -> Result<Option<quench_runtime::ModuleSource>, quench_runtime::ModuleLoadError> {
-                let file = specifier.rsplit('/').next().unwrap();
-                Ok(MODULES
-                    .iter()
-                    .find(|(name, _)| *name == file)
-                    .map(|(_, source)| {
-                        quench_runtime::host::ModuleSource::text(
-                            format!("task20-module-source-fixtures/{file}"),
-                            *source,
-                        )
-                    }))
-            },
-        )
-    };
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, "module-source-probe.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-module-source-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(modules(host));
-            runtime.execute(&program).unwrap();
-            let mut expected = vec!["true"; 32];
-            expected.push("done");
-            assert_eq!(output.lines().as_slice(), expected.as_slice());
-        }
-    }
-    for compile in [
-        Engine::specialize_module as fn(&str, &str) -> _,
-        Engine::specialize_module_unspecialized,
-    ] {
-        let program = compile(
-            "import source x from './task20-module-source-fixtures/leaf.mjs';print('unexpected root execution');",
-            "module-source-root.mjs",
-        ).unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-module-source-root-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(modules(host));
-            let error = runtime.execute(&program).unwrap_err();
-            assert!(
-                runtime
-                    .format_error(&program, &error)
-                    .starts_with("SyntaxError:")
-            );
-            assert!(output.lines().is_empty());
-        }
-    }
-}
-
-#[test]
-fn regression_cyclic_modules_link_hoists_namespaces_aliases_and_typed_imports() {
-    const SOURCE: &str = r#"
+const CYCLIC_ENTRY_SOURCE: &str = r#"
             import * as a from './a.mjs';
             import * as barrel from './barrel.mjs';
             import { read, early, namespace, config as reexportedConfig } from './b.mjs';
@@ -153,47 +38,49 @@ fn regression_cyclic_modules_link_hoists_namespaces_aliases_and_typed_imports() 
                 print(effect.value === 43 && failureEffects === 1);
             })();
         "#;
-    const MODULES: &[(&str, &str)] = &[
-        ("entry.mjs", SOURCE),
-        (
-            "a.mjs",
-            include_str!("../../../../../../tests/npm-top300/regressions/esm-graph/a.mjs"),
-        ),
-        (
-            "b.mjs",
-            include_str!("../../../../../../tests/npm-top300/regressions/esm-graph/b.mjs"),
-        ),
-        (
-            "alias.mjs",
-            include_str!("../../../../../../tests/npm-top300/regressions/esm-graph/alias.mjs"),
-        ),
-        (
-            "barrel.mjs",
-            include_str!("../../../../../../tests/npm-top300/regressions/esm-graph/barrel.mjs"),
-        ),
-        (
-            "config.json",
-            include_str!("../../../../../../tests/npm-top300/regressions/esm-graph/config.json"),
-        ),
-        (
-            "missing-export.mjs",
-            "import { missing } from './effect.mjs';",
-        ),
-        ("syntax-failure.mjs", "export const = 1;"),
-        (
-            "evaluation-failure.mjs",
-            "globalThis.evaluationEffects = (globalThis.evaluationEffects || 0) + 1; throw new Error('evaluation');",
-        ),
-        (
-            "effect.mjs",
-            "globalThis.failureEffects = (globalThis.failureEffects || 0) + 1; export const value = 43;",
-        ),
-    ];
-    let modules = |host: TestHost| {
-        host.without_globals().with_modules(
+
+const CYCLIC_MODULES: &[(&str, &str)] = &[
+    ("entry.mjs", CYCLIC_ENTRY_SOURCE),
+    (
+        "a.mjs",
+        include_str!("../../../../../../tests/npm-top300/regressions/esm-graph/a.mjs"),
+    ),
+    (
+        "b.mjs",
+        include_str!("../../../../../../tests/npm-top300/regressions/esm-graph/b.mjs"),
+    ),
+    (
+        "alias.mjs",
+        include_str!("../../../../../../tests/npm-top300/regressions/esm-graph/alias.mjs"),
+    ),
+    (
+        "barrel.mjs",
+        include_str!("../../../../../../tests/npm-top300/regressions/esm-graph/barrel.mjs"),
+    ),
+    (
+        "config.json",
+        include_str!("../../../../../../tests/npm-top300/regressions/esm-graph/config.json"),
+    ),
+    (
+        "missing-export.mjs",
+        "import { missing } from './effect.mjs';",
+    ),
+    ("syntax-failure.mjs", "export const = 1;"),
+    (
+        "evaluation-failure.mjs",
+        "globalThis.evaluationEffects = (globalThis.evaluationEffects || 0) + 1; throw new Error('evaluation');",
+    ),
+    (
+        "effect.mjs",
+        "globalThis.failureEffects = (globalThis.failureEffects || 0) + 1; export const value = 43;",
+    ),
+];
+
+fn cyclic_module_host(host: TestHost) -> TestHost {
+    host.without_globals().with_modules(
             |specifier: &str| -> Result<Option<quench_runtime::ModuleSource>, quench_runtime::ModuleLoadError> {
                 let name = specifier.rsplit('/').next().unwrap();
-                Ok(MODULES
+                Ok(CYCLIC_MODULES
                     .iter()
                     .find(|(candidate, _)| *candidate == name)
                     .map(|(_, source)| {
@@ -201,14 +88,17 @@ fn regression_cyclic_modules_link_hoists_namespaces_aliases_and_typed_imports() 
                     }))
             },
         )
-    };
+}
+
+#[test]
+fn regression_cyclic_modules_link_hoists_namespaces_aliases_and_typed_imports() {
     for compile in [
         Engine::specialize_module as fn(&str, &str) -> _,
         Engine::specialize_module_unspecialized,
     ] {
         let view = TestHost::default().with_test262();
-        let mut runtime = Runtime::new(modules(view.clone()));
-        let program = compile(SOURCE, "cyclic-module-graph/entry.mjs").unwrap();
+        let mut runtime = Runtime::new(cyclic_module_host(view.clone()));
+        let program = compile(CYCLIC_ENTRY_SOURCE, "cyclic-module-graph/entry.mjs").unwrap();
         runtime.execute(&program).unwrap();
         assert_eq!(
             view.lines().as_slice(),
@@ -276,9 +166,7 @@ fn regression_module_early_error_in_a_function_body_reports_as_at_top_level() {
     assert_eq!(view.lines().as_slice(), &["true", "true"]);
 }
 
-#[test]
-fn regression_linking_leaves_deferred_and_source_requests_unevaluated() {
-    const SOURCE: &str = r#"
+const DEFERRED_ENTRY_SOURCE: &str = r#"
             import './setup.mjs';
             import defer * as deferred from './deferred.mjs';
             import defer * as cyclic from './deferred-self.mjs';
@@ -291,45 +179,47 @@ fn regression_linking_leaves_deferred_and_source_requests_unevaluated() {
             print(source instanceof $262.AbstractModuleSource);
             print(harness);
         "#;
-    const MODULES: &[(&str, &str)] = &[
-        ("setup.mjs", "globalThis.log = [];"),
-        (
-            "deferred.mjs",
-            "import './async.mjs'; log.push('deferred'); export const value = 1;",
-        ),
-        (
-            "async.mjs",
-            "log.push('async start'); await 0; log.push('async end');",
-        ),
-        (
-            "deferred-self.mjs",
-            "import defer * as self from './deferred-self.mjs'; try { self.value; } catch (error) { globalThis.selfAccess = error instanceof TypeError; } export const value = 2;",
-        ),
-        (
-            "source-1.mjs",
-            "import source source from '<source>'; export { source };",
-        ),
-        (
-            "source-2.mjs",
-            "import source source from '<source>'; export { source };",
-        ),
-        (
-            "source-reexport.mjs",
-            "export * from './source-1.mjs'; export * from './source-2.mjs';",
-        ),
-        (
-            "harness-reader.mjs",
-            "export const harness = typeof harnessGlobal;",
-        ),
-    ];
-    let modules = |host: TestHost| {
-        host.with_modules(
+
+const DEFERRED_MODULES: &[(&str, &str)] = &[
+    ("setup.mjs", "globalThis.log = [];"),
+    (
+        "deferred.mjs",
+        "import './async.mjs'; log.push('deferred'); export const value = 1;",
+    ),
+    (
+        "async.mjs",
+        "log.push('async start'); await 0; log.push('async end');",
+    ),
+    (
+        "deferred-self.mjs",
+        "import defer * as self from './deferred-self.mjs'; try { self.value; } catch (error) { globalThis.selfAccess = error instanceof TypeError; } export const value = 2;",
+    ),
+    (
+        "source-1.mjs",
+        "import source source from '<source>'; export { source };",
+    ),
+    (
+        "source-2.mjs",
+        "import source source from '<source>'; export { source };",
+    ),
+    (
+        "source-reexport.mjs",
+        "export * from './source-1.mjs'; export * from './source-2.mjs';",
+    ),
+    (
+        "harness-reader.mjs",
+        "export const harness = typeof harnessGlobal;",
+    ),
+];
+
+fn deferred_module_host(host: TestHost) -> TestHost {
+    host.with_modules(
             |specifier: &str| -> Result<Option<quench_runtime::ModuleSource>, quench_runtime::ModuleLoadError> {
                 if specifier == "<source>" {
                     return Ok(Some(quench_runtime::ModuleSource::text(specifier, "")));
                 }
                 let name = specifier.rsplit('/').next().unwrap();
-                Ok(MODULES
+                Ok(DEFERRED_MODULES
                     .iter()
                     .find(|(candidate, _)| *candidate == name)
                     .map(|(_, source)| {
@@ -338,14 +228,17 @@ fn regression_linking_leaves_deferred_and_source_requests_unevaluated() {
             },
         )
         .with_module_sources(|module: &quench_runtime::ModuleSource| module.name == "<source>")
-    };
+}
+
+#[test]
+fn regression_linking_leaves_deferred_and_source_requests_unevaluated() {
     for compile in [
         Engine::specialize_module as fn(&str, &str) -> _,
         Engine::specialize_module_unspecialized,
     ] {
         let view = TestHost::default().with_test262();
-        let mut runtime = Runtime::new(modules(view.clone()));
-        let program = compile(SOURCE, "deferred-module-graph/entry.mjs").unwrap();
+        let mut runtime = Runtime::new(deferred_module_host(view.clone()));
+        let program = compile(DEFERRED_ENTRY_SOURCE, "deferred-module-graph/entry.mjs").unwrap();
         runtime
             .execute_after_scripts(&[("function harnessGlobal() {}", "harness.js")], &program)
             .unwrap();
@@ -362,9 +255,7 @@ fn regression_linking_leaves_deferred_and_source_requests_unevaluated() {
     }
 }
 
-#[test]
-fn regression_integrity_namespace_records_preserve_live_exports() {
-    const SOURCE: &str = r#"
+const INTEGRITY_NAMESPACE_SOURCE: &str = r#"
             import * as ns from './integrity-dependency.mjs';
             var poison = Object.create(null);
             poison.get = function() {throw 'inherited descriptor getter';};
@@ -391,13 +282,16 @@ fn regression_integrity_namespace_records_preserve_live_exports() {
             print(Object.getOwnPropertyDescriptor(ns, 'answer').writable);
             print(Object.getOwnPropertyDescriptor(ns, Symbol.toStringTag).writable);
         "#;
+
+#[test]
+fn regression_integrity_namespace_records_preserve_live_exports() {
     for compile in [
         Engine::specialize_module as fn(&str, &str) -> _,
         Engine::specialize_module_unspecialized,
     ] {
         let view = TestHost::default().with_test262();
         let mut runtime = Runtime::new(modules(view.clone()));
-        let program = compile(SOURCE, "integrity-namespace.mjs").unwrap();
+        let program = compile(INTEGRITY_NAMESPACE_SOURCE, "integrity-namespace.mjs").unwrap();
         runtime.execute(&program).unwrap();
         assert_eq!(
             view.lines().as_slice(),

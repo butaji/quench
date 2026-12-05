@@ -186,7 +186,10 @@ pub(super) unsafe extern "C" fn define_element_step(
 
 /// The element define at `call_pc` of the running body, made in its innermost frame: `LANE_CALL_COMPLETED` where the
 /// element is defined, else `LANE_CALL_MISSED`.
-fn define_element_in_frame(cx: *mut quench_runtime::vm::engine_types::LaneContext, call_pc: u64) -> u64 {
+fn define_element_in_frame(
+    cx: *mut quench_runtime::vm::engine_types::LaneContext,
+    call_pc: u64,
+) -> u64 {
     // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
     let body = crate::dispatch_fast::running_body_in_lane(cx);
     let Some(quench_runtime::staged::Operation::DefineElement {
@@ -278,7 +281,10 @@ pub(super) unsafe extern "C" fn closure_step(
 
 /// The closure the `MakeClosure` record at `call_pc` of the running body makes in its innermost frame, written to the
 /// record's destination: `LANE_CALL_COMPLETED`, or `LANE_CALL_MISSED` for any other record or where it makes none.
-fn make_closure_in_frame(cx: *mut quench_runtime::vm::engine_types::LaneContext, call_pc: u64) -> u64 {
+fn make_closure_in_frame(
+    cx: *mut quench_runtime::vm::engine_types::LaneContext,
+    call_pc: u64,
+) -> u64 {
     // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
     let body = crate::dispatch_fast::running_body_in_lane(cx);
     let instruction = body.widened(body.code[call_pc as usize]).without_return();
@@ -339,7 +345,6 @@ pub(super) unsafe extern "C" fn value_step(
     };
     status
 }
-
 
 fn widened(generic: &[LaneExit]) -> Vec<usize> {
     generic

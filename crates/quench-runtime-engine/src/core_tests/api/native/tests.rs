@@ -49,14 +49,8 @@ fn native_reentry_preserves_program_ownership_and_propagates_retained_exceptions
         .call_rooted(reenter, receiver, &[callback, argument])
         .unwrap();
     runtime.collect(&program).unwrap();
-    let payload = property(&mut runtime, result, "payload");
-    assert_eq!(
-        runtime.rooted_value(payload),
-        runtime.rooted_value(argument)
-    );
-    for root in &host.state::<RefCell<State>>().borrow().borrowed {
-        assert!(!runtime.root_is_live(*root));
-    }
+    assert_payload_is(&mut runtime, result, argument);
+    assert_borrowed_roots_released(&mut runtime, &host);
     let rejecting = runtime.host_function(REJECT).unwrap();
     let error = runtime
         .call_rooted(rejecting, receiver, &[result])
@@ -64,26 +58,27 @@ fn native_reentry_preserves_program_ownership_and_propagates_retained_exceptions
     let exception = error.exception.unwrap();
     assert!(runtime.release_root(result));
     runtime.collect(&program).unwrap();
-    let payload = property(&mut runtime, exception, "payload");
-    assert_eq!(
-        runtime.rooted_value(payload),
-        runtime.rooted_value(argument)
-    );
+    assert_payload_is(&mut runtime, exception, argument);
     assert!(runtime.release_root(exception));
     let error = runtime
         .call_rooted(reenter, receiver, &[throwing, argument])
         .unwrap_err();
     let exception = error.exception.unwrap();
     runtime.collect(&program).unwrap();
-    let payload = property(&mut runtime, exception, "payload");
-    assert_eq!(
-        runtime.rooted_value(payload),
-        runtime.rooted_value(argument)
-    );
+    assert_payload_is(&mut runtime, exception, argument);
+    assert_borrowed_roots_released(&mut runtime, &host);
+    assert!(runtime.release_root(exception));
+}
+
+fn assert_payload_is(runtime: &mut Runtime<TestHost>, object: RootId, expected: RootId) {
+    let payload = property(runtime, object, "payload");
+    assert_eq!(runtime.rooted_value(payload), runtime.rooted_value(expected));
+}
+
+fn assert_borrowed_roots_released(runtime: &mut Runtime<TestHost>, host: &TestHost) {
     for root in &host.state::<RefCell<State>>().borrow().borrowed {
         assert!(!runtime.root_is_live(*root));
     }
-    assert!(runtime.release_root(exception));
 }
 
 #[path = "api_native_tests/ahead_behaviour.rs"]

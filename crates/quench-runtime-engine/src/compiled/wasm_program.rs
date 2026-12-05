@@ -374,9 +374,7 @@ impl Vm {
         settled: WasmSettled,
     ) -> Option<CompiledProgram> {
         let code_memory = CodeMemory::new(&layout.bytes)?;
-        let base = code_memory.pointer() as usize;
-        write_perf_map("wasm-function", base, &layout.bytes, &layout.spans);
-        publish_entries(&settled.entry_cells, &layout.entries, base);
+        let base = publish_installed_code(&code_memory, &layout, &settled.entry_cells);
         let mut positions = vec![NOT_COMPILED; settled.count].into_boxed_slice();
         let functions = installed_functions(settled.plans, layout.entries, base, &mut positions);
         let diagnostics = diagnostics_enabled.then(|| {
@@ -408,6 +406,19 @@ impl Vm {
 }
 #[path = "wasm_program/analysis.rs"]
 mod analysis;
+
+/// Publishes installed code at its memory's address, its perf map and its entries, and gives that
+/// address.
+fn publish_installed_code(
+    code_memory: &CodeMemory,
+    layout: &CodeLayout,
+    entry_cells: &[std::cell::Cell<usize>],
+) -> usize {
+    let base = code_memory.pointer() as usize;
+    write_perf_map("wasm-function", base, &layout.bytes, &layout.spans);
+    publish_entries(entry_cells, &layout.entries, base);
+    base
+}
 use analysis::*;
 
 /// One callable function's optimizing body, with its entry, when it is planned and builds.

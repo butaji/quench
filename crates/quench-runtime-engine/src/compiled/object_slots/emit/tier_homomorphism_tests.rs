@@ -208,6 +208,14 @@ fn return_defined(
     }
 }
 
+/// The signature of a row function: two operand words and a result pointer, returning a status.
+fn row_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signature {
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.extend([AbiParam::new(types::I64); 3]);
+    signature.returns.push(AbiParam::new(types::I64));
+    signature
+}
+
 /// Native code running `operation` on operands of the representations `kinds`, passed as words
 /// (`fn(left, right, result) -> status`): `LEFT` where it leaves, else the defined word's
 /// representation with the word stored at `result`. A relation defines its predicate as an int32.
@@ -216,10 +224,8 @@ fn compiled_row(
     operation: NumberOperation,
     kinds: [Domain; 2],
 ) -> CodeMemory {
-    let mut signature = Signature::new(isa.default_call_conv());
-    signature.params.extend([AbiParam::new(types::I64); 3]);
-    signature.returns.push(AbiParam::new(types::I64));
-    let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
+    let mut native =
+        ir::Function::with_name_signature(UserFuncName::user(0, 0), row_signature(isa));
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut native, &mut context);
     let entry = builder.create_block();
@@ -248,6 +254,11 @@ fn compiled_row(
     builder.ins().return_(&[left]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
+    compile_row(isa, native)
+}
+
+/// The machine code of the finished row function `native`.
+fn compile_row(isa: &dyn cranelift_codegen::isa::TargetIsa, native: ir::Function) -> CodeMemory {
     quench_runtime::vm::jit_backend::compile_function(native, isa, None, |compiled, _| {
         CodeMemory::new(compiled.code_buffer())
             .ok_or(quench_runtime::vm::jit_backend::NativeCompileRejection::Publish)

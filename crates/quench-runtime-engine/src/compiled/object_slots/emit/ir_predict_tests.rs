@@ -58,14 +58,14 @@ struct Case {
 fn binary_cases() -> Vec<Case> {
     let (left, right, destination) = (Operand::register(0), Operand::register(1), DESTINATION);
     let mut cases = binary_arithmetic_cases(left, right, destination);
-    cases.extend(binary_bitwise_cases(left, right, destination));
-    cases.extend(binary_extreme_cases(left, right, destination));
+    cases.extend(binary_value_cases(left, right, destination));
+    cases.extend(binary_numeric_cases(left, right, destination));
     cases
 }
 
 /// The addition and the relations of the two-operand rows.
 fn binary_arithmetic_cases(left: Operand, right: Operand, destination: Register) -> Vec<Case> {
-    use Domain::{Float64, Int32};
+    use Domain::Int32;
     vec![
         Case {
             kinds: [Int32; 2],
@@ -92,6 +92,13 @@ fn binary_arithmetic_cases(left: Operand, right: Operand, destination: Register)
                 domain: Int32,
             },
         },
+    ]
+}
+
+/// The Boolean-valued relation and the bitwise rows of the two-operand rows.
+fn binary_value_cases(left: Operand, right: Operand, destination: Register) -> Vec<Case> {
+    use Domain::{Float64, Int32};
+    vec![
         Case {
             kinds: [Float64; 2],
             facts: "LessThan binary64, Boolean value",
@@ -104,27 +111,22 @@ fn binary_arithmetic_cases(left: Operand, right: Operand, destination: Register)
                 domain: Float64,
             },
         },
+        Case {
+            kinds: [Int32; 2],
+            facts: "And int32",
+            row: "NumberOperation::Bitwise",
+            operation: NumberOperation::Bitwise {
+                destination,
+                left,
+                right,
+                operation: NumberBitwise::And,
+            },
+        },
     ]
 }
 
-/// The bitwise row of the two-operand rows.
-fn binary_bitwise_cases(left: Operand, right: Operand, destination: Register) -> Vec<Case> {
-    use Domain::Int32;
-    vec![Case {
-        kinds: [Int32; 2],
-        facts: "And int32",
-        row: "NumberOperation::Bitwise",
-        operation: NumberOperation::Bitwise {
-            destination,
-            left,
-            right,
-            operation: NumberBitwise::And,
-        },
-    }]
-}
-
 /// The remainder, extreme and multiply rows of the two-operand rows.
-fn binary_extreme_cases(left: Operand, right: Operand, destination: Register) -> Vec<Case> {
+fn binary_numeric_cases(left: Operand, right: Operand, destination: Register) -> Vec<Case> {
     use Domain::{Float64, Int32};
     vec![
         Case {
@@ -313,10 +315,7 @@ fn compiled(
         values: [Some((left, kinds[0])), Some((right, kinds[1])), None],
         miss,
     };
-    let word = match operation {
-        Some(operation) => defined(&mut stage, &mut frame, operation)?,
-        None => left,
-    };
+    let word = operation.map_or(Ok(left), |op| defined(&mut stage, &mut frame, op))?;
     builder
         .ins()
         .store(MemFlagsData::trusted(), word, result, 0);

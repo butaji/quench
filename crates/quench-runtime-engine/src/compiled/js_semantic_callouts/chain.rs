@@ -4,6 +4,10 @@
 
 use super::*;
 
+#[path = "chain/fields.rs"]
+mod fields;
+use fields::{cached_field_read, cached_field_store};
+
 /// The activation a callout runs in: the VM, the dispatch payload it was entered with, the residual
 /// program and the function body that payload names.
 struct Site<'a> {
@@ -164,122 +168,6 @@ unsafe fn semantic_instruction(
     )
 }
 
-/// A field read the cache already holds answers its instruction: the value goes to its result
-/// register, or is returned from the frame. `None` leaves the instruction to its step.
-fn cached_field_read(
-    site: &mut Site<'_>,
-    instruction: WideInstruction,
-    pc: usize,
-    next_pc: usize,
-) -> Result<Option<JsCalloutStep>, JsError> {
-    if !(quench_runtime::staged::Operation::<u64, ()>::is_field_read(instruction)
-        && (instruction.result_flags() == 0
-            || instruction.result_flags() == quench_runtime::bytecode::RETURN_REGISTER)
-        && !instruction.writes_current_this()
-        && (instruction.returns_from_frame() || next_pc < site.body.code.len()))
-    {
-        return Ok(None);
-    }
-    let Some(FieldLookup::Atom {
-        base, cache_site, ..
-    }) = instruction.field_lookup()
-    else {
-        return Ok(None);
-    };
-    let Some(receiver_register) = base.register_index() else {
-        return Ok(None);
-    };
-    let Some(receiver) = site.vm.frames[site.dispatch.frame]
-        .registers
-        .get(usize::from(receiver_register))
-        .copied()
-    else {
-        return Ok(None);
-    };
-    let probe = site.vm.cached_field_hit(site.program, receiver, cache_site);
-    if site.vm.programs.js_jit_diagnostics_enabled() {
-        site.vm.programs.record_js_jit_field_cache_probe(
-            site.dispatch.program_id,
-            site.vm.frames[site.dispatch.frame].function,
-            cache_site,
-            matches!(&probe, quench_runtime::vm::object::FieldCacheProbe::Hit(_)),
-        );
-    }
-    let quench_runtime::vm::object::FieldCacheProbe::Hit(value) = probe else {
-        return Ok(None);
-    };
-    let frame = &mut site.vm.frames[site.dispatch.frame];
-    if instruction.returns_from_frame() {
-        frame.pc = pc;
-        frame.pc_is_resume = false;
-        return Ok(Some(JsCalloutStep::Stop(JsNativeStep {
-            instruction_pc: pc,
-            next_pc,
-            result: Ok(quench_runtime::vm::StepResult::Return(value)),
-        })));
-    }
-    let destination = frame
-        .registers
-        .get_mut(usize::from(instruction.result_register()))
-        .ok_or_else(|| JsError::validation("native JS field result register is invalid".into()))?;
-    *destination = value;
-    frame.pc = next_pc;
-    frame.pc_is_resume = true;
-    Ok(Some(JsCalloutStep::Continue(next_pc)))
-}
-
-/// A named field store through a register receiver that the cache already holds completes its
-/// instruction: the frame moves on to `next_pc`. `None` leaves the instruction to its step.
-fn cached_field_store(
-    site: &mut Site<'_>,
-    instruction: WideInstruction,
-    next_pc: usize,
-) -> Option<JsCalloutStep> {
-    if !(matches!(
-        quench_runtime::staged::Operation::<u64, ()>::of(instruction),
-        Some(quench_runtime::staged::Operation::SetField { base: Some(_), .. })
-    ) && instruction.result_flags() == 0
-        && !instruction.returns_from_frame()
-        && next_pc < site.body.code.len())
-    {
-        return None;
-    }
-    let frame = &site.vm.frames[site.dispatch.frame];
-    let (Some(receiver), Some(value)) = (
-        frame
-            .registers
-            .get(usize::from(instruction.register_b()))
-            .copied(),
-        frame
-            .registers
-            .get(usize::from(instruction.register_a()))
-            .copied(),
-    ) else {
-        return None;
-    };
-    let hit = site.vm.cached_field_store_hit(
-        site.program,
-        receiver,
-        instruction.atom_index(),
-        value,
-        instruction.cache_site_index(),
-    );
-    if site.vm.programs.js_jit_diagnostics_enabled() {
-        site.vm.programs.record_js_jit_field_store_cache_probe(
-            site.dispatch.program_id,
-            site.vm.frames[site.dispatch.frame].function,
-            hit,
-        );
-    }
-    if !hit {
-        return None;
-    }
-    let frame = &mut site.vm.frames[site.dispatch.frame];
-    frame.pc = next_pc;
-    frame.pc_is_resume = true;
-    Some(JsCalloutStep::Continue(next_pc))
-}
-
 /// Runs the chain from `start` (the instruction at its PC, and its next PC): each instruction's step
 /// while it continues at its fallthrough, and the step that stops the callout.
 fn run_chain<const SINGLE_OPERATION: bool>(
@@ -331,41 +219,8 @@ fn advance_chain<const SINGLE_OPERATION: bool>(
     next: usize,
     entry: ChainEntry,
 ) -> Result<Chain, JsError> {
-    if next >= site.body.code.len() {
-        let frame = &mut site.vm.frames[site.dispatch.frame];
-        frame.pc = pc;
-        frame.pc_is_resume = false;
-        return Ok(Chain::Done(JsCalloutStep::Stop(JsNativeStep {
-            instruction_pc: pc,
-            next_pc: next,
-            result: Err(JsError::validation(
-                "native JS continuation is outside its function".into(),
-            )),
-        })));
-    }
-    let frame = &mut site.vm.frames[site.dispatch.frame];
-    frame.pc = next;
-    frame.pc_is_resume = true;
-    if !js_native_frame_storage_unchanged(frame, site.dispatch) {
-        // The operation ran once. Return the transition to the frame owner at its already-computed successor.
-        frame.js_jit_skip_entry_once = next == 0;
-        site.vm.active_registers = frame.registers.as_mut_ptr();
-        return Ok(Chain::Done(JsCalloutStep::Stop(JsNativeStep {
-            instruction_pc: pc,
-            next_pc: next,
-            result: Ok(StepResult::Continue),
-        })));
-    }
-    if site.vm.frames.len() != entry.depth
-        || site.vm.frames[site.dispatch.frame].function != entry.function
-    {
-        // Do not carry a native continuation across a call or
-        // return that changed the active VM frame.
-        return Ok(Chain::Done(JsCalloutStep::Stop(JsNativeStep {
-            instruction_pc: pc,
-            next_pc: next,
-            result: Ok(StepResult::Continue),
-        })));
+    if let Some(step) = leave_chain(site, pc, next, entry) {
+        return Ok(Chain::Done(step));
     }
     let fallthrough = layout == ControlFlowLayout::Fallthrough && next == pc.saturating_add(1);
     if SINGLE_OPERATION || !fallthrough {
@@ -375,6 +230,60 @@ fn advance_chain<const SINGLE_OPERATION: bool>(
         site.dispatch.refresh_heap_bases(site.vm, site.program);
         return Ok(Chain::Done(JsCalloutStep::Continue(next)));
     }
+    next_link(site, next)
+}
+
+/// The callout's step where the chain at `pc` may not go on to `next` in this activation: `next` is
+/// outside the function, or the frame changed hands. Otherwise the frame is moved on to `next`, and
+/// `None` is returned.
+fn leave_chain(
+    site: &mut Site<'_>,
+    pc: usize,
+    next: usize,
+    entry: ChainEntry,
+) -> Option<JsCalloutStep> {
+    if next >= site.body.code.len() {
+        let frame = &mut site.vm.frames[site.dispatch.frame];
+        frame.pc = pc;
+        frame.pc_is_resume = false;
+        return Some(JsCalloutStep::Stop(JsNativeStep {
+            instruction_pc: pc,
+            next_pc: next,
+            result: Err(JsError::validation(
+                "native JS continuation is outside its function".into(),
+            )),
+        }));
+    }
+    let frame = &mut site.vm.frames[site.dispatch.frame];
+    frame.pc = next;
+    frame.pc_is_resume = true;
+    if !js_native_frame_storage_unchanged(frame, site.dispatch) {
+        // The operation ran once. Return the transition to the frame owner at its already-computed successor.
+        frame.js_jit_skip_entry_once = next == 0;
+        site.vm.active_registers = frame.registers.as_mut_ptr();
+        return Some(JsCalloutStep::Stop(JsNativeStep {
+            instruction_pc: pc,
+            next_pc: next,
+            result: Ok(StepResult::Continue),
+        }));
+    }
+    if site.vm.frames.len() != entry.depth
+        || site.vm.frames[site.dispatch.frame].function != entry.function
+    {
+        // Do not carry a native continuation across a call or
+        // return that changed the active VM frame.
+        return Some(JsCalloutStep::Stop(JsNativeStep {
+            instruction_pc: pc,
+            next_pc: next,
+            result: Ok(StepResult::Continue),
+        }));
+    }
+    None
+}
+
+/// The instruction at `next` as the chain's next link, whose PC the frame takes unless the VM is
+/// interrupted there.
+fn next_link(site: &mut Site<'_>, next: usize) -> Result<Chain, JsError> {
     let Some(packed) = site.body.code.get(next).copied() else {
         return Ok(Chain::Done(JsCalloutStep::Stop(JsNativeStep {
             instruction_pc: next,
@@ -427,27 +336,8 @@ fn execute_instruction<const SINGLE_OPERATION: bool>(
         )?
         .0);
     }
-    let target = site.vm.frames[site.dispatch.frame]
-        .registers
-        .get(usize::from(instruction.register_b()))
-        .copied()
-        .and_then(|callee| site.vm.function_record(callee))
-        .and_then(|record| match &record.kind {
-            quench_runtime::tier_surface::FunctionKind::User(program, function) => {
-                Some((program.raw(), *function))
-            }
-            _ => None,
-        });
-    let started = site
-        .vm
-        .programs
-        .should_sample_js_jit_call_site(
-            site.dispatch.program_id,
-            site.vm.frames[site.dispatch.frame].function,
-            pc,
-            instruction.op(),
-        )
-        .then(std::time::Instant::now);
+    let target = direct_call_target(site, instruction);
+    let started = call_sample_start(site, pc, instruction);
     let (step, pushed) =
         run_instruction::<SINGLE_OPERATION>(site, operation, instruction, next, is_call)?;
     let outcome = call_outcome(&step, pushed);
@@ -461,6 +351,38 @@ fn execute_instruction<const SINGLE_OPERATION: bool>(
         started.map(|started| u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX)),
     );
     Ok(step)
+}
+
+/// The user function a call in the frame calls directly (its program and function), if it is one.
+fn direct_call_target(site: &Site<'_>, instruction: WideInstruction) -> Option<(u32, u32)> {
+    site.vm.frames[site.dispatch.frame]
+        .registers
+        .get(usize::from(instruction.register_b()))
+        .copied()
+        .and_then(|callee| site.vm.function_record(callee))
+        .and_then(|record| match &record.kind {
+            quench_runtime::tier_surface::FunctionKind::User(program, function) => {
+                Some((program.raw(), *function))
+            }
+            _ => None,
+        })
+}
+
+/// The start of a call at `pc` that the JIT diagnostics sample, else `None`.
+fn call_sample_start(
+    site: &Site<'_>,
+    pc: usize,
+    instruction: WideInstruction,
+) -> Option<std::time::Instant> {
+    site.vm
+        .programs
+        .should_sample_js_jit_call_site(
+            site.dispatch.program_id,
+            site.vm.frames[site.dispatch.frame].function,
+            pc,
+            instruction.op(),
+        )
+        .then(std::time::Instant::now)
 }
 
 /// Runs the instruction once: its captured value, its call's in-loop transition or its step operation,

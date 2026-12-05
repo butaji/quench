@@ -58,17 +58,19 @@ fn check_diamond(isa: &dyn cranelift_codegen::isa::TargetIsa, operation: &Operat
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
     apply_alias(&mut function, alias);
-    assert_eq!(
-        convert(&mut function),
-        usize::from(matches!(
-            operation,
-            Operation::Bitwise
-                | Operation::RepresentedBitwise
-                | Operation::CompareSelect
-                | Operation::DeadCompareSelect
-        ))
-    );
+    assert_eq!(convert(&mut function), diamond_conversions(operation));
     cranelift_codegen::verify_function(&function, isa).unwrap();
+}
+
+/// How many rows `convert` reports for a diamond whose right arm runs `operation`.
+fn diamond_conversions(operation: &Operation) -> usize {
+    usize::from(matches!(
+        operation,
+        Operation::Bitwise
+            | Operation::RepresentedBitwise
+            | Operation::CompareSelect
+            | Operation::DeadCompareSelect
+    ))
 }
 
 /// The represented bitwise row: the bitwise result round-trips through a float32.
@@ -434,16 +436,28 @@ fn predicated_comparison_function(
     builder.switch_to_block(left);
     builder.ins().jump(join, &[yes.into()]);
     builder.switch_to_block(right);
-    let bits = builder.ins().uextend(ir::types::I64, args[1]);
-    builder
-        .ins()
-        .bor_imm_u(bits, quench_runtime::value::ValueLayout::INT_TAG as i64);
-    let predicate = builder.ins().icmp(cc, args[1], args[2]);
-    let selected = builder.ins().select(predicate, yes, no);
+    let selected = predicated_selection(&mut builder, &args, cc, yes, no);
     builder.ins().jump(join, &[selected.into()]);
     builder.switch_to_block(join);
     let result = builder.block_params(join)[0];
     builder.ins().return_(&[result]);
     finish_fixture(builder, isa);
     function
+}
+
+/// The right arm of a predicated comparison: `yes` or `no` by the integer comparison `cc` of the
+/// two i32 operands.
+fn predicated_selection(
+    builder: &mut FunctionBuilder,
+    args: &[ir::Value],
+    cc: ir::condcodes::IntCC,
+    yes: ir::Value,
+    no: ir::Value,
+) -> ir::Value {
+    let bits = builder.ins().uextend(ir::types::I64, args[1]);
+    builder
+        .ins()
+        .bor_imm_u(bits, quench_runtime::value::ValueLayout::INT_TAG as i64);
+    let predicate = builder.ins().icmp(cc, args[1], args[2]);
+    builder.ins().select(predicate, yes, no)
 }

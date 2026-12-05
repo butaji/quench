@@ -119,7 +119,8 @@ impl Vm {
             return None;
         };
         let (memory, roots) = self.place_ahead_lane(images, linked_live, function, lane)?;
-        let facts = self.ahead_lane_facts(program, images, linked_live, function, lane, unit, roots);
+        let facts =
+            self.ahead_lane_facts(program, images, linked_live, function, lane, unit, roots);
         let method = lane_compile::finish_lane_method(memory, None, None, facts);
         if method.is_none() {
             refuse_lane(function, "finish_lane_method");

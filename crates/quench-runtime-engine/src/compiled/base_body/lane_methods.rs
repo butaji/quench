@@ -1,7 +1,6 @@
 //! The lane-method and base-body entry points of a base body: the body's inlinable callees, its site facts and the lane method it installs.
 
 use super::*;
-use quench_runtime::staged::add_plan::{AddSite, Transition};
 
 #[path = "lane_methods/data.rs"]
 mod data;
@@ -10,6 +9,12 @@ use self::data::*;
 #[path = "lane_methods/class_protos.rs"]
 mod class_protos;
 use self::class_protos::*;
+
+#[cfg(feature = "jit")]
+#[path = "lane_methods/folded.rs"]
+mod folded;
+#[cfg(feature = "jit")]
+use self::folded::*;
 
 #[quench_macros::ext(LaneMethodOps2)]
 impl LaneMethod {
@@ -181,18 +186,6 @@ pub(super) struct SiteFacts {
     pub(super) constructors: Vec<Option<Value>>,
     pub(super) presences: Vec<Option<quench_runtime::vm::in_presence::InPresence>>,
     pub(super) globals: Option<quench_runtime::vm::global_facts::GlobalReads>,
-}
-
-/// What a folded base body is built from: its region and callees, the facts its code folds and the observations its entry made.
-#[cfg(feature = "jit")]
-struct FoldedInputs {
-    region: LoopRegion,
-    callees: Callees,
-    seen: Vec<Type>,
-    folds: bool,
-    site: SiteFacts,
-    classes: Vec<ClassProto>,
-    invalidation: Invalidation,
 }
 
 #[quench_macros::ext(CompiledBaseBodyVm)]
@@ -450,7 +443,8 @@ impl Vm {
         let Some(inputs) = self.folded_inputs(program, function, body, parameters, direct) else {
             return LaneBodyOutcome::Declined;
         };
-        let Ok(built) = self.build_folded_body(program, &inputs, (function, body.registers), generic)
+        let Ok(built) =
+            self.build_folded_body(program, &inputs, (function, body.registers), generic)
         else {
             return LaneBodyOutcome::Declined;
         };
@@ -461,139 +455,5 @@ impl Vm {
             (inputs.region.instructions(), inputs.invalidation),
             caller,
         )
-    }
-
-    /// The region of `function`'s body, with the callees it calls and the facts its code folds (`FoldedInputs`).
-    #[cfg(feature = "jit")]
-    fn folded_inputs(
-        &mut self,
-        program: &ResidualProgram,
-        function: u32,
-        body: &quench_runtime::bytecode::Function,
-        parameters: &[Value],
-        direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
-    ) -> Option<FoldedInputs> {
-        let masks: Option<&std::rc::Rc<RegisterMasks>> =
-            program.shared_register_root_masks(function);
-        let code: Vec<_> = body.instructions().collect();
-        // The region keeps the function's whole code (a function's span is all of it), which the rest reads back.
-        let region =
-            LoopRegion::of_function(code, self.programs.constants(self.active_program), masks)?;
-        let seen = observed(parameters);
-        let callees = self.stitch_callees(program, function, region.instructions(), &direct(self));
-        let invalidation = Invalidation::default();
-        // Where the VM and the program run specialized, the code holds Stable facts: stores run in place for the atoms no method cache names, prototype-held reads fold.
-        let folds = self.specialized && program.specialized;
-        let site = self.site_facts(
-            folds,
-            program,
-            function,
-            (region.instructions(), parameters),
-            body,
-        );
-        let classes = self.class_prototypes(program, function, region.instructions(), parameters);
-        Some(FoldedInputs {
-            region,
-            callees,
-            seen,
-            folds,
-            site,
-            classes,
-            invalidation,
-        })
-    }
-
-    /// The base body of `function` over `inputs`, whose folds read the VM's caches (`Known`), specialized to the entry.
-    #[cfg(feature = "jit")]
-    fn build_folded_body(
-        &self,
-        program: &ResidualProgram,
-        inputs: &FoldedInputs,
-        (function, registers): (u32, u16),
-        generic: &[LaneExit],
-    ) -> Result<Body, String> {
-        let folds = inputs.folds;
-        let SiteFacts {
-            constructors,
-            presences,
-            globals,
-        } = &inputs.site;
-        let reads = |site: u16| self.native_field_read_descriptors(site);
-        let instanceofs = |pc: usize| {
-            constructors.get(pc).copied().flatten().and_then(|constructor| {
-                self.held_instanceof_fact(constructor)
-                    .map(|fact| (constructor, fact))
-            })
-        };
-        let adds = |site: u16, atom, chained| self.native_field_add(site, atom, chained);
-        let names = |site: u16, atom| self.native_function_name(site, atom);
-        let fields = |site: u16| self.field_cache_filled(site);
-        let known = Known {
-            program,
-            stitch: &self.programs.tiers().stitch,
-            stores: folds.then(|| self.method_cache_atoms.bits()),
-            reads: folds.then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>),
-            adds: folds.then_some(&adds as &dyn Fn(u16, Atom, bool) -> Option<AddSite>),
-            names: folds.then_some(&names as &dyn Fn(u16, Atom) -> Option<(Transition, u64)>),
-            invalidation: Some(inputs.invalidation.address()),
-            constants: self.programs.constants(self.active_program),
-            typeof_names: &self.typeof_names,
-            instanceofs: folds
-                .then_some(&instanceofs as &dyn Fn(usize) -> Option<(Value, InstanceofFact)>),
-            presences: folds.then_some(presences.as_slice()),
-            fields: folds.then_some(&fields as &dyn Fn(u16) -> bool),
-            globals: globals.as_ref(),
-            classes: if folds {
-                inputs.classes.as_slice()
-            } else {
-                &[]
-            },
-            shapes: &[],
-        };
-        self.build_known_body((function, registers), known, inputs, generic)
-    }
-
-    /// The base body of `function` built over its `known` facts, with the entry's observations and the places a
-    /// predecessor left at (`generic`) for its widened rows.
-    #[cfg(feature = "jit")]
-    fn build_known_body(
-        &self,
-        (function, registers): (u32, u16),
-        known: Known<'_>,
-        inputs: &FoldedInputs,
-        generic: &[LaneExit],
-    ) -> Result<Body, String> {
-        let speculated = widened(generic);
-        // The typed kind each element record observed (`dispatch_fast::typed_element_kind`), from the region's header.
-        let typed: Vec<_> = self
-            .programs
-            .views_in_lane(self.active_program)
-            .and_then(|views| views.get(function as usize))
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .map(|view| {
-                (inputs.region.header as usize..=inputs.region.backedge as usize)
-                    .map(|pc| crate::dispatch_fast::typed_element_kind(view, pc))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let spec = BodySpec {
-            function,
-            registers,
-            known,
-            realm: Some(self.realm_proof()),
-            widened: &speculated,
-            seen: &inputs.seen,
-            kinds: &[],
-            typed: &typed,
-        };
-        // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).
-        unsafe {
-            build_body(
-                &inputs.region,
-                &spec,
-                &inputs.callees,
-                super::process_lane_helpers(),
-            )
-        }
     }
 }

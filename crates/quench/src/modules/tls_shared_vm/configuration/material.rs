@@ -10,7 +10,11 @@ pub(super) fn set_client_cert_engine(
     let name = context
         .string_text(op.value)?
         .ok_or_else(|| RootedError::host("Engine binding requires a string"))?;
-    let engine = op.args.get(1).copied().unwrap_or_else(|| context.undefined());
+    let engine = op
+        .args
+        .get(1)
+        .copied()
+        .unwrap_or_else(|| context.undefined());
     let engine = if op.action == "setEngineKey" {
         Some(
             context
@@ -71,7 +75,11 @@ pub(super) fn set_private_key(
     op: &Operation<'_>,
 ) -> Result<RootId, RootedError> {
     let bytes = super::super::material_bytes(context, op.value, "options.key")?;
-    let pass = op.args.get(1).copied().unwrap_or_else(|| context.undefined());
+    let pass = op
+        .args
+        .get(1)
+        .copied()
+        .unwrap_or_else(|| context.undefined());
     let key = if absent(context, pass) {
         openssl::pkey::PKey::private_key_from_pem(&bytes)
     } else {
@@ -96,14 +104,17 @@ pub(super) fn load_pkcs12(
     context: &mut NativeContext<'_>,
     op: &Operation<'_>,
 ) -> Result<RootId, RootedError> {
-    let pass = op.args.get(1).copied().unwrap_or_else(|| context.undefined());
+    let pass = op
+        .args
+        .get(1)
+        .copied()
+        .unwrap_or_else(|| context.undefined());
     let parsed = super::super::parsed_pfx(context, op.value, pass)?;
     let result = {
         let mut state = op.shared.borrow_mut();
         let configuration = state.tls_contexts.configuration(op.index)?;
         (|| {
-            configuration
-                .set_certificate(parsed.cert.as_ref().expect("validated certificate"))?;
+            configuration.set_certificate(parsed.cert.as_ref().expect("validated certificate"))?;
             configuration.set_private_key(parsed.pkey.as_ref().expect("validated key"))?;
             if let Some(ca) = parsed.ca {
                 for cert in ca {
