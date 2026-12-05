@@ -96,10 +96,15 @@ pub(super) unsafe fn each_root(entry: usize, mut root: impl FnMut(usize)) {
         let table = super::unwind::registered();
         let (mut pc, mut fp) = (call[0], call[1]);
         while table.holds(pc) {
-            if let Some((frame, slots)) = table.roots(pc) {
+            if let Some((frame, bitmap)) = table.roots(pc) {
                 let sp = fp - frame;
-                for slot in slots {
-                    root(sp + *slot as usize);
+                for (at, word) in bitmap.iter().enumerate() {
+                    let mut bits = *word;
+                    while bits != 0 {
+                        let slot = at * u32::BITS as usize + bits.trailing_zeros() as usize;
+                        root(sp + slot * super::unwind::ROOT_SLOT_BYTES);
+                        bits &= bits - 1;
+                    }
                 }
             }
             if fp == entry || fp == 0 {

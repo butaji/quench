@@ -93,9 +93,10 @@ struct Heap {
     cursor: [usize; KINDS],
     end: [usize; KINDS],
     /// Bytes handed out since the last collection (the free cells its sweep left, which allocation reuses first, then
-    /// each page taken), and the bytes that start the next one.
+    /// each page taken), and the bytes past `LEAST_BUDGET` that start the next one: 0 at the start, so the heap's
+    /// record is all zero and costs the image no bytes.
     taken: usize,
-    budget: usize,
+    over_least: usize,
     /// The bytes the marking found live.
     live: usize,
     /// The frame of the residual entry, the last frame the marking reads; the image's root table.
@@ -116,7 +117,7 @@ static mut HEAP: Heap = Heap {
     cursor: [0; KINDS],
     end: [0; KINDS],
     taken: 0,
-    budget: LEAST_BUDGET,
+    over_least: 0,
     live: 0,
     stack_base: 0,
     roots: core::ptr::null(),
@@ -256,7 +257,7 @@ impl Heap {
             if self.take_run(class) {
                 return;
             }
-            if collects && self.taken >= self.budget {
+            if collects && self.taken >= LEAST_BUDGET + self.over_least {
                 self.collect();
                 if self.take_run(class) {
                     return;
@@ -330,7 +331,7 @@ impl Heap {
             if self.base == 0 {
                 self.reserve();
             }
-            if collects && self.taken >= self.budget {
+            if collects && self.taken >= LEAST_BUDGET + self.over_least {
                 self.collect();
             }
             self.taken += pages << PAGE_SHIFT;
@@ -372,7 +373,7 @@ impl Heap {
             self.mark_range(region, region_top);
             self.taken = 0;
             self.sweep();
-            self.budget = self.live.max(LEAST_BUDGET);
+            self.over_least = self.live.saturating_sub(LEAST_BUDGET);
         }
     }
 
