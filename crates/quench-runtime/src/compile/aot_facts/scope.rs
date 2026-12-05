@@ -1,7 +1,11 @@
 //! What the functions of a program share: each function's parent, the Number constants, and the
 //! atoms that name the global object.
 
+use super::value::Key;
 use crate::bytecode::{Constant, ResidualProgram};
+
+/// The root function's id: the program's own code, whose global vars its closures capture.
+const ROOT: usize = crate::vm::ROOT_FUNCTION_ID as usize;
 
 /// Names that reach the global object as a value (`globalThis`, and Node's `global`).
 const GLOBAL_OBJECT_NAMES: [&str; 2] = ["globalThis", "global"];
@@ -26,6 +30,9 @@ pub(super) struct Scope {
     /// Each nested field lookup's base and fields (`base.first.second`), by site index, which a read's
     /// classes follow field by field (`effects::member_type`); `None` for a site with a sink.
     pub(super) site_paths: Vec<Option<(crate::bytecode::FieldBase, u32, Option<u32>)>>,
+    /// Each root slot's global var (`RootSlotRule::GlobalVar`), by slot: a property of the global
+    /// object, which the root writes by name and a closure reads through its capture of the slot.
+    root_globals: Vec<Option<u32>>,
 }
 
 impl Scope {
@@ -98,6 +105,24 @@ impl Scope {
                         .then(|| (site.base, site.first.0, site.second.map(|(atom, _)| atom)))
                 })
                 .collect(),
+            root_globals: (0..program.with_record(ROOT, |root| root.local_atoms.len()))
+                .map(|slot| match program.root_slot_rule(slot) {
+                    crate::bytecode::RootSlotRule::GlobalVar(atom) => Some(atom),
+                    _ => None,
+                })
+                .collect(),
+        }
+    }
+
+    /// The binding slot `slot` of `owner`'s environment or frame is: a root slot holding a global
+    /// var is that global, however it is reached.
+    pub(super) fn binding(&self, owner: u32, slot: u16) -> Key {
+        match (owner == ROOT as u32)
+            .then(|| self.root_globals.get(usize::from(slot)).copied().flatten())
+            .flatten()
+        {
+            Some(atom) => Key::Global(atom),
+            None => Key::Slot { owner, slot },
         }
     }
 

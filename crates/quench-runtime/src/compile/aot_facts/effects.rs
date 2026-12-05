@@ -88,10 +88,7 @@ pub(super) fn step(
             pc,
             true,
             &mut events,
-            Key::Slot {
-                owner: ctx.id,
-                slot: local,
-            },
+            ctx.scope.binding(ctx.id, local),
             value,
         );
     }
@@ -245,17 +242,14 @@ fn value_of(
         Some(Operation::LoadEnvLocal { slot, .. } | Operation::LoadLocalPlain { slot, .. }) => {
             resolved(
                 ctx,
-                Key::Slot {
-                    owner: ctx.id,
-                    slot,
-                },
+                ctx.scope.binding(ctx.id, slot),
             )
         }
         Some(Operation::LoadCapture { depth, slot, .. }) => ctx
             .scope
             .owner(ctx.id, depth)
             .map_or(Fact::UNKNOWN, |owner| {
-                resolved(ctx, Key::Slot { owner, slot })
+                resolved(ctx, ctx.scope.binding(owner, slot))
             }),
         Some(Operation::Allocate {
             allocation: Allocation::Closure { function },
@@ -675,10 +669,7 @@ fn binding_stores(
                 pc,
                 true,
                 events,
-                Key::Slot {
-                    owner: ctx.id,
-                    slot,
-                },
+                ctx.scope.binding(ctx.id, slot),
                 state[usize::from(source)],
             );
         }
@@ -688,10 +679,7 @@ fn binding_stores(
                 pc,
                 false,
                 events,
-                Key::Slot {
-                    owner: ctx.id,
-                    slot,
-                },
+                ctx.scope.binding(ctx.id, slot),
                 state[usize::from(source)],
             );
         }
@@ -705,7 +693,7 @@ fn binding_stores(
                 pc,
                 true,
                 events,
-                Key::Slot { owner, slot },
+                ctx.scope.binding(owner, slot),
                 state[usize::from(source)],
             ),
             None => {
@@ -719,10 +707,7 @@ fn binding_stores(
                 pc,
                 true,
                 events,
-                Key::Slot {
-                    owner: ctx.id,
-                    slot: local,
-                },
+                ctx.scope.binding(ctx.id, local),
                 Fact::UNKNOWN,
             );
         }
