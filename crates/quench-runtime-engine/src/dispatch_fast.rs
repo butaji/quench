@@ -209,8 +209,8 @@ macro_rules! arithmetic_operators {
 
 /// The relational operators a returning constant-right `Binary` decides per operator
 /// (`returning_operator_row`, its Number relation): `$pick!(OPERATOR)` of `$operator`'s, else
-/// `None`; or with `all`, the array of every operator's `$pick!`. Their miss is the general step
-/// (`returning_operator_miss_of` names arithmetic alone).
+/// `None`; or with `all`, the array of every operator's `$pick!`. Their miss is
+/// `returning_relation_miss` (`returning_operator_miss_of`).
 macro_rules! relation_operators {
     (@with $form:ident ($($args:tt)*)) => {{
         use quench_runtime::vm::operations::binary_operator as operator;
@@ -8208,6 +8208,20 @@ script_handler! {
             sibling!(returning_operator_other_in_lane::<OP, CONSTANT, LEAF>, r, ip, Carried::script_in(cx, view))
         };
         lane_return_value!(cx, ip, value, LEAF)
+    }
+}
+
+script_handler! {
+    /// The miss of a returning constant-right `Binary` of relational operator `OP`
+    /// (`relation_operators`), whose Number row declined the pair (`lst === null` of a list):
+    /// `comparison_decision` decides it with no guest code and the activation completes in the
+    /// lane, as the branching rows decide theirs; a pair it leaves (a relation that converts)
+    /// takes the general step.
+    fn returning_relation_miss<OP: u32, LEAF: u8>(cx, r, ip, i, view) {
+        let Some(holds) = vm_steps::comparison_decision(unsafe { vm(cx) }, OP, r.get(i.b), i.constant()) else {
+            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+        };
+        lane_return_value!(cx, ip, if holds { Value::TRUE } else { Value::FALSE }, LEAF)
     }
 }
 
