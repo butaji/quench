@@ -165,7 +165,6 @@ pub(super) fn schedule_rejection_warning(
 pub(crate) fn initialize_warning_policy(
     context: &mut NativeContext<'_>,
 ) -> Result<(), RootedError> {
-    use crate::modules::js::get;
     let state = node_state(context);
     let (process, options) = {
         let state = state.borrow();
@@ -176,6 +175,32 @@ pub(crate) fn initialize_warning_policy(
             state.cli_options.clone(),
         )
     };
+    apply_warning_flag_defaults(context, process, &options)?;
+    // `process.emitWarning` is made on its first read.
+    let initializer = context.host_function(crate::host::shared_vm::operation!(
+        "processEmitWarningInitialize",
+    ))?;
+    context.define_lazy_data_properties_rooted(process, &["emitWarning"], true, initializer)?;
+    // The bootstrap reads the environment before any script can change `process.env`.
+    let disabled = environment_is(context, "NODE_NO_WARNINGS", |value| value == "1");
+    if options.enabled("--warnings") && !disabled {
+        install_warning_listener(context, process)?;
+    }
+    if options.enabled("--permission") || options.enabled("--permission-audit") {
+        emit_permission_warnings(context, process, &options)?;
+    }
+    if options.enabled("--pending-deprecation") {
+        deprecate_process_binding(context, process)?;
+    }
+    Ok(())
+}
+
+/// The `--no-deprecation`, `--no-warnings` and trace/throw flags, defined on `process` when set.
+fn apply_warning_flag_defaults(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+    options: &crate::modules::cli_options::CliOptions,
+) -> Result<(), RootedError> {
     for (name, value) in [
         ("noDeprecation", !options.enabled("--deprecation")),
         ("noProcessWarnings", !options.enabled("--warnings")),
@@ -189,75 +214,97 @@ pub(crate) fn initialize_warning_policy(
             context.define_data_property_rooted(process, key, yes, false, true, true)?;
         }
     }
-    // `process.emitWarning` is made on its first read.
+    Ok(())
+}
+
+/// Node's own listener, registered as `process.on` would (`_events.warning`, one
+/// more event type) but made on the first read of that entry: by an emitted
+/// warning or a look at the listeners. Most runs never warn.
+fn install_warning_listener(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
+    use crate::modules::js::get;
+    let events = get(context, process, "_events")?;
     let initializer = context.host_function(crate::host::shared_vm::operation!(
-        "processEmitWarningInitialize",
+        "processWarningListenerInitialize"
     ))?;
-    context.define_lazy_data_properties_rooted(process, &["emitWarning"], true, initializer)?;
-    // The bootstrap reads the environment before any script can change `process.env`.
-    let disabled = environment_is(context, "NODE_NO_WARNINGS", |value| value == "1");
-    if options.enabled("--warnings") && !disabled {
-        // Node's own listener, registered as `process.on` would (`_events.warning`, one
-        // more event type) but made on the first read of that entry: by an emitted
-        // warning or a look at the listeners. Most runs never warn.
-        let events = get(context, process, "_events")?;
-        let initializer = context.host_function(crate::host::shared_vm::operation!(
-            "processWarningListenerInitialize"
-        ))?;
-        context.define_lazy_data_properties_rooted(events, &[WARNING_EVENT], true, initializer)?;
-        let count = get(context, process, "_eventsCount")?;
-        let count = context.to_number(count)? + 1.0;
-        let count = context.number(count);
-        let key = context.string_rooted("_eventsCount");
-        context.set_property_rooted(process, key, count, process)?;
+    context.define_lazy_data_properties_rooted(events, &[WARNING_EVENT], true, initializer)?;
+    let count = get(context, process, "_eventsCount")?;
+    let count = context.to_number(count)? + 1.0;
+    let count = context.number(count);
+    let key = context.string_rooted("_eventsCount");
+    context.set_property_rooted(process, key, count, process)?;
+    Ok(())
+}
+
+/// The `--allow-ffi` permission warning is emitted only when this build has FFI support.
+fn ffi_enabled_by_build(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+    options: &crate::modules::cli_options::CliOptions,
+) -> Result<bool, RootedError> {
+    use crate::modules::js::get;
+    if !options.enabled("--allow-ffi") {
+        return Ok(false);
     }
-    if options.enabled("--permission") || options.enabled("--permission-audit") {
-        // Permission startup warnings must be emitted after the process
-        // warning listener is installed. Emitting them during the earlier
-        // post-bootstrap permission projection loses them before Node's
-        // warning pipeline is ready.
-        let ffi_enabled = if options.enabled("--allow-ffi") {
-            let config = get(context, process, "config")?;
-            let variables = get(context, config, "variables")?;
-            let node_use_ffi = get(context, variables, "node_use_ffi")?;
-            context.truthy_rooted(node_use_ffi)?
-        } else {
-            false
-        };
-        let permission_warnings = [
-            ("--allow-addons", "PERM0001", true),
-            ("--allow-child-process", "PERM0002", true),
-            ("--allow-ffi", "PERM0003", ffi_enabled),
-            ("--allow-inspector", "PERM0004", true),
-            ("--allow-wasi", "PERM0005", true),
-            ("--allow-worker", "PERM0006", true),
-            ("--allow-openssl-store", "PERM0007", true),
-        ];
-        let emit_warning = get(context, process, "emitWarning")?;
-        let warning_type = context.string_rooted("SecurityWarning");
-        for (flag, code, enabled) in permission_warnings {
-            if enabled && options.enabled(flag) {
-                let message = context.string_rooted(&format!(
-                    "The flag {flag} must be used with extreme caution. It could invalidate the permission model."
-                ));
-                let code = context.string_rooted(code);
-                context.call_rooted(emit_warning, process, &[message, warning_type, code])?;
-            }
+    let config = get(context, process, "config")?;
+    let variables = get(context, config, "variables")?;
+    let node_use_ffi = get(context, variables, "node_use_ffi")?;
+    context.truthy_rooted(node_use_ffi)
+}
+
+/// The `--permission` and `--permission-audit` startup warnings, through `process.emitWarning`.
+fn emit_permission_warnings(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+    options: &crate::modules::cli_options::CliOptions,
+) -> Result<(), RootedError> {
+    use crate::modules::js::get;
+    // Permission startup warnings must be emitted after the process
+    // warning listener is installed. Emitting them during the earlier
+    // post-bootstrap permission projection loses them before Node's
+    // warning pipeline is ready.
+    let ffi_enabled = ffi_enabled_by_build(context, process, options)?;
+    let permission_warnings = [
+        ("--allow-addons", "PERM0001", true),
+        ("--allow-child-process", "PERM0002", true),
+        ("--allow-ffi", "PERM0003", ffi_enabled),
+        ("--allow-inspector", "PERM0004", true),
+        ("--allow-wasi", "PERM0005", true),
+        ("--allow-worker", "PERM0006", true),
+        ("--allow-openssl-store", "PERM0007", true),
+    ];
+    let emit_warning = get(context, process, "emitWarning")?;
+    let warning_type = context.string_rooted("SecurityWarning");
+    for (flag, code, enabled) in permission_warnings {
+        if enabled && options.enabled(flag) {
+            let message = context.string_rooted(&format!(
+                "The flag {flag} must be used with extreme caution. It could invalidate the permission model."
+            ));
+            let code = context.string_rooted(code);
+            context.call_rooted(emit_warning, process, &[message, warning_type, code])?;
         }
     }
-    if options.enabled("--pending-deprecation") {
-        let binding = get(context, process, "binding")?;
-        let binding = super::super::util_module_shared_vm::deprecated_export(
-            context,
-            binding,
-            (
-                "DEP0111",
-                "process.binding() is deprecated. Please use public APIs instead.",
-            ),
-        )?;
-        install(context, process, "binding", binding)?;
-    }
     Ok(())
+}
+
+/// `--pending-deprecation`: `process.binding` becomes the DEP0111 deprecated export.
+fn deprecate_process_binding(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
+    use crate::modules::js::get;
+    let binding = get(context, process, "binding")?;
+    let binding = super::super::util_module_shared_vm::deprecated_export(
+        context,
+        binding,
+        (
+            "DEP0111",
+            "process.binding() is deprecated. Please use public APIs instead.",
+        ),
+    )?;
+    install(context, process, "binding", binding)
 }
 
 /// Defines `process.emitWarning` (`process_warning_shared_vm`).

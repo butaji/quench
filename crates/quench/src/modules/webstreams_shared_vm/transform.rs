@@ -9,12 +9,16 @@ use super::readable::{
 use super::writable::{self, error_if_needed};
 use super::{
     Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
-    callback, class, custom_inspect, deferred, dictionary, flag, get, install, instance,
-    is_undefined, literal, optional, put, put_flag, record, run_algorithm, settle_undefined,
-    size_algorithm, this_state, throw, upon,
+    callback, class, custom_inspect, deferred, dictionary, fail, flag, get, install, instance,
+    is_undefined, literal, optional, put, put_flag, record, require_new, run_algorithm, settle,
+    settle_undefined, size_algorithm, this_state, throw, upon,
 };
-use crate::modules::host_members::{captured, current, function, members};
-use quench_runtime::RootId;
+use crate::modules::host_members::{function, members};
+use quench_runtime::{RootId, RootedError};
+
+#[path = "transform/dispatch.rs"]
+mod dispatch;
+pub(crate) use dispatch::member;
 
 members!(
     Member,
@@ -333,10 +337,8 @@ fn setup_controller(
     Ok(controller)
 }
 
-fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let transformer = dictionary(c, args, 0, "transformer", Dictionary::Objects)?;
-    let writable_strategy = dictionary(c, args, 1, "writableStrategy", Dictionary::ObjectsAndNull)?;
-    let readable_strategy = dictionary(c, args, 2, "readableStrategy", Dictionary::ObjectsAndNull)?;
+/// The transformer's `readableType` and `writableType`, which must be undefined.
+fn reject_type_members(c: &mut Context<'_>, transformer: RootId) -> Done {
     for (member, name) in [
         ("readableType", "transformer.readableType"),
         ("writableType", "transformer.writableType"),
@@ -346,25 +348,15 @@ fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
             return Err(throw(c, WebError::ArgValueRange(name, value)));
         }
     }
-    let start = optional(c, transformer, "start")?;
-    let readable_high_water_mark = optional(c, readable_strategy, HIGH_WATER_MARK)?;
-    let readable_size = optional(c, readable_strategy, SIZE)?;
-    let writable_high_water_mark = optional(c, writable_strategy, HIGH_WATER_MARK)?;
-    let writable_size = optional(c, writable_strategy, SIZE)?;
-    let readable_high_water_mark = super::high_water_mark(c, readable_high_water_mark, 0.0)?;
-    let readable_size = size_algorithm(c, readable_size)?;
-    let writable_high_water_mark = super::high_water_mark(c, writable_high_water_mark, 1.0)?;
-    let writable_size = size_algorithm(c, writable_size)?;
-    let start_promise = deferred(c)?;
-    let stream = initialize(
-        c,
-        this,
-        start_promise,
-        writable_high_water_mark,
-        writable_size,
-        readable_high_water_mark,
-        readable_size,
-    )?;
+    Ok(())
+}
+
+/// The transformer's `transform`, `flush` and `cancel` algorithms (each `undefined` when absent)
+/// and the transformer itself as the source.
+fn transformer_algorithms(
+    c: &mut Context<'_>,
+    transformer: RootId,
+) -> Result<[(&'static str, RootId); 4], RootedError> {
     let mut algorithms = [
         (TRANSFORM, transformer),
         (FLUSH, transformer),
@@ -385,15 +377,53 @@ fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
             callback(c, transformer, member, name)?
         };
     }
+    Ok(algorithms)
+}
+
+/// The start algorithm's result settles the start promise; without a start, it fulfills at once.
+fn start_transformer(
+    c: &mut Context<'_>,
+    controller: RootId,
+    transformer: RootId,
+    start: RootId,
+    start_promise: RootId,
+) -> Done {
+    if is_undefined(c, start) {
+        return settle_undefined(c, start_promise);
+    }
+    let object = get(c, controller, SELF)?;
+    let started = c.call_rooted(start, transformer, &[object])?;
+    c.resolve_promise_rooted(start_promise, started)
+}
+
+fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+    let transformer = dictionary(c, args, 0, "transformer", Dictionary::Objects)?;
+    let writable_strategy = dictionary(c, args, 1, "writableStrategy", Dictionary::ObjectsAndNull)?;
+    let readable_strategy = dictionary(c, args, 2, "readableStrategy", Dictionary::ObjectsAndNull)?;
+    reject_type_members(c, transformer)?;
+    let start = optional(c, transformer, "start")?;
+    let readable_high_water_mark = optional(c, readable_strategy, HIGH_WATER_MARK)?;
+    let readable_size = optional(c, readable_strategy, SIZE)?;
+    let writable_high_water_mark = optional(c, writable_strategy, HIGH_WATER_MARK)?;
+    let writable_size = optional(c, writable_strategy, SIZE)?;
+    let readable_high_water_mark = super::high_water_mark(c, readable_high_water_mark, 0.0)?;
+    let readable_size = size_algorithm(c, readable_size)?;
+    let writable_high_water_mark = super::high_water_mark(c, writable_high_water_mark, 1.0)?;
+    let writable_size = size_algorithm(c, writable_size)?;
+    let start_promise = deferred(c)?;
+    let stream = initialize(
+        c,
+        this,
+        start_promise,
+        writable_high_water_mark,
+        writable_size,
+        readable_high_water_mark,
+        readable_size,
+    )?;
+    let algorithms = transformer_algorithms(c, transformer)?;
     let identity = is_undefined(c, algorithms[0].1);
     let controller = setup_controller(c, stream, &algorithms, false, identity)?;
-    if is_undefined(c, start) {
-        settle_undefined(c, start_promise)?;
-    } else {
-        let object = get(c, controller, SELF)?;
-        let started = c.call_rooted(start, transformer, &[object])?;
-        c.resolve_promise_rooted(start_promise, started)?;
-    }
+    start_transformer(c, controller, transformer, start, start_promise)?;
     Ok(c.undefined())
 }
 
@@ -436,168 +466,4 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
 pub(crate) fn side(c: &mut Context<'_>, stream: RootId, readable: bool) -> Outcome {
     let side = get(c, stream, if readable { READABLE } else { WRITABLE })?;
     get(c, side, SELF)
-}
-
-pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let member: Member = current(c)?;
-    match member {
-        Member::Construct => {
-            super::require_new(c, Brand::TransformStream.name())?;
-            construct(c, this, args)
-        }
-        Member::Readable | Member::Writable => {
-            let stream = this_state(c, this, Brand::TransformStream)?;
-            side(c, stream, member == Member::Readable)
-        }
-        Member::Inspect => {
-            let stream = this_state(c, this, Brand::TransformStream)?;
-            let readable = side(c, stream, true)?;
-            let writable = side(c, stream, false)?;
-            let backpressure = get(c, stream, BACKPRESSURE)?;
-            let data = literal(
-                c,
-                &["readable", "writable", "backpressure"],
-                &[readable, writable, backpressure],
-            )?;
-            custom_inspect(c, this, Brand::TransformStream.name(), data, args)
-        }
-        Member::ControllerConstruct => {
-            super::require_new(c, Brand::TransformController.name())?;
-            Err(throw(c, WebError::IllegalConstructor))
-        }
-        Member::DesiredSize => {
-            let controller = this_state(c, this, Brand::TransformController)?;
-            let stream = get(c, controller, STREAM)?;
-            let readable_controller = readable_controller(c, stream)?;
-            readable::desired_size_value(c, readable_controller)
-        }
-        Member::Enqueue => {
-            let controller = this_state(c, this, Brand::TransformController)?;
-            let chunk = arg(c, args, 0);
-            enqueue(c, controller, chunk)?;
-            Ok(c.undefined())
-        }
-        Member::Error => {
-            let controller = this_state(c, this, Brand::TransformController)?;
-            let stream = get(c, controller, STREAM)?;
-            let reason = arg(c, args, 0);
-            error(c, stream, reason)?;
-            Ok(c.undefined())
-        }
-        Member::Terminate => {
-            let controller = this_state(c, this, Brand::TransformController)?;
-            terminate(c, controller)?;
-            Ok(c.undefined())
-        }
-        Member::ControllerInspect => {
-            let controller = this_state(c, this, Brand::TransformController)?;
-            let stream = get(c, controller, STREAM)?;
-            let stream = get(c, stream, SELF)?;
-            let data = literal(c, &["stream"], &[stream])?;
-            custom_inspect(c, this, Brand::TransformController.name(), data, args)
-        }
-        Member::SinkWrite => {
-            let [stream] = captured(c)?;
-            let chunk = arg(c, args, 0);
-            sink_write(c, stream, chunk)
-        }
-        Member::SinkClose => {
-            let [stream] = captured(c)?;
-            let undefined = c.undefined();
-            finish(c, stream, Finish::Close, undefined)
-        }
-        Member::SinkAbort => {
-            let [stream] = captured(c)?;
-            let reason = arg(c, args, 0);
-            sink_abort(c, stream, reason)
-        }
-        Member::SourcePull => {
-            let [stream] = captured(c)?;
-            source_pull(c, stream)
-        }
-        Member::SourceCancel => {
-            let [stream] = captured(c)?;
-            let reason = arg(c, args, 0);
-            source_cancel(c, stream, reason)
-        }
-        Member::BackpressureChanged => {
-            let [stream, controller, chunk] = captured(c)?;
-            let writable = get(c, stream, WRITABLE)?;
-            if writable::state(c, writable)? == writable::State::Erroring {
-                let stored = get(c, writable, STORED_ERROR)?;
-                return Err(c.throw(stored));
-            }
-            perform_transform(c, controller, chunk)
-        }
-        Member::TransformFulfilled => {
-            let [promise] = captured(c)?;
-            let value = arg(c, args, 0);
-            super::settle(c, promise, value)?;
-            Ok(c.undefined())
-        }
-        Member::TransformRejected => {
-            let [promise, controller] = captured(c)?;
-            let failure = arg(c, args, 0);
-            let stream = get(c, controller, STREAM)?;
-            error(c, stream, failure)?;
-            super::fail(c, promise, failure)?;
-            Ok(c.undefined())
-        }
-        Member::DefaultTransform => {
-            let [controller] = captured(c)?;
-            let chunk = arg(c, args, 0);
-            enqueue(c, controller, chunk)?;
-            Ok(c.undefined())
-        }
-        Member::FinishFulfilled => {
-            let [stream, promise, reason, close] = captured(c)?;
-            let readable = get(c, stream, READABLE)?;
-            if readable::state(c, readable)? == readable::State::Errored {
-                let stored = get(c, readable, STORED_ERROR)?;
-                super::fail(c, promise, stored)?;
-            } else {
-                let controller = get(c, readable, CONTROLLER)?;
-                if c.truthy_rooted(close)? {
-                    default_controller_close(c, controller)?;
-                } else {
-                    default_controller_error(c, controller, reason)?;
-                }
-                settle_undefined(c, promise)?;
-            }
-            Ok(c.undefined())
-        }
-        Member::FinishRejected => {
-            let [stream, promise] = captured(c)?;
-            let failure = arg(c, args, 0);
-            let readable = get(c, stream, READABLE)?;
-            let controller = get(c, readable, CONTROLLER)?;
-            default_controller_error(c, controller, failure)?;
-            super::fail(c, promise, failure)?;
-            Ok(c.undefined())
-        }
-        Member::CancelFulfilled => {
-            let [stream, promise, reason] = captured(c)?;
-            let writable = get(c, stream, WRITABLE)?;
-            if writable::state(c, writable)? == writable::State::Errored {
-                let stored = get(c, writable, STORED_ERROR)?;
-                super::fail(c, promise, stored)?;
-            } else {
-                let controller = get(c, writable, CONTROLLER)?;
-                error_if_needed(c, controller, reason)?;
-                unblock_write(c, stream)?;
-                settle_undefined(c, promise)?;
-            }
-            Ok(c.undefined())
-        }
-        Member::CancelRejected => {
-            let [stream, promise] = captured(c)?;
-            let failure = arg(c, args, 0);
-            let writable = get(c, stream, WRITABLE)?;
-            let controller = get(c, writable, CONTROLLER)?;
-            error_if_needed(c, controller, failure)?;
-            unblock_write(c, stream)?;
-            super::fail(c, promise, failure)?;
-            Ok(c.undefined())
-        }
-    }
 }

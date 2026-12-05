@@ -119,6 +119,21 @@ fn admit_function(
         refuse(vm, Refusal::CalleeNotEligible);
         return None;
     };
+    let base = function_entry(vm, body, epoch, code, function);
+    let entry = captures(vm, program, owner, env, base);
+    remember_function(vm, owner, function, env, entry);
+    Some(entry)
+}
+
+/// The frameless entry of `body` (function index `function`) before its closure's captures:
+/// its receiver is the lexical `this` of arrows, the receiver of strict code, else the global object.
+fn function_entry(
+    vm: &Vm,
+    body: &quench_runtime::bytecode::Function,
+    epoch: u64,
+    code: usize,
+    function: u32,
+) -> CallEntry {
     let this = if body.is_arrow {
         THIS_NONE
     } else if body.strict {
@@ -126,29 +141,32 @@ fn admit_function(
     } else {
         vm.realm.globals.to_bits()
     };
-    let entry = captures(
-        vm,
-        program,
-        owner,
-        env,
-        CallEntry {
-            epoch,
-            code: code as u64,
-            meta: u64::from(function)
-                | (u64::from(body.registers) << META_REGISTERS)
-                | (u64::from(body.params) << META_PARAMS),
-            this,
-            constructs: u64::from(Vm::inline_constructible(body)),
-            ..CallEntry::default()
-        },
-    );
+    CallEntry {
+        epoch,
+        code: code as u64,
+        meta: u64::from(function)
+            | (u64::from(body.registers) << META_REGISTERS)
+            | (u64::from(body.params) << META_PARAMS),
+        this,
+        constructs: u64::from(Vm::inline_constructible(body)),
+        ..CallEntry::default()
+    }
+}
+
+/// Records the admission of `function` of `owner` under closure environment `env` for later closures.
+fn remember_function(
+    vm: &mut Vm,
+    owner: quench_runtime::vm::ProgramId,
+    function: u32,
+    env: Value,
+    entry: CallEntry,
+) {
     let index = function as usize;
     let functions = &mut vm.frameless.functions;
     if functions.len() <= index {
         functions.resize(index + 1, (0, Value::UNDEFINED, CallEntry::default()));
     }
     functions[index] = (owner.raw(), env, entry);
-    Some(entry)
 }
 
 /// No program has a native entry of the native-graph ABI: an image's functions run their bodies on

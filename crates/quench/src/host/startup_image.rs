@@ -71,29 +71,36 @@ pub(crate) fn dump() -> Result<std::process::ExitCode, String> {
             crate::host::startup_snapshot::SnapshotKind::Image,
             mode,
         )?;
-        let executable =
-            crate::shared_run::current_executable().map_err(|error| error.to_string())?;
-        scrub_stack();
-        let host = crate::host::NodeHost::new(vec![executable.to_string_lossy().into_owned()]);
-        let mut runtime = quench_runtime::Runtime::new(host);
-        runtime.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
-        let program = crate::host::startup_snapshot::empty_entry(&mut runtime)?;
-        runtime.restore_snapshot(
-            std::rc::Rc::new(bytes) as quench_runtime::KeptBytes,
-            &program,
-            |host, reader| host.read_snapshot(reader),
-        )?;
-        // Every run that maps the image sets the process object's identity first
-        // (`process_shared_vm::refresh_identity`): indexed here, its shape's transition chain
-        // is not walked and indexed again at each start (P0 hello, 2026-11-29: about 0.03 ms).
-        let process = runtime.host_mut().shared_state().borrow().process_module;
-        if let Some(process) = process {
-            runtime.index_shape(process);
-        }
+        let runtime = restored_runtime(bytes)?;
         scrub_stack();
         let root = Box::into_raw(Box::new(EntryRuntime::new(runtime, Teardown::ProcessExit)));
         image_dump::write(ROOT, root.cast())
     })
+}
+
+/// The runtime a dumping run restores the bootstrap snapshot `bytes` into.
+fn restored_runtime(
+    bytes: Vec<u8>,
+) -> Result<quench_runtime::Runtime<crate::host::NodeHost>, String> {
+    let executable = crate::shared_run::current_executable().map_err(|error| error.to_string())?;
+    scrub_stack();
+    let host = crate::host::NodeHost::new(vec![executable.to_string_lossy().into_owned()]);
+    let mut runtime = quench_runtime::Runtime::new(host);
+    runtime.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    let program = crate::host::startup_snapshot::empty_entry(&mut runtime)?;
+    runtime.restore_snapshot(
+        std::rc::Rc::new(bytes) as quench_runtime::KeptBytes,
+        &program,
+        |host, reader| host.read_snapshot(reader),
+    )?;
+    // Every run that maps the image sets the process object's identity first
+    // (`process_shared_vm::refresh_identity`): indexed here, its shape's transition chain
+    // is not walked and indexed again at each start (P0 hello, 2026-11-29: about 0.03 ms).
+    let process = runtime.host_mut().shared_state().borrow().process_module;
+    if let Some(process) = process {
+        runtime.index_shape(process);
+    }
+    Ok(runtime)
 }
 
 /// Builds the image at `path` as a scheduled builder: two dumping runs of this executable,
@@ -102,40 +109,13 @@ pub(crate) fn build(path: &Path) -> Result<(), String> {
     crate::host::startup_snapshot::publish(path, |temporary| {
         let executable =
             crate::shared_run::current_executable().map_err(|error| error.to_string())?;
-        let raw = |name: &str| -> Result<Vec<u8>, String> {
-            let raw_path = temporary.with_extension(name);
-            let mut run = std::process::Command::new(&executable);
-            crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut run);
-            // No compile cache: a dumping run that found a program another process cached
-            // meanwhile would decode it where the other compiled it, a different layout.
-            for name in [
-                "QUENCH_DEV",
-                "QUENCH_TRACE",
-                "NODE_OPTIONS",
-                "XDG_CACHE_HOME",
-                "HOME",
-                BUILD_ENV,
-            ] {
-                run.env_remove(name);
-            }
-            run.env(
-                image_dump::DUMP_VARIABLE,
-                format!("{ROOT}:{}", raw_path.display()),
-            )
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null());
-            let status = run.status().map_err(|error| error.to_string())?;
-            let bytes = std::fs::read(&raw_path).map_err(|error| error.to_string());
-            let _ = std::fs::remove_file(&raw_path);
-            if !status.success() {
-                return Err(format!("dumping run failed: {status}"));
-            }
-            bytes
-        };
         // Twice: a word that differs between the runs is an address of the run's own. The two
         // paths have one length: the variable naming one is in the dumping run's environment,
         // which its heap copies, and a longer one would move what follows.
-        let pair = (raw("dump-1")?, raw("dump-2")?);
+        let pair = (
+            dump_run(&executable, temporary, "dump-1")?,
+            dump_run(&executable, temporary, "dump-2")?,
+        );
         let dumps = crate::aot::image::finish_dumps(&executable, &[pair])?;
         std::fs::File::create(temporary).map_err(|error| error.to_string())?;
         image_dump::append(temporary, &dumps)
@@ -143,6 +123,38 @@ pub(crate) fn build(path: &Path) -> Result<(), String> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     crate::host::start_text::refill_cache();
     Ok(())
+}
+
+/// The raw dump `name` of a dumping run of `executable`, which writes it beside `temporary`.
+fn dump_run(executable: &Path, temporary: &Path, name: &str) -> Result<Vec<u8>, String> {
+    let raw_path = temporary.with_extension(name);
+    let mut run = std::process::Command::new(executable);
+    crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut run);
+    // No compile cache: a dumping run that found a program another process cached
+    // meanwhile would decode it where the other compiled it, a different layout.
+    for name in [
+        "QUENCH_DEV",
+        "QUENCH_TRACE",
+        "NODE_OPTIONS",
+        "XDG_CACHE_HOME",
+        "HOME",
+        BUILD_ENV,
+    ] {
+        run.env_remove(name);
+    }
+    run.env(
+        image_dump::DUMP_VARIABLE,
+        format!("{ROOT}:{}", raw_path.display()),
+    )
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null());
+    let status = run.status().map_err(|error| error.to_string())?;
+    let bytes = std::fs::read(&raw_path).map_err(|error| error.to_string());
+    let _ = std::fs::remove_file(&raw_path);
+    if !status.success() {
+        return Err(format!("dumping run failed: {status}"));
+    }
+    bytes
 }
 
 /// The dead stack this many bytes below the caller's frame that `scrub_stack` clears.

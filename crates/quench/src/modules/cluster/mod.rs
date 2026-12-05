@@ -181,16 +181,7 @@ pub(crate) fn worker_construct(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let receiver = match c.new_target_rooted() {
-        Some(_) => this,
-        None => {
-            let prototype = with_state(c, |state| state.worker_prototype)
-                .ok_or_else(|| RootedError::host("cluster Worker prototype missing"))?;
-            let object = c.object_rooted()?;
-            c.set_prototype_rooted(object, prototype)?;
-            object
-        }
-    };
+    let receiver = construct_receiver(c, this)?;
     let events = crate::host::shared_vm::commonjs::events_module(c)?;
     c.call_rooted(events, receiver, &[])?;
     let undefined = c.undefined();
@@ -199,39 +190,67 @@ pub(crate) fn worker_construct(
         .copied()
         .filter(|options| c.is_object_rooted(*options).unwrap_or(false));
     set(c, receiver, "exitedAfterDisconnect", undefined)?;
-    let state = match options {
-        Some(options) => get(c, options, "state")?,
-        None => undefined,
-    };
+    let state = option_field(c, options, undefined, "state")?;
     let state = if c.truthy_rooted(state)? {
         state
     } else {
         c.string_rooted("none")
     };
     set(c, receiver, "state", state)?;
-    let id = match options {
-        Some(options) => get(c, options, "id")?,
-        None => undefined,
-    };
+    let id = option_field(c, options, undefined, "id")?;
     let id = number(c, id).map_or(0.0, |id| f64::from(id as i32));
     let id = c.number(id);
     set(c, receiver, "id", id)?;
-    let process = match options {
-        Some(options) => get(c, options, "process")?,
-        None => undefined,
-    };
+    let process = option_field(c, options, undefined, "process")?;
     if c.truthy_rooted(process)? {
         set(c, receiver, "process", process)?;
-        for (event, operation) in [
-            ("error", marked_operation!("clusterWorkerForwardError")),
-            ("message", marked_operation!("clusterWorkerForwardMessage")),
-        ] {
-            let forward = function(c, operation.id(), "", receiver)?;
-            let event = c.string_rooted(event);
-            call_method(c, process, "on", &[event, forward])?;
-        }
+        forward_process_events(c, process, receiver)?;
     }
     Ok(receiver)
+}
+
+/// The object a `Worker` is constructed into: `this` under `new`, else a fresh object over the prototype.
+fn construct_receiver(c: &mut Context<'_>, this: RootId) -> Result<RootId, RootedError> {
+    match c.new_target_rooted() {
+        Some(_) => Ok(this),
+        None => {
+            let prototype = with_state(c, |state| state.worker_prototype)
+                .ok_or_else(|| RootedError::host("cluster Worker prototype missing"))?;
+            let object = c.object_rooted()?;
+            c.set_prototype_rooted(object, prototype)?;
+            Ok(object)
+        }
+    }
+}
+
+/// A field of the `Worker` options, or undefined when the constructor got no options.
+fn option_field(
+    c: &mut Context<'_>,
+    options: Option<RootId>,
+    undefined: RootId,
+    name: &str,
+) -> Result<RootId, RootedError> {
+    match options {
+        Some(options) => get(c, options, name),
+        None => Ok(undefined),
+    }
+}
+
+/// Forwards the process's `error` and `message` events to the worker.
+fn forward_process_events(
+    c: &mut Context<'_>,
+    process: RootId,
+    receiver: RootId,
+) -> Result<(), RootedError> {
+    for (event, operation) in [
+        ("error", marked_operation!("clusterWorkerForwardError")),
+        ("message", marked_operation!("clusterWorkerForwardMessage")),
+    ] {
+        let forward = function(c, operation.id(), "", receiver)?;
+        let event = c.string_rooted(event);
+        call_method(c, process, "on", &[event, forward])?;
+    }
+    Ok(())
 }
 
 fn forward(c: &mut Context<'_>, event: &str, args: &[RootId]) -> Result<RootId, RootedError> {

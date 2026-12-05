@@ -50,6 +50,32 @@ fn failure(message: &str, code: &str) -> Failure {
     }
 }
 
+/// The failure for a parameter the engine rejects.
+fn parameter_failed() -> Failure {
+    failure(
+        "Setting parameter failed",
+        crate::modules::codes::BROTLI_PARAM_SET_FAILED,
+    )
+}
+
+/// The failure a compression call reports when the encoder rejects its input.
+fn compression_failed() -> Failure {
+    failure(
+        "Compression failed",
+        crate::modules::codes::BROTLI_COMPRESSION_FAILED,
+    )
+}
+
+/// The parameters Node set, as (index in Node's array, value); unset entries are skipped.
+fn set_parameters(params: &[u32]) -> impl Iterator<Item = (usize, u32)> + '_ {
+    params
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, value)| *value != PARAM_UNSET)
+}
+
+/// The compressed-stream operation Node asked for, if the flush names one.
 fn operation(flush: i32) -> Option<BrotliEncoderOperation> {
     [
         BrotliEncoderOperation::BROTLI_OPERATION_PROCESS,
@@ -61,6 +87,85 @@ fn operation(flush: i32) -> Option<BrotliEncoderOperation> {
     .find(|operation| *operation as i32 == flush)
 }
 
+/// One compression call over `input` into `output`: the bytes it consumed and produced.
+fn compress_step(
+    encoder: &mut BrotliEncoderStateStruct<StandardAlloc>,
+    flush: i32,
+    input: &[u8],
+    output: &mut [u8],
+) -> Result<Step, Failure> {
+    let (mut available_in, mut input_offset) = (input.len(), 0);
+    let (mut available_out, mut output_offset) = (output.len(), 0);
+    let operation = operation(flush).ok_or_else(compression_failed)?;
+    let compressed = encoder.compress_stream(
+        operation,
+        &mut available_in,
+        input,
+        &mut input_offset,
+        &mut available_out,
+        output,
+        &mut output_offset,
+        &mut None,
+        &mut |_, _, _, _| (),
+    );
+    if !compressed {
+        return Err(compression_failed());
+    }
+    Ok(Step {
+        consumed: input_offset,
+        produced: output_offset,
+    })
+}
+
+/// The failure a decompression result reports, if any: a corrupt stream, or input that ends
+/// before a finishing flush.
+fn decoder_status(result: BrotliResult, decoder: &Decoder, flush: i32) -> Result<(), Failure> {
+    match result {
+        BrotliResult::ResultFailure => {
+            let error = decoder.error_code;
+            let name = format!("{error:?}");
+            Err(Failure {
+                errno: error as i32,
+                code: format!("ERR_{}", name.trim_start_matches(DECODER_ERROR_PREFIX)),
+                message: "Decompression failed".into(),
+            })
+        }
+        BrotliResult::NeedsMoreInput if flush == FINISH => Err(Failure {
+            errno: Z_BUF_ERROR,
+            code: "Z_BUF_ERROR".into(),
+            message: "unexpected end of file".into(),
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// One decompression call over `input` into `output`: the bytes it consumed and produced.
+fn decompress_step(
+    decoder: &mut Decoder,
+    flush: i32,
+    input: &[u8],
+    output: &mut [u8],
+) -> Result<Step, Failure> {
+    let (mut available_in, mut input_offset) = (input.len(), 0);
+    let (mut available_out, mut output_offset) = (output.len(), 0);
+    let mut total_out = 0;
+    let result = BrotliDecompressStream(
+        &mut available_in,
+        &mut input_offset,
+        input,
+        &mut available_out,
+        &mut output_offset,
+        output,
+        &mut total_out,
+        decoder,
+    );
+    decoder_status(result, decoder, flush)?;
+    Ok(Step {
+        consumed: input_offset,
+        produced: output_offset,
+    })
+}
+
 impl Codec {
     pub(in crate::modules) fn new(
         mode: Mode,
@@ -68,32 +173,33 @@ impl Codec {
         dictionary: Option<Vec<u8>>,
     ) -> Result<Self, Failure> {
         let dictionary = dictionary.filter(|dictionary| !dictionary.is_empty());
-        let set = params
-            .iter()
-            .copied()
-            .enumerate()
-            .filter(|(_, value)| *value != PARAM_UNSET);
         if matches!(mode, Mode::BrotliCompress) {
-            let mut encoder = Box::new(BrotliEncoderStateStruct::new(StandardAlloc::default()));
-            for (index, value) in set {
-                let accepted = ENCODER_PARAMETERS
-                    .get(index)
-                    .is_some_and(|parameter| encoder.set_parameter(*parameter, value));
-                if !accepted {
-                    return Err(failure(
-                        "Setting parameter failed",
-                        crate::modules::codes::BROTLI_PARAM_SET_FAILED,
-                    ));
-                }
-            }
-            if dictionary.is_some() {
-                return Err(failure(
-                    "Failed to attach brotli dictionary",
-                    crate::modules::codes::ZLIB_DICTIONARY_LOAD_FAILED,
-                ));
-            }
-            return Ok(Self::Encoder(encoder));
+            Self::new_encoder(params, dictionary)
+        } else {
+            Self::new_decoder(params, dictionary)
         }
+    }
+
+    fn new_encoder(params: &[u32], dictionary: Option<Vec<u8>>) -> Result<Self, Failure> {
+        let mut encoder = Box::new(BrotliEncoderStateStruct::new(StandardAlloc::default()));
+        for (index, value) in set_parameters(params) {
+            let accepted = ENCODER_PARAMETERS
+                .get(index)
+                .is_some_and(|parameter| encoder.set_parameter(*parameter, value));
+            if !accepted {
+                return Err(parameter_failed());
+            }
+        }
+        if dictionary.is_some() {
+            return Err(failure(
+                "Failed to attach brotli dictionary",
+                crate::modules::codes::ZLIB_DICTIONARY_LOAD_FAILED,
+            ));
+        }
+        Ok(Self::Encoder(encoder))
+    }
+
+    fn new_decoder(params: &[u32], dictionary: Option<Vec<u8>>) -> Result<Self, Failure> {
         let mut decoder = Box::new(match dictionary {
             Some(dictionary) => {
                 let mut prefix = HeapAlloc::<u8>::default().alloc_cell(dictionary.len());
@@ -111,15 +217,12 @@ impl Codec {
                 HeapAlloc::default(),
             ),
         });
-        for (index, value) in set {
+        for (index, value) in set_parameters(params) {
             // Ring-buffer reallocation is a memory policy with no observable output.
             if index == DECODER_PARAM_LARGE_WINDOW {
                 decoder.large_window = value != 0;
             } else if index > DECODER_PARAM_LARGE_WINDOW {
-                return Err(failure(
-                    "Setting parameter failed",
-                    crate::modules::codes::BROTLI_PARAM_SET_FAILED,
-                ));
+                return Err(parameter_failed());
             }
         }
         Ok(Self::Decoder(decoder))
@@ -131,70 +234,9 @@ impl Codec {
         input: &[u8],
         output: &mut [u8],
     ) -> Result<Step, Failure> {
-        let (mut available_in, mut input_offset) = (input.len(), 0);
-        let (mut available_out, mut output_offset) = (output.len(), 0);
         match self {
-            Self::Encoder(encoder) => {
-                let operation = operation(flush).ok_or_else(|| {
-                    failure(
-                        "Compression failed",
-                        crate::modules::codes::BROTLI_COMPRESSION_FAILED,
-                    )
-                })?;
-                let compressed = encoder.compress_stream(
-                    operation,
-                    &mut available_in,
-                    input,
-                    &mut input_offset,
-                    &mut available_out,
-                    output,
-                    &mut output_offset,
-                    &mut None,
-                    &mut |_, _, _, _| (),
-                );
-                if !compressed {
-                    return Err(failure(
-                        "Compression failed",
-                        crate::modules::codes::BROTLI_COMPRESSION_FAILED,
-                    ));
-                }
-            }
-            Self::Decoder(decoder) => {
-                let mut total_out = 0;
-                let result = BrotliDecompressStream(
-                    &mut available_in,
-                    &mut input_offset,
-                    input,
-                    &mut available_out,
-                    &mut output_offset,
-                    output,
-                    &mut total_out,
-                    decoder,
-                );
-                match result {
-                    BrotliResult::ResultFailure => {
-                        let error = decoder.error_code;
-                        let name = format!("{error:?}");
-                        return Err(Failure {
-                            errno: error as i32,
-                            code: format!("ERR_{}", name.trim_start_matches(DECODER_ERROR_PREFIX)),
-                            message: "Decompression failed".into(),
-                        });
-                    }
-                    BrotliResult::NeedsMoreInput if flush == FINISH => {
-                        return Err(Failure {
-                            errno: Z_BUF_ERROR,
-                            code: "Z_BUF_ERROR".into(),
-                            message: "unexpected end of file".into(),
-                        });
-                    }
-                    _ => {}
-                }
-            }
+            Self::Encoder(encoder) => compress_step(encoder, flush, input, output),
+            Self::Decoder(decoder) => decompress_step(decoder, flush, input, output),
         }
-        Ok(Step {
-            consumed: input_offset,
-            produced: output_offset,
-        })
     }
 }

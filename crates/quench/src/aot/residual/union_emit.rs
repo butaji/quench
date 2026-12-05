@@ -7,7 +7,6 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
 use super::lower::rank_type;
-use super::register_emit::UNDEFINED_WORD;
 use super::union::Target;
 use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::{
@@ -18,27 +17,17 @@ use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
 use quench_runtime::staged::sealed;
 use quench_runtime::vm::tier_policy::POLYMORPHISM;
 
+#[path = "union_emit/absent.rs"]
+mod absent;
+#[path = "union_emit/join.rs"]
+mod join;
+
 /// The widest span of class numbers one dispatch table covers (and, shifted, the bound of its lowest class, whose
 /// bias is a load displacement).
 const TABLE_SPAN: u32 = 64;
 
-/// The value a class lacking a union's field reads, where the field's place holds an int32-or-absent word, a
-/// Number (NaN), or an object word (`Word`: `undefined`'s word of the field's kind).
-#[derive(Clone, Copy, PartialEq)]
-enum Absent {
-    Int32,
-    Nan,
-    Word(i64),
-}
-
-/// `undefined`'s word in a pointer kind that may hold it: a closure set's absent member is its word 0 (`conform_absent`),
-/// else `UNDEFINED_WORD`, which `Nullish` and `Union` read it as.
-fn undefined_word(kind: &Val) -> i64 {
-    match kind {
-        Val::Closures(_, true) => 0,
-        _ => UNDEFINED_WORD,
-    }
-}
+/// The shift that turns `TABLE_SPAN` into the bound of a table's lowest class.
+const LOWEST_CLASS_SHIFT: u32 = 16;
 
 impl Emitter<'_, '_> {
     /// The words `tag` writes of a new object of `class`: its class word where the class is tagged.
@@ -84,7 +73,20 @@ impl Emitter<'_, '_> {
         if let Some(held) = self.table_dispatch(pc, state, &targets, (object, window), &returns)? {
             return Ok(held);
         }
-        let merge = self.merge(&returns);
+        self.compare_dispatch(pc, state, &targets, (object, window), &returns)
+    }
+
+    /// The compare chain of `dispatch`: the class word is tested against each class but the last, whose target
+    /// is called without a test.
+    fn compare_dispatch(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        targets: &[Target],
+        (object, window): (ir::Value, RegisterWindow),
+        returns: &Val,
+    ) -> Result<Held, String> {
+        let merge = self.merge(returns);
         let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
         let (last, tested) = targets
             .split_last()
@@ -97,8 +99,8 @@ impl Emitter<'_, '_> {
         code::dispatch(self.b, word, &arms, last_arm);
         let blocks = arms.iter().map(|(_, arm)| *arm).chain([last_arm]);
         let targets = tested.iter().chain([last]).zip(blocks);
-        self.target_arms(pc, state, targets, (object, window), (&returns, merge))?;
-        Ok(self.merged(merge, &returns))
+        self.target_arms(pc, state, targets, (object, window), (returns, merge))?;
+        Ok(self.merged(merge, returns))
     }
 
     /// A method call on a union of more than `POLYMORPHISM` classes whose methods are called alike (one signature,
@@ -125,14 +127,16 @@ impl Emitter<'_, '_> {
         let held = if direct && throws.is_empty() {
             self.call_function(state, first, None, Some(object), window)?
         } else {
-            let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
+            let word =
+                closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
             self.throw_arms(pc, word, &throws)?;
             match direct {
                 true => self.call_function(state, first, None, Some(object), window)?,
                 false => self.table_call(state, table, (word, targets), (object, window))?,
             }
         };
-        self.conform(held, &self.returns_of(first), returns).map(Some)
+        self.conform(held, &self.returns_of(first), returns)
+            .map(Some)
     }
 
     /// One table call of a method call on a union (`table_dispatch`): the table's entries by the class word `word`.
@@ -149,7 +153,13 @@ impl Emitter<'_, '_> {
         let table = self.data.table(self.b, entries, self.module.pointer);
         let signature = self.b.import_signature(signature);
         let collects = self.targets_collect(targets);
-        let result = code::table_call(self.b, (table, lowest), word, (signature, collects), &arguments);
+        let result = code::table_call(
+            self.b,
+            (table, lowest),
+            word,
+            (signature, collects),
+            &arguments,
+        );
         self.reload_headers();
         self.call_held(first, &result)
     }
@@ -160,7 +170,10 @@ impl Emitter<'_, '_> {
         if classes.is_empty() {
             return Ok(());
         }
-        let arms: Vec<(u32, ir::Block)> = classes.iter().map(|class| (*class, self.b.create_block())).collect();
+        let arms: Vec<(u32, ir::Block)> = classes
+            .iter()
+            .map(|class| (*class, self.b.create_block()))
+            .collect();
         let rest = self.b.create_block();
         code::dispatch(self.b, word, &arms, rest);
         for (_, arm) in arms {
@@ -173,20 +186,16 @@ impl Emitter<'_, '_> {
 
     /// Whether a call of any of `targets` may collect (`collects`).
     fn targets_collect(&self, targets: &[Target]) -> bool {
-        targets.iter().any(|target| matches!(target, Target::Call(_, function) if self.collects(*function)))
+        targets
+            .iter()
+            .any(|target| matches!(target, Target::Call(_, function) if self.collects(*function)))
     }
 
     /// The first method, the table's module function indices (one per class from the lowest class on) and the lowest
     /// class, where every target calls a method alike: see `table_dispatch`. A union whose calls are all one function
     /// returns that function with one entry.
     fn uniform_targets(&self, targets: &[Target]) -> Result<Option<(u32, Vec<u32>, i64)>, String> {
-        let calls: Vec<(u32, u32)> = targets
-            .iter()
-            .filter_map(|target| match target {
-                Target::Call(class, function) => Some((*class, *function)),
-                Target::Throws(_) => None,
-            })
-            .collect();
+        let calls = class_calls(targets);
         let Some(first) = calls.first().map(|(_, function)| *function) else {
             return Ok(None);
         };
@@ -194,23 +203,38 @@ impl Emitter<'_, '_> {
             return Ok(Some((first, vec![self.declaration_of(first)?.0], 0)));
         }
         // Every class must hold its class word: a class the union tells apart last needs none (`tag`).
-        let tagged = targets.iter().all(|target| self.module.analysis.is_tagged(target.class()));
-        if targets.len() <= POLYMORPHISM || !tagged {
+        let tagged = targets
+            .iter()
+            .all(|target| self.module.analysis.is_tagged(target.class()));
+        if targets.len() <= POLYMORPHISM
+            || !tagged
+            || !calls
+                .iter()
+                .all(|(_, function)| self.alike(first, *function))
+        {
             return Ok(None);
         }
-        if !calls.iter().all(|(_, function)| self.alike(first, *function)) {
+        let (lowest, highest) = class_bounds(&calls);
+        if highest - lowest >= TABLE_SPAN || lowest >= TABLE_SPAN << LOWEST_CLASS_SHIFT {
             return Ok(None);
         }
-        let lowest = calls.iter().map(|(class, _)| *class).min().unwrap_or_default();
-        let highest = calls.iter().map(|(class, _)| *class).max().unwrap_or_default();
-        if highest - lowest >= TABLE_SPAN || lowest >= TABLE_SPAN << 16 {
-            return Ok(None);
-        }
+        let entries = self.table_entries(first, &calls, (lowest, highest))?;
+        Ok(Some((first, entries, i64::from(lowest))))
+    }
+
+    /// The table's module function indices from class `lowest` to `highest`: each class's method, and `first` for a
+    /// class of the span with none (those are thrown before the table is called, `throw_arms`).
+    fn table_entries(
+        &self,
+        first: u32,
+        calls: &[(u32, u32)],
+        (lowest, highest): (u32, u32),
+    ) -> Result<Vec<u32>, String> {
         let mut entries = vec![self.declaration_of(first)?.0; (highest - lowest + 1) as usize];
-        for (class, function) in calls {
+        for &(class, function) in calls {
             entries[(class - lowest) as usize] = self.declaration_of(function)?.0;
         }
-        Ok(Some((first, entries, i64::from(lowest))))
+        Ok(entries)
     }
 
     /// Whether a call of `function` is made as a call of `first` is: the same signature, parameters, object and
@@ -219,9 +243,14 @@ impl Emitter<'_, '_> {
         let (Ok(a), Ok(b)) = (self.callee(first), self.callee(function)) else {
             return false;
         };
-        let signatures = self.declaration_of(first).ok().map(|d| d.1) == self.declaration_of(function).ok().map(|d| d.1);
+        let signatures = self.declaration_of(first).ok().map(|d| d.1)
+            == self.declaration_of(function).ok().map(|d| d.1);
         let landing = b.throws != Val::Unset && self.handler(self.at).is_some();
-        let params = a.params.len() == b.params.len() && a.params.iter().zip(&b.params).all(|(x, y)| held_alike(x, y));
+        let params = a.params.len() == b.params.len()
+            && a.params
+                .iter()
+                .zip(&b.params)
+                .all(|(x, y)| held_alike(x, y));
         signatures
             && params
             && a.this.is_pointer() == b.this.is_pointer()
@@ -286,21 +315,7 @@ impl Emitter<'_, '_> {
             return Ok(None);
         };
         let (offset, field) = self.module.analysis.field_place(&holders, atom)?;
-        let int32 = field.held_rank() == Some(kinds::RANK_INT32);
-        let absent_kind = match (result, &field) {
-            (Val::Optional(..), _) if int32 => Absent::Int32,
-            (Val::NumberOptional(_), field)
-                if field.held_rank() == Some(kinds::RANK_NUMBER)
-                    || matches!(field, Val::NumberOptional(_)) =>
-            {
-                Absent::Nan
-            }
-            // A pointer field whose read joins `undefined` in: the classes lacking it read `undefined` as the kind does.
-            (result, field) if field.is_pointer() && field.join(&Val::Undefined) == *result => {
-                Absent::Word(undefined_word(result))
-            }
-            _ => return Err(format!("a union's field of {field:?} read as {result:?}")),
-        };
+        let absent_kind = absent::absent_of(result, &field)?;
         let Held::Pointer(object) = self.read(slot, kind) else {
             return Err("a union's field read of no object".into());
         };
@@ -311,48 +326,6 @@ impl Emitter<'_, '_> {
             place,
             absent_kind,
         )))
-    }
-
-    /// A read of field `atom` through a union whose `absent` classes lack it (`Analysis::split_field`): the `holders`
-    /// load the field at `place` by the object's class word, the others read `undefined` as `absent` says: the absent
-    /// word of an int32-or-absent field, the NaN of a `NumberOptional` one, or `undefined`'s word of a pointer kind. The
-    /// two join at a block.
-    fn absent_field(
-        &mut self,
-        object: ir::Value,
-        holders: &[u32],
-        place: sealed::Place,
-        absent: Absent,
-    ) -> (ir::Value, closed::Rep) {
-        let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
-        let (ty, rep) = match absent {
-            Absent::Int32 => (types::I64, closed::Rep::Optional),
-            Absent::Nan => (types::F64, closed::Rep::Float64),
-            Absent::Word(_) => (self.module.pointer, closed::Rep::Word),
-        };
-        let merge = self.b.create_block();
-        self.b.append_block_param(merge, ty);
-        let holder = self.b.create_block();
-        let missing = self.b.create_block();
-        let arms: Vec<(u32, ir::Block)> = holders.iter().map(|class| (*class, holder)).collect();
-        code::dispatch(self.b, word, &arms, missing);
-        self.b.switch_to_block(holder);
-        let value = closed::field_read(self.b, object, place);
-        let value = if absent == Absent::Int32 {
-            code::sign_extended(self.b, value)
-        } else {
-            value
-        };
-        code::jump(self.b, merge, &[value]);
-        self.b.switch_to_block(missing);
-        let none = match absent {
-            Absent::Int32 => code::constant(self.b, types::I64, code::ABSENT_INT32),
-            Absent::Nan => code::number(self.b, f64::NAN),
-            Absent::Word(bits) => code::constant(self.b, self.module.pointer, bits),
-        };
-        code::jump(self.b, merge, &[none]);
-        self.b.switch_to_block(merge);
-        (self.b.block_params(merge)[0], rep)
     }
 
     /// A call of the closure set the callee register holds: one direct call per function, picked by the tag of
@@ -368,14 +341,7 @@ impl Emitter<'_, '_> {
         let Held::Pointer(word) = self.read(usize::from(callee), &kind) else {
             return Err("a closure set in no word".into());
         };
-        let receiver = instruction.register_c();
-        let this = match kinds::register(state, receiver)? {
-            kind if kind.is_pointer() => match self.read(usize::from(receiver), &kind) {
-                Held::Pointer(value) => Some(value),
-                _ => None,
-            },
-            _ => None,
-        };
+        let this = self.closure_this(state, instruction)?;
         let returns = functions.iter().fold(Val::Unset, |kind, function| {
             kind.join(&self.returns_of(*function))
         });
@@ -389,18 +355,46 @@ impl Emitter<'_, '_> {
         code::dispatch(self.b, tag, &arms, last_arm);
         let window = instruction.call_window();
         let targets = tested.iter().zip(arms.iter().map(|(_, arm)| *arm));
-        for (function, arm) in targets.chain([(last, last_arm)]) {
-            self.b.switch_to_block(arm);
-            let environment = self
-                .module
-                .analysis
-                .facts
-                .bound(*function)
-                .then_some(record);
-            let held = self.call_function(state, *function, environment, this, window)?;
-            self.join_arm(held, &self.returns_of(*function), &returns, merge)?;
+        for (&function, arm) in targets.chain([(last, last_arm)]) {
+            self.closure_arm(
+                state,
+                (function, arm),
+                (record, this, window),
+                (&returns, merge),
+            )?;
         }
         Ok(self.merged(merge, &returns))
+    }
+
+    /// The object a closure call's receiver register holds, where it holds a pointer: the call's `this`.
+    fn closure_this(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<Option<ir::Value>, String> {
+        let receiver = instruction.register_c();
+        Ok(match kinds::register(state, receiver)? {
+            kind if kind.is_pointer() => match self.read(usize::from(receiver), &kind) {
+                Held::Pointer(value) => Some(value),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// One function's arm of a closure set's call (`call_closures`): its direct call, with the set's record where the
+    /// function is bound, then on to `merge`.
+    fn closure_arm(
+        &mut self,
+        state: &[Val],
+        (function, arm): (u32, ir::Block),
+        (record, this, window): (ir::Value, Option<ir::Value>, RegisterWindow),
+        (returns, merge): (&Val, ir::Block),
+    ) -> Result<(), String> {
+        self.b.switch_to_block(arm);
+        let environment = self.module.analysis.facts.bound(function).then_some(record);
+        let held = self.call_function(state, function, environment, this, window)?;
+        self.join_arm(held, &self.returns_of(function), returns, merge)
     }
 
     /// The tag and the record of a closure set's `word` of `functions`: a set past the tag bits holds no record (its
@@ -435,78 +429,32 @@ impl Emitter<'_, '_> {
             .as_ref()
             .map_or(Val::Unset, |known| known.returns.clone())
     }
+}
 
-    /// The block a dispatch's arms join at, with a parameter for the word `returns` holds its value in.
-    fn merge(&mut self, returns: &Val) -> ir::Block {
-        let param = match (returns.held_rank(), returns.is_pointer(), returns) {
-            (Some(rank), ..) => Some(rank_type(rank)),
-            (None, true, _) => Some(self.module.pointer),
-            (None, false, Val::Boolean) => Some(types::I8),
-            _ => None,
-        };
-        let merge = self.b.create_block();
-        if let Some(ty) = param {
-            self.b.append_block_param(merge, ty);
-        }
-        if returns.held_pair() {
-            self.b.append_block_param(merge, self.module.pointer);
-            self.b.append_block_param(merge, self.module.pointer);
-        }
-        merge
-    }
+/// The (class, method) pairs of `targets` that call a method.
+fn class_calls(targets: &[Target]) -> Vec<(u32, u32)> {
+    targets
+        .iter()
+        .filter_map(|target| match target {
+            Target::Call(class, function) => Some((*class, *function)),
+            Target::Throws(_) => None,
+        })
+        .collect()
+}
 
-    /// The value a dispatch's arms joined at `merge`, as `returns` holds it.
-    fn merged(&mut self, merge: ir::Block, returns: &Val) -> Held {
-        self.b.switch_to_block(merge);
-        if let [bytes, length] = self.b.block_params(merge)[..] {
-            return Held::Bytes(bytes, length);
-        }
-        let value = self.b.block_params(merge).first().copied();
-        match (value, returns.held_rank()) {
-            (Some(value), Some(rank)) => Held::Number(value, rank),
-            (Some(value), None) if returns.is_pointer() => Held::Pointer(value),
-            (Some(value), None) => Held::Boolean(value),
-            (None, _) => Held::Known,
-        }
-    }
-
-    /// Goes on to `merge` with an arm's value `held`, of kind `kind`, as `returns` holds it.
-    fn join_arm(
-        &mut self,
-        held: Held,
-        kind: &Val,
-        returns: &Val,
-        merge: ir::Block,
-    ) -> Result<(), String> {
-        let held = self.conform(held, kind, returns)?;
-        let value = match (held, returns.held_rank()) {
-            (Held::Number(value, from), Some(rank)) => Some(self.widen(value, from, rank)),
-            (Held::Pointer(value) | Held::Boolean(value), None) => Some(value),
-            (Held::Bytes(bytes, length), None) => {
-                code::jump(self.b, merge, &[bytes, length]);
-                return Ok(());
-            }
-            (Held::Known, None) => None,
-            _ => return Err("a dispatch's functions that return unlike values".into()),
-        };
-        code::jump(self.b, merge, &value.into_iter().collect::<Vec<_>>());
-        Ok(())
-    }
-
-    /// One class's arm of a dispatch: the direct call of `function`, its value as `returns` holds it, then on to `merge`.
-    fn arm(
-        &mut self,
-        state: &[Val],
-        function: u32,
-        object: ir::Value,
-        window: RegisterWindow,
-        returns: &Val,
-        merge: ir::Block,
-    ) -> Result<(), String> {
-        let held = self.call_function(state, function, None, Some(object), window)?;
-        let kind = self.returns_of(function);
-        self.join_arm(held, &kind, returns, merge)
-    }
+/// The lowest and the highest class of `calls`, which is not empty.
+fn class_bounds(calls: &[(u32, u32)]) -> (u32, u32) {
+    let lowest = calls
+        .iter()
+        .map(|(class, _)| *class)
+        .min()
+        .unwrap_or_default();
+    let highest = calls
+        .iter()
+        .map(|(class, _)| *class)
+        .max()
+        .unwrap_or_default();
+    (lowest, highest)
 }
 
 /// The classes of `targets` with no method.

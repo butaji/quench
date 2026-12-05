@@ -69,6 +69,7 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
 }
 
 fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId], brand: Brand) -> Outcome {
+    super::require_new(c, brand.name())?;
     let init = arg(c, args, 0);
     validate_dictionary(c, init, "init", Dictionary::Plain)?;
     let high_water_mark = get(c, init, HIGH_WATER_MARK)?;
@@ -102,30 +103,21 @@ fn strategy(
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let member: Member = current(c)?;
     match member {
-        Member::ByteLengthConstruct => {
-            super::require_new(c, Brand::ByteLengthStrategy.name())?;
-            construct(c, this, args, Brand::ByteLengthStrategy)
-        }
-        Member::CountConstruct => {
-            super::require_new(c, Brand::CountStrategy.name())?;
-            construct(c, this, args, Brand::CountStrategy)
-        }
+        Member::ByteLengthConstruct => construct(c, this, args, Brand::ByteLengthStrategy),
+        Member::CountConstruct => construct(c, this, args, Brand::CountStrategy),
         Member::HighWaterMark => {
             let (_, state) = strategy(c, this)?;
             get(c, state, HIGH_WATER_MARK)
         }
         Member::Size => {
             let (brand, _) = strategy(c, this)?;
+            let name = if brand == Brand::ByteLengthStrategy {
+                BYTE_SIZE
+            } else {
+                COUNT_SIZE
+            };
             let table = super::classes(c)?;
-            get(
-                c,
-                table,
-                if brand == Brand::ByteLengthStrategy {
-                    BYTE_SIZE
-                } else {
-                    COUNT_SIZE
-                },
-            )
+            get(c, table, name)
         }
         Member::ByteLengthInspect | Member::CountInspect => {
             let (brand, state) = strategy(c, this)?;

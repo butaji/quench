@@ -68,15 +68,65 @@ fn set(
 pub(crate) fn initialize_targets(context: &mut Context<'_>) -> Result<(), RootedError> {
     let global = context.global_root()?;
     let symbol = get(context, global, "Symbol")?;
-    let undefined = context.undefined();
     let registry = get(context, symbol, "for")?;
-    let description = context.string_rooted("nodejs.event_target");
-    let brand_key = context.call_rooted(registry, symbol, &[description])?;
-    let description = context.string_rooted("events.maxEventTargetListeners");
-    let max_key = context.call_rooted(symbol, undefined, &[description])?;
-    let description = context.string_rooted("events.maxEventTargetListenersWarned");
-    let warned_key = context.call_rooted(symbol, undefined, &[description])?;
+    let brand_key = registered_symbol(context, registry, symbol, "nodejs.event_target")?;
+    let max_key = fresh_symbol(context, symbol, "events.maxEventTargetListeners")?;
+    let warned_key = fresh_symbol(context, symbol, "events.maxEventTargetListenersWarned")?;
     let data = context.null_object_rooted()?;
+    install_symbol_fields(context, data)?;
+    let rejection_key = registered_symbol(context, registry, symbol, "nodejs.rejection")?;
+    set(context, data, "rejectionKey", rejection_key)?;
+    let maximum = context.number(super::event_limits_shared_vm::DEFAULT_MAX_LISTENERS);
+    set(context, data, "defaultMaxListeners", maximum)?;
+    set(context, data, "maxKey", max_key)?;
+    set(context, data, "warnedKey", warned_key)?;
+    install_strict_operations(context, global, data)?;
+    let resist_key = fresh_symbol(context, symbol, "kResistStopPropagation")?;
+    set(context, data, "resistKey", resist_key)?;
+    install_abort_listener_options(context, global, data, resist_key)?;
+    let dispose_symbol = get(context, symbol, "dispose")?;
+    set(context, data, "disposeKey", dispose_symbol)?;
+    let dispose_factory =
+        context.host_function(crate::host::shared_vm::operation!("disposableFactory"))?;
+    set(context, data, "disposeFactory", dispose_factory)?;
+    set(context, data, "brandKey", brand_key)?;
+    let retained = context.retain(data)?;
+    node_state(context).borrow_mut().event_targets_api = Some(retained);
+    // The DOM event family is built on first use.
+    let initialize =
+        context.host_function(crate::host::shared_vm::operation!("eventGlobalsInitialize"))?;
+    context.define_lazy_data_properties_rooted(global, EVENT_GLOBALS, false, initialize)?;
+    let messaging = context.host_function(crate::host::shared_vm::operation!(
+        "messagingGlobalsInitialize"
+    ))?;
+    context.define_lazy_data_properties_rooted(global, MESSAGING_GLOBALS, false, messaging)?;
+    Ok(())
+}
+
+/// `Symbol.for(description)`: the registry's symbol for `description`.
+fn registered_symbol(
+    context: &mut Context<'_>,
+    registry: RootId,
+    symbol: RootId,
+    description: &str,
+) -> Result<RootId, RootedError> {
+    let description = context.string_rooted(description);
+    context.call_rooted(registry, symbol, &[description])
+}
+
+/// `Symbol(description)`: a fresh symbol.
+fn fresh_symbol(
+    context: &mut Context<'_>,
+    symbol: RootId,
+    description: &str,
+) -> Result<RootId, RootedError> {
+    let undefined = context.undefined();
+    let description = context.string_rooted(description);
+    context.call_rooted(symbol, undefined, &[description])
+}
+
+/// The data object's symbol keys: the public event symbols, then the private slot symbols.
+fn install_symbol_fields(context: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     for (field, description) in [
         ("captureKey", "kCapture"),
         ("shapeKey", "shapeMode"),
@@ -100,13 +150,15 @@ pub(crate) fn initialize_targets(context: &mut Context<'_>) -> Result<(), Rooted
         let key = context.private_symbol_rooted(Some(field));
         set(context, data, field, key)?;
     }
-    let description = context.string_rooted("nodejs.rejection");
-    let rejection_key = context.call_rooted(registry, symbol, &[description])?;
-    set(context, data, "rejectionKey", rejection_key)?;
-    let maximum = context.number(super::event_limits_shared_vm::DEFAULT_MAX_LISTENERS);
-    set(context, data, "defaultMaxListeners", maximum)?;
-    set(context, data, "maxKey", max_key)?;
-    set(context, data, "warnedKey", warned_key)?;
+    Ok(())
+}
+
+/// The data object's strict `assign` and `delete` operations and the `String` constructor.
+fn install_strict_operations(
+    context: &mut Context<'_>,
+    global: RootId,
+    data: RootId,
+) -> Result<(), RootedError> {
     let assign = context
         .host_function_named(crate::host::shared_vm::operation!("strictAssign"), "assign")?;
     set(context, data, "assign", assign)?;
@@ -114,10 +166,16 @@ pub(crate) fn initialize_targets(context: &mut Context<'_>) -> Result<(), Rooted
         .host_function_named(crate::host::shared_vm::operation!("strictDelete"), "delete")?;
     set(context, data, "delete", delete)?;
     let string = get(context, global, "String")?;
-    set(context, data, "stringCtor", string)?;
-    let description = context.string_rooted("kResistStopPropagation");
-    let resist_key = context.call_rooted(symbol, undefined, &[description])?;
-    set(context, data, "resistKey", resist_key)?;
+    set(context, data, "stringCtor", string)
+}
+
+/// The frozen `{ once: true, [resist_key]: true }` options of abort listeners.
+fn install_abort_listener_options(
+    context: &mut Context<'_>,
+    global: RootId,
+    data: RootId,
+    resist_key: RootId,
+) -> Result<(), RootedError> {
     let options = context.null_object_rooted()?;
     let yes = context.boolean(true);
     set(context, options, "once", yes)?;
@@ -125,24 +183,7 @@ pub(crate) fn initialize_targets(context: &mut Context<'_>) -> Result<(), Rooted
     let object = get(context, global, "Object")?;
     let freeze = get(context, object, "freeze")?;
     context.call_rooted(freeze, object, &[options])?;
-    set(context, data, "abortListenerOptions", options)?;
-    let dispose_symbol = get(context, symbol, "dispose")?;
-    set(context, data, "disposeKey", dispose_symbol)?;
-    let dispose_factory =
-        context.host_function(crate::host::shared_vm::operation!("disposableFactory"))?;
-    set(context, data, "disposeFactory", dispose_factory)?;
-    set(context, data, "brandKey", brand_key)?;
-    let retained = context.retain(data)?;
-    node_state(context).borrow_mut().event_targets_api = Some(retained);
-    // The DOM event family is built on first use.
-    let initialize =
-        context.host_function(crate::host::shared_vm::operation!("eventGlobalsInitialize"))?;
-    context.define_lazy_data_properties_rooted(global, EVENT_GLOBALS, false, initialize)?;
-    let messaging = context.host_function(crate::host::shared_vm::operation!(
-        "messagingGlobalsInitialize"
-    ))?;
-    context.define_lazy_data_properties_rooted(global, MESSAGING_GLOBALS, false, messaging)?;
-    Ok(())
+    set(context, data, "abortListenerOptions", options)
 }
 
 /// The globals the messaging installer defines, in definition order.
@@ -262,6 +303,24 @@ pub(crate) fn add_abort_listener(
 ) -> Result<RootId, RootedError> {
     let signal = arg(context, args, 0);
     let listener = arg(context, args, 1);
+    validate_abort_listener_arguments(context, signal, listener)?;
+    let registration = register_abort_listener(context, signal, listener)?;
+    let dispose = context.host_function_with_data(
+        crate::host::shared_vm::operation!("abortListenerDispose"),
+        registration,
+    )?;
+    let data = super::event_target_shared_vm::api(context)?;
+    let key = get(context, data, "disposeKey")?;
+    let undefined = context.undefined();
+    disposable_factory(context, undefined, &[dispose, key])
+}
+
+/// Throws unless `signal` is an AbortSignal and `listener` is callable.
+fn validate_abort_listener_arguments(
+    context: &mut Context<'_>,
+    signal: RootId,
+    listener: RootId,
+) -> Result<(), RootedError> {
     if context
         .rooted_value(signal)
         .is_some_and(|value| value.is_undefined())
@@ -279,29 +338,30 @@ pub(crate) fn add_abort_listener(
             context, listener, "listener", "function",
         )?);
     }
-    let registration = if super::abort_controller_shared_vm::aborted(context, signal)? {
+    Ok(())
+}
+
+/// Adds `listener` to `signal`, or queues it as a microtask when the signal already aborted.
+/// Returns the live registration `[signal, listener]`, or `[]` for the microtask case.
+fn register_abort_listener(
+    context: &mut Context<'_>,
+    signal: RootId,
+    listener: RootId,
+) -> Result<RootId, RootedError> {
+    if super::abort_controller_shared_vm::aborted(context, signal)? {
         let job = context.host_function_with_data(
             crate::host::shared_vm::operation!("abortedListenerJob"),
             listener,
         )?;
         context.queue_microtask_rooted(job, &[])?;
-        context.array_rooted(&[])?
-    } else {
-        let data = super::event_target_shared_vm::api(context)?;
-        let options = get(context, data, "abortListenerOptions")?;
-        let add = get(context, signal, "addEventListener")?;
-        let event = context.string_rooted("abort");
-        context.call_rooted(add, signal, &[event, listener, options])?;
-        context.array_rooted(&[signal, listener])?
-    };
-    let dispose = context.host_function_with_data(
-        crate::host::shared_vm::operation!("abortListenerDispose"),
-        registration,
-    )?;
+        return context.array_rooted(&[]);
+    }
     let data = super::event_target_shared_vm::api(context)?;
-    let key = get(context, data, "disposeKey")?;
-    let undefined = context.undefined();
-    disposable_factory(context, undefined, &[dispose, key])
+    let options = get(context, data, "abortListenerOptions")?;
+    let add = get(context, signal, "addEventListener")?;
+    let event = context.string_rooted("abort");
+    context.call_rooted(add, signal, &[event, listener, options])?;
+    context.array_rooted(&[signal, listener])
 }
 
 /// The microtask that calls a listener added to an already aborted signal.

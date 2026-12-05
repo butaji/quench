@@ -64,42 +64,9 @@ pub(crate) fn hrtime(
             .is_some_and(|value| !value.is_undefined())
     });
     if let Some(previous) = previous {
-        if !context.is_array_rooted(previous)? {
-            return Err(
-                super::super::util_shared_vm::argument_type_error_with_expected(
-                    context,
-                    previous,
-                    "time",
-                    "an instance of Array",
-                )?,
-            );
-        }
-        let length_key = context.string_rooted("length");
-        let length = context.get_property_rooted(previous, length_key)?;
-        let length = context
-            .rooted_value(length)
-            .and_then(|value| value.as_number())
-            .unwrap_or(f64::NAN);
-        const HRTIME_TUPLE: f64 = 2.0;
-        if length != HRTIME_TUPLE {
-            let error = context.range_error_rooted(&format!(
-                "The value of \"time\" is out of range. It must be 2. Received {length}"
-            ))?;
-            return Err(throw_with_code(
-                context,
-                error,
-                crate::modules::codes::OUT_OF_RANGE,
-            ));
-        }
-        let mut part = |index: &str| -> Result<f64, RootedError> {
-            let key = context.string_rooted(index);
-            let value = context.get_property_rooted(previous, key)?;
-            Ok(context
-                .rooted_value(value)
-                .and_then(|value| value.as_number())
-                .unwrap_or(f64::NAN))
-        };
-        let (previous_seconds, previous_nanoseconds) = (part("0")?, part("1")?);
+        require_hrtime_tuple(context, previous)?;
+        let previous_seconds = hrtime_tuple_part(context, previous, "0")?;
+        let previous_nanoseconds = hrtime_tuple_part(context, previous, "1")?;
         seconds -= previous_seconds;
         nanoseconds -= previous_nanoseconds;
         if nanoseconds < 0.0 {
@@ -110,6 +77,55 @@ pub(crate) fn hrtime(
     let seconds = context.number(seconds);
     let nanoseconds = context.number(nanoseconds);
     context.array_rooted(&[seconds, nanoseconds])
+}
+
+/// The `time` argument of `hrtime` must be an Array of exactly two entries.
+fn require_hrtime_tuple(
+    context: &mut NativeContext<'_>,
+    previous: RootId,
+) -> Result<(), RootedError> {
+    if !context.is_array_rooted(previous)? {
+        return Err(
+            super::super::util_shared_vm::argument_type_error_with_expected(
+                context,
+                previous,
+                "time",
+                "an instance of Array",
+            )?,
+        );
+    }
+    let length_key = context.string_rooted("length");
+    let length = context.get_property_rooted(previous, length_key)?;
+    let length = context
+        .rooted_value(length)
+        .and_then(|value| value.as_number())
+        .unwrap_or(f64::NAN);
+    const HRTIME_TUPLE: f64 = 2.0;
+    if length != HRTIME_TUPLE {
+        let error = context.range_error_rooted(&format!(
+            "The value of \"time\" is out of range. It must be 2. Received {length}"
+        ))?;
+        return Err(throw_with_code(
+            context,
+            error,
+            crate::modules::codes::OUT_OF_RANGE,
+        ));
+    }
+    Ok(())
+}
+
+/// One numeric entry of a `hrtime` tuple; a non-number reads as NaN.
+fn hrtime_tuple_part(
+    context: &mut NativeContext<'_>,
+    previous: RootId,
+    index: &str,
+) -> Result<f64, RootedError> {
+    let key = context.string_rooted(index);
+    let value = context.get_property_rooted(previous, key)?;
+    Ok(context
+        .rooted_value(value)
+        .and_then(|value| value.as_number())
+        .unwrap_or(f64::NAN))
 }
 
 /// `process.hrtime.bigint()`: the monotonic clock in nanoseconds, as a BigInt.
@@ -183,29 +199,7 @@ pub(crate) fn umask(
         let current = node_state(context).borrow().process_control.umask();
         return Ok(context.number(current as f64));
     };
-    let value = context
-        .rooted_value(mask)
-        .ok_or_else(|| RootedError::host("invalid process.umask argument root"))?;
-    let parsed = if let Some(number) = value.as_number() {
-        (number.is_finite() && number >= 0.0 && number.fract() == 0.0).then_some(number as u32)
-    } else if let Some(text) = context.string_text(mask)? {
-        match u32::from_str_radix(&text, 8) {
-            Ok(parsed) => Some(parsed),
-            Err(_) => {
-                let error = context.type_error_rooted(&format!(
-                    "The \"mask\" argument is invalid. Received {text}"
-                ))?;
-                return Err(throw_with_code(
-                    context,
-                    error,
-                    crate::modules::codes::INVALID_ARG_VALUE,
-                ));
-            }
-        }
-    } else {
-        None
-    };
-    let Some(parsed) = parsed else {
+    let Some(parsed) = parse_umask_mask(context, mask)? else {
         return Err(throw_plain_coded(
             context,
             Plain::TypeError,
@@ -218,6 +212,38 @@ pub(crate) fn umask(
         .process_control
         .update_umask(parsed);
     Ok(context.number(previous as f64))
+}
+
+/// A `umask` mask: a non-negative integral number, or an octal string. `None` for any
+/// other value; an unparsable string is a RangeError.
+fn parse_umask_mask(
+    context: &mut NativeContext<'_>,
+    mask: RootId,
+) -> Result<Option<u32>, RootedError> {
+    let value = context
+        .rooted_value(mask)
+        .ok_or_else(|| RootedError::host("invalid process.umask argument root"))?;
+    if let Some(number) = value.as_number() {
+        return Ok(
+            (number.is_finite() && number >= 0.0 && number.fract() == 0.0).then_some(number as u32),
+        );
+    }
+    let Some(text) = context.string_text(mask)? else {
+        return Ok(None);
+    };
+    match u32::from_str_radix(&text, quench_runtime::units::OCTAL_RADIX) {
+        Ok(parsed) => Ok(Some(parsed)),
+        Err(_) => {
+            let error = context.type_error_rooted(&format!(
+                "The \"mask\" argument is invalid. Received {text}"
+            ))?;
+            Err(throw_with_code(
+                context,
+                error,
+                crate::modules::codes::INVALID_ARG_VALUE,
+            ))
+        }
+    }
 }
 
 #[cfg(not(target_os = "linux"))]

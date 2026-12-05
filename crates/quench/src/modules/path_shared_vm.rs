@@ -4,6 +4,17 @@ use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
+#[path = "path_shared_vm/object_format.rs"]
+mod object_format;
+#[path = "path_shared_vm/operations.rs"]
+mod operations;
+#[path = "path_shared_vm/process.rs"]
+mod process;
+
+/// The arguments of the methods that take two: `relative(from, to)`,
+/// `basename(path, suffix)` and `matchesGlob(path, pattern)`.
+const BINARY_ARITY: usize = 2;
+
 #[derive(Clone, Copy)]
 enum Flavor {
     Posix,
@@ -101,8 +112,8 @@ impl Method {
             Self::IsAbsolute => available.min(1),
             Self::ToNamespacedPath => available.min(1),
             Self::Parse | Self::Format => available.min(1),
-            Self::MatchesGlob => available.min(2),
-            Self::Relative | Self::Basename => available.min(2),
+            Self::MatchesGlob => available.min(BINARY_ARITY),
+            Self::Relative | Self::Basename => available.min(BINARY_ARITY),
             Self::Dirname | Self::Extname | Self::Normalize => available.min(1),
         }
     }
@@ -115,7 +126,7 @@ impl Method {
             Self::ToNamespacedPath => available.min(1),
             Self::Parse => available.min(1),
             Self::Format => 0,
-            Self::MatchesGlob => available.min(2),
+            Self::MatchesGlob => available.min(BINARY_ARITY),
             Self::Join | Self::Resolve | Self::Relative => available,
         }
     }
@@ -291,211 +302,18 @@ fn apply(
         .string_text(data)?
         .and_then(parse_flavor)
         .ok_or_else(|| RootedError::host("invalid Path operation data"))?;
-    if matches!(method, Method::ToNamespacedPath) {
-        let Some(argument) = args.first().copied() else {
-            return Ok(context.undefined());
-        };
-        let Some(path) = context.string_text(argument)? else {
-            return Ok(argument);
-        };
-        if path.is_empty() || matches!(flavor, Flavor::Posix) {
-            return Ok(argument);
+    match method {
+        Method::ToNamespacedPath => operations::to_namespaced_path(context, args, flavor),
+        Method::Parse => operations::parse_object(context, args, flavor),
+        Method::Format => {
+            object_format::format_operation_result(context, args.first().copied(), flavor)
         }
-        let cwd = process_cwd(context)?;
-        let resolved =
-            crate::modules::path_algorithms::win32::resolve_strings(&[path], &cwd, |device| {
-                process_drive_cwd(context, device, &cwd).unwrap_or_else(|_| cwd.clone())
-            });
-        let result =
-            crate::modules::path_algorithms::win32_normalize::to_namespaced_path(&resolved);
-        return Ok(context.string_rooted(&result));
+        Method::MatchesGlob => operations::matches_glob(context, args, flavor),
+        Method::Resolve if matches!(flavor, Flavor::Posix) => {
+            operations::posix_resolve(context, args)
+        }
+        _ => operations::string_path_operation(context, args, flavor, method),
     }
-    if matches!(method, Method::Parse) {
-        let Some(argument) = args.first().copied() else {
-            return Err(path_type_error(context, "path", "undefined")?);
-        };
-        let path = argument_string(context, argument, 0, method)?;
-        let parts = crate::modules::path_algorithms::parts::parse_str(
-            &path,
-            matches!(flavor, Flavor::Win32),
-        );
-        let object = context.object_rooted()?;
-        for (key, value) in [
-            ("root", parts.root),
-            ("dir", parts.dir),
-            ("base", parts.base),
-            ("ext", parts.ext),
-            ("name", parts.name),
-        ] {
-            set_text(context, object, key, &value)?;
-        }
-        return Ok(object);
-    }
-    if matches!(method, Method::Format) {
-        return format_operation_result(context, args.first().copied(), flavor);
-    }
-    if matches!(method, Method::MatchesGlob) {
-        let windows = matches!(flavor, Flavor::Win32);
-        let mut values = Vec::with_capacity(2);
-        for (index, argument) in args.iter().take(2).enumerate() {
-            let Some(value) = context.string_text(*argument)? else {
-                let name = if index == 0 { "path" } else { "pattern" };
-                return Err(path_type_error(context, name, "an instance of Object")?);
-            };
-            values.push(value);
-        }
-        if values.len() < 2 {
-            let name = if values.is_empty() { "path" } else { "pattern" };
-            return Err(path_type_error(context, name, "undefined")?);
-        }
-        return Ok(context.boolean(path_matches_glob(&values[0], &values[1], windows)));
-    }
-    if matches!((flavor, method), (Flavor::Posix, Method::Resolve)) {
-        // Node validates from the right and stops at the first absolute path.
-        // A fully resolved prefix never queries process.cwd.
-        let single_dot = if args.len() == 1 {
-            context
-                .string_text(args[0])?
-                .is_some_and(|value| value.is_empty() || value == ".")
-        } else {
-            false
-        };
-        if args.is_empty() || single_dot {
-            let cwd = process_cwd(context)?;
-            if cwd.starts_with('/') {
-                return Ok(context.string_rooted(&cwd));
-            }
-        }
-        let mut paths = Vec::new();
-        let mut absolute = false;
-        for (index, argument) in args.iter().enumerate().rev() {
-            let path = argument_string(context, *argument, index, method)?;
-            absolute = path.starts_with('/');
-            paths.push(path);
-            if absolute {
-                break;
-            }
-        }
-        paths.reverse();
-        let cwd = if absolute {
-            String::new()
-        } else {
-            process_cwd(context)?
-        };
-        let result = crate::modules::path_algorithms::posix::resolve_strings(&paths, &cwd);
-        return Ok(context.string_rooted(&result));
-    }
-    let arguments = &args[..method.argument_count(args.len())];
-    let path_arguments = &arguments[..method.path_count(arguments.len())];
-    if matches!(
-        method,
-        Method::Basename
-            | Method::Dirname
-            | Method::Extname
-            | Method::Normalize
-            | Method::IsAbsolute
-            | Method::Parse
-    ) && path_arguments.is_empty()
-    {
-        return Err(path_type_error(context, "path", "undefined")?);
-    }
-    let paths = path_arguments
-        .iter()
-        .enumerate()
-        .map(|(index, argument)| argument_string(context, *argument, index, method))
-        .collect::<Result<Vec<_>, _>>()?;
-    if matches!(method, Method::IsAbsolute) {
-        let windows = matches!(flavor, Flavor::Win32);
-        let result = crate::modules::path_algorithms::common::is_absolute(&paths[0], windows);
-        return Ok(context.boolean(result));
-    }
-    let suffix = if matches!(method, Method::Basename) {
-        match arguments.get(1).copied() {
-            Some(argument)
-                if context
-                    .rooted_value(argument)
-                    .is_some_and(|value| value.is_undefined()) =>
-            {
-                None
-            }
-            Some(argument) => Some(argument_string(context, argument, 1, method)?),
-            None => None,
-        }
-    } else {
-        None
-    };
-
-    let result = match (flavor, method) {
-        (Flavor::Posix, Method::Join) => {
-            crate::modules::path_algorithms::posix::join_strings(&paths)
-        }
-        (Flavor::Win32, Method::Join) => {
-            crate::modules::path_algorithms::win32_extra::join_strings(&paths)
-        }
-        (Flavor::Posix, Method::Resolve) => {
-            unreachable!("POSIX resolve exits before generic path argument projection")
-        }
-        (Flavor::Win32, Method::Resolve) => {
-            let cwd = process_cwd(context)?;
-            crate::modules::path_algorithms::win32::resolve_strings(&paths, &cwd, |device| {
-                process_drive_cwd(context, device, &cwd).unwrap_or_else(|_| cwd.clone())
-            })
-        }
-        (Flavor::Posix, Method::Relative) => {
-            let cwd = process_cwd(context)?;
-            let from = paths.first().map(String::as_str).unwrap_or("undefined");
-            let to = paths.get(1).map(String::as_str).unwrap_or("undefined");
-            crate::modules::path_algorithms::posix::relative_strings(from, to, &cwd)
-        }
-        (Flavor::Win32, Method::Relative) => {
-            let cwd = process_cwd(context)?;
-            let from = paths.first().map(String::as_str).unwrap_or("undefined");
-            let to = paths.get(1).map(String::as_str).unwrap_or("undefined");
-            crate::modules::path_algorithms::win32_extra::relative_strings(
-                from,
-                to,
-                &cwd,
-                |device| process_drive_cwd(context, device, &cwd).unwrap_or_else(|_| cwd.clone()),
-            )
-        }
-        (Flavor::Posix, Method::Basename) => crate::modules::path_algorithms::parts::basename_str(
-            &paths[0],
-            suffix.as_deref(),
-            false,
-        ),
-        (Flavor::Win32, Method::Basename) => {
-            crate::modules::path_algorithms::parts::basename_str(&paths[0], suffix.as_deref(), true)
-        }
-        (Flavor::Posix, Method::Dirname) => {
-            crate::modules::path_algorithms::posix::dirname_str(&paths[0])
-        }
-        (Flavor::Win32, Method::Dirname) => {
-            crate::modules::path_algorithms::win32_extra::dirname_str(&paths[0])
-        }
-        (Flavor::Posix, Method::Extname) => {
-            crate::modules::path_algorithms::parts::extname_str(&paths[0], false)
-        }
-        (Flavor::Win32, Method::Extname) => {
-            crate::modules::path_algorithms::parts::extname_str(&paths[0], true)
-        }
-        (Flavor::Posix, Method::Normalize) => {
-            crate::modules::path_algorithms::posix::normalize_str(&paths[0])
-        }
-        (Flavor::Win32, Method::Normalize) => {
-            crate::modules::path_algorithms::win32_normalize::normalize_str(&paths[0])
-        }
-        (
-            _,
-            Method::IsAbsolute
-            | Method::ToNamespacedPath
-            | Method::Parse
-            | Method::Format
-            | Method::MatchesGlob,
-        ) => {
-            unreachable!("handled before string path dispatch")
-        }
-    };
-    Ok(context.string_rooted(&result))
 }
 
 pub(super) fn path_matches_glob(path: &str, pattern: &str, windows: bool) -> bool {
@@ -548,128 +366,6 @@ fn path_type_error(
         crate::modules::codes::INVALID_ARG_TYPE,
         &format!("The \"{name}\" argument must be of type string. Received {received}"),
     ))
-}
-
-fn format_operation_result(
-    context: &mut NativeContext<'_>,
-    argument: Option<RootId>,
-    flavor: Flavor,
-) -> Result<RootId, RootedError> {
-    let object = argument.unwrap_or_else(|| context.undefined());
-    if !context.is_object_rooted(object)? {
-        let value = context.rooted_value(object);
-        let received = if value.is_some_and(|value| value.is_null()) {
-            "null".to_owned()
-        } else if value.is_some_and(|value| value.is_undefined()) {
-            "undefined".to_owned()
-        } else if let Some(boolean) = value.and_then(|value| value.as_bool()) {
-            format!("type boolean ({boolean})")
-        } else if value.is_some_and(|value| value.as_number().is_some()) {
-            format!("type number ({})", context.to_string(object)?)
-        } else if let Some(string) = context.string_text(object)? {
-            format!("type string ('{}')", string.replace('\'', "\\'"))
-        } else {
-            "an instance of Object".to_owned()
-        };
-        return Err(throw_plain_coded(
-            context,
-            Plain::TypeError,
-            crate::modules::codes::INVALID_ARG_TYPE,
-            &format!("The \"pathObject\" argument must be of type object. Received {received}"),
-        ));
-    }
-
-    let key = context.string_rooted("dir");
-    let dir = context.get_property_rooted(object, key)?;
-    let key = context.string_rooted("root");
-    let root = context.get_property_rooted(object, key)?;
-    let directory = if context.truthy_rooted(dir)? {
-        dir
-    } else {
-        root
-    };
-
-    let key = context.string_rooted("base");
-    let base = context.get_property_rooted(object, key)?;
-    let base = if context.truthy_rooted(base)? {
-        context.to_string(base)?
-    } else {
-        let key = context.string_rooted("name");
-        let name = context.get_property_rooted(object, key)?;
-        let name = if context.truthy_rooted(name)? {
-            context.to_string(name)?
-        } else {
-            String::new()
-        };
-        let key = context.string_rooted("ext");
-        let ext = context.get_property_rooted(object, key)?;
-        if !context.truthy_rooted(ext)? {
-            name
-        } else {
-            let ext_text = context.to_string(ext)?;
-            let key = context.string_rooted("0");
-            let first = context.get_property_rooted(ext, key)?;
-            if context.string_text(first)?.as_deref() == Some(".") {
-                format!("{name}{ext_text}")
-            } else {
-                format!("{name}.{ext_text}")
-            }
-        }
-    };
-    if !context.truthy_rooted(directory)? {
-        return Ok(context.string_rooted(&base));
-    }
-    let directory_text = context.to_string(directory)?;
-    let same_root = context.same_value_rooted(directory, root)?;
-    let result = if same_root {
-        format!("{directory_text}{base}")
-    } else {
-        format!("{directory_text}{}{base}", flavor.separator())
-    };
-    Ok(context.string_rooted(&result))
-}
-
-fn process_cwd(context: &mut NativeContext<'_>) -> Result<String, RootedError> {
-    let global = context.global_root()?;
-    let process = get(context, global, "process")?;
-    let cwd = get(context, process, "cwd")?;
-    if context.is_callable_rooted(cwd)? {
-        let value = context.call_rooted(cwd, process, &[])?;
-        return context
-            .string_text(value)?
-            .ok_or_else(|| RootedError::host("process.cwd() returned a non-string"));
-    }
-    Ok(node_state(context)
-        .borrow()
-        .cwd
-        .path()
-        .to_string_lossy()
-        .into_owned())
-}
-
-fn process_drive_cwd(
-    context: &mut NativeContext<'_>,
-    device: &str,
-    fallback: &str,
-) -> Result<String, RootedError> {
-    let global = context.global_root()?;
-    let process = get(context, global, "process")?;
-    let env = get(context, process, "env")?;
-    let key = context.string_rooted(&format!("={device}"));
-    let value = context.get_property_rooted(env, key)?;
-    let path = context
-        .string_text(value)?
-        .unwrap_or_else(|| fallback.to_owned());
-    let chars: Vec<char> = path.chars().collect();
-    let drive_matches = chars.len() >= 2
-        && chars[..2]
-            .iter()
-            .collect::<String>()
-            .eq_ignore_ascii_case(device);
-    if !drive_matches && chars.get(2) == Some(&'\\') {
-        return Ok(format!("{device}\\"));
-    }
-    Ok(path)
 }
 
 fn set_text(

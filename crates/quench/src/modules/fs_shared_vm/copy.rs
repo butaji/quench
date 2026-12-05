@@ -9,6 +9,11 @@ use quench_runtime::{PromiseSnapshot, RootId, RootedError};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+#[path = "copy/refusal.rs"]
+mod refusal;
+
+use refusal::Refusal;
+
 /// `cp`'s validated options (`validateCpOptions`).
 #[derive(Clone, Copy)]
 struct Options {
@@ -56,6 +61,19 @@ fn options(c: &mut Context<'_>, value: RootId, sync: bool) -> Result<Options, Ro
     }
     let mode = get(c, value, "mode")?;
     options.mode = super::ops::valid_mode(c, mode, super::ops::MAX_COPY_MODE, 0)?;
+    reject_dereference_with_verbatim(c, &options)?;
+    let filter = get(c, value, "filter")?;
+    if !is_undefined(c, filter) {
+        options.filter = Some(args::function(c, filter, "options.filter")?);
+    }
+    Ok(options)
+}
+
+/// `dereference` and `verbatimSymlinks` are mutually exclusive.
+fn reject_dereference_with_verbatim(
+    c: &mut Context<'_>,
+    options: &Options,
+) -> Result<(), RootedError> {
     if options.dereference && options.verbatim_symlinks {
         let error = c.type_error_rooted(
             "The 'dereference' and 'verbatimSymlinks' options are mutually exclusive",
@@ -67,11 +85,7 @@ fn options(c: &mut Context<'_>, value: RootId, sync: bool) -> Result<Options, Ro
         )?;
         return Err(c.throw(error));
     }
-    let filter = get(c, value, "filter")?;
-    if !is_undefined(c, filter) {
-        options.filter = Some(args::function(c, filter, "options.filter")?);
-    }
-    Ok(options)
+    Ok(())
 }
 
 pub(crate) fn cp(c: &mut Context<'_>, call_args: &[RootId], sync: bool) -> Call {
@@ -84,30 +98,8 @@ pub(crate) fn cp(c: &mut Context<'_>, call_args: &[RootId], sync: bool) -> Call 
         .map(|()| Reply::Value(c.undefined())))
 }
 
-/// The conditions a copy refuses, each reported in the binding's or the library's form.
-#[derive(Clone, Copy)]
-enum Refusal {
-    Same,
-    DirectoryToNonDirectory,
-    NonDirectoryToDirectory,
-    Subdirectory,
-    Directory,
-    Socket,
-    Fifo,
-    Unknown,
-}
-
 struct Copy {
     options: Options,
-}
-
-/// `path` with a trailing separator, as the binding prints a directory.
-fn directory_text(path: &str) -> String {
-    if path.ends_with('/') {
-        path.to_owned()
-    } else {
-        format!("{path}/")
-    }
 }
 
 impl Copy {
@@ -119,90 +111,10 @@ impl Copy {
         destination: &str,
     ) -> RootedError {
         if self.options.sync {
-            let (code, message) = match refusal {
-                Refusal::Same => (
-                    crate::modules::codes::FS_CP_EINVAL,
-                    format!("src and dest cannot be the same {destination}"),
-                ),
-                Refusal::DirectoryToNonDirectory => (
-                    crate::modules::codes::FS_CP_DIR_TO_NON_DIR,
-                    format!("Cannot overwrite non-directory {destination} with directory {source}"),
-                ),
-                Refusal::NonDirectoryToDirectory => (
-                    crate::modules::codes::FS_CP_NON_DIR_TO_DIR,
-                    format!("Cannot overwrite directory {destination} with non-directory {source}"),
-                ),
-                Refusal::Subdirectory => (
-                    crate::modules::codes::FS_CP_EINVAL,
-                    format!(
-                        "Cannot copy {} to a subdirectory of self {destination}",
-                        directory_text(source)
-                    ),
-                ),
-                Refusal::Directory => (
-                    crate::modules::codes::FS_EISDIR,
-                    format!(
-                        "Recursive option not enabled, cannot copy a directory: {}",
-                        directory_text(source)
-                    ),
-                ),
-                Refusal::Socket => (
-                    crate::modules::codes::FS_CP_SOCKET,
-                    format!("Cannot copy a socket file: {destination}"),
-                ),
-                Refusal::Fifo => (
-                    crate::modules::codes::FS_CP_FIFO_PIPE,
-                    format!("Cannot copy a FIFO pipe: {destination}"),
-                ),
-                Refusal::Unknown => (
-                    crate::modules::codes::FS_CP_UNKNOWN,
-                    format!("Cannot copy an unknown file type: {destination}"),
-                ),
-            };
+            let (code, message) = refusal::binding_error(refusal, source, destination);
             return failure::plain(c, code, &message, false);
         }
-        let (kind, message, path) = match refusal {
-            Refusal::Same => (
-                Coded::CopyInvalid,
-                "src and dest cannot be the same".to_owned(),
-                destination,
-            ),
-            Refusal::DirectoryToNonDirectory => (
-                Coded::CopyDirectoryToNonDirectory,
-                format!("cannot overwrite non-directory {destination} with directory {source}"),
-                destination,
-            ),
-            Refusal::NonDirectoryToDirectory => (
-                Coded::CopyNonDirectoryToDirectory,
-                format!("cannot overwrite directory {destination} with non-directory {source}"),
-                destination,
-            ),
-            Refusal::Subdirectory => (
-                Coded::CopyInvalid,
-                format!("cannot copy {source} to a subdirectory of self {destination}"),
-                destination,
-            ),
-            Refusal::Directory => (
-                Coded::IsDirectory,
-                format!("{source} is a directory (not copied)"),
-                source,
-            ),
-            Refusal::Socket => (
-                Coded::CopySocket,
-                format!("cannot copy a socket file: {destination}"),
-                destination,
-            ),
-            Refusal::Fifo => (
-                Coded::CopyFifo,
-                format!("cannot copy a FIFO pipe: {destination}"),
-                destination,
-            ),
-            Refusal::Unknown => (
-                Coded::CopyUnknown,
-                format!("cannot copy an unknown file type: {destination}"),
-                destination,
-            ),
-        };
+        let (kind, message, path) = refusal::library_error(refusal, source, destination);
         failure::coded(c, kind, &message, "cp", path)
     }
 
@@ -277,30 +189,13 @@ impl Copy {
             failure::check(c, source_metadata, Syscall::at(syscall, &source.shown))?;
         let source_directory = source_metadata.is_dir();
         if let Ok(destination_metadata) = self.metadata(&destination.io) {
-            if source_metadata.dev() == destination_metadata.dev()
-                && source_metadata.ino() == destination_metadata.ino()
-            {
-                return Err(self.refuse(c, Refusal::Same, &source.shown, &destination.shown));
-            }
-            match (source_directory, destination_metadata.is_dir()) {
-                (true, false) => {
-                    return Err(self.refuse(
-                        c,
-                        Refusal::DirectoryToNonDirectory,
-                        &source.shown,
-                        &destination.shown,
-                    ));
-                }
-                (false, true) => {
-                    return Err(self.refuse(
-                        c,
-                        Refusal::NonDirectoryToDirectory,
-                        &source.shown,
-                        &destination.shown,
-                    ));
-                }
-                _ => {}
-            }
+            self.check_existing(
+                c,
+                source,
+                destination,
+                &source_metadata,
+                &destination_metadata,
+            )?;
         }
         if source_directory && is_subdirectory(&source.io, &destination.io) {
             return Err(self.refuse(c, Refusal::Subdirectory, &source.shown, &destination.shown));
@@ -309,6 +204,29 @@ impl Copy {
             return Err(self.refuse(c, Refusal::Directory, &source.shown, &destination.shown));
         }
         Ok(())
+    }
+
+    /// The refusals an existing destination causes: the same file, or a file and a directory
+    /// swapped.
+    fn check_existing(
+        &self,
+        c: &mut Context<'_>,
+        source: &FsPath,
+        destination: &FsPath,
+        source_metadata: &std::fs::Metadata,
+        destination_metadata: &std::fs::Metadata,
+    ) -> Result<(), RootedError> {
+        if source_metadata.dev() == destination_metadata.dev()
+            && source_metadata.ino() == destination_metadata.ino()
+        {
+            return Err(self.refuse(c, Refusal::Same, &source.shown, &destination.shown));
+        }
+        let refusal = match (source_metadata.is_dir(), destination_metadata.is_dir()) {
+            (true, false) => Refusal::DirectoryToNonDirectory,
+            (false, true) => Refusal::NonDirectoryToDirectory,
+            _ => return Ok(()),
+        };
+        Err(self.refuse(c, refusal, &source.shown, &destination.shown))
     }
 
     /// `getStats`: dispatch on the source's type.
@@ -356,22 +274,8 @@ impl Copy {
         destination: &FsPath,
         metadata: &std::fs::Metadata,
     ) -> Result<(), RootedError> {
-        if std::fs::symlink_metadata(&destination.io).is_ok() {
-            if !self.options.force {
-                if self.options.error_on_exist {
-                    let message = format!("{} already exists", destination.shown);
-                    return Err(failure::coded(
-                        c,
-                        Coded::CopyExists,
-                        &message,
-                        "cp",
-                        &destination.shown,
-                    ));
-                }
-                return Ok(());
-            }
-            let removed = std::fs::remove_file(&destination.io);
-            failure::check(c, removed, Syscall::at("unlink", &destination.shown))?;
+        if !self.clear_destination(c, destination)? {
+            return Ok(());
         }
         let copied = super::ops::copy_file_contents(&source.io, &destination.io, self.options.mode);
         failure::check(
@@ -380,27 +284,37 @@ impl Copy {
             Syscall::between("copyfile", &source.shown, &destination.shown),
         )?;
         if self.options.preserve_timestamps {
-            let times = [
-                (metadata.atime(), metadata.atime_nsec()),
-                (metadata.mtime(), metadata.mtime_nsec()),
-            ]
-            .map(|(seconds, nanoseconds)| libc::timespec {
-                tv_sec: seconds as libc::time_t,
-                tv_nsec: nanoseconds as libc::c_long,
-            });
-            let set = super::ops::c_path(&destination.io).and_then(|raw| {
-                // SAFETY: `raw` is NUL-terminated and `times` holds two timespecs.
-                let code =
-                    unsafe { libc::utimensat(libc::AT_FDCWD, raw.as_ptr(), times.as_ptr(), 0) };
-                if code == 0 {
-                    Ok(())
-                } else {
-                    Err(std::io::Error::last_os_error())
-                }
-            });
-            failure::check(c, set, Syscall::at("utime", &destination.shown))?;
+            preserve_times(c, destination, metadata)?;
         }
         Ok(())
+    }
+
+    /// Removes an existing file at `destination` for `force`; `false` when the existing file
+    /// stays and the copy is skipped.
+    fn clear_destination(
+        &self,
+        c: &mut Context<'_>,
+        destination: &FsPath,
+    ) -> Result<bool, RootedError> {
+        if std::fs::symlink_metadata(&destination.io).is_err() {
+            return Ok(true);
+        }
+        if !self.options.force {
+            if self.options.error_on_exist {
+                let message = format!("{} already exists", destination.shown);
+                return Err(failure::coded(
+                    c,
+                    Coded::CopyExists,
+                    &message,
+                    "cp",
+                    &destination.shown,
+                ));
+            }
+            return Ok(false);
+        }
+        let removed = std::fs::remove_file(&destination.io);
+        failure::check(c, removed, Syscall::at("unlink", &destination.shown))?;
+        Ok(true)
     }
 
     fn directory(
@@ -415,7 +329,26 @@ impl Copy {
             let made = std::fs::create_dir(&destination.io);
             failure::check(c, made, Syscall::at("mkdir", &destination.shown))?;
         }
-        // Only the top-level source is dereferenced; entries are copied as they are.
+        self.copy_entries(c, source, destination)?;
+        if created {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::set_permissions(
+                &destination.io,
+                std::fs::Permissions::from_mode(metadata.mode()),
+            );
+            failure::check(c, mode, Syscall::at("chmod", &destination.shown))?;
+        }
+        Ok(())
+    }
+
+    /// Copies every entry of the source directory into the destination. Only the top-level
+    /// source is dereferenced; entries are copied as they are.
+    fn copy_entries(
+        &self,
+        c: &mut Context<'_>,
+        source: &FsPath,
+        destination: &FsPath,
+    ) -> Result<(), RootedError> {
         let nested = Copy {
             options: Options {
                 dereference: false,
@@ -437,14 +370,6 @@ impl Copy {
             nested.check(c, &source_item, &destination_item)?;
             nested.copy(c, &source_item, &destination_item)?;
         }
-        if created {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::set_permissions(
-                &destination.io,
-                std::fs::Permissions::from_mode(metadata.mode()),
-            );
-            failure::check(c, mode, Syscall::at("chmod", &destination.shown))?;
-        }
         Ok(())
     }
 
@@ -464,24 +389,7 @@ impl Copy {
         if !self.options.verbatim_symlinks && target.is_relative() {
             target = resolve(&source.shown, &target, &cwd);
         }
-        // An existing link is replaced; over any other file the link fails as `symlink`
-        // fails there (`readlink` of it reports `EINVAL`).
-        if let Ok(existing) = std::fs::read_link(&destination.io) {
-            let existing = if existing.is_relative() {
-                resolve(&destination.shown, &existing, &cwd)
-            } else {
-                existing
-            };
-            if is_subdirectory(&target, &existing) {
-                let (target, existing) = (
-                    target.to_string_lossy().into_owned(),
-                    existing.to_string_lossy().into_owned(),
-                );
-                return Err(self.refuse(c, Refusal::Subdirectory, &target, &existing));
-            }
-            let removed = std::fs::remove_file(&destination.io);
-            failure::check(c, removed, Syscall::at("unlink", &destination.shown))?;
-        }
+        self.replace_link(c, &target, &cwd, destination)?;
         let linked = std::os::unix::fs::symlink(&target, &destination.io);
         let shown = target.to_string_lossy().into_owned();
         failure::check(
@@ -490,6 +398,60 @@ impl Copy {
             Syscall::between("symlink", &shown, &destination.shown),
         )
     }
+
+    /// An existing link is replaced; over any other file the link fails as `symlink` fails
+    /// there (`readlink` of it reports `EINVAL`).
+    fn replace_link(
+        &self,
+        c: &mut Context<'_>,
+        target: &Path,
+        cwd: &str,
+        destination: &FsPath,
+    ) -> Result<(), RootedError> {
+        let Ok(existing) = std::fs::read_link(&destination.io) else {
+            return Ok(());
+        };
+        let existing = if existing.is_relative() {
+            resolve(&destination.shown, &existing, cwd)
+        } else {
+            existing
+        };
+        if is_subdirectory(target, &existing) {
+            let (target, existing) = (
+                target.to_string_lossy().into_owned(),
+                existing.to_string_lossy().into_owned(),
+            );
+            return Err(self.refuse(c, Refusal::Subdirectory, &target, &existing));
+        }
+        let removed = std::fs::remove_file(&destination.io);
+        failure::check(c, removed, Syscall::at("unlink", &destination.shown))
+    }
+}
+
+/// `utimensat` on the destination, with the source's access and modification times.
+fn preserve_times(
+    c: &mut Context<'_>,
+    destination: &FsPath,
+    metadata: &std::fs::Metadata,
+) -> Result<(), RootedError> {
+    let times = [
+        (metadata.atime(), metadata.atime_nsec()),
+        (metadata.mtime(), metadata.mtime_nsec()),
+    ]
+    .map(|(seconds, nanoseconds)| libc::timespec {
+        tv_sec: seconds as libc::time_t,
+        tv_nsec: nanoseconds as libc::c_long,
+    });
+    let set = super::ops::c_path(&destination.io).and_then(|raw| {
+        // SAFETY: `raw` is NUL-terminated and `times` holds two timespecs.
+        let code = unsafe { libc::utimensat(libc::AT_FDCWD, raw.as_ptr(), times.as_ptr(), 0) };
+        if code == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    });
+    failure::check(c, set, Syscall::at("utime", &destination.shown))
 }
 
 /// `path.resolve(path.dirname(link), target)`: a link's target as an absolute path.

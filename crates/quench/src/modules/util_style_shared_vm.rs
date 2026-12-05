@@ -6,6 +6,11 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 const DEFAULT_FOREGROUND: u16 = 39;
 const BOLD: u16 = 1;
 const DIM: u16 = 2;
+/// The descriptors of the standard output and error streams.
+const STDOUT_DESCRIPTOR: f64 = 1.0;
+const STDERR_DESCRIPTOR: f64 = 2.0;
+/// The `getColorDepth()` value of a terminal without color: two bits, so at most monochrome.
+const MONOCHROME_DEPTH: f64 = 2.0;
 /// `util.styleText`, reading colors from `inspect.colors`.
 pub(crate) fn function(
     context: &mut NativeContext<'_>,
@@ -321,25 +326,38 @@ pub(crate) fn should_colorize(
     if let Some(fd) = context
         .rooted_value(fd)
         .and_then(|fd| fd.as_number())
-        .filter(|fd| *fd == 1.0 || *fd == 2.0)
+        .filter(|fd| *fd == STDOUT_DESCRIPTOR || *fd == STDERR_DESCRIPTOR)
     {
         if let Some(colorize) = crate::aot::prefix::colorize(context, fd as i32)? {
             return Ok(colorize);
         }
     }
+    if let Some(forced) = forced_color(context)? {
+        return Ok(forced);
+    }
+    terminal_color(context, stream)
+}
+
+/// `FORCE_COLOR` when it is set: its value decides, so `None` leaves the stream to decide.
+fn forced_color(context: &mut NativeContext<'_>) -> Result<Option<bool>, RootedError> {
     let global = context.global_root()?;
     let process = get(context, global, "process")?;
     let env = get(context, process, "env")?;
     let forced = get(context, env, "FORCE_COLOR")?;
-    if !context
+    if context
         .rooted_value(forced)
         .is_some_and(|value| value.is_undefined())
     {
-        return Ok(matches!(
-            context.string_text(forced)?.as_deref(),
-            Some("" | "1" | "true" | "2" | "3")
-        ));
+        return Ok(None);
     }
+    Ok(Some(matches!(
+        context.string_text(forced)?.as_deref(),
+        Some("" | "1" | "true" | "2" | "3")
+    )))
+}
+
+/// A terminal stream colorizes unless its `getColorDepth()` reports monochrome.
+fn terminal_color(context: &mut NativeContext<'_>, stream: RootId) -> Result<bool, RootedError> {
     let tty = get(context, stream, "isTTY")?;
     if !context.truthy_rooted(tty)? {
         return Ok(false);
@@ -349,7 +367,6 @@ pub(crate) fn should_colorize(
         return Ok(true);
     }
     let depth = context.call_rooted(depth, stream, &[])?;
-    const MONOCHROME_DEPTH: f64 = 2.0;
     let monochrome = context.number(MONOCHROME_DEPTH);
     context.greater_than_rooted(depth, monochrome)
 }

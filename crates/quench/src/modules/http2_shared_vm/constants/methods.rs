@@ -1,0 +1,57 @@
+//! The `HTTP2_METHOD_*` names of `http2.constants`.
+
+use super::Constant;
+
+pub(super) const TABLE: &[(&str, Constant)] = &[
+    ("HTTP2_METHOD_ACL", Constant::Text("ACL")),
+    (
+        "HTTP2_METHOD_BASELINE_CONTROL",
+        Constant::Text("BASELINE-CONTROL"),
+    ),
+    ("HTTP2_METHOD_BIND", Constant::Text("BIND")),
+    ("HTTP2_METHOD_CHECKIN", Constant::Text("CHECKIN")),
+    ("HTTP2_METHOD_CHECKOUT", Constant::Text("CHECKOUT")),
+    ("HTTP2_METHOD_CONNECT", Constant::Text("CONNECT")),
+    ("HTTP2_METHOD_COPY", Constant::Text("COPY")),
+    ("HTTP2_METHOD_DELETE", Constant::Text("DELETE")),
+    ("HTTP2_METHOD_GET", Constant::Text("GET")),
+    ("HTTP2_METHOD_HEAD", Constant::Text("HEAD")),
+    ("HTTP2_METHOD_LABEL", Constant::Text("LABEL")),
+    ("HTTP2_METHOD_LINK", Constant::Text("LINK")),
+    ("HTTP2_METHOD_LOCK", Constant::Text("LOCK")),
+    ("HTTP2_METHOD_MERGE", Constant::Text("MERGE")),
+    ("HTTP2_METHOD_MKACTIVITY", Constant::Text("MKACTIVITY")),
+    ("HTTP2_METHOD_MKCALENDAR", Constant::Text("MKCALENDAR")),
+    ("HTTP2_METHOD_MKCOL", Constant::Text("MKCOL")),
+    (
+        "HTTP2_METHOD_MKREDIRECTREF",
+        Constant::Text("MKREDIRECTREF"),
+    ),
+    ("HTTP2_METHOD_MKWORKSPACE", Constant::Text("MKWORKSPACE")),
+    ("HTTP2_METHOD_MOVE", Constant::Text("MOVE")),
+    ("HTTP2_METHOD_OPTIONS", Constant::Text("OPTIONS")),
+    ("HTTP2_METHOD_ORDERPATCH", Constant::Text("ORDERPATCH")),
+    ("HTTP2_METHOD_PATCH", Constant::Text("PATCH")),
+    ("HTTP2_METHOD_POST", Constant::Text("POST")),
+    ("HTTP2_METHOD_PRI", Constant::Text("PRI")),
+    ("HTTP2_METHOD_PROPFIND", Constant::Text("PROPFIND")),
+    ("HTTP2_METHOD_PROPPATCH", Constant::Text("PROPPATCH")),
+    ("HTTP2_METHOD_PUT", Constant::Text("PUT")),
+    ("HTTP2_METHOD_REBIND", Constant::Text("REBIND")),
+    ("HTTP2_METHOD_REPORT", Constant::Text("REPORT")),
+    ("HTTP2_METHOD_SEARCH", Constant::Text("SEARCH")),
+    ("HTTP2_METHOD_TRACE", Constant::Text("TRACE")),
+    ("HTTP2_METHOD_UNBIND", Constant::Text("UNBIND")),
+    ("HTTP2_METHOD_UNCHECKOUT", Constant::Text("UNCHECKOUT")),
+    ("HTTP2_METHOD_UNLINK", Constant::Text("UNLINK")),
+    ("HTTP2_METHOD_UNLOCK", Constant::Text("UNLOCK")),
+    ("HTTP2_METHOD_UPDATE", Constant::Text("UPDATE")),
+    (
+        "HTTP2_METHOD_UPDATEREDIRECTREF",
+        Constant::Text("UPDATEREDIRECTREF"),
+    ),
+    (
+        "HTTP2_METHOD_VERSION_CONTROL",
+        Constant::Text("VERSION-CONTROL"),
+    ),
+];

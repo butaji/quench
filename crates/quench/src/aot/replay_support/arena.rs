@@ -160,6 +160,12 @@ pub(super) fn live_range() -> (usize, usize) {
 
 /// The capacity, in values, of a growing array's first values: a run of small pushes grows it a few times.
 const FIRST_CAPACITY: usize = 4;
+/// The room a growing block takes each time it is full: twice its capacity.
+pub(super) const GROWTH_FACTOR: usize = 2;
+/// The word of a growing array's record that holds the address of its values.
+const VALUES_WORD: usize = 1;
+/// The word of a growing array's record that holds its capacity, in values.
+const CAPACITY_WORD: usize = 2;
 
 /// Moves the values of the growing array `array` to a fresh arena block of `room` words, where its length (its
 /// values' count) is kept; answers the block. The old values stay until nothing reaches them (`collector`).
@@ -169,8 +175,8 @@ const FIRST_CAPACITY: usize = 4;
 /// one thread owns the arena.
 unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
     unsafe {
-        let (length, values) = (*array, *array.add(1) as *mut u64);
-        let (moved, unwritten) = grow_unzeroed(room * 8);
+        let (length, values) = (*array, *array.add(VALUES_WORD) as *mut u64);
+        let (moved, unwritten) = grow_unzeroed(room * core::mem::size_of::<u64>());
         let moved = moved as *mut u64;
         // Word by word: the support object links no `memcpy`.
         for at in 0..length {
@@ -178,11 +184,11 @@ unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
         }
         // The words past the values, to the end of the memory: the marking reads them, so none may keep an earlier
         // object's address. Memory that starts zeroed (a large span) leaves none unwritten past the values.
-        for at in length..unwritten / 8 {
+        for at in length..unwritten / core::mem::size_of::<u64>() {
             *moved.add(at) = 0;
         }
-        *array.add(1) = moved as usize;
-        *array.add(2) = room;
+        *array.add(VALUES_WORD) = moved as usize;
+        *array.add(CAPACITY_WORD) = room;
         moved
     }
 }
@@ -195,11 +201,11 @@ unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
 pub extern "C" fn quench_array_push(array: *mut usize, value: u64) -> u32 {
     // SAFETY: as `move_values`'s; the run's one thread owns the arena.
     unsafe {
-        let (length, capacity) = (*array, *array.add(2));
+        let (length, capacity) = (*array, *array.add(CAPACITY_WORD));
         let values = if length == capacity {
-            move_values(array, (capacity * 2).max(FIRST_CAPACITY))
+            move_values(array, (capacity * GROWTH_FACTOR).max(FIRST_CAPACITY))
         } else {
-            *array.add(1) as *mut u64
+            *array.add(VALUES_WORD) as *mut u64
         };
         *values.add(length) = value;
         *array = length + 1;
@@ -219,7 +225,7 @@ pub extern "C" fn quench_array_pop(array: *mut usize, absent: u64) -> u64 {
             return absent;
         }
         *array = length - 1;
-        let slot = (*array.add(1) as *mut u64).add(length - 1);
+        let slot = (*array.add(VALUES_WORD) as *mut u64).add(length - 1);
         let value = *slot;
         // A popped value stays alive only while the array's caller holds it.
         *slot = 0;
@@ -241,14 +247,17 @@ pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64)
     let key = key as usize;
     // SAFETY: as `move_values`'s; the run's one thread owns the arena.
     unsafe {
-        let (length, capacity) = (*array, *array.add(2));
+        let (length, capacity) = (*array, *array.add(CAPACITY_WORD));
         if key < length {
             return;
         }
         let values = if key >= capacity {
-            move_values(array, (key + 1).max(capacity * 2).max(FIRST_CAPACITY))
+            move_values(
+                array,
+                (key + 1).max(capacity * GROWTH_FACTOR).max(FIRST_CAPACITY),
+            )
         } else {
-            *array.add(1) as *mut u64
+            *array.add(VALUES_WORD) as *mut u64
         };
         for at in length..=key {
             *values.add(at) = absent;

@@ -1,13 +1,21 @@
-//! `internal/streams/destroy`: destruction, construction and the error-or-destroy policy a
-//! stream's readable and writable halves share.
+//! `internal/streams/destroy`: destruction and the error-or-destroy policy a stream's readable
+//! and writable halves share.
 
-use super::errors::{self, StreamError};
+use super::errors;
 use super::state::{self, bits, change, raw_bits};
-use super::{Slot, Tick, attempt, emit, emit_key, get_slot, intrinsic, tick, utils};
+use super::{Slot, Tick, attempt, emit, intrinsic, tick, utils};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, put, set_capture,
+    Context, Outcome, arg, call_method, captures, closure, get, put, set_capture,
 };
 use quench_runtime::{RootId, RootedError};
+
+#[path = "destroy/construct.rs"]
+mod construct;
+
+pub(crate) use construct::{
+    construct_done, construct_export, construct_if_defined, construct_tick, on_construct,
+    on_constructed,
+};
 
 /// A stream's `_readableState` and `_writableState`, each when present (truthy).
 pub(crate) struct Halves {
@@ -218,41 +226,63 @@ pub(crate) fn undestroy(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outc
     let no = c.boolean(false);
     let null = c.null();
     if let Some(r) = halves.readable {
-        let readable = get(c, r, "readable")?;
-        let closed_half = c.strict_equal_rooted(readable, no)?;
-        change(
-            c,
-            r,
-            state::CONSTRUCTED,
-            state::CLOSED | state::CLOSE_EMITTED | state::DESTROYED | state::ERROR_EMITTED,
-        )?;
-        put(c, r, "errored", null)?;
-        let ended = state::readable::ENDED | state::readable::END_EMITTED;
-        if closed_half {
-            change(c, r, ended, state::readable::READING)?
-        } else {
-            change(c, r, 0, ended | state::readable::READING)?
-        };
+        reset_readable(c, r, no, null)?;
     }
     if let Some(w) = halves.writable {
-        let writable = get(c, w, "writable")?;
-        let closed_half = c.strict_equal_rooted(writable, no)?;
-        let w_bits = state::writable::FINAL_CALLED | state::writable::PREFINISHED;
-        change(
-            c,
-            w,
-            state::CONSTRUCTED,
-            state::DESTROYED | state::CLOSED | state::CLOSE_EMITTED | state::ERROR_EMITTED | w_bits,
-        )?;
-        put(c, w, "errored", null)?;
-        let ended = state::writable::ENDED | state::writable::ENDING | state::writable::FINISHED;
-        if closed_half {
-            change(c, w, ended, 0)?
-        } else {
-            change(c, w, 0, ended)?
-        };
+        reset_writable(c, w, no, null)?;
     }
     Ok(c.undefined())
+}
+
+/// Resets a readable half to a fresh stream's states; `ended` follows its `readable` flag.
+fn reset_readable(
+    c: &mut Context<'_>,
+    r: RootId,
+    no: RootId,
+    null: RootId,
+) -> Result<(), RootedError> {
+    let readable = get(c, r, "readable")?;
+    let closed_half = c.strict_equal_rooted(readable, no)?;
+    change(
+        c,
+        r,
+        state::CONSTRUCTED,
+        state::CLOSED | state::CLOSE_EMITTED | state::DESTROYED | state::ERROR_EMITTED,
+    )?;
+    put(c, r, "errored", null)?;
+    let ended = state::readable::ENDED | state::readable::END_EMITTED;
+    if closed_half {
+        change(c, r, ended, state::readable::READING)?
+    } else {
+        change(c, r, 0, ended | state::readable::READING)?
+    };
+    Ok(())
+}
+
+/// Resets a writable half to a fresh stream's states; `ended` follows its `writable` flag.
+fn reset_writable(
+    c: &mut Context<'_>,
+    w: RootId,
+    no: RootId,
+    null: RootId,
+) -> Result<(), RootedError> {
+    let writable = get(c, w, "writable")?;
+    let closed_half = c.strict_equal_rooted(writable, no)?;
+    let w_bits = state::writable::FINAL_CALLED | state::writable::PREFINISHED;
+    change(
+        c,
+        w,
+        state::CONSTRUCTED,
+        state::DESTROYED | state::CLOSED | state::CLOSE_EMITTED | state::ERROR_EMITTED | w_bits,
+    )?;
+    put(c, w, "errored", null)?;
+    let ended = state::writable::ENDED | state::writable::ENDING | state::writable::FINISHED;
+    if closed_half {
+        change(c, w, ended, 0)?
+    } else {
+        change(c, w, 0, ended)?
+    };
+    Ok(())
 }
 
 /// Whether a state is destroyed: its bit, or `destroyed` for a state without `kState`.
@@ -307,129 +337,6 @@ pub(crate) fn error_or_destroy_export(c: &mut Context<'_>, _: RootId, args: &[Ro
     Ok(c.undefined())
 }
 
-/// `construct(stream, cb)`: run `_construct` on the next tick, holding both halves
-/// unconstructed until it calls back.
-pub(crate) fn construct(
-    c: &mut Context<'_>,
-    stream: RootId,
-    callback: RootId,
-) -> Result<(), RootedError> {
-    let method = get(c, stream, "_construct")?;
-    if !c.is_callable_rooted(method)? {
-        return Ok(());
-    }
-    let halves = Halves::of(c, stream)?;
-    for half in halves.each() {
-        change(c, half, 0, state::CONSTRUCTED)?;
-    }
-    let key = intrinsic(c, |i| i.slot(Slot::Construct))?;
-    call_method(c, stream, "once", &[key, callback])?;
-    let count = call_method(c, stream, "listenerCount", &[key])?;
-    if c.to_number(count)? > 1.0 {
-        return Ok(());
-    }
-    tick(c, Tick::Construct, &[stream])
-}
-
-/// `construct(stream, cb)`, as the destroy module exports it.
-pub(crate) fn construct_export(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (stream, callback) = (arg(c, args, 0), arg(c, args, 1));
-    construct(c, stream, callback)?;
-    Ok(c.undefined())
-}
-
-/// `constructNT(stream)`.
-pub(crate) fn construct_tick(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let stream = arg(c, args, 0);
-    let no = c.boolean(false);
-    let on_construct = closure(
-        c,
-        crate::host::shared_vm::operation!("streamOnConstruct"),
-        "onConstruct",
-        &[stream, no],
-    )?;
-    let done = closure(
-        c,
-        crate::host::shared_vm::operation!("streamConstructDone"),
-        "",
-        &[on_construct],
-    )?;
-    let result = call_method(c, stream, "_construct", &[done]);
-    if let Err(thrown) = attempt(result)? {
-        super::next_tick(c, on_construct, &[thrown])?;
-    }
-    Ok(c.undefined())
-}
-
-/// The callback `_construct` receives: settles on the next tick.
-pub(crate) fn construct_done(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [on_construct] = captures(c)?;
-    let error = arg(c, args, 0);
-    super::next_tick(c, on_construct, &[error])?;
-    Ok(c.undefined())
-}
-
-/// `onConstruct(err)`.
-pub(crate) fn on_construct(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [stream, called] = captures(c)?;
-    let error = arg(c, args, 0);
-    if c.truthy_rooted(called)? {
-        let error = if is_nullish(c, error) {
-            errors::create(c, StreamError::MultipleCallback)?
-        } else {
-            error
-        };
-        error_or_destroy(c, stream, error, false)?;
-        return Ok(c.undefined());
-    }
-    let yes = c.boolean(true);
-    set_capture(c, 1, yes)?;
-    let halves = Halves::of(c, stream)?;
-    halves.set(c, state::CONSTRUCTED)?;
-    let destroyed = match halves.primary() {
-        Some(primary) => {
-            let value = get(c, primary, "destroyed")?;
-            c.truthy_rooted(value)?
-        }
-        None => false,
-    };
-    let intrinsics = intrinsic(c, |i| *i)?;
-    if destroyed {
-        emit_key(c, stream, intrinsics.slot(Slot::Destroy), &[error])?;
-    } else if c.truthy_rooted(error)? {
-        error_or_destroy(c, stream, error, true)?;
-    } else {
-        emit_key(c, stream, intrinsics.slot(Slot::Construct), &[])?;
-    }
-    Ok(c.undefined())
-}
-
-/// The construction callback a stream's constructor passes: each state's `kOnConstructed`.
-pub(crate) fn on_constructed(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let [stream] = captures(c)?;
-    let halves = Halves::of(c, stream)?;
-    for half in [halves.readable, halves.writable].into_iter().flatten() {
-        let method = get_slot(c, half, Slot::OnConstructed)?;
-        c.call_rooted(method, half, &[stream])?;
-    }
-    Ok(c.undefined())
-}
-
-/// Runs `construct` with the `kOnConstructed` callback when the stream has `_construct`.
-pub(crate) fn construct_if_defined(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedError> {
-    let method = get(c, stream, "_construct")?;
-    if is_nullish(c, method) {
-        return Ok(());
-    }
-    let callback = closure(
-        c,
-        crate::host::shared_vm::operation!("streamOnConstructed"),
-        "",
-        &[stream],
-    )?;
-    construct(c, stream, callback)
-}
-
 /// How `destroyer` ends a stream-like value, in Node's order of preference.
 enum Destruction {
     /// An incoming request: detach its socket, then destroy it.
@@ -478,6 +385,18 @@ pub(crate) fn destroyer(
     if !c.truthy_rooted(error)? && utils::is_finished(c, stream, None)? != Some(true) {
         error = errors::abort_error(c, None)?;
     }
+    destroy_by_kind(c, stream, error)?;
+    let destroyed = get(c, stream, "destroyed")?;
+    if !c.truthy_rooted(destroyed)? {
+        let key = intrinsic(c, |i| i.slot(Slot::IsDestroyed))?;
+        let yes = c.boolean(true);
+        c.set_property_rooted(stream, key, yes, stream)?;
+    }
+    Ok(())
+}
+
+/// Runs the destruction a stream-like value supports, in the order `destruction` prefers.
+fn destroy_by_kind(c: &mut Context<'_>, stream: RootId, error: RootId) -> Result<(), RootedError> {
     match destruction(c, stream)? {
         Destruction::ServerRequest => {
             let null = c.null();
@@ -497,12 +416,6 @@ pub(crate) fn destroyer(
             tick(c, Tick::EmitErrorCloseLegacy, &[stream, error])?
         }
         Destruction::Emit => tick(c, Tick::EmitCloseLegacy, &[stream])?,
-    }
-    let destroyed = get(c, stream, "destroyed")?;
-    if !c.truthy_rooted(destroyed)? {
-        let key = intrinsic(c, |i| i.slot(Slot::IsDestroyed))?;
-        let yes = c.boolean(true);
-        c.set_property_rooted(stream, key, yes, stream)?;
     }
     Ok(())
 }

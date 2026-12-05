@@ -71,12 +71,18 @@ pub(super) fn spawn_child_with_stdio(
     start_record(context, &request.stdio, start)
 }
 
-/// Reads the request from its JS values (the edge in).
-fn request(
+/// The argument at `index` when it is present and not nullish.
+fn present_arg(context: &NativeContext<'_>, args: &[RootId], index: usize) -> Option<RootId> {
+    args.get(index)
+        .copied()
+        .filter(|root| !crate::modules::js::is_nullish(context, *root))
+}
+
+/// The file and argument list `spawn` names, read from its JS values.
+fn requested_command(
     context: &mut NativeContext<'_>,
     args: &[RootId],
-    stdio: Vec<Specification>,
-) -> Result<Request, RootedError> {
+) -> Result<(String, Vec<String>), RootedError> {
     let Some(command_arg) = args.first().copied() else {
         let error = context.type_error_rooted("The \"file\" argument must be of type string")?;
         return Err(context.throw(error));
@@ -84,16 +90,21 @@ fn request(
     let file = context
         .string_text(command_arg)?
         .ok_or_else(|| RootedError::host("validated child file missing"))?;
-    let present = |context: &NativeContext<'_>, index: usize| {
-        args.get(index)
-            .copied()
-            .filter(|root| !crate::modules::js::is_nullish(context, *root))
-    };
-    let arguments = present(context, ARGUMENTS)
+    let arguments = present_arg(context, args, ARGUMENTS)
         .map(|root| string_array(context, root))
         .transpose()?
         .unwrap_or_default();
-    let options = present(context, OPTIONS);
+    Ok((file, arguments))
+}
+
+/// Reads the request from its JS values (the edge in).
+fn request(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+    stdio: Vec<Specification>,
+) -> Result<Request, RootedError> {
+    let (file, arguments) = requested_command(context, args)?;
+    let options = present_arg(context, args, OPTIONS);
     let text = |context: &mut NativeContext<'_>, name| match options {
         Some(root) => property_string(context, root, name),
         None => Ok(None),
@@ -425,7 +436,18 @@ fn start_record(
         None => context.null(),
     };
     set_checked(context, result, "pid", pid, CHILD_RESULT_OWNER)?;
-    let (code, message, errno) = match &failure {
+    write_failure(context, result, failure.as_ref())?;
+    Ok(result)
+}
+
+/// The start record's failure fields: `errorCode`, `errorMessage` and `errorNumber`, each
+/// `null` for a child that started.
+fn write_failure(
+    context: &mut NativeContext<'_>,
+    result: RootId,
+    failure: Option<&(String, String, Option<i32>)>,
+) -> Result<(), RootedError> {
+    let (code, message, errno) = match failure {
         Some((code, message, errno)) => (Some(code.as_str()), Some(message.as_str()), *errno),
         None => (None, None, None),
     };
@@ -440,6 +462,5 @@ fn start_record(
         Some(number) => context.number(f64::from(number)),
         None => context.null(),
     };
-    set_checked(context, result, "errorNumber", errno, CHILD_RESULT_OWNER)?;
-    Ok(result)
+    set_checked(context, result, "errorNumber", errno, CHILD_RESULT_OWNER)
 }

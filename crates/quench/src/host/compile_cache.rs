@@ -302,11 +302,8 @@ impl Drop for MappedFile {
 mod tests {
     use super::{KEPT_BUILDS, remove_other_builds};
 
-    #[test]
-    fn a_new_build_keeps_the_most_recent_builds_only() {
-        let root =
-            std::env::temp_dir().join(format!("quench-compile-builds-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+    /// Makes `KEPT_BUILDS + 2` builds under `root`, oldest first, and a legacy entry at its top.
+    fn make_builds(root: &std::path::Path) -> Vec<std::path::PathBuf> {
         let builds = (0..KEPT_BUILDS + 2)
             .map(|build| root.join(format!("{build:016x}")))
             .collect::<Vec<_>>();
@@ -317,13 +314,28 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         std::fs::write(root.join("legacy.qbc"), b"").unwrap();
-        // A link out of the cache, to a directory and to a file, loses only the link.
+        builds
+    }
+
+    /// Links a directory and a file of `root` to a directory outside it, which the sweep must not touch.
+    fn link_outside(root: &std::path::Path) -> std::path::PathBuf {
         let outside =
             std::env::temp_dir().join(format!("quench-compile-outside-{}", std::process::id()));
         std::fs::create_dir_all(&outside).unwrap();
         std::fs::write(outside.join("keep"), b"").unwrap();
         std::os::unix::fs::symlink(&outside, root.join("linked-directory")).unwrap();
         std::os::unix::fs::symlink(outside.join("keep"), root.join("linked-file")).unwrap();
+        outside
+    }
+
+    #[test]
+    fn a_new_build_keeps_the_most_recent_builds_only() {
+        let root =
+            std::env::temp_dir().join(format!("quench-compile-builds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let builds = make_builds(&root);
+        // A link out of the cache, to a directory and to a file, loses only the link.
+        let outside = link_outside(&root);
         remove_other_builds(&root);
         assert!(outside.join("keep").exists());
         assert!(std::fs::symlink_metadata(root.join("linked-directory")).is_err());

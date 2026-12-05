@@ -348,6 +348,12 @@ fn install_properties(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
     let constants = crate::modules::crypto_constants::binding(c)?;
     let key = c.string_rooted("constants");
     c.define_data_property_rooted(module, key, constants, false, true, false)?;
+    install_getters(c, module)?;
+    install_random_bytes_aliases(c, module)
+}
+
+/// The enumerable, non-configurable getters `webcrypto`, `subtle` and `getRandomValues`.
+fn install_getters(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     for (name, operation) in [
         ("webcrypto", marked_operation!("cryptoWebcryptoGetter")),
         ("subtle", marked_operation!("cryptoSubtleGetter")),
@@ -367,7 +373,7 @@ fn install_properties(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
         };
         c.define_property_fields_rooted(module, key, fields)?;
     }
-    install_random_bytes_aliases(c, module)
+    Ok(())
 }
 
 /// Accessors reading `randomBytes` that a write replaces with a data property.

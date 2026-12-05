@@ -9,6 +9,10 @@ use crate::modules::js::{Context, Outcome, get, is_undefined, put};
 use crate::modules::stream_shared_vm::{put_bool, put_number};
 use quench_runtime::{RootId, RootedError};
 
+#[path = "settings/validation.rs"]
+mod validation;
+use validation::{assert_custom_settings, assert_field, invalid_setting};
+
 /// Node's `MAX_ADDITIONAL_SETTINGS`.
 pub(super) const MAX_ADDITIONAL_SETTINGS: usize = 10;
 /// The largest settings identifier.
@@ -73,55 +77,6 @@ const FIELDS: [(&str, SettingId, Shape); 7] = [
 /// `maxHeaderSize`, an alias of `maxHeaderListSize`.
 const MAX_HEADER_SIZE: &str = "maxHeaderSize";
 
-fn invalid_setting(
-    c: &mut Context<'_>,
-    name: &str,
-    value: RootId,
-    range: Option<(f64, f64)>,
-) -> RootedError {
-    let shown = match c.to_string(value) {
-        Ok(shown) => shown,
-        Err(error) => return error,
-    };
-    let fault = if range.is_some() {
-        Fault::InvalidSettingRange
-    } else {
-        Fault::InvalidSettingValue
-    };
-    let error = match fault.error(c, &[name, &shown]) {
-        Ok(error) => error,
-        Err(error) => return error,
-    };
-    let fields = (|| {
-        put(c, error, "actual", value)?;
-        if let Some((minimum, maximum)) = range {
-            put_number(c, error, "min", minimum)?;
-            put_number(c, error, "max", maximum)?;
-        }
-        Ok::<_, RootedError>(())
-    })();
-    match fields {
-        Ok(()) => c.throw(error),
-        Err(failure) => failure,
-    }
-}
-
-fn assert_within_range(
-    c: &mut Context<'_>,
-    name: &str,
-    value: RootId,
-    minimum: f64,
-    maximum: f64,
-) -> Result<(), RootedError> {
-    if is_undefined(c, value) {
-        return Ok(());
-    }
-    match c.rooted_value(value).and_then(|value| value.as_number()) {
-        Some(number) if number >= minimum && number <= maximum => Ok(()),
-        _ => Err(invalid_setting(c, name, value, Some((minimum, maximum)))),
-    }
-}
-
 /// `validateSettings(settings)`.
 pub(super) fn validate(c: &mut Context<'_>, settings: RootId) -> Result<(), RootedError> {
     if is_undefined(c, settings) {
@@ -130,62 +85,12 @@ pub(super) fn validate(c: &mut Context<'_>, settings: RootId) -> Result<(), Root
     let custom = get(c, settings, "customSettings")?;
     super::assert_is_object(c, custom, "customSettings", "Number")?;
     if c.truthy_rooted(custom)? {
-        let keys = c.enumerable_own_keys_rooted(custom, false, true)?;
-        if keys.len() > MAX_ADDITIONAL_SETTINGS {
-            return Err(super::throw(c, Fault::TooManyCustomSettings, &[]));
-        }
-        for key in keys {
-            let value = c.get_property_rooted(custom, key)?;
-            let id = c.to_number(key)?;
-            let id = c.number(id);
-            assert_within_range(c, "customSettings:id", id, 0.0, MAX_SETTING_ID)?;
-            let number = c.to_number(value)?;
-            let number = c.number(number);
-            assert_within_range(c, "customSettings:value", number, 0.0, MAX_INT)?;
-        }
+        assert_custom_settings(c, custom)?;
     }
     for (name, _, shape) in FIELDS {
-        let value = get(c, settings, name)?;
-        match shape {
-            Shape::Number { minimum, maximum } => {
-                assert_within_range(c, name, value, minimum, maximum)?
-            }
-            Shape::Boolean => {
-                if !is_undefined(c, value)
-                    && c.rooted_value(value)
-                        .and_then(|value| value.as_bool())
-                        .is_none()
-                {
-                    return Err(invalid_setting(c, name, value, None));
-                }
-            }
-        }
-        if name == "maxHeaderListSize" {
-            let alias = get(c, settings, MAX_HEADER_SIZE)?;
-            assert_within_range(
-                c,
-                MAX_HEADER_SIZE,
-                alias,
-                minimum_of(shape),
-                maximum_of(shape),
-            )?;
-        }
+        assert_field(c, settings, name, shape)?;
     }
     Ok(())
-}
-
-fn minimum_of(shape: Shape) -> f64 {
-    match shape {
-        Shape::Number { minimum, .. } => minimum,
-        Shape::Boolean => 0.0,
-    }
-}
-
-fn maximum_of(shape: Shape) -> f64 {
-    match shape {
-        Shape::Number { maximum, .. } => maximum,
-        Shape::Boolean => 1.0,
-    }
 }
 
 /// `updateSettingsBuffer(settings)`: the entries a SETTINGS frame of `settings` lists, in
@@ -198,120 +103,182 @@ pub(super) fn entries(
     let mut custom: Vec<(u16, u32)> = Vec::new();
     let custom_settings = get(c, settings, "customSettings")?;
     if c.is_object_rooted(custom_settings)? {
-        for key in c.enumerable_own_keys_rooted(custom_settings, false, true)? {
-            let value = c.get_property_rooted(custom_settings, key)?;
-            let Some(value) = c.rooted_value(value).and_then(|value| value.as_number()) else {
-                continue;
-            };
-            let id = c.to_number(key)?;
-            if id.is_nan() || id <= 0.0 || id > MAX_SETTING_ID {
-                let id = c.number(id);
-                return Err(invalid_setting(
-                    c,
-                    "Range Error",
-                    id,
-                    Some((0.0, MAX_SETTING_ID)),
-                ));
-            }
-            if value.is_nan() || value <= 0.0 || value > MAX_INT {
-                let value = c.number(value);
-                return Err(invalid_setting(
-                    c,
-                    "Range Error",
-                    value,
-                    Some((0.0, MAX_INT)),
-                ));
-            }
-            match SettingId::from_wire(id as u16) {
-                Some(known_id) => known.push((known_id, value as u32)),
-                None => match custom
-                    .iter()
-                    .position(|(existing, _)| f64::from(*existing) == id)
-                {
-                    Some(index) => custom[index].1 = value as u32,
-                    None if custom.len() == MAX_ADDITIONAL_SETTINGS => {
-                        return Err(super::throw(c, Fault::TooManyCustomSettings, &[]));
-                    }
-                    None => custom.push((id as u16, value as u32)),
-                },
-            }
-        }
+        collect_custom_entries(c, custom_settings, &mut known, &mut custom)?;
     }
     for (name, id, shape) in FIELDS {
         let value = get(c, settings, name)?;
-        let value = if id == SettingId::MaxHeaderListSize {
-            let alias = get(c, settings, MAX_HEADER_SIZE)?;
-            if !is_undefined(c, alias) && !c.strict_equal_rooted(alias, value)? {
-                super::emit_warning(
-                    c,
-                    "settings.maxHeaderSize overwrite settings.maxHeaderListSize",
-                    None,
-                )?;
-                alias
-            } else if c
-                .rooted_value(value)
-                .and_then(|value| value.as_number())
-                .is_some()
-            {
-                value
-            } else {
-                alias
-            }
-        } else {
-            value
-        };
-        let entry = match shape {
-            Shape::Number { .. } => c
-                .rooted_value(value)
-                .and_then(|value| value.as_number())
-                .map(|value| value as u32),
-            Shape::Boolean => c
-                .rooted_value(value)
-                .and_then(|value| value.as_bool())
-                .map(u32::from),
-        };
-        if let Some(entry) = entry {
+        let value = effective_field(c, settings, id, value)?;
+        if let Some(entry) = field_wire_value(c, shape, value) {
             known.retain(|(existing, _)| *existing != id);
             known.push((id, entry));
         }
     }
+    Ok(ordered_entries(known, custom))
+}
+
+/// Routes every `customSettings` entry: standard identifiers into `known`, the rest into `custom`.
+fn collect_custom_entries(
+    c: &mut Context<'_>,
+    custom_settings: RootId,
+    known: &mut Vec<(SettingId, u32)>,
+    custom: &mut Vec<(u16, u32)>,
+) -> Result<(), RootedError> {
+    for key in c.enumerable_own_keys_rooted(custom_settings, false, true)? {
+        collect_custom_entry(c, custom_settings, key, known, custom)?;
+    }
+    Ok(())
+}
+
+/// One `customSettings` entry; a non-numeric value is skipped.
+fn collect_custom_entry(
+    c: &mut Context<'_>,
+    custom_settings: RootId,
+    key: RootId,
+    known: &mut Vec<(SettingId, u32)>,
+    custom: &mut Vec<(u16, u32)>,
+) -> Result<(), RootedError> {
+    let value = c.get_property_rooted(custom_settings, key)?;
+    let Some(value) = c.rooted_value(value).and_then(|value| value.as_number()) else {
+        return Ok(());
+    };
+    let id = c.to_number(key)?;
+    assert_custom_number(c, id, MAX_SETTING_ID)?;
+    assert_custom_number(c, value, MAX_INT)?;
+    match SettingId::from_wire(id as u16) {
+        Some(known_id) => known.push((known_id, value as u32)),
+        None => record_custom(c, custom, id, value as u32)?,
+    }
+    Ok(())
+}
+
+/// Node's range check for a custom identifier or value: a number in `(0, maximum]`.
+fn assert_custom_number(c: &mut Context<'_>, number: f64, maximum: f64) -> Result<(), RootedError> {
+    if number.is_nan() || number <= 0.0 || number > maximum {
+        let value = c.number(number);
+        return Err(invalid_setting(
+            c,
+            "Range Error",
+            value,
+            Some((0.0, maximum)),
+        ));
+    }
+    Ok(())
+}
+
+/// Records a non-standard entry: a repeated identifier overwrites its value, and a new one past
+/// `MAX_ADDITIONAL_SETTINGS` throws.
+fn record_custom(
+    c: &mut Context<'_>,
+    custom: &mut Vec<(u16, u32)>,
+    id: f64,
+    value: u32,
+) -> Result<(), RootedError> {
+    match custom
+        .iter()
+        .position(|(existing, _)| f64::from(*existing) == id)
+    {
+        Some(index) => custom[index].1 = value,
+        None if custom.len() == MAX_ADDITIONAL_SETTINGS => {
+            return Err(super::throw(c, Fault::TooManyCustomSettings, &[]));
+        }
+        None => custom.push((id as u16, value)),
+    }
+    Ok(())
+}
+
+/// The value a standard field submits. `maxHeaderListSize` also takes `maxHeaderSize`: a number
+/// wins, and a differing alias set alongside it warns.
+fn effective_field(
+    c: &mut Context<'_>,
+    settings: RootId,
+    id: SettingId,
+    value: RootId,
+) -> Result<RootId, RootedError> {
+    if id != SettingId::MaxHeaderListSize {
+        return Ok(value);
+    }
+    let alias = get(c, settings, MAX_HEADER_SIZE)?;
+    if !is_undefined(c, alias) && !c.strict_equal_rooted(alias, value)? {
+        super::emit_warning(
+            c,
+            "settings.maxHeaderSize overwrite settings.maxHeaderListSize",
+            None,
+        )?;
+        Ok(alias)
+    } else if c
+        .rooted_value(value)
+        .and_then(|value| value.as_number())
+        .is_some()
+    {
+        Ok(value)
+    } else {
+        Ok(alias)
+    }
+}
+
+/// The wire value of a standard field: a number truncated to `u32`, or a boolean as 0 or 1.
+fn field_wire_value(c: &mut Context<'_>, shape: Shape, value: RootId) -> Option<u32> {
+    match shape {
+        Shape::Number { .. } => c
+            .rooted_value(value)
+            .and_then(|value| value.as_number())
+            .map(|value| value as u32),
+        Shape::Boolean => c
+            .rooted_value(value)
+            .and_then(|value| value.as_bool())
+            .map(u32::from),
+    }
+}
+
+/// The standard entries in identifier order, then the custom entries in arrival order.
+fn ordered_entries(mut known: Vec<(SettingId, u32)>, custom: Vec<(u16, u32)>) -> Vec<(u16, u32)> {
     known.sort_by_key(|(id, _)| *id as u16);
     let mut list: Vec<(u16, u32)> = known
         .into_iter()
         .map(|(id, value)| (id as u16, value))
         .collect();
     list.extend(custom);
-    Ok(list)
+    list
 }
 
-/// `getSettings(session, remote)`'s object.
-pub(super) fn object(c: &mut Context<'_>, settings: &Settings) -> Outcome {
-    let object = c.object_rooted()?;
+/// The object form's first five properties, in Node's order.
+fn put_leading_fields(
+    c: &mut Context<'_>,
+    holder: RootId,
+    settings: &Settings,
+) -> Result<(), RootedError> {
     put_number(
         c,
-        object,
+        holder,
         "headerTableSize",
         f64::from(settings.header_table_size),
     )?;
-    put_bool(c, object, "enablePush", settings.enable_push)?;
+    put_bool(c, holder, "enablePush", settings.enable_push)?;
     put_number(
         c,
-        object,
+        holder,
         "initialWindowSize",
         f64::from(settings.initial_window_size),
     )?;
     put_number(
         c,
-        object,
+        holder,
         "maxFrameSize",
         f64::from(settings.max_frame_size),
     )?;
     put_number(
         c,
-        object,
+        holder,
         "maxConcurrentStreams",
         f64::from(settings.max_concurrent_streams),
     )?;
+    Ok(())
+}
+
+/// `getSettings(session, remote)`'s object.
+pub(super) fn object(c: &mut Context<'_>, settings: &Settings) -> Outcome {
+    let object = c.object_rooted()?;
+    put_leading_fields(c, object, settings)?;
     put_number(
         c,
         object,
@@ -340,31 +307,7 @@ pub(super) fn default_settings(c: &mut Context<'_>) -> Outcome {
         ..Settings::INITIAL
     };
     let holder = c.null_object_rooted()?;
-    put_number(
-        c,
-        holder,
-        "headerTableSize",
-        f64::from(defaults.header_table_size),
-    )?;
-    put_bool(c, holder, "enablePush", defaults.enable_push)?;
-    put_number(
-        c,
-        holder,
-        "initialWindowSize",
-        f64::from(defaults.initial_window_size),
-    )?;
-    put_number(
-        c,
-        holder,
-        "maxFrameSize",
-        f64::from(defaults.max_frame_size),
-    )?;
-    put_number(
-        c,
-        holder,
-        "maxConcurrentStreams",
-        f64::from(defaults.max_concurrent_streams),
-    )?;
+    put_leading_fields(c, holder, &defaults)?;
     put_number(
         c,
         holder,
@@ -424,36 +367,7 @@ pub(super) fn unpacked(c: &mut Context<'_>, buffer: RootId, options: RootId) -> 
     let settings = c.object_rooted()?;
     let mut custom: Option<RootId> = None;
     for (id, value) in frame::settings_entries(&bytes) {
-        let value = f64::from(value);
-        match SettingId::from_wire(id) {
-            Some(SettingId::EnablePush) => put_bool(c, settings, "enablePush", value != 0.0)?,
-            Some(SettingId::EnableConnectProtocol) => {
-                put_bool(c, settings, "enableConnectProtocol", value != 0.0)?
-            }
-            Some(SettingId::MaxHeaderListSize) => {
-                put_number(c, settings, MAX_HEADER_SIZE, value)?;
-                put_number(c, settings, "maxHeaderListSize", value)?;
-            }
-            Some(known) => {
-                let name = FIELDS
-                    .iter()
-                    .find(|(_, field, _)| *field == known)
-                    .map_or("", |(name, _, _)| name);
-                put_number(c, settings, name, value)?;
-            }
-            None => {
-                let holder = match custom {
-                    Some(holder) => holder,
-                    None => {
-                        let holder = c.object_rooted()?;
-                        put(c, settings, "customSettings", holder)?;
-                        custom = Some(holder);
-                        holder
-                    }
-                };
-                put_number(c, holder, &id.to_string(), value)?;
-            }
-        }
+        put_unpacked_entry(c, settings, &mut custom, id, f64::from(value))?;
     }
     if c.is_object_rooted(options)?
         && crate::modules::stream_shared_vm::truthy_member(c, options, "validate")?
@@ -461,4 +375,52 @@ pub(super) fn unpacked(c: &mut Context<'_>, buffer: RootId, options: RootId) -> 
         validate(c, settings)?;
     }
     Ok(settings)
+}
+
+/// Writes one unpacked SETTINGS entry under the property its identifier has in the object form.
+fn put_unpacked_entry(
+    c: &mut Context<'_>,
+    settings: RootId,
+    custom: &mut Option<RootId>,
+    id: u16,
+    value: f64,
+) -> Result<(), RootedError> {
+    match SettingId::from_wire(id) {
+        Some(SettingId::EnablePush) => put_bool(c, settings, "enablePush", value != 0.0),
+        Some(SettingId::EnableConnectProtocol) => {
+            put_bool(c, settings, "enableConnectProtocol", value != 0.0)
+        }
+        Some(SettingId::MaxHeaderListSize) => {
+            put_number(c, settings, MAX_HEADER_SIZE, value)?;
+            put_number(c, settings, "maxHeaderListSize", value)
+        }
+        Some(known) => {
+            let name = FIELDS
+                .iter()
+                .find(|(_, field, _)| *field == known)
+                .map_or("", |(name, _, _)| name);
+            put_number(c, settings, name, value)
+        }
+        None => put_custom_entry(c, settings, custom, id, value),
+    }
+}
+
+/// Writes a non-standard entry into the `customSettings` holder, which is created on first use.
+fn put_custom_entry(
+    c: &mut Context<'_>,
+    settings: RootId,
+    custom: &mut Option<RootId>,
+    id: u16,
+    value: f64,
+) -> Result<(), RootedError> {
+    let holder = match *custom {
+        Some(holder) => holder,
+        None => {
+            let holder = c.object_rooted()?;
+            put(c, settings, "customSettings", holder)?;
+            *custom = Some(holder);
+            holder
+        }
+    };
+    put_number(c, holder, &id.to_string(), value)
 }

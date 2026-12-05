@@ -26,8 +26,7 @@ fn returning_instructions_complete_the_activation_in_a_body() {
 
 /// A returning instruction whose row misses (an overflow, a string operand, a getter) leaves at the
 /// instruction with its flag, and the interpreter completes the function with the value. The callees
-/// run in their bodies or inlined into the region of the loop that calls them; the second loop's
-/// last calls miss inside that compiled code.
+/// run in their bodies or inlined into the region of the loop that calls them.
 #[test]
 fn a_returning_instruction_that_misses_completes_in_the_interpreter() {
     let run = assert_tier_agrees_after(
@@ -46,6 +45,12 @@ fn a_returning_instruction_that_misses_completes_in_the_interpreter() {
         "the bodies ran {runs} times and no region ran whole: {:?}",
         run.events
     );
+}
+
+/// The later calls of a loop miss inside the compiled code that runs them: the region leaves at the
+/// miss, and the interpreter completes the activation.
+#[test]
+fn a_returning_instruction_that_misses_inside_a_region_leaves_compiled_code() {
     let missed = assert_tier_agrees_after(
         &[],
         "function sum(a, b) { return a + b; }

@@ -166,67 +166,22 @@ fn stats_classes(
         "StatsBase",
         None,
     )?;
-    for (name, mode, _) in super::stats::TYPE_PREDICATES {
-        let data = c.number(f64::from(mode));
-        let function = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("fsStatsIsType"),
-            "",
-            data,
-        )?;
-        put(c, base_prototype, name, function)?;
-    }
-    let stat_class = |c: &mut Context<'_>,
-                      op: crate::host::shared_vm::MarkedOperation,
-                      name: &str,
-                      bigint: bool|
-     -> Result<(RootId, RootId), RootedError> {
-        let (class, prototype) = constructor(c, op, name, Some(base))?;
-        for (index, field) in super::stats::TIME_FIELDS.into_iter().enumerate() {
-            let data = c.number(index as f64);
-            let getter = c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("fsStatsTimeGet"),
-                "get",
-                data,
-            )?;
-            let setter = c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("fsStatsTimeSet"),
-                "set",
-                data,
-            )?;
-            accessor(c, prototype, field, getter, Some(setter), true)?;
-        }
-        let data = c.boolean(bigint);
-        let check = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("fsStatsCheckMode"),
-            "",
-            data,
-        )?;
-        put(c, prototype, "_checkModeProperty", check)?;
-        Ok((class, prototype))
-    };
+    type_predicates(c, base_prototype)?;
     let stats = stat_class(
         c,
+        base,
         crate::host::shared_vm::marked_operation!("fsStatsConstruct"),
         "Stats",
         false,
     )?;
     let bigint = stat_class(
         c,
+        base,
         crate::host::shared_vm::marked_operation!("fsBigIntStatsConstruct"),
         "BigIntStats",
         true,
     )?;
-    let deprecated = c.host_constructor_named(
-        crate::host::shared_vm::operation!("fsStatsDeprecated"),
-        "deprecated",
-    )?;
-    let key = c.string_rooted("prototype");
-    let fields = DescriptorFields {
-        value: Some(stats.1),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(deprecated, key, fields)?;
-    c.set_prototype_rooted(deprecated, stats.0)?;
+    let deprecated = deprecated_stats(c, stats)?;
     values[Root::StatsBase as usize] = Some((base, base_prototype));
     values[Root::Stats as usize] = Some(stats);
     values[Root::BigIntStats as usize] = Some(bigint);
@@ -238,6 +193,70 @@ fn stats_classes(
         None,
     )?);
     Ok(())
+}
+
+/// The `isFile`-style predicates of `StatsBase.prototype`, one per file type.
+fn type_predicates(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
+    for (name, mode, _) in super::stats::TYPE_PREDICATES {
+        let data = c.number(f64::from(mode));
+        let function = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("fsStatsIsType"),
+            "",
+            data,
+        )?;
+        put(c, prototype, name, function)?;
+    }
+    Ok(())
+}
+
+/// A `Stats` class over `base`: its time accessors and its mode check.
+fn stat_class(
+    c: &mut Context<'_>,
+    base: RootId,
+    op: crate::host::shared_vm::MarkedOperation,
+    name: &str,
+    bigint: bool,
+) -> Result<(RootId, RootId), RootedError> {
+    let (class, prototype) = constructor(c, op, name, Some(base))?;
+    for (index, field) in super::stats::TIME_FIELDS.into_iter().enumerate() {
+        let data = c.number(index as f64);
+        let getter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("fsStatsTimeGet"),
+            "get",
+            data,
+        )?;
+        let setter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("fsStatsTimeSet"),
+            "set",
+            data,
+        )?;
+        accessor(c, prototype, field, getter, Some(setter), true)?;
+    }
+    let data = c.boolean(bigint);
+    let check = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("fsStatsCheckMode"),
+        "",
+        data,
+    )?;
+    put(c, prototype, "_checkModeProperty", check)?;
+    Ok((class, prototype))
+}
+
+/// The deprecated `fs.Stats`: a constructor whose prototype is `Stats`'s and that inherits
+/// from `Stats`.
+fn deprecated_stats(c: &mut Context<'_>, stats: (RootId, RootId)) -> Result<RootId, RootedError> {
+    let deprecated = c.host_constructor_named(
+        crate::host::shared_vm::operation!("fsStatsDeprecated"),
+        "deprecated",
+    )?;
+    let key = c.string_rooted("prototype");
+    let fields = DescriptorFields {
+        value: Some(stats.1),
+        ..DescriptorFields::default()
+    };
+    c.define_property_fields_rooted(deprecated, key, fields)?;
+    c.set_prototype_rooted(deprecated, stats.0)?;
+    Ok(deprecated)
 }
 
 fn build(c: &mut Context<'_>) -> Result<Roots, RootedError> {

@@ -2,6 +2,9 @@
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 
 pub(crate) use quench_runtime::units::MILLISECONDS_PER_SECOND;
+#[path = "net_socket_options/server.rs"]
+mod server;
+pub(crate) use server::initialize_server;
 pub(super) const SIGNED_INTEGER_MASK: f64 = -1.0;
 const FIELDS: [(&str, &str); 5] = [
     ("noDelay", "kSetNoDelay"),
@@ -38,6 +41,51 @@ fn seconds(context: &mut NativeContext<'_>, value: RootId) -> Result<RootId, Roo
     let mask = context.number(SIGNED_INTEGER_MASK);
     // Bitwise AND with all signed bits applies the shared ToInt32 conversion.
     context.arithmetic_rooted(NativeArithmetic::BitwiseAnd, quotient, mask)
+}
+
+/// Clamps a negative delay to zero, then converts it with `seconds`.
+fn clamped_delay_seconds(
+    context: &mut NativeContext<'_>,
+    delay: RootId,
+) -> Result<RootId, RootedError> {
+    let delay = if context
+        .rooted_value(delay)
+        .and_then(|value| value.as_number())
+        .is_some_and(|value| value < 0.0)
+    {
+        context.number(0.0)
+    } else {
+        delay
+    };
+    seconds(context, delay)
+}
+
+/// Rejects any value that is neither undefined nor a number.
+fn check_optional_number(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<(), RootedError> {
+    if !context
+        .rooted_value(value)
+        .is_some_and(|value| value.is_undefined())
+        && context
+            .rooted_value(value)
+            .and_then(|value| value.as_number())
+            .is_none()
+    {
+        return Err(super::util_shared_vm::argument_type_error(
+            context, value, name, "number",
+        )?);
+    }
+    Ok(())
+}
+
+/// Reads `options.keepAliveInitialDelay` as the seconds value stored in the socket.
+fn initial_delay(context: &mut NativeContext<'_>, options: RootId) -> Result<RootId, RootedError> {
+    let delay = get(context, options, "keepAliveInitialDelay")?;
+    check_optional_number(context, delay, "options.keepAliveInitialDelay")?;
+    clamped_delay_seconds(context, delay)
 }
 
 pub(crate) fn install(
@@ -92,30 +140,7 @@ pub(crate) fn initialize(
         let value = context.boolean(value);
         set(context, data, args[0], field_name, value)?;
     }
-    let mut delay = get(context, args[1], "keepAliveInitialDelay")?;
-    if !context
-        .rooted_value(delay)
-        .is_some_and(|value| value.is_undefined())
-        && context
-            .rooted_value(delay)
-            .and_then(|value| value.as_number())
-            .is_none()
-    {
-        return Err(super::util_shared_vm::argument_type_error(
-            context,
-            delay,
-            "options.keepAliveInitialDelay",
-            "number",
-        )?);
-    }
-    if context
-        .rooted_value(delay)
-        .and_then(|value| value.as_number())
-        .is_some_and(|value| value < 0.0)
-    {
-        delay = context.number(0.0);
-    }
-    let delay = seconds(context, delay)?;
+    let delay = initial_delay(context, args[1])?;
     set(context, data, args[0], "initialDelay", delay)?;
     // Node's child_process handle conversion wraps an SCM_RIGHTS TCP handle
     // in `new net.Socket({ handle })`. The raw TCP handle has a transport id,
@@ -174,31 +199,10 @@ pub(crate) fn keep_alive(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let socket = args[0];
-    let mut enable = args[1];
-    let mut delay = args[2];
-    let mut interval = args[3];
-    let mut count = args[4];
-    if !context
-        .rooted_value(enable)
-        .is_some_and(|value| value.is_null())
-        && context.is_object_rooted(enable)?
-    {
-        let options = enable;
-        enable = get(context, options, "enable")?;
-        delay = get(context, options, "initialDelay")?;
-        interval = get(context, options, "interval")?;
-        count = get(context, options, "count")?;
-    }
+    let [enable, delay, interval, count] = keep_alive_request(context, args)?;
     let enabled = context.truthy_rooted(enable)?;
     let enable = context.boolean(enabled);
-    if context
-        .rooted_value(delay)
-        .and_then(|value| value.as_number())
-        .is_some_and(|delay| delay < 0.0)
-    {
-        delay = context.number(0.0);
-    }
-    let delay = seconds(context, delay)?;
+    let delay = clamped_delay_seconds(context, delay)?;
     let interval = if context
         .rooted_value(interval)
         .is_some_and(|value| value.is_undefined())
@@ -210,14 +214,7 @@ pub(crate) fn keep_alive(
     let data = context.host_function_data()?;
     let handle = get(context, socket, "_handle")?;
     if !context.truthy_rooted(handle)? {
-        for (name, value) in [
-            ("keepAlive", enable),
-            ("initialDelay", delay),
-            ("interval", interval),
-            ("count", count),
-        ] {
-            set(context, data, socket, name, value)?;
-        }
+        store_keep_alive(context, data, socket, [enable, delay, interval, count])?;
         return Ok(socket);
     }
     let handle = get(context, socket, "_handle")?;
@@ -225,143 +222,85 @@ pub(crate) fn keep_alive(
     if !context.truthy_rooted(method)? {
         return Ok(socket);
     }
-    let previous = field(context, data, socket, "keepAlive")?;
-    let mut changed = !context.strict_equal_rooted(enable, previous)?;
-    if !changed && enabled {
-        for (name, value) in [
-            ("initialDelay", delay),
-            ("interval", interval),
-            ("count", count),
-        ] {
-            let previous = field(context, data, socket, name)?;
-            if !context.strict_equal_rooted(value, previous)? {
-                changed = true;
-                break;
-            }
-        }
+    let timing = [delay, interval, count];
+    if !keep_alive_changed(context, data, socket, enable, enabled, timing)? {
+        return Ok(socket);
     }
-    if changed {
-        for (name, value) in [
-            ("keepAlive", enable),
-            ("initialDelay", delay),
-            ("interval", interval),
-            ("count", count),
-        ] {
-            set(context, data, socket, name, value)?;
-        }
-        let handle = get(context, socket, "_handle")?;
-        let method = get(context, handle, "setKeepAlive")?;
-        context.call_rooted(method, handle, &[enable, delay, interval, count])?;
-    }
+    store_keep_alive(context, data, socket, [enable, delay, interval, count])?;
+    let handle = get(context, socket, "_handle")?;
+    let method = get(context, handle, "setKeepAlive")?;
+    context.call_rooted(method, handle, &[enable, delay, interval, count])?;
     Ok(socket)
 }
 
-pub(crate) fn initialize_server(
+/// Reads the `[enable, initialDelay, interval, count]` request, taken from an options object
+/// when the first argument is one.
+fn keep_alive_request(
     context: &mut NativeContext<'_>,
-    _: RootId,
     args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let server = args[0];
-    let generation = context.number(1.0);
-    context.assign_named_property_rooted(server, "_listeningId", generation)?;
-    let original = args[1];
-    let options = context.object_rooted()?;
+) -> Result<[RootId; 4], RootedError> {
+    let &[mut enable, mut delay, mut interval, mut count]: &[RootId; 4] = args[1..]
+        .first_chunk()
+        .expect("setKeepAlive arguments");
     if !context
-        .rooted_value(original)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-        && !context.is_callable_rooted(original)?
+        .rooted_value(enable)
+        .is_some_and(|value| value.is_null())
+        && context.is_object_rooted(enable)?
     {
-        for key in context.enumerable_own_keys_rooted(original, true, true)? {
-            let value = context.get_property_rooted(original, key)?;
-            context.define_data_property_rooted(options, key, value, true, true, true)?;
+        let options = enable;
+        enable = get(context, options, "enable")?;
+        delay = get(context, options, "initialDelay")?;
+        interval = get(context, options, "interval")?;
+        count = get(context, options, "count")?;
+    }
+    Ok([enable, delay, interval, count])
+}
+
+/// Whether a keep-alive request differs from the socket's stored state. Timing only matters
+/// while keep-alive stays enabled.
+fn keep_alive_changed(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    socket: RootId,
+    enable: RootId,
+    enabled: bool,
+    timing: [RootId; 3],
+) -> Result<bool, RootedError> {
+    let previous = field(context, data, socket, "keepAlive")?;
+    if !context.strict_equal_rooted(enable, previous)? {
+        return Ok(true);
+    }
+    if !enabled {
+        return Ok(false);
+    }
+    for (name, value) in ["initialDelay", "interval", "count"]
+        .into_iter()
+        .zip(timing)
+    {
+        let previous = field(context, data, socket, name)?;
+        if !context.strict_equal_rooted(value, previous)? {
+            return Ok(true);
         }
     }
-    let mut delay = get(context, options, "keepAliveInitialDelay")?;
-    let mut high_water = get(context, options, "highWaterMark")?;
+    Ok(false)
+}
+
+/// Stores the keep-alive fields on the socket's option object.
+fn store_keep_alive(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    socket: RootId,
+    [enable, delay, interval, count]: [RootId; 4],
+) -> Result<(), RootedError> {
     for (name, value) in [
-        ("options.keepAliveInitialDelay", delay),
-        ("options.highWaterMark", high_water),
+        ("keepAlive", enable),
+        ("initialDelay", delay),
+        ("interval", interval),
+        ("count", count),
     ] {
-        if !context
-            .rooted_value(value)
-            .is_some_and(|value| value.is_undefined())
-            && context
-                .rooted_value(value)
-                .and_then(|value| value.as_number())
-                .is_none()
-        {
-            return Err(super::util_shared_vm::argument_type_error(
-                context, value, name, "number",
-            )?);
-        }
+        set(context, data, socket, name, value)?;
     }
-    if context
-        .rooted_value(delay)
-        .and_then(|value| value.as_number())
-        .is_some_and(|value| value < 0.0)
-    {
-        delay = context.number(0.0);
-    }
-    let delay = seconds(context, delay)?;
-    let object_mode = context.boolean(false);
-    let undefined = context.undefined();
-    if context
-        .rooted_value(high_water)
-        .is_some_and(|value| value.is_undefined() || value.is_null())
-        || context
-            .rooted_value(high_water)
-            .and_then(|value| value.as_number())
-            .is_some_and(|value| value < 0.0)
-    {
-        high_water = super::stream_shared_vm::state::get_default_high_water_mark(
-            context,
-            undefined,
-            &[object_mode],
-        )?;
-    }
-    let allow = get(context, options, "allowHalfOpen")?;
-    let allow = if context.truthy_rooted(allow)? {
-        allow
-    } else {
-        context.boolean(false)
-    };
-    for (name, value) in [
-        ("allowHalfOpen", allow),
-        ("keepAliveInitialDelay", delay),
-        ("highWaterMark", high_water),
-    ] {
-        let key = context.string_rooted(name);
-        context.set_property_rooted(server, key, value, server)?;
-    }
-    for name in ["pauseOnConnect", "noDelay", "keepAlive"] {
-        let value = get(context, options, name)?;
-        let value = context.truthy_rooted(value)?;
-        let value = context.boolean(value);
-        let key = context.string_rooted(name);
-        context.set_property_rooted(server, key, value, server)?;
-    }
-    let key = context.string_rooted("_connections");
-    let zero = context.number(0.0);
-    context.set_property_rooted(server, key, zero, server)?;
-    let block = get(context, options, "blockList")?;
-    if context.truthy_rooted(block)? {
-        let data = context.host_function_data()?;
-        let module = get(context, data, "module")?;
-        let constructor = get(context, module, "BlockList")?;
-        let predicate = get(context, constructor, "isBlockList")?;
-        let valid = context.call_rooted(predicate, constructor, &[block])?;
-        if !context.truthy_rooted(valid)? {
-            return Err(super::util_shared_vm::argument_type_error(
-                context,
-                block,
-                "options.blockList",
-                "net.BlockList",
-            )?);
-        }
-        let key = context.string_rooted("blockList");
-        context.set_property_rooted(server, key, block, server)?;
-    }
-    Ok(context.undefined())
+    Ok(())
 }
 
 pub(crate) fn accepted_options(

@@ -11,6 +11,11 @@ use crate::modules::webstreams_shared_vm::{
 };
 use quench_runtime::{RootId, RootedError};
 
+#[path = "form_data/operations.rs"]
+mod operations;
+
+use operations::{append_or_set, construct, delete, for_each, get_family, inspect, iterator_next};
+
 members!(
     Member,
     "fetchFormData",
@@ -44,10 +49,16 @@ use field::*;
 pub(crate) const KEYS: f64 = 0.0;
 pub(crate) const VALUES: f64 = 1.0;
 const ENTRY_PAIRS: f64 = 2.0;
+/// The arguments of `append` and `set`: a name and a value.
+const NAME_VALUE_ARGS: usize = 2;
 /// The multipart boundary's prefix and the digits of its random suffix.
 const BOUNDARY_PREFIX: &str = "----formdata-undici-0";
 const BOUNDARY_DIGITS: usize = 11;
 const DEFAULT_FILE_TYPE: &str = "application/octet-stream";
+/// The two hyphens that open a multipart closing delimiter.
+const DASHES: &[u8] = b"--";
+/// The blank line that ends a part's header block.
+const HEADER_END: &[u8] = b"\r\n\r\n";
 pub(crate) use crate::modules::keys::CRLF;
 
 const MEMBERS: [ClassMember<Member>; 10] = [
@@ -296,205 +307,95 @@ pub(crate) fn parse_multipart(
     };
     loop {
         position += delimiter.len();
-        if bytes.get(position..position + 2) == Some(b"--") {
+        if bytes.get(position..position + DASHES.len()) == Some(DASHES) {
             return Ok(Some(object));
         }
-        if bytes.get(position..position + 2) != Some(CRLF.as_bytes()) {
+        if bytes.get(position..position + CRLF.len()) != Some(CRLF.as_bytes()) {
             return Ok(None);
         }
         position += CRLF.len();
-        let Some(head_end) = find(bytes, b"\r\n\r\n", position) else {
+        let Some(next) = parse_part(c, state, bytes, &delimiter, position)? else {
             return Ok(None);
         };
-        let head = String::from_utf8_lossy(&bytes[position..head_end]).into_owned();
-        let body_start = head_end + 4;
-        let mut closing = CRLF.as_bytes().to_vec();
-        closing.extend(&delimiter);
-        let Some(body_end) = find(bytes, &closing, body_start) else {
-            return Ok(None);
+        position = next;
+    }
+}
+
+/// Appends the part that starts at `position` and returns where the next delimiter begins, or
+/// `None` when the part is malformed.
+fn parse_part(
+    c: &mut Context<'_>,
+    state: RootId,
+    bytes: &[u8],
+    delimiter: &[u8],
+    position: usize,
+) -> Result<Option<usize>, RootedError> {
+    let Some(head_end) = find(bytes, HEADER_END, position) else {
+        return Ok(None);
+    };
+    let head = String::from_utf8_lossy(&bytes[position..head_end]).into_owned();
+    let body_start = head_end + HEADER_END.len();
+    let mut closing = CRLF.as_bytes().to_vec();
+    closing.extend(delimiter);
+    let Some(body_end) = find(bytes, &closing, body_start) else {
+        return Ok(None);
+    };
+    let (name, filename, kind) = part_head(&head);
+    let Some(name) = name else { return Ok(None) };
+    let name = c.string_rooted(&name);
+    let value = part_value(c, &bytes[body_start..body_end], filename, &kind)?;
+    append_entry(c, state, name, value)?;
+    Ok(Some(body_end + CRLF.len()))
+}
+
+/// The name, file name and content type a part's head declares.
+fn part_head(head: &str) -> (Option<String>, Option<String>, String) {
+    let mut name = None;
+    let mut filename = None;
+    let mut kind = String::new();
+    for line in head.split(CRLF) {
+        let Some((header, value)) = line.split_once(':') else {
+            continue;
         };
-        let body = &bytes[body_start..body_end];
-        let mut name = None;
-        let mut filename = None;
-        let mut kind = String::new();
-        for line in head.split(CRLF) {
-            let Some((header, value)) = line.split_once(':') else {
-                continue;
-            };
-            if header.trim().eq_ignore_ascii_case("content-disposition") {
-                name = header_parameter(value, "name");
-                filename = header_parameter(value, "filename");
-            } else if header.trim().eq_ignore_ascii_case("content-type") {
-                value.trim().clone_into(&mut kind);
-            }
+        if header.trim().eq_ignore_ascii_case("content-disposition") {
+            name = header_parameter(value, "name");
+            filename = header_parameter(value, "filename");
+        } else if header.trim().eq_ignore_ascii_case("content-type") {
+            value.trim().clone_into(&mut kind);
         }
-        let Some(name) = name else { return Ok(None) };
-        let name = c.string_rooted(&name);
-        let value = match filename {
-            Some(filename) => {
-                let blob = blob_shared_vm::from_bytes(c, body.to_vec(), &kind)?;
-                let filename = c.string_rooted(&filename);
-                blob_shared_vm::as_file(c, blob, Some(filename))?
-            }
-            None => c.string_rooted(&String::from_utf8_lossy(body)),
-        };
-        append_entry(c, state, name, value)?;
-        position = body_end + CRLF.len();
+    }
+    (name, filename, kind)
+}
+
+/// A part's value: a File when it has a file name, else its text.
+fn part_value(
+    c: &mut Context<'_>,
+    body: &[u8],
+    filename: Option<String>,
+    kind: &str,
+) -> Result<RootId, RootedError> {
+    match filename {
+        Some(filename) => {
+            let blob = blob_shared_vm::from_bytes(c, body.to_vec(), kind)?;
+            let filename = c.string_rooted(&filename);
+            blob_shared_vm::as_file(c, blob, Some(filename))
+        }
+        None => Ok(c.string_rooted(&String::from_utf8_lossy(body))),
     }
 }
 
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let member: Member = current(c)?;
     match member {
-        Member::Construct => {
-            crate::modules::webstreams_shared_vm::require_new(c, "FormData")?;
-            let form = arg(c, args, 0);
-            if !is_undefined(c, form) {
-                return Err(type_error(
-                    c,
-                    "FormData constructor: Argument 1 could not be converted to: undefined.",
-                ));
-            }
-            initialize(c, this)?;
-            Ok(c.undefined())
-        }
-        Member::Append | Member::Set => {
-            let state = slots(c, this)?;
-            let operation = if member == Member::Append {
-                "append"
-            } else {
-                "set"
-            };
-            required(c, args, 2, &format!("FormData.{operation}"))?;
-            let (name, value) = entry(c, operation, args)?;
-            if member == Member::Append {
-                append_entry(c, state, name, value)?;
-                return Ok(c.undefined());
-            }
-            let wanted = c.to_string(name)?;
-            let mut list = Vec::new();
-            let mut replaced = false;
-            for (existing, existing_value) in entries(c, state)? {
-                if same_name(c, existing, &wanted)? {
-                    if !replaced {
-                        list.push((name, value));
-                        replaced = true;
-                    }
-                } else {
-                    list.push((existing, existing_value));
-                }
-            }
-            if !replaced {
-                list.push((name, value));
-            }
-            set_entries(c, state, &list)?;
-            Ok(c.undefined())
-        }
-        Member::Delete => {
-            let state = slots(c, this)?;
-            required(c, args, 1, "FormData.delete")?;
-            let wanted = usv_string(c, args[0])?;
-            let mut list = Vec::new();
-            for (name, value) in entries(c, state)? {
-                if !same_name(c, name, &wanted)? {
-                    list.push((name, value));
-                }
-            }
-            set_entries(c, state, &list)?;
-            Ok(c.undefined())
-        }
-        Member::Get | Member::GetAll | Member::Has => {
-            let state = slots(c, this)?;
-            let operation = match member {
-                Member::Get => "FormData.get",
-                Member::GetAll => "FormData.getAll",
-                _ => "FormData.has",
-            };
-            required(c, args, 1, operation)?;
-            let wanted = usv_string(c, args[0])?;
-            let mut found = Vec::new();
-            for (name, value) in entries(c, state)? {
-                if same_name(c, name, &wanted)? {
-                    found.push(value);
-                }
-            }
-            Ok(match member {
-                Member::Get => found.first().copied().unwrap_or_else(|| c.null()),
-                Member::GetAll => c.array_rooted(&found)?,
-                _ => c.boolean(!found.is_empty()),
-            })
-        }
+        Member::Construct => construct(c, this, args),
+        Member::Append | Member::Set => append_or_set(c, this, args, member),
+        Member::Delete => delete(c, this, args),
+        Member::Get | Member::GetAll | Member::Has => get_family(c, this, args, member),
         Member::Keys => iterator(c, this, KEYS),
         Member::Values => iterator(c, this, VALUES),
         Member::Entries => iterator(c, this, ENTRY_PAIRS),
-        Member::ForEach => {
-            let state = slots(c, this)?;
-            let callback = arg(c, args, 0);
-            if !c.is_callable_rooted(callback)? {
-                return Err(type_error(
-                    c,
-                    "Failed to execute 'forEach' on 'FormData': parameter 1 is not of type 'Function'.",
-                ));
-            }
-            let receiver = arg(c, args, 1);
-            let mut index = 0;
-            loop {
-                let list = entries(c, state)?;
-                let Some(&(name, value)) = list.get(index) else {
-                    break;
-                };
-                c.call_rooted(callback, receiver, &[value, name, this])?;
-                index += 1;
-            }
-            Ok(c.undefined())
-        }
-        Member::Inspect => {
-            let state = slots(c, this)?;
-            let data = c.object_rooted()?;
-            let mut grouped: Vec<(String, Vec<RootId>)> = Vec::new();
-            for (name, value) in entries(c, state)? {
-                let name = c.to_string(name)?;
-                match grouped.iter_mut().find(|(existing, _)| *existing == name) {
-                    Some((_, values)) => values.push(value),
-                    None => grouped.push((name, vec![value])),
-                }
-            }
-            for (name, values) in grouped {
-                let value = if values.len() == 1 {
-                    values[0]
-                } else {
-                    c.array_rooted(&values)?
-                };
-                let key = c.string_rooted(&name);
-                c.define_data_property_rooted(data, key, value, true, true, true)?;
-            }
-            custom_inspect(c, this, "FormData", data, args)
-        }
-        Member::IteratorNext => {
-            let Some(state) = private_slot::read(c, this, Slot::FormDataIterator)? else {
-                return Err(type_error(
-                    c,
-                    "'next' called on an object that does not implement interface FormData Iterator.",
-                ));
-            };
-            let target = get(c, state, TARGET)?;
-            let target = slots(c, target)?;
-            let list = entries(c, target)?;
-            let index = num(c, state, INDEX)? as usize;
-            let Some(&(name, value)) = list.get(index) else {
-                let undefined = c.undefined();
-                return crate::modules::webstreams_shared_vm::read_result(c, undefined, true);
-            };
-            put_num(c, state, INDEX, (index + 1) as f64)?;
-            let kind = num(c, state, KIND)?;
-            let result = if kind == KEYS {
-                name
-            } else if kind == VALUES {
-                value
-            } else {
-                c.array_rooted(&[name, value])?
-            };
-            crate::modules::webstreams_shared_vm::read_result(c, result, false)
-        }
+        Member::ForEach => for_each(c, this, args),
+        Member::Inspect => inspect(c, this, args),
+        Member::IteratorNext => iterator_next(c, this),
     }
 }

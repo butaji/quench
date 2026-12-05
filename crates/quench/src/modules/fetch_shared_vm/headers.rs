@@ -10,6 +10,18 @@ use crate::modules::webstreams_shared_vm::{
 };
 use quench_runtime::{RootId, RootedError};
 
+#[path = "headers/init.rs"]
+mod init;
+#[path = "headers/operations.rs"]
+mod operations;
+
+use init::NOT_CONVERTIBLE;
+pub(crate) use init::fill;
+use operations::{
+    append_or_set, construct, delete, for_each, get_or_has, get_set_cookie, inspect, iterator,
+    iterator_next,
+};
+
 members!(
     Member,
     "fetchHeaders",
@@ -62,6 +74,9 @@ const VALUE_SEPARATOR: &str = ", ";
 use crate::modules::fetch_shared_vm::form_data::KEYS;
 use crate::modules::fetch_shared_vm::form_data::VALUES;
 const ENTRIES: f64 = 2.0;
+/// A name and a value: the arguments of `append` and `set`, and the length of a HeadersInit
+/// pair.
+const NAME_VALUE_PAIR: usize = 2;
 /// The HTTP whitespace a header value is trimmed of.
 const HTTP_WHITESPACE: [char; 4] = ['\t', '\n', '\r', ' '];
 
@@ -333,214 +348,28 @@ fn sorted_pairs(c: &mut Context<'_>, state: RootId) -> Outcome {
     Ok(pairs)
 }
 
-/// Fills `state` from a HeadersInit (`fill(headers, object)`).
-pub(crate) fn fill(c: &mut Context<'_>, state: RootId, init: RootId) -> Result<(), RootedError> {
-    if is_undefined(c, init) {
-        return Ok(());
-    }
-    if let Some(other) = private_slot::read(c, init, Slot::Headers)? {
-        for (name, value) in sorted(c, other)? {
-            append_raw(c, state, &name, &value)?;
-        }
-        return Ok(());
-    }
-    let not_convertible = "Headers constructor: Argument 1 could not be converted to one of: sequence<sequence<ByteString>>, record<ByteString, ByteString>.";
-    if !c.is_object_rooted(init)? && !c.is_callable_rooted(init)? {
-        return Err(type_error(c, not_convertible));
-    }
-    let global = c.global_root()?;
-    let symbol = get(c, global, "Symbol")?;
-    let iterator_key = get(c, symbol, "iterator")?;
-    let method = c.get_property_rooted(init, iterator_key)?;
-    if !is_nullish(c, method) {
-        let iterator = c.iterator_rooted(init)?;
-        let mut index = 0;
-        while let Some(pair) = c.iterator_step_rooted(&iterator)? {
-            if !c.is_object_rooted(pair)? {
-                let shown =
-                    crate::modules::console_format_shared_vm::inspect(c, pair, Default::default())?;
-                return Err(type_error(
-                    c,
-                    &format!("Headers contructor: init[{index}] ({shown}) is not iterable."),
-                ));
-            }
-            let inner = c.iterator_rooted(pair)?;
-            let mut values = Vec::new();
-            while let Some(value) = c.iterator_step_rooted(&inner)? {
-                values.push(value);
-            }
-            if values.len() != 2 {
-                return Err(type_error(
-                    c,
-                    &format!(
-                        "Headers constructor: expected name/value pair to be length 2, found {}.",
-                        values.len()
-                    ),
-                ));
-            }
-            let (name, value) = checked(c, "Headers.append", values[0], Some(values[1]))?;
-            append_raw(c, state, &name, &value.unwrap_or_default())?;
-            index += 1;
-        }
-        return Ok(());
-    }
-    for key in c.own_keys_rooted(init)? {
-        if c.is_symbol_rooted(key)? {
-            continue;
-        }
-        let enumerable = c.own_property_descriptor_rooted(init, key)?;
-        if is_undefined(c, enumerable)
-            || !crate::modules::webstreams_shared_vm::flag(c, enumerable, "enumerable")?
-        {
-            continue;
-        }
-        let value = c.get_property_rooted(init, key)?;
-        let (name, value) = checked(c, "Headers.append", key, Some(value))?;
-        append_raw(c, state, &name, &value.unwrap_or_default())?;
-    }
-    Ok(())
-}
-
-fn iterator(c: &mut Context<'_>, this: RootId, kind: f64) -> Outcome {
-    slots(c, this)?;
-    let classes = super::classes(c)?;
-    let prototype = get(c, classes, super::table::HEADERS_ITERATOR)?;
-    let object = c.object_rooted()?;
-    c.set_prototype_rooted(object, prototype)?;
-    let kind = c.number(kind);
-    let index = c.number(0.0);
-    let state = record(c, &[TARGET, KIND, INDEX], &[this, kind, index])?;
-    private_slot::write(c, object, Slot::HeadersIterator, state)?;
-    Ok(object)
-}
-
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let member: Member = current(c)?;
     match member {
-        Member::Construct => {
-            crate::modules::webstreams_shared_vm::require_new(c, "Headers")?;
-            let state = initialize(c, this, Guard::None)?;
-            let init = arg(c, args, 0);
-            if c.rooted_value(init).is_some_and(|value| value.is_null()) {
-                return Err(type_error(
-                    c,
-                    "Headers constructor: Argument 1 could not be converted to one of: sequence<sequence<ByteString>>, record<ByteString, ByteString>.",
-                ));
-            }
-            fill(c, state, init)?;
-            Ok(c.undefined())
+        Member::Construct => construct(c, this, args),
+        Member::Append | Member::Set => append_or_set(c, this, args, member),
+        Member::Delete => delete(c, this, args),
+        Member::Get | Member::Has => get_or_has(c, this, args, member),
+        Member::GetSetCookie => get_set_cookie(c, this),
+        Member::Keys | Member::Values | Member::Entries => {
+            iterator(c, this, iteration_kind(member))
         }
-        Member::Append | Member::Set => {
-            let state = slots(c, this)?;
-            let operation = if member == Member::Append {
-                "Headers.append"
-            } else {
-                "Headers.set"
-            };
-            required(c, args, 2, operation)?;
-            let (name, value) = checked(c, operation, args[0], Some(args[1]))?;
-            require_mutable(c, state)?;
-            let value = value.unwrap_or_default();
-            if member == Member::Append {
-                append_raw(c, state, &name, &value)?;
-            } else {
-                set_raw(c, state, &name, &value)?;
-            }
-            Ok(c.undefined())
-        }
-        Member::Delete => {
-            let state = slots(c, this)?;
-            required(c, args, 1, "Headers.delete")?;
-            let (name, _) = checked(c, "Headers.delete", args[0], None)?;
-            require_mutable(c, state)?;
-            delete_raw(c, state, &name.to_ascii_lowercase())?;
-            Ok(c.undefined())
-        }
-        Member::Get | Member::Has => {
-            let state = slots(c, this)?;
-            let operation = if member == Member::Get {
-                "Headers.get"
-            } else {
-                "Headers.has"
-            };
-            required(c, args, 1, operation)?;
-            let (name, _) = checked(c, operation, args[0], None)?;
-            let value = get_raw(c, state, &name)?;
-            Ok(match (member, value) {
-                (Member::Has, value) => c.boolean(value.is_some()),
-                (_, Some(value)) => c.string_rooted(&value),
-                (_, None) => c.null(),
-            })
-        }
-        Member::GetSetCookie => {
-            let state = slots(c, this)?;
-            let cookies = get(c, state, COOKIES)?;
-            let values = c.array_like_values_rooted(cookies)?;
-            c.array_rooted(&values)
-        }
-        Member::Keys => iterator(c, this, KEYS),
-        Member::Values => iterator(c, this, VALUES),
-        Member::Entries => iterator(c, this, ENTRIES),
-        Member::ForEach => {
-            let state = slots(c, this)?;
-            let callback = arg(c, args, 0);
-            if !c.is_callable_rooted(callback)? {
-                return Err(type_error(
-                    c,
-                    "Failed to execute 'forEach' on 'Headers': parameter 1 is not of type 'Function'.",
-                ));
-            }
-            let receiver = arg(c, args, 1);
-            let mut index = 0;
-            loop {
-                let pairs = sorted_pairs(c, state)?;
-                let pairs = c.array_like_values_rooted(pairs)?;
-                let Some(&pair) = pairs.get(index) else { break };
-                let name = get(c, pair, "0")?;
-                let value = get(c, pair, "1")?;
-                c.call_rooted(callback, receiver, &[value, name, this])?;
-                index += 1;
-            }
-            Ok(c.undefined())
-        }
-        Member::Inspect => {
-            let state = slots(c, this)?;
-            let data = c.object_rooted()?;
-            for (name, value) in raw_entries(c, state)? {
-                let value = c.string_rooted(&value);
-                let key = c.string_rooted(&name);
-                c.define_data_property_rooted(data, key, value, true, true, true)?;
-            }
-            custom_inspect(c, this, "Headers", data, args)
-        }
-        Member::IteratorNext => {
-            let Some(state) = private_slot::read(c, this, Slot::HeadersIterator)? else {
-                return Err(type_error(
-                    c,
-                    "'next' called on an object that does not implement interface Headers Iterator.",
-                ));
-            };
-            let target = get(c, state, TARGET)?;
-            let target = slots(c, target)?;
-            let pairs = sorted_pairs(c, target)?;
-            let pairs = c.array_like_values_rooted(pairs)?;
-            let index = num(c, state, INDEX)? as usize;
-            let Some(&pair) = pairs.get(index) else {
-                let undefined = c.undefined();
-                return crate::modules::webstreams_shared_vm::read_result(c, undefined, true);
-            };
-            put_num(c, state, INDEX, (index + 1) as f64)?;
-            let kind = num(c, state, KIND)?;
-            let value = if kind == KEYS {
-                get(c, pair, "0")?
-            } else if kind == VALUES {
-                get(c, pair, "1")?
-            } else {
-                let name = get(c, pair, "0")?;
-                let value = get(c, pair, "1")?;
-                c.array_rooted(&[name, value])?
-            };
-            crate::modules::webstreams_shared_vm::read_result(c, value, false)
-        }
+        Member::ForEach => for_each(c, this, args),
+        Member::Inspect => inspect(c, this, args),
+        Member::IteratorNext => iterator_next(c, this),
+    }
+}
+
+/// The kind a Headers iterator yields: keys, values, or entries for any other member.
+fn iteration_kind(member: Member) -> f64 {
+    match member {
+        Member::Keys => KEYS,
+        Member::Values => VALUES,
+        _ => ENTRIES,
     }
 }

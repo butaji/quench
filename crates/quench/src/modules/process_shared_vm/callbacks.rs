@@ -1,40 +1,25 @@
 //! Shared callbacks and host jobs: calling a shared callback, draining shared jobs and releasing callback roots.
 
+use super::super::async_hook_registry_shared_vm::{HookKind, emit_runtime};
+use super::super::domain_trampoline::LEGACY_CALLBACK_ASYNC_ID;
 use super::*;
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+
+/// What resolving a shared callback's optional slot decided: the call is finished, or it
+/// proceeds on the resolved function (`None`: the callback's own function).
+enum CallbackTarget {
+    Finished(Result<(), String>),
+    Call(Option<RootId>),
+}
 
 pub(super) fn call_shared_callback(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
     program: &quench_runtime::ResidualProgram,
     callback: &crate::modules::shared_event_loop::SharedCallback,
 ) -> Result<(), String> {
-    let resolved = if let Some(key) = callback
-        .execution
-        .as_ref()
-        .and_then(|e| e.optional_callback)
-    {
-        let resolver = runtime
-            .host_function(crate::host::shared_vm::operation!(
-                "nativeOptionalCallbackSlot",
-            ))
-            .map_err(|e| e.to_string())?;
-        let result = runtime.call_rooted(resolver, callback.receiver, &[key]);
-        runtime.release_root(resolver);
-        match result {
-            Ok(value) => {
-                if runtime
-                    .rooted_value(value)
-                    .is_some_and(|v| v.is_undefined())
-                {
-                    runtime.release_root(value);
-                    return Ok(());
-                }
-                Some(value)
-            }
-            Err(error) => return route_callback_failure(runtime, program, error),
-        }
-    } else {
-        None
+    let resolved = match resolve_callback_target(runtime, program, callback)? {
+        CallbackTarget::Finished(result) => return result,
+        CallbackTarget::Call(resolved) => resolved,
     };
     let actual_callback = resolved.unwrap_or(callback.callback);
     let shared = runtime.host_mut().shared_state();
@@ -45,35 +30,106 @@ pub(super) fn call_shared_callback(
             execution.resource,
         )
     });
-    let before = match &callback.execution {
-        Some(execution)
-            if execution.id != super::super::domain_trampoline::LEGACY_CALLBACK_ASYNC_ID =>
-        {
-            super::super::async_hook_registry_shared_vm::emit_runtime(
-                runtime,
-                super::super::async_hook_registry_shared_vm::HookKind::Before,
-                execution.id,
-            )
+    let called = emit_callback_hook(runtime, callback, HookKind::Before)
+        .and_then(|()| invoke_callback(runtime, callback, actual_callback));
+    let result = settle_callback_call(runtime, program, called);
+    let result =
+        result.and_then(
+            |()| match emit_callback_hook(runtime, callback, HookKind::After) {
+                Ok(()) => Ok(()),
+                Err(error) => route_callback_failure(runtime, program, error),
+            },
+        );
+    drop(scope);
+    if let Some(root) = resolved {
+        runtime.release_root(root);
+    }
+    result
+}
+
+/// Resolves the optional callback slot of a shared callback. An undefined slot finishes the
+/// callback without calling it; a failing resolver routes its failure.
+fn resolve_callback_target(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    callback: &crate::modules::shared_event_loop::SharedCallback,
+) -> Result<CallbackTarget, String> {
+    let Some(key) = callback
+        .execution
+        .as_ref()
+        .and_then(|e| e.optional_callback)
+    else {
+        return Ok(CallbackTarget::Call(None));
+    };
+    let resolver = runtime
+        .host_function(crate::host::shared_vm::operation!(
+            "nativeOptionalCallbackSlot",
+        ))
+        .map_err(|e| e.to_string())?;
+    let result = runtime.call_rooted(resolver, callback.receiver, &[key]);
+    runtime.release_root(resolver);
+    match result {
+        Ok(value) => {
+            if runtime
+                .rooted_value(value)
+                .is_some_and(|v| v.is_undefined())
+            {
+                runtime.release_root(value);
+                return Ok(CallbackTarget::Finished(Ok(())));
+            }
+            Ok(CallbackTarget::Call(Some(value)))
+        }
+        Err(error) => Ok(CallbackTarget::Finished(route_callback_failure(
+            runtime, program, error,
+        ))),
+    }
+}
+
+/// Emits one of the callback's async hooks, except for the legacy trampoline's execution.
+fn emit_callback_hook(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    callback: &crate::modules::shared_event_loop::SharedCallback,
+    kind: HookKind,
+) -> Result<(), RootedError> {
+    match &callback.execution {
+        Some(execution) if execution.id != LEGACY_CALLBACK_ASYNC_ID => {
+            emit_runtime(runtime, kind, execution.id)
         }
         Some(_) | None => Ok(()),
-    };
-    let called = before.and_then(|()| {
-        if callback.execution.as_ref().is_some_and(|execution| {
-            execution.id == super::super::domain_trampoline::LEGACY_CALLBACK_ASYNC_ID
-        }) {
-            let dispatch = runtime
-                .host_function(crate::host::shared_vm::operation!("domainTrampolineCall"))?;
-            let mut arguments = Vec::with_capacity(callback.args.len() + 1);
-            arguments.push(actual_callback);
-            arguments.extend_from_slice(&callback.args);
-            let result = runtime.call_rooted(dispatch, callback.receiver, &arguments);
-            runtime.release_root(dispatch);
-            result
-        } else {
-            runtime.call_rooted(actual_callback, callback.receiver, &callback.args)
-        }
-    });
-    let result = match called {
+    }
+}
+
+/// Calls the callback's function: through the domain trampoline for the legacy execution,
+/// directly otherwise.
+fn invoke_callback(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    callback: &crate::modules::shared_event_loop::SharedCallback,
+    actual_callback: RootId,
+) -> Result<RootId, RootedError> {
+    let legacy = callback
+        .execution
+        .as_ref()
+        .is_some_and(|execution| execution.id == LEGACY_CALLBACK_ASYNC_ID);
+    if !legacy {
+        return runtime.call_rooted(actual_callback, callback.receiver, &callback.args);
+    }
+    let dispatch =
+        runtime.host_function(crate::host::shared_vm::operation!("domainTrampolineCall"))?;
+    let mut arguments = Vec::with_capacity(callback.args.len() + 1);
+    arguments.push(actual_callback);
+    arguments.extend_from_slice(&callback.args);
+    let result = runtime.call_rooted(dispatch, callback.receiver, &arguments);
+    runtime.release_root(dispatch);
+    result
+}
+
+/// Releases a finished call's value, or records a failure's exception and routes it.
+fn settle_callback_call(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    called: Result<RootId, RootedError>,
+) -> Result<(), String> {
+    match called {
         Ok(value) => {
             runtime.release_root(value);
             Ok(())
@@ -86,27 +142,7 @@ pub(super) fn call_shared_callback(
             // after that handler completes does the after hook/pop run.
             route_callback_failure(runtime, program, error)
         }
-    };
-    let result = result.and_then(|()| match &callback.execution {
-        Some(execution)
-            if execution.id != super::super::domain_trampoline::LEGACY_CALLBACK_ASYNC_ID =>
-        {
-            match super::super::async_hook_registry_shared_vm::emit_runtime(
-                runtime,
-                super::super::async_hook_registry_shared_vm::HookKind::After,
-                execution.id,
-            ) {
-                Ok(()) => Ok(()),
-                Err(error) => route_callback_failure(runtime, program, error),
-            }
-        }
-        Some(_) | None => Ok(()),
-    });
-    drop(scope);
-    if let Some(root) = resolved {
-        runtime.release_root(root);
     }
-    result
 }
 
 pub(super) fn drain_shared_jobs(
@@ -116,20 +152,8 @@ pub(super) fn drain_shared_jobs(
 ) -> Result<(), String> {
     let process_control = shared_state.borrow().process_control.clone();
     loop {
-        if process_control.requested_exit_code().is_some() {
+        if drain_next_ticks(runtime, program, shared_state, &process_control)? {
             return Ok(());
-        }
-        loop {
-            let callback = { shared_state.borrow_mut().scheduler.take_shared_next_tick() };
-            let Some(callback) = callback else {
-                break;
-            };
-            runtime.with_native_stack_frame("process.processTicksAndRejections", |runtime| {
-                invoke_async_callback(runtime, program, callback)
-            })?;
-            if process_control.requested_exit_code().is_some() {
-                return Ok(());
-            }
         }
         run_host_jobs_with_uncaught(runtime, program)?;
         // An async callback can wrap the host's exit completion in a rejected
@@ -141,56 +165,102 @@ pub(super) fn drain_shared_jobs(
         if shared_state.borrow().scheduler.has_shared_next_ticks() {
             continue;
         }
-        loop {
-            let handled = runtime.take_promise_rejection_handled_events();
-            if handled.is_empty() {
-                break;
-            }
-            dispatch_promise_rejection_batch(runtime, program, handled)?;
-        }
+        dispatch_handled_rejections(runtime, program)?;
         let unhandled = runtime.take_promise_rejection_unhandled_events();
         if unhandled.is_empty() {
-            runtime.clear_kept_objects();
-            let hooks: Vec<_> = runtime
-                .host_mut()
-                .shared_state()
-                .borrow()
-                .armed_hooks()
-                .collect();
-            for hooks in hooks {
-                (hooks.prune)(runtime);
-            }
-            super::super::zlib_native_shared_vm::prune(runtime);
-            super::super::fs_watch_shared_vm::prune(runtime);
-            #[cfg(quench_icu)]
-            super::super::icu_binding_shared_vm::prune(runtime);
-            super::super::net_reference_shared_vm::prune(runtime);
-            super::super::contextify_shared_vm::prune(runtime);
-            super::super::serdes_shared_vm::prune(runtime)
-                .map_err(|error| rooted_error_message(runtime, program, error))?;
-            let epoch = runtime.collection_epoch();
-            let prune_promises = {
-                let shared = runtime.host_mut().shared_state();
-                let state = shared.borrow();
-                // The prune records the epoch it ran at.
-                !state.async_hooks.promise_resources.is_empty()
-                    && state.async_hooks.promise_resources_pruned_epoch != epoch
-            };
-            if prune_promises {
-                let prune = runtime
-                    .host_function(crate::host::shared_vm::operation!("asyncPromisePrune"))
-                    .map_err(|error| rooted_error_message(runtime, program, error))?;
-                let result = runtime.call_rooted(prune, prune, &[]);
-                runtime.release_root(prune);
-                let result =
-                    result.map_err(|error| rooted_error_message(runtime, program, error))?;
-                runtime.release_root(result);
-            }
-            super::super::fs_stat_watch_shared_vm::prune(runtime);
-            return Ok(());
+            return settle_idle_state(runtime, program);
         }
         dispatch_promise_rejection_batch(runtime, program, unhandled)?;
     }
+}
+
+/// Runs the next-tick queue until it is empty; `true` when termination was requested first.
+fn drain_next_ticks(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+    process_control: &crate::modules::process_state::ProcessControl,
+) -> Result<bool, String> {
+    loop {
+        if process_control.requested_exit_code().is_some() {
+            return Ok(true);
+        }
+        let callback = { shared_state.borrow_mut().scheduler.take_shared_next_tick() };
+        let Some(callback) = callback else {
+            return Ok(false);
+        };
+        runtime.with_native_stack_frame("process.processTicksAndRejections", |runtime| {
+            invoke_async_callback(runtime, program, callback)
+        })?;
+    }
+}
+
+/// Dispatches handled-rejection events until none are queued.
+fn dispatch_handled_rejections(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+) -> Result<(), String> {
+    loop {
+        let handled = runtime.take_promise_rejection_handled_events();
+        if handled.is_empty() {
+            return Ok(());
+        }
+        dispatch_promise_rejection_batch(runtime, program, handled)?;
+    }
+}
+
+/// Once no work is queued: prunes the state that nothing pending can still reach.
+fn settle_idle_state(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+) -> Result<(), String> {
+    runtime.clear_kept_objects();
+    let hooks: Vec<_> = runtime
+        .host_mut()
+        .shared_state()
+        .borrow()
+        .armed_hooks()
+        .collect();
+    for hooks in hooks {
+        (hooks.prune)(runtime);
+    }
+    super::super::zlib_native_shared_vm::prune(runtime);
+    super::super::fs_watch_shared_vm::prune(runtime);
+    #[cfg(quench_icu)]
+    super::super::icu_binding_shared_vm::prune(runtime);
+    super::super::net_reference_shared_vm::prune(runtime);
+    super::super::contextify_shared_vm::prune(runtime);
+    super::super::serdes_shared_vm::prune(runtime)
+        .map_err(|error| rooted_error_message(runtime, program, error))?;
+    prune_promise_resources(runtime, program)?;
+    super::super::fs_stat_watch_shared_vm::prune(runtime);
+    Ok(())
+}
+
+/// Prunes the promise resources once per collection epoch, when any are retained.
+fn prune_promise_resources(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+) -> Result<(), String> {
+    let epoch = runtime.collection_epoch();
+    let prune_promises = {
+        let shared = runtime.host_mut().shared_state();
+        let state = shared.borrow();
+        // The prune records the epoch it ran at.
+        !state.async_hooks.promise_resources.is_empty()
+            && state.async_hooks.promise_resources_pruned_epoch != epoch
+    };
+    if !prune_promises {
+        return Ok(());
+    }
+    let prune = runtime
+        .host_function(crate::host::shared_vm::operation!("asyncPromisePrune"))
+        .map_err(|error| rooted_error_message(runtime, program, error))?;
+    let result = runtime.call_rooted(prune, prune, &[]);
+    runtime.release_root(prune);
+    let result = result.map_err(|error| rooted_error_message(runtime, program, error))?;
+    runtime.release_root(result);
+    Ok(())
 }
 
 /// Event-loop source delivery through a host operation that runs one pending completion

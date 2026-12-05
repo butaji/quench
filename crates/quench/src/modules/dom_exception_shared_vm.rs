@@ -141,22 +141,7 @@ pub(crate) fn constructor(
         to_dom_string(c, message)?
     };
     let options = arg(c, args, 1);
-    let name = if c
-        .rooted_value(options)
-        .is_some_and(|value| value.is_undefined())
-    {
-        c.string_rooted(DEFAULT_NAME)
-    } else if c.is_object_rooted(options)? && !c.is_callable_rooted(options)? {
-        let cause_key = c.string_rooted("cause");
-        if c.has_property_rooted(options, cause_key)? {
-            let cause = c.get_property_rooted(options, cause_key)?;
-            c.define_data_property_rooted(receiver, cause_key, cause, true, false, true)?;
-        }
-        let name = get(c, options, NAME)?;
-        to_dom_string(c, name)?
-    } else {
-        to_dom_string(c, options)?
-    };
+    let name = name_from_options(c, receiver, options)?;
     let state = c.null_object_rooted()?;
     put(c, state, NAME, name)?;
     put(c, state, MESSAGE, message)?;
@@ -166,6 +151,30 @@ pub(crate) fn constructor(
     let capture = get(c, error, "captureStackTrace")?;
     c.call_rooted(capture, error, &[receiver])?;
     Ok(c.undefined())
+}
+
+/// The `name` an options argument gives: the default for `undefined`; for an object, its `name`
+/// and a `cause` copied onto `receiver`; anything else as text.
+fn name_from_options(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    options: RootId,
+) -> Result<RootId, RootedError> {
+    if c.rooted_value(options)
+        .is_some_and(|value| value.is_undefined())
+    {
+        return Ok(c.string_rooted(DEFAULT_NAME));
+    }
+    if !c.is_object_rooted(options)? || c.is_callable_rooted(options)? {
+        return to_dom_string(c, options);
+    }
+    let cause_key = c.string_rooted("cause");
+    if c.has_property_rooted(options, cause_key)? {
+        let cause = c.get_property_rooted(options, cause_key)?;
+        c.define_data_property_rooted(receiver, cause_key, cause, true, false, true)?;
+    }
+    let name = get(c, options, NAME)?;
+    to_dom_string(c, name)
 }
 
 /// The `name`, `message` and `code` getters.

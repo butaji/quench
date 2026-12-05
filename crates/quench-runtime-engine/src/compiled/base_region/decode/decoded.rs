@@ -58,10 +58,12 @@ pub(crate) struct HolderArms {
 impl HolderArms {
     /// The most receivers a read compares: the entries a site's cache holds.
     pub(crate) const MAX: usize = 4;
+    /// The fewest receivers a polymorphic read compares: one receiver is a monomorphic read.
+    const MIN: usize = 2;
 
-    /// `arms` as a read's receivers: none where there are fewer than two or more than `MAX`.
+    /// `arms` as a read's receivers: none where there are fewer than `MIN` or more than `MAX`.
     pub(crate) fn of(arms: &[HolderArm]) -> Option<Self> {
-        (2..=Self::MAX).contains(&arms.len()).then(|| {
+        (Self::MIN..=Self::MAX).contains(&arms.len()).then(|| {
             let mut all = [arms[0]; Self::MAX];
             all[..arms.len()].copy_from_slice(arms);
             Self { arms: all, len: arms.len() as u8 }
@@ -176,6 +178,47 @@ pub(crate) struct Decoded {
 }
 
 impl Decoded {
+    /// The row with no operand, fact or flag set: the base each constructor fills in.
+    const UNRECORDED: Self = Self {
+        kind: Kind::Move,
+        dst: None,
+        also: None,
+        a: None,
+        b: None,
+        target: None,
+        heap: None,
+        base: None,
+        hole: 0,
+        atom: None,
+        folded: None,
+        holder_arms: None,
+        class_read: false,
+        step: None,
+        packed: None,
+        checked: false,
+        completes: false,
+        instanceof: None,
+        global: None,
+        lexical: None,
+        add: None,
+        name: None,
+        slot: None,
+        ic: None,
+        declined: None,
+        holder: None,
+        typed: None,
+        cell: None,
+        proven: false,
+        flat: false,
+        relies: false,
+        admitted: false,
+        recheck: false,
+        generic: false,
+        int_a: false,
+        int_b: false,
+        own_step: None,
+    };
+
     pub(crate) fn number(
         kind: Kind,
         dst: Option<Register>,
@@ -186,41 +229,10 @@ impl Decoded {
         Self {
             kind,
             dst,
-            also: None,
             a,
             b,
             target,
-            heap: None,
-            base: None,
-            hole: 0,
-            atom: None,
-            folded: None,
-            holder_arms: None,
-            class_read: false,
-            step: None,
-            packed: None,
-            checked: false,
-            completes: false,
-            instanceof: None,
-            global: None,
-            lexical: None,
-            add: None,
-            name: None,
-            slot: None,
-            ic: None,
-            declined: None,
-            holder: None,
-            typed: None,
-            cell: None,
-            proven: false,
-            flat: false,
-            relies: false,
-            admitted: false,
-            recheck: false,
-            generic: false,
-            int_a: false,
-            int_b: false,
-            own_step: None,
+            ..Self::UNRECORDED
         }
     }
 

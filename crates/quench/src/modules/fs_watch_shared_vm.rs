@@ -7,9 +7,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 
 pub(crate) mod facade;
+mod filters;
 mod kernel;
 pub(crate) mod promise;
 pub(crate) mod recursive;
+pub(crate) use filters::{ignore, ignore_pattern, ignore_regexp};
 use kernel::{EventKind, WatchDescriptor};
 
 const FIRST_WATCH_ID: u64 = 1;
@@ -320,81 +322,6 @@ fn ignore_matcher(context: &mut NativeContext<'_>, value: RootId) -> Result<Root
         .host_function_with_data(crate::host::shared_vm::operation!("fsWatchIgnore"), array)?;
     Ok(native)
 }
-pub(crate) fn ignore(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let array = context.host_function_data()?;
-    let filename = args.first().copied().unwrap_or_else(|| context.undefined());
-    let mut index = 0;
-    loop {
-        let length = get(context, array, "length")?;
-        let length = context
-            .rooted_value(length)
-            .and_then(Value::as_number)
-            .unwrap_or(0.0) as usize;
-        if index >= length {
-            return Ok(context.boolean(false));
-        }
-        let key = context.string_rooted(&index.to_string());
-        let callback = context.get_property_rooted(array, key)?;
-        let matched = context.call_rooted(callback, array, &[filename])?;
-        if context.truthy_rooted(matched)? {
-            return Ok(context.boolean(true));
-        }
-        index += 1;
-    }
-}
-pub(crate) fn ignore_pattern(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let data = context.host_function_data()?;
-    let filename = args.first().copied().unwrap_or_else(|| context.undefined());
-    let filename = context.to_string(filename)?;
-    let basename = get(context, data, "basename")?;
-    let candidate = if context.truthy_rooted(basename)? {
-        filename.rsplit('/').next().unwrap_or(&filename)
-    } else {
-        &filename
-    };
-    let dot = get(context, data, "dot")?;
-    if candidate.starts_with('.') && !context.truthy_rooted(dot)? {
-        return Ok(context.boolean(false));
-    }
-    let regexp = get(context, data, "regexp")?;
-    let state = node_state(context);
-    let api = state
-        .borrow()
-        .fs_watch
-        .api
-        .ok_or_else(|| RootedError::host("watch API missing"))?;
-    let exec = get(context, api, "regexpExec")?;
-    let candidate = context.string_rooted(candidate);
-    let result = context.call_rooted(exec, regexp, &[candidate])?;
-    Ok(context.boolean(!is_nullish(context, result)))
-}
-
-pub(crate) fn ignore_regexp(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let regexp = context.host_function_data()?;
-    let state = node_state(context);
-    let api = state
-        .borrow()
-        .fs_watch
-        .api
-        .ok_or_else(|| RootedError::host("watch API missing"))?;
-    let exec = get(context, api, "regexpExec")?;
-    let filename = args.first().copied().unwrap_or_else(|| context.undefined());
-    let result = context.call_rooted(exec, regexp, &[filename])?;
-    Ok(context.boolean(!is_nullish(context, result)))
-}
-
 pub(super) fn path(
     context: &mut NativeContext<'_>,
     value: RootId,

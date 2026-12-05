@@ -132,32 +132,42 @@ mod platform {
                 let sequence = SEQUENCE.try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
                     value.checked_add(1)
                 });
-                if let Ok(sequence) = sequence {
-                    let mut record = [0; RECORD_WIDTH];
-                    record[..SIGNAL_WIDTH].copy_from_slice(&signal.to_ne_bytes());
-                    record[SIGNAL_WIDTH..].copy_from_slice(&sequence.to_ne_bytes());
-                    loop {
-                        let written = libc::write(fd, record.as_ptr().cast(), record.len());
-                        if written == record.len() as isize {
-                            break;
-                        }
-                        if written < 0 && *errno == libc::EINTR {
-                            continue;
-                        }
-                        if let Some(index) =
-                            SIGNALS.iter().position(|(_, number)| *number == signal)
-                        {
-                            OVERFLOW[index].fetch_max(sequence, Ordering::Relaxed);
-                        }
-                        break;
-                    }
-                } else {
-                    SEQUENCE_EXHAUSTED.store(true, Ordering::Release);
+                match sequence {
+                    Ok(sequence) => write_arrival_record(fd, signal, sequence, errno),
+                    Err(_) => SEQUENCE_EXHAUSTED.store(true, Ordering::Release),
                 }
             }
             *errno = saved_errno;
         }
         ACTIVE_HANDLERS.fetch_sub(1, Ordering::Release);
+    }
+
+    /// Writes one arrival record without blocking. A record the pipe cannot take is kept in
+    /// the overflow table for its signal. Runs in the signal handler.
+    fn write_arrival_record(
+        fd: RawFd,
+        signal: libc::c_int,
+        sequence: u64,
+        errno: *mut libc::c_int,
+    ) {
+        let mut record = [0; RECORD_WIDTH];
+        record[..SIGNAL_WIDTH].copy_from_slice(&signal.to_ne_bytes());
+        record[SIGNAL_WIDTH..].copy_from_slice(&sequence.to_ne_bytes());
+        loop {
+            // SAFETY: `record` is a live buffer of `record.len()` bytes for the call.
+            let written = unsafe { libc::write(fd, record.as_ptr().cast(), record.len()) };
+            if written == record.len() as isize {
+                break;
+            }
+            // SAFETY: `errno` is this thread's errno location, valid during the handler.
+            if written < 0 && unsafe { *errno } == libc::EINTR {
+                continue;
+            }
+            if let Some(index) = SIGNALS.iter().position(|(_, number)| *number == signal) {
+                OVERFLOW[index].fetch_max(sequence, Ordering::Relaxed);
+            }
+            break;
+        }
     }
 
     struct Subscriber {

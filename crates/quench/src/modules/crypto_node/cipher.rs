@@ -1,13 +1,27 @@
 //! `Cipheriv` and `Decipheriv`, `getCiphers()` and `getCipherInfo()`.
 
 use super::errors::{self, CryptoError};
-use super::{Class, Members, Native, attach, construct_if_called, define_methods, with_variant};
-use crate::modules::js::{Context, Outcome, arg, get, put};
+use super::{Class, Native, attach, construct_if_called, with_variant};
+use crate::modules::js::{Context, Outcome, arg, put};
 use crate::modules::string_decoder_codec::{self as decoder, DecoderState, Layout};
 use foreign_types::ForeignTypeRef;
 use openssl::cipher::{Cipher, CipherRef};
-use openssl::cipher_ctx::CipherCtx;
 use quench_runtime::{RootId, RootedError};
+
+#[path = "cipher/classes.rs"]
+mod classes;
+#[path = "cipher/info.rs"]
+mod info;
+#[path = "cipher/init.rs"]
+mod init;
+#[path = "cipher/operation.rs"]
+mod operation;
+
+pub(crate) use classes::build;
+pub(crate) use info::{get_cipher_info, get_ciphers};
+use init::{auth_tag_error, initialize, uint_option};
+pub(crate) use operation::CipherState;
+use operation::{TagState, UpdateError};
 
 /// `EVP_CIPH_*_MODE` and the AEAD flag, from openssl/evp.h.
 mod mode {
@@ -63,257 +77,16 @@ fn is_chacha20_poly1305(cipher: &CipherRef) -> bool {
     cipher.nid() == openssl::nid::Nid::CHACHA20_POLY1305
 }
 
-/// Where an AEAD decipher's expected tag is.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TagState {
-    Unknown,
-    Known,
-    PassedToOpenSsl,
+/// The index of a canonical encoding name in the shared decoder's table.
+fn encoding_index(name: &str) -> Option<usize> {
+    super::canonical_encoding(name).and_then(|canonical| {
+        decoder::ENCODINGS
+            .iter()
+            .position(|known| *known == canonical)
+    })
 }
 
-enum Lifecycle {
-    Active(CipherCtx),
-    Finalized,
-}
-
-/// One cipher or decipher operation.
-pub(crate) struct CipherState {
-    lifecycle: Lifecycle,
-    decrypt: bool,
-    mode: u64,
-    aead: bool,
-    tag_length: Option<usize>,
-    tag: [u8; MAX_TAG_LENGTH],
-    tag_state: TagState,
-    max_message_size: usize,
-    pending_auth_failed: bool,
-    /// The output decoder `update`/`final` share once given an encoding.
-    decoder: Option<DecoderState>,
-}
-
-/// What failed in `update` (Node's `kErrorState`/`kErrorMessageSize`).
-enum UpdateError {
-    State,
-    MessageSize,
-    OpenSsl(openssl::error::ErrorStack),
-}
-
-impl CipherState {
-    fn is_active(&self) -> bool {
-        matches!(self.lifecycle, Lifecycle::Active(_))
-    }
-
-    fn active_mut(&mut self) -> Option<&mut CipherCtx> {
-        match &mut self.lifecycle {
-            Lifecycle::Active(context) => Some(context),
-            Lifecycle::Finalized => None,
-        }
-    }
-
-    fn take_active(&mut self) -> Option<CipherCtx> {
-        match std::mem::replace(&mut self.lifecycle, Lifecycle::Finalized) {
-            Lifecycle::Active(context) => Some(context),
-            Lifecycle::Finalized => None,
-        }
-    }
-
-    fn pass_tag(&mut self) -> bool {
-        if self.tag_state != TagState::Known {
-            return true;
-        }
-        let length = self.tag_length.unwrap_or(MAX_TAG_LENGTH);
-        let Lifecycle::Active(context) = &mut self.lifecycle else {
-            return false;
-        };
-        let passed = context.set_tag(&self.tag[..length]).is_ok();
-        self.tag_state = TagState::PassedToOpenSsl;
-        passed
-    }
-
-    fn update(&mut self, input: &[u8]) -> Result<Vec<u8>, UpdateError> {
-        if !self.is_active() {
-            return Err(UpdateError::State);
-        }
-        if self.mode == mode::CCM && input.len() > self.max_message_size {
-            return Err(UpdateError::MessageSize);
-        }
-        if self.decrypt && self.aead {
-            self.pass_tag();
-        }
-        let context = self.active_mut().ok_or(UpdateError::State)?;
-        let mut output = Vec::new();
-        match context.cipher_update_vec(input, &mut output) {
-            Ok(_) => Ok(output),
-            Err(_) if self.decrypt && self.mode == mode::CCM => {
-                self.pending_auth_failed = true;
-                Ok(output)
-            }
-            Err(stack) => Err(UpdateError::OpenSsl(stack)),
-        }
-    }
-
-    /// `final()`: the remaining output, or the OpenSSL errors of the failure (possibly none).
-    fn finish(&mut self) -> Result<Vec<u8>, openssl::error::ErrorStack> {
-        if self.decrypt && self.aead {
-            self.pass_tag();
-        }
-        let mut context = self
-            .take_active()
-            .ok_or_else(openssl::error::ErrorStack::get)?;
-        let mut output = Vec::new();
-        if self.decrypt && self.mode == mode::CCM {
-            return if self.pending_auth_failed {
-                Err(openssl::error::ErrorStack::get())
-            } else {
-                Ok(output)
-            };
-        }
-        context.cipher_final_vec(&mut output)?;
-        if !self.decrypt && self.aead {
-            let length = *self.tag_length.get_or_insert(MAX_TAG_LENGTH);
-            context.tag(&mut self.tag[..length])?;
-        }
-        Ok(output)
-    }
-}
-
-/// `options[name]`, which must be an unsigned 32-bit integer when present.
-fn uint_option(
-    c: &mut Context<'_>,
-    options: RootId,
-    name: &str,
-) -> Result<Option<usize>, RootedError> {
-    let value = super::option(c, options, name)?;
-    if super::is_undefined(c, value) {
-        return Ok(None);
-    }
-    let valid = c
-        .rooted_value(value)
-        .and_then(|value| value.as_number())
-        .filter(|number| number.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(number));
-    match valid {
-        Some(number) => Ok(Some(number as usize)),
-        None => Err(errors::invalid_value(
-            c,
-            value,
-            &format!("options.{name}"),
-            "is invalid",
-        )),
-    }
-}
-
-fn auth_tag_error(c: &mut Context<'_>, message: String) -> RootedError {
-    errors::throw(c, CryptoError::InvalidAuthTag(message))
-}
-
-/// Node's `CipherBase::InitIv`: fetch the cipher, check the key, nonce and tag lengths.
-fn initialize(
-    c: &mut Context<'_>,
-    name: &str,
-    key: &[u8],
-    iv: Option<&[u8]>,
-    tag_length: Option<usize>,
-    decrypt: bool,
-) -> Result<CipherState, RootedError> {
-    let Some(cipher) = cipher_by_name(name) else {
-        return Err(errors::throw(c, CryptoError::UnknownCipher));
-    };
-    let expected_iv = cipher.iv_length();
-    let aead = is_aead(&cipher);
-    let iv = iv.unwrap_or_default();
-    let has_iv = !iv.is_empty();
-    let mode = cipher_mode(&cipher);
-    if (!has_iv && expected_iv != 0) || (!aead && has_iv && iv.len() != expected_iv) {
-        return Err(errors::throw(c, CryptoError::InvalidIv));
-    }
-    if is_chacha20_poly1305(&cipher) && iv.len() > CHACHA20_POLY1305_MAX_IV_LENGTH {
-        return Err(errors::throw(c, CryptoError::InvalidIv));
-    }
-    let openssl_error = |c: &mut Context<'_>, stack| errors::openssl(c, stack);
-    let mut context = CipherCtx::new().map_err(|stack| openssl_error(c, stack))?;
-    let initialized = if decrypt {
-        context.decrypt_init(Some(&cipher), None, None)
-    } else {
-        context.encrypt_init(Some(&cipher), None, None)
-    };
-    initialized.map_err(|stack| openssl_error(c, stack))?;
-    if mode == mode::WRAP {
-        // SAFETY: the context is live; wrap modes must be allowed before use.
-        unsafe {
-            openssl_sys::EVP_CIPHER_CTX_set_flags(
-                context.as_ptr(),
-                openssl_sys::EVP_CIPHER_CTX_FLAG_WRAP_ALLOW,
-            )
-        };
-    }
-    if key.len() != cipher.key_length() && context.set_key_length(key.len()).is_err() {
-        return Err(errors::throw(c, CryptoError::InvalidKeyLength));
-    }
-    let mut state = CipherState {
-        lifecycle: Lifecycle::Finalized,
-        decrypt,
-        mode,
-        aead,
-        tag_length: None,
-        tag: [0; MAX_TAG_LENGTH],
-        tag_state: TagState::Unknown,
-        max_message_size: i32::MAX as usize,
-        pending_auth_failed: false,
-        decoder: None,
-    };
-    if aead {
-        if context.set_iv_length(iv.len()).is_err() {
-            return Err(errors::throw(c, CryptoError::InvalidIv));
-        }
-        if mode == mode::GCM {
-            if let Some(length) = tag_length {
-                if !is_valid_gcm_tag_length(length) {
-                    return Err(auth_tag_error(
-                        c,
-                        format!("Invalid authentication tag length: {length}"),
-                    ));
-                }
-                state.tag_length = Some(length);
-            }
-        } else {
-            let length = match tag_length {
-                Some(length) => length,
-                None if is_chacha20_poly1305(&cipher) => CHACHA20_POLY1305_TAG_LENGTH,
-                None => {
-                    return Err(auth_tag_error(
-                        c,
-                        format!("authTagLength required for {name}"),
-                    ));
-                }
-            };
-            if context.set_tag_length(length).is_err() {
-                return Err(auth_tag_error(
-                    c,
-                    format!("Invalid authentication tag length: {length}"),
-                ));
-            }
-            state.tag_length = Some(length);
-            if mode == mode::CCM {
-                for (nonce, limit) in CCM_NONCE_MESSAGE_LIMITS {
-                    if iv.len() == nonce {
-                        state.max_message_size = limit;
-                    }
-                }
-            }
-        }
-    }
-    let keyed = if decrypt {
-        context.decrypt_init(None, Some(key), Some(iv))
-    } else {
-        context.encrypt_init(None, Some(key), Some(iv))
-    };
-    if keyed.is_err() {
-        return Err(errors::throw(c, CryptoError::InvalidKeyLength));
-    }
-    state.lifecycle = Lifecycle::Active(context);
-    Ok(state)
-}
-
+/// `new Cipheriv(algorithm, key, iv[, options])`.
 fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId], decrypt: bool) -> Outcome {
     let class = if decrypt {
         Class::Decipheriv
@@ -380,11 +153,7 @@ fn output(
         Some(name) if c.truthy_rooted(encoding)? && name != "buffer" => name,
         _ => return super::buffer(c, bytes),
     };
-    let Some(index) = super::canonical_encoding(&name).and_then(|canonical| {
-        decoder::ENCODINGS
-            .iter()
-            .position(|known| *known == canonical)
-    }) else {
+    let Some(index) = encoding_index(&name) else {
         return Err(errors::throw(c, CryptoError::UnknownEncoding(name)));
     };
     let units = state(c, this, |state| {
@@ -502,10 +271,7 @@ pub(crate) fn set_auth_tag(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     let (tag, encoding) = (arg(c, args, 0), arg(c, args, 1));
     let tag = super::binary_like(c, tag, "buffer", encoding)?;
     let ready = state(c, this, |state| {
-        state.is_active()
-            && state.aead
-            && state.decrypt
-            && state.tag_state == TagState::Unknown
+        state.is_active() && state.aead && state.decrypt && state.tag_state == TagState::Unknown
     })?;
     if !ready {
         return Err(errors::throw(
@@ -604,75 +370,6 @@ pub(crate) fn flush(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
     Ok(undefined)
 }
 
-/// The methods both classes share, and each one's own.
-const SHARED_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 5] = [
-    (
-        "_transform",
-        crate::host::shared_vm::marked_operation!("cryptoCipherTransform"),
-    ),
-    (
-        "_flush",
-        crate::host::shared_vm::marked_operation!("cryptoCipherFlush"),
-    ),
-    (
-        "update",
-        crate::host::shared_vm::marked_operation!("cryptoCipherUpdate"),
-    ),
-    (
-        "final",
-        crate::host::shared_vm::marked_operation!("cryptoCipherFinal"),
-    ),
-    (
-        "setAutoPadding",
-        crate::host::shared_vm::marked_operation!("cryptoCipherSetAutoPadding"),
-    ),
-];
-
-pub(crate) fn build(
-    c: &mut Context<'_>,
-    lazy: RootId,
-) -> Result<Vec<(Class, RootId)>, RootedError> {
-    let mut classes = Vec::new();
-    for (class, operation, name, own) in [
-        (
-            Class::Cipheriv,
-            crate::host::shared_vm::marked_operation!("cryptoCipheriv"),
-            "Cipheriv",
-            (
-                "getAuthTag",
-                crate::host::shared_vm::marked_operation!("cryptoCipherGetAuthTag"),
-            ),
-        ),
-        (
-            Class::Decipheriv,
-            crate::host::shared_vm::marked_operation!("cryptoDecipheriv"),
-            "Decipheriv",
-            (
-                "setAuthTag",
-                crate::host::shared_vm::marked_operation!("cryptoCipherSetAuthTag"),
-            ),
-        ),
-    ] {
-        let constructor = super::subclass(c, operation, name, lazy)?;
-        let prototype = get(c, constructor, "prototype")?;
-        define_methods(c, prototype, &SHARED_METHODS, Members::Assigned)?;
-        define_methods(
-            c,
-            prototype,
-            &[
-                own,
-                (
-                    "setAAD",
-                    crate::host::shared_vm::marked_operation!("cryptoCipherSetAad"),
-                ),
-            ],
-            Members::Assigned,
-        )?;
-        classes.push((class, constructor));
-    }
-    Ok(classes)
-}
-
 /// `crypto.createCipheriv(algorithm, key, iv[, options])`.
 pub(crate) fn create_cipheriv(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let constructor = super::class(c, Class::Cipheriv)?;
@@ -685,106 +382,4 @@ pub(crate) fn create_decipheriv(c: &mut Context<'_>, _: RootId, args: &[RootId])
     let constructor = super::class(c, Class::Decipheriv)?;
     let values: Vec<RootId> = (0..4).map(|index| arg(c, args, index)).collect();
     c.construct_rooted(constructor, constructor, &values)
-}
-
-/// `crypto.getCiphers()`: every cipher name the provider fetches, lowercase and sorted.
-pub(crate) fn get_ciphers(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let names = super::registered_names(super::Registry::Ciphers, |name| {
-        cipher_by_name(name).is_some()
-    });
-    super::string_array(c, &names)
-}
-
-fn mode_name(mode: u64) -> &'static str {
-    match mode {
-        mode::ECB => "ecb",
-        mode::CBC => "cbc",
-        mode::CFB => "cfb",
-        mode::OFB => "ofb",
-        mode::CTR => "ctr",
-        mode::GCM => "gcm",
-        mode::CCM => "ccm",
-        mode::XTS => "xts",
-        mode::WRAP => "wrap",
-        mode::OCB => "ocb",
-        mode::STREAM => "stream",
-        _ => "unknown",
-    }
-}
-
-/// `crypto.getCipherInfo(nameOrNid[, options])`.
-pub(crate) fn get_cipher_info(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (name, options) = (arg(c, args, 0), arg(c, args, 1));
-    let cipher = if let Some(text) = c.string_text(name)? {
-        cipher_by_name(&text)
-    } else if let Some(nid) = c
-        .rooted_value(name)
-        .and_then(|value| value.as_number())
-        .filter(|number| number.fract() == 0.0)
-    {
-        openssl::nid::Nid::from_raw(nid as i32)
-            .short_name()
-            .ok()
-            .and_then(cipher_by_name)
-    } else {
-        return Err(errors::invalid_type(
-            c,
-            name,
-            "nameOrNid",
-            "of type string or number",
-        ));
-    };
-    let Some(cipher) = cipher else {
-        return Ok(c.undefined());
-    };
-    if !super::is_undefined(c, options) {
-        super::object_argument(c, options, "options")?;
-    }
-    let key_length = uint_option(c, options, "keyLength")?;
-    let iv_length = uint_option(c, options, "ivLength")?;
-    let mode = cipher_mode(&cipher);
-    if let Some(length) = key_length {
-        let mut context = CipherCtx::new().map_err(|stack| errors::openssl(c, stack))?;
-        let settable = context.encrypt_init(Some(&cipher), None, None).is_ok()
-            && context.set_key_length(length).is_ok();
-        if !settable {
-            return Ok(c.undefined());
-        }
-    }
-    if let Some(length) = iv_length {
-        let valid = if is_aead(&cipher) {
-            let mut context = CipherCtx::new().map_err(|stack| errors::openssl(c, stack))?;
-            context.encrypt_init(Some(&cipher), None, None).is_ok()
-                && context.set_iv_length(length).is_ok()
-        } else {
-            length == cipher.iv_length()
-        };
-        if !valid {
-            return Ok(c.undefined());
-        }
-    }
-    let result = c.object_rooted()?;
-    let mode_text = c.string_rooted(mode_name(mode));
-    put(c, result, "mode", mode_text)?;
-    let short_name = cipher
-        .nid()
-        .short_name()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let name_text = c.string_rooted(&short_name);
-    put(c, result, "name", name_text)?;
-    let nid = c.number(f64::from(cipher.nid().as_raw()));
-    put(c, result, "nid", nid)?;
-    if mode != mode::STREAM {
-        let block = c.number(cipher.block_size() as f64);
-        put(c, result, "blockSize", block)?;
-    }
-    let iv = iv_length.unwrap_or_else(|| cipher.iv_length());
-    if iv != 0 {
-        let iv = c.number(iv as f64);
-        put(c, result, "ivLength", iv)?;
-    }
-    let key = c.number(key_length.unwrap_or_else(|| cipher.key_length()) as f64);
-    put(c, result, "keyLength", key)?;
-    Ok(result)
 }

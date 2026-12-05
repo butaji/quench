@@ -84,45 +84,67 @@ fn collect_watch_oracles(
     directory: &std::path::PathBuf,
     extension: &str,
 ) -> Vec<(&'static str, std::process::Output)> {
-    use std::fs;
-    use std::process::Command;
     let mut oracles = Vec::new();
     for mode in ["file", "directory", "abort", "missing"] {
-        let data = directory.join(format!("{extension}-{mode}-data"));
-        let mut node = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()));
-        let oracle = node.arg(&entry).arg(mode).arg(&data).output().unwrap();
-        assert!(
-            oracle.status.success(),
-            "{}",
-            String::from_utf8_lossy(&oracle.stderr)
-        );
-        assert!(!oracle.stdout.is_empty());
-        fs::remove_dir_all(&data).unwrap();
-        for jit in [false, true] {
-            let actual_data = directory.join(format!("{extension}-{mode}-jit-{jit}-data"));
-            let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
-            if !jit {
-                command.arg("--no-jit");
-            }
-            let actual = command
-                .arg(&entry)
-                .arg(mode)
-                .arg(&actual_data)
-                .output()
-                .unwrap();
-            assert_eq!(
-                actual.status.code(),
-                oracle.status.code(),
-                "{extension} {mode} jit={jit}: {}",
-                String::from_utf8_lossy(&actual.stderr)
-            );
-            assert_eq!(actual.stdout, oracle.stdout, "{extension} {mode} jit={jit}");
-            assert_eq!(actual.stderr, oracle.stderr);
-            fs::remove_dir_all(&actual_data).unwrap();
-        }
+        let oracle = node_watch_oracle(entry, directory, extension, mode);
+        assert_watch_jit_matches(entry, directory, extension, mode, &oracle);
         oracles.push((mode, oracle));
     }
     oracles
+}
+
+fn node_watch_oracle(
+    entry: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+    extension: &str,
+    mode: &str,
+) -> std::process::Output {
+    use std::fs;
+    use std::process::Command;
+    let data = directory.join(format!("{extension}-{mode}-data"));
+    let mut node = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()));
+    let oracle = node.arg(&entry).arg(mode).arg(&data).output().unwrap();
+    assert!(
+        oracle.status.success(),
+        "{}",
+        String::from_utf8_lossy(&oracle.stderr)
+    );
+    assert!(!oracle.stdout.is_empty());
+    fs::remove_dir_all(&data).unwrap();
+    oracle
+}
+
+fn assert_watch_jit_matches(
+    entry: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+    extension: &str,
+    mode: &str,
+    oracle: &std::process::Output,
+) {
+    use std::fs;
+    use std::process::Command;
+    for jit in [false, true] {
+        let actual_data = directory.join(format!("{extension}-{mode}-jit-{jit}-data"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
+        if !jit {
+            command.arg("--no-jit");
+        }
+        let actual = command
+            .arg(&entry)
+            .arg(mode)
+            .arg(&actual_data)
+            .output()
+            .unwrap();
+        assert_eq!(
+            actual.status.code(),
+            oracle.status.code(),
+            "{extension} {mode} jit={jit}: {}",
+            String::from_utf8_lossy(&actual.stderr)
+        );
+        assert_eq!(actual.stdout, oracle.stdout, "{extension} {mode} jit={jit}");
+        assert_eq!(actual.stderr, oracle.stderr);
+        fs::remove_dir_all(&actual_data).unwrap();
+    }
 }
 
 fn assert_watch_native_matches(
@@ -152,4 +174,3 @@ fn assert_watch_native_matches(
     assert_eq!(actual.stderr, oracle.stderr);
     fs::remove_dir_all(data).unwrap();
 }
-

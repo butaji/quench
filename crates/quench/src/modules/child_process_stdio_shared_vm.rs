@@ -1,6 +1,6 @@
 //! One normalized stdio specification for OS descriptors and guest projections.
 use crate::{
-    modules::js::node_state,
+    modules::js::{is_nullish, node_state},
     modules::node_errors_shared_vm::{Plain, throw_plain_coded},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -90,14 +90,13 @@ fn normalize_for(
     options: Option<RootId>,
     synchronous: bool,
 ) -> Result<Vec<Specification>, RootedError> {
-    let mut result = vec![Specification::Pipe; STANDARD_CHANNELS];
     let Some(options) = options else {
-        return Ok(result);
+        return Ok(default_channels());
     };
     let key = context.string_rooted("stdio");
     let value = context.get_property_rooted(options, key)?;
     if !context.truthy_rooted(value)? {
-        return Ok(result);
+        return Ok(default_channels());
     }
     if let Some(name) = context.string_text(value)? {
         let specification = match name.as_str() {
@@ -111,60 +110,88 @@ fn normalize_for(
     if !context.is_array_rooted(value)? {
         return Err(invalid(context, value, false)?);
     }
+    array_specifications(context, value, synchronous)
+}
+
+fn default_channels() -> Vec<Specification> {
+    vec![Specification::Pipe; STANDARD_CHANNELS]
+}
+
+/// Specifications of an array-valued `stdio`, padded to the standard channel count.
+fn array_specifications(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    synchronous: bool,
+) -> Result<Vec<Specification>, RootedError> {
     let key = context.string_rooted("length");
     let length = context.get_property_rooted(value, key)?;
     let length = context
         .rooted_value(length)
         .and_then(|value| value.as_number())
         .unwrap_or_default() as usize;
+    let mut result = default_channels();
     result.resize(length.max(STANDARD_CHANNELS), Specification::Ignore);
     let mut ipc = false;
     for (index, specification) in result.iter_mut().enumerate() {
-        let key = context.string_rooted(&index.to_string());
-        let item = if index >= length {
-            let undefined = context.undefined();
-            context.set_property_rooted(value, key, undefined, value)?;
-            undefined
-        } else {
-            context.get_property_rooted(value, key)?
-        };
-        *specification = if index >= STANDARD_CHANNELS
-            && context
-                .rooted_value(item)
-                .is_some_and(|value| value.is_null() || value.is_undefined())
-        {
+        let item = array_item(context, value, index, length)?;
+        *specification = if index >= STANDARD_CHANNELS && is_nullish(context, item) {
             Specification::Ignore
         } else {
             channel(context, item)?
         };
-        if matches!(*specification, Specification::Ipc) {
-            if synchronous {
-                return Err(throw_plain_coded(
-                    context,
-                    Plain::Error,
-                    crate::modules::codes::IPC_SYNC_FORK,
-                    "IPC cannot be used with synchronous forks",
-                ));
-            }
-            if ipc {
-                return Err(throw_plain_coded(
-                    context,
-                    Plain::Error,
-                    crate::modules::codes::IPC_ONE_PIPE,
-                    "Child process can have only one IPC pipe",
-                ));
-            }
-            ipc = true;
-        }
+        check_ipc(context, specification, synchronous, &mut ipc)?;
     }
     Ok(result)
 }
 
+/// Reads element `index` of a `stdio` array; slots past `length` are materialized as undefined.
+fn array_item(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    index: usize,
+    length: usize,
+) -> Result<RootId, RootedError> {
+    let key = context.string_rooted(&index.to_string());
+    if index < length {
+        return context.get_property_rooted(value, key);
+    }
+    let undefined = context.undefined();
+    context.set_property_rooted(value, key, undefined, value)?;
+    Ok(undefined)
+}
+
+/// Node's IPC rules: never for synchronous forks, and at most one channel per fork.
+fn check_ipc(
+    context: &mut NativeContext<'_>,
+    specification: &Specification,
+    synchronous: bool,
+    ipc: &mut bool,
+) -> Result<(), RootedError> {
+    if !matches!(specification, Specification::Ipc) {
+        return Ok(());
+    }
+    if synchronous {
+        return Err(throw_plain_coded(
+            context,
+            Plain::Error,
+            crate::modules::codes::IPC_SYNC_FORK,
+            "IPC cannot be used with synchronous forks",
+        ));
+    }
+    if *ipc {
+        return Err(throw_plain_coded(
+            context,
+            Plain::Error,
+            crate::modules::codes::IPC_ONE_PIPE,
+            "Child process can have only one IPC pipe",
+        ));
+    }
+    *ipc = true;
+    Ok(())
+}
+
 fn channel(context: &mut NativeContext<'_>, value: RootId) -> Result<Specification, RootedError> {
-    if context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-    {
+    if is_nullish(context, value) {
         return Ok(Specification::Pipe);
     }
     if let Some(name) = context.string_text(value)? {
@@ -342,232 +369,7 @@ fn invalid(
     Ok(throw_plain_coded(context, Plain::TypeError, code, &message))
 }
 
-use super::child_process_ipc_shared_vm::{IpcChannel, SERIALIZATION_MODE_VARIABLE, Serialization};
+#[path = "child_process_stdio_shared_vm/descriptors.rs"]
+mod descriptors;
 
-pub(crate) struct Configured {
-    pub(crate) ipc: Option<IpcChannel>,
-    #[cfg(unix)]
-    pub(crate) pipes: [Option<std::os::fd::OwnedFd>; STANDARD_CHANNELS],
-    #[cfg(unix)]
-    pub(crate) extra_pipes: Vec<(usize, std::os::fd::OwnedFd, std::os::fd::OwnedFd)>,
-}
-
-pub(crate) fn configure(
-    command: &mut std::process::Command,
-    specifications: &[Specification],
-    serialization: Serialization,
-) -> std::io::Result<Configured> {
-    let ipc_index = specifications
-        .iter()
-        .position(|value| matches!(value, Specification::Ipc));
-    let channel = match ipc_index {
-        Some(index) => Some(ipc_channel(
-            command,
-            index,
-            specifications.len(),
-            serialization,
-        )?),
-        None => None,
-    };
-    #[cfg(unix)]
-    let mut pipes = std::array::from_fn(|_| None);
-    #[cfg(unix)]
-    let mut extra_pipes = Vec::new();
-    #[cfg(unix)]
-    let mut inherited_pipe_sources = Vec::new();
-    for (index, specification) in specifications.iter().copied().enumerate() {
-        if matches!(specification, Specification::Ipc) {
-            continue;
-        }
-        #[cfg(unix)]
-        let descriptor = if matches!(specification, Specification::Pipe) {
-            let (parent, child) = spawn_socket_pair()?;
-            if index < STANDARD_CHANNELS {
-                pipes[index] = Some(parent.into());
-                Stdio::from(std::os::fd::OwnedFd::from(child))
-            } else {
-                use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
-                parent.set_nonblocking(true)?;
-                let output = parent.as_fd().try_clone_to_owned()?;
-                let source_floor = i32::try_from(specifications.len())
-                    .map_err(|_| std::io::Error::from_raw_os_error(libc::EINVAL))?;
-                let source_fd =
-                    unsafe { libc::fcntl(child.as_raw_fd(), libc::F_DUPFD_CLOEXEC, source_floor) };
-                if source_fd < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                let source = unsafe { OwnedFd::from_raw_fd(source_fd) };
-                drop(child);
-                inherited_pipe_sources.push((source, index));
-                extra_pipes.push((index, parent.into(), output));
-                // The extra descriptor is installed in pre_exec below.
-                continue;
-            }
-        } else {
-            if index >= STANDARD_CHANNELS {
-                // Extra entries that are not pipes require no parent-side
-                // stream; their descriptor policies are handled elsewhere.
-                continue;
-            }
-            specification.os()?
-        };
-        #[cfg(not(unix))]
-        let descriptor = {
-            if index >= STANDARD_CHANNELS {
-                continue;
-            }
-            specification.os()?
-        };
-        match index {
-            0 => {
-                command.stdin(descriptor);
-            }
-            1 => {
-                command.stdout(descriptor);
-            }
-            2 => {
-                command.stderr(descriptor);
-            }
-            _ => unreachable!(),
-        }
-    }
-    #[cfg(unix)]
-    if !inherited_pipe_sources.is_empty() {
-        use std::os::{fd::AsRawFd, unix::process::CommandExt};
-        // All source descriptors are duplicated above the child fd layout,
-        // so none can be overwritten by another target during dup2.
-        unsafe {
-            command.pre_exec(move || {
-                for (source, target) in &inherited_pipe_sources {
-                    let target = i32::try_from(*target)
-                        .map_err(|_| std::io::Error::from_raw_os_error(libc::EINVAL))?;
-                    if libc::dup2(source.as_raw_fd(), target) < 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                }
-                Ok(())
-            });
-        }
-    }
-    // NODE_CHANNEL_FD is a child bootstrap contract, never inherited into a
-    // grandchild that was spawned without its own channel. Node's JS spawn
-    // adapter puts the selected IPC serialization mode into envPairs; preserve
-    // it here so advanced IPC (used by cluster) reaches both processes.
-    command.env_remove("NODE_CHANNEL_FD");
-    command.env_remove(SERIALIZATION_MODE_VARIABLE);
-    if let Some(index) = ipc_index {
-        command.env("NODE_CHANNEL_FD", index.to_string());
-        command.env(SERIALIZATION_MODE_VARIABLE, serialization.mode());
-        // The test harness selects Quench through this environment variable
-        // while embedding it in run-parallel. A fork with an explicit
-        // `execPath` (including a copied Quench binary) must report the
-        // executable it actually launched inside the child, rather than
-        // inheriting the parent's selected path.
-        if std::env::var_os("QUENCH_NODE_TEST_EXECUTABLE").is_some() {
-            let executable = command.get_program().to_os_string();
-            command.env("QUENCH_NODE_TEST_EXECUTABLE", executable);
-        }
-    }
-    Ok(Configured {
-        ipc: channel,
-        #[cfg(unix)]
-        pipes,
-        #[cfg(unix)]
-        extra_pipes,
-    })
-}
-
-#[cfg(unix)]
-fn spawn_socket_pair() -> std::io::Result<(
-    std::os::unix::net::UnixStream,
-    std::os::unix::net::UnixStream,
-)> {
-    use std::os::{fd::AsRawFd, unix::net::UnixStream};
-    let (parent, child) = UnixStream::pair()?;
-    // Match libuv's spawned pipe endpoints, including the Linux kernel's
-    // doubling of these requested socket buffer capacities.
-    const SPAWN_PIPE_SOCKET_BUFFER_BYTES: libc::c_int = 64 * 1024;
-    for socket in [&parent, &child] {
-        for option in [libc::SO_RCVBUF, libc::SO_SNDBUF] {
-            let result = unsafe {
-                libc::setsockopt(
-                    socket.as_raw_fd(),
-                    libc::SOL_SOCKET,
-                    option,
-                    (&SPAWN_PIPE_SOCKET_BUFFER_BYTES as *const libc::c_int).cast(),
-                    std::mem::size_of::<libc::c_int>() as libc::socklen_t,
-                )
-            };
-            if result != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-        }
-    }
-    Ok((parent, child))
-}
-
-#[cfg(unix)]
-fn ipc_channel(
-    command: &mut std::process::Command,
-    index: usize,
-    count: usize,
-    serialization: Serialization,
-) -> std::io::Result<IpcChannel> {
-    use std::os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
-        unix::process::CommandExt,
-    };
-    let (parent, child) = spawn_socket_pair()?;
-    parent.set_nonblocking(true)?;
-    if index < STANDARD_CHANNELS {
-        let descriptor: OwnedFd = child.into();
-        match index {
-            0 => {
-                command.stdin(Stdio::from(descriptor));
-            }
-            1 => {
-                command.stdout(Stdio::from(descriptor));
-            }
-            2 => {
-                command.stderr(Stdio::from(descriptor));
-            }
-            _ => unreachable!(),
-        }
-    } else {
-        // Move the source beyond the entire child descriptor layout, so dup2
-        // cannot clobber it or collide with a standard-stream mapping.
-        let minimum =
-            i32::try_from(count).map_err(|_| std::io::Error::from_raw_os_error(libc::EINVAL))?;
-        let target =
-            i32::try_from(index).map_err(|_| std::io::Error::from_raw_os_error(libc::EINVAL))?;
-        let duplicate = unsafe { libc::fcntl(child.as_raw_fd(), libc::F_DUPFD_CLOEXEC, minimum) };
-        if duplicate < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let source = unsafe { OwnedFd::from_raw_fd(duplicate) };
-        // The closure owns the descriptor until spawn finishes. Only dup2,
-        // an async-signal-safe syscall, runs in the forked child.
-        unsafe {
-            command.pre_exec(move || {
-                if libc::dup2(source.as_raw_fd(), target) < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-    }
-    Ok(IpcChannel::new(parent, serialization))
-}
-
-#[cfg(not(unix))]
-fn ipc_channel(
-    _: &mut std::process::Command,
-    _: usize,
-    _: usize,
-    _: Serialization,
-) -> std::io::Result<IpcChannel> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "IPC channels are unavailable on this platform",
-    ))
-}
+pub(crate) use descriptors::{Configured, configure};

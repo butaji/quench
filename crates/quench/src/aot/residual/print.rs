@@ -1,7 +1,7 @@
 //! `console.log`'s line in a residual image (`emit`), and an error's message: each value written by the support
 //! object's line or text rows (`replay_support/edges.rs`), as the engine would print it.
 use super::emit::{Emitter, Held};
-use super::kinds::{Piece, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
+use super::kinds::{Piece, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::{Edge, Key};
 use quench_layers::engine::closed_code as code;
 use quench_layers::engine::closed_code::ir;
@@ -77,8 +77,11 @@ fn print_held(
 /// Writes a Number-or-absent binary64: its number where it holds one, else `null` for `code::NULL_NUMBER` and
 /// `undefined` for any other NaN, the texts ToString gives them.
 fn absent_or_number(emitter: &mut Emitter<'_, '_>, sink: Sink, number: ir::Value) {
-    let (present_block, absent_block, done) =
-        (emitter.b.create_block(), emitter.b.create_block(), emitter.b.create_block());
+    let (present_block, absent_block, done) = (
+        emitter.b.create_block(),
+        emitter.b.create_block(),
+        emitter.b.create_block(),
+    );
     let present = code::present(emitter.b, number);
     code::branch(emitter.b, present, present_block, absent_block);
     for block in [present_block, absent_block] {
@@ -90,11 +93,16 @@ fn absent_or_number(emitter: &mut Emitter<'_, '_>, sink: Sink, number: ir::Value
     emitter.b.switch_to_block(absent_block);
     let pointer = emitter.module.pointer;
     let null = code::null_number(emitter.b, number);
-    let [null_bytes, undefined_bytes] =
-        ["null", "undefined"].map(|text| emitter.data.address(emitter.b, text.as_bytes().to_vec(), pointer));
+    let (null_text, undefined_text) = ("null", "undefined");
+    let [null_bytes, undefined_bytes] = [null_text, undefined_text].map(|text| {
+        emitter
+            .data
+            .address(emitter.b, text.as_bytes().to_vec(), pointer)
+    });
     let bytes = code::nonzero_or(emitter.b, null, null_bytes, undefined_bytes);
-    let (four, nine) = (code::constant(emitter.b, pointer, 4), code::constant(emitter.b, pointer, 9));
-    let length = code::nonzero_or(emitter.b, null, four, nine);
+    let null_length = code::constant(emitter.b, pointer, null_text.len() as i64);
+    let undefined_length = code::constant(emitter.b, pointer, undefined_text.len() as i64);
+    let length = code::nonzero_or(emitter.b, null, null_length, undefined_length);
     emitter.edge_call(sink.edges().0, &[bytes, length]);
     code::jump(emitter.b, done, &[]);
     emitter.b.seal_block(done);

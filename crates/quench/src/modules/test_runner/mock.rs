@@ -197,18 +197,7 @@ pub(crate) fn method_mock(
         )?);
     }
     let key = args.get(1).copied().unwrap_or(undefined);
-    let mut descriptor = undefined;
-    let mut holder = object;
-    while c.is_object_rooted(holder)? {
-        descriptor = c.own_property_descriptor_rooted(holder, key)?;
-        if !c
-            .rooted_value(descriptor)
-            .is_some_and(|value| value.is_undefined())
-        {
-            break;
-        }
-        holder = c.prototype_rooted(holder)?;
-    }
+    let descriptor = property_descriptor(c, object, key, undefined)?;
     let original = if c.is_object_rooted(descriptor)? {
         get(c, descriptor, "value")?
     } else {
@@ -224,17 +213,50 @@ pub(crate) fn method_mock(
     }
     let implementation = callable_or(c, args.get(IMPLEMENTATION_ARGUMENT).copied(), original)?;
     let mock = create(c, this, original, implementation)?;
+    let replacement = replacement_descriptor(c, descriptor, mock)?;
+    c.define_property_descriptor_rooted(object, key, replacement)?;
+    let context = get(c, mock, "mock")?;
+    let restore = c.array_rooted(&[object, key, descriptor])?;
+    private_slots::write(c, context, RESTORE, restore)?;
+    Ok(mock)
+}
+
+/// The own descriptor of `key` on `object` or the nearest prototype that has one; `undefined`
+/// when none does.
+fn property_descriptor(
+    c: &mut Context<'_>,
+    object: RootId,
+    key: RootId,
+    undefined: RootId,
+) -> Result<RootId, RootedError> {
+    let mut descriptor = undefined;
+    let mut holder = object;
+    while c.is_object_rooted(holder)? {
+        descriptor = c.own_property_descriptor_rooted(holder, key)?;
+        if !c
+            .rooted_value(descriptor)
+            .is_some_and(|value| value.is_undefined())
+        {
+            break;
+        }
+        holder = c.prototype_rooted(holder)?;
+    }
+    Ok(descriptor)
+}
+
+/// `{ value: mock, writable, enumerable, configurable }` with the flags of `descriptor`.
+fn replacement_descriptor(
+    c: &mut Context<'_>,
+    descriptor: RootId,
+    mock: RootId,
+) -> Result<RootId, RootedError> {
     let replacement = c.object_rooted()?;
     define(c, replacement, "value", mock)?;
     for flag in ["writable", "enumerable", "configurable"] {
         let value = get(c, descriptor, flag)?;
         define(c, replacement, flag, value)?;
     }
-    c.define_property_descriptor_rooted(object, key, replacement)?;
-    let context = get(c, mock, "mock")?;
-    let restore = c.array_rooted(&[object, key, descriptor])?;
-    private_slots::write(c, context, RESTORE, restore)?;
-    Ok(mock)
+    Ok(replacement)
 }
 
 fn each_mock(c: &mut Context<'_>, tracker: RootId) -> Result<Vec<RootId>, RootedError> {
@@ -288,27 +310,12 @@ pub(crate) fn mock_call(
 ) -> Result<RootId, RootedError> {
     let context = c.host_function_data()?;
     let calls = slot(c, context, CALLS)?;
-    let count = get(c, calls, "length")?;
-    let once = slot(c, context, ONCE)?;
-    let pending = c.get_property_rooted(once, count)?;
-    let implementation = if c.is_callable_rooted(pending)? {
-        c.delete_property_rooted(once, count)?;
-        pending
-    } else {
-        slot(c, context, IMPLEMENTATION)?
-    };
+    let implementation = next_implementation(c, context, calls)?;
     let arguments = c.array_rooted(args)?;
     let stack = c.error_rooted("")?;
     let result = c.call_rooted(implementation, this, args);
     let undefined = c.undefined();
-    let (error, value) = match &result {
-        Ok(value) => (undefined, *value),
-        Err(RootedError {
-            exception: Some(error),
-            ..
-        }) => (*error, undefined),
-        Err(_) => (undefined, undefined),
-    };
+    let (error, value) = call_outcome(&result, undefined);
     let call = c.object_rooted()?;
     for (name, value) in [
         ("arguments", arguments),
@@ -323,6 +330,35 @@ pub(crate) fn mock_call(
     let push = get(c, calls, "push")?;
     c.call_rooted(push, calls, &[call])?;
     result
+}
+
+/// The once-implementation queued for this call (consumed), or the current implementation.
+fn next_implementation(
+    c: &mut Context<'_>,
+    context: RootId,
+    calls: RootId,
+) -> Result<RootId, RootedError> {
+    let count = get(c, calls, "length")?;
+    let once = slot(c, context, ONCE)?;
+    let pending = c.get_property_rooted(once, count)?;
+    if c.is_callable_rooted(pending)? {
+        c.delete_property_rooted(once, count)?;
+        return Ok(pending);
+    }
+    slot(c, context, IMPLEMENTATION)
+}
+
+/// The `(error, result)` a call record holds: the thrown value or the returned one, the
+/// other being `undefined`.
+fn call_outcome(result: &Result<RootId, RootedError>, undefined: RootId) -> (RootId, RootId) {
+    match result {
+        Ok(value) => (undefined, *value),
+        Err(RootedError {
+            exception: Some(error),
+            ..
+        }) => (*error, undefined),
+        Err(_) => (undefined, undefined),
+    }
 }
 
 pub(crate) fn mock_calls(

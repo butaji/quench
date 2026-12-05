@@ -10,6 +10,24 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         return Ok(value);
     }
     let binding = c.object_rooted()?;
+    define_layout(c, binding)?;
+    let encodings = ENCODINGS
+        .iter()
+        .map(|name| c.string_rooted(name))
+        .collect::<Vec<_>>();
+    let encodings = c.array_rooted(&encodings)?;
+    define(c, binding, "encodings", encodings)?;
+    define_decoder_functions(c, binding)?;
+    let retained = c.retain(binding)?;
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(CACHE_KEY.to_owned(), retained);
+    Ok(binding)
+}
+
+/// The layout constants a binding exports: the offsets and sizes of the native decoder state.
+fn define_layout(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     for (name, number) in [
         ("kIncompleteCharactersStart", Layout::INCOMPLETE_START),
         ("kIncompleteCharactersEnd", Layout::INCOMPLETE_END),
@@ -22,12 +40,11 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let value = c.number(number as f64);
         define(c, binding, name, value)?;
     }
-    let encodings = ENCODINGS
-        .iter()
-        .map(|name| c.string_rooted(name))
-        .collect::<Vec<_>>();
-    let encodings = c.array_rooted(&encodings)?;
-    define(c, binding, "encodings", encodings)?;
+    Ok(())
+}
+
+/// The `decode` and `flush` functions a binding exports, each named after its key.
+fn define_decoder_functions(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     for (name, operation) in [
         (
             "decode",
@@ -44,13 +61,9 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c.define_data_property_rooted(function, key, value, false, false, true)?;
         define(c, binding, name, function)?;
     }
-    let retained = c.retain(binding)?;
-    shared
-        .borrow_mut()
-        .builtin_cache
-        .insert(CACHE_KEY.to_owned(), retained);
-    Ok(binding)
+    Ok(())
 }
+
 fn invalid_state(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
     let error = c.type_error_rooted("Invalid StringDecoder native state")?;
     Ok(c.throw(error))
@@ -147,16 +160,11 @@ fn state_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     Ok(symbol)
 }
 
-/// `node:string_decoder` (lib/string_decoder.js): `{ StringDecoder }`.
-pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("stringDecoderConstruct"),
-        "StringDecoder",
-    )?;
-    let length = c.number(1.0);
-    let key = c.string_rooted("length");
-    c.define_data_property_rooted(class, key, length, false, false, true)?;
-    let prototype = c.get_named_property_rooted(class, "prototype")?;
+/// The `length` of `decoder.text(buf, offset)`: its two parameters.
+const TEXT_PARAMETER_COUNT: f64 = 2.0;
+
+/// `decoder.write`, `decoder.end` and `decoder.text`, each with its `length`.
+fn define_decoder_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     for (name, operation_name, length) in [
         (
             "write",
@@ -171,7 +179,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         (
             "text",
             crate::host::shared_vm::operation!("stringDecoderText"),
-            2.0,
+            TEXT_PARAMETER_COUNT,
         ),
     ] {
         let method = c.host_function_named(operation_name, name)?;
@@ -181,6 +189,11 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let key = c.string_rooted(name);
         c.define_data_property_rooted(prototype, key, method, true, true, true)?;
     }
+    Ok(())
+}
+
+/// `lastChar`, `lastNeed` and `lastTotal`: read-only accessors on the decoder's prototype.
+fn define_field_getters(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     for (index, name) in ["lastChar", "lastNeed", "lastTotal"]
         .into_iter()
         .enumerate()
@@ -199,9 +212,83 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let key = c.string_rooted(name);
         c.define_property_descriptor_rooted(prototype, key, descriptor)?;
     }
+    Ok(())
+}
+
+/// `node:string_decoder` (lib/string_decoder.js): `{ StringDecoder }`.
+pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
+    let class = c.host_constructor_named(
+        crate::host::shared_vm::operation!("stringDecoderConstruct"),
+        "StringDecoder",
+    )?;
+    let length = c.number(1.0);
+    let key = c.string_rooted("length");
+    c.define_data_property_rooted(class, key, length, false, false, true)?;
+    let prototype = c.get_named_property_rooted(class, "prototype")?;
+    define_decoder_methods(c, prototype)?;
+    define_field_getters(c, prototype)?;
     let module = c.object_rooted()?;
     define(c, module, "StringDecoder", class)?;
     Ok(module)
+}
+
+/// The TypeError `StringDecoder.call(receiver)` throws when `receiver` cannot take `encoding`.
+fn encoding_assignment_error(
+    c: &mut Context<'_>,
+    this: RootId,
+) -> Result<RootedError, RootedError> {
+    let message = match c.value_type_rooted(this) {
+        Some(quench_runtime::ValueType::Undefined) => {
+            "Cannot set properties of undefined (setting 'encoding')".to_owned()
+        }
+        Some(quench_runtime::ValueType::Null) => {
+            "Cannot set properties of null (setting 'encoding')".to_owned()
+        }
+        _ => {
+            let kind = super::assert_shared_vm::type_of(c, this);
+            format!(
+                "Cannot create property 'encoding' on {kind} '{}'",
+                c.to_string(this)?
+            )
+        }
+    };
+    let error = c.type_error_rooted(&message)?;
+    Ok(c.throw(error))
+}
+
+/// The canonical name `new StringDecoder(encoding)` decodes with; `None` when Node rejects it.
+fn encoding_name(
+    c: &mut Context<'_>,
+    encoding: RootId,
+) -> Result<Option<&'static str>, RootedError> {
+    match c.value_type_rooted(encoding) {
+        Some(quench_runtime::ValueType::Undefined | quench_runtime::ValueType::Null) => {
+            Ok(Some("utf8"))
+        }
+        _ => {
+            let text = c.to_string(encoding)?;
+            if text.is_empty() {
+                Ok(Some("utf8"))
+            } else {
+                Ok(super::buffer_codec::canonical_encoding(&text))
+            }
+        }
+    }
+}
+
+/// The TypeError `new StringDecoder(encoding)` throws for an encoding Node does not know.
+fn unknown_encoding_error(
+    c: &mut Context<'_>,
+    encoding: RootId,
+) -> Result<RootedError, RootedError> {
+    let text = c.to_string(encoding)?;
+    let error = c.type_error_rooted(&format!("Unknown encoding: {text}"))?;
+    super::node_errors_shared_vm::decorate_type_error(
+        c,
+        error,
+        crate::modules::codes::UNKNOWN_ENCODING,
+    )?;
+    Ok(c.throw(error))
 }
 
 /// `new StringDecoder(encoding)`, or the function called on a receiver it initializes
@@ -213,47 +300,11 @@ pub(crate) fn construct(
 ) -> Result<RootId, RootedError> {
     let called = c.new_target_rooted().is_none();
     if called && !c.is_object_rooted(this)? {
-        let message = match c.value_type_rooted(this) {
-            Some(quench_runtime::ValueType::Undefined) => {
-                "Cannot set properties of undefined (setting 'encoding')".to_owned()
-            }
-            Some(quench_runtime::ValueType::Null) => {
-                "Cannot set properties of null (setting 'encoding')".to_owned()
-            }
-            _ => {
-                let kind = super::assert_shared_vm::type_of(c, this);
-                format!(
-                    "Cannot create property 'encoding' on {kind} '{}'",
-                    c.to_string(this)?
-                )
-            }
-        };
-        let error = c.type_error_rooted(&message)?;
-        return Err(c.throw(error));
+        return Err(encoding_assignment_error(c, this)?);
     }
     let encoding = args.first().copied().unwrap_or_else(|| c.undefined());
-    let name = match c.value_type_rooted(encoding) {
-        Some(quench_runtime::ValueType::Undefined | quench_runtime::ValueType::Null) => {
-            Some("utf8")
-        }
-        _ => {
-            let text = c.to_string(encoding)?;
-            if text.is_empty() {
-                Some("utf8")
-            } else {
-                super::buffer_codec::canonical_encoding(&text)
-            }
-        }
-    };
-    let Some(name) = name else {
-        let text = c.to_string(encoding)?;
-        let error = c.type_error_rooted(&format!("Unknown encoding: {text}"))?;
-        super::node_errors_shared_vm::decorate_type_error(
-            c,
-            error,
-            crate::modules::codes::UNKNOWN_ENCODING,
-        )?;
-        return Err(c.throw(error));
+    let Some(name) = encoding_name(c, encoding)? else {
+        return Err(unknown_encoding_error(c, encoding)?);
     };
     let name_root = c.string_rooted(name);
     define(c, this, "encoding", name_root)?;

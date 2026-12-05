@@ -1,85 +1,40 @@
-use crate::modules::js::call_method;
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::js::{call_method, get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
 
-/// Node's `module.builtinModules`: the one list of public builtins. A bare name is also
-/// reachable as `node:` plus the name; an entry written with `node:` exists only in that form.
-/// `require`'s specifier table (`commonjs::BUILTIN_SPECIFIERS`) derives `node:` forms from it.
-pub(crate) const BUILTIN_MODULES: &[&str] = &[
-    "_http_agent",
-    "_http_client",
-    "_http_common",
-    "_http_incoming",
-    "_http_outgoing",
-    "_http_server",
-    "_stream_duplex",
-    "_stream_passthrough",
-    "_stream_readable",
-    "_stream_transform",
-    "_stream_wrap",
-    "_stream_writable",
-    "_tls_common",
-    "_tls_wrap",
-    "assert",
-    "assert/strict",
-    "async_hooks",
-    "buffer",
-    "child_process",
-    "cluster",
-    "console",
-    "constants",
-    "crypto",
-    "dgram",
-    "diagnostics_channel",
-    "dns",
-    "dns/promises",
-    "domain",
-    "events",
-    "fs",
-    "fs/promises",
-    "http",
-    "http2",
-    "https",
-    "inspector",
-    "inspector/promises",
-    "module",
-    "net",
-    "os",
-    "path",
-    "path/posix",
-    "path/win32",
-    "perf_hooks",
-    "process",
-    "punycode",
-    "querystring",
-    "readline",
-    "readline/promises",
-    "repl",
-    "stream",
-    "stream/consumers",
-    "stream/promises",
-    "stream/web",
-    "string_decoder",
-    "sys",
-    "timers",
-    "timers/promises",
-    "tls",
-    "trace_events",
-    "tty",
-    "url",
-    "util",
-    "util/types",
-    "v8",
-    "vm",
-    "wasi",
-    "worker_threads",
-    "zlib",
-    "node:sea",
-    "node:sqlite",
-    "node:test",
-    "node:test/reporters",
-];
+#[path = "module_shared_vm/builtins.rs"]
+mod builtins;
+#[path = "module_shared_vm/compile_cache.rs"]
+mod compile_cache;
+#[path = "module_shared_vm/extension_handlers.rs"]
+mod extension_handlers;
+#[path = "module_shared_vm/install.rs"]
+mod install;
+#[path = "module_shared_vm/package_lookup.rs"]
+mod package_lookup;
+#[path = "module_shared_vm/resolution_errors.rs"]
+mod resolution_errors;
+#[path = "module_shared_vm/search_paths.rs"]
+mod search_paths;
+
+use builtins::builtin_named;
+pub(crate) use builtins::{BUILTIN_MODULES, is_builtin};
+pub(crate) use compile_cache::{enable_compile_cache, flush_compile_cache, get_compile_cache_dir};
+pub(crate) use extension_handlers::{extension_default, extensions, replaced_extension_handler};
+use install::{
+    install_builtin_names, install_compile_cache_functions, install_constants,
+    install_module_loader, install_path_hooks, install_prototype_accessors,
+    install_prototype_methods,
+};
+use package_lookup::{
+    BasePathError, file_url_path, find_package_base, find_specifier_package, has_url_scheme,
+    package_scope,
+};
+use resolution_errors::{coded_module_error, invalid_url, invalid_url_scheme, module_not_found};
+pub(crate) use search_paths::{
+    global_paths, init_paths, install_global_paths, node_module_paths, node_search_paths,
+    resolve_lookup_paths,
+};
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let global = context.global_root()?;
@@ -95,125 +50,13 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let module_extensions = extensions(context)?;
     set(context, module, "_extensions", module_extensions)?;
     let prototype = get(context, module, "prototype")?;
-    let constructor = context.host_function_with_data(
-        crate::host::shared_vm::operation!("moduleConstructorGet"),
-        module,
-    )?;
-    name_function(context, constructor, "get")?;
-    accessor(context, prototype, "constructor", constructor, None)?;
-    let parent_get = context.host_function_with_data(
-        crate::host::shared_vm::operation!("moduleParentGet"),
-        parents,
-    )?;
-    let parent_set = context.host_function_with_data(
-        crate::host::shared_vm::operation!("moduleParentSet"),
-        parents,
-    )?;
-    let native_parent_set = parent_set;
-    // Both accessors share one warned flag: DEP0144 is emitted once.
-    let warned = context.null_object_rooted()?;
-    let mut deprecated = Vec::new();
-    for target in [parent_get, parent_set] {
-        let data = context.null_object_rooted()?;
-        set(context, data, "target", target)?;
-        set(context, data, "warned", warned)?;
-        deprecated.push(context.host_function_named_with_data(
-            crate::host::shared_vm::operation!("moduleParentDeprecated"),
-            "deprecated",
-            data,
-        )?);
-    }
-    let (parent_get, parent_set) = (deprecated[0], deprecated[1]);
-    accessor(context, prototype, "parent", parent_get, Some(parent_set))?;
-    crate::host::shared_vm::commonjs::register_module_parent_accessors(
-        context,
-        prototype,
-        native_parent_set,
-    )?;
-    for (name, operation) in [
-        (
-            "require",
-            crate::host::shared_vm::operation!("moduleRequire"),
-        ),
-        (
-            "_compile",
-            crate::host::shared_vm::operation!("moduleCompile"),
-        ),
-    ] {
-        let method = context.host_constructor(operation)?;
-        name_function(context, method, name)?;
-        set(context, prototype, name, method)?;
-    }
-    let names = BUILTIN_MODULES
-        .iter()
-        .copied()
-        .filter(|name| !name.starts_with("node:"))
-        .chain(
-            BUILTIN_MODULES
-                .iter()
-                .copied()
-                .filter(|name| name.starts_with("node:")),
-        )
-        .map(|name| context.string_rooted(name))
-        .collect::<Vec<_>>();
-    let names = context.array_rooted(&names)?;
-    set(context, module, "builtinModules", names)?;
-    let is_builtin = context.host_function(crate::host::shared_vm::operation!("isBuiltin"))?;
-    set(context, module, "isBuiltin", is_builtin)?;
-    let create_require = context.host_function_named(
-        crate::host::shared_vm::operation!("createRequire"),
-        "createRequire",
-    )?;
-    let paths =
-        context.host_function_named(crate::host::shared_vm::operation!("moduleNodePaths"), "")?;
-    let stat = context.host_function(crate::host::shared_vm::operation!(
-        "fsBindingInternalModuleStat",
-    ))?;
-    set(context, module, "createRequire", create_require)?;
-    set(context, module, "_nodeModulePaths", paths)?;
-    install_global_paths(context, module)?;
-    let run_main = context.host_function(crate::host::shared_vm::operation!("moduleRunMain"))?;
-    set(context, module, "runMain", run_main)?;
-    set(context, module, "_stat", stat)?;
-    let constants = context.object_rooted()?;
-    let status = context.object_rooted()?;
-    for (name, value) in COMPILE_CACHE_STATUS {
-        let value = context.number(*value);
-        set(context, status, name, value)?;
-    }
-    set(context, constants, "compileCacheStatus", status)?;
-    set(context, module, "constants", constants)?;
-    for (name, operation) in [
-        (
-            "enableCompileCache",
-            crate::host::shared_vm::operation!("moduleEnableCompileCache"),
-        ),
-        (
-            "flushCompileCache",
-            crate::host::shared_vm::operation!("moduleFlushCompileCache"),
-        ),
-        (
-            "getCompileCacheDir",
-            crate::host::shared_vm::operation!("moduleGetCompileCacheDir"),
-        ),
-    ] {
-        let function = context.host_function_named(operation, name)?;
-        set(context, module, name, function)?;
-    }
-    for (name, operation) in [
-        (
-            "_initPaths",
-            crate::host::shared_vm::operation!("moduleInitPaths"),
-        ),
-        (
-            "_resolveLookupPaths",
-            crate::host::shared_vm::operation!("moduleResolveLookupPaths"),
-        ),
-        ("_load", crate::host::shared_vm::operation!("moduleLoad")),
-    ] {
-        let function = context.host_function_named_with_data(operation, name, module)?;
-        set(context, module, name, function)?;
-    }
+    install_prototype_accessors(context, module, prototype, parents)?;
+    install_prototype_methods(context, prototype)?;
+    install_builtin_names(context, module)?;
+    install_module_loader(context, module)?;
+    install_constants(context, module)?;
+    install_compile_cache_functions(context, module)?;
+    install_path_hooks(context, module)?;
     let resolve_filename =
         context.host_function(crate::host::shared_vm::operation!("_resolveFilename"))?;
     set(context, module, "_resolveFilename", resolve_filename)?;
@@ -222,96 +65,6 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     set(context, module, "findPackageJSON", find_package_json)?;
     super::source_map_shared_vm::install(context, module, true)?;
     Ok(module)
-}
-
-/// `Module._extensions`' key in the builtin cache; each default handler is cached under the
-/// key with its extension appended.
-const EXTENSIONS_KEY: &str = "\0builtin:module/_extensions";
-/// The extensions Node's loader registers, each with its own default handler.
-const DEFAULT_EXTENSIONS: [&str; 3] = [".js", ".json", ".node"];
-/// The handler `findLongestRegisteredExtension` falls back to.
-const FALLBACK_EXTENSION: &str = ".js";
-
-fn cached(context: &mut NativeContext<'_>, key: &str) -> Option<RootId> {
-    node_state(context).borrow().builtin_cache.get(key).copied()
-}
-
-fn cache(context: &mut NativeContext<'_>, key: String, value: RootId) -> Result<(), RootedError> {
-    let value = context.retain(value)?;
-    node_state(context)
-        .borrow_mut()
-        .builtin_cache
-        .insert(key, value);
-    Ok(())
-}
-
-/// `Module._extensions` (also `require.extensions`): a null-prototype object of loaders by
-/// extension, holding Node's defaults until script replaces or adds one.
-pub(crate) fn extensions(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(extensions) = cached(context, EXTENSIONS_KEY) {
-        return Ok(extensions);
-    }
-    let extensions = context.null_object_rooted()?;
-    for extension in DEFAULT_EXTENSIONS {
-        let handler = context.host_function_named(
-            crate::host::shared_vm::operation!("moduleExtensionDefault"),
-            "",
-        )?;
-        set(context, extensions, extension, handler)?;
-        cache(context, format!("{EXTENSIONS_KEY}{extension}"), handler)?;
-    }
-    cache(context, EXTENSIONS_KEY.to_owned(), extensions)?;
-    Ok(extensions)
-}
-
-/// `findLongestRegisteredExtension(filename)`: the longest registered suffix of the base
-/// name starting at a dot other than its first character, else `.js`.
-fn registered_extension(
-    context: &mut NativeContext<'_>,
-    extensions: RootId,
-    filename: &Path,
-) -> Result<String, RootedError> {
-    let name = filename
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    for (index, _) in name.match_indices('.').filter(|&(index, _)| index > 0) {
-        let handler = get(context, extensions, &name[index..])?;
-        if context.truthy_rooted(handler)? {
-            return Ok(name[index..].to_owned());
-        }
-    }
-    Ok(FALLBACK_EXTENSION.to_owned())
-}
-
-/// `Module.prototype.load`'s dispatch: the handler script registered for `filename`'s
-/// extension, or `None` while it is still Node's own, which the loader runs in place.
-pub(crate) fn replaced_extension_handler(
-    context: &mut NativeContext<'_>,
-    filename: &Path,
-) -> Result<Option<RootId>, RootedError> {
-    let extensions = extensions(context)?;
-    let extension = registered_extension(context, extensions, filename)?;
-    let handler = get(context, extensions, &extension)?;
-    let default = cached(context, &format!("{EXTENSIONS_KEY}{extension}"));
-    match default {
-        Some(default) if context.strict_equal_rooted(default, handler)? => Ok(None),
-        _ => Ok(Some(handler)),
-    }
-}
-
-/// Node's own `Module._extensions[ext](module, filename)`, called by script.
-pub(crate) fn extension_default(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let undefined = context.undefined();
-    let module = args.first().copied().unwrap_or(undefined);
-    let filename = args.get(1).copied().unwrap_or(undefined);
-    let filename = context.to_string(filename)?;
-    crate::host::shared_vm::commonjs::execute_user_module(context, module, Path::new(&filename))?;
-    Ok(undefined)
 }
 
 fn name_function(
@@ -525,219 +278,6 @@ pub(crate) fn find_package_json(
     }
 }
 
-fn find_specifier_package(
-    context: &mut NativeContext<'_>,
-    specifier: &str,
-    base_path: Option<&PackageBase>,
-) -> Result<Option<PathBuf>, RootedError> {
-    use crate::host::shared_vm::Specifier;
-    let Some(base_path) = base_path else {
-        return Err(unsupported_resolve_request(context, specifier)?);
-    };
-    match Specifier::classify(specifier) {
-        Specifier::Absolute => {
-            let path = PathBuf::from(specifier);
-            if !path.exists() {
-                return Err(module_not_found(context, &path, Some(&base_path.path))?);
-            }
-            Ok(package_scope(&path))
-        }
-        Specifier::Bare => match resolve_package_json(base_path, specifier) {
-            Some(path) => Ok(Some(path)),
-            None => Err(package_not_found(context, specifier, &base_path.path)?),
-        },
-        Specifier::Relative | Specifier::FileUrl => {
-            let base_dir = if base_path.is_directory {
-                base_path.path.clone()
-            } else {
-                base_path.path.parent().unwrap_or(&base_path.path).to_path_buf()
-            };
-            let resolved = base_dir.join(specifier);
-            if resolved.exists() {
-                Ok(package_scope(&resolved))
-            } else {
-                Err(module_not_found(context, &resolved, Some(&base_path.path))?)
-            }
-        }
-    }
-}
-
-enum BasePathError {
-    InvalidUrl,
-    InvalidScheme,
-}
-
-struct PackageBase {
-    path: PathBuf,
-    is_directory: bool,
-}
-
-fn find_package_base(base: &str) -> Result<PackageBase, BasePathError> {
-    if has_url_scheme(base) {
-        let url = url::Url::parse(base).map_err(|_| BasePathError::InvalidUrl)?;
-        if url.scheme() != "file" {
-            return Err(BasePathError::InvalidScheme);
-        }
-        return Ok(PackageBase {
-            path: url.to_file_path().map_err(|_| BasePathError::InvalidUrl)?,
-            is_directory: url.path().ends_with('/'),
-        });
-    }
-    let path = PathBuf::from(base);
-    if !path.is_absolute() {
-        return Err(BasePathError::InvalidUrl);
-    }
-    Ok(PackageBase {
-        path,
-        is_directory: base.ends_with(std::path::MAIN_SEPARATOR),
-    })
-}
-
-fn file_url_path(value: &str) -> Option<PathBuf> {
-    let url = url::Url::parse(value).ok()?;
-    (url.scheme() == "file")
-        .then(|| url.to_file_path().ok())
-        .flatten()
-}
-
-fn has_url_scheme(value: &str) -> bool {
-    value.split_once(':').is_some_and(|(scheme, _)| {
-        !scheme.is_empty()
-            && scheme
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.'))
-    })
-}
-
-
-fn resolve_package_json(base: &PackageBase, specifier: &str) -> Option<PathBuf> {
-    let package_name = if specifier.starts_with('@') {
-        let mut parts = specifier.split('/');
-        let scope = parts.next()?;
-        let name = parts.next()?;
-        format!("{scope}/{name}")
-    } else {
-        specifier.split('/').next()?.to_owned()
-    };
-    let mut directory = if base.is_directory {
-        base.path.clone()
-    } else {
-        base.path.parent()?.to_path_buf()
-    };
-    loop {
-        let package = directory.join("node_modules").join(&package_name);
-        let manifest = package.join("package.json");
-        if manifest.is_file() {
-            return Some(manifest);
-        }
-        if !directory.pop() {
-            return None;
-        }
-    }
-}
-
-fn package_scope(path: &std::path::Path) -> Option<PathBuf> {
-    let mut directory = if path.is_dir() {
-        path.to_path_buf()
-    } else {
-        path.parent()?.to_path_buf()
-    };
-    loop {
-        let manifest = directory.join("package.json");
-        if manifest.is_file() {
-            return Some(manifest);
-        }
-        if !directory.pop() {
-            return None;
-        }
-    }
-}
-
-fn coded_module_error(
-    context: &mut NativeContext<'_>,
-    type_error: bool,
-    code: &str,
-    message: &str,
-) -> Result<RootedError, RootedError> {
-    Ok(throw_plain_coded(
-        context,
-        if type_error {
-            Plain::TypeError
-        } else {
-            Plain::Error
-        },
-        code,
-        message,
-    ))
-}
-
-fn invalid_url(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
-    coded_module_error(
-        context,
-        true,
-        crate::modules::codes::INVALID_URL,
-        "Invalid URL",
-    )
-}
-
-fn invalid_url_scheme(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
-    coded_module_error(
-        context,
-        true,
-        crate::modules::codes::INVALID_URL_SCHEME,
-        "The URL must be of scheme file",
-    )
-}
-
-fn unsupported_resolve_request(
-    context: &mut NativeContext<'_>,
-    specifier: &str,
-) -> Result<RootedError, RootedError> {
-    coded_module_error(
-        context,
-        true,
-        crate::modules::codes::UNSUPPORTED_RESOLVE_REQUEST,
-        &format!(
-            "Failed to resolve module specifier \"{specifier}\" from \"data:\": Invalid relative URL or base scheme is not hierarchical."
-        ),
-    )
-}
-
-fn module_not_found(
-    context: &mut NativeContext<'_>,
-    path: &std::path::Path,
-    base: Option<&Path>,
-) -> Result<RootedError, RootedError> {
-    let from = base
-        .map(|base| base.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "data:".to_owned());
-    coded_module_error(
-        context,
-        false,
-        crate::modules::codes::MODULE_NOT_FOUND,
-        &format!(
-            "Cannot find module '{}' imported from {from}",
-            path.display()
-        ),
-    )
-}
-
-fn package_not_found(
-    context: &mut NativeContext<'_>,
-    specifier: &str,
-    base: &Path,
-) -> Result<RootedError, RootedError> {
-    coded_module_error(
-        context,
-        false,
-        crate::modules::codes::MODULE_NOT_FOUND,
-        &format!(
-            "Cannot find package '{specifier}' imported from {}",
-            base.display()
-        ),
-    )
-}
-
 pub(crate) fn create_require(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -794,85 +334,6 @@ pub(crate) fn create_require(
     crate::host::shared_vm::commonjs::create_require(context, &filename)
 }
 
-/// One projection of ancestor search directories, shared with CJS module records.
-pub(crate) fn node_search_paths(directory: &Path) -> impl Iterator<Item = PathBuf> + '_ {
-    directory
-        .ancestors()
-        .filter(|path| path.file_name().is_none_or(|name| name != "node_modules"))
-        .map(|path| path.join("node_modules"))
-}
-
-/// Node's `modulePaths` (lib/internal/modules/cjs/loader.js `initPaths`): `NODE_PATH`'s
-/// entries as given, then `$HOME/.node_modules`, `$HOME/.node_libraries` and
-/// `$PREFIX/lib/node`, the executable being `$PREFIX/bin/node`. Bare requires search them after
-/// the requester's `node_modules` chain; `Module.globalPaths` is a copy.
-pub(crate) fn global_paths() -> Vec<PathBuf> {
-    let node_path = std::env::var_os("NODE_PATH").unwrap_or_default();
-    let mut paths: Vec<PathBuf> = std::env::split_paths(&node_path)
-        .filter(|path| !path.as_os_str().is_empty())
-        .collect();
-    if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
-        let home = std::path::absolute(home).unwrap_or_default();
-        paths.extend([home.join(".node_modules"), home.join(".node_libraries")]);
-    }
-    let executable = crate::shared_run::executable_path().unwrap_or_default();
-    let prefix = executable
-        .ancestors()
-        .nth(EXECUTABLE_PREFIX_DEPTH)
-        .unwrap_or_else(|| Path::new("/"));
-    paths.push(prefix.join("lib").join("node"));
-    paths
-}
-
-/// Bind the module facade to this process before guest code can observe it.
-pub(crate) fn install_global_paths(
-    context: &mut NativeContext<'_>,
-    module: RootId,
-) -> Result<(), RootedError> {
-    let paths = global_paths()
-        .iter()
-        .map(|path| context.string_rooted(&path.to_string_lossy()))
-        .collect::<Vec<_>>();
-    let paths = context.array_rooted(&paths)?;
-    set(context, module, "globalPaths", paths)
-}
-
-/// `$PREFIX/bin/node`: the prefix is the executable's second ancestor.
-const EXECUTABLE_PREFIX_DEPTH: usize = 2;
-
-pub(crate) fn node_module_paths(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let input = args.first().copied().unwrap_or_else(|| context.undefined());
-    let path = super::path_shared_vm::module(context)?;
-    let resolve = get(context, path, "resolve")?;
-    let resolved = context.call_rooted(resolve, path, &[input])?;
-    let resolved = context.to_string(resolved)?;
-    let roots = node_search_paths(Path::new(&resolved))
-        .map(|path| context.string_rooted(&path.to_string_lossy()))
-        .collect::<Vec<_>>();
-    context.array_rooted(&roots)
-}
-
-pub(crate) fn is_builtin(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let result = args
-        .first()
-        .and_then(|argument| context.string_text(*argument).ok().flatten())
-        .is_some_and(|specifier| {
-            BUILTIN_MODULES.contains(&specifier.as_str())
-                || specifier
-                    .strip_prefix("node:")
-                    .is_some_and(|name| BUILTIN_MODULES.contains(&name))
-        });
-    Ok(context.boolean(result))
-}
-
 fn set(
     context: &mut NativeContext<'_>,
     object: RootId,
@@ -886,18 +347,6 @@ fn set(
         Err(RootedError::host(format!("cannot install module.{name}")))
     }
 }
-
-use crate::modules::js::{get, node_state};
-
-/// `module.constants.compileCacheStatus`.
-const COMPILE_CACHE_STATUS: &[(&str, f64)] = &[
-    ("FAILED", 0.0),
-    ("ENABLED", 1.0),
-    ("ALREADY_ENABLED", 2.0),
-    ("DISABLED", 3.0),
-];
-const COMPILE_CACHE_FAILED: f64 = 0.0;
-const COMPILE_CACHE_DISABLED: f64 = 3.0;
 
 fn process_env(context: &mut NativeContext<'_>, name: &str) -> Result<Option<String>, RootedError> {
     let global = context.global_root()?;
@@ -946,96 +395,6 @@ pub(crate) fn parent_deprecated(
     context.call_rooted(target, this, args)
 }
 
-fn compile_cache_result(
-    context: &mut NativeContext<'_>,
-    status: f64,
-    message: Option<&str>,
-) -> Result<RootId, RootedError> {
-    let result = context.object_rooted()?;
-    let status = context.number(status);
-    set(context, result, "status", status)?;
-    if let Some(message) = message {
-        let message = context.string_rooted(message);
-        set(context, result, "message", message)?;
-    }
-    Ok(result)
-}
-
-/// `module.enableCompileCache([directory | options])`: quench has no compile cache, so a
-/// valid request reports `FAILED`, or `DISABLED` under `NODE_DISABLE_COMPILE_CACHE`.
-pub(crate) fn enable_compile_cache(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let options = match args.first() {
-        Some(options) => *options,
-        None => context.undefined(),
-    };
-    let invalid = |context: &mut NativeContext<'_>| -> Result<RootedError, RootedError> {
-        Ok(throw_plain_coded(
-            context,
-            Plain::TypeError,
-            crate::modules::codes::INVALID_ARG_TYPE,
-            "The \"directory\" argument must be of type string.",
-        ))
-    };
-    let undefined = context
-        .rooted_value(options)
-        .is_some_and(|value| value.is_undefined());
-    let null = context
-        .rooted_value(options)
-        .is_some_and(|value| value.is_null());
-    let object = context.is_object_rooted(options)?;
-    if null || (!undefined && !object && context.string_text(options)?.is_none()) {
-        return Err(invalid(context)?);
-    }
-    let directory = if object {
-        get(context, options, "directory")?
-    } else {
-        options
-    };
-    if !context
-        .rooted_value(directory)
-        .is_some_and(|value| value.is_undefined())
-        && context.string_text(directory)?.is_none()
-    {
-        return Err(invalid(context)?);
-    }
-    if process_env(context, "NODE_DISABLE_COMPILE_CACHE")?.is_some_and(|value| !value.is_empty()) {
-        if process_env(context, "NODE_DEBUG_NATIVE")?
-            .unwrap_or_default()
-            .contains("COMPILE_CACHE")
-        {
-            eprintln!("Disabled by NODE_DISABLE_COMPILE_CACHE");
-        }
-        return compile_cache_result(context, COMPILE_CACHE_DISABLED, None);
-    }
-    compile_cache_result(
-        context,
-        COMPILE_CACHE_FAILED,
-        Some("Compile cache is not supported by this runtime."),
-    )
-}
-
-/// `module.flushCompileCache()`: nothing to flush.
-pub(crate) fn flush_compile_cache(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    Ok(context.undefined())
-}
-
-/// `module.getCompileCacheDir()`: no cache directory is ever active.
-pub(crate) fn get_compile_cache_dir(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    Ok(context.undefined())
-}
-
 fn path_call(
     context: &mut NativeContext<'_>,
     name: &str,
@@ -1046,123 +405,6 @@ fn path_call(
     context.call_rooted(function, path, args)
 }
 
-/// `Module._initPaths()`: `globalPaths` from `HOME`, `NODE_PATH` and the executable's prefix.
-pub(crate) fn init_paths(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    let module = context.host_function_data()?;
-    let global = context.global_root()?;
-    let process = get(context, global, "process")?;
-    let exec_path = get(context, process, "execPath")?;
-    let (up, lib, node) = (
-        context.string_rooted(".."),
-        context.string_rooted("lib"),
-        context.string_rooted("node"),
-    );
-    let mut paths = vec![path_call(
-        context,
-        "resolve",
-        &[exec_path, up, up, lib, node],
-    )?];
-    if let Some(home) = process_env(context, "HOME")?.filter(|home| !home.is_empty()) {
-        let home = context.string_rooted(&home);
-        let modules = context.string_rooted(".node_modules");
-        let libraries = context.string_rooted(".node_libraries");
-        let first = path_call(context, "resolve", &[home, modules])?;
-        let second = path_call(context, "resolve", &[home, libraries])?;
-        paths.splice(0..0, [first, second]);
-    }
-    if let Some(node_path) = process_env(context, "NODE_PATH")?.filter(|path| !path.is_empty()) {
-        let delimiter = if cfg!(windows) { ';' } else { ':' };
-        let prefix: Vec<RootId> = node_path
-            .split(delimiter)
-            .filter(|part| !part.is_empty())
-            .map(|part| context.string_rooted(part))
-            .collect();
-        paths.splice(0..0, prefix);
-    }
-    let paths = context.array_rooted(&paths)?;
-    set(context, module, "globalPaths", paths)?;
-    Ok(context.undefined())
-}
-
-fn builtin_named(
-    context: &mut NativeContext<'_>,
-    module: RootId,
-    request: &str,
-) -> Result<bool, RootedError> {
-    let names = get(context, module, "builtinModules")?;
-    let names = context.array_like_values_rooted(names)?;
-    let bare = request.strip_prefix("node:").unwrap_or(request);
-    for name in names {
-        let name = context.to_string(name)?;
-        if name == request || name == bare {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// `Module._resolveLookupPaths(request, parent)`.
-pub(crate) fn resolve_lookup_paths(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let module = context.host_function_data()?;
-    let undefined = context.undefined();
-    let request = args.first().copied().unwrap_or(undefined);
-    let parent = args.get(1).copied().unwrap_or(undefined);
-    let request = context.to_string(request)?;
-    // `.`, `..`, `./…` and `../…` (and `.\…` on Windows) are relative requests.
-    let mut characters = request.chars();
-    let relative = characters.next() == Some('.')
-        && (matches!(characters.next(), None | Some('.') | Some('/'))
-            || (cfg!(windows) && request.starts_with(".\\")));
-    if !relative && builtin_named(context, module, &request)? {
-        return Ok(context.null());
-    }
-    let parent_object = context.is_object_rooted(parent)?;
-    if !relative {
-        let global_paths = get(context, module, "globalPaths")?;
-        let mut paths = Vec::new();
-        if parent_object {
-            let parent_paths = get(context, parent, "paths")?;
-            if context.is_object_rooted(parent_paths)? {
-                paths.extend(context.array_like_values_rooted(parent_paths)?);
-            }
-        }
-        if paths.is_empty() {
-            paths = context.array_like_values_rooted(global_paths)?;
-        } else {
-            paths.extend(context.array_like_values_rooted(global_paths)?);
-        }
-        return if paths.is_empty() {
-            Ok(context.null())
-        } else {
-            context.array_rooted(&paths)
-        };
-    }
-    let (id, filename) = if parent_object {
-        (
-            get(context, parent, "id")?,
-            get(context, parent, "filename")?,
-        )
-    } else {
-        (undefined, undefined)
-    };
-    if !parent_object || !context.truthy_rooted(id)? || !context.truthy_rooted(filename)? {
-        let here = context.string_rooted(".");
-        return context.array_rooted(&[here]);
-    }
-    let directory = path_call(context, "dirname", &[filename])?;
-    context.array_rooted(&[directory])
-}
-
-/// `Module._load(request, parent)`: through the parent's `require`, else a built-in or a
-/// require made for the working directory.
 pub(crate) fn load(
     context: &mut NativeContext<'_>,
     _: RootId,

@@ -3,7 +3,7 @@ use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
 use crate::modules::js::{Context, define, node_state};
-use quench_runtime::{BuiltinData, HostWeakRoot, RootId, RootedError, Runtime};
+use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;
 const IGNORE_BOM: u32 = 4;
@@ -15,6 +15,25 @@ struct Entry {
     identity: HostWeakRoot,
     converter: Converter,
 }
+
+/// Defines the binding's host function `op` on `target` as `name`, with a `length` of zero.
+fn define_host_function(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    op: HostFunctionId,
+) -> Result<(), RootedError> {
+    let f = c.host_function(op)?;
+    let key = c.string_rooted("name");
+    let value = c.string_rooted(name);
+    c.define_data_property_rooted(f, key, value, false, false, true)?;
+    let key = c.string_rooted("length");
+    let zero = c.number(0.0);
+    c.define_data_property_rooted(f, key, zero, false, false, true)?;
+    define(c, target, name, f)?;
+    Ok(())
+}
+
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE: &str = "\0binding:icu";
     let shared = node_state(c);
@@ -41,14 +60,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             crate::host::shared_vm::operation!("icuErrorName"),
         ),
     ] {
-        let f = c.host_function(op)?;
-        let key = c.string_rooted("name");
-        let value = c.string_rooted(name);
-        c.define_data_property_rooted(f, key, value, false, false, true)?;
-        let key = c.string_rooted("length");
-        let zero = c.number(0.0);
-        c.define_data_property_rooted(f, key, zero, false, false, true)?;
-        define(c, result, name, f)?;
+        define_host_function(c, result, name, op)?;
     }
     let retained = c.retain(result)?;
     shared

@@ -1,7 +1,14 @@
 //! Genuine Unix process facts: the `process_methods` binding, and the public methods
 //! Node's `wrapProcessMethods` (lib/internal/process/per_thread.js) makes over it.
-use crate::modules::js::{Context, define, functions, get, node_state};
+use crate::modules::js::{Context, define, functions, get};
 use quench_runtime::{RootId, RootedError};
+
+#[path = "process_metrics_shared_vm/cpu_usage.rs"]
+mod cpu_usage;
+pub(crate) use cpu_usage::*;
+#[path = "process_metrics_shared_vm/execve_validation.rs"]
+mod execve_validation;
+pub(crate) use execve_validation::*;
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(
@@ -14,78 +21,105 @@ fn create_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.with_startup_intrinsics(|c| {
         let global = c.global_root()?;
         let constructor = get(c, global, "Uint32Array")?;
-        // The SDK uses high/low seconds and nanoseconds; its BigInt view aliases
-        // the first two words of this same backing buffer.
-        const HRTIME_WORDS: usize = 3;
-        let length = c.number(HRTIME_WORDS as f64);
-        let buffer = c.construct_rooted(constructor, constructor, &[length])?;
+        let buffer = hrtime_buffer(c, constructor)?;
         let module = c.object_rooted()?;
         define(c, module, "hrtimeBuffer", buffer)?;
-        for (name, operation) in [
-            (
-                "hrtime",
-                crate::host::shared_vm::operation!("processMetricsHrtime"),
-            ),
-            (
-                "hrtimeBigInt",
-                crate::host::shared_vm::operation!("processMetricsHrtimeBigInt"),
-            ),
-        ] {
-            let function = c.host_function_named_with_data(operation, name, buffer)?;
-            define(c, module, name, function)?;
-        }
-        functions(
-            c,
-            module,
-            &[
-                (
-                    "cpuUsage",
-                    crate::host::shared_vm::operation!("processMetricsCpu"),
-                ),
-                (
-                    "threadCpuUsage",
-                    crate::host::shared_vm::operation!("processMetricsThreadCpu"),
-                ),
-                (
-                    "resourceUsage",
-                    crate::host::shared_vm::operation!("processMetricsResources"),
-                ),
-                (
-                    "rss",
-                    crate::host::shared_vm::operation!("processMetricsRss"),
-                ),
-                (
-                    "memoryUsage",
-                    crate::host::shared_vm::operation!("processMetricsMemoryUsage"),
-                ),
-            ],
-        )?;
-        #[cfg(unix)]
-        {
-            let function = c.host_function_named(
-                crate::host::shared_vm::operation!("processExecve"),
-                "execve",
-            )?;
-            define(c, module, "execve", function)?;
-        }
-        let patch_process_object = c.host_function_named(
-            crate::host::shared_vm::operation!("processMetricsPatchProcessObject"),
-            "patchProcessObject",
-        )?;
-        define(c, module, "patchProcessObject", patch_process_object)?;
-        functions(
-            c,
-            module,
-            &[
-                ("cwd", crate::host::shared_vm::operation!("processCwd")),
-                (
-                    "umask",
-                    crate::host::shared_vm::operation!("processRawUmask"),
-                ),
-            ],
-        )?;
+        define_hrtime_functions(c, module, buffer)?;
+        define_metric_functions(c, module)?;
+        define_process_object_functions(c, module)?;
         Ok(module)
     })
+}
+
+/// The `Uint32Array` the hrtime functions write.
+fn hrtime_buffer(c: &mut Context<'_>, constructor: RootId) -> Result<RootId, RootedError> {
+    // The SDK uses high/low seconds and nanoseconds; its BigInt view aliases
+    // the first two words of this same backing buffer.
+    const HRTIME_WORDS: usize = 3;
+    let length = c.number(HRTIME_WORDS as f64);
+    c.construct_rooted(constructor, constructor, &[length])
+}
+
+/// `hrtime` and `hrtimeBigInt`, which write into `buffer`.
+fn define_hrtime_functions(
+    c: &mut Context<'_>,
+    module: RootId,
+    buffer: RootId,
+) -> Result<(), RootedError> {
+    for (name, operation) in [
+        (
+            "hrtime",
+            crate::host::shared_vm::operation!("processMetricsHrtime"),
+        ),
+        (
+            "hrtimeBigInt",
+            crate::host::shared_vm::operation!("processMetricsHrtimeBigInt"),
+        ),
+    ] {
+        let function = c.host_function_named_with_data(operation, name, buffer)?;
+        define(c, module, name, function)?;
+    }
+    Ok(())
+}
+
+/// The CPU, resource and memory readings.
+fn define_metric_functions(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
+    functions(
+        c,
+        module,
+        &[
+            (
+                "cpuUsage",
+                crate::host::shared_vm::operation!("processMetricsCpu"),
+            ),
+            (
+                "threadCpuUsage",
+                crate::host::shared_vm::operation!("processMetricsThreadCpu"),
+            ),
+            (
+                "resourceUsage",
+                crate::host::shared_vm::operation!("processMetricsResources"),
+            ),
+            (
+                "rss",
+                crate::host::shared_vm::operation!("processMetricsRss"),
+            ),
+            (
+                "memoryUsage",
+                crate::host::shared_vm::operation!("processMetricsMemoryUsage"),
+            ),
+        ],
+    )?;
+    Ok(())
+}
+
+/// `execve`, `patchProcessObject`, the working directory and the file mode mask.
+fn define_process_object_functions(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
+    #[cfg(unix)]
+    {
+        let function = c.host_function_named(
+            crate::host::shared_vm::operation!("processExecve"),
+            "execve",
+        )?;
+        define(c, module, "execve", function)?;
+    }
+    let patch_process_object = c.host_function_named(
+        crate::host::shared_vm::operation!("processMetricsPatchProcessObject"),
+        "patchProcessObject",
+    )?;
+    define(c, module, "patchProcessObject", patch_process_object)?;
+    functions(
+        c,
+        module,
+        &[
+            ("cwd", crate::host::shared_vm::operation!("processCwd")),
+            (
+                "umask",
+                crate::host::shared_vm::operation!("processRawUmask"),
+            ),
+        ],
+    )?;
+    Ok(())
 }
 pub(crate) fn patch_process_object(
     context: &mut Context<'_>,
@@ -369,171 +403,6 @@ pub(crate) fn public_resource_usage(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     record(c, &RESOURCE_FIELDS, &resource_values()?)
-}
-
-/// `process.cpuUsage()`'s and `process.threadCpuUsage()`'s fields.
-const CPU_FIELDS: [&str; 2] = ["user", "system"];
-
-/// Whether a previous CPU reading's field can be subtracted: a number in `[0, 2^53 - 1]`.
-fn previous_value_is_valid(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value)
-        .and_then(|value| value.as_number())
-        .is_some_and(|number| (0.0..=quench_runtime::units::MAX_SAFE_INTEGER).contains(&number))
-}
-
-/// `cpuUsage(prevValue)` over `who`'s reading: the reading, less `prevValue` when given.
-fn public_cpu(
-    c: &mut Context<'_>,
-    args: &[RootId],
-    who: libc::c_int,
-) -> Result<RootId, RootedError> {
-    let previous = args.first().copied().unwrap_or_else(|| c.undefined());
-    let has_previous = c.truthy_rooted(previous)?;
-    let mut prior = [0.0; CPU_FIELDS.len()];
-    if has_previous {
-        for (index, field) in CPU_FIELDS.iter().enumerate() {
-            let value = if c.is_object_rooted(previous)? {
-                get(c, previous, field)?
-            } else {
-                c.undefined()
-            };
-            if !previous_value_is_valid(c, value) {
-                if index == 0 {
-                    super::perf_hooks::validate_object(c, previous, "prevValue")?;
-                }
-                let name = format!("prevValue.{field}");
-                if c.rooted_value(value)
-                    .and_then(|value| value.as_number())
-                    .is_none()
-                {
-                    return Err(super::util_shared_vm::argument_type_error(
-                        c, value, &name, "number",
-                    )?);
-                }
-                return Err(invalid_property_range(c, &name, value)?);
-            }
-            prior[index] = c.to_number(value)?;
-        }
-    }
-    let current = cpu_values(who)?;
-    let values = [current[0] - prior[0], current[1] - prior[1]];
-    record(c, &CPU_FIELDS, &values)
-}
-
-/// `ERR_INVALID_ARG_VALUE.RangeError(name, value)`: "The property 'name' is invalid. Received …".
-fn invalid_property_range(
-    c: &mut Context<'_>,
-    name: &str,
-    value: RootId,
-) -> Result<RootedError, RootedError> {
-    let received = super::console_format_shared_vm::inspect(c, value, Default::default())?;
-    let error = c.range_error_rooted(&format!(
-        "The property '{name}' is invalid. Received {received}"
-    ))?;
-    super::node_errors_shared_vm::decorate_range_error(
-        c,
-        error,
-        crate::modules::codes::INVALID_ARG_VALUE,
-    )?;
-    Ok(c.throw(error))
-}
-
-/// `process.cpuUsage(prevValue)`.
-pub(crate) fn public_process_cpu(
-    c: &mut Context<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    public_cpu(c, args, libc::RUSAGE_SELF)
-}
-
-/// `process.threadCpuUsage(prevValue)`.
-pub(crate) fn public_thread_cpu(
-    c: &mut Context<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    public_cpu(c, args, thread_rusage())
-}
-
-/// `process.execve(execPath[, args[, env]])`: validates, then replaces the process image.
-pub(crate) fn public_execve(
-    c: &mut Context<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    super::process_warning_shared_vm::emit_experimental(c, "process.execve")?;
-    if node_state(c).borrow().messaging.is_worker() {
-        let error = c.type_error_rooted("Calling process.execve is not supported in a worker")?;
-        super::node_errors_shared_vm::decorate_type_error(
-            c,
-            error,
-            crate::modules::codes::WORKER_UNSUPPORTED_OPERATION,
-        )?;
-        return Err(c.throw(error));
-    }
-    let undefined = c.undefined();
-    let path = args.first().copied().unwrap_or(undefined);
-    if c.string_text(path)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(
-            c, path, "execPath", "string",
-        )?);
-    }
-    let arguments = match args.get(1).copied().filter(|value| {
-        !c.rooted_value(*value)
-            .is_some_and(|value| value.is_undefined())
-    }) {
-        Some(arguments) => arguments,
-        None => c.array_rooted(&[])?,
-    };
-    if !c.is_array_rooted(arguments)? {
-        return Err(super::util_shared_vm::argument_type_error(
-            c, arguments, "args", "Array",
-        )?);
-    }
-    for (index, argument) in c
-        .array_like_values_rooted(arguments)?
-        .into_iter()
-        .enumerate()
-    {
-        if c.string_text(argument)?
-            .is_none_or(|text| text.contains('\0'))
-        {
-            return Err(super::util_shared_vm::argument_value_error(
-                c,
-                argument,
-                &format!("args[{index}]"),
-                "must be a string without null bytes",
-            )?);
-        }
-    }
-    let environment = args.get(2).copied().unwrap_or(undefined);
-    let mut pairs = Vec::new();
-    if !c
-        .rooted_value(environment)
-        .is_some_and(|value| value.is_undefined())
-    {
-        super::perf_hooks::validate_object(c, environment, "env")?;
-        for key in c.enumerable_own_keys_rooted(environment, false, true)? {
-            let value = c.get_property_rooted(environment, key)?;
-            let pair = match (c.string_text(key)?, c.string_text(value)?) {
-                (Some(key), Some(value)) if !key.contains('\0') && !value.contains('\0') => {
-                    format!("{key}={value}")
-                }
-                _ => {
-                    return Err(super::util_shared_vm::argument_value_error(
-                        c,
-                        environment,
-                        "env",
-                        "must be an object with string keys and values without null bytes",
-                    )?);
-                }
-            };
-            pairs.push(c.string_rooted(&pair));
-        }
-    }
-    let pairs = c.array_rooted(&pairs)?;
-    super::process_execve_shared_vm::execve(c, undefined, &[path, arguments, pairs])
 }
 
 /// Defines Node's wrapped process methods on `process`.

@@ -13,8 +13,8 @@ pub use assets::{
 };
 mod graph;
 mod host_operations;
-mod jones;
 pub(crate) mod image;
+mod jones;
 pub use graph::{DependencyGraph, GraphRequirement};
 mod builtin_families;
 mod compiler;
@@ -211,6 +211,27 @@ pub fn saved_wait(saved: &'static [SavedWait]) -> Option<(usize, &'static SavedW
 /// the process's whole memory map; the program runs on a thread of its own
 /// (`shared_run::run_node_worker`). The exit flushes std's buffered output as std's does.
 pub fn run_image_process(run: impl FnOnce() -> Result<u8, String> + Send + 'static) -> ! {
+    open_closed_standard_descriptors();
+    // SAFETY: a plain system call, before any thread starts.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    }
+    image_dump::begin();
+    let status = match crate::host::process_start::begin_main()
+        .and_then(|()| crate::shared_run::run_node_worker(run))
+    {
+        Ok(status) => status,
+        Err(error) => {
+            eprintln!("quench: {error}");
+            1
+        }
+    };
+    std::process::exit(i32::from(status))
+}
+
+/// Opens `/dev/null` on each standard descriptor that is closed, so no file the program opens
+/// takes its number.
+fn open_closed_standard_descriptors() {
     // SAFETY: plain system calls on the standard descriptors, before any thread starts.
     unsafe {
         let mut descriptors =
@@ -231,19 +252,7 @@ pub fn run_image_process(run: impl FnOnce() -> Result<u8, String> + Send + 'stat
                 }
             }
         }
-        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
-    image_dump::begin();
-    let status = match crate::host::process_start::begin_main()
-        .and_then(|()| crate::shared_run::run_node_worker(run))
-    {
-        Ok(status) => status,
-        Err(error) => {
-            eprintln!("quench: {error}");
-            1
-        }
-    };
-    std::process::exit(i32::from(status))
 }
 
 /// Continues a linked entry from `wait`, the saved run `index`: its writes before the wait are
@@ -260,23 +269,44 @@ pub fn resume_native_process_entry(
     for &(descriptor, bytes) in wait.effects {
         prefix::replay(descriptor, bytes);
     }
+    match image_dump::adopt(index) {
+        Some(root) => resume_adopted_dump(host, program, root),
+        None => resume_decoded_wait(host, program, support, index, wait),
+    }
+}
+
+/// Resumes the runtime an image dump maps at `root`: the `Rest` its run leaked, used in place.
+fn resume_adopted_dump(
+    host: NodeHost,
+    program: quench_runtime::NativeJsProgram,
+    root: *mut u8,
+) -> Result<crate::shared_run::SharedCompletion, String> {
     type Rest = (
         crate::shared_run::EntryRuntime,
         quench_runtime::NativeJsProgram,
     );
-    if let Some(root) = image_dump::adopt(index) {
-        // SAFETY: the dump's root is the `Rest` its run leaked, mapped back at its address.
-        // Kept in place: moving the runtime out of its box would copy it whole.
-        let mut rest = unsafe { Box::from_raw(root.cast::<Rest>()) };
-        let (runtime, entry) = &mut *rest;
-        drop(program);
-        runtime.host_mut().adopt_process(host);
-        runtime.set_memory_policy(crate::shared_run::select_memory_policy());
-        crate::host::resident_pages::phase_peak("saved wait mapped");
-        let execution = runtime.resume_restored();
-        crate::host::resident_pages::phase_peak("saved wait resumed");
-        return crate::shared_run::finish_shared_execution(runtime, entry.residual(), execution);
-    }
+    // SAFETY: the dump's root is the `Rest` its run leaked, mapped back at its address.
+    // Kept in place: moving the runtime out of its box would copy it whole.
+    let mut rest = unsafe { Box::from_raw(root.cast::<Rest>()) };
+    let (runtime, entry) = &mut *rest;
+    drop(program);
+    runtime.host_mut().adopt_process(host);
+    runtime.set_memory_policy(crate::shared_run::select_memory_policy());
+    crate::host::resident_pages::phase_peak("saved wait mapped");
+    let execution = runtime.resume_restored();
+    crate::host::resident_pages::phase_peak("saved wait resumed");
+    crate::shared_run::finish_shared_execution(runtime, entry.residual(), execution)
+}
+
+/// Resumes the saved run `wait` decoded from its rest, and writes the runtime to the image's
+/// dump of it when one is requested.
+fn resume_decoded_wait(
+    host: NodeHost,
+    program: quench_runtime::NativeJsProgram,
+    support: NativeImageSupport,
+    index: usize,
+    wait: &'static SavedWait,
+) -> Result<crate::shared_run::SharedCompletion, String> {
     let mut runtime = crate::shared_run::EntryRuntime::new(
         Runtime::new_at_rest(host),
         crate::shared_run::Teardown::ProcessExit,

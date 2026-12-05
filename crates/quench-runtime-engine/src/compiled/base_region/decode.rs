@@ -329,20 +329,22 @@ fn named_row(
         {
             membership_row(known, pc, instruction, instruction.result_register())
         }
-        // A script-top-level lexical reached by declaration index is a global access of its binding too.
-        _ if instruction
-            .op()
-            .traits()
-            .has(quench_runtime::bytecode::Traits::GLOBAL_NAME_ACCESS)
-            || quench_runtime::staged::global_lexical_access(instruction).is_some() =>
-        {
-            global_row(known, pc, instruction)
-        }
+        _ if global_name_access(instruction) => global_row(known, pc, instruction),
         _ if quench_runtime::staged::Operation::<u64, ()>::is_field_store(instruction) => {
             field_store_row(known, instruction)
         }
         _ => None,
     }
+}
+
+/// Whether `instruction` names a global: a global-name access, or a script-top-level lexical reached by
+/// declaration index, which is a global access of its binding too.
+fn global_name_access(instruction: WideInstruction) -> bool {
+    instruction
+        .op()
+        .traits()
+        .has(quench_runtime::bytecode::Traits::GLOBAL_NAME_ACCESS)
+        || quench_runtime::staged::global_lexical_access(instruction).is_some()
 }
 
 /// The row of a `LoadConst` of a constant that is no Number (`undefined`, `null`, a boolean, a

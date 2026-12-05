@@ -10,37 +10,12 @@ fn compile_command_preserves_pooled_source_reflection() {
         std::env::temp_dir().join(format!("quench pooled sources, {}", std::process::id()));
     let sources = directory.join("sources");
     fs::create_dir_all(&sources).unwrap();
-    let entry = sources.join("entry.cjs");
-    fs::write(&entry, "\u{feff}const fn = require('./dep.cjs');\r\nconsole.log(JSON.stringify({text:fn.toString(),name:fn.name,length:fn.length,value:fn('x'),json:require('./data.json')}));\r\n").unwrap();
-    fs::write(sources.join("dep.cjs"), "#!/usr/bin/env node\r\nmodule.exports = function λ(value) { /* 🦀 */\r\n  return value + 'λ';\r\n};\r\n").unwrap();
-    fs::write(sources.join("data.json"), "\u{feff}{\"λ\":\"🦀\"}\r\n").unwrap();
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
+    let entry = write_pooled_source_fixture(&sources);
+    let oracle = pooled_source_oracle(&entry);
     let sdk = directory.join("support.jsonl");
     fs::write(&sdk, pinned_support_report()).unwrap();
     let binary = directory.join("program");
-    let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg("compile")
-        .arg("--engine-fallback")
-        .arg(&entry)
-        .arg("-o")
-        .arg(&binary)
-        .args(["--profile", "iteration", "--sdk-report"])
-        .arg(sdk)
-        .output()
-        .unwrap();
-    assert!(
-        compiled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
+    compile_pooled_source_entry(&entry, &sdk, &binary);
     fs::remove_dir_all(sources).unwrap();
     let native = Command::new(&binary)
         .env_clear()
@@ -58,6 +33,52 @@ fn compile_command_preserves_pooled_source_reflection() {
     eprintln!(
         "Pooled UTF-8, BOM, CRLF, function reflection and JSON matched Node after source removal: {}",
         binary.display()
+    );
+}
+
+fn write_pooled_source_fixture(sources: &std::path::Path) -> std::path::PathBuf {
+    use std::fs;
+    let entry = sources.join("entry.cjs");
+    fs::write(&entry, "\u{feff}const fn = require('./dep.cjs');\r\nconsole.log(JSON.stringify({text:fn.toString(),name:fn.name,length:fn.length,value:fn('x'),json:require('./data.json')}));\r\n").unwrap();
+    fs::write(sources.join("dep.cjs"), "#!/usr/bin/env node\r\nmodule.exports = function λ(value) { /* 🦀 */\r\n  return value + 'λ';\r\n};\r\n").unwrap();
+    fs::write(sources.join("data.json"), "\u{feff}{\"λ\":\"🦀\"}\r\n").unwrap();
+    entry
+}
+
+fn pooled_source_oracle(entry: &std::path::Path) -> std::process::Output {
+    use std::process::Command;
+    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .arg(entry)
+        .output()
+        .unwrap();
+    assert!(
+        oracle.status.success(),
+        "{}",
+        String::from_utf8_lossy(&oracle.stderr)
+    );
+    oracle
+}
+
+fn compile_pooled_source_entry(
+    entry: &std::path::Path,
+    sdk: &std::path::Path,
+    binary: &std::path::Path,
+) {
+    use std::process::Command;
+    let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg("--engine-fallback")
+        .arg(entry)
+        .arg("-o")
+        .arg(binary)
+        .args(["--profile", "iteration", "--sdk-report"])
+        .arg(sdk)
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
     );
 }
 

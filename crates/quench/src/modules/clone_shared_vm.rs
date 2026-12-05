@@ -6,7 +6,7 @@ pub(crate) fn structured_clone(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let Some(mut value) = args.first().copied() else {
+    let Some(value) = args.first().copied() else {
         return Err(throw_plain_coded(
             context,
             Plain::TypeError,
@@ -14,38 +14,9 @@ pub(crate) fn structured_clone(
             "The \"The value argument must be specified\" argument must be specified",
         ));
     };
-    let is_file_backed_blob = if context.is_object_rooted(value)? {
-        let file_blob_marker = context.string_rooted("\0quench:file-backed:clone-unsupported");
-        let marker = context.get_property_rooted(value, file_blob_marker)?;
-        context.truthy_rooted(marker)?
-    } else {
-        false
-    };
-    if is_file_backed_blob {
-        return Err(throw_plain_coded(
-            context,
-            Plain::TypeError,
-            crate::modules::codes::INVALID_STATE,
-            "Invalid state: File-backed Blobs are not cloneable",
-        ));
-    }
-    // The public process.env surface uses a Proxy to match Node's assignment
-    // coercion and deprecation behavior. Node's native environment object is
-    // structured-cloneable, so turn that one proxy into an ordinary own-data
-    // object before handing it to the VM serializer.
+    reject_file_backed_blob(context, value)?;
     let global = context.global_root()?;
-    let process_key = context.string_rooted("process");
-    let process = context.get_property_rooted(global, process_key)?;
-    let env_key = context.string_rooted("env");
-    let process_env = context.get_property_rooted(process, env_key)?;
-    if context.strict_equal_rooted(value, process_env)? {
-        let clone = context.object_rooted()?;
-        for key in context.own_keys_rooted(value)? {
-            let item = context.get_property_rooted(value, key)?;
-            context.set_property_rooted(clone, key, item, clone)?;
-        }
-        value = clone;
-    }
+    let value = native_env_snapshot(context, global, value)?;
     let options = args.get(1).copied().filter(|root| {
         context
             .rooted_value(*root)
@@ -55,21 +26,13 @@ pub(crate) fn structured_clone(
         Some(options) => serialize_options_transfer(context, options)?,
         None => Vec::new(),
     };
-    // A KeyObject or CryptoKey travels by the crypto module's own operation, which an image
-    // links with the module that makes keys.
-    #[cfg(quench_openssl_provider)]
-    if transfers.is_empty() && context.is_object_rooted(value)? {
-        let keys = crate::host::shared_vm::static_operation("cryptoStructuredClone");
-        if let Some(cloned) = crate::host::shared_vm::call_linked(context, keys, &[value])? {
-            if !context
-                .rooted_value(cloned)
-                .is_some_and(|cloned| cloned.is_undefined())
-            {
-                return Ok(cloned);
-            }
-        }
-    }
     if transfers.is_empty() {
+        // A KeyObject or CryptoKey travels by the crypto module's own operation, which an image
+        // links with the module that makes keys.
+        #[cfg(quench_openssl_provider)]
+        if let Some(cloned) = crypto_key_clone(context, value)? {
+            return Ok(cloned);
+        }
         if let Some(clone) = clone_dom_exception(context, global, value)? {
             return Ok(clone);
         }
@@ -82,6 +45,70 @@ pub(crate) fn structured_clone(
         .map_err(|error| as_dom_exception(context, error))
 }
 
+fn reject_file_backed_blob(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+) -> Result<(), RootedError> {
+    let is_file_backed_blob = if context.is_object_rooted(value)? {
+        let file_blob_marker = context.string_rooted("\0quench:file-backed:clone-unsupported");
+        let marker = context.get_property_rooted(value, file_blob_marker)?;
+        context.truthy_rooted(marker)?
+    } else {
+        false
+    };
+    if !is_file_backed_blob {
+        return Ok(());
+    }
+    Err(throw_plain_coded(
+        context,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_STATE,
+        "Invalid state: File-backed Blobs are not cloneable",
+    ))
+}
+
+/// The public process.env surface uses a Proxy to match Node's assignment
+/// coercion and deprecation behavior. Node's native environment object is
+/// structured-cloneable, so turn that one proxy into an ordinary own-data
+/// object before handing it to the VM serializer.
+fn native_env_snapshot(
+    context: &mut NativeContext<'_>,
+    global: RootId,
+    value: RootId,
+) -> Result<RootId, RootedError> {
+    let process_key = context.string_rooted("process");
+    let process = context.get_property_rooted(global, process_key)?;
+    let env_key = context.string_rooted("env");
+    let process_env = context.get_property_rooted(process, env_key)?;
+    if !context.strict_equal_rooted(value, process_env)? {
+        return Ok(value);
+    }
+    let clone = context.object_rooted()?;
+    for key in context.own_keys_rooted(value)? {
+        let item = context.get_property_rooted(value, key)?;
+        context.set_property_rooted(clone, key, item, clone)?;
+    }
+    Ok(clone)
+}
+
+#[cfg(quench_openssl_provider)]
+fn crypto_key_clone(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+) -> Result<Option<RootId>, RootedError> {
+    if !context.is_object_rooted(value)? {
+        return Ok(None);
+    }
+    let keys = crate::host::shared_vm::static_operation("cryptoStructuredClone");
+    let Some(cloned) = crate::host::shared_vm::call_linked(context, keys, &[value])? else {
+        return Ok(None);
+    };
+    let defined = !context
+        .rooted_value(cloned)
+        .is_some_and(|cloned| cloned.is_undefined());
+    Ok(defined.then_some(cloned))
+}
+
 /// What the Web IDL conversion of `StructuredSerializeOptions` reports, by failure.
 const OPTIONS_PREFIX: &str = "Failed to execute 'structuredClone'";
 const NOT_DICTIONARY: &str = "Options cannot be converted to a dictionary";
@@ -89,25 +116,26 @@ const NOT_SEQUENCE: &str = "transfer in Options can not be converted to sequence
 /// Node's object converter reports a non-object element without the prefix.
 const NOT_OBJECT: &str = "Value is not an object";
 
+fn conversion_error(context: &mut NativeContext<'_>, message: &str) -> RootedError {
+    let message = if message == NOT_OBJECT {
+        message.to_owned()
+    } else {
+        format!("{OPTIONS_PREFIX}: {message}")
+    };
+    throw_plain_coded(
+        context,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_ARG_TYPE,
+        &message,
+    )
+}
+
 /// `webidl.converters.StructuredSerializeOptions(options).transfer`: the transfer list as
 /// a `sequence<object>`.
 fn serialize_options_transfer(
     context: &mut NativeContext<'_>,
     options: RootId,
 ) -> Result<Vec<RootId>, RootedError> {
-    let conversion_error = |context: &mut NativeContext<'_>, message: &str| -> RootedError {
-        let message = if message == NOT_OBJECT {
-            message.to_owned()
-        } else {
-            format!("{OPTIONS_PREFIX}: {message}")
-        };
-        throw_plain_coded(
-            context,
-            Plain::TypeError,
-            crate::modules::codes::INVALID_ARG_TYPE,
-            &message,
-        )
-    };
     if context
         .rooted_value(options)
         .is_some_and(|value| value.is_null())
@@ -127,6 +155,14 @@ fn serialize_options_transfer(
     if !context.is_object_rooted(transfer)? {
         return Err(conversion_error(context, NOT_SEQUENCE));
     }
+    transfer_objects(context, transfer)
+}
+
+/// Iterates a transfer sequence, requiring every element to be an object or callable.
+fn transfer_objects(
+    context: &mut NativeContext<'_>,
+    transfer: RootId,
+) -> Result<Vec<RootId>, RootedError> {
     let iterator = match context.iterator_rooted(transfer) {
         Ok(iterator) => iterator,
         Err(RootedError {

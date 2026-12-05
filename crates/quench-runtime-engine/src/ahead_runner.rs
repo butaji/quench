@@ -17,7 +17,8 @@ use quench_runtime::vm::dispatch_frame::{ExecutingProgram, PendingGeneralCall};
 use quench_runtime::vm::engine_types::LaneView;
 #[cfg(not(feature = "jit"))]
 use quench_runtime::vm::engine_types::{
-    ActivationShape, LaneInstruction, LaneOperand, NO_CALL_LINK, Records, Registers,
+    ActivationShape, Ip, LaneContext, LaneInstruction, LaneOperand, NO_CALL_LINK, Records,
+    Registers,
 };
 
 /// `function`'s view of `code`, derived with this VM's facts (`Vm::entry_lane_view`,
@@ -74,11 +75,9 @@ pub(crate) fn view_in_lane<'a>(
     ahead_lane_view(code, constants, vm.programs.tiers())
 }
 
-/// The lane view of an execution-only build: the body's own records, whose only entry is the
-/// function's first, where a loaded image's body runs it (`run_ahead_frame`). The records carry
-/// the bytecode's operand fields (result, operands and immediate metadata) because the image's
-/// helpers read them (`body_calls::ends_run`, `push_passed_in_lane`, the general step); they
-/// carry no bytecode handler, since nothing dispatches them.
+/// The lane view of an execution-only build: the body's records, entered only at the function's
+/// first (where `run_ahead_frame` runs the image). The records keep the operand fields that the
+/// image's helpers read, and carry no handler since nothing dispatches them.
 #[cfg(not(feature = "jit"))]
 fn ahead_lane_view(
     function: &Function,
@@ -87,8 +86,8 @@ fn ahead_lane_view(
 ) -> LaneView {
     let count = function.code.len();
     let records = Records::new(body_records(function, constants), false);
-    let base = records.base();
     LaneView {
+        start: std::cell::Cell::new(records.base()),
         records,
         entries: first_entry_bits(count),
         tiers,
@@ -103,7 +102,6 @@ fn ahead_lane_view(
         loop_at_backedge: Box::new([]),
         vector_regions: Box::new([]),
         _loop_kernels: Box::new([]),
-        start: std::cell::Cell::new(base),
         prologue: std::cell::UnsafeCell::new(Records::blank()),
         tier_direct: std::cell::Cell::new(None),
         tier: std::cell::OnceCell::new(),
@@ -175,8 +173,7 @@ impl Vm {
         executing: &mut ExecutingProgram,
         inline_calls: bool,
     ) -> usize {
-        // Only a function's first instruction has an entry (`ahead_lane_view`): every other
-        // record steps in the general loop.
+        // Only the first instruction has an entry (`ahead_lane_view`).
         if pc != 0 {
             return pc;
         }
@@ -198,15 +195,28 @@ impl Vm {
         );
         let mut context = self.context_for_start(start);
         let ip = self.drive_lane(&mut context, entered, |cx| {
-            // SAFETY: `cx` is the only access path to the context during the run; `view` has one
-            // record per instruction, so its first is this PC's.
-            unsafe { (*cx).memory = crate::dispatch_fast::frame_memory_view(cx, view, registers) };
-            crate::dispatch_fast::body_calls::enter_frame_body(cx, function)
-                .unwrap_or(unsafe { view.records().add(pc) })
+            enter_first_body(cx, view, registers, function, pc)
         });
         *frame = context.frame();
         unsafe { ip.offset_from(context.base) as usize }
     }
+}
+
+/// The record a frame's lane run starts at: its image body's entry, memory bound to the frame,
+/// or the view's record at `pc` when the body has no image.
+#[cfg(not(feature = "jit"))]
+fn enter_first_body(
+    cx: *mut LaneContext,
+    view: &LaneView,
+    registers: Registers,
+    function: u32,
+    pc: usize,
+) -> Ip {
+    // SAFETY: `cx` is the only access path to the context during the run; `view` has one
+    // record per instruction, so its first is this PC's.
+    unsafe { (*cx).memory = crate::dispatch_fast::frame_memory_view(cx, view, registers) };
+    crate::dispatch_fast::body_calls::enter_frame_body(cx, function)
+        .unwrap_or(unsafe { view.records().add(pc) })
 }
 
 /// The frame's lane start (`run_ahead_frame`): its registers, receiver, view and floor.

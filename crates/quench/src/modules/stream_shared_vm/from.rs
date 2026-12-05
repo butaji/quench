@@ -3,11 +3,18 @@
 
 use super::errors::{self, StreamError};
 use super::readable::is_buffer;
-use super::{Class, Slot, await_then, intrinsic, next_tick, put_bool};
+use super::{Class, Slot, await_then, intrinsic, put_bool};
 use crate::modules::js::{
     Context, Outcome, arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put,
 };
 use quench_runtime::{RootId, RootedError};
+
+#[path = "from/close.rs"]
+mod close;
+
+pub(crate) use close::{
+    close_failed, close_rejected, closed, destroy, returned, settle, thrown, thrown_value,
+};
 
 /// `{ objectMode: true, ...defaults, ...opts }` with the members `extra` adds.
 fn options(c: &mut Context<'_>, high_water_mark: bool, opts: RootId) -> Outcome {
@@ -32,28 +39,9 @@ fn new_readable(c: &mut Context<'_>, options: RootId) -> Outcome {
 pub(crate) fn from(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let (iterable, opts) = (arg(c, args, 0), arg(c, args, 1));
     if is_string(c, iterable) || is_buffer(c, iterable)? {
-        let options = options(c, false, opts)?;
-        let read = closure(
-            c,
-            crate::host::shared_vm::operation!("streamFromWholeRead"),
-            "read",
-            &[iterable],
-        )?;
-        put(c, options, "read", read)?;
-        return new_readable(c, options);
+        return whole_from(c, iterable, opts);
     }
-    let intrinsics = intrinsic(c, |i| *i)?;
-    let (method, asynchronous) = if is_nullish(c, iterable) {
-        (None, false)
-    } else {
-        let method = c.get_property_rooted(iterable, intrinsics.slot(Slot::AsyncIterator))?;
-        if c.truthy_rooted(method)? {
-            (Some(method), true)
-        } else {
-            let method = c.get_property_rooted(iterable, intrinsics.slot(Slot::Iterator))?;
-            (c.truthy_rooted(method)?.then_some(method), false)
-        }
-    };
+    let (method, asynchronous) = iteration_method(c, iterable)?;
     let Some(method) = method else {
         let error =
             errors::invalid_argument_type(c, iterable, "iterable", "an instance of Iterable")?;
@@ -68,6 +56,42 @@ pub(crate) fn from(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     put_bool(c, record, "reading", false)?;
     put_bool(c, record, "isAsync", asynchronous)?;
     put_bool(c, record, "isAsyncValues", false)?;
+    attach_record(c, readable, record)?;
+    Ok(readable)
+}
+
+/// `Readable.from` over one string or Buffer: a readable whose `read` pushes the whole value.
+fn whole_from(c: &mut Context<'_>, iterable: RootId, opts: RootId) -> Outcome {
+    let options = options(c, false, opts)?;
+    let read = closure(
+        c,
+        crate::host::shared_vm::operation!("streamFromWholeRead"),
+        "read",
+        &[iterable],
+    )?;
+    put(c, options, "read", read)?;
+    new_readable(c, options)
+}
+
+/// The iterator method `Readable.from` calls, and whether it is an async iterator's.
+fn iteration_method(
+    c: &mut Context<'_>,
+    iterable: RootId,
+) -> Result<(Option<RootId>, bool), RootedError> {
+    let intrinsics = intrinsic(c, |i| *i)?;
+    if is_nullish(c, iterable) {
+        return Ok((None, false));
+    }
+    let method = c.get_property_rooted(iterable, intrinsics.slot(Slot::AsyncIterator))?;
+    if c.truthy_rooted(method)? {
+        return Ok((Some(method), true));
+    }
+    let method = c.get_property_rooted(iterable, intrinsics.slot(Slot::Iterator))?;
+    Ok((c.truthy_rooted(method)?.then_some(method), false))
+}
+
+/// Installs the `_read` and `_destroy` of a readable driven by iteration `record`.
+fn attach_record(c: &mut Context<'_>, readable: RootId, record: RootId) -> Result<(), RootedError> {
     let read = closure(
         c,
         crate::host::shared_vm::operation!("streamFromRead"),
@@ -82,7 +106,7 @@ pub(crate) fn from(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
         &[record],
     )?;
     put(c, readable, "_destroy", destroy)?;
-    Ok(readable)
+    Ok(())
 }
 
 /// The `read()` of a readable over one string or Buffer.
@@ -346,192 +370,4 @@ pub(crate) fn async_result(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
 fn next_result(c: &mut Context<'_>, iterator: RootId) -> Result<(RootId, bool), RootedError> {
     let result = call_method(c, iterator, "next", &[])?;
     unpack(c, result)
-}
-
-/// `readable._destroy(error, cb)`: close the iterator, then call back on the next tick.
-pub(crate) fn destroy(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [record] = captures(c)?;
-    let (error, callback) = (arg(c, args, 0), arg(c, args, 1));
-    let promise = c.pending_promise_rooted()?;
-    let settle = c.null_object_rooted()?;
-    put(c, settle, "record", record)?;
-    put(c, settle, "promise", promise)?;
-    put(c, settle, "error", error)?;
-    close(c, settle)?;
-    let fulfilled = closure(
-        c,
-        crate::host::shared_vm::operation!("streamFromClosed"),
-        "",
-        &[callback, error],
-    )?;
-    let rejected = closure(
-        c,
-        crate::host::shared_vm::operation!("streamFromCloseFailed"),
-        "",
-        &[callback, error],
-    )?;
-    await_then(c, promise, fulfilled, rejected)?;
-    Ok(c.undefined())
-}
-
-pub(crate) fn closed(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let [callback, error] = captures(c)?;
-    next_tick(c, callback, &[error])?;
-    Ok(c.undefined())
-}
-
-pub(crate) fn close_failed(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [callback, error] = captures(c)?;
-    let failure = arg(c, args, 0);
-    let delivered = if c.truthy_rooted(failure)? {
-        failure
-    } else {
-        error
-    };
-    next_tick(c, callback, &[delivered])?;
-    Ok(c.undefined())
-}
-
-/// `close(error)`: `iterator.throw(error)` when the stream failed, then `iterator.return()`,
-/// awaiting each result's value; settles the record's promise.
-fn close(c: &mut Context<'_>, settle: RootId) -> Result<(), RootedError> {
-    let record = get(c, settle, "record")?;
-    let iterator = get(c, record, "iterator")?;
-    let error = get(c, settle, "error")?;
-    let promise = get(c, settle, "promise")?;
-    let throw = get(c, iterator, "throw")?;
-    if !is_nullish(c, error) && c.is_callable_rooted(throw)? {
-        match super::attempt(c.call_rooted(throw, iterator, &[error]))? {
-            Ok(result) => {
-                let fulfilled = closure(
-                    c,
-                    crate::host::shared_vm::operation!("streamFromThrown"),
-                    "",
-                    &[settle],
-                )?;
-                let rejected = closure(
-                    c,
-                    crate::host::shared_vm::operation!("streamFromCloseRejected"),
-                    "",
-                    &[settle],
-                )?;
-                await_then(c, result, fulfilled, rejected)?;
-            }
-            Err(thrown) => c.reject_promise_rooted(promise, thrown)?,
-        }
-        return Ok(());
-    }
-    close_return(c, settle)
-}
-
-fn close_return(c: &mut Context<'_>, settle: RootId) -> Result<(), RootedError> {
-    let record = get(c, settle, "record")?;
-    let iterator = get(c, record, "iterator")?;
-    let promise = get(c, settle, "promise")?;
-    let method = get(c, iterator, "return")?;
-    if !c.is_callable_rooted(method)? {
-        let undefined = c.undefined();
-        return c.resolve_promise_rooted(promise, undefined);
-    }
-    match super::attempt(c.call_rooted(method, iterator, &[]))? {
-        Ok(result) => {
-            let fulfilled = closure(
-                c,
-                crate::host::shared_vm::operation!("streamFromReturned"),
-                "",
-                &[settle],
-            )?;
-            let rejected = closure(
-                c,
-                crate::host::shared_vm::operation!("streamFromCloseRejected"),
-                "",
-                &[settle],
-            )?;
-            await_then(c, result, fulfilled, rejected)
-        }
-        Err(thrown) => c.reject_promise_rooted(promise, thrown),
-    }
-}
-
-pub(crate) fn close_rejected(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [settle] = captures(c)?;
-    let error = arg(c, args, 0);
-    let promise = get(c, settle, "promise")?;
-    c.reject_promise_rooted(promise, error)?;
-    Ok(c.undefined())
-}
-
-/// After `await iterator.throw(error)`: await its value, then return unless it finished.
-pub(crate) fn thrown(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [settle] = captures(c)?;
-    let result = arg(c, args, 0);
-    let promise = get(c, settle, "promise")?;
-    let (value, done) = match super::attempt(unpack(c, result))? {
-        Ok((value, done)) => (value, c.boolean(done)),
-        Err(failure) => {
-            c.reject_promise_rooted(promise, failure)?;
-            return Ok(c.undefined());
-        }
-    };
-    let fulfilled = closure(
-        c,
-        crate::host::shared_vm::operation!("streamFromThrownValue"),
-        "",
-        &[settle, done],
-    )?;
-    let rejected = closure(
-        c,
-        crate::host::shared_vm::operation!("streamFromCloseRejected"),
-        "",
-        &[settle],
-    )?;
-    await_then(c, value, fulfilled, rejected)?;
-    Ok(c.undefined())
-}
-
-pub(crate) fn thrown_value(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let [settle, done] = captures(c)?;
-    if c.truthy_rooted(done)? {
-        let promise = get(c, settle, "promise")?;
-        let undefined = c.undefined();
-        c.resolve_promise_rooted(promise, undefined)?;
-    } else {
-        close_return(c, settle)?;
-    }
-    Ok(c.undefined())
-}
-
-/// After `await iterator.return()`: await its value, then settle.
-pub(crate) fn returned(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [settle] = captures(c)?;
-    let result = arg(c, args, 0);
-    let promise = get(c, settle, "promise")?;
-    let value = match super::attempt(get(c, result, "value"))? {
-        Ok(value) => value,
-        Err(failure) => {
-            c.reject_promise_rooted(promise, failure)?;
-            return Ok(c.undefined());
-        }
-    };
-    let fulfilled = closure(
-        c,
-        crate::host::shared_vm::operation!("streamFromSettle"),
-        "",
-        &[promise],
-    )?;
-    let rejected = closure(
-        c,
-        crate::host::shared_vm::operation!("streamFromCloseRejected"),
-        "",
-        &[settle],
-    )?;
-    await_then(c, value, fulfilled, rejected)?;
-    Ok(c.undefined())
-}
-
-pub(crate) fn settle(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let [promise] = captures(c)?;
-    let undefined = c.undefined();
-    c.resolve_promise_rooted(promise, undefined)?;
-    Ok(undefined)
 }

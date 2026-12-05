@@ -8,6 +8,10 @@ const PLUS: u16 = b'+' as u16;
 const SPACE: u8 = b' ';
 const DEFAULT_SEPARATOR: u16 = b'&' as u16;
 const DEFAULT_EQUALS: u16 = b'=' as u16;
+/// The argument positions of `querystring.stringify` and `parse`: separator, equals and options.
+const SEPARATOR_ARGUMENT: usize = 1;
+const EQUALS_ARGUMENT: usize = 2;
+const OPTIONS_ARGUMENT: usize = 3;
 /// `parse`'s default `maxKeys`.
 const DEFAULT_MAX_KEYS: f64 = 1000.0;
 /// `encodeStringified`: numbers at least this large are written in exponent notation, whose
@@ -25,6 +29,11 @@ const SURROGATE_START: u16 = 0xd800;
 const SURROGATE_END: u16 = 0xe000;
 const SURROGATE_BITS: u32 = 0x3ff;
 const SUPPLEMENTARY_START: u32 = 0x10000;
+/// The code point bits that the second, third and fourth bytes of a UTF-8 sequence carry,
+/// by how far down they sit.
+const UTF8_SHIFT_1: u32 = 6;
+const UTF8_SHIFT_2: u32 = 12;
+const UTF8_SHIFT_3: u32 = 18;
 
 /// The exports, in Node's order: (export, function name, operation, length).
 const EXPORTS: &[(&str, &str, crate::host::shared_vm::MarkedOperation, f64)] = &[
@@ -119,12 +128,32 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 use crate::modules::util_shared_vm::type_of_value as type_of;
 
+/// Appends `byte` as a `%XX` escape.
+fn push_percent_byte(output: &mut Vec<u16>, byte: u32) {
+    output.extend(format!("%{byte:02X}").encode_utf16());
+}
+
+/// Appends the four UTF-8 bytes of the surrogate pair `high low`.
+fn push_surrogate_pair(output: &mut Vec<u16>, high: u16, low: u16) {
+    let low = u32::from(low) & SURROGATE_BITS;
+    let point = SUPPLEMENTARY_START
+        + (((u32::from(high) & SURROGATE_BITS) << SURROGATE_BITS.count_ones()) | low);
+    push_percent_byte(output, FOUR_BYTE_LEAD | (point >> UTF8_SHIFT_3));
+    push_percent_byte(
+        output,
+        CONTINUATION | ((point >> UTF8_SHIFT_2) & CONTINUATION_BITS),
+    );
+    push_percent_byte(
+        output,
+        CONTINUATION | ((point >> UTF8_SHIFT_1) & CONTINUATION_BITS),
+    );
+    push_percent_byte(output, CONTINUATION | (point & CONTINUATION_BITS));
+}
+
 /// `encodeStr(str, noEscape, hexTable)`: percent-encodes UTF-8, failing on a lone
 /// surrogate at the end of the string.
 pub(crate) fn encode_units(units: &[u16], keep: fn(u16) -> bool) -> Option<Vec<u16>> {
     let mut output = Vec::with_capacity(units.len());
-    let push_byte =
-        |output: &mut Vec<u16>, byte: u32| output.extend(format!("%{byte:02X}").encode_utf16());
     let mut index = 0;
     while index < units.len() {
         let unit = units[index];
@@ -133,32 +162,21 @@ pub(crate) fn encode_units(units: &[u16], keep: fn(u16) -> bool) -> Option<Vec<u
             if keep(unit) {
                 output.push(unit);
             } else {
-                push_byte(&mut output, code);
+                push_percent_byte(&mut output, code);
             }
         } else if unit < TWO_BYTE_LIMIT {
-            push_byte(&mut output, TWO_BYTE_LEAD | (code >> 6));
-            push_byte(&mut output, CONTINUATION | (code & CONTINUATION_BITS));
+            push_percent_byte(&mut output, TWO_BYTE_LEAD | (code >> UTF8_SHIFT_1));
+            push_percent_byte(&mut output, CONTINUATION | (code & CONTINUATION_BITS));
         } else if !(SURROGATE_START..SURROGATE_END).contains(&unit) {
-            push_byte(&mut output, THREE_BYTE_LEAD | (code >> 12));
-            push_byte(
+            push_percent_byte(&mut output, THREE_BYTE_LEAD | (code >> UTF8_SHIFT_2));
+            push_percent_byte(
                 &mut output,
-                CONTINUATION | ((code >> 6) & CONTINUATION_BITS),
+                CONTINUATION | ((code >> UTF8_SHIFT_1) & CONTINUATION_BITS),
             );
-            push_byte(&mut output, CONTINUATION | (code & CONTINUATION_BITS));
+            push_percent_byte(&mut output, CONTINUATION | (code & CONTINUATION_BITS));
         } else {
             index += 1;
-            let low = u32::from(*units.get(index)?) & SURROGATE_BITS;
-            let point = SUPPLEMENTARY_START + (((code & SURROGATE_BITS) << 10) | low);
-            push_byte(&mut output, FOUR_BYTE_LEAD | (point >> 18));
-            push_byte(
-                &mut output,
-                CONTINUATION | ((point >> 12) & CONTINUATION_BITS),
-            );
-            push_byte(
-                &mut output,
-                CONTINUATION | ((point >> 6) & CONTINUATION_BITS),
-            );
-            push_byte(&mut output, CONTINUATION | (point & CONTINUATION_BITS));
+            push_surrogate_pair(&mut output, unit, *units.get(index)?);
         }
         index += 1;
     }
@@ -297,39 +315,59 @@ fn stringify_value(
     encoder: Option<RootId>,
 ) -> Result<Vec<u16>, RootedError> {
     let finite_number = type_of(c, value) == ValueType::Number && c.to_number(value)?.is_finite();
-    let Some(encoder) = encoder else {
-        let text = match type_of(c, value) {
-            ValueType::String => c.string_code_units(value)?.unwrap_or_default(),
-            ValueType::Number if finite_number => {
-                let text = c.to_string_code_units(value)?;
-                if c.to_number(value)?.abs() < EXPONENT_NOTATION_THRESHOLD {
-                    return Ok(text);
-                }
-                text
-            }
-            ValueType::BigInt | ValueType::Boolean => return c.to_string_code_units(value),
-            _ => return Ok(Vec::new()),
-        };
-        return match encode_units(&text, unreserved) {
-            Some(encoded) => Ok(encoded),
-            None => Err(invalid_uri(c)?),
-        };
-    };
-    let primitive = match type_of(c, value) {
-        ValueType::String => value,
+    match encoder {
+        None => stringify_escaped(c, value, finite_number),
+        Some(encoder) => stringify_custom(c, value, finite_number, encoder),
+    }
+}
+
+/// `encodeStringified` with Node's own `escape`: a number below the exponent-notation threshold
+/// is written as it is.
+fn stringify_escaped(
+    c: &mut Context<'_>,
+    value: RootId,
+    finite_number: bool,
+) -> Result<Vec<u16>, RootedError> {
+    let text = match type_of(c, value) {
+        ValueType::String => c.string_code_units(value)?.unwrap_or_default(),
         ValueType::Number if finite_number => {
             let text = c.to_string_code_units(value)?;
-            c.string_units_rooted(&text)
+            if c.to_number(value)?.abs() < EXPONENT_NOTATION_THRESHOLD {
+                return Ok(text);
+            }
+            text
         }
-        ValueType::BigInt | ValueType::Boolean => {
-            let text = c.to_string_code_units(value)?;
-            c.string_units_rooted(&text)
-        }
+        ValueType::BigInt | ValueType::Boolean => return c.to_string_code_units(value),
+        _ => return Ok(Vec::new()),
+    };
+    match encode_units(&text, unreserved) {
+        Some(encoded) => Ok(encoded),
+        None => Err(invalid_uri(c)?),
+    }
+}
+
+/// `encodeStringifiedCustom`: the custom encoder applied to the value's primitive.
+fn stringify_custom(
+    c: &mut Context<'_>,
+    value: RootId,
+    finite_number: bool,
+    encoder: RootId,
+) -> Result<Vec<u16>, RootedError> {
+    let primitive = match type_of(c, value) {
+        ValueType::String => value,
+        ValueType::Number if finite_number => text_root(c, value)?,
+        ValueType::BigInt | ValueType::Boolean => text_root(c, value)?,
         _ => c.string_rooted(""),
     };
     let undefined = c.undefined();
     let encoded = c.call_rooted(encoder, undefined, &[primitive])?;
     c.to_string_code_units(encoded)
+}
+
+/// The value's string conversion as a rooted string.
+fn text_root(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {
+    let text = c.to_string_code_units(value)?;
+    Ok(c.string_units_rooted(&text))
 }
 
 /// A separator argument: its code units, or the default when it is falsy.
@@ -347,17 +385,12 @@ fn separator(
     }
 }
 
-/// `querystring.stringify(obj, sep, eq, options)`.
-pub(crate) fn stringify(
+/// The encoder `stringify` applies to keys and values: `None` when it is Node's own `escape`.
+fn stringify_encoder(
     c: &mut Context<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let object = arg(c, args, 0);
-    let separator_units = separator(c, args, 1, DEFAULT_SEPARATOR)?;
-    let equals_units = separator(c, args, 2, DEFAULT_EQUALS)?;
-    let options = arg(c, args, 3);
-    let codecs = codecs(c)?;
+    options: RootId,
+    codecs: &Codecs,
+) -> Result<Option<RootId>, RootedError> {
     let mut encoder = c.get_named_property_rooted(codecs.module, "escape")?;
     if c.truthy_rooted(options)? {
         let custom = c.get_named_property_rooted(options, "encodeURIComponent")?;
@@ -365,290 +398,92 @@ pub(crate) fn stringify(
             encoder = custom;
         }
     }
-    let encoder = (!c.strict_equal_rooted(encoder, codecs.escape)?).then_some(encoder);
-    if type_of(c, object) != ValueType::Object {
-        return Ok(c.string_rooted(""));
-    }
-    let mut fields: Vec<u16> = Vec::new();
+    Ok((!c.strict_equal_rooted(encoder, codecs.escape)?).then_some(encoder))
+}
+
+/// Appends each own enumerable property's `key=` prefix and its value's fields to `fields`.
+fn push_entries(
+    c: &mut Context<'_>,
+    object: RootId,
+    encoder: Option<RootId>,
+    separator_units: &[u16],
+    equals_units: &[u16],
+    fields: &mut Vec<u16>,
+) -> Result<(), RootedError> {
     for key in c.enumerable_own_keys_rooted(object, false, true)? {
         let value = c.get_property_rooted(object, key)?;
         let mut prefix = stringify_value(c, key, encoder)?;
-        prefix.extend_from_slice(&equals_units);
-        if c.is_array_rooted(value)? {
-            let items = c.array_like_values_rooted(value)?;
-            if items.is_empty() {
-                continue;
-            }
-            if !fields.is_empty() {
-                fields.extend_from_slice(&separator_units);
-            }
-            for (index, item) in items.into_iter().enumerate() {
-                if index > 0 {
-                    fields.extend_from_slice(&separator_units);
-                }
-                fields.extend_from_slice(&prefix);
-                fields.extend(stringify_value(c, item, encoder)?);
-            }
-        } else {
-            if !fields.is_empty() {
-                fields.extend_from_slice(&separator_units);
-            }
-            fields.extend_from_slice(&prefix);
-            fields.extend(stringify_value(c, value, encoder)?);
-        }
-    }
-    Ok(c.string_units_rooted(&fields))
-}
-
-/// The decoder `parse` applies to an encoded key or value: Node's own `unescape`, or another.
-#[derive(Clone, Copy)]
-enum Decoder {
-    Own,
-    Custom(RootId),
-}
-
-impl Decoder {
-    /// `decodeStr`: the decoder, falling back to `QueryString.unescape(s, true)` when it throws.
-    fn decode(
-        self,
-        c: &mut Context<'_>,
-        module: RootId,
-        units: &[u16],
-    ) -> Result<Vec<u16>, RootedError> {
-        let text = c.string_units_rooted(units);
-        match self {
-            Decoder::Own => unescape_units(c, text, false),
-            Decoder::Custom(function) => {
-                let undefined = c.undefined();
-                match c.call_rooted(function, undefined, &[text]) {
-                    Ok(decoded) => c.to_string_code_units(decoded),
-                    Err(_) => {
-                        let unescape = c.get_named_property_rooted(module, "unescape")?;
-                        let yes = c.boolean(true);
-                        let decoded = c.call_rooted(unescape, undefined, &[text, yes])?;
-                        c.to_string_code_units(decoded)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// `addKeyVal`: a repeated key collects its values in an array.
-#[allow(clippy::too_many_arguments)]
-fn add_pair(
-    c: &mut Context<'_>,
-    result: RootId,
-    module: RootId,
-    key: &[u16],
-    value: &[u16],
-    key_encoded: bool,
-    value_encoded: bool,
-    decoder: Decoder,
-) -> Result<(), RootedError> {
-    let key = if !key.is_empty() && key_encoded {
-        decoder.decode(c, module, key)?
-    } else {
-        key.to_vec()
-    };
-    let value = if !value.is_empty() && value_encoded {
-        decoder.decode(c, module, value)?
-    } else {
-        value.to_vec()
-    };
-    let key = c.string_units_rooted(&key);
-    let value = c.string_units_rooted(&value);
-    let current = c.get_property_rooted(result, key)?;
-    if type_of(c, current) == ValueType::Undefined {
-        c.set_property_rooted(result, key, value, result)?;
-    } else if c.is_array_rooted(current)? {
-        let length = c.get_named_property_rooted(current, "length")?;
-        c.set_property_rooted(current, length, value, current)?;
-    } else {
-        let pair = c.array_rooted(&[current, value])?;
-        c.set_property_rooted(result, key, pair, result)?;
+        prefix.extend_from_slice(equals_units);
+        push_value_fields(c, value, encoder, &prefix, separator_units, fields)?;
     }
     Ok(())
 }
 
-/// `querystring.parse(qs, sep, eq, options)`, Node's single-pass scanner.
-pub(crate) fn parse(
+/// Appends a property's fields: one for a scalar value, one per item of an array (none when it
+/// is empty), each after `prefix`.
+fn push_value_fields(
+    c: &mut Context<'_>,
+    value: RootId,
+    encoder: Option<RootId>,
+    prefix: &[u16],
+    separator_units: &[u16],
+    fields: &mut Vec<u16>,
+) -> Result<(), RootedError> {
+    if !c.is_array_rooted(value)? {
+        start_field(fields, separator_units);
+        fields.extend_from_slice(prefix);
+        fields.extend(stringify_value(c, value, encoder)?);
+        return Ok(());
+    }
+    let items = c.array_like_values_rooted(value)?;
+    if items.is_empty() {
+        return Ok(());
+    }
+    start_field(fields, separator_units);
+    for (index, item) in items.into_iter().enumerate() {
+        if index > 0 {
+            fields.extend_from_slice(separator_units);
+        }
+        fields.extend_from_slice(prefix);
+        fields.extend(stringify_value(c, item, encoder)?);
+    }
+    Ok(())
+}
+
+/// Starts a field, separated from the fields before it.
+fn start_field(fields: &mut Vec<u16>, separator_units: &[u16]) {
+    if !fields.is_empty() {
+        fields.extend_from_slice(separator_units);
+    }
+}
+
+/// `querystring.stringify(obj, sep, eq, options)`.
+pub(crate) fn stringify(
     c: &mut Context<'_>,
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let input = arg(c, args, 0);
-    let result = c.null_object_rooted()?;
-    let units = match c.string_code_units(input)? {
-        Some(units) if !units.is_empty() => units,
-        _ => return Ok(result),
-    };
-    let separator_units = separator(c, args, 1, DEFAULT_SEPARATOR)?;
-    let equals_units = separator(c, args, 2, DEFAULT_EQUALS)?;
-    let options = arg(c, args, 3);
+    let object = arg(c, args, 0);
+    let separator_units = separator(c, args, SEPARATOR_ARGUMENT, DEFAULT_SEPARATOR)?;
+    let equals_units = separator(c, args, EQUALS_ARGUMENT, DEFAULT_EQUALS)?;
+    let options = arg(c, args, OPTIONS_ARGUMENT);
     let codecs = codecs(c)?;
-    let mut pairs = DEFAULT_MAX_KEYS;
-    let mut decoder = c.get_named_property_rooted(codecs.module, "unescape")?;
-    if c.truthy_rooted(options)? {
-        let max_keys = c.get_named_property_rooted(options, "maxKeys")?;
-        if let Some(max_keys) = c.rooted_value(max_keys).and_then(|value| value.as_number()) {
-            pairs = if max_keys > 0.0 { max_keys } else { -1.0 };
-        }
-        let custom = c.get_named_property_rooted(options, "decodeURIComponent")?;
-        if c.is_callable_rooted(custom)? {
-            decoder = custom;
-        }
+    let encoder = stringify_encoder(c, options, &codecs)?;
+    if type_of(c, object) != ValueType::Object {
+        return Ok(c.string_rooted(""));
     }
-    let custom = !c.strict_equal_rooted(decoder, codecs.unescape)?;
-    let decoder = if custom {
-        Decoder::Custom(decoder)
-    } else {
-        Decoder::Own
-    };
-    let plus: Vec<u16> = if custom {
-        "%20".encode_utf16().collect()
-    } else {
-        vec![u16::from(SPACE)]
-    };
-    let module = codecs.module;
-    let (mut last, mut separator_index, mut equals_index) = (0, 0, 0);
-    let (mut key, mut value): (Vec<u16>, Vec<u16>) = (Vec::new(), Vec::new());
-    let (mut key_encoded, mut value_encoded) = (custom, custom);
-    let mut encode_check = 0;
-    let is_hex = |unit: u16| hex_value(unit).is_some();
-    let mut index = 0;
-    while index < units.len() {
-        let unit = units[index];
-        if separator_units.get(separator_index) == Some(&unit) {
-            separator_index += 1;
-            if separator_index == separator_units.len() {
-                let end = index + 1 - separator_index;
-                if equals_index < equals_units.len() {
-                    if last < end {
-                        key.extend_from_slice(&units[last..end]);
-                    } else if key.is_empty() {
-                        pairs -= 1.0;
-                        if pairs == 0.0 {
-                            return Ok(result);
-                        }
-                        last = index + 1;
-                        separator_index = 0;
-                        equals_index = 0;
-                        index += 1;
-                        continue;
-                    }
-                } else if last < end {
-                    value.extend_from_slice(&units[last..end]);
-                }
-                add_pair(
-                    c,
-                    result,
-                    module,
-                    &key,
-                    &value,
-                    key_encoded,
-                    value_encoded,
-                    decoder,
-                )?;
-                pairs -= 1.0;
-                if pairs == 0.0 {
-                    return Ok(result);
-                }
-                key_encoded = custom;
-                value_encoded = custom;
-                key.clear();
-                value.clear();
-                encode_check = 0;
-                last = index + 1;
-                separator_index = 0;
-                equals_index = 0;
-            }
-            index += 1;
-            continue;
-        }
-        separator_index = 0;
-        if equals_index < equals_units.len() {
-            if equals_units[equals_index] == unit {
-                equals_index += 1;
-                if equals_index == equals_units.len() {
-                    let end = index + 1 - equals_index;
-                    if last < end {
-                        key.extend_from_slice(&units[last..end]);
-                    }
-                    encode_check = 0;
-                    last = index + 1;
-                }
-                index += 1;
-                continue;
-            }
-            equals_index = 0;
-            if !key_encoded {
-                if unit == PERCENT {
-                    encode_check = 1;
-                    index += 1;
-                    continue;
-                } else if encode_check > 0 {
-                    if is_hex(unit) {
-                        encode_check += 1;
-                        if encode_check == 3 {
-                            key_encoded = true;
-                        }
-                        index += 1;
-                        continue;
-                    }
-                    encode_check = 0;
-                }
-            }
-            if unit == PLUS {
-                if last < index {
-                    key.extend_from_slice(&units[last..index]);
-                }
-                key.extend_from_slice(&plus);
-                last = index + 1;
-            }
-            index += 1;
-            continue; // A key's characters leave the value's encoding check alone (Node 26).
-        }
-        if unit == PLUS {
-            if last < index {
-                value.extend_from_slice(&units[last..index]);
-            }
-            value.extend_from_slice(&plus);
-            last = index + 1;
-        } else if !value_encoded {
-            if unit == PERCENT {
-                encode_check = 1;
-            } else if encode_check > 0 {
-                if is_hex(unit) {
-                    encode_check += 1;
-                    if encode_check == 3 {
-                        value_encoded = true;
-                    }
-                } else {
-                    encode_check = 0;
-                }
-            }
-        }
-        index += 1;
-    }
-    if last < units.len() {
-        if equals_index < equals_units.len() {
-            key.extend_from_slice(&units[last..]);
-        } else if separator_index < separator_units.len() {
-            value.extend_from_slice(&units[last..]);
-        }
-    } else if equals_index == 0 && key.is_empty() {
-        return Ok(result);
-    }
-    add_pair(
+    let mut fields: Vec<u16> = Vec::new();
+    push_entries(
         c,
-        result,
-        module,
-        &key,
-        &value,
-        key_encoded,
-        value_encoded,
-        decoder,
+        object,
+        encoder,
+        &separator_units,
+        &equals_units,
+        &mut fields,
     )?;
-    Ok(result)
+    Ok(c.string_units_rooted(&fields))
 }
+
+#[path = "querystring_shared_vm/scan.rs"]
+mod scan;
+pub(crate) use scan::parse;

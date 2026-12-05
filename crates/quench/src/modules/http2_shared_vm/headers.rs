@@ -1,14 +1,20 @@
 //! Header lists as JavaScript passes and receives them (lib/internal/http2/util.js): the
-//! validation `buildNgHeaderString` applies to an object or flat array, the defaults a
-//! request or response head gains, and the object `toHeaderObject` folds a block into.
+//! validation `buildNgHeaderString` applies to an object or flat array, and the object
+//! `toHeaderObject` folds a block into. Request and response heads live in child modules.
 
 use super::faults::Fault;
 use super::hpack::Field;
-use super::{Class, Slot, class, get_slot, latin1, latin1_string};
-use crate::modules::js::{
-    Context, Outcome, call_method, get, is_null, is_nullish, is_undefined, put,
-};
+use super::{Class, class, latin1, latin1_string};
+use crate::modules::js::{Context, Outcome, call_method, get, is_undefined};
 use quench_runtime::{RootId, RootedError};
+
+#[path = "headers/request_head.rs"]
+mod request_head;
+#[path = "headers/response_head.rs"]
+mod response_head;
+
+pub(super) use request_head::{RequestHead, request};
+pub(super) use response_head::{ResponseHead, response, response_object};
 
 /// A flat header list holds each field as a name then a value.
 pub(super) const PAIR: usize = 2;
@@ -25,7 +31,6 @@ use crate::modules::keys::SET_COOKIE;
 pub(super) const METHOD_GET: &str = "GET";
 pub(super) const METHOD_HEAD: &str = "HEAD";
 const METHOD_CONNECT: &str = "CONNECT";
-use crate::modules::fetch_shared_vm::response::STATUS_RANGE;
 pub(crate) use crate::modules::http2_shared_vm::compat::STATUS_OK;
 
 /// The pseudo-headers RFC 9113 defines (`kValidPseudoHeaders`).
@@ -129,6 +134,38 @@ pub(super) fn fields(
     rule: Pseudo,
     strict: bool,
 ) -> Result<Vec<Field>, RootedError> {
+    let never_index = never_index_names(c, headers)?;
+    let mut pseudo = Vec::new();
+    let mut regular = Vec::new();
+    let mut singles: Vec<String> = Vec::new();
+    for (key, value) in header_pairs(c, headers)? {
+        let Some(name) = field_name(c, key, value)? else {
+            continue;
+        };
+        let single = single_value(&name);
+        let values = field_values(c, value)?;
+        if values.is_empty() {
+            continue;
+        }
+        let listed = values.len() > 1;
+        if strict && single {
+            claim_single(c, &mut singles, &name, listed)?;
+        }
+        let sensitive = never_index.contains(&name);
+        if name.starts_with(':') {
+            pseudo.push(pseudo_field(c, rule, &name, values[0], sensitive)?);
+        } else {
+            regular.extend(regular_fields(
+                c, &name, single, listed, &values, sensitive,
+            )?);
+        }
+    }
+    pseudo.extend(regular);
+    Ok(pseudo)
+}
+
+/// The sensitive-header names of an object or list (`headers[sensitiveHeaders]`), lowercased.
+fn never_index_names(c: &mut Context<'_>, headers: RootId) -> Result<Vec<String>, RootedError> {
     let sensitive_key = class(c, Class::SensitiveHeaders)?;
     let sensitive = c.get_property_rooted(headers, sensitive_key)?;
     let mut never_index = Vec::new();
@@ -138,6 +175,14 @@ pub(super) fn fields(
             never_index.push(lower(&units));
         }
     }
+    Ok(never_index)
+}
+
+/// The `(name, value)` pairs of a flat list or an object's enumerable own properties.
+fn header_pairs(
+    c: &mut Context<'_>,
+    headers: RootId,
+) -> Result<Vec<(RootId, RootId)>, RootedError> {
     let mut pairs = Vec::new();
     if c.is_array_rooted(headers)? {
         let values = c.array_like_values_rooted(headers)?;
@@ -151,79 +196,125 @@ pub(super) fn fields(
             pairs.push((key, value));
         }
     }
-    let mut pseudo = Vec::new();
-    let mut regular = Vec::new();
-    let mut singles: Vec<String> = Vec::new();
-    for (key, value) in pairs {
-        if is_undefined(c, value) {
-            continue;
-        }
-        let key_units = c.to_string_code_units(key)?;
-        if key_units.is_empty() {
-            continue;
-        }
-        let name = lower(&key_units);
-        let single = single_value(&name);
-        let strictly_single = strict && single;
-        let values = if c.is_array_rooted(value)? {
-            c.array_like_values_rooted(value)?
-        } else {
-            vec![value]
-        };
-        let listed = match values.len() {
-            0 => continue,
-            1 => false,
-            _ if strictly_single => {
-                return Err(super::throw(c, Fault::HeaderSingleValue, &[&name]));
-            }
-            _ => true,
-        };
-        if strictly_single {
-            if singles.contains(&name) {
-                return Err(super::throw(c, Fault::HeaderSingleValue, &[&name]));
-            }
-            singles.push(name.clone());
-        }
-        let sensitive = never_index.contains(&name);
-        if name.starts_with(':') {
-            let valid = match rule {
-                Pseudo::Request => is_valid_pseudo_header(&name),
-                Pseudo::Response => name == STATUS,
-                Pseudo::Trailer => false,
-            };
-            if !valid {
-                return Err(super::throw(c, Fault::InvalidPseudoheader, &[&name]));
-            }
-            let value = latin1(c, values[0])?;
-            pseudo.push(Field {
-                name: name.into_bytes(),
-                value,
-                sensitive,
-            });
-            continue;
-        }
-        // The single-value fields are all tokens and none is connection-specific.
-        if !single {
-            let name_root = c.string_rooted(&name);
-            let label = c.undefined();
-            crate::modules::http_shared_vm::outgoing::validate_header_name(c, name_root, label)?;
-            let illegal = CONNECTION_SPECIFIC.contains(&name.as_str())
-                || (name == TE && (listed || text(c, values[0])? != TE_TRAILERS));
-            if illegal {
-                return Err(super::throw(c, Fault::InvalidConnectionHeaders, &[&name]));
-            }
-        }
-        for value in values {
-            let value = latin1(c, value)?;
-            regular.push(Field {
-                name: name.clone().into_bytes(),
-                value,
-                sensitive,
-            });
-        }
+    Ok(pairs)
+}
+
+/// A header's lowercased name, or `None` for a field JavaScript skips: `undefined` value or
+/// empty name.
+fn field_name(
+    c: &mut Context<'_>,
+    key: RootId,
+    value: RootId,
+) -> Result<Option<String>, RootedError> {
+    if is_undefined(c, value) {
+        return Ok(None);
     }
-    pseudo.extend(regular);
-    Ok(pseudo)
+    let units = c.to_string_code_units(key)?;
+    if units.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(lower(&units)))
+    }
+}
+
+/// The values of a field: each element of an array value, else the value itself.
+fn field_values(c: &mut Context<'_>, value: RootId) -> Result<Vec<RootId>, RootedError> {
+    if c.is_array_rooted(value)? {
+        c.array_like_values_rooted(value)
+    } else {
+        Ok(vec![value])
+    }
+}
+
+fn single_value_error(c: &mut Context<'_>, name: &str) -> RootedError {
+    super::throw(c, Fault::HeaderSingleValue, &[name])
+}
+
+/// Records a single-value field under strict checks: a listed value, or a second occurrence
+/// of the name, is refused.
+fn claim_single(
+    c: &mut Context<'_>,
+    singles: &mut Vec<String>,
+    name: &str,
+    listed: bool,
+) -> Result<(), RootedError> {
+    if listed || singles.iter().any(|single| single.as_str() == name) {
+        return Err(single_value_error(c, name));
+    }
+    singles.push(name.to_owned());
+    Ok(())
+}
+
+/// A pseudo-header field, accepted only where the rule allows its name.
+fn pseudo_field(
+    c: &mut Context<'_>,
+    rule: Pseudo,
+    name: &str,
+    value: RootId,
+    sensitive: bool,
+) -> Result<Field, RootedError> {
+    let valid = match rule {
+        Pseudo::Request => is_valid_pseudo_header(name),
+        Pseudo::Response => name == STATUS,
+        Pseudo::Trailer => false,
+    };
+    if !valid {
+        return Err(super::throw(c, Fault::InvalidPseudoheader, &[name]));
+    }
+    let value = latin1(c, value)?;
+    Ok(Field {
+        name: name.as_bytes().to_vec(),
+        value,
+        sensitive,
+    })
+}
+
+/// The fields a regular name contributes, one per value. The single-value fields are all
+/// tokens and none is connection-specific, so only the others are checked.
+fn regular_fields(
+    c: &mut Context<'_>,
+    name: &str,
+    single: bool,
+    listed: bool,
+    values: &[RootId],
+    sensitive: bool,
+) -> Result<Vec<Field>, RootedError> {
+    if !single {
+        validate_regular_name(c, name)?;
+        check_not_connection_specific(c, name, listed, values[0])?;
+    }
+    let mut fields = Vec::with_capacity(values.len());
+    for &value in values {
+        let value = latin1(c, value)?;
+        fields.push(Field {
+            name: name.as_bytes().to_vec(),
+            value,
+            sensitive,
+        });
+    }
+    Ok(fields)
+}
+
+fn validate_regular_name(c: &mut Context<'_>, name: &str) -> Result<(), RootedError> {
+    let name_root = c.string_rooted(name);
+    let label = c.undefined();
+    crate::modules::http_shared_vm::outgoing::validate_header_name(c, name_root, label)?;
+    Ok(())
+}
+
+/// `te` is allowed only as `trailers`; the other connection-specific fields never are.
+fn check_not_connection_specific(
+    c: &mut Context<'_>,
+    name: &str,
+    listed: bool,
+    first: RootId,
+) -> Result<(), RootedError> {
+    let illegal = CONNECTION_SPECIFIC.contains(&name)
+        || (name == TE && (listed || text(c, first)? != TE_TRAILERS));
+    if illegal {
+        return Err(super::throw(c, Fault::InvalidConnectionHeaders, &[name]));
+    }
+    Ok(())
 }
 
 /// `toHeaderObject(headers, sensitiveHeaders)` and the flat raw list it folds.
@@ -242,44 +333,81 @@ pub(super) fn received(
         if field.sensitive {
             sensitive.push(name);
         }
-        let name_text = String::from_utf8_lossy(&field.name).into_owned();
-        let value = if name_text == STATUS {
-            let number = c.to_number(value)?;
-            c.number(f64::from(number as i32))
-        } else {
-            value
-        };
-        let existing = c.get_property_rooted(object, name)?;
-        if is_undefined(c, existing) {
-            let value = if name_text == SET_COOKIE {
-                c.array_rooted(&[value])?
-            } else {
-                value
-            };
-            c.set_property_rooted(object, name, value, object)?;
-        } else if !single_value(&name_text) {
-            match name_text.as_str() {
-                COOKIE => {
-                    let joined = format!("{}; {}", text(c, existing)?, text(c, value)?);
-                    let joined = c.string_rooted(&joined);
-                    c.set_property_rooted(object, name, joined, object)?;
-                }
-                SET_COOKIE => {
-                    call_method(c, existing, "push", &[value])?;
-                }
-                _ => {
-                    let joined = format!("{}, {}", text(c, existing)?, text(c, value)?);
-                    let joined = c.string_rooted(&joined);
-                    c.set_property_rooted(object, name, joined, object)?;
-                }
-            }
-        }
+        store_received(c, object, field, name, value)?;
     }
     let sensitive = c.array_rooted(&sensitive)?;
     let key = class(c, Class::SensitiveHeaders)?;
     c.set_property_rooted(object, key, sensitive, object)?;
     let raw = c.array_rooted(&raw)?;
     Ok((object, raw))
+}
+
+/// Stores a received field on the object: a name's first value, or the join of a repeated one.
+fn store_received(
+    c: &mut Context<'_>,
+    object: RootId,
+    field: &Field,
+    name: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
+    let name_text = String::from_utf8_lossy(&field.name).into_owned();
+    let value = received_value(c, &name_text, value)?;
+    let existing = c.get_property_rooted(object, name)?;
+    if is_undefined(c, existing) {
+        let value = if name_text == SET_COOKIE {
+            c.array_rooted(&[value])?
+        } else {
+            value
+        };
+        c.set_property_rooted(object, name, value, object)?;
+    } else if !single_value(&name_text) {
+        join_repeated(c, object, name, &name_text, existing, value)?;
+    }
+    Ok(())
+}
+
+/// A received `:status` is read as a number; every other value stays a string.
+fn received_value(c: &mut Context<'_>, name: &str, value: RootId) -> Result<RootId, RootedError> {
+    if name == STATUS {
+        let number = c.to_number(value)?;
+        Ok(c.number(f64::from(number as i32)))
+    } else {
+        Ok(value)
+    }
+}
+
+/// A repeated field: `set-cookie` collects into its array, `cookie` joins with `; `, and any
+/// other field joins with `, `.
+fn join_repeated(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: RootId,
+    name_text: &str,
+    existing: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
+    match name_text {
+        COOKIE => join_into(c, object, name, existing, value, "; "),
+        SET_COOKIE => {
+            call_method(c, existing, "push", &[value])?;
+            Ok(())
+        }
+        _ => join_into(c, object, name, existing, value, ", "),
+    }
+}
+
+fn join_into(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: RootId,
+    existing: RootId,
+    value: RootId,
+    separator: &str,
+) -> Result<(), RootedError> {
+    let joined = format!("{}{separator}{}", text(c, existing)?, text(c, value)?);
+    let joined = c.string_rooted(&joined);
+    c.set_property_rooted(object, name, joined, object)?;
+    Ok(())
 }
 
 /// `getAuthority(headers)`: `:authority`, else `host`.
@@ -296,294 +424,4 @@ pub(super) fn null_copy(c: &mut Context<'_>, headers: RootId) -> Outcome {
     let copy = c.null_object_rooted()?;
     super::assign(c, copy, headers)?;
     Ok(copy)
-}
-
-/// A request head: the headers as given or defaulted, the fields to send and the values
-/// the stream's origin and payload default read.
-pub(super) struct RequestHead {
-    pub(super) object: Option<RootId>,
-    pub(super) raw: Option<RootId>,
-    pub(super) fields: Vec<Field>,
-    pub(super) scheme: RootId,
-    pub(super) authority: RootId,
-    pub(super) method: RootId,
-}
-
-/// `prepareRequestHeadersObject` or `prepareRequestHeadersArray`, with the session's
-/// authority and protocol as the defaults.
-pub(super) fn request(
-    c: &mut Context<'_>,
-    headers: RootId,
-    session: RootId,
-) -> Result<RequestHead, RootedError> {
-    let strict = super::strict_single_values(c, session)?;
-    let session_authority = get_slot(c, session, Slot::Authority)?;
-    let protocol = get_slot(c, session, Slot::Protocol)?;
-    let protocol = text(c, protocol)?;
-    let default_scheme = protocol.strip_suffix(':').unwrap_or(&protocol).to_owned();
-    if c.is_array_rooted(headers)? {
-        return request_array(c, headers, session_authority, &default_scheme, strict);
-    }
-    let object = null_copy(c, headers)?;
-    let method = get(c, object, METHOD)?;
-    if is_undefined(c, method) {
-        let get_method = c.string_rooted(METHOD_GET);
-        put(c, object, METHOD, get_method)?;
-    }
-    let method = get(c, object, METHOD)?;
-    let connect = c.string_text(method)?.as_deref() == Some(METHOD_CONNECT);
-    let protocol_header = get(c, object, PROTOCOL)?;
-    if !connect || !is_undefined(c, protocol_header) {
-        let authority = authority(c, object)?;
-        if is_undefined(c, authority) {
-            put(c, object, AUTHORITY, session_authority)?;
-        }
-        let scheme = get(c, object, SCHEME)?;
-        if is_undefined(c, scheme) {
-            let scheme = c.string_rooted(&default_scheme);
-            put(c, object, SCHEME, scheme)?;
-        }
-        let path = get(c, object, PATH)?;
-        if is_undefined(c, path) {
-            let root = c.string_rooted("/");
-            put(c, object, PATH, root)?;
-        }
-    } else {
-        check_connect(c, object)?;
-    }
-    let fields = fields(c, object, Pseudo::Request, strict)?;
-    let scheme = get(c, object, SCHEME)?;
-    let authority = authority(c, object)?;
-    Ok(RequestHead {
-        object: Some(object),
-        raw: None,
-        fields,
-        scheme,
-        authority,
-        method,
-    })
-}
-
-fn check_connect(c: &mut Context<'_>, object: RootId) -> Result<(), RootedError> {
-    let authority = get(c, object, AUTHORITY)?;
-    if is_undefined(c, authority) {
-        return Err(super::throw(c, Fault::ConnectAuthority, &[]));
-    }
-    let scheme = get(c, object, SCHEME)?;
-    if !is_undefined(c, scheme) {
-        return Err(super::throw(c, Fault::ConnectScheme, &[]));
-    }
-    let path = get(c, object, PATH)?;
-    if !is_undefined(c, path) {
-        return Err(super::throw(c, Fault::ConnectPath, &[]));
-    }
-    Ok(())
-}
-
-fn request_array(
-    c: &mut Context<'_>,
-    headers: RootId,
-    session_authority: RootId,
-    default_scheme: &str,
-    strict: bool,
-) -> Result<RequestHead, RootedError> {
-    let values = c.array_like_values_rooted(headers)?;
-    let undefined = c.undefined();
-    let (mut method, mut scheme, mut authority, mut path, mut protocol) =
-        (undefined, undefined, undefined, undefined, undefined);
-    for pair in values.chunks(PAIR) {
-        let name = c.to_string_code_units(pair[0])?;
-        if name.first() != Some(&u16::from(b':')) {
-            continue;
-        }
-        let value = pair.get(1).copied().unwrap_or(undefined);
-        match lower(&name).as_str() {
-            METHOD => method = value,
-            SCHEME => scheme = value,
-            AUTHORITY => authority = value,
-            PATH => path = value,
-            PROTOCOL => protocol = value,
-            _ => {}
-        }
-    }
-    let mut additional = Vec::new();
-    if is_undefined(c, method) {
-        method = c.string_rooted(METHOD_GET);
-        additional.push(c.string_rooted(METHOD));
-        additional.push(method);
-    }
-    let connect = c.string_text(method)?.as_deref() == Some(METHOD_CONNECT);
-    let host = get(c, headers, HOST)?;
-    if !connect || !is_undefined(c, protocol) {
-        if is_undefined(c, authority) && is_undefined(c, host) {
-            authority = session_authority;
-            additional.push(c.string_rooted(AUTHORITY));
-            additional.push(authority);
-        }
-        if is_undefined(c, scheme) {
-            scheme = c.string_rooted(default_scheme);
-            additional.push(c.string_rooted(SCHEME));
-            additional.push(scheme);
-        }
-        if is_undefined(c, path) {
-            additional.push(c.string_rooted(PATH));
-            additional.push(c.string_rooted("/"));
-        }
-    } else {
-        if is_undefined(c, authority) {
-            return Err(super::throw(c, Fault::ConnectAuthority, &[]));
-        }
-        if !is_undefined(c, scheme) {
-            return Err(super::throw(c, Fault::ConnectScheme, &[]));
-        }
-        if !is_undefined(c, path) {
-            return Err(super::throw(c, Fault::ConnectPath, &[]));
-        }
-    }
-    let raw = if additional.is_empty() {
-        headers
-    } else {
-        additional.extend(values);
-        let raw = c.array_rooted(&additional)?;
-        let key = class(c, Class::SensitiveHeaders)?;
-        let sensitive = c.get_property_rooted(headers, key)?;
-        if !is_undefined(c, sensitive) {
-            c.set_property_rooted(raw, key, sensitive, raw)?;
-        }
-        raw
-    };
-    let fields = fields(c, raw, Pseudo::Request, strict)?;
-    let authority = if is_undefined(c, authority) {
-        host
-    } else {
-        authority
-    };
-    Ok(RequestHead {
-        object: None,
-        raw: Some(raw),
-        fields,
-        scheme,
-        authority,
-        method,
-    })
-}
-
-/// A response head: the headers object or array as sent, its fields and status.
-pub(super) struct ResponseHead {
-    pub(super) headers: RootId,
-    pub(super) fields: Vec<Field>,
-    pub(super) status: f64,
-}
-
-fn send_date(c: &mut Context<'_>, options: RootId) -> Result<bool, RootedError> {
-    let send_date = get(c, options, "sendDate")?;
-    Ok(is_nullish(c, send_date) || c.truthy_rooted(send_date)?)
-}
-
-/// `prepareResponseHeadersObject(headers, options)`.
-pub(super) fn response_object(
-    c: &mut Context<'_>,
-    given: RootId,
-    options: RootId,
-) -> Result<(RootId, f64), RootedError> {
-    super::assert_is_object(c, given, "headers", "Object,Array")?;
-    let headers = c.null_object_rooted()?;
-    if !is_undefined(c, given) && !is_null(c, given) {
-        for key in c.enumerable_own_keys_rooted(given, false, true)? {
-            let value = c.get_property_rooted(given, key)?;
-            c.set_property_rooted(headers, key, value, headers)?;
-        }
-        let key = class(c, Class::SensitiveHeaders)?;
-        let sensitive = c.get_property_rooted(given, key)?;
-        c.set_property_rooted(headers, key, sensitive, headers)?;
-    }
-    let status = get(c, headers, STATUS)?;
-    let status = f64::from(c.to_number(status)? as i32);
-    let status = if status == 0.0 { STATUS_OK } else { status };
-    let status_value = c.number(status);
-    put(c, headers, STATUS, status_value)?;
-    if send_date(c, options)? {
-        let date = get(c, headers, DATE)?;
-        if is_nullish(c, date) {
-            let date = c.string_rooted(&crate::modules::http_protocol::utc_date());
-            put(c, headers, DATE, date)?;
-        }
-    }
-    validate_response(c, headers, status)?;
-    Ok((headers, status))
-}
-
-fn response_array(
-    c: &mut Context<'_>,
-    headers: RootId,
-    options: RootId,
-) -> Result<f64, RootedError> {
-    let values = c.array_like_values_rooted(headers)?;
-    let mut status = 0.0;
-    let mut date_set = false;
-    for pair in values.chunks(PAIR) {
-        let name = c.to_string_code_units(pair[0])?;
-        match lower(&name).as_str() {
-            STATUS => {
-                let value = pair.get(1).copied().unwrap_or_else(|| c.undefined());
-                status = f64::from(c.to_number(value)? as i32);
-            }
-            DATE => date_set = true,
-            _ => {}
-        }
-    }
-    if status == 0.0 {
-        status = STATUS_OK;
-        let name = c.string_rooted(STATUS);
-        let value = c.number(status);
-        call_method(c, headers, "unshift", &[name, value])?;
-    }
-    if !date_set && send_date(c, options)? {
-        let name = c.string_rooted(DATE);
-        let value = c.string_rooted(&crate::modules::http_protocol::utc_date());
-        call_method(c, headers, "push", &[name, value])?;
-    }
-    validate_response(c, headers, status)?;
-    Ok(status)
-}
-
-fn validate_response(c: &mut Context<'_>, headers: RootId, status: f64) -> Result<(), RootedError> {
-    if !STATUS_RANGE.contains(&status) {
-        return Err(super::throw(
-            c,
-            Fault::StatusInvalid,
-            &[&super::number_text(status)],
-        ));
-    }
-    let key = class(c, Class::SensitiveHeaders)?;
-    let never_index = c.get_property_rooted(headers, key)?;
-    if !is_undefined(c, never_index) && !c.is_array_rooted(never_index)? {
-        return Err(crate::modules::util_shared_vm::argument_value_error(
-            c,
-            never_index,
-            "headers[http2.neverIndex]",
-            "is invalid",
-        )?);
-    }
-    Ok(())
-}
-
-/// `prepareResponseHeaders(stream, headers, options)`.
-pub(super) fn response(
-    c: &mut Context<'_>,
-    given: RootId,
-    options: RootId,
-    strict: bool,
-) -> Result<ResponseHead, RootedError> {
-    let (headers, status) = if c.is_array_rooted(given)? {
-        (given, response_array(c, given, options)?)
-    } else {
-        response_object(c, given, options)?
-    };
-    let fields = fields(c, headers, Pseudo::Response, strict)?;
-    Ok(ResponseHead {
-        headers,
-        fields,
-        status,
-    })
 }

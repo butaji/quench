@@ -79,6 +79,13 @@ pub(crate) fn wait_for(
     ] {
         define(c, state, name, value)?;
     }
+    arm_timeout(c, state, timeout)?;
+    poll(c, state)?;
+    Ok(promise)
+}
+
+/// Starts the `timeout` timer that rejects the wait once it elapses.
+fn arm_timeout(c: &mut Context<'_>, state: RootId, timeout: RootId) -> Result<(), RootedError> {
     let expire = function(
         c,
         crate::host::shared_vm::operation!("nodeTestWaitTimeout"),
@@ -86,9 +93,7 @@ pub(crate) fn wait_for(
         state,
     )?;
     let timer = timer(c, "setTimeout", expire, timeout)?;
-    define(c, state, "timer", timer)?;
-    poll(c, state)?;
-    Ok(promise)
+    define(c, state, "timer", timer)
 }
 
 fn poll(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {

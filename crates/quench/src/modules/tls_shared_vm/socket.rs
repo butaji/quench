@@ -5,6 +5,17 @@ use foreign_types::ForeignTypeRef;
 use openssl::ssl::{Ssl, SslContextRef, SslSession, SslVerifyMode};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
+#[path = "socket/control.rs"]
+mod control;
+#[path = "socket/ownership.rs"]
+mod ownership;
+use control::handshake_timeout;
+pub(crate) use control::{
+    enable_keylog, release_control, start, start_for_write_operation, tls_error, transport_error,
+};
+use ownership::{allow_unauthorized, copy_options, session_buffer, validate_alpn_wire};
+pub(crate) use ownership::{owner, physical_owner};
+
 unsafe extern "C" {
     fn SSL_SESSION_get0_ticket(
         session: *const openssl_sys::SSL_SESSION,
@@ -13,31 +24,6 @@ unsafe extern "C" {
     );
 }
 
-pub(crate) fn owner(context: &mut NativeContext<'_>, socket: RootId) -> Result<u64, RootedError> {
-    if let Some(id) = physical_owner(context, socket)? {
-        return Ok(id);
-    }
-    let error = context.type_error_rooted("TLS socket has no native transport")?;
-    Err(context.throw(error))
-}
-pub(crate) fn physical_owner(
-    context: &mut NativeContext<'_>,
-    socket: RootId,
-) -> Result<Option<u64>, RootedError> {
-    let shared = node_state(context);
-    let sockets = shared
-        .borrow()
-        .net_sockets
-        .iter()
-        .map(|(id, socket)| (*id, socket.root))
-        .collect::<Vec<_>>();
-    for (id, candidate) in sockets {
-        if context.strict_equal_rooted(candidate, socket)? {
-            return Ok(Some(id));
-        }
-    }
-    Ok(None)
-}
 fn create_session(
     context: &mut NativeContext<'_>,
     socket: RootId,
@@ -213,27 +199,6 @@ fn encode_alpn_protocols(
         wire.extend_from_slice(bytes);
     }
     Ok(Some(wire))
-}
-
-fn validate_alpn_wire(
-    context: &mut NativeContext<'_>,
-    protocols: &[u8],
-) -> Result<(), RootedError> {
-    let mut offset = 0;
-    while offset < protocols.len() {
-        let length = usize::from(protocols[offset]);
-        if length == 0 || offset + 1 + length > protocols.len() {
-            let error = context.type_error_rooted("Invalid ALPN protocol list")?;
-            super::super::node_errors_shared_vm::decorate_type_error(
-                context,
-                error,
-                crate::modules::codes::INVALID_ARG_VALUE,
-            )?;
-            return Err(context.throw(error));
-        }
-        offset += 1 + length;
-    }
-    Ok(())
 }
 
 pub(crate) fn upgrade(
@@ -455,33 +420,6 @@ pub(crate) fn info(
     }
 }
 
-fn session_buffer(context: &mut NativeContext<'_>, bytes: &[u8]) -> Result<RootId, RootedError> {
-    let typed_array = context.uint8_array_rooted(bytes)?;
-    let global = context.global_root()?;
-    let key = context.string_rooted("Buffer");
-    let buffer = context.get_property_rooted(global, key)?;
-    let key = context.string_rooted("from");
-    let from = context.get_property_rooted(buffer, key)?;
-    context.call_rooted(from, buffer, &[typed_array])
-}
-
-fn copy_options(
-    context: &mut NativeContext<'_>,
-    target: RootId,
-    source: RootId,
-) -> Result<(), RootedError> {
-    if context
-        .rooted_value(source)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-    {
-        return Ok(());
-    }
-    for key in context.enumerable_own_keys_rooted(source, true, true)? {
-        let value = context.get_property_rooted(source, key)?;
-        context.define_data_property_rooted(target, key, value, true, true, true)?;
-    }
-    Ok(())
-}
 pub(crate) fn construct(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -706,31 +644,36 @@ pub(crate) fn init_read(
     call_method(context, socket, "read", &[zero])?;
     Ok(context.undefined())
 }
-/// The environment switch that turns off client certificate verification.
-const ALLOW_UNAUTHORIZED_ENV: &str = "NODE_TLS_REJECT_UNAUTHORIZED";
-/// The facade field that records the insecure-verification warning was emitted.
-const ALLOW_UNAUTHORIZED_WARNED: &str = "allowUnauthorizedWarned";
 
-/// Node's `getAllowUnauthorized()`: whether `NODE_TLS_REJECT_UNAUTHORIZED` is `'0'`, which
-/// warns once per realm.
-fn allow_unauthorized(context: &mut NativeContext<'_>, api: RootId) -> Result<bool, RootedError> {
-    let global = context.global_root()?;
-    let process = get(context, global, "process")?;
-    let env = get(context, process, "env")?;
-    let value = get(context, env, ALLOW_UNAUTHORIZED_ENV)?;
-    let allowed = context.string_text(value)?.as_deref() == Some("0");
-    let warned = get(context, api, ALLOW_UNAUTHORIZED_WARNED)?;
-    if allowed && !context.truthy_rooted(warned)? {
-        let yes = context.boolean(true);
-        let key = context.string_rooted(ALLOW_UNAUTHORIZED_WARNED);
-        context.define_data_property_rooted(api, key, yes, true, false, true)?;
-        let warning = context.string_rooted(
-            "Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS \
-             connections and HTTPS requests insecure by disabling certificate verification.",
-        );
-        call_method(context, process, "emitWarning", &[warning])?;
+/// `net.connect`'s first argument: an options object, a local path, or a TCP port.
+fn connect_target(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+    first: RootId,
+) -> Result<(), RootedError> {
+    if context.is_object_rooted(first)? {
+        copy_options(context, options, first)?;
+        return Ok(());
     }
-    Ok(allowed)
+    // Match net.connect's overload: a non-numeric string is a local
+    // socket path, while a numeric string is a TCP port.
+    let is_path = if context.string_text(first)?.is_some() {
+        let zero = context.number(0.0);
+        let numeric = context.subtract_rooted(first, zero)?;
+        !context
+            .rooted_value(numeric)
+            .and_then(|value| value.as_number())
+            .is_some_and(|number| number >= 0.0)
+    } else {
+        false
+    };
+    set(
+        context,
+        options,
+        if is_path { "path" } else { "port" },
+        first,
+    )?;
+    Ok(())
 }
 
 pub(crate) fn connect(
@@ -746,28 +689,7 @@ pub(crate) fn connect(
     let default_min_dh_size = context.number(1024.0);
     set(context, options, "minDHSize", default_min_dh_size)?;
     let first = args.first().copied().unwrap_or(undefined);
-    if context.is_object_rooted(first)? {
-        copy_options(context, options, first)?
-    } else {
-        // Match net.connect's overload: a non-numeric string is a local
-        // socket path, while a numeric string is a TCP port.
-        let is_path = if context.string_text(first)?.is_some() {
-            let zero = context.number(0.0);
-            let numeric = context.subtract_rooted(first, zero)?;
-            !context
-                .rooted_value(numeric)
-                .and_then(|value| value.as_number())
-                .is_some_and(|number| number >= 0.0)
-        } else {
-            false
-        };
-        set(
-            context,
-            options,
-            if is_path { "path" } else { "port" },
-            first,
-        )?;
-    }
+    connect_target(context, options, first)?;
     let second = args.get(1).copied().unwrap_or(undefined);
     // Node's `normalizeConnectArgs()` interprets a second string as the host
     // only for the `(port, host)` overload. When the first argument is an
@@ -888,62 +810,7 @@ pub(crate) fn connect(
     }
     Ok(socket)
 }
-pub(crate) fn start(
-    context: &mut NativeContext<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let socket = args.first().copied().unwrap_or(receiver);
-    let index = super::sessions::owner(context, socket)?;
-    if let Some(pending) = node_state(context)
-        .borrow_mut()
-        .tls_contexts
-        .sessions
-        .entries[index]
-        .pending
-        .as_mut()
-    {
-        pending.start_requested = true;
-    }
-    let undefined = context.undefined();
-    upgrade(context, undefined, &[socket])?;
-    if let Some(id) = physical_owner(context, socket)? {
-        super::super::net_shared_vm::start_tls(&mut node_state(context).borrow_mut().tcp, id);
-    }
-    Ok(context.undefined())
-}
-/// `start_for_write` as the operation a socket's write calls where a session registered it
-/// (`sessions::register`): an image whose code makes no TLS socket links none of this.
-pub(crate) fn start_for_write_operation(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let undefined = context.undefined();
-    start_for_write(context, args.first().copied().unwrap_or(undefined))?;
-    Ok(undefined)
-}
 
-fn start_for_write(context: &mut NativeContext<'_>, socket: RootId) -> Result<(), RootedError> {
-    let Some(index) = super::sessions::find_owner(context, socket)? else {
-        return Ok(());
-    };
-    let id = physical_owner(context, socket)?;
-    let shared = node_state(context);
-    let needed = {
-        let state = shared.borrow();
-        state.tls_contexts.sessions.entries[index]
-            .pending
-            .as_ref()
-            .is_some_and(|pending| !pending.start_requested)
-            || id.is_some_and(|id| super::super::net_shared_vm::tls_is_dormant(&state.tcp, id))
-    };
-    if needed {
-        let undefined = context.undefined();
-        start(context, undefined, &[socket])?;
-    }
-    Ok(())
-}
 pub(super) fn verify_error(
     context: &mut NativeContext<'_>,
     result: i32,
@@ -1014,42 +881,6 @@ pub(super) fn verify_error(
     Ok(error)
 }
 /// `enableKeylogCallback()`: record the session's key log lines from now on, whether the
-/// SSL still waits for its connection or the transport already runs it.
-pub(crate) fn enable_keylog(
-    context: &mut NativeContext<'_>,
-    socket: RootId,
-) -> Result<(), RootedError> {
-    let enable = |ssl: &openssl::ssl::SslRef| {
-        super::contexts::with_announcements(ssl, |announcements| {
-            announcements.keylog.get_or_insert_with(Vec::new);
-        });
-    };
-    let session = super::sessions::owner(context, socket)?;
-    let shared = node_state(context);
-    if let Some(pending) = &shared.borrow().tls_contexts.sessions.entries[session].pending {
-        enable(&pending.ssl);
-        return Ok(());
-    }
-    if let Some(id) = physical_owner(context, socket)? {
-        if let Some(ssl) = super::super::net_shared_vm::tls_info(&shared.borrow().tcp, id) {
-            enable(ssl);
-        }
-    }
-    Ok(())
-}
-
-/// The positive `handshakeTimeout` a socket's TLS options arm, in milliseconds.
-fn handshake_timeout(
-    context: &mut NativeContext<'_>,
-    options: RootId,
-) -> Result<Option<RootId>, RootedError> {
-    let timeout = get(context, options, "handshakeTimeout")?;
-    Ok(context
-        .rooted_value(timeout)
-        .and_then(|value| value.as_number())
-        .filter(|ms| *ms > 0.0)
-        .map(|_| timeout))
-}
 
 pub(crate) fn secure(
     context: &mut NativeContext<'_>,
@@ -1221,63 +1052,5 @@ pub(crate) fn secure(
     // notification has verified it (the transport's new-session announcements).
     let event = context.string_rooted("secureConnect");
     call_method(context, socket, "emit", &[event])?;
-    Ok(context.undefined())
-}
-
-pub(crate) fn tls_error(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let socket = args[0];
-    let error = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let event = context.string_rooted("_tlsError");
-    call_method(context, socket, "emit", &[event, error])?;
-    let released = get(context, socket, "_controlReleased")?;
-    Ok(if context.truthy_rooted(released)? {
-        error
-    } else {
-        context.null()
-    })
-}
-pub(crate) fn release_control(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let socket = args[0];
-    let released = get(context, socket, "_controlReleased")?;
-    if context.truthy_rooted(released)? {
-        return Ok(context.boolean(false));
-    }
-    let yes = context.boolean(true);
-    set(context, socket, "_controlReleased", yes)?;
-    let error = context.string_rooted("error");
-    let callback = get(context, socket, "_tlsError")?;
-    call_method(context, socket, "removeListener", &[error, callback])?;
-    Ok(yes)
-}
-pub(crate) fn transport_error(
-    context: &mut NativeContext<'_>,
-    socket: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let id = context
-        .rooted_value(args[0])
-        .and_then(|value| value.as_number())
-        .ok_or_else(|| RootedError::host("TLS error owner missing"))? as u64;
-    let shared = node_state(context);
-    let stack = {
-        let mut state = shared.borrow_mut();
-        let index = state
-            .tls_contexts
-            .transport_errors
-            .iter()
-            .position(|(owner, _)| *owner == id)
-            .ok_or_else(|| RootedError::host("TLS error unavailable"))?;
-        state.tls_contexts.transport_errors.remove(index).unwrap().1
-    };
-    let error = super::super::crypto_error_shared_vm::create(context, &stack, true)?;
-    call_method(context, socket, "destroy", &[error])?;
     Ok(context.undefined())
 }

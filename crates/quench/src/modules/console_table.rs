@@ -54,7 +54,20 @@ fn collection_text(c: &mut Context<'_>, data: RootId) -> Result<Option<String>, 
     } else {
         1
     };
-    let rows = preview.entries.len() / width;
+    let body = collection_body(c, &preview.entries, width)?;
+    Ok(Some(render_table(
+        &collection_head(preview.is_key_value),
+        &body,
+    )))
+}
+
+/// The iteration index column, then one column per position within a row of `width` entries.
+fn collection_body(
+    c: &mut Context<'_>,
+    entries: &[RootId],
+    width: usize,
+) -> Result<Vec<Vec<Option<String>>>, RootedError> {
+    let rows = entries.len() / width;
     let mut body = vec![
         (0..rows)
             .map(|row| Some(row.to_string()))
@@ -63,22 +76,21 @@ fn collection_text(c: &mut Context<'_>, data: RootId) -> Result<Option<String>, 
     for offset in 0..width {
         let mut column = Vec::with_capacity(rows);
         for row in 0..rows {
-            column.push(Some(cell(c, preview.entries[row * width + offset])?));
+            column.push(Some(cell(c, entries[row * width + offset])?));
         }
         body.push(column);
     }
-    let head: &[&str] = if preview.is_key_value {
+    Ok(body)
+}
+
+/// The column names of a collection's table.
+fn collection_head(is_key_value: bool) -> Vec<String> {
+    let head: &[&str] = if is_key_value {
         &[TABLE_ITERATION_INDEX, TABLE_KEY, TABLE_VALUES]
     } else {
         &[TABLE_ITERATION_INDEX, TABLE_VALUES]
     };
-    Ok(Some(render_table(
-        &head
-            .iter()
-            .map(|name| (*name).to_owned())
-            .collect::<Vec<_>>(),
-        &body,
-    )))
+    head.iter().map(|name| (*name).to_owned()).collect()
 }
 
 /// `console.table`'s cell: `inspect` on one line, three array entries, shallow for an object
@@ -129,25 +141,24 @@ impl ObjectTable {
         };
         for key in keys {
             let name = c.to_string(key)?;
-            let own = !primitive && c.own_property_fields_rooted(item, key)?.is_some();
-            let text = if own {
-                let value = c.get_property_rooted(item, key)?;
-                cell(c, value)?
-            } else {
-                String::new()
-            };
-            let rows = self.values.len();
-            let position = self
-                .columns
-                .iter()
-                .position(|(column, _)| *column == name)
-                .unwrap_or_else(|| {
-                    self.columns.push((name, vec![None; rows]));
-                    self.columns.len() - 1
-                });
-            self.columns[position].1[row] = Some(text);
+            let text = property_cell(c, item, key, primitive)?;
+            self.set_cell(row, name, text);
         }
         Ok(())
+    }
+
+    /// Writes `text` into the column named `name` at row `row`, adding the column when new.
+    fn set_cell(&mut self, row: usize, name: String, text: String) {
+        let rows = self.values.len();
+        let position = self
+            .columns
+            .iter()
+            .position(|(column, _)| *column == name)
+            .unwrap_or_else(|| {
+                self.columns.push((name, vec![None; rows]));
+                self.columns.len() - 1
+            });
+        self.columns[position].1[row] = Some(text);
     }
 
     /// The box: the index, each column, then `Values` where a row was a primitive.
@@ -164,6 +175,21 @@ impl ObjectTable {
         }
         render_table(&head, &body)
     }
+}
+
+/// The cell of property `key` of `item`: empty unless `item` is a non-primitive that owns it.
+fn property_cell(
+    c: &mut Context<'_>,
+    item: RootId,
+    key: RootId,
+    primitive: bool,
+) -> Result<String, RootedError> {
+    let own = !primitive && c.own_property_fields_rooted(item, key)?.is_some();
+    if !own {
+        return Ok(String::new());
+    }
+    let value = c.get_property_rooted(item, key)?;
+    cell(c, value)
 }
 
 /// The rows and columns of `console.table(data, properties)` for an array or object.
@@ -204,26 +230,34 @@ fn width(text: &str) -> usize {
         .sum()
 }
 
-/// Node's `cli_table` box drawing.
-fn render_table(head: &[String], columns: &[Vec<Option<String>>]) -> String {
-    let rows = columns.iter().map(Vec::len).max().unwrap_or(0);
+/// Each column's width: the widest of its head name and its cells.
+fn column_widths(head: &[String], columns: &[Vec<Option<String>>]) -> Vec<usize> {
     let mut widths = head.iter().map(|name| width(name)).collect::<Vec<_>>();
     for (index, column) in columns.iter().enumerate() {
         for value in column.iter().flatten() {
             widths[index] = widths[index].max(width(value));
         }
     }
-    let render_row = |cells: &[&str]| {
-        let mut out = String::from("│ ");
-        for (index, cell) in cells.iter().enumerate() {
-            out += cell;
-            out += &" ".repeat(widths[index] - width(cell));
-            if index != cells.len() - 1 {
-                out += " │ ";
-            }
+    widths
+}
+
+/// One box row: each cell padded to its column's width, between the vertical rules.
+fn box_row(widths: &[usize], cells: &[&str]) -> String {
+    let mut out = String::from("│ ");
+    for (index, cell) in cells.iter().enumerate() {
+        out += cell;
+        out += &" ".repeat(widths[index] - width(cell));
+        if index != cells.len() - 1 {
+            out += " │ ";
         }
-        out + " │"
-    };
+    }
+    out + " │"
+}
+
+/// Node's `cli_table` box drawing.
+fn render_table(head: &[String], columns: &[Vec<Option<String>>]) -> String {
+    let rows = columns.iter().map(Vec::len).max().unwrap_or(0);
+    let widths = column_widths(head, columns);
     let divider = widths
         .iter()
         .map(|width| "─".repeat(width + CELL_PADDING))
@@ -232,7 +266,7 @@ fn render_table(head: &[String], columns: &[Vec<Option<String>>]) -> String {
     let mut result = format!(
         "┌{}┐\n{}\n├{}┤\n",
         divider.join("┬"),
-        render_row(&head_cells),
+        box_row(&widths, &head_cells),
         divider.join("┼")
     );
     for row in 0..rows {
@@ -241,7 +275,7 @@ fn render_table(head: &[String], columns: &[Vec<Option<String>>]) -> String {
             .map(|column| column.get(row).cloned().flatten().unwrap_or_default())
             .collect::<Vec<_>>();
         let cells = cells.iter().map(String::as_str).collect::<Vec<_>>();
-        result += &render_row(&cells);
+        result += &box_row(&widths, &cells);
         result.push('\n');
     }
     result + &format!("└{}┘", divider.join("┴"))

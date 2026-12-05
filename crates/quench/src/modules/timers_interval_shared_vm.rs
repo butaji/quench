@@ -88,6 +88,12 @@ pub(crate) fn set_interval(
     put(c, state, TICKS, zero)?;
     let waiters = c.array_rooted(&[])?;
     put(c, state, WAITERS, waiters)?;
+    interval_iterator(c, state)
+}
+
+/// The interval's async iterator: `next`, `return` and `throw` bound to its state, and
+/// `[Symbol.asyncIterator]()` returning the iterator itself.
+fn interval_iterator(c: &mut Context<'_>, state: RootId) -> Result<RootId, RootedError> {
     let iterator = c.object_rooted()?;
     for (name, operation) in [
         (

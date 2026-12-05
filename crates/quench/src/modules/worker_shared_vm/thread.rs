@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 pub(crate) const TERMINATED_EXIT_CODE: i32 = 1;
 /// Node's exit code for a fatal exception.
 const FATAL_EXIT_CODE: i32 = 1;
-/// Node's exit code when the entry's top-level await never settles.
 /// The `process.argv[1]` Node reports for an `eval` worker.
 const EVAL_ENTRY_NAME: &str = "[worker eval]";
 
@@ -102,7 +101,9 @@ impl WorkerControl {
             return None;
         }
         match &mut state.lifecycle {
-            Lifecycle::Exited { exit } if exit.as_ref().is_some_and(|exit| exit.error.is_none()) => {
+            Lifecycle::Exited { exit }
+                if exit.as_ref().is_some_and(|exit| exit.error.is_none()) =>
+            {
                 exit.take().map(|exit| exit.code)
             }
             _ => None,
@@ -199,36 +200,20 @@ pub(crate) fn spawn(launch: Launch) -> Result<(u64, Arc<WorkerControl>), String>
     Ok((thread_id, control))
 }
 
-fn run(thread_id: u64, launch: Launch, control: Arc<WorkerControl>) {
-    #[cfg(feature = "native-execution")]
-    if quench_runtime::NATIVE_SUPPORT_IS_EXECUTION_ONLY {
-        control.finish(Err(super::NATIVE_ENTRY_UNAVAILABLE.into()));
-        return;
+/// Process-directed signals belong to the main thread's event loop, so a worker blocks them.
+#[cfg(unix)]
+fn block_process_signals() {
+    // SAFETY: a full mask applied to this thread only.
+    unsafe {
+        let mut mask = std::mem::zeroed::<libc::sigset_t>();
+        libc::sigfillset(&mut mask);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &mask, std::ptr::null_mut());
     }
-    // Process-directed signals belong to the main thread's event loop.
-    #[cfg(unix)]
-    {
-        // SAFETY: a full mask applied to this thread only.
-        unsafe {
-            let mut mask = std::mem::zeroed::<libc::sigset_t>();
-            libc::sigfillset(&mut mask);
-            libc::pthread_sigmask(libc::SIG_BLOCK, &mask, std::ptr::null_mut());
-        }
-    }
-    let Launch {
-        filename,
-        is_eval,
-        argv,
-        exec_path,
-        exec_argv,
-        env,
-        data,
-        environment,
-        parent,
-        mode,
-        capabilities,
-    } = launch;
-    let (input, entry) = if is_eval {
+}
+
+/// The input a worker runs and the entry name `process.argv[1]` reports for it.
+fn entry_input(is_eval: bool, filename: String, exec_argv: Vec<String>) -> (SharedInput, String) {
+    if is_eval {
         let input = SharedInput::Eval {
             source: filename,
             goal: EntryGoal::CommonJs,
@@ -243,7 +228,31 @@ fn run(thread_id: u64, launch: Launch, control: Arc<WorkerControl>) {
             goal: EntryGoal::Node,
         };
         (input, filename)
-    };
+    }
+}
+
+fn run(thread_id: u64, launch: Launch, control: Arc<WorkerControl>) {
+    #[cfg(feature = "native-execution")]
+    if quench_runtime::NATIVE_SUPPORT_IS_EXECUTION_ONLY {
+        control.finish(Err(super::NATIVE_ENTRY_UNAVAILABLE.into()));
+        return;
+    }
+    #[cfg(unix)]
+    block_process_signals();
+    let Launch {
+        filename,
+        is_eval,
+        argv,
+        exec_path,
+        exec_argv,
+        env,
+        data,
+        environment,
+        parent,
+        mode,
+        capabilities,
+    } = launch;
+    let (input, entry) = entry_input(is_eval, filename, exec_argv);
     let mut process_argv = vec![exec_path, entry];
     process_argv.extend(argv);
     let context = WorkerContext {

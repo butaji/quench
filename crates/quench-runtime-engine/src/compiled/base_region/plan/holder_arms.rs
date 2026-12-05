@@ -5,6 +5,9 @@
 
 use super::*;
 
+/// The parts of an arm: its `Heap::IcGetHolder` row and the jump past the read to the next instruction.
+const PARTS_PER_ARM: usize = 2;
+
 /// The run of `decoded`'s arms (`HolderArms`) as rows of `row`'s stencil, with the receiver and destination in `object`
 /// (hole 0, as an inline-cache get's) and `upper` (hole 1): `None` where the read has no arms.
 pub(super) fn holder_run(
@@ -17,13 +20,13 @@ pub(super) fn holder_run(
         return Ok(None);
     };
     let upper = quench_runtime::value::NarrowLayout::upper_words() as u64;
-    let mut parts = Vec::with_capacity(2 * arms.len());
+    let mut parts = Vec::with_capacity(PARTS_PER_ARM * arms.len());
     for (index, arm) in arms.iter().enumerate() {
         let last = index + 1 == arms.len();
         let holes = padded_holes([object, upper, u64::from(arm.shape), u64::from(arm.holder), arm.offset]);
         let mut row = Planned::single(stencil, holes, None, last.then_some(pc));
         if !last {
-            row.exits = vec![Exit::Ahead(2)];
+            row.exits = vec![Exit::Ahead(PARTS_PER_ARM)];
         }
         parts.push(row);
         if !last {

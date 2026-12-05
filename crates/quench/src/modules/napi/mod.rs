@@ -25,8 +25,11 @@ mod cleanup;
 mod errors;
 mod functions;
 mod lifecycle;
+mod loader;
 mod memory;
 mod objects;
+mod promise;
+mod threadsafe;
 mod values;
 mod work;
 /// The event loop's addon source (`host::pollers::napi`).
@@ -89,7 +92,7 @@ pub(crate) struct Env {
     events: Arc<work::EventQueue>,
     /// Outstanding work that keeps the event loop alive.
     pending_async_work: Cell<usize>,
-    threadsafe_functions: RefCell<Vec<*mut work::ThreadsafeFunction>>,
+    threadsafe_functions: RefCell<Vec<*mut threadsafe::ThreadsafeFunction>>,
 }
 
 thread_local! {
@@ -122,24 +125,39 @@ fn with_current<R>(body: impl FnOnce(&mut Context<'_>) -> R) -> Option<R> {
     Some(body(unsafe { &mut *raw.cast::<Context<'_>>() }))
 }
 
+/// The startup `WeakMap` constructor with its `set` and `delete` methods.
+fn weak_map_intrinsics(c: &mut Context<'_>) -> Result<(RootId, RootId, RootId), RootedError> {
+    let global = c.global_root()?;
+    let weak_map = c
+        .startup_data_property_rooted(global, "WeakMap")
+        .ok_or_else(|| RootedError::host("WeakMap intrinsic is unavailable"))?;
+    let prototype = c
+        .startup_data_property_rooted(weak_map, "prototype")
+        .ok_or_else(|| RootedError::host("WeakMap.prototype intrinsic is unavailable"))?;
+    let method = |c: &mut Context<'_>, name| {
+        c.startup_data_property_rooted(prototype, name)
+            .ok_or_else(|| RootedError::host("WeakMap method intrinsic is unavailable"))
+    };
+    let (set, delete) = (method(c, "set")?, method(c, "delete")?);
+    Ok((weak_map, set, delete))
+}
+
+/// The addon's location as a `file:` URL, empty when the path has none.
+fn addon_file_url(filename: &str) -> CString {
+    url::Url::from_file_path(filename)
+        .map(String::from)
+        .ok()
+        .and_then(|url| CString::new(url).ok())
+        .unwrap_or_default()
+}
+
 impl Env {
     fn new(
         c: &mut Context<'_>,
         filename: &str,
         module_api_version: i32,
     ) -> Result<*mut Env, RootedError> {
-        let global = c.global_root()?;
-        let weak_map = c
-            .startup_data_property_rooted(global, "WeakMap")
-            .ok_or_else(|| RootedError::host("WeakMap intrinsic is unavailable"))?;
-        let prototype = c
-            .startup_data_property_rooted(weak_map, "prototype")
-            .ok_or_else(|| RootedError::host("WeakMap.prototype intrinsic is unavailable"))?;
-        let method = |c: &mut Context<'_>, name| {
-            c.startup_data_property_rooted(prototype, name)
-                .ok_or_else(|| RootedError::host("WeakMap method intrinsic is unavailable"))
-        };
-        let (set, delete) = (method(c, "set")?, method(c, "delete")?);
+        let (weak_map, set, delete) = weak_map_intrinsics(c)?;
         let wraps = c.construct_rooted(weak_map, weak_map, &[])?;
         let type_tags = c.construct_rooted(weak_map, weak_map, &[])?;
         let template_instances = c.construct_rooted(weak_map, weak_map, &[])?;
@@ -148,11 +166,7 @@ impl Env {
             pending_exception: Cell::new(None),
             last_error: RefCell::new(ExtendedErrorInfo::default()),
             module_api_version,
-            file_url: url::Url::from_file_path(filename)
-                .map(String::from)
-                .ok()
-                .and_then(|url| CString::new(url).ok())
-                .unwrap_or_default(),
+            file_url: addon_file_url(filename),
             wraps: c.retain(wraps)?,
             type_tags: c.retain(type_tags)?,
             template_instances: c.retain(template_instances)?,
@@ -331,113 +345,6 @@ fn c_text<'a>(text: *const c_char, length: usize) -> Result<std::borrow::Cow<'a,
     c_bytes(text, length).map(String::from_utf8_lossy)
 }
 
-/// The `module_api_version` an addon declares through `node_api_module_get_api_version_v1`.
-fn declared_api_version(library: *mut c_void) -> i32 {
-    let symbol = c"node_api_module_get_api_version_v1";
-    // SAFETY: dlsym on a live handle with a NUL-terminated name.
-    let address = unsafe { libc::dlsym(library, symbol.as_ptr()) };
-    let default = crate::modules::process_state::NODE_API_DEFAULT_MODULE_API_VERSION
-        .parse()
-        .unwrap_or(0);
-    if address.is_null() {
-        return default;
-    }
-    // SAFETY: the symbol is the documented `int32_t (*)(void)` version getter.
-    let version: abi::ApiVersionFunction = unsafe { std::mem::transmute(address) };
-    unsafe { version() }
-}
-
-/// Whether this binary links the C runtime statically (the qualification builds).
-/// An addon links the shared C runtime, and `dlopen` would load a second
-/// copy beside the static one, with its own thread-local storage and heap: addon code running
-/// on a thread the static runtime created reads another runtime's thread state and faults
-/// (the vitest scenario's rolldown binding, 2026-10-24).
-const STATIC_C_RUNTIME: bool = cfg!(target_feature = "crt-static");
-
-/// `process.dlopen(module, filename[, flags])`: load an addon and run its registration with
-/// `module.exports`, replacing the exports when registration returns another value.
-pub(crate) fn dlopen(
-    c: &mut Context<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    for symbol in EXPORTS.iter().flat_map(|symbols| symbols.iter()) {
-        std::hint::black_box(symbol.address);
-    }
-    let module = args.first().copied().unwrap_or_else(|| c.undefined());
-    let filename = match args.get(1) {
-        Some(&name) => c.to_string(name)?,
-        None => String::new(),
-    };
-    let flags = match args.get(2) {
-        Some(&flags)
-            if c.value_type_rooted(flags) != Some(quench_runtime::ValueType::Undefined) =>
-        {
-            c.to_number(flags)? as i32
-        }
-        _ => libc::RTLD_LAZY,
-    };
-    let exports_key = c.string_rooted("exports");
-    let exports = c.get_property_rooted(module, exports_key)?;
-    let path =
-        CString::new(filename.as_str()).map_err(|_| RootedError::host("invalid addon path"))?;
-    if STATIC_C_RUNTIME {
-        let message = format!(
-            "{filename}: native addons need a dynamically linked quench; this build links \
-             the C runtime statically, and the addon's libc would run beside it"
-        );
-        return Err(errors::coded_error(
-            c,
-            crate::modules::codes::DLOPEN_FAILED,
-            &message,
-        ));
-    }
-    REGISTERED.with(|registered| registered.set(None));
-    // SAFETY: loading a native library runs its constructors, which is the purpose of dlopen.
-    let library = unsafe { libc::dlopen(path.as_ptr(), flags) };
-    if library.is_null() {
-        // SAFETY: dlerror returns the thread's last loader message or null.
-        let message = unsafe { libc::dlerror() };
-        let message = if message.is_null() {
-            String::from("dlopen failed")
-        } else {
-            unsafe { CStr::from_ptr(message) }
-                .to_string_lossy()
-                .into_owned()
-        };
-        return Err(errors::coded_error(
-            c,
-            crate::modules::codes::DLOPEN_FAILED,
-            &message,
-        ));
-    }
-    let register = REGISTERED.with(Cell::take).or_else(|| {
-        // SAFETY: dlsym on the live handle; the symbol is the documented registration entry.
-        let address = unsafe { libc::dlsym(library, c"napi_register_module_v1".as_ptr()) };
-        (!address.is_null())
-            .then(|| unsafe { std::mem::transmute::<*mut c_void, abi::RegisterFunction>(address) })
-    });
-    let Some(register) = register else {
-        let message = format!("Module did not self-register: '{filename}'.");
-        return Err(errors::coded_error(
-            c,
-            crate::modules::codes::DLOPEN_FAILED,
-            &message,
-        ));
-    };
-    let env = Env::new(c, &filename, declared_api_version(library))?;
-    let returned = enter(c, env, |env| {
-        // SAFETY: entering registration with a live environment and exports handle.
-        let exports = unsafe { &*env }.handle(exports);
-        unsafe { register(env, exports) }
-    })?;
-    let undefined = c.value_type_rooted(returned) == Some(quench_runtime::ValueType::Undefined);
-    if !undefined && !c.strict_equal_rooted(returned, exports)? {
-        c.set_property_rooted(module, exports_key, returned, module)?;
-    }
-    Ok(c.undefined())
-}
-
 /// The exported ABI, referenced so the linker keeps every symbol for `dlopen`ed addons.
 static EXPORTS: &[&[ExportedSymbol]] = &[
     abi::EXPORTS,
@@ -448,13 +355,17 @@ static EXPORTS: &[&[ExportedSymbol]] = &[
     lifecycle::EXPORTS,
     memory::EXPORTS,
     objects::EXPORTS,
+    promise::EXPORTS,
+    threadsafe::EXPORTS,
     values::EXPORTS,
     work::EXPORTS,
 ];
 
 pub(crate) use cleanup::run_cleanup_hooks;
 pub(crate) use functions::invoke;
-pub(crate) use work::{drain, has_work, promise_executor};
+pub(crate) use loader::dlopen;
+pub(crate) use promise::promise_executor;
+pub(crate) use work::{drain, has_work};
 
 /// The linker interface derives from the same declarations as the C functions.
 /// Names are compiler-only; execution support retains just the address table.

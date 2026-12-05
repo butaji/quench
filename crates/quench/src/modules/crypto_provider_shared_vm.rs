@@ -46,133 +46,157 @@ pub(crate) fn operation(
     let op = c.host_function_data()?;
     let op = c.to_string(op)?;
     match op.as_str() {
-        "timingSafeEqual" => {
-            let left = args.first().copied().unwrap_or_else(|| c.undefined());
-            let right = args.get(1).copied().unwrap_or_else(|| c.undefined());
-            let mut bytes = Vec::with_capacity(2);
-            for (value, name) in [(left, "buf1"), (right, "buf2")] {
-                if !c.has_builtin_brand_rooted(
-                    value,
-                    quench_runtime::BuiltinBrand::ArrayBufferView,
-                )? {
-                    return Err(throw_plain_coded(
-                        c,
-                        Plain::TypeError,
-                        crate::modules::codes::INVALID_ARG_TYPE,
-                        &format!(
-                            "The \"{name}\" argument must be an instance of Buffer, TypedArray, or DataView"
-                        ),
-                    ));
-                }
-                bytes.push(
-                    c.view_bytes_rooted(value).ok_or_else(|| {
-                        RootedError::host("ArrayBufferView lost its byte storage")
-                    })?,
-                );
-            }
-            if bytes[0].len() != bytes[1].len() {
-                return Err(throw_plain_coded(
-                    c,
-                    Plain::RangeError,
-                    crate::modules::codes::CRYPTO_TIMING_SAFE_EQUAL_LENGTH,
-                    "Input buffers must have the same byte length",
-                ));
-            }
-            let mut difference = 0u8;
-            for (left, right) in bytes[0].iter().zip(&bytes[1]) {
-                difference |= left ^ right;
-            }
-            Ok(c.boolean(difference == 0))
-        }
+        "timingSafeEqual" => timing_safe_equal(c, args),
         "getHashes" => super::crypto_secret_job_shared_vm::digest_inventory(c, false),
         "getCachedAliases" => super::crypto_secret_job_shared_vm::digest_inventory(c, true),
         "secureHeapUsed" => Ok(c.bigint_rooted(native::secure_heap_used() as i128)),
-        "secureBuffer" => {
-            if native::secure_heap_initialized() {
-                return Err(throw_plain_coded(
-                    c,
-                    Plain::Error,
-                    crate::modules::codes::OPERATION_FAILED,
-                    "Active OpenSSL secure heap requires native backing-store adoption",
-                ));
-            }
-            let value = args.first().copied().unwrap_or_else(|| c.undefined());
-            let length = c
-                .rooted_value(value)
-                .and_then(|v| v.as_number())
-                .filter(|n| n.is_finite() && *n >= 0.0 && *n <= u32::MAX as f64 && n.fract() == 0.0)
-                .ok_or_else(|| RootedError::host("Invalid native secure buffer length"))?
-                as usize;
-            // With secure heap disabled, ordinary VM-owned backing is the same
-            // allowed allocation class as Node's sandbox copy; GC owns lifetime.
-            c.uint8_array_rooted(&vec![0; length])
-        }
+        "secureBuffer" => secure_buffer(c, args),
         "randomFillSync" => random_fill(c, args),
         "getFipsCrypto" => Ok(c.number(if native::fips_enabled() { 1.0 } else { 0.0 })),
         "getFipsCryptoGeneration" => Ok(c.bigint_rooted(i128::from(native::fips_generation()))),
-        "setFipsCrypto" => {
-            let arg = args.first().copied().unwrap_or_else(|| c.undefined());
-            let enable = c.truthy_rooted(arg)?;
-            if !native::set_fips(enable) {
-                return Err(super::crypto_error_shared_vm::decorated(
-                    c,
-                    openssl::error::ErrorStack::get(),
-                ));
-            }
-            Ok(c.undefined())
-        }
+        "setFipsCrypto" => set_fips_crypto(c, args),
         "testFipsCrypto" => Ok(c.number(if native::test_fips_provider() {
             1.0
         } else {
             0.0
         })),
-        "isKeyAlgorithmAvailable" => {
-            let arg = args.first().copied().unwrap_or_else(|| c.undefined());
-            let Some(name) = c.string_text(arg)? else {
-                return Err(RootedError::host("Key algorithm name must be a string"));
-            };
-            Ok(c.boolean(native::key_available(&name)))
-        }
-        "getOpenSSLSecLevelCrypto" => {
-            let builder = openssl::ssl::SslContextBuilder::new(openssl::ssl::SslMethod::tls())
-                .map_err(|stack| super::crypto_error_shared_vm::decorated(c, stack))?;
-            Ok(c.number(builder.build().security_level() as f64))
-        }
-        "getCiphers" | "getMacs" => {
-            let kind = match op.as_str() {
-                "getCiphers" => native::Kind::Cipher,
-                _ => native::Kind::Mac,
-            };
-            let mut names = native::names(kind);
-            if matches!(kind, native::Kind::Mac) {
-                // Node's public MAC inventory is normalized to lowercase and
-                // deduplicated even when OpenSSL advertises mixed-case aliases.
-                names = names
-                    .into_iter()
-                    .filter(|name| {
-                        let mut parts = name.split('.');
-                        let first = parts.next().unwrap_or_default();
-                        let rest = parts.collect::<Vec<_>>();
-                        !(!rest.is_empty()
-                            && !first.is_empty()
-                            && first.bytes().all(|byte| byte.is_ascii_digit())
-                            && rest.iter().all(|part| {
-                                !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
-                            }))
-                    })
-                    .map(|name| name.to_ascii_lowercase())
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
-            }
-            let values = names
-                .into_iter()
-                .map(|name| c.string_rooted(&name))
-                .collect::<Vec<_>>();
-            c.array_rooted(&values)
-        }
+        "isKeyAlgorithmAvailable" => key_algorithm_available(c, args),
+        "getOpenSSLSecLevelCrypto" => openssl_security_level(c),
+        "getCiphers" => algorithm_inventory(c, native::Kind::Cipher),
+        "getMacs" => algorithm_inventory(c, native::Kind::Mac),
         _ => Err(RootedError::host("Unknown native crypto provider fact")),
     }
+}
+
+/// `timingSafeEqual(buf1, buf2)`: compares two byte views without an early exit.
+fn timing_safe_equal(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, RootedError> {
+    let left = args.first().copied().unwrap_or_else(|| c.undefined());
+    let right = args.get(1).copied().unwrap_or_else(|| c.undefined());
+    let left = view_argument_bytes(c, left, "buf1")?;
+    let right = view_argument_bytes(c, right, "buf2")?;
+    if left.len() != right.len() {
+        return Err(throw_plain_coded(
+            c,
+            Plain::RangeError,
+            crate::modules::codes::CRYPTO_TIMING_SAFE_EQUAL_LENGTH,
+            "Input buffers must have the same byte length",
+        ));
+    }
+    let mut difference = 0u8;
+    for (left, right) in left.iter().zip(&right) {
+        difference |= left ^ right;
+    }
+    Ok(c.boolean(difference == 0))
+}
+
+/// The bytes of a `timingSafeEqual` argument `name`, which must be an ArrayBufferView.
+fn view_argument_bytes(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<Vec<u8>, RootedError> {
+    if !c.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)? {
+        return Err(throw_plain_coded(
+            c,
+            Plain::TypeError,
+            crate::modules::codes::INVALID_ARG_TYPE,
+            &format!(
+                "The \"{name}\" argument must be an instance of Buffer, TypedArray, or DataView"
+            ),
+        ));
+    }
+    c.view_bytes_rooted(value)
+        .ok_or_else(|| RootedError::host("ArrayBufferView lost its byte storage"))
+}
+
+/// `secureBuffer(length)`: a zeroed Uint8Array, since secure heap backing is not adopted.
+fn secure_buffer(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, RootedError> {
+    if native::secure_heap_initialized() {
+        return Err(throw_plain_coded(
+            c,
+            Plain::Error,
+            crate::modules::codes::OPERATION_FAILED,
+            "Active OpenSSL secure heap requires native backing-store adoption",
+        ));
+    }
+    let value = args.first().copied().unwrap_or_else(|| c.undefined());
+    let length = c
+        .rooted_value(value)
+        .and_then(|v| v.as_number())
+        .filter(|n| n.is_finite() && *n >= 0.0 && *n <= u32::MAX as f64 && n.fract() == 0.0)
+        .ok_or_else(|| RootedError::host("Invalid native secure buffer length"))?
+        as usize;
+    // With secure heap disabled, ordinary VM-owned backing is the same
+    // allowed allocation class as Node's sandbox copy; GC owns lifetime.
+    c.uint8_array_rooted(&vec![0; length])
+}
+
+/// `setFipsCrypto(enable)`: switches the FIPS provider, throwing OpenSSL's error on failure.
+fn set_fips_crypto(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, RootedError> {
+    let arg = args.first().copied().unwrap_or_else(|| c.undefined());
+    let enable = c.truthy_rooted(arg)?;
+    if !native::set_fips(enable) {
+        return Err(super::crypto_error_shared_vm::decorated(
+            c,
+            openssl::error::ErrorStack::get(),
+        ));
+    }
+    Ok(c.undefined())
+}
+
+/// `isKeyAlgorithmAvailable(name)`: whether OpenSSL provides the named key algorithm.
+fn key_algorithm_available(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, RootedError> {
+    let arg = args.first().copied().unwrap_or_else(|| c.undefined());
+    let Some(name) = c.string_text(arg)? else {
+        return Err(RootedError::host("Key algorithm name must be a string"));
+    };
+    Ok(c.boolean(native::key_available(&name)))
+}
+
+/// `getOpenSSLSecLevelCrypto()`: the security level of a default TLS context.
+fn openssl_security_level(c: &mut Context<'_>) -> Result<RootId, RootedError> {
+    let builder = openssl::ssl::SslContextBuilder::new(openssl::ssl::SslMethod::tls())
+        .map_err(|stack| super::crypto_error_shared_vm::decorated(c, stack))?;
+    Ok(c.number(builder.build().security_level() as f64))
+}
+
+/// `getCiphers()` and `getMacs()`: the algorithm names of `kind` as a JS array.
+fn algorithm_inventory(c: &mut Context<'_>, kind: native::Kind) -> Result<RootId, RootedError> {
+    let names = algorithm_names(kind);
+    let values = names
+        .into_iter()
+        .map(|name| c.string_rooted(&name))
+        .collect::<Vec<_>>();
+    c.array_rooted(&values)
+}
+
+/// The names of `kind`'s algorithms. Node's public MAC inventory is normalized to lowercase
+/// and deduplicated even when OpenSSL advertises mixed-case aliases.
+fn algorithm_names(kind: native::Kind) -> Vec<String> {
+    let names = native::names(kind);
+    if !matches!(kind, native::Kind::Mac) {
+        return names;
+    }
+    names
+        .into_iter()
+        .filter(|name| !is_numeric_mac_alias(name))
+        .map(|name| name.to_ascii_lowercase())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+/// Whether a MAC name is a dotted run of digit groups (`first.part...`), which Node omits.
+fn is_numeric_mac_alias(name: &str) -> bool {
+    let mut parts = name.split('.');
+    let first = parts.next().unwrap_or_default();
+    let rest = parts.collect::<Vec<_>>();
+    !rest.is_empty()
+        && !first.is_empty()
+        && first.bytes().all(|byte| byte.is_ascii_digit())
+        && rest
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// SDK already converted BufferSource ranges to bytes. Use intrinsic slot getters

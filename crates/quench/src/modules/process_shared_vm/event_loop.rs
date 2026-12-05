@@ -87,34 +87,7 @@ pub(crate) fn finish_execution(
         &native_state,
         super::super::async_hooks_state::NATIVE_ASYNC_ID,
     );
-    let checkpoint = (|| {
-        // ESM evaluation is already a microtask turn. Finish that turn before
-        // Node drains nextTick callbacks; CommonJS enters the usual checkpoint.
-        if program.is_module() {
-            run_host_jobs_with_uncaught(runtime, program)?;
-        }
-        loop {
-            drain_checkpoint(runtime, program)?;
-            if process_control.requested_exit_code().is_some() {
-                return Ok(());
-            }
-            let state = runtime.host_mut().shared_state();
-            let span = crate::modules::trace_state::EnvironmentSpan::enter(&state, "BeforeExit");
-            let code = runtime.root(Value::number(
-                process_control.exit_code().unwrap_or(0) as f64
-            ));
-            let emitted = emit_before_exit(runtime, program, code);
-            runtime.release_root(code);
-            drop(span);
-            emitted?;
-            drain_shared_jobs(runtime, program, &state)?;
-            if process_control.requested_exit_code().is_some()
-                || !has_referenced_shared_work(&state)
-            {
-                return Ok(());
-            }
-        }
-    })();
+    let checkpoint = run_exit_checkpoint(runtime, program, &process_control);
     if process_control.requested_exit_code().is_some() {
         let exit = finish_requested_exit(runtime, program);
         return if process_control.fatal_exception_handler_failed()
@@ -137,6 +110,49 @@ pub(crate) fn finish_execution(
     let exit = emit_exit(runtime, program, exit_code);
 
     checkpoint.and(exit)
+}
+
+/// The checkpoint that ends a run: a module's jobs, then rounds of the drained checkpoint and
+/// `beforeExit` until exit is requested or no referenced work is left.
+fn run_exit_checkpoint(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    process_control: &crate::modules::process_state::ProcessControl,
+) -> Result<(), String> {
+    // ESM evaluation is already a microtask turn. Finish that turn before
+    // Node drains nextTick callbacks; CommonJS enters the usual checkpoint.
+    if program.is_module() {
+        run_host_jobs_with_uncaught(runtime, program)?;
+    }
+    loop {
+        drain_checkpoint(runtime, program)?;
+        if process_control.requested_exit_code().is_some() {
+            return Ok(());
+        }
+        emit_before_exit_event(runtime, program, process_control)?;
+        let state = runtime.host_mut().shared_state();
+        drain_shared_jobs(runtime, program, &state)?;
+        if process_control.requested_exit_code().is_some() || !has_referenced_shared_work(&state) {
+            return Ok(());
+        }
+    }
+}
+
+/// Emits `beforeExit` with the exit code so far, inside the environment's `BeforeExit` span.
+fn emit_before_exit_event(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    process_control: &crate::modules::process_state::ProcessControl,
+) -> Result<(), String> {
+    let state = runtime.host_mut().shared_state();
+    let span = crate::modules::trace_state::EnvironmentSpan::enter(&state, "BeforeExit");
+    let code = runtime.root(Value::number(
+        process_control.exit_code().unwrap_or(0) as f64
+    ));
+    let emitted = emit_before_exit(runtime, program, code);
+    runtime.release_root(code);
+    drop(span);
+    emitted
 }
 
 fn emit_before_exit(
@@ -224,15 +240,6 @@ fn poll_io(
     program: &quench_runtime::ResidualProgram,
     shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
 ) -> Result<bool, String> {
-    let mut progressed = false;
-    let mut settle =
-        |runtime: &mut quench_runtime::Runtime<NodeHost>, ran: bool| -> Result<(), String> {
-            if ran {
-                progressed = true;
-                drain_shared_jobs(runtime, program, shared_state)?;
-            }
-            Ok(())
-        };
     // A build-time evaluation ends where the run would first wait for stdin (`aot::prefix`).
     if crate::aot::prefix::armed()
         && crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().stdin)
@@ -240,60 +247,122 @@ fn poll_io(
         let alone = !has_work_besides_stdin(shared_state);
         return Err(crate::aot::prefix::reach_wait(runtime, program, alone));
     }
+    let mut progressed = poll_host_sources(runtime, program, shared_state)?;
+    progressed |= poll_transport_sources(runtime, program, shared_state)?;
+    progressed |= poll_watch_sources(runtime, program, shared_state)?;
+    Ok(progressed)
+}
+
+/// The standard input, signal, pipe and child-process sources, polled before the transport.
+fn poll_host_sources(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+) -> Result<bool, String> {
     let ran = crate::modules::process_stdin_shared_vm::poll(runtime)?;
-    settle(runtime, ran)?;
+    let mut progressed = settle_poll(runtime, program, shared_state, ran)?;
     let ran = poll_process_signals(runtime, program, shared_state)?;
-    settle(runtime, ran)?;
+    progressed |= settle_poll(runtime, program, shared_state, ran)?;
     let ran = crate::modules::pipe_binding::poll(runtime, program)?;
-    settle(runtime, ran)?;
+    progressed |= settle_poll(runtime, program, shared_state, ran)?;
     // A source polls where its host links it (`HostPollers`, which an image's catalog names by
     // reach) and its module opened it (`SharedNodeState::poll_on`).
     let pollers = runtime.host_mut().capabilities().pollers;
-    let opened = |slot: PollSlot| shared_state.borrow().poll_source(slot).is_some();
-    for (slot, poll) in [
-        (PollSlot::ChildIpc, pollers.child_ipc),
-        (PollSlot::Child, pollers.child_process),
-        (PollSlot::Cares, pollers.carriers),
-    ] {
-        let Some(poll) = poll.filter(|_| opened(slot)) else {
-            continue;
-        };
-        let ran = poll(runtime, program)?;
-        settle(runtime, ran)?;
-    }
-    // Each turn of the loop is a collection safepoint, once its network writes have gone
-    // out: its callbacks and jobs may reach no back edge (a promise-driven stream), so a
-    // due collection would otherwise wait for guest code that loops. Nothing runs here,
-    // and every value is a root.
+    progressed |= poll_opened_sources(
+        runtime,
+        program,
+        shared_state,
+        [
+            (PollSlot::ChildIpc, pollers.child_ipc),
+            (PollSlot::Child, pollers.child_process),
+            (PollSlot::Cares, pollers.carriers),
+        ],
+    )?;
+    Ok(progressed)
+}
+
+/// The transport, then the callback-driven sources. Each turn of the loop is a collection
+/// safepoint, once its network writes have gone out: its callbacks and jobs may reach no back
+/// edge (a promise-driven stream), so a due collection would otherwise wait for guest code that
+/// loops. Nothing runs here, and every value is a root.
+fn poll_transport_sources(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+) -> Result<bool, String> {
+    let pollers = runtime.host_mut().capabilities().pollers;
+    let mut progressed = false;
     if let Some(poll) = pollers.transport {
         let ran = poll(runtime, program)?;
         runtime
             .collect_if_due(program)
             .map_err(|error| error.to_string())?;
-        settle(runtime, ran)?;
+        progressed |= settle_poll(runtime, program, shared_state, ran)?;
     }
-    for (slot, poll) in [
-        (PollSlot::Napi, pollers.napi),
-        (PollSlot::Worker, pollers.worker),
-        (PollSlot::Dns, pollers.dns),
-    ] {
+    progressed |= poll_opened_sources(
+        runtime,
+        program,
+        shared_state,
+        [
+            (PollSlot::Napi, pollers.napi),
+            (PollSlot::Worker, pollers.worker),
+            (PollSlot::Dns, pollers.dns),
+        ],
+    )?;
+    Ok(progressed)
+}
+
+/// The file watchers and the HMR source, each polled while it holds referenced work.
+fn poll_watch_sources(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+) -> Result<bool, String> {
+    let mut progressed = false;
+    if has_referenced_shared_work(shared_state) {
+        let ran = super::super::fs_watch_shared_vm::poll(runtime, program)?;
+        progressed |= settle_poll(runtime, program, shared_state, ran)?;
+    }
+    if has_referenced_shared_work(shared_state) {
+        let ran = super::super::fs_stat_watch_shared_vm::poll(runtime, program)?;
+        progressed |= settle_poll(runtime, program, shared_state, ran)?;
+    }
+    let ran = poll_source(runtime, program, shared_state, PollSlot::Hmr)?;
+    progressed |= settle_poll(runtime, program, shared_state, ran)?;
+    Ok(progressed)
+}
+
+/// Polls each listed source its host links and its module opened, in order, settling after each.
+fn poll_opened_sources<const N: usize>(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+    sources: [(PollSlot, Option<crate::host::node_host::HostPoller>); N],
+) -> Result<bool, String> {
+    let mut progressed = false;
+    for (slot, poll) in sources {
+        let opened = |slot| shared_state.borrow().poll_source(slot).is_some();
         let Some(poll) = poll.filter(|_| opened(slot)) else {
             continue;
         };
         let ran = poll(runtime, program)?;
-        settle(runtime, ran)?;
+        progressed |= settle_poll(runtime, program, shared_state, ran)?;
     }
-    if has_referenced_shared_work(shared_state) {
-        let ran = super::super::fs_watch_shared_vm::poll(runtime, program)?;
-        settle(runtime, ran)?;
-    }
-    if has_referenced_shared_work(shared_state) {
-        let ran = super::super::fs_stat_watch_shared_vm::poll(runtime, program)?;
-        settle(runtime, ran)?;
-    }
-    let ran = poll_source(runtime, program, shared_state, PollSlot::Hmr)?;
-    settle(runtime, ran)?;
     Ok(progressed)
+}
+
+/// Settles one poll: when it ran, its ticks and microtasks drain before the next source is
+/// polled. Its result passes through.
+fn settle_poll(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+    ran: bool,
+) -> Result<bool, String> {
+    if ran {
+        drain_shared_jobs(runtime, program, shared_state)?;
+    }
+    Ok(ran)
 }
 
 /// Polls the source its module set in `slot` (`SharedNodeState::poll_on`); `false` for none.
@@ -365,9 +434,13 @@ fn has_polled_shared_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState
 
 /// The polled sources other than standard input (`has_polled_shared_work`).
 fn has_polled_work_besides_stdin(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
-    if crate::modules::dns_shared_vm::has_work(shared_state) {
-        return true;
-    }
+    crate::modules::dns_shared_vm::has_work(shared_state)
+        || has_polled_io_work(shared_state)
+        || has_polled_watch_work(shared_state)
+}
+
+/// Whether a pipe, socket, child process, napi, worker or DNS source has work to poll.
+fn has_polled_io_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
     crate::modules::pipe_binding::has_work(&shared_state.borrow())
         || shared_state.borrow().udp.has_work()
         || shared_state.borrow().dns.has_work()
@@ -376,101 +449,16 @@ fn has_polled_work_besides_stdin(shared_state: &Rc<RefCell<crate::host::SharedNo
         || crate::modules::net_shared_vm::has_work(&shared_state.borrow().tcp)
         || crate::modules::napi::has_work()
         || crate::modules::worker_shared_vm::has_work(shared_state)
-        || super::super::fs_watch_shared_vm::has_work(&shared_state.borrow().fs_watch)
+}
+
+/// Whether a file watcher has work, or the HMR watcher, which keeps the process alive as a
+/// file watch does.
+fn has_polled_watch_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
+    super::super::fs_watch_shared_vm::has_work(&shared_state.borrow().fs_watch)
         || super::super::fs_stat_watch_shared_vm::has_work(&shared_state.borrow().fs_stat_watch)
-        // The HMR watcher keeps the process alive, as a file watch does.
         || shared_state.borrow().hmr.is_some()
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::host::node_host::{NetServer, NetServerPhase, NetSocket, NodeHost};
-    use crate::modules::net_shared_vm::{
-        native_tcp_bind, native_tcp_close, native_tcp_create, native_tcp_listen,
-    };
-    use quench_runtime::{Engine, RootId, Runtime, Value};
-    use std::net::{Ipv4Addr, SocketAddr};
-
-    const TEST_BACKLOG: i32 = 1;
-    const TEST_TCP_FLAGS: u32 = 0;
-    const EXPECTED_HANDLE_COUNT: f64 = 2.0;
-
-    fn seed_active_network_state(runtime: &mut Runtime<NodeHost>) {
-        let socket_root = runtime.string_rooted("socket");
-        let server_root = runtime.string_rooted("server");
-        let closing_root = runtime.string_rooted("closing");
-        let shared = runtime.host_mut().shared_state();
-        let mut state = shared.borrow_mut();
-        let _ = &mut *state.tls_contexts;
-        let socket_id = native_tcp_create(&mut state.tcp).unwrap();
-        let server_id = native_tcp_create(&mut state.tcp).unwrap();
-        let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
-        native_tcp_bind(&mut state.tcp, server_id, loopback, TEST_TCP_FLAGS).unwrap();
-        native_tcp_listen(&mut state.tcp, server_id, TEST_BACKLOG).unwrap();
-        let closing_id = native_tcp_create(&mut state.tcp).unwrap();
-        native_tcp_close(&mut state.tcp, closing_id);
-        state.net_sockets.insert(
-            socket_id,
-            NetSocket {
-                root: socket_root,
-                encoding: None,
-                parent_server: None,
-                write_callbacks: Default::default(),
-            },
-        );
-        state.net_servers.insert(
-            server_id,
-            NetServer {
-                root: server_root,
-                listener: server_id,
-                connections: Default::default(),
-                phase: NetServerPhase::Listening,
-            },
-        );
-        state.net_closing_sockets.insert(closing_id, closing_root);
-    }
-
-    fn assert_string_at(runtime: &mut Runtime<NodeHost>, array: RootId, index: &str, text: &str) {
-        let value = runtime.get_named_property_rooted(array, index).unwrap();
-        assert_eq!(
-            runtime.string_text_rooted(value).unwrap().as_deref(),
-            Some(text)
-        );
-    }
-
-    #[test]
-    fn active_handle_and_network_queries_release_state_borrow_before_gc() {
-        let mut runtime = Runtime::new(NodeHost::new(vec!["quench".into()]));
-        let program = Engine::specialize("0;", "event-loop-active-handles.js").unwrap();
-        runtime.execute(&program).unwrap();
-        seed_active_network_state(&mut runtime);
-
-        let shared = runtime.host_mut().shared_state();
-        let undefined = runtime.root(Value::UNDEFINED);
-        let get_handles = runtime
-            .host_function(crate::host::shared_vm::operation!(
-                "processGetActiveHandles"
-            ))
-            .unwrap();
-        let handles = runtime.call_rooted(get_handles, undefined, &[]).unwrap();
-        assert!(shared.try_borrow_mut().is_ok());
-        let length = runtime
-            .get_named_property_rooted(handles, "length")
-            .unwrap();
-        assert_eq!(
-            runtime.rooted_value(length).unwrap().as_number(),
-            Some(EXPECTED_HANDLE_COUNT)
-        );
-
-        let get_resources = runtime
-            .host_function(crate::host::shared_vm::operation!(
-                "processGetActiveResourcesInfo"
-            ))
-            .unwrap();
-        let resources = runtime.call_rooted(get_resources, undefined, &[]).unwrap();
-        assert!(shared.try_borrow_mut().is_ok());
-        assert_string_at(&mut runtime, resources, "0", "TCPSocketWrap");
-        assert_string_at(&mut runtime, resources, "1", "TCPServerWrap");
-        runtime.collect(&program).unwrap();
-    }
-}
+#[path = "event_loop/tests.rs"]
+mod tests;

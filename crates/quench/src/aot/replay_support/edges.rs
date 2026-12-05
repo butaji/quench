@@ -199,7 +199,7 @@ fn text_append(bytes: &[u8]) {
     unsafe {
         let (mut at, length, mut capacity) = TEXT;
         if length + bytes.len() > capacity {
-            capacity = (2 * capacity)
+            capacity = (super::arena::GROWTH_FACTOR * capacity)
                 .max(length + bytes.len())
                 .max(TEXT_FIRST_BYTES);
             let grown = super::arena::grow_allocate(capacity, false);

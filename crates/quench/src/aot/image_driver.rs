@@ -62,26 +62,15 @@ fn native_host(
         }))
 }
 
-fn run() -> Result<u8, String> {
-    // The lane handlers this image's programs run.
-    install_lanes();
-    quench::host::resident_pages::phase_peak("native worker entry");
-    let assets = embedded_modules();
-    let entry_path = assets
-        .entry
-        .ok_or("native image has no application entry")?;
-    let argv = process_arguments(entry_path)?;
-    // SAFETY: the compiler emits this catalog, metadata and objects together.
-    let entry = unsafe { bind_entry() }?;
-    let namespace = quench_runtime::NativeProgramNamespace::from_entry(entry.residual())?;
-    quench::host::resident_pages::phase_peak("native entry bound");
-    let host = native_host(argv, assets, namespace)?;
-    quench::host::resident_pages::phase_peak("native host ready");
-    enable_optional_layers();
-    // A run saved at its first wait for input, whose answers hold, resumes from there
-    // (`RESUMES_AT_REST`); else the entry runs, from the startup snapshot where there is one.
-    // An image with saved runs has one for every start (`RESUME_ONLY`) and links no entry run.
-    let result = match quench::aot::saved_wait(RESUMES_AT_REST) {
+/// Runs the entry as this image links it. A run saved at its first wait for input, whose answers
+/// hold, resumes from there (`RESUMES_AT_REST`); else the entry runs, from the startup snapshot
+/// where there is one. An image with saved runs has one for every start (`RESUME_ONLY`) and
+/// links no entry run.
+fn execute_entry(
+    host: NodeHost,
+    entry: quench_runtime::NativeJsProgram,
+) -> Result<quench::shared_run::SharedCompletion, String> {
+    match quench::aot::saved_wait(RESUMES_AT_REST) {
         Some((index, wait)) => {
             quench::aot::resume_native_process_entry(host, entry, SUPPORT, index, wait)
         }
@@ -102,8 +91,26 @@ fn run() -> Result<u8, String> {
         ),
         #[cfg(not(quench_native_bootstrap))]
         None => quench::aot::execute_native_process_entry_with_support(host, &entry, SUPPORT),
-    };
-    result.map(|completion| completion.exit_status())
+    }
+}
+
+fn run() -> Result<u8, String> {
+    // The lane handlers this image's programs run.
+    install_lanes();
+    quench::host::resident_pages::phase_peak("native worker entry");
+    let assets = embedded_modules();
+    let entry_path = assets
+        .entry
+        .ok_or("native image has no application entry")?;
+    let argv = process_arguments(entry_path)?;
+    // SAFETY: the compiler emits this catalog, metadata and objects together.
+    let entry = unsafe { bind_entry() }?;
+    let namespace = quench_runtime::NativeProgramNamespace::from_entry(entry.residual())?;
+    quench::host::resident_pages::phase_peak("native entry bound");
+    let host = native_host(argv, assets, namespace)?;
+    quench::host::resident_pages::phase_peak("native host ready");
+    enable_optional_layers();
+    execute_entry(host, entry).map(|completion| completion.exit_status())
 }
 
 quench::install_process_start!();

@@ -7,6 +7,10 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) const DEFAULT_MAX_BUFFER: f64 = (1024 * 1024) as f64;
 use super::util_shared_vm::MAX_SAFE_INTEGER;
 
+#[path = "child_process_exec_shared_vm/output.rs"]
+mod output;
+use output::{chunk_event, close_streams, collected_output, kill};
+
 pub(crate) fn function(
     context: &mut NativeContext<'_>,
     spawn: RootId,
@@ -110,18 +114,7 @@ pub(crate) fn exec(
             context, command, "command", "string",
         )?);
     };
-    if text.contains('\0') {
-        let received = super::util_shared_vm::inspect_quote(context, undefined, &[command])?;
-        let received = context.to_string(received)?;
-        return Err(throw_plain_coded(
-            context,
-            Plain::TypeError,
-            crate::modules::codes::INVALID_ARG_VALUE,
-            &format!(
-                "The argument 'command' must be a string without null bytes. Received {received}"
-            ),
-        ));
-    }
+    reject_null_bytes(context, &text, command)?;
     let mut source_options = args.get(1).copied().unwrap_or(undefined);
     let mut callback = args.get(2).copied().unwrap_or(undefined);
     if context.is_callable_rooted(source_options)? {
@@ -142,6 +135,26 @@ pub(crate) fn exec(
     }
     let module = context.host_function_data()?;
     call_method(context, module, "execFile", &[command, options, callback])
+}
+
+/// A command with a null byte is a TypeError that quotes what it received.
+fn reject_null_bytes(
+    context: &mut NativeContext<'_>,
+    text: &str,
+    command: RootId,
+) -> Result<(), RootedError> {
+    if !text.contains('\0') {
+        return Ok(());
+    }
+    let undefined = context.undefined();
+    let received = super::util_shared_vm::inspect_quote(context, undefined, &[command])?;
+    let received = context.to_string(received)?;
+    Err(throw_plain_coded(
+        context,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_ARG_VALUE,
+        &format!("The argument 'command' must be a string without null bytes. Received {received}"),
+    ))
 }
 
 pub(crate) fn exec_file(
@@ -297,60 +310,26 @@ pub(crate) fn event(
         return Ok(undefined);
     }
     if matches!(kind.as_str(), "stdout" | "stderr") {
-        let stopped = get(context, state, "stopped")?;
-        if context.truthy_rooted(stopped)? {
-            return Ok(undefined);
-        }
-        let chunks = get(context, state, &kind)?;
-        let child = get(context, state, "child")?;
-        let emitter = get(context, child, &kind)?;
-        let encoding = get(context, emitter, "readableEncoding")?;
-        let length = if context.truthy_rooted(encoding)? {
-            let buffer = get(context, state, "Buffer")?;
-            call_method(context, buffer, "byteLength", &[value, encoding])?
-        } else {
-            get(context, value, "length")?
-        };
-        let count_name = format!("{kind}Length");
-        let prior = get(context, state, &count_name)?;
-        let prior = number(context, prior).unwrap_or(0.0);
-        let length = number(context, length).unwrap_or(0.0);
-        let count = context.number(prior + length);
-        set(context, state, &count_name, count)?;
-        let limit = get(context, state, "maxBuffer")?;
-        let limit = number(context, limit).unwrap_or_else(|| {
-            if context
-                .rooted_value(limit)
-                .is_some_and(|value| value.is_undefined())
-            {
-                f64::INFINITY
-            } else {
-                0.0
-            }
-        });
-        let chunk = if prior + length > limit {
-            let start = context.number(0.0);
-            let end = context.number((limit - prior).max(0.0));
-            call_method(context, value, "slice", &[start, end])?
-        } else {
-            value
-        };
-        call_method(context, chunks, "push", &[chunk])?;
-        if prior + length > limit {
-            let error = plain_coded(
-                context,
-                Plain::RangeError,
-                crate::modules::codes::CHILD_PROCESS_STDIO_MAXBUFFER,
-                &format!("{kind} maxBuffer length exceeded"),
-            )?;
-            set(context, state, "error", error)?;
-            kill(context, state)?;
-        }
+        chunk_event(context, state, &kind, value)?;
         return Ok(undefined);
     }
     if kind == "error" {
         close_streams(context, state)?;
     }
+    let signal = args.get(1).copied().unwrap_or(undefined);
+    settle(context, state, &kind, value, signal)?;
+    Ok(undefined)
+}
+
+/// execFile's terminal transition: the state is done and its timer cleared, and the callback
+/// receives the error, stdout and stderr exactly once.
+fn settle(
+    context: &mut NativeContext<'_>,
+    state: RootId,
+    kind: &str,
+    value: RootId,
+    signal: RootId,
+) -> Result<(), RootedError> {
     let done = context.boolean(true);
     set(context, state, "done", done)?;
     let timer = get(context, state, "timer")?;
@@ -360,33 +339,22 @@ pub(crate) fn event(
     }
     let callback = get(context, state, "callback")?;
     if nullish(context, callback) {
-        return Ok(undefined);
+        return Ok(());
     }
-    let buffer = get(context, state, "Buffer")?;
-    let child = get(context, state, "child")?;
-    let mut output = Vec::with_capacity(2);
-    for stream in ["stdout", "stderr"] {
-        let chunks = get(context, state, stream)?;
-        // SDK merge policy short-circuits the configured encoding before
-        // reading a live optional stream, which user spawn hooks may replace.
-        let configured = get(context, state, "encoding")?;
-        let encoding = if context.truthy_rooted(configured)? {
-            configured
-        } else {
-            let emitter = get(context, child, stream)?;
-            if nullish(context, emitter) {
-                undefined
-            } else {
-                get(context, emitter, "readableEncoding")?
-            }
-        };
-        output.push(if context.truthy_rooted(encoding)? {
-            let empty = context.string_rooted("");
-            call_method(context, chunks, "join", &[empty])?
-        } else {
-            call_method(context, buffer, "concat", &[chunks])?
-        });
+    let output = collected_output(context, state)?;
+    let command = command_line(context, state)?;
+    let error = completion_error(context, state, kind, value, signal, &command, &output)?;
+    if !nullish(context, error) {
+        let command = context.string_rooted(&command);
+        set(context, error, "cmd", command)?;
     }
+    let undefined = context.undefined();
+    context.call_rooted(callback, undefined, &[error, output[0], output[1]])?;
+    Ok(())
+}
+
+/// The command a finished execFile names: its file, then its arguments.
+fn command_line(context: &mut NativeContext<'_>, state: RootId) -> Result<String, RootedError> {
     let file = get(context, state, "file")?;
     let mut command = context.to_string(file)?;
     let arguments = get(context, state, "arguments")?;
@@ -397,41 +365,61 @@ pub(crate) fn event(
         command.push(' ');
         command.push_str(&context.to_string(joined)?);
     }
-    let signal = args.get(1).copied().unwrap_or(undefined);
+    Ok(command)
+}
+
+/// The error a completion reports: the error that ended the child, a pending maxBuffer or
+/// timeout error, `null` for a clean exit, or a failed command.
+fn completion_error(
+    context: &mut NativeContext<'_>,
+    state: RootId,
+    kind: &str,
+    value: RootId,
+    signal: RootId,
+    command: &str,
+    output: &[RootId],
+) -> Result<RootId, RootedError> {
     let pending_error = get(context, state, "error")?;
-    let error = if kind == "error" {
-        value
+    if kind == "error" {
+        Ok(value)
     } else if !nullish(context, pending_error) {
-        pending_error
+        Ok(pending_error)
     } else if number(context, value) == Some(0.0)
         && context
             .rooted_value(signal)
             .is_some_and(|value| value.is_null())
     {
-        context.null()
+        Ok(context.null())
     } else {
-        let stderr = context.to_string(output[1])?;
-        let error = context.error_rooted(&format!("Command failed: {command}\n{stderr}"))?;
-        let child = get(context, state, "child")?;
-        let killed = get(context, child, "killed")?;
-        let code = if let Some(number) = number(context, value).filter(|number| *number < 0.0) {
-            context.string_rooted(&super::util_system_error_shared_vm::system_error_name(
-                number,
-            ))
-        } else {
-            value
-        };
-        set(context, error, "code", code)?;
-        set(context, error, "signal", signal)?;
-        set(context, error, "killed", killed)?;
-        error
-    };
-    if !nullish(context, error) {
-        let command = context.string_rooted(&command);
-        set(context, error, "cmd", command)?;
+        failed_command_error(context, state, value, signal, command, output)
     }
-    context.call_rooted(callback, undefined, &[error, output[0], output[1]])?;
-    Ok(undefined)
+}
+
+/// The error of a child that exited with a failing code or a signal: `Command failed` with its
+/// stderr, and the code or signal.
+fn failed_command_error(
+    context: &mut NativeContext<'_>,
+    state: RootId,
+    value: RootId,
+    signal: RootId,
+    command: &str,
+    output: &[RootId],
+) -> Result<RootId, RootedError> {
+    let stderr = context.to_string(output[1])?;
+    let error = context.error_rooted(&format!("Command failed: {command}\n{stderr}"))?;
+    let child = get(context, state, "child")?;
+    let killed = get(context, child, "killed")?;
+    let code = if let Some(number) = number(context, value).filter(|number| *number < 0.0) {
+        context.string_rooted(&super::util_system_error_shared_vm::system_error_name(
+            number,
+        ))
+    } else {
+        value
+    };
+    set(context, error, "code", code)?;
+    set(context, error, "signal", signal)?;
+    set(context, error, "killed", killed)?;
+    Ok(error)
 }
 
 pub(crate) fn validate_limit(
@@ -468,39 +456,6 @@ pub(crate) fn validate_limit(
                 "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
             ),
         ));
-    }
-    Ok(())
-}
-
-fn kill(context: &mut NativeContext<'_>, state: RootId) -> Result<(), RootedError> {
-    let stopped = context.boolean(true);
-    set(context, state, "stopped", stopped)?;
-    close_streams(context, state)?;
-    let child = get(context, state, "child")?;
-    let signal = get(context, state, "killSignal")?;
-    if let Err(error) = call_method(context, child, "kill", &[signal]) {
-        let exception = match error.exception {
-            Some(exception) => exception,
-            None => context.error_rooted(&error.error.to_string())?,
-        };
-        set(context, state, "error", exception)?;
-        let close = context.string_rooted("close");
-        let data = context.array_rooted(&[state, close])?;
-        let finish = context
-            .host_function_with_data(crate::host::shared_vm::operation!("execFileEvent"), data)?;
-        let undefined = context.undefined();
-        context.call_rooted(finish, undefined, &[])?;
-    }
-    Ok(())
-}
-
-fn close_streams(context: &mut NativeContext<'_>, state: RootId) -> Result<(), RootedError> {
-    let child = get(context, state, "child")?;
-    for stream in ["stdout", "stderr"] {
-        let emitter = get(context, child, stream)?;
-        if !nullish(context, emitter) {
-            call_method(context, emitter, "destroy", &[])?;
-        }
     }
     Ok(())
 }

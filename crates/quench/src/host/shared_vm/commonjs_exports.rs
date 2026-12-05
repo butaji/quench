@@ -244,6 +244,29 @@ fn identifier_prefix(source: &str) -> Option<&str> {
     Some(&source[..end])
 }
 #[cfg(feature = "source")]
+impl Exports<'_> {
+    /// Babel's `Object.keys(_x).forEach(function (key) { ... exports[key] = _x[key] })`, where
+    /// `callee` is the `forEach` member: re-exports the module `_x` requires.
+    fn babel_key_reexport(&mut self, callee: &Expression<'_>) {
+        if let Expression::StaticMemberExpression(member) = callee {
+            if let Expression::CallExpression(keys) = &member.object {
+                if callee_is(&keys.callee, Some("Object"), "keys") {
+                    if let Some(Expression::Identifier(module)) = keys
+                        .arguments
+                        .first()
+                        .and_then(|argument| argument.as_expression())
+                    {
+                        if let Some(specifier) = self.required.get(module.name.as_str()) {
+                            self.reexports.insert(specifier.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(feature = "source")]
 impl<'a> Visit<'a> for Exports<'_> {
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
         if let (BindingPattern::BindingIdentifier(binding), Some(init)) =
@@ -296,22 +319,7 @@ impl<'a> Visit<'a> for Exports<'_> {
                 self.reexports.insert(specifier.to_owned());
             }
         } else if callee_is(&call.callee, None, "forEach") {
-            // Babel's `Object.keys(_x).forEach(function (key) { ... exports[key] = _x[key] })`.
-            if let Expression::StaticMemberExpression(member) = &call.callee {
-                if let Expression::CallExpression(keys) = &member.object {
-                    if callee_is(&keys.callee, Some("Object"), "keys") {
-                        if let Some(Expression::Identifier(module)) = keys
-                            .arguments
-                            .first()
-                            .and_then(|argument| argument.as_expression())
-                        {
-                            if let Some(specifier) = self.required.get(module.name.as_str()) {
-                                self.reexports.insert(specifier.clone());
-                            }
-                        }
-                    }
-                }
-            }
+            self.babel_key_reexport(&call.callee);
         }
         walk::walk_call_expression(self, call);
     }

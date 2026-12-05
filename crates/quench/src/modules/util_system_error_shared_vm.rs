@@ -164,6 +164,35 @@ pub(crate) fn coded_system_error(
     code: &str,
     prefix: &str,
 ) -> Result<RootedError, RootedError> {
+    let (message, extras) = system_error_message(c, ctx, prefix)?;
+    let error = c.error_rooted(&message)?;
+    let prototype = system_error_prototype(c)?;
+    c.set_prototype_rooted(error, prototype)?;
+    name_stack(c, error, code)?;
+    let message_key = c.string_rooted("message");
+    c.delete_property_rooted(error, message_key)?;
+    let code = c.string_rooted(code);
+    c.assign_named_property_rooted(error, "code", code)?;
+    let name = c.string_rooted("SystemError");
+    let key = c.string_rooted("name");
+    c.define_data_property_rooted(error, key, name, true, false, true)?;
+    let message = c.string_rooted(&message);
+    c.define_data_property_rooted(error, message_key, message, true, false, true)?;
+    let key = c.string_rooted("info");
+    c.define_data_property_rooted(error, key, ctx, false, true, true)?;
+    for name in ["errno", "syscall"].into_iter().chain(extras) {
+        define_field_accessor(c, error, ctx, name)?;
+    }
+    Ok(c.throw(error))
+}
+
+/// `prefix: syscall returned code (message)`, then ` path` and ` => dest` for each of those
+/// fields that is set; also returns the names of those extra fields.
+fn system_error_message(
+    c: &mut Context<'_>,
+    ctx: RootId,
+    prefix: &str,
+) -> Result<(String, Vec<&'static str>), RootedError> {
     let field = |c: &mut Context<'_>, name: &str| c.get_named_property_rooted(ctx, name);
     let mut message = format!("{prefix}: ");
     for (name, prefix, suffix) in [
@@ -187,42 +216,39 @@ pub(crate) fn coded_system_error(
             extras.push(name);
         }
     }
-    let error = c.error_rooted(&message)?;
-    let prototype = system_error_prototype(c)?;
-    c.set_prototype_rooted(error, prototype)?;
+    Ok((message, extras))
+}
+
+/// Rewrites the stack's `Error` header to `SystemError [code]`.
+fn name_stack(c: &mut Context<'_>, error: RootId, code: &str) -> Result<(), RootedError> {
     let stack = c.get_named_property_rooted(error, "stack")?;
     if let Some(stack) = c.string_text(stack)? {
         let stack = c.string_rooted(&stack.replacen("Error", &format!("SystemError [{code}]"), 1));
         let key = c.string_rooted("stack");
         c.define_data_property_rooted(error, key, stack, true, false, true)?;
     }
-    let message_key = c.string_rooted("message");
-    c.delete_property_rooted(error, message_key)?;
-    let code = c.string_rooted(code);
-    c.assign_named_property_rooted(error, "code", code)?;
-    let name = c.string_rooted("SystemError");
-    let key = c.string_rooted("name");
-    c.define_data_property_rooted(error, key, name, true, false, true)?;
-    let message = c.string_rooted(&message);
-    c.define_data_property_rooted(error, message_key, message, true, false, true)?;
-    let key = c.string_rooted("info");
-    c.define_data_property_rooted(error, key, ctx, false, true, true)?;
-    for name in ["errno", "syscall"].into_iter().chain(extras) {
-        let key = c.string_rooted(name);
-        let data = c.array_rooted(&[ctx, key])?;
-        let accessor = c.host_function_with_data(
-            crate::host::shared_vm::operation!("systemErrorField"),
-            data,
-        )?;
-        let descriptor = c.null_object_rooted()?;
-        c.assign_named_property_rooted(descriptor, "get", accessor)?;
-        c.assign_named_property_rooted(descriptor, "set", accessor)?;
-        let yes = c.boolean(true);
-        c.assign_named_property_rooted(descriptor, "enumerable", yes)?;
-        c.assign_named_property_rooted(descriptor, "configurable", yes)?;
-        c.define_property_descriptor_rooted(error, key, descriptor)?;
-    }
-    Ok(c.throw(error))
+    Ok(())
+}
+
+/// Defines the `name` field of a system error as an accessor over its `info`.
+fn define_field_accessor(
+    c: &mut Context<'_>,
+    error: RootId,
+    ctx: RootId,
+    name: &str,
+) -> Result<(), RootedError> {
+    let key = c.string_rooted(name);
+    let data = c.array_rooted(&[ctx, key])?;
+    let accessor =
+        c.host_function_with_data(crate::host::shared_vm::operation!("systemErrorField"), data)?;
+    let descriptor = c.null_object_rooted()?;
+    c.assign_named_property_rooted(descriptor, "get", accessor)?;
+    c.assign_named_property_rooted(descriptor, "set", accessor)?;
+    let yes = c.boolean(true);
+    c.assign_named_property_rooted(descriptor, "enumerable", yes)?;
+    c.assign_named_property_rooted(descriptor, "configurable", yes)?;
+    c.define_property_descriptor_rooted(error, key, descriptor)?;
+    Ok(())
 }
 
 /// `SystemError.prototype`: an `Error` whose `toString` names the code.

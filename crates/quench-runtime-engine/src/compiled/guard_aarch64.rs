@@ -132,41 +132,65 @@ pub(crate) unsafe fn resume_fault(
             // The guarded activation, read once through one explicit reference (its fields'
             // comparisons would otherwise take an implicit autoref of a raw dereference).
             let active = &*active;
-            let landing = if active.poll_start <= address && address < active.poll_end {
-                Some((support.termination, None))
-            } else if active.guard_start <= address && address < active.guard_end {
-                Some((
-                    support.landing,
-                    Some(trap_status(quench_runtime::WasmTrap::OutOfBoundsMemory) as u64),
-                ))
-            } else {
-                None
-            };
-            if let Some((landing, status)) = landing {
-                let context = &mut *raw_context.cast::<libc::ucontext_t>();
-                #[cfg(target_os = "macos")]
-                {
-                    let registers = &mut (*context.uc_mcontext).__ss;
-                    registers.__sp = active.entry_stack as u64;
-                    registers.__pc = landing as u64;
-                    if let Some(status) = status {
-                        registers.__x[0] = status;
-                    }
-                }
-                #[cfg(target_os = "linux")]
-                {
-                    let registers = &mut context.uc_mcontext;
-                    registers.sp = active.entry_stack as u64;
-                    registers.pc = landing as u64;
-                    if let Some(status) = status {
-                        registers.regs[0] = status;
-                    }
-                }
+            if let Some((landing, status)) = fault_landing(support, active, address) {
+                land_context(raw_context, active.entry_stack as u64, landing, status);
                 return true;
             }
         }
     }
     false
+}
+
+/// Where a fault at `address` inside the activation `active` resumes: the termination landing for
+/// its poll page, the out-of-bounds trap landing for its guard region, and none elsewhere.
+fn fault_landing(
+    support: &GuardSupport,
+    active: &CallContext,
+    address: usize,
+) -> Option<(usize, Option<u64>)> {
+    if active.poll_start <= address && address < active.poll_end {
+        Some((support.termination, None))
+    } else if active.guard_start <= address && address < active.guard_end {
+        Some((
+            support.landing,
+            Some(trap_status(quench_runtime::WasmTrap::OutOfBoundsMemory) as u64),
+        ))
+    } else {
+        None
+    }
+}
+
+/// Makes the interrupted context continue at `landing` on the stack `stack`, with `status` in the
+/// first argument register where given.
+///
+/// # Safety
+/// `raw_context` is the `ucontext_t` the signal ABI supplied to the fault handler.
+unsafe fn land_context(
+    raw_context: *mut libc::c_void,
+    stack: u64,
+    landing: usize,
+    status: Option<u64>,
+) {
+    // SAFETY: the caller's contract makes the context a live, writable `ucontext_t`.
+    let context = unsafe { &mut *raw_context.cast::<libc::ucontext_t>() };
+    #[cfg(target_os = "macos")]
+    {
+        let registers = unsafe { &mut (*context.uc_mcontext).__ss };
+        registers.__sp = stack;
+        registers.__pc = landing as u64;
+        if let Some(status) = status {
+            registers.__x[0] = status;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let registers = &mut context.uc_mcontext;
+        registers.sp = stack;
+        registers.pc = landing as u64;
+        if let Some(status) = status {
+            registers.regs[0] = status;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -279,39 +303,41 @@ mod tests {
         status
     }
 
+    /// A native entry nested in the outer one: its own fault on its poll page must land here.
+    unsafe extern "C" fn nested(
+        context: *mut CallContext,
+        page: u64,
+        bytes: u64,
+        _: *const u64,
+        out: *mut u64,
+    ) -> u32 {
+        assert_eq!(ACTIVE_CONTEXT.with(std::cell::Cell::get), context);
+        // SAFETY: the outer entry lends its interrupt owner and protected page.
+        let mut child = CallContext::native_adapter(
+            std::ptr::null_mut(),
+            unsafe { (&(*context)).interrupt },
+            Some((page as usize, bytes as usize)),
+        );
+        let status = unsafe {
+            crate::compiled::enter_wasm(
+                &mut child,
+                page,
+                bytes,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                clobber_and_poll,
+            )
+        };
+        assert_eq!(i64::from(status), TERMINATED_STATUS);
+        assert_eq!(ACTIVE_CONTEXT.with(std::cell::Cell::get), context);
+        unsafe {
+            out.write(42);
+        }
+        0
+    }
+
     #[test]
     fn nested_fault_returns_to_its_nearest_native_entry() {
-        unsafe extern "C" fn nested(
-            context: *mut CallContext,
-            page: u64,
-            bytes: u64,
-            _: *const u64,
-            out: *mut u64,
-        ) -> u32 {
-            assert_eq!(ACTIVE_CONTEXT.with(std::cell::Cell::get), context);
-            // SAFETY: the outer entry lends its interrupt owner and protected page.
-            let mut child = CallContext::native_adapter(
-                std::ptr::null_mut(),
-                unsafe { (&(*context)).interrupt },
-                Some((page as usize, bytes as usize)),
-            );
-            let status = unsafe {
-                crate::compiled::enter_wasm(
-                    &mut child,
-                    page,
-                    bytes,
-                    std::ptr::null(),
-                    std::ptr::null_mut(),
-                    clobber_and_poll,
-                )
-            };
-            assert_eq!(i64::from(status), TERMINATED_STATUS);
-            assert_eq!(ACTIVE_CONTEXT.with(std::cell::Cell::get), context);
-            unsafe {
-                out.write(42);
-            }
-            0
-        }
         let interrupt = quench_runtime::ExecutionInterrupt::default();
         let (page, bytes) = interrupt.poll_page().unwrap();
         interrupt.request_termination();

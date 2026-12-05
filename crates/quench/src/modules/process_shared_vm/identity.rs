@@ -77,6 +77,33 @@ fn install_identity_now(
     context: &mut NativeContext<'_>,
     process: RootId,
 ) -> Result<(), RootedError> {
+    install_argv_arrays(context, process)?;
+    set_text(context, process, "arch", process_state::architecture())?;
+    set_text(context, process, "platform", &process_state::platform())?;
+    let (node_executable, argv0) = exec_paths()?;
+    set_text(
+        context,
+        process,
+        "execPath",
+        &node_executable.to_string_lossy(),
+    )?;
+    set_text(context, process, "argv0", &argv0.to_string_lossy())?;
+    let pid = context.number(std::process::id() as f64);
+    install(context, process, "pid", pid)?;
+    #[cfg(unix)]
+    let ppid = unsafe { libc::getppid() };
+    #[cfg(not(unix))]
+    let ppid = 0;
+    let ppid = context.number(ppid as f64);
+    install(context, process, "ppid", ppid)?;
+    Ok(())
+}
+
+/// Installs `argv` and `execArgv` as arrays of the host's strings.
+fn install_argv_arrays(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
     let shared_state = node_state(context);
     let argv = shared_state.borrow().process_argv.clone();
     let exec_argv = shared_state.borrow().exec_argv.clone();
@@ -91,8 +118,12 @@ fn install_identity_now(
         let values = context.array_rooted(&values)?;
         install(context, process, name, values)?;
     }
-    set_text(context, process, "arch", process_state::architecture())?;
-    set_text(context, process, "platform", &process_state::platform())?;
+    Ok(())
+}
+
+/// The `(execPath, argv0)` the process reports. When the host's argv0 is this runtime, both are
+/// the runtime's executable; otherwise `execPath` is the executable path and `argv0` the host's.
+fn exec_paths() -> Result<(std::path::PathBuf, std::path::PathBuf), RootedError> {
     let executable = crate::shared_run::current_executable()
         .map_err(|error| RootedError::host(error.to_string()))?;
     let host_argv0 = std::env::args_os().next().map(std::path::PathBuf::from);
@@ -118,27 +149,12 @@ fn install_identity_now(
         crate::shared_run::executable_path()
             .map_err(|error| RootedError::host(error.to_string()))?
     };
-    set_text(
-        context,
-        process,
-        "execPath",
-        &node_executable.to_string_lossy(),
-    )?;
     let argv0 = if argv0_is_runtime {
         node_executable.clone()
     } else {
         host_argv0.unwrap_or_else(|| node_executable.clone())
     };
-    set_text(context, process, "argv0", &argv0.to_string_lossy())?;
-    let pid = context.number(std::process::id() as f64);
-    install(context, process, "pid", pid)?;
-    #[cfg(unix)]
-    let ppid = unsafe { libc::getppid() };
-    #[cfg(not(unix))]
-    let ppid = 0;
-    let ppid = context.number(ppid as f64);
-    install(context, process, "ppid", ppid)?;
-    Ok(())
+    Ok((node_executable, argv0))
 }
 
 /// `install_identity` on the installed `process` (`Host::resume`).

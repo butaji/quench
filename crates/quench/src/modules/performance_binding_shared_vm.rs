@@ -1,5 +1,6 @@
 //! `internalBinding('performance')`: the milestones, observer counts and loop metrics, and
 //! the `perf_hooks` group's host state (its shared data and timeline).
+use super::perf_hooks::UNREACHED_MILESTONE;
 use crate::host::NodeHost;
 use crate::modules::js::{Context, define, functions, node_state};
 use quench_runtime::{RootId, RootedError, Runtime, Value};
@@ -41,8 +42,24 @@ fn typed_array(c: &mut Context<'_>, name: &str, length: usize) -> Result<RootId,
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:performance", build)
 }
+/// The length of the libuv metrics buffers: the loop count, the events and the events waiting.
+const UV_METRICS_FIELDS: usize = 3;
+
 fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
+    define_constants(c, module)?;
+    let counts = typed_array(c, "Uint32Array", ENTRIES.len())?;
+    define(c, module, "observerCounts", counts)?;
+    let uv_metrics = define_uv_metrics(c, module)?;
+    let milestones = milestone_buffer(c)?;
+    define(c, module, "milestones", milestones)?;
+    retain_buffers(c, counts, milestones, uv_metrics)?;
+    define_functions(c, module)?;
+    Ok(module)
+}
+
+/// `constants`: the `performance` constants, as the table gives their enumerability.
+fn define_constants(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let constants = c.object_rooted()?;
     for &(name, value, enumerable) in CONSTANTS {
         let key = c.string_rooted(name);
@@ -51,24 +68,40 @@ fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     }
     let key = c.string_rooted("constants");
     c.define_data_property_rooted(module, key, constants, false, true, false)?;
-    let counts = typed_array(c, "Uint32Array", ENTRIES.len())?;
-    define(c, module, "observerCounts", counts)?;
-    // Keep Node's public libuv metrics buffers present even on runtimes where
-    // native loop counters are unavailable. Their zero initialization matches
-    // the pre-event-loop snapshot and remains safe for number/bigint readers.
-    let uv_metrics = typed_array(c, "Float64Array", 3)?;
+    Ok(())
+}
+
+/// Node's public libuv metrics buffers. They stay present even on runtimes without native
+/// loop counters: their zero initialization matches the pre-event-loop snapshot and remains
+/// safe for number and bigint readers. Returns the number and bigint buffers.
+fn define_uv_metrics(c: &mut Context<'_>, module: RootId) -> Result<(RootId, RootId), RootedError> {
+    let uv_metrics = typed_array(c, "Float64Array", UV_METRICS_FIELDS)?;
     define(c, module, "uvMetricsBuffer", uv_metrics)?;
-    let uv_metrics_bigint = typed_array(c, "BigUint64Array", 3)?;
+    let uv_metrics_bigint = typed_array(c, "BigUint64Array", UV_METRICS_FIELDS)?;
     define(c, module, "uvMetricsBigIntBuffer", uv_metrics_bigint)?;
+    Ok((uv_metrics, uv_metrics_bigint))
+}
+
+/// The milestone buffer: every milestone unknown (`-1`) until its time origin is set.
+fn milestone_buffer(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let milestones = typed_array(c, "Float64Array", MILESTONES.len())?;
     for &(_, index) in MILESTONES {
         let key = c.string_rooted(&index.to_string());
-        let unknown = c.number(-1.0);
+        let unknown = c.number(UNREACHED_MILESTONE);
         c.set_property_rooted(milestones, key, unknown, milestones)?;
     }
     set_time_origins(c, milestones)?;
+    Ok(milestones)
+}
+
+/// Retains the buffers the native side reads and writes, in the node state.
+fn retain_buffers(
+    c: &mut Context<'_>,
+    counts: RootId,
+    milestones: RootId,
+    (uv_metrics, uv_metrics_bigint): (RootId, RootId),
+) -> Result<(), RootedError> {
     let shared = node_state(c);
-    define(c, module, "milestones", milestones)?;
     let retained_counts = c.retain(counts)?;
     let retained_milestones = match c.retain(milestones) {
         Ok(root) => root,
@@ -79,13 +112,16 @@ fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     };
     let retained_uv_metrics = c.retain(uv_metrics)?;
     let retained_uv_metrics_bigint = c.retain(uv_metrics_bigint)?;
-    {
-        let mut state = shared.borrow_mut();
-        state.performance_native.counts = Some(retained_counts);
-        state.performance_native.milestones = Some(retained_milestones);
-        state.performance_native.uv_metrics = Some(retained_uv_metrics);
-        state.performance_native.uv_metrics_bigint = Some(retained_uv_metrics_bigint);
-    }
+    let mut state = shared.borrow_mut();
+    state.performance_native.counts = Some(retained_counts);
+    state.performance_native.milestones = Some(retained_milestones);
+    state.performance_native.uv_metrics = Some(retained_uv_metrics);
+    state.performance_native.uv_metrics_bigint = Some(retained_uv_metrics_bigint);
+    Ok(())
+}
+
+/// The native functions of the binding.
+fn define_functions(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     functions(
         c,
         module,
@@ -116,8 +152,9 @@ fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             ),
         ],
     )?;
-    Ok(module)
+    Ok(())
 }
+
 /// The gap Quench reports between successive start-up milestones before the event loop:
 /// it measures no V8, environment or bootstrap phase of its own, so each follows the time
 /// origin by one more millisecond, in Node's order.

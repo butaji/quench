@@ -84,18 +84,29 @@ pub(super) fn stage_image(
     let restored = strict && startup_held.is_some();
     // The heaps the image starts from: each saved run's, else the startup snapshot's.
     let heaps = start_heaps(startup_held, &saved);
-    // An image with saved runs installs the lane rows of the opcodes its saved heaps hold: the set of
-    // the opcodes each heap recorded where it was saved (`prefix::HeldOperations`).
-    let lane_opcodes = (!saved.is_empty()).then(|| {
-        heaps.iter().flat_map(|heap| heap.2.iter().copied()).collect::<std::collections::BTreeSet<u16>>()
-            .into_iter().collect::<Vec<u16>>()
-    });
+    let lane_opcodes = saved_lane_opcodes(&saved, &heaps);
     append_image_flags(&inputs, &saved, lane_opcodes.as_deref(), restored, graph)?;
     // An image that starts from a saved heap (a saved run's, or the startup snapshot's) starts
     // from the operations that heap holds, and the builders of the builtins its program may
     // name only as it runs (`require`, a lazy global's module): every one the graph names.
     let held = (!heaps.is_empty()).then(|| kept_operations(&heaps, graph, report));
     Ok((inputs, held, saved))
+}
+
+/// The lane rows an image with saved runs installs: the opcodes each saved heap recorded where it
+/// was saved (`prefix::HeldOperations`), sorted and distinct; none for an image without saved runs.
+fn saved_lane_opcodes(
+    saved: &[SavedWait],
+    heaps: &[super::prefix::HeldOperations],
+) -> Option<Vec<u16>> {
+    (!saved.is_empty()).then(|| {
+        heaps
+            .iter()
+            .flat_map(|heap| heap.2.iter().copied())
+            .collect::<std::collections::BTreeSet<u16>>()
+            .into_iter()
+            .collect::<Vec<u16>>()
+    })
 }
 
 /// Appends the image's build flags to its catalog: whether it makes code, runs WebAssembly,
@@ -215,6 +226,14 @@ pub(super) fn build_rest(
     );
     let execution = runtime.execute_deferred_jobs(&program);
     let completion = crate::shared_run::finish_shared_execution(&mut runtime, &program, execution);
+    finish_wait_gate(output, completion)
+}
+
+/// Writes the wait the build-time run reached, or says why that run could not be saved there.
+fn finish_wait_gate(
+    output: &Path,
+    completion: Result<crate::shared_run::SharedCompletion, String>,
+) -> Result<(), String> {
     match super::prefix::finish() {
         super::prefix::Residual::Waiting(effects, Ok(rest), held, _) => {
             write_wait_files(output, rest, &held, &effects)

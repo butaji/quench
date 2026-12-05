@@ -24,25 +24,44 @@ pub(crate) fn set_uncaught_exception_capture_callback(
     }
     let state = capture_state(context)?;
     if !is_null {
-        let current_key = context.string_rooted("captureFn");
-        let current = context.get_property_rooted(state, current_key)?;
-        if context
-            .rooted_value(current)
-            .is_some_and(|value| !value.is_null())
-        {
-            let error = context.error_rooted(
-                "`process.setupUncaughtExceptionCapture()` was called while a capture callback was already active",
-            )?;
-            super::super::node_errors_shared_vm::decorate_error(
-                context,
-                error,
-                crate::modules::codes::UNCAUGHT_EXCEPTION_CAPTURE_ALREADY_SET,
-            )?;
-            return Err(context.throw(error));
-        }
+        reject_active_capture(context, state)?;
     }
     context.assign_named_property_rooted(state, "captureFn", callback)?;
-    // `process.report.reportOnUncaughtException` is the native setting this toggles.
+    sync_report_flag(context, state, is_null)?;
+    Ok(context.undefined())
+}
+
+/// A capture callback cannot replace an active one.
+fn reject_active_capture(
+    context: &mut NativeContext<'_>,
+    state: RootId,
+) -> Result<(), RootedError> {
+    let current_key = context.string_rooted("captureFn");
+    let current = context.get_property_rooted(state, current_key)?;
+    if context
+        .rooted_value(current)
+        .is_some_and(|value| !value.is_null())
+    {
+        let error = context.error_rooted(
+            "`process.setupUncaughtExceptionCapture()` was called while a capture callback was already active",
+        )?;
+        super::super::node_errors_shared_vm::decorate_error(
+            context,
+            error,
+            crate::modules::codes::UNCAUGHT_EXCEPTION_CAPTURE_ALREADY_SET,
+        )?;
+        return Err(context.throw(error));
+    }
+    Ok(())
+}
+
+/// `process.report.reportOnUncaughtException` is the native setting this toggles: an installed
+/// capture callback turns it off, and the last release restores the saved flag.
+fn sync_report_flag(
+    context: &mut NativeContext<'_>,
+    state: RootId,
+    is_null: bool,
+) -> Result<(), RootedError> {
     use super::super::report_configuration_shared_vm::{
         report_on_uncaught_exception, set_report_on_uncaught_exception,
     };
@@ -62,7 +81,7 @@ pub(crate) fn set_uncaught_exception_capture_callback(
         context.assign_named_property_rooted(state, "reportFlag", enabled)?;
         set_report_on_uncaught_exception(context, false);
     }
-    Ok(context.undefined())
+    Ok(())
 }
 
 pub(crate) fn has_uncaught_exception_capture_callback(
@@ -159,7 +178,7 @@ pub(crate) fn finish_after_uncaught_error(
     let handler_error = routed.err();
     let state = runtime.host_mut().shared_state();
     cleanup_environment(runtime, &state);
-    state.borrow_mut().scheduler.begin_shared_exit();  // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): pass a fatal origin (a new ExitEventOrigin variant) here so the Exiting state records its origin.
+    state.borrow_mut().scheduler.begin_shared_exit(); // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): pass a fatal origin (a new ExitEventOrigin variant) here so the Exiting state records its origin.
     cleanup_after_exit(runtime);
     handler_error.map_or(Ok(false), Err)
 }

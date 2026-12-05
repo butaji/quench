@@ -76,66 +76,9 @@ pub(super) fn capture(
         Cause::Message(message) => (None, message.clone()),
     };
     let unwrapped = thrown.filter(|_| kind.unwraps());
-    let property = |c: &mut Context<'_>, name: &str| -> Result<Option<RootId>, RootedError> {
-        match unwrapped {
-            Some(value) if c.is_object_rooted(value)? => {
-                let property = get(c, value, name)?;
-                Ok((!c
-                    .rooted_value(property)
-                    .is_some_and(|value| value.is_null() || value.is_undefined()))
-                .then_some(property))
-            }
-            _ => Ok(None),
-        }
-    };
-    let message = property(c, "message")?;
-    let error = match message {
-        Some(message) => yaml(c, message, &mut Vec::new())?,
-        None => Some(text_yaml(c, &wrapper_message)?),
-    };
-    fields.extend(error.map(|error| ("error".to_owned(), error)));
-    let code = property(c, "code")?;
-    match code {
-        Some(code) if c.truthy_rooted(code)? => {
-            fields.extend(yaml(c, code, &mut Vec::new())?.map(|code| ("code".to_owned(), code)))
-        }
-        Some(_) => {}
-        None => fields.push(("code".to_owned(), text_yaml(c, TEST_FAILURE_CODE)?)),
-    }
-    if let Some(name) = property(c, "name")? {
-        if c.truthy_rooted(name)? && c.string_text(name)?.as_deref() != Some(ERROR_NAME) {
-            fields.extend(yaml(c, name, &mut Vec::new())?.map(|name| ("name".to_owned(), name)));
-        }
-    }
-    if let Some(value) = unwrapped.filter(|value| assertion_like(c, *value).unwrap_or(false)) {
-        let mut seen = vec![value];
-        for name in ["expected", "actual"] {
-            let member = get(c, value, name)?;
-            fields.extend(
-                yaml(c, member, &mut seen.clone())?.map(|member| (name.to_owned(), member)),
-            );
-        }
-        let operator = get(c, value, "operator")?;
-        if c.truthy_rooted(operator)? {
-            fields.extend(
-                yaml(c, operator, &mut seen)?.map(|operator| ("operator".to_owned(), operator)),
-            );
-        }
-    }
-    if let Some(stack) = property(c, "stack")? {
-        if let Some(stack) = c.string_text(stack)? {
-            let frames = stack
-                .split('\n')
-                .map(|line| line.trim_end_matches('\r'))
-                .filter_map(|line| line.strip_prefix(FRAME_START))
-                .filter(|frame| !frame.is_empty())
-                .map(str::to_owned)
-                .collect::<Vec<_>>();
-            if !frames.is_empty() {
-                fields.push(("stack".to_owned(), Yaml::Lines(frames)));
-            }
-        }
-    }
+    fields.extend(error_fields(c, unwrapped, &wrapper_message)?);
+    fields.extend(assertion_fields(c, unwrapped)?);
+    fields.extend(stack_field(c, unwrapped)?);
     let shown = match thrown {
         Some(value) => value,
         None => c.string_rooted(&wrapper_message),
@@ -153,6 +96,112 @@ pub(super) fn capture(
         inspected,
         inspected_colored,
     })
+}
+
+/// A property of the unwrapped error, or `None` when there is none or it is nullish.
+fn unwrapped_property(
+    c: &mut Context<'_>,
+    unwrapped: Option<RootId>,
+    name: &str,
+) -> Result<Option<RootId>, RootedError> {
+    match unwrapped {
+        Some(value) if c.is_object_rooted(value)? => {
+            let property = get(c, value, name)?;
+            Ok((!c
+                .rooted_value(property)
+                .is_some_and(|value| value.is_null() || value.is_undefined()))
+            .then_some(property))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// The `error`, `code` and `name` fields, in TAP order.
+fn error_fields(
+    c: &mut Context<'_>,
+    unwrapped: Option<RootId>,
+    wrapper_message: &str,
+) -> Result<Vec<(String, Yaml)>, RootedError> {
+    let mut fields = Vec::new();
+    let message = unwrapped_property(c, unwrapped, "message")?;
+    let error = match message {
+        Some(message) => yaml(c, message, &mut Vec::new())?,
+        None => Some(text_yaml(c, wrapper_message)?),
+    };
+    fields.extend(error.map(|error| ("error".to_owned(), error)));
+    fields.extend(code_field(c, unwrapped)?);
+    fields.extend(name_field(c, unwrapped)?);
+    Ok(fields)
+}
+
+fn code_field(
+    c: &mut Context<'_>,
+    unwrapped: Option<RootId>,
+) -> Result<Option<(String, Yaml)>, RootedError> {
+    match unwrapped_property(c, unwrapped, "code")? {
+        Some(code) if c.truthy_rooted(code)? => {
+            Ok(yaml(c, code, &mut Vec::new())?.map(|code| ("code".to_owned(), code)))
+        }
+        Some(_) => Ok(None),
+        None => Ok(Some(("code".to_owned(), text_yaml(c, TEST_FAILURE_CODE)?))),
+    }
+}
+
+fn name_field(
+    c: &mut Context<'_>,
+    unwrapped: Option<RootId>,
+) -> Result<Option<(String, Yaml)>, RootedError> {
+    let Some(name) = unwrapped_property(c, unwrapped, "name")? else {
+        return Ok(None);
+    };
+    if c.truthy_rooted(name)? && c.string_text(name)?.as_deref() != Some(ERROR_NAME) {
+        return Ok(yaml(c, name, &mut Vec::new())?.map(|name| ("name".to_owned(), name)));
+    }
+    Ok(None)
+}
+
+/// `expected`, `actual` and `operator` of an assertion-like error.
+fn assertion_fields(
+    c: &mut Context<'_>,
+    unwrapped: Option<RootId>,
+) -> Result<Vec<(String, Yaml)>, RootedError> {
+    let Some(value) = unwrapped.filter(|value| assertion_like(c, *value).unwrap_or(false)) else {
+        return Ok(Vec::new());
+    };
+    let mut fields = Vec::new();
+    let mut seen = vec![value];
+    for name in ["expected", "actual"] {
+        let member = get(c, value, name)?;
+        fields.extend(yaml(c, member, &mut seen.clone())?.map(|member| (name.to_owned(), member)));
+    }
+    let operator = get(c, value, "operator")?;
+    if c.truthy_rooted(operator)? {
+        fields.extend(
+            yaml(c, operator, &mut seen)?.map(|operator| ("operator".to_owned(), operator)),
+        );
+    }
+    Ok(fields)
+}
+
+/// The `stack` field: the frames of the error's stack that Node prints.
+fn stack_field(
+    c: &mut Context<'_>,
+    unwrapped: Option<RootId>,
+) -> Result<Option<(String, Yaml)>, RootedError> {
+    let Some(stack) = unwrapped_property(c, unwrapped, "stack")? else {
+        return Ok(None);
+    };
+    let Some(stack) = c.string_text(stack)? else {
+        return Ok(None);
+    };
+    let frames = stack
+        .split('\n')
+        .map(|line| line.trim_end_matches('\r'))
+        .filter_map(|line| line.strip_prefix(FRAME_START))
+        .filter(|frame| !frame.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    Ok((!frames.is_empty()).then(|| ("stack".to_owned(), Yaml::Lines(frames))))
 }
 
 /// `ERR_TEST_FAILURE`'s message: the error's message, or the value, inspected unless a string.
@@ -243,6 +292,16 @@ fn yaml(
         };
     }
     seen.push(value);
+    yaml_map(c, value, seen).map(Some)
+}
+
+/// The own enumerable entries of an object as TAP members. A member that is an object
+/// already on the path `seen` is `Circular`; an error's `cause` and `code` are left out.
+fn yaml_map(
+    c: &mut Context<'_>,
+    value: RootId,
+    seen: &mut Vec<RootId>,
+) -> Result<Yaml, RootedError> {
     let is_error = c.has_builtin_brand_rooted(value, BuiltinBrand::NativeError)?;
     let global = c.global_root()?;
     let object = get(c, global, "Object")?;
@@ -256,14 +315,7 @@ fn yaml(
             continue;
         }
         let member = get(c, entry, "1")?;
-        let mut circular = false;
-        for previous in seen.iter() {
-            if c.strict_equal_rooted(*previous, member)? {
-                circular = true;
-                break;
-            }
-        }
-        if circular {
+        if is_on_path(c, seen, member)? {
             fields.push((key, Yaml::Circular));
             continue;
         }
@@ -271,5 +323,14 @@ fn yaml(
             fields.push((key, member));
         }
     }
-    Ok(Some(Yaml::Map(fields)))
+    Ok(Yaml::Map(fields))
+}
+
+fn is_on_path(c: &mut Context<'_>, seen: &[RootId], member: RootId) -> Result<bool, RootedError> {
+    for previous in seen {
+        if c.strict_equal_rooted(*previous, member)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }

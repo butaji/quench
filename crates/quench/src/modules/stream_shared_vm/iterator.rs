@@ -43,15 +43,7 @@ pub(crate) fn iterator(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Ou
 
 /// `streamToAsyncIterator(stream, options)`.
 fn create(c: &mut Context<'_>, stream: RootId, options: RootId) -> Outcome {
-    let read = get(c, stream, "read")?;
-    let stream = if c.is_callable_rooted(read)? {
-        stream
-    } else {
-        let wrap_options = c.object_rooted()?;
-        super::put_bool(c, wrap_options, "objectMode", true)?;
-        let undefined = c.undefined();
-        super::readable::wrap_static(c, undefined, &[stream, wrap_options])?
-    };
+    let stream = as_readable(c, stream)?;
     let record = c.null_object_rooted()?;
     put(c, record, "stream", stream)?;
     put(c, record, "options", options)?;
@@ -70,6 +62,30 @@ fn create(c: &mut Context<'_>, stream: RootId, options: RootId) -> Outcome {
             "[Symbol.asyncIterator]",
         )],
     )?;
+    define_request_methods(c, iterator, record)?;
+    put(c, iterator, "stream", stream)?;
+    Ok(iterator)
+}
+
+/// `streamToAsyncIterator`'s stream: one with `read` is iterated directly, any other is wrapped
+/// as an object-mode readable.
+fn as_readable(c: &mut Context<'_>, stream: RootId) -> Result<RootId, RootedError> {
+    let read = get(c, stream, "read")?;
+    if c.is_callable_rooted(read)? {
+        return Ok(stream);
+    }
+    let wrap_options = c.object_rooted()?;
+    super::put_bool(c, wrap_options, "objectMode", true)?;
+    let undefined = c.undefined();
+    super::readable::wrap_static(c, undefined, &[stream, wrap_options])
+}
+
+/// Defines the iterator's `next`, `return` and `throw`, each bound to the `record`.
+fn define_request_methods(
+    c: &mut Context<'_>,
+    iterator: RootId,
+    record: RootId,
+) -> Result<(), RootedError> {
     for (name, operation) in [
         (
             "next",
@@ -88,8 +104,7 @@ fn create(c: &mut Context<'_>, stream: RootId, options: RootId) -> Outcome {
         let key = c.string_rooted(name);
         c.define_data_property_rooted(iterator, key, method, true, false, true)?;
     }
-    put(c, iterator, "stream", stream)?;
-    Ok(iterator)
+    Ok(())
 }
 
 pub(crate) fn iterator_self(_: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
@@ -142,18 +157,8 @@ fn drain(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
         let promise = get(c, entry, "promise")?;
         let state = status(c, record)?;
         if state == COMPLETED || (state == CREATED && kind != NEXT) {
-            call_method(c, queue, "shift", &[])?;
-            set_status(c, record, COMPLETED)?;
-            if kind == THROW {
-                c.reject_promise_rooted(promise, value)?;
-            } else {
-                let value = if kind == RETURN { value } else { c.undefined() };
-                let done = iterator_result(c, value, true)?;
-                c.resolve_promise_rooted(promise, done)?;
-            }
-            continue;
-        }
-        if kind == RETURN {
+            complete_request(c, record, queue, promise, kind, value)?;
+        } else if kind == RETURN {
             call_method(c, queue, "shift", &[])?;
             await_at_yield(
                 c,
@@ -162,19 +167,38 @@ fn drain(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
                 value,
                 crate::host::shared_vm::operation!("streamIteratorReturned"),
             )?;
-            continue;
-        }
-        if kind == THROW {
+        } else if kind == THROW {
             call_method(c, queue, "shift", &[])?;
             fail(c, record, promise, value)?;
-            continue;
+        } else {
+            if state == CREATED {
+                start(c, record)?;
+            }
+            call_method(c, queue, "shift", &[])?;
+            put(c, record, "current", promise)?;
+            step(c, record)?;
         }
-        if state == CREATED {
-            start(c, record)?;
-        }
-        call_method(c, queue, "shift", &[])?;
-        put(c, record, "current", promise)?;
-        step(c, record)?;
+    }
+    Ok(())
+}
+
+/// A request a finished (or never started, for `return`/`throw`) generator settles at once.
+fn complete_request(
+    c: &mut Context<'_>,
+    record: RootId,
+    queue: RootId,
+    promise: RootId,
+    kind: f64,
+    value: RootId,
+) -> Result<(), RootedError> {
+    call_method(c, queue, "shift", &[])?;
+    set_status(c, record, COMPLETED)?;
+    if kind == THROW {
+        c.reject_promise_rooted(promise, value)?;
+    } else {
+        let value = if kind == RETURN { value } else { c.undefined() };
+        let done = iterator_result(c, value, true)?;
+        c.resolve_promise_rooted(promise, done)?;
     }
     Ok(())
 }
@@ -275,6 +299,16 @@ fn step(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
             crate::host::shared_vm::operation!("streamIteratorYielded"),
         );
     }
+    settle_without_chunk(c, record, promise)
+}
+
+/// A step that read no chunk: fail on the stream's error, finish when it ended, else wait for
+/// its next `readable`.
+fn settle_without_chunk(
+    c: &mut Context<'_>,
+    record: RootId,
+    promise: RootId,
+) -> Result<(), RootedError> {
     let error = get(c, record, "error")?;
     if c.truthy_rooted(error)? {
         return fail(c, record, promise, error);

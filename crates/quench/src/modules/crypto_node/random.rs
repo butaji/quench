@@ -1,9 +1,13 @@
-//! Random bytes, integers, UUIDs and primes, and `timingSafeEqual`.
+//! Random bytes, integers and UUIDs, and `timingSafeEqual`.
+
+#[path = "random/primes.rs"]
+mod primes;
+
+pub(crate) use primes::{check_prime, check_prime_sync, generate_prime, generate_prime_sync};
 
 use super::errors::{self, CryptoError};
 use super::{callback_argument, complete};
 use crate::modules::js::{Context, Outcome, arg, get, is_undefined};
-use openssl::bn::{BigNum, BigNumContext};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 /// `kMaxPossibleLength`: the largest byte count a random operation fills.
@@ -101,15 +105,19 @@ fn size_argument(
     Ok(bytes as usize)
 }
 
+/// An optional callback argument: `None` when it is `undefined`, else a checked function.
+fn optional_callback(c: &mut Context<'_>, callback: RootId) -> Result<Option<RootId>, RootedError> {
+    if is_undefined(c, callback) {
+        return Ok(None);
+    }
+    callback_argument(c, callback, "callback").map(Some)
+}
+
 /// `crypto.randomBytes(size[, callback])`.
 pub(crate) fn random_bytes(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let (size, callback) = (arg(c, args, 0), arg(c, args, 1));
     let size = number_in_range(c, size, "size", MAX_LENGTH)? as usize;
-    let callback = if is_undefined(c, callback) {
-        None
-    } else {
-        Some(callback_argument(c, callback, "callback")?)
-    };
+    let callback = optional_callback(c, callback)?;
     let mut bytes = vec![0; size];
     let filled = fill(&mut bytes).map_err(|stack| errors::openssl(c, stack));
     match callback {
@@ -241,11 +249,27 @@ pub(crate) fn random_int(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Out
         max = min;
         min = c.number(0.0);
     }
-    let callback = if is_undefined(c, callback) {
-        None
-    } else {
-        Some(callback_argument(c, callback, "callback")?)
-    };
+    let callback = optional_callback(c, callback)?;
+    let (low, range) = sample_span(c, min, max, min_unspecified)?;
+    let value = uniform(range as u64)
+        .map(|offset| low + offset as f64)
+        .map_err(|stack| errors::openssl(c, stack));
+    match callback {
+        None => Ok(c.number(value?)),
+        Some(callback) => {
+            let result = value.map(|value| vec![c.number(value)]);
+            super::complete_as(c, callback, result, super::Completion::NextTick)
+        }
+    }
+}
+
+/// The `(low, range)` `randomInt` draws `[low, low + range)` from, after Node's bound checks.
+fn sample_span(
+    c: &mut Context<'_>,
+    min: RootId,
+    max: RootId,
+    min_unspecified: bool,
+) -> Result<(f64, f64), RootedError> {
     let low = safe_integer(c, min, "min")?;
     let high = safe_integer(c, max, "max")?;
     if high <= low {
@@ -263,16 +287,7 @@ pub(crate) fn random_int(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Out
             value,
         ));
     }
-    let value = uniform(range as u64)
-        .map(|offset| low + offset as f64)
-        .map_err(|stack| errors::openssl(c, stack));
-    match callback {
-        None => Ok(c.number(value?)),
-        Some(callback) => {
-            let result = value.map(|value| vec![c.number(value)]);
-            super::complete_as(c, callback, result, super::Completion::NextTick)
-        }
-    }
+    Ok((low, range))
 }
 
 /// `crypto.randomUUID([options])`: an RFC 4122 version 4 UUID.
@@ -375,153 +390,4 @@ pub(crate) fn timing_safe_equal(c: &mut Context<'_>, _: RootId, args: &[RootId])
         return Err(errors::throw(c, CryptoError::TimingSafeEqualLength));
     }
     Ok(c.boolean(openssl::memcmp::eq(&inputs[0], &inputs[1])))
-}
-
-// ---- Primes --------------------------------------------------------------------------
-
-/// A prime candidate: a bigint, or big-endian bytes.
-fn candidate(c: &mut Context<'_>, value: RootId) -> Result<BigNum, RootedError> {
-    if c.value_type_rooted(value) == Some(ValueType::BigInt) {
-        let text = c.to_string(value)?;
-        return BigNum::from_dec_str(&text).map_err(|stack| errors::openssl(c, stack));
-    }
-    match super::buffer_bytes(c, value) {
-        Some(bytes) => BigNum::from_slice(&bytes).map_err(|stack| errors::openssl(c, stack)),
-        None => Err(errors::invalid_type(
-            c,
-            value,
-            "candidate",
-            "of type bigint or an instance of ArrayBuffer, TypedArray, Buffer, or DataView",
-        )),
-    }
-}
-
-fn check_prime_value(c: &mut Context<'_>, args: &[RootId]) -> Result<bool, RootedError> {
-    let (value, options) = (arg(c, args, 0), arg(c, args, 1));
-    let number = candidate(c, value)?;
-    let mut checks = 0;
-    if !is_undefined(c, options) {
-        super::object_argument(c, options, "options")?;
-        let count = get(c, options, "checks")?;
-        if !is_undefined(c, count) {
-            checks =
-                super::integer_argument(c, count, "options.checks", 0.0, i32::MAX as f64)? as i32;
-        }
-    }
-    let mut context = BigNumContext::new().map_err(|stack| errors::openssl(c, stack))?;
-    number
-        .is_prime(checks, &mut context)
-        .map_err(|stack| errors::openssl(c, stack))
-}
-
-/// `crypto.checkPrimeSync(candidate[, options])`.
-pub(crate) fn check_prime_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let prime = check_prime_value(c, args)?;
-    Ok(c.boolean(prime))
-}
-
-/// `crypto.checkPrime(candidate[, options], callback)`.
-pub(crate) fn check_prime(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (callback, inputs) = trailing_callback(c, args)?;
-    let result = check_prime_value(c, &inputs).map(|prime| vec![c.boolean(prime)]);
-    super::complete_as(c, callback, result, super::Completion::JobUndefinedError)
-}
-
-/// The arguments before a trailing callback (an options argument may be omitted).
-fn trailing_callback(
-    c: &mut Context<'_>,
-    args: &[RootId],
-) -> Result<(RootId, Vec<RootId>), RootedError> {
-    let first = arg(c, args, 1);
-    if c.is_callable_rooted(first)? {
-        let undefined = c.undefined();
-        return Ok((first, vec![arg(c, args, 0), undefined]));
-    }
-    let callback = arg(c, args, 2);
-    let callback = callback_argument(c, callback, "callback")?;
-    Ok((callback, vec![arg(c, args, 0), first]))
-}
-
-/// A `generatePrime` option that is a prime bound (`add`, `rem`).
-fn prime_option(
-    c: &mut Context<'_>,
-    options: RootId,
-    name: &str,
-) -> Result<Option<BigNum>, RootedError> {
-    let value = super::option(c, options, name)?;
-    if is_undefined(c, value) {
-        return Ok(None);
-    }
-    if c.value_type_rooted(value) == Some(ValueType::BigInt) {
-        let text = c.to_string(value)?;
-        return BigNum::from_dec_str(&text)
-            .map(Some)
-            .map_err(|stack| errors::openssl(c, stack));
-    }
-    match super::buffer_bytes(c, value) {
-        Some(bytes) => BigNum::from_slice(&bytes)
-            .map(Some)
-            .map_err(|stack| errors::openssl(c, stack)),
-        None => Err(errors::invalid_type(
-            c,
-            value,
-            &format!("options.{name}"),
-            "of type bigint or an instance of ArrayBuffer, TypedArray, Buffer, or DataView",
-        )),
-    }
-}
-
-fn boolean_option(c: &mut Context<'_>, options: RootId, name: &str) -> Result<bool, RootedError> {
-    let value = super::option(c, options, name)?;
-    if is_undefined(c, value) {
-        return Ok(false);
-    }
-    if c.value_type_rooted(value) != Some(ValueType::Boolean) {
-        return Err(errors::invalid_type(
-            c,
-            value,
-            &format!("options.{name}"),
-            "of type boolean",
-        ));
-    }
-    c.truthy_rooted(value)
-}
-
-fn generate_prime_value(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
-    let (size, options) = (arg(c, args, 0), arg(c, args, 1));
-    let bits = super::integer_argument(c, size, "size", 1.0, MAX_LENGTH)? as i32;
-    if !is_undefined(c, options) {
-        super::object_argument(c, options, "options")?;
-    }
-    let safe = boolean_option(c, options, "safe")?;
-    let bigint = boolean_option(c, options, "bigint")?;
-    let add = prime_option(c, options, "add")?;
-    let rem = prime_option(c, options, "rem")?;
-    if rem.is_some() && add.is_none() {
-        return Err(errors::throw(c, CryptoError::Plain("invalid options.rem")));
-    }
-    let mut prime = BigNum::new().map_err(|stack| errors::openssl(c, stack))?;
-    let generated = prime.generate_prime(bits, safe, add.as_deref(), rem.as_deref());
-    generated.map_err(|stack| errors::openssl(c, stack))?;
-    let bytes = prime.to_vec();
-    if !bigint {
-        return super::array_buffer(c, bytes);
-    }
-    let global = c.global_root()?;
-    let constructor = get(c, global, "BigInt")?;
-    let text = c.string_rooted(&format!("0x{}", hex::encode(bytes)));
-    let undefined = c.undefined();
-    c.call_rooted(constructor, undefined, &[text])
-}
-
-/// `crypto.generatePrimeSync(size[, options])`.
-pub(crate) fn generate_prime_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    generate_prime_value(c, args)
-}
-
-/// `crypto.generatePrime(size[, options], callback)`.
-pub(crate) fn generate_prime(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (callback, inputs) = trailing_callback(c, args)?;
-    let result = generate_prime_value(c, &inputs).map(|prime| vec![prime]);
-    super::complete_as(c, callback, result, super::Completion::JobUndefinedError)
 }

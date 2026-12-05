@@ -87,59 +87,86 @@ fn consume(c: &mut Context<'_>, member: Member, stream: RootId) -> Outcome {
     Ok(promise)
 }
 
-fn begin(
-    c: &mut Context<'_>,
-    member: Member,
-    stream: RootId,
-    promise: RootId,
-) -> Result<(), RootedError> {
-    // V8 names the operand by its source text, Node's parameter `stream`.
-    let not_iterable = |c: &mut Context<'_>| -> RootedError {
-        match c.type_error_rooted(NOT_ASYNC_ITERABLE) {
-            Ok(error) => c.throw(error),
-            Err(error) => error,
-        }
-    };
+/// V8 names the operand by its source text, Node's parameter `stream`.
+fn not_async_iterable(c: &mut Context<'_>) -> RootedError {
+    match c.type_error_rooted(NOT_ASYNC_ITERABLE) {
+        Ok(error) => c.throw(error),
+        Err(error) => error,
+    }
+}
+
+/// The stream's `Symbol.asyncIterator` method, or its `Symbol.iterator` one (`true`).
+fn iteration_method(c: &mut Context<'_>, stream: RootId) -> Result<(RootId, bool), RootedError> {
     if is_nullish(c, stream) {
-        return Err(not_iterable(c));
+        return Err(not_async_iterable(c));
     }
     let async_key = symbol(c, "asyncIterator")?;
     let method = c.get_property_rooted(stream, async_key)?;
-    let (method, sync) = if is_nullish(c, method) {
-        let sync_key = symbol(c, "iterator")?;
-        let method = c.get_property_rooted(stream, sync_key)?;
-        if !c.is_callable_rooted(method)? {
-            return Err(not_iterable(c));
-        }
-        (method, true)
-    } else {
-        (method, false)
-    };
+    if !is_nullish(c, method) {
+        return Ok((method, false));
+    }
+    let sync_key = symbol(c, "iterator")?;
+    let method = c.get_property_rooted(stream, sync_key)?;
+    if !c.is_callable_rooted(method)? {
+        return Err(not_async_iterable(c));
+    }
+    Ok((method, true))
+}
+
+/// `method` called on `stream`: the iterator, an object.
+fn iterator_of(c: &mut Context<'_>, stream: RootId, method: RootId) -> Outcome {
     let iterator = c.call_rooted(method, stream, &[])?;
     if !c.is_object_rooted(iterator)? {
         let error =
             c.type_error_rooted("Result of the Symbol.asyncIterator method is not an object")?;
         return Err(c.throw(error));
     }
+    Ok(iterator)
+}
+
+fn begin(
+    c: &mut Context<'_>,
+    member: Member,
+    stream: RootId,
+    promise: RootId,
+) -> Result<(), RootedError> {
+    let (method, sync) = iteration_method(c, stream)?;
+    let iterator = iterator_of(c, stream, method)?;
+    let state = new_state(c, member, promise, iterator, sync)?;
+    if matches!(member, Member::Text | Member::Json) {
+        attach_decoder(c, state)?;
+    }
+    step(c, state)
+}
+
+/// The consumption's record: its promise, iterator, `next`, chunks and text so far.
+fn new_state(
+    c: &mut Context<'_>,
+    member: Member,
+    promise: RootId,
+    iterator: RootId,
+    sync: bool,
+) -> Outcome {
     let next = get(c, iterator, "next")?;
     let sync = c.boolean(sync);
     let kind = c.number(kind_index(member));
     let chunks = c.array_rooted(&[])?;
     let text = c.string_rooted("");
-    let state = record(
+    record(
         c,
         &[PROMISE, ITERATOR, NEXT, SYNC, KIND, CHUNKS, TEXT],
         &[promise, iterator, next, sync, kind, chunks, text],
-    )?;
-    if matches!(member, Member::Text | Member::Json) {
-        let global = c.global_root()?;
-        // A lazy global read by name: its initializer is linked with this read.
-        let _ = crate::host::shared_vm::operation!("textDecoderInitialize");
-        let decoder = get(c, global, "TextDecoder")?;
-        let decoder = c.construct_rooted(decoder, decoder, &[])?;
-        put(c, state, DECODER, decoder)?;
-    }
-    step(c, state)
+    )
+}
+
+/// The `TextDecoder` that decodes the chunks of a text or JSON consumption.
+fn attach_decoder(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
+    let global = c.global_root()?;
+    // A lazy global read by name: its initializer is linked with this read.
+    let _ = crate::host::shared_vm::operation!("textDecoderInitialize");
+    let decoder = get(c, global, "TextDecoder")?;
+    let decoder = c.construct_rooted(decoder, decoder, &[])?;
+    put(c, state, DECODER, decoder)
 }
 
 /// One `await iterator.next()`.
@@ -148,21 +175,7 @@ fn step(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     let next = get(c, state, NEXT)?;
     let result = c.call_rooted(next, iterator, &[])?;
     if crate::modules::webstreams_shared_vm::flag(c, state, SYNC)? {
-        if !c.is_object_rooted(result)? {
-            let error = c.type_error_rooted("Iterator result is not an object")?;
-            return Err(c.throw(error));
-        }
-        let done = get(c, result, "done")?;
-        let value = get(c, result, "value")?;
-        let value = resolved(c, value)?;
-        upon(
-            c,
-            value,
-            Some(Member::SyncValue),
-            Some(Member::Failed),
-            &[state, done],
-        )?;
-        return Ok(());
+        return step_sync(c, state, result);
     }
     let result = resolved(c, result)?;
     upon(
@@ -175,6 +188,25 @@ fn step(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     Ok(())
 }
 
+/// A step over a sync iterator: its result is an object whose value is awaited.
+fn step_sync(c: &mut Context<'_>, state: RootId, result: RootId) -> Result<(), RootedError> {
+    if !c.is_object_rooted(result)? {
+        let error = c.type_error_rooted("Iterator result is not an object")?;
+        return Err(c.throw(error));
+    }
+    let done = get(c, result, "done")?;
+    let value = get(c, result, "value")?;
+    let value = resolved(c, value)?;
+    upon(
+        c,
+        value,
+        Some(Member::SyncValue),
+        Some(Member::Failed),
+        &[state, done],
+    )?;
+    Ok(())
+}
+
 fn fail(c: &mut Context<'_>, state: RootId, error: RootId) -> Result<(), RootedError> {
     let promise = get(c, state, PROMISE)?;
     crate::modules::webstreams_shared_vm::fail(c, promise, error)
@@ -182,31 +214,7 @@ fn fail(c: &mut Context<'_>, state: RootId, error: RootId) -> Result<(), RootedE
 
 /// The loop body for one chunk; a failure closes the iterator and rejects.
 fn chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), RootedError> {
-    let accepted = crate::modules::webstreams_shared_vm::attempt((|| {
-        if kind_of(c, state)? == Member::Text || kind_of(c, state)? == Member::Json {
-            let text = get(c, state, TEXT)?;
-            let mut text = c.to_string_code_units(text)?;
-            if matches!(c.value_type_rooted(value), Some(ValueType::String)) {
-                text.extend(c.to_string_code_units(value)?);
-            } else {
-                let decoder = get(c, state, DECODER)?;
-                let decode = get(c, decoder, "decode")?;
-                let options = literal(c, &[], &[])?;
-                let yes = c.boolean(true);
-                put(c, options, "stream", yes)?;
-                let decoded = c.call_rooted(decode, decoder, &[value, options])?;
-                text.extend(c.to_string_code_units(decoded)?);
-            }
-            let text = c.string_units_rooted(&text);
-            put(c, state, TEXT, text)
-        } else {
-            let chunks = get(c, state, CHUNKS)?;
-            let mut values = c.array_like_values_rooted(chunks)?;
-            values.push(value);
-            let chunks = c.array_rooted(&values)?;
-            put(c, state, CHUNKS, chunks)
-        }
-    })())?;
+    let accepted = crate::modules::webstreams_shared_vm::attempt(accept_chunk(c, state, value))?;
     match accepted {
         Ok(()) => step(c, state),
         Err(error) => {
@@ -224,57 +232,110 @@ fn chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), Rooted
     }
 }
 
+fn accept_chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), RootedError> {
+    if matches!(kind_of(c, state)?, Member::Text | Member::Json) {
+        append_text(c, state, value)
+    } else {
+        append_chunk(c, state, value)
+    }
+}
+
+fn append_chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), RootedError> {
+    let chunks = get(c, state, CHUNKS)?;
+    let mut values = c.array_like_values_rooted(chunks)?;
+    values.push(value);
+    let chunks = c.array_rooted(&values)?;
+    put(c, state, CHUNKS, chunks)
+}
+
+fn append_text(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), RootedError> {
+    let text = get(c, state, TEXT)?;
+    let mut text = c.to_string_code_units(text)?;
+    if matches!(c.value_type_rooted(value), Some(ValueType::String)) {
+        text.extend(c.to_string_code_units(value)?);
+    } else {
+        let decoded = decode_chunk(c, state, value)?;
+        text.extend(c.to_string_code_units(decoded)?);
+    }
+    let text = c.string_units_rooted(&text);
+    put(c, state, TEXT, text)
+}
+
+/// One chunk of bytes decoded in streaming mode.
+fn decode_chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Outcome {
+    let decoder = get(c, state, DECODER)?;
+    let decode = get(c, decoder, "decode")?;
+    let options = literal(c, &[], &[])?;
+    let yes = c.boolean(true);
+    put(c, options, "stream", yes)?;
+    c.call_rooted(decode, decoder, &[value, options])
+}
+
 /// The loop ended: package what it gathered.
 fn done(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     let promise = get(c, state, PROMISE)?;
-    let kind = kind_of(c, state)?;
-    match kind {
-        Member::Text | Member::Json => {
-            let text = get(c, state, TEXT)?;
-            let mut units = c.to_string_code_units(text)?;
-            let decoder = get(c, state, DECODER)?;
-            let decode = get(c, decoder, "decode")?;
-            let tail = c.call_rooted(decode, decoder, &[])?;
-            units.extend(c.to_string_code_units(tail)?);
-            let text = c.string_units_rooted(&units);
-            if kind == Member::Text {
-                return c.resolve_promise_rooted(promise, text);
-            }
-            let global = c.global_root()?;
-            let json = get(c, global, "JSON")?;
-            let parse = get(c, json, "parse")?;
-            match crate::modules::webstreams_shared_vm::attempt(c.call_rooted(
-                parse,
-                json,
-                &[text],
-            ))? {
-                Ok(value) => c.resolve_promise_rooted(promise, value),
-                Err(error) => c.reject_promise_rooted(promise, error),
-            }
+    match kind_of(c, state)? {
+        Member::Text => {
+            let text = decoded_text(c, state)?;
+            c.resolve_promise_rooted(promise, text)
         }
-        _ => {
-            let chunks = get(c, state, CHUNKS)?;
-            let (blob_class, _) = crate::modules::blob_shared_vm::classes(c)?;
-            let blob = match crate::modules::webstreams_shared_vm::attempt(c.construct_rooted(
-                blob_class,
-                blob_class,
-                &[chunks],
-            ))? {
-                Ok(blob) => blob,
-                Err(error) => return c.reject_promise_rooted(promise, error),
-            };
-            if kind == Member::Blob {
-                return c.resolve_promise_rooted(promise, blob);
-            }
-            let array_buffer = get(c, blob, "arrayBuffer")?;
-            let buffer = c.call_rooted(array_buffer, blob, &[])?;
-            if kind == Member::ArrayBuffer {
-                return c.resolve_promise_rooted(promise, buffer);
-            }
-            let packaged = upon(c, buffer, Some(Member::Packaged), None, &[state])?;
-            c.resolve_promise_rooted(promise, packaged)
+        Member::Json => {
+            let text = decoded_text(c, state)?;
+            parse_json(c, promise, text)
         }
+        kind => package_bytes(c, state, promise, kind),
     }
+}
+
+/// The text gathered so far, with the decoder's final bytes flushed.
+fn decoded_text(c: &mut Context<'_>, state: RootId) -> Outcome {
+    let text = get(c, state, TEXT)?;
+    let mut units = c.to_string_code_units(text)?;
+    let decoder = get(c, state, DECODER)?;
+    let decode = get(c, decoder, "decode")?;
+    let tail = c.call_rooted(decode, decoder, &[])?;
+    units.extend(c.to_string_code_units(tail)?);
+    Ok(c.string_units_rooted(&units))
+}
+
+/// `JSON.parse(text)`, resolving or rejecting `promise` with the outcome.
+fn parse_json(c: &mut Context<'_>, promise: RootId, text: RootId) -> Result<(), RootedError> {
+    let global = c.global_root()?;
+    let json = get(c, global, "JSON")?;
+    let parse = get(c, json, "parse")?;
+    match crate::modules::webstreams_shared_vm::attempt(c.call_rooted(parse, json, &[text]))? {
+        Ok(value) => c.resolve_promise_rooted(promise, value),
+        Err(error) => c.reject_promise_rooted(promise, error),
+    }
+}
+
+/// Blob, ArrayBuffer or Buffer: the gathered chunks as a Blob, then as what was asked.
+fn package_bytes(
+    c: &mut Context<'_>,
+    state: RootId,
+    promise: RootId,
+    kind: Member,
+) -> Result<(), RootedError> {
+    let chunks = get(c, state, CHUNKS)?;
+    let (blob_class, _) = crate::modules::blob_shared_vm::classes(c)?;
+    let blob = match crate::modules::webstreams_shared_vm::attempt(c.construct_rooted(
+        blob_class,
+        blob_class,
+        &[chunks],
+    ))? {
+        Ok(blob) => blob,
+        Err(error) => return c.reject_promise_rooted(promise, error),
+    };
+    if kind == Member::Blob {
+        return c.resolve_promise_rooted(promise, blob);
+    }
+    let array_buffer = get(c, blob, "arrayBuffer")?;
+    let buffer = c.call_rooted(array_buffer, blob, &[])?;
+    if kind == Member::ArrayBuffer {
+        return c.resolve_promise_rooted(promise, buffer);
+    }
+    let packaged = upon(c, buffer, Some(Member::Packaged), None, &[state])?;
+    c.resolve_promise_rooted(promise, packaged)
 }
 
 pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
@@ -287,50 +348,57 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
         | Member::Bytes
         | Member::Json
         | Member::Text => consume(c, member, value),
-        Member::Stepped => {
-            let [state] = captured(c)?;
-            if !c.is_object_rooted(value)? {
-                let shown = c.to_string(value)?;
-                let error =
-                    c.type_error_rooted(&format!("Iterator result {shown} is not an object"))?;
-                fail(c, state, error)?;
-                return Ok(c.undefined());
-            }
-            let finished = get(c, value, "done")?;
-            if c.truthy_rooted(finished)? {
-                done(c, state)?;
-            } else {
-                let chunk_value = get(c, value, "value")?;
-                chunk(c, state, chunk_value)?;
-            }
-            Ok(c.undefined())
-        }
-        Member::SyncValue => {
-            let [state, finished] = captured(c)?;
-            if c.truthy_rooted(finished)? {
-                done(c, state)?;
-            } else {
-                chunk(c, state, value)?;
-            }
-            Ok(c.undefined())
-        }
+        Member::Stepped => stepped(c, value),
+        Member::SyncValue => sync_value(c, value),
         Member::Failed => {
             let [state] = captured(c)?;
             fail(c, state, value)?;
             Ok(c.undefined())
         }
-        Member::Packaged => {
-            let [state] = captured(c)?;
-            if kind_of(c, state)? == Member::Buffer {
-                let length = crate::modules::webstreams_shared_vm::buffer_length(c, value);
-                let view = crate::modules::webstreams_shared_vm::uint8_view(c, value, 0, length)?;
-                let fast = crate::modules::buffer_shared_vm::fast_buffer(c)?;
-                let prototype = get(c, fast, "prototype")?;
-                c.set_prototype_rooted(view, prototype)?;
-                return Ok(view);
-            }
-            let length = crate::modules::webstreams_shared_vm::buffer_length(c, value);
-            crate::modules::webstreams_shared_vm::uint8_view(c, value, 0, length)
-        }
+        Member::Packaged => packaged(c, value),
     }
+}
+
+/// A `next()` result of an async iterator: its chunk, or the end of the loop.
+fn stepped(c: &mut Context<'_>, result: RootId) -> Outcome {
+    let [state] = captured(c)?;
+    if !c.is_object_rooted(result)? {
+        let shown = c.to_string(result)?;
+        let error = c.type_error_rooted(&format!("Iterator result {shown} is not an object"))?;
+        fail(c, state, error)?;
+        return Ok(c.undefined());
+    }
+    let finished = get(c, result, "done")?;
+    if c.truthy_rooted(finished)? {
+        done(c, state)?;
+    } else {
+        let chunk_value = get(c, result, "value")?;
+        chunk(c, state, chunk_value)?;
+    }
+    Ok(c.undefined())
+}
+
+/// A value a sync iterator yielded, awaited: a chunk, or the end of the loop.
+fn sync_value(c: &mut Context<'_>, value: RootId) -> Outcome {
+    let [state, finished] = captured(c)?;
+    if c.truthy_rooted(finished)? {
+        done(c, state)?;
+    } else {
+        chunk(c, state, value)?;
+    }
+    Ok(c.undefined())
+}
+
+/// The bytes a Buffer consumption hands out: a view over the ArrayBuffer, as a Buffer.
+fn packaged(c: &mut Context<'_>, value: RootId) -> Outcome {
+    let [state] = captured(c)?;
+    let is_buffer = kind_of(c, state)? == Member::Buffer;
+    let length = crate::modules::webstreams_shared_vm::buffer_length(c, value);
+    let view = crate::modules::webstreams_shared_vm::uint8_view(c, value, 0, length)?;
+    if is_buffer {
+        let fast = crate::modules::buffer_shared_vm::fast_buffer(c)?;
+        let prototype = get(c, fast, "prototype")?;
+        c.set_prototype_rooted(view, prototype)?;
+    }
+    Ok(view)
 }

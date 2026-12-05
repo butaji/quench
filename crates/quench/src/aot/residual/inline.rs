@@ -133,20 +133,12 @@ fn unfolds(code: &[WideInstruction]) -> bool {
 /// `callee`'s code with each capture read at the depth `caller` reads the same binding by, for its unfolding into
 /// `caller`; `None` where a read names a scope other than the program's own. The program's scope is made once, so
 /// every function that reaches it reaches the one environment: the read is the same binding from either frame.
-pub(super) fn entry_captures(analysis: &Analysis, caller: u32, callee: u32) -> Option<Vec<WideInstruction>> {
-    let entry = analysis.entry;
-    let depth_of = |function: u32| {
-        let mut frame = analysis.facts.parents.get(function as usize).copied().flatten();
-        let mut depth = 0usize;
-        while let Some(scope) = frame {
-            if scope == entry {
-                return Some(depth);
-            }
-            depth += 1;
-            frame = analysis.facts.parents.get(scope as usize).copied().flatten();
-        }
-        None
-    };
+pub(super) fn entry_captures(
+    analysis: &Analysis,
+    caller: u32,
+    callee: u32,
+) -> Option<Vec<WideInstruction>> {
+    let callee_depth = entry_depth(analysis, callee);
     let mut caller_depth = None;
     let mut code = analysis.bodies.code(callee).to_vec();
     for instruction in &mut code {
@@ -154,12 +146,37 @@ pub(super) fn entry_captures(analysis: &Analysis, caller: u32, callee: u32) -> O
             continue;
         }
         let depth = usize::from(instruction.capture_depth());
-        (depth_of(callee)? == depth).then_some(())?;
-        let at = *caller_depth.get_or_insert(depth_of(caller)?);
+        if callee_depth? != depth {
+            return None;
+        }
+        let at = *caller_depth.get_or_insert(entry_depth(analysis, caller)?);
         let imm = ImmediateLayout::capture_immediate(at, instruction.capture_slot());
-        *instruction = WideInstruction::new(instruction.op(), instruction.a(), instruction.b(), instruction.c(), imm);
+        *instruction = WideInstruction::new(
+            instruction.op(),
+            instruction.a(),
+            instruction.b(),
+            instruction.c(),
+            imm,
+        );
     }
     Some(code)
+}
+
+/// The number of scopes between `function`'s frame and the program's entry, where `function` reaches the entry
+/// through its parents (`Facts::parents`).
+fn entry_depth(analysis: &Analysis, function: u32) -> Option<usize> {
+    let entry = analysis.entry;
+    let parents = &analysis.facts.parents;
+    let mut frame = parents.get(function as usize).copied().flatten();
+    let mut depth = 0usize;
+    while let Some(scope) = frame {
+        if scope == entry {
+            return Some(depth);
+        }
+        depth += 1;
+        frame = parents.get(scope as usize).copied().flatten();
+    }
+    None
 }
 
 /// Whether a body names `this`: a `this` read or `this` field store, or a field of the `this` base.

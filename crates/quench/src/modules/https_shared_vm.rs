@@ -8,6 +8,14 @@ use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, is_unde
 use crate::modules::stream_shared_vm::{on, once, put_number};
 use quench_runtime::{RootId, RootedError};
 
+#[path = "https_shared_vm/agent_name.rs"]
+mod agent_name;
+#[path = "https_shared_vm/session_cache.rs"]
+mod session_cache;
+
+use agent_name::name_of;
+use session_cache::{cache_session, evict_session};
+
 members!(
     Https,
     "httpsMembers",
@@ -61,44 +69,6 @@ fn per_request_check(c: &mut Context<'_>, holder: RootId) -> Outcome {
     c.get_property_rooted(holder, slot)
 }
 
-/// How a TLS option enters an agent's origin name (`Agent.prototype.getName`).
-enum NamePart {
-    /// The value when truthy.
-    Truthy,
-    /// The value when defined.
-    Defined,
-    /// The value as JSON when truthy.
-    Json,
-    /// The server name, when it differs from the host.
-    Servername,
-    /// The PFX when truthy; an array lists each entry's `:buf:passphrase`
-    /// (`getPfxAgentKey`).
-    Pfx,
-}
-
-const NAME_PARTS: [(&str, NamePart); 20] = [
-    ("ca", NamePart::Truthy),
-    ("cert", NamePart::Truthy),
-    ("clientCertEngine", NamePart::Truthy),
-    ("ciphers", NamePart::Truthy),
-    ("key", NamePart::Truthy),
-    ("pfx", NamePart::Pfx),
-    ("rejectUnauthorized", NamePart::Defined),
-    ("servername", NamePart::Servername),
-    ("minVersion", NamePart::Truthy),
-    ("maxVersion", NamePart::Truthy),
-    ("secureProtocol", NamePart::Truthy),
-    ("crl", NamePart::Truthy),
-    ("honorCipherOrder", NamePart::Defined),
-    ("ecdhCurve", NamePart::Truthy),
-    ("dhparam", NamePart::Truthy),
-    ("secureOptions", NamePart::Defined),
-    ("sessionIdContext", NamePart::Truthy),
-    ("sigalgs", NamePart::Json),
-    ("privateKeyIdentifier", NamePart::Truthy),
-    ("privateKeyEngine", NamePart::Truthy),
-];
-
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let http = crate::modules::http_shared_vm::module(c)?;
     let tls = crate::modules::tls_shared_vm::module(c)?;
@@ -126,13 +96,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     )?;
     let module = c.object_rooted()?;
     put(c, module, "Agent", agent)?;
-    let options = c.object_rooted()?;
-    let yes = c.boolean(true);
-    put(c, options, "keepAlive", yes)?;
-    let lifo = c.string_rooted("lifo");
-    put(c, options, "scheduling", lifo)?;
-    put_number(c, options, "timeout", GLOBAL_TIMEOUT)?;
-    let global_agent = c.construct_rooted(agent, agent, &[options])?;
+    let global_agent = new_global_agent(c, agent)?;
     put(c, module, "globalAgent", global_agent)?;
     put(c, module, "Server", server)?;
     for (name, member) in [
@@ -144,6 +108,18 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
         put(c, module, name, value)?;
     }
     Ok(module)
+}
+
+/// `https.globalAgent`: an agent whose keep-alive sockets are scheduled last-in first-out,
+/// with the global timeout.
+fn new_global_agent(c: &mut Context<'_>, agent: RootId) -> Outcome {
+    let options = c.object_rooted()?;
+    let yes = c.boolean(true);
+    put(c, options, "keepAlive", yes)?;
+    let lifo = c.string_rooted("lifo");
+    put(c, options, "scheduling", lifo)?;
+    put_number(c, options, "timeout", GLOBAL_TIMEOUT)?;
+    c.construct_rooted(agent, agent, &[options])
 }
 
 fn tls_module(c: &mut Context<'_>) -> Outcome {
@@ -267,19 +243,7 @@ fn construct_server(
     let tls_options = c.object_rooted()?;
     let yes = c.boolean(true);
     put(c, tls_options, "noDelay", yes)?;
-    // Only one of ALPNProtocols and ALPNCallback may be set, so the default applies only
-    // when neither is.
-    let mut chosen = false;
-    for name in ["ALPNProtocols", "ALPNCallback"] {
-        let value = get(c, options, name)?;
-        chosen |= c.truthy_rooted(value)?;
-    }
-    let protocols = if chosen {
-        c.undefined()
-    } else {
-        let protocol = c.string_rooted(HTTP1_ALPN);
-        c.array_rooted(&[protocol])?
-    };
+    let protocols = server_alpn_protocols(c, options)?;
     put(c, tls_options, "ALPNProtocols", protocols)?;
     for key in c.enumerable_own_keys_rooted(options, true, true)? {
         let value = c.get_property_rooted(options, key)?;
@@ -293,6 +257,21 @@ fn construct_server(
     let client_error = function(c, Https::TlsClientError, "addListener", &[])?;
     on(c, this, "tlsClientError", client_error)?;
     Ok(this)
+}
+
+/// The ALPN protocols a server offers. Only one of ALPNProtocols and ALPNCallback may be
+/// set, so the HTTP/1.1 default applies only when neither is.
+fn server_alpn_protocols(c: &mut Context<'_>, options: RootId) -> Outcome {
+    let mut chosen = false;
+    for name in ["ALPNProtocols", "ALPNCallback"] {
+        let value = get(c, options, name)?;
+        chosen |= c.truthy_rooted(value)?;
+    }
+    if chosen {
+        return Ok(c.undefined());
+    }
+    let protocol = c.string_rooted(HTTP1_ALPN);
+    c.array_rooted(&[protocol])
 }
 
 fn construct_agent(c: &mut Context<'_>, this: RootId, options: RootId) -> Outcome {
@@ -330,6 +309,44 @@ fn copy_into(c: &mut Context<'_>, target: RootId, source: RootId) -> Result<(), 
     Ok(())
 }
 
+/// The options a socket connects with: the port when it is an object, else a copy of the
+/// host object or else of the given options.
+fn connect_options(
+    c: &mut Context<'_>,
+    port: RootId,
+    host: RootId,
+    options: RootId,
+) -> Result<RootId, RootedError> {
+    if c.is_object_rooted(port)? {
+        return Ok(port);
+    }
+    let copy = c.object_rooted()?;
+    if c.is_object_rooted(host)? {
+        copy_into(c, copy, host)?;
+    } else if c.is_object_rooted(options)? {
+        copy_into(c, copy, options)?;
+    }
+    Ok(copy)
+}
+
+/// The options of a keyed socket that resumes its origin's cached session, when the agent
+/// holds one.
+fn resumed_options(
+    c: &mut Context<'_>,
+    this: RootId,
+    key: RootId,
+    options: RootId,
+) -> Result<RootId, RootedError> {
+    let session = call_method(c, this, "_getSession", &[key])?;
+    if !c.truthy_rooted(session)? {
+        return Ok(options);
+    }
+    let resumed = c.object_rooted()?;
+    put(c, resumed, "session", session)?;
+    copy_into(c, resumed, options)?;
+    Ok(resumed)
+}
+
 /// `createConnection(port, host, options)`: a `tls.connect` socket resuming, then caching,
 /// its origin's session.
 fn create_connection(
@@ -339,19 +356,7 @@ fn create_connection(
     host: RootId,
     options: RootId,
 ) -> Outcome {
-    let mut options = if c.is_object_rooted(port)? {
-        port
-    } else if c.is_object_rooted(host)? {
-        let copy = c.object_rooted()?;
-        copy_into(c, copy, host)?;
-        copy
-    } else {
-        let copy = c.object_rooted()?;
-        if c.is_object_rooted(options)? {
-            copy_into(c, copy, options)?;
-        }
-        copy
-    };
+    let mut options = connect_options(c, port, host, options)?;
     if c.rooted_value(port)
         .and_then(|value| value.as_number())
         .is_some()
@@ -365,13 +370,7 @@ fn create_connection(
     let isolated = per_request_check(c, options)?;
     let keyed = c.truthy_rooted(key)? && !c.truthy_rooted(isolated)?;
     if keyed {
-        let session = call_method(c, this, "_getSession", &[key])?;
-        if c.truthy_rooted(session)? {
-            let resumed = c.object_rooted()?;
-            put(c, resumed, "session", session)?;
-            copy_into(c, resumed, options)?;
-            options = resumed;
-        }
+        options = resumed_options(c, this, key, options)?;
     }
     let tls = tls_module(c)?;
     let socket = call_method(c, tls, "connect", &[options])?;
@@ -387,64 +386,6 @@ fn create_connection(
         once(c, socket, "close", closed)?;
     }
     Ok(socket)
-}
-
-fn name_of(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<String, RootedError> {
-    let options = if is_nullish(c, options) {
-        c.object_rooted()?
-    } else {
-        options
-    };
-    let http = crate::modules::http_shared_vm::module(c)?;
-    let http_agent = get(c, http, "Agent")?;
-    let prototype = get(c, http_agent, "prototype")?;
-    let base = get(c, prototype, "getName")?;
-    let name = c.call_rooted(base, this, &[options])?;
-    let mut name = c.to_string(name)?;
-    for (field, part) in NAME_PARTS {
-        name.push(':');
-        let value = get(c, options, field)?;
-        if matches!(part, NamePart::Pfx) && c.is_array_rooted(value)? {
-            let passphrase = get(c, options, "passphrase")?;
-            for entry in c.array_like_values_rooted(value)? {
-                let (mut raw, mut pass) = (entry, passphrase);
-                if !is_nullish(c, entry) {
-                    let buf = get(c, entry, "buf")?;
-                    raw = if c.truthy_rooted(buf)? { buf } else { entry };
-                    let own = get(c, entry, "passphrase")?;
-                    pass = if c.truthy_rooted(own)? {
-                        own
-                    } else {
-                        passphrase
-                    };
-                }
-                name.push_str(&format!(":{}:{}", c.to_string(raw)?, c.to_string(pass)?));
-            }
-            continue;
-        }
-        let shown = match part {
-            NamePart::Truthy | NamePart::Pfx => c.truthy_rooted(value)?,
-            NamePart::Defined => !is_undefined(c, value),
-            NamePart::Json => c.truthy_rooted(value)?,
-            NamePart::Servername => {
-                let host = get(c, options, "host")?;
-                c.truthy_rooted(value)? && !c.strict_equal_rooted(value, host)?
-            }
-        };
-        if shown {
-            let value = if matches!(part, NamePart::Json) {
-                c.stringify_json_rooted(value)?
-            } else {
-                value
-            };
-            name.push_str(&c.to_string(value)?);
-        }
-    }
-    let isolated = per_request_check(c, options)?;
-    if c.truthy_rooted(isolated)? {
-        name.push_str(&format!(":{}", c.to_string(isolated)?));
-    }
-    Ok(name)
 }
 
 /// `hasAgentCheckServerIdentity(options)`: whether the request's agent (the global one by
@@ -480,47 +421,29 @@ fn agent_checks_identity(
     Ok(!is_undefined(c, check))
 }
 
-fn cache_session(
+/// A request whose `checkServerIdentity` is neither the TLS default nor brought by its agent
+/// gets the next per-request number, so that its socket has an origin of its own.
+fn mark_per_request_check(
     c: &mut Context<'_>,
-    this: RootId,
-    key: RootId,
-    session: RootId,
+    options: RootId,
+    default_agent: RootId,
 ) -> Result<(), RootedError> {
-    let maximum = get(c, this, "maxCachedSessions")?;
-    let maximum = c.to_number(maximum)?;
-    if maximum == 0.0 {
+    let check = get(c, options, "checkServerIdentity")?;
+    if is_undefined(c, check) {
         return Ok(());
     }
-    let cache = get(c, this, "_sessionCache")?;
-    let map = get(c, cache, "map")?;
-    let existing = c.get_property_rooted(map, key)?;
-    if c.truthy_rooted(existing)? {
-        c.set_property_rooted(map, key, session, map)?;
+    let tls = tls_module(c)?;
+    let default_check = get(c, tls, "checkServerIdentity")?;
+    if c.strict_equal_rooted(check, default_check)?
+        || agent_checks_identity(c, options, default_agent)?
+    {
         return Ok(());
     }
-    let list = get(c, cache, "list")?;
-    let length = get(c, list, "length")?;
-    if c.to_number(length)? >= maximum {
-        let oldest = call_method(c, list, "shift", &[])?;
-        c.delete_property_rooted(map, oldest)?;
-    }
-    call_method(c, list, "push", &[key])?;
-    c.set_property_rooted(map, key, session, map).map(drop)
-}
-
-fn evict_session(c: &mut Context<'_>, this: RootId, key: RootId) -> Result<(), RootedError> {
-    let cache = get(c, this, "_sessionCache")?;
-    let list = get(c, cache, "list")?;
-    let index = call_method(c, list, "indexOf", &[key])?;
-    let index = c.to_number(index)?;
-    if index < 0.0 {
-        return Ok(());
-    }
-    let start = c.number(index);
-    let one = c.number(1.0);
-    call_method(c, list, "splice", &[start, one])?;
-    let map = get(c, cache, "map")?;
-    c.delete_property_rooted(map, key).map(drop)
+    let index = PER_REQUEST_CHECK_INDEX.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let slot = per_request_check_slot(c)?;
+    let index = c.number(index as f64);
+    c.set_property_rooted(options, slot, index, options)
+        .map(drop)
 }
 
 /// `https.request(...args)`: the options of a URL and the given options, with the module's
@@ -551,20 +474,7 @@ fn request(c: &mut Context<'_>, module: RootId, args: &[RootId]) -> Outcome {
         }
     }
     let default_agent = get(c, module, "globalAgent")?;
-    let check = get(c, options, "checkServerIdentity")?;
-    if !is_undefined(c, check) {
-        let tls = tls_module(c)?;
-        let default_check = get(c, tls, "checkServerIdentity")?;
-        if !c.strict_equal_rooted(check, default_check)?
-            && !agent_checks_identity(c, options, default_agent)?
-        {
-            let index =
-                PER_REQUEST_CHECK_INDEX.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            let slot = per_request_check_slot(c)?;
-            let index = c.number(index as f64);
-            c.set_property_rooted(options, slot, index, options)?;
-        }
-    }
+    mark_per_request_check(c, options, default_agent)?;
     put(c, options, "_defaultAgent", default_agent)?;
     let mut values = vec![options];
     values.extend(rest);

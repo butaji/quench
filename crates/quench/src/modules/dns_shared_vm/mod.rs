@@ -5,47 +5,32 @@
 //! `cares_binding` owns the binding object and its address lookups.
 
 mod answers;
+mod deliver;
+mod install;
+mod requests;
+mod settings;
 mod system;
 mod transport;
 mod wire;
 
 use crate::host::NodeHost;
-use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{Context, arg, define, functions, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
-use answers::{Answer, Field, Item, QUERIES, QueryKind, Reply, Status};
+use crate::modules::js::{Context, arg, node_state};
+use answers::{Answer, Item, QUERIES, QueryKind, Reply, Status};
 use quench_runtime::{RootId, RootedError, Value};
-use std::collections::{HashMap, VecDeque};
+use requests::{Completion, Completions, Pending, push};
+use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex};
 use system::Source;
 use transport::Config;
 
-/// The address family a `setServers` entry names.
-const FAMILY_IPV4: i32 = 4;
+pub(crate) use deliver::drain;
+pub(crate) use install::install_channel;
+pub(crate) use settings::{get_servers, set_local_address, set_servers};
+
 /// ada's IDNA input limit (`max_domain_input_bytes`).
 const MAX_DOMAIN_INPUT_BYTES: usize = 16384;
-
-struct Completion {
-    request: u64,
-    outcome: Result<Reply, Status>,
-}
-
-type Completions = Arc<Mutex<VecDeque<Completion>>>;
-
-fn push(completions: &Completions, completion: Completion) {
-    completions
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .push_back(completion);
-}
-
-struct Pending {
-    /// The retained request object whose `oncomplete` receives the outcome.
-    request: RootId,
-    /// The query's channel.
-    channel: u64,
-}
+/// The settings a `ChannelWrap` takes: timeout, tries and maximum timeout.
+const CHANNEL_SETTINGS: usize = 3;
 
 /// This VM's in-flight requests and resolver channels.
 #[derive(Default)]
@@ -104,103 +89,6 @@ pub(crate) fn poll(
     )
 }
 
-/// `caresDrain()`: call one finished request's `oncomplete`; `false` when none is ready.
-pub(crate) fn drain(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    let shared = state(c);
-    let (pending, outcome) = loop {
-        let next = shared
-            .borrow()
-            .dns_channels
-            .completions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .pop_front();
-        let Some(completion) = next else {
-            return Ok(c.boolean(false));
-        };
-        // A cancelled query's late result finds its request already completed.
-        if let Some(pending) = shared
-            .borrow_mut()
-            .dns_channels
-            .pending
-            .remove(&completion.request)
-        {
-            break (pending, completion.outcome);
-        }
-    };
-    let request = pending.request;
-    let args = match outcome {
-        Ok(reply) => {
-            let mut args = vec![c.number(0.0), answer(c, reply.answer)?];
-            if let Some(ttls) = reply.ttls {
-                let ttls = ttls
-                    .into_iter()
-                    .map(|ttl| c.number(f64::from(ttl)))
-                    .collect::<Vec<_>>();
-                args.push(c.array_rooted(&ttls)?);
-            }
-            args
-        }
-        Err(status) => vec![c.string_rooted(status.code())],
-    };
-    let key = c.string_rooted("oncomplete");
-    let result = c
-        .get_property_rooted(request, key)
-        .and_then(|callback| c.call_rooted(callback, request, &args));
-    c.release_root(request);
-    result?;
-    Ok(c.boolean(true))
-}
-
-fn field(c: &mut Context<'_>, field: Field) -> Result<RootId, RootedError> {
-    Ok(match field {
-        Field::Text(text) => c.string_rooted(&text),
-        Field::Number(number) => c.number(number),
-        Field::Undefined => c.undefined(),
-        Field::Strings(strings) => {
-            let strings = strings
-                .iter()
-                .map(|text| c.string_rooted(text))
-                .collect::<Vec<_>>();
-            c.array_rooted(&strings)?
-        }
-        Field::ArrayBuffer(bytes) => {
-            let view = c.uint8_array_rooted(&bytes)?;
-            let key = c.string_rooted("buffer");
-            c.get_property_rooted(view, key)?
-        }
-    })
-}
-
-fn object(c: &mut Context<'_>, properties: answers::Object) -> Result<RootId, RootedError> {
-    let object = c.object_rooted()?;
-    for (name, value) in properties {
-        let key = c.string_rooted(&name);
-        let value = field(c, value)?;
-        c.define_data_property_rooted(object, key, value, true, true, true)?;
-    }
-    Ok(object)
-}
-
-fn answer(c: &mut Context<'_>, answer: Answer) -> Result<RootId, RootedError> {
-    let items = match answer {
-        Answer::Object(properties) => return object(c, properties),
-        Answer::List(items) => items,
-    };
-    let array = c.array_rooted(&[])?;
-    for (index, item) in items.into_iter().enumerate() {
-        let value = match item {
-            None => continue,
-            Some(Item::Text(text)) => c.string_rooted(&text),
-            Some(Item::Strings(strings)) => field(c, Field::Strings(strings))?,
-            Some(Item::Object(properties)) => object(c, properties)?,
-        };
-        let key = c.string_rooted(&index.to_string());
-        c.define_data_property_rooted(array, key, value, true, true, true)?;
-    }
-    Ok(array)
-}
-
 fn int32(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<i32, RootedError> {
     let value = arg(c, args, index);
     let number = c.to_number(value)?;
@@ -210,59 +98,6 @@ fn int32(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<i32, Root
 fn text(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<String, RootedError> {
     let value = arg(c, args, index);
     c.to_string(value)
-}
-
-/// Add the resolver half to `cares_binding`'s `internalBinding('cares_wrap')`: the
-/// `QueryReqWrap` request class and the `ChannelWrap` class, whose instances carry their
-/// channel id in a private slot and release the channel when collected.
-pub(crate) fn install_channel(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
-    functions(
-        c,
-        binding,
-        &[
-            ("canonicalizeIP", marked_operation!("caresCanonicalizeIp")),
-            (
-                "convertIpv6StringToBuffer",
-                marked_operation!("caresIpv6Buffer"),
-            ),
-            ("strerror", marked_operation!("caresStrerror")),
-        ],
-    )?;
-    let request = c.host_constructor_named(
-        crate::host::shared_vm::operation!("dnsRequestConstruct"),
-        "QueryReqWrap",
-    )?;
-    define(c, binding, "QueryReqWrap", request)?;
-    let channel = c.host_constructor_named(
-        crate::host::shared_vm::operation!("caresChannelConstruct"),
-        "ChannelWrap",
-    )?;
-    let key = c.string_rooted("prototype");
-    let prototype = c.get_property_rooted(channel, key)?;
-    for (index, (name, _)) in QUERIES.iter().enumerate() {
-        let kind = c.number(index as f64);
-        let function = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("caresChannelQuery"),
-            name,
-            kind,
-        )?;
-        define(c, prototype, name, function)?;
-    }
-    functions(
-        c,
-        prototype,
-        &[
-            ("getServers", marked_operation!("caresChannelGetServers")),
-            ("setServers", marked_operation!("caresChannelSetServers")),
-            (
-                "setLocalAddress",
-                marked_operation!("caresChannelSetLocalAddress"),
-            ),
-            ("cancel", marked_operation!("caresChannelCancel")),
-        ],
-    )?;
-    define(c, binding, "ChannelWrap", channel)?;
-    Ok(())
 }
 
 /// The private slot a ChannelWrap keeps its channel id in, and the registry releasing it.
@@ -291,10 +126,12 @@ pub(crate) fn channel_construct(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    for index in 0..3 {
+    for index in 0..CHANNEL_SETTINGS {
         int32(c, args, index)?;
     }
-    let settings: Vec<RootId> = (0..3).map(|index| arg(c, args, index)).collect();
+    let settings: Vec<RootId> = (0..CHANNEL_SETTINGS)
+        .map(|index| arg(c, args, index))
+        .collect();
     let pending = c.array_rooted(&settings)?;
     let slot = channel_slot(c)?;
     c.define_data_property_rooted(this, slot, pending, true, false, false)?;
@@ -579,133 +416,6 @@ fn reverse(config: &Config, address: IpAddr) -> Result<Reply, Status> {
     Err(Status::NotFound)
 }
 
-/// `getServers()`: `[address, port]` pairs.
-pub(crate) fn get_servers(
-    c: &mut Context<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let servers = with_channel(c, args, |config| config.servers.clone())?;
-    let mut pairs = Vec::with_capacity(servers.len());
-    for server in servers {
-        let address = c.string_rooted(&system::ip_text(server.address));
-        let port = c.number(f64::from(server.port));
-        pairs.push(c.array_rooted(&[address, port])?);
-    }
-    c.array_rooted(&pairs)
-}
-
-/// `setServers([[family, address, port], ...])`: 0, Node's pending-queries status, or
-/// c-ares' bad-string status.
-pub(crate) fn set_servers(
-    c: &mut Context<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let id = channel_id(c, args)?;
-    let busy = state(c)
-        .borrow()
-        .dns_channels
-        .pending
-        .values()
-        .any(|pending| pending.channel == id);
-    if busy {
-        return Ok(c.number(f64::from(answers::SET_SERVERS_PENDING)));
-    }
-    let list = arg(c, args, 1);
-    let key = c.string_rooted("length");
-    let length = c.get_property_rooted(list, key)?;
-    let length = c.to_number(length)? as usize;
-    let mut servers = Vec::with_capacity(length);
-    for index in 0..length {
-        let key = c.string_rooted(&index.to_string());
-        let entry = c.get_property_rooted(list, key)?;
-        let mut parts = [0.0, 0.0];
-        let mut address = String::new();
-        for (slot, name) in ["0", "1", "2"].into_iter().enumerate() {
-            let key = c.string_rooted(name);
-            let value = c.get_property_rooted(entry, key)?;
-            match slot {
-                1 => address = c.to_string(value)?,
-                _ => parts[slot / 2] = c.to_number(value)?,
-            }
-        }
-        let [family, port] = parts;
-        let parsed = system::parse_ip(&address).filter(|parsed| match family as i32 {
-            FAMILY_IPV4 => parsed.is_ipv4(),
-            _ => parsed.is_ipv6(),
-        });
-        let Some(address) = parsed else {
-            return Ok(c.number(Status::BadStr as i32 as f64));
-        };
-        servers.push(transport::Server {
-            address,
-            port: port as u16,
-        });
-    }
-    with_channel(c, args, |config| config.servers = servers)?;
-    Ok(c.number(0.0))
-}
-
-/// `setLocalAddress(primary[, secondary])`: one address per family; a missing family
-/// binds to any address.
-pub(crate) fn set_local_address(
-    c: &mut Context<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let primary = text(c, args, 1)?;
-    let Some(primary) = system::parse_ip(&primary) else {
-        return Err(throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::INVALID_ARG_VALUE,
-            "Invalid IP address.",
-        ));
-    };
-    let secondary = arg(c, args, 2);
-    let secondary = if c.rooted_value(secondary).is_some_and(Value::is_undefined) {
-        None
-    } else {
-        let text = c.to_string(secondary)?;
-        match system::parse_ip(&text) {
-            Some(address) if address.is_ipv4() == primary.is_ipv4() => {
-                let message = if primary.is_ipv4() {
-                    "Cannot specify two IPv4 addresses."
-                } else {
-                    "Cannot specify two IPv6 addresses."
-                };
-                return Err(throw_plain_coded(
-                    c,
-                    Plain::TypeError,
-                    crate::modules::codes::INVALID_ARG_VALUE,
-                    message,
-                ));
-            }
-            Some(address) => Some(address),
-            None => {
-                return Err(throw_plain_coded(
-                    c,
-                    Plain::TypeError,
-                    crate::modules::codes::INVALID_ARG_VALUE,
-                    "Invalid IP address.",
-                ));
-            }
-        }
-    };
-    with_channel(c, args, |config| {
-        config.local_v4 = None;
-        config.local_v6 = None;
-        for address in [Some(primary), secondary].into_iter().flatten() {
-            match address {
-                IpAddr::V4(address) => config.local_v4 = Some(address),
-                IpAddr::V6(address) => config.local_v6 = Some(address),
-            }
-        }
-    })?;
-    Ok(c.undefined())
-}
-
 /// `cancel()`: every in-flight query on the channel completes with ECANCELLED; their
 /// exchanges finish unobserved.
 pub(crate) fn cancel(
@@ -734,35 +444,4 @@ pub(crate) fn cancel(
         );
     }
     Ok(c.undefined())
-}
-
-impl State {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
-        let Self {
-            next_id,
-            pending,
-            channels,
-            completions,
-        } = self;
-        require_quiescent(
-            pending.is_empty()
-                && channels.is_empty()
-                && completions
-                    .lock()
-                    .is_ok_and(|completions| completions.is_empty()),
-            "a DNS channel",
-        )?;
-        next_id.write(writer)
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        self.next_id = crate::host::startup_snapshot::HostSnap::read(reader)?;
-        Ok(())
-    }
 }

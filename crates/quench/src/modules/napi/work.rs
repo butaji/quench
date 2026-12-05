@@ -1,17 +1,18 @@
-//! Asynchronous Node-API: async work on the shared pool, thread-safe functions, promises
-//! and the event-loop source that delivers their completions on the VM thread.
+//! Asynchronous Node-API: async work on the shared pool and the event-loop source that
+//! delivers the completions of work and thread-safe functions on the VM thread.
 //!
 //! Other threads never touch the VM. They append `Event`s to their environment's queue;
 //! the event loop's `poll` drains them through the `napiDrain` operation, one addon entry
 //! per event, so each completion runs with its own handle scope and exception routing.
 
-use super::abi::{Finalize, node_api};
-use super::functions::{call, callable};
+use super::abi::node_api;
+use super::functions::call;
 use super::lifecycle::{Finalizer, collected, finalize};
-use super::{Context, ENVS, Env, NULL_VALUE, NapiValue, Status, Thrown, api, enter, js_api, out};
+use super::threadsafe::{ThreadsafeFunction, run_threadsafe};
+use super::{Context, ENVS, Env, NULL_VALUE, NapiValue, Status, api, enter, js_api, out};
 use crate::host::NodeHost;
 use quench_runtime::{RootId, RootedError};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 #[cfg(not(target_os = "linux"))]
@@ -22,11 +23,11 @@ use std::os::fd::RawFd;
 #[cfg(not(target_os = "linux"))]
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 
 type Execute = unsafe extern "C" fn(*mut Env, *mut c_void);
 type Complete = unsafe extern "C" fn(*mut Env, Status, *mut c_void);
-type CallJs = unsafe extern "C" fn(*mut Env, NapiValue, *mut c_void, *mut c_void);
+pub(super) type CallJs = unsafe extern "C" fn(*mut Env, NapiValue, *mut c_void, *mut c_void);
 
 /// Work delivered to the VM thread.
 pub(crate) enum Event {
@@ -39,7 +40,7 @@ pub(crate) enum Event {
 // dereferences them, after the producing thread has published its writes via the lock.
 unsafe impl Send for Event {}
 
-type Events = Arc<EventQueue>;
+pub(super) type Events = Arc<EventQueue>;
 
 pub(super) struct EventQueue {
     pub(super) queue: Mutex<VecDeque<Event>>,
@@ -257,97 +258,6 @@ struct SendWork(*mut AsyncWork);
 // SAFETY: the item outlives its execution; the pool thread only runs `execute`.
 unsafe impl Send for SendWork {}
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Lifecycle {
-    Open,
-    Closed { aborted: bool },
-}
-
-/// Queue state shared with producer threads.
-struct ThreadsafeState {
-    queue: VecDeque<usize>,
-    threads: usize,
-    lifecycle: Lifecycle,
-    /// A wake event is queued and not yet drained.
-    signalled: bool,
-}
-
-pub(crate) struct ThreadsafeFunction {
-    env: *mut Env,
-    function: Cell<Option<RootId>>,
-    context: *mut c_void,
-    call_js: Option<CallJs>,
-    finalize: Finalizer,
-    max_queue: usize,
-    state: Mutex<ThreadsafeState>,
-    space: Condvar,
-    referenced: Cell<bool>,
-    events: Events,
-}
-
-impl ThreadsafeFunction {
-    fn lock(&self) -> std::sync::MutexGuard<'_, ThreadsafeState> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn signal(&self, state: &mut ThreadsafeState) {
-        if !state.signalled {
-            state.signalled = true;
-            push(
-                &self.events,
-                Event::Threadsafe((self as *const Self).cast_mut()),
-            );
-        }
-    }
-}
-
-fn threadsafe<'a>(function: *mut ThreadsafeFunction) -> Result<&'a ThreadsafeFunction, Status> {
-    // SAFETY: a thread-safe function lives until its finalization on the VM thread, which
-    // Node-API callers must not race (they hold a thread count until releasing it).
-    unsafe { function.as_ref() }.ok_or(Status::InvalidArg)
-}
-
-/// A promise's resolving functions, retained until one settles it.
-pub(crate) struct Deferred {
-    resolve: RootId,
-    reject: RootId,
-}
-
-/// The executor of `napi_create_promise`: records the resolving functions in its data.
-pub(crate) fn promise_executor(
-    c: &mut Context<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let slots = c.host_function_data()?;
-    for (index, &function) in args.iter().take(2).enumerate() {
-        let key = c.number(index as f64);
-        c.set_property_rooted(slots, key, function, slots)?;
-    }
-    Ok(c.undefined())
-}
-
-fn settle(env: *mut Env, deferred: *mut Deferred, value: NapiValue, resolve: bool) -> Status {
-    js_api(env, |env, c| {
-        if deferred.is_null() {
-            return Err(Status::InvalidArg);
-        }
-        let value = env.value(value)?;
-        // SAFETY: a deferred is settled once, which ends its lifetime.
-        let deferred = unsafe { Box::from_raw(deferred) };
-        let function = if resolve {
-            deferred.resolve
-        } else {
-            deferred.reject
-        };
-        let undefined = c.undefined();
-        let result = c.call_rooted(function, undefined, &[value]);
-        c.release_root(deferred.resolve);
-        c.release_root(deferred.reject);
-        result.napi(env, c).map(drop)
-    })
-}
-
 /// Raise `error` as an uncaught exception from the event loop, as Node's
 /// `napi_fatal_exception` does.
 pub(super) fn report_uncaught(env: &Env, c: &mut Context<'_>, error: RootId) {
@@ -421,137 +331,6 @@ node_api! {
         })
     }
 
-    fn napi_create_threadsafe_function(env: *mut Env, function: NapiValue, _resource: NapiValue, _name: NapiValue, max_queue: usize, threads: usize, finalize_data: *mut c_void, finalize_callback: Finalize, context: *mut c_void, call_js: Option<CallJs>, result: *mut *mut ThreadsafeFunction) -> Status {
-        api(env, |env, c| {
-            if threads == 0 {
-                return Err(Status::InvalidArg);
-            }
-            let function = if function.is_null() {
-                call_js.ok_or(Status::InvalidArg)?;
-                None
-            } else {
-                let function = callable(c, env.value(function)?)?;
-                Some(c.retain(function).napi(env, c)?)
-            };
-            let tsfn = Box::into_raw(Box::new(ThreadsafeFunction {
-                env: (env as *const Env).cast_mut(),
-                function: Cell::new(function),
-                context,
-                call_js,
-                finalize: Finalizer { callback: finalize_callback, data: finalize_data, hint: context },
-                max_queue,
-                state: Mutex::new(ThreadsafeState { queue: VecDeque::new(), threads, lifecycle: Lifecycle::Open, signalled: false }),
-                space: Condvar::new(),
-                referenced: Cell::new(true),
-                events: env.events.clone(),
-            }));
-            env.threadsafe_functions.borrow_mut().push(tsfn);
-            out(result, tsfn)
-        })
-    }
-
-    fn napi_get_threadsafe_function_context(function: *mut ThreadsafeFunction, result: *mut *mut c_void) -> Status {
-        match threadsafe(function) {
-            Ok(function) => out(result, function.context).err().unwrap_or(Status::Ok),
-            Err(status) => status,
-        }
-    }
-
-    fn napi_call_threadsafe_function(function: *mut ThreadsafeFunction, data: *mut c_void, blocking: i32) -> Status {
-        let Ok(function) = threadsafe(function) else { return Status::InvalidArg };
-        let mut state = function.lock();
-        loop {
-            if matches!(state.lifecycle, Lifecycle::Closed { .. }) || state.threads == 0 {
-                return Status::Closing;
-            }
-            if function.max_queue == 0 || state.queue.len() < function.max_queue {
-                break;
-            }
-            if blocking == 0 {
-                return Status::QueueFull;
-            }
-            state = function.space.wait(state).unwrap_or_else(|e| e.into_inner());
-        }
-        state.queue.push_back(data as usize);
-        function.signal(&mut state);
-        Status::Ok
-    }
-
-    fn napi_acquire_threadsafe_function(function: *mut ThreadsafeFunction) -> Status {
-        let Ok(function) = threadsafe(function) else { return Status::InvalidArg };
-        let mut state = function.lock();
-        if matches!(state.lifecycle, Lifecycle::Closed { .. }) {
-            return Status::Closing;
-        }
-        state.threads += 1;
-        Status::Ok
-    }
-
-    fn napi_release_threadsafe_function(function: *mut ThreadsafeFunction, mode: i32) -> Status {
-        let Ok(function) = threadsafe(function) else { return Status::InvalidArg };
-        let mut state = function.lock();
-        if state.threads == 0 {
-            return Status::InvalidArg;
-        }
-        state.threads -= 1;
-        // napi_tsfn_abort (1) closes the function at once and refuses further calls.
-        if mode == 1 {
-            state.lifecycle = Lifecycle::Closed { aborted: true };
-        } else if state.threads == 0 && state.lifecycle == Lifecycle::Open {
-            state.lifecycle = Lifecycle::Closed { aborted: false };
-        }
-        if matches!(state.lifecycle, Lifecycle::Closed { .. }) {
-            function.space.notify_all();
-            function.signal(&mut state);
-        }
-        Status::Ok
-    }
-
-    fn napi_ref_threadsafe_function(env: *mut Env, function: *mut ThreadsafeFunction) -> Status {
-        api(env, |_, _| threadsafe(function).map(|function| function.referenced.set(true)))
-    }
-
-    fn napi_unref_threadsafe_function(env: *mut Env, function: *mut ThreadsafeFunction) -> Status {
-        api(env, |_, _| threadsafe(function).map(|function| function.referenced.set(false)))
-    }
-
-    fn napi_create_promise(env: *mut Env, deferred: *mut *mut Deferred, promise: *mut NapiValue) -> Status {
-        js_api(env, |env, c| {
-            if deferred.is_null() || promise.is_null() {
-                return Err(Status::InvalidArg);
-            }
-            let constructor = super::objects::intrinsic(env, c, &["Promise"])?;
-            let slots = c.array_rooted(&[]).napi(env, c)?;
-            let operation = crate::host::shared_vm::operation!("napiPromiseExecutor");
-            let executor = c.host_function_with_data(operation, slots).napi(env, c)?;
-            let created = c.construct_rooted(constructor, constructor, &[executor]).napi(env, c)?;
-            let mut functions = [None, None];
-            for (index, slot) in functions.iter_mut().enumerate() {
-                let key = c.number(index as f64);
-                let function = c.get_property_rooted(slots, key).napi(env, c)?;
-                *slot = Some(c.retain(function).napi(env, c)?);
-            }
-            let [Some(resolve), Some(reject)] = functions else { return Err(Status::GenericFailure) };
-            out(deferred, Box::into_raw(Box::new(Deferred { resolve, reject })))?;
-            out(promise, env.handle(created))
-        })
-    }
-
-    fn napi_resolve_deferred(env: *mut Env, deferred: *mut Deferred, value: NapiValue) -> Status {
-        settle(env, deferred, value, true)
-    }
-
-    fn napi_reject_deferred(env: *mut Env, deferred: *mut Deferred, value: NapiValue) -> Status {
-        settle(env, deferred, value, false)
-    }
-
-    fn napi_is_promise(env: *mut Env, value: NapiValue, result: *mut bool) -> Status {
-        api(env, |env, c| {
-            let value = env.value(value)?;
-            out(result, c.is_promise_rooted(value).napi(env, c)?)
-        })
-    }
-
     fn napi_make_callback(env: *mut Env, _context: *mut c_void, receiver: NapiValue, function: NapiValue, argc: usize, argv: *const NapiValue, result: *mut NapiValue) -> Status {
         js_api(env, |env, c| call(env, c, receiver, function, argc, argv, result))
     }
@@ -563,87 +342,6 @@ node_api! {
     fn napi_async_destroy(env: *mut Env, _context: *mut c_void) -> Status {
         api(env, |_, _| Ok(()))
     }
-}
-
-/// Deliver one thread-safe function's queued calls; finalize it once closed and empty.
-fn run_threadsafe(
-    c: &mut Context<'_>,
-    function: *mut ThreadsafeFunction,
-) -> Result<(), RootedError> {
-    // SAFETY: wake events name live functions; finalization removes them from delivery.
-    let tsfn = unsafe { &*function };
-    let (items, finished, aborted) = {
-        let mut state = tsfn.lock();
-        state.signalled = false;
-        let items: Vec<usize> = state.queue.drain(..).collect();
-        tsfn.space.notify_all();
-        let (finished, aborted) = match state.lifecycle {
-            Lifecycle::Open => (false, false),
-            Lifecycle::Closed { aborted } => (true, aborted),
-        };
-        (items, finished, aborted)
-    };
-    let mut items = items.into_iter();
-    if !aborted {
-        for data in items.by_ref() {
-            let target = tsfn.function.get();
-            enter(c, tsfn.env, |env| {
-                // SAFETY: the environment is live; `with_current` accesses the context `enter` published.
-                let env_ref = unsafe { &*env };
-                let Some(handle) = super::with_current(|c| {
-                    target
-                        .and_then(|target| c.scope_root(target))
-                        .map_or(NULL_VALUE, |root| env_ref.handle(root))
-                }) else {
-                    return NULL_VALUE;
-                };
-                match tsfn.call_js {
-                    // SAFETY: the addon's marshaller receives its context and queued data.
-                    Some(call_js) => unsafe {
-                        call_js(env, handle, tsfn.context, data as *mut c_void)
-                    },
-                    None => {
-                        let undef = super::with_current(|c| env_ref.handle(c.undefined()))
-                            .unwrap_or(NULL_VALUE);
-                        // SAFETY: calling the stored function with handles of this scope.
-                        let (argv, out) = (std::ptr::null(), std::ptr::null_mut());
-                        unsafe {
-                            super::functions::napi_call_function(env, undef, handle, 0, argv, out)
-                        };
-                    }
-                }
-                NULL_VALUE
-            })?;
-        }
-    }
-    if !finished {
-        return Ok(());
-    }
-    // Node hands undelivered items to call_js without an environment so they can be freed.
-    if let Some(call_js) = tsfn.call_js {
-        for data in items {
-            unsafe {
-                call_js(
-                    std::ptr::null_mut(),
-                    NULL_VALUE,
-                    tsfn.context,
-                    data as *mut c_void,
-                )
-            };
-        }
-    }
-    // SAFETY: environments are leaked at creation.
-    let env = unsafe { &*tsfn.env };
-    env.threadsafe_functions
-        .borrow_mut()
-        .retain(|&candidate| candidate != function);
-    let result = finalize(c, tsfn.env, tsfn.finalize);
-    if let Some(root) = tsfn.function.take() {
-        c.release_root(root);
-    }
-    // SAFETY: closed and removed from delivery; no producer may use it after release.
-    drop(unsafe { Box::from_raw(function) });
-    result
 }
 
 fn next_event() -> Option<(*mut Env, Event)> {

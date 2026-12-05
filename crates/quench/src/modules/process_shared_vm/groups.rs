@@ -275,24 +275,7 @@ pub(crate) fn getgroups(
 ) -> Result<RootId, RootedError> {
     #[cfg(unix)]
     {
-        let query = || {
-            let count = unsafe { libc::getgroups(0, std::ptr::null_mut()) };
-            if count < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            let mut groups = vec![0 as libc::gid_t; count as usize];
-            let count = unsafe { libc::getgroups(count, groups.as_mut_ptr()) };
-            if count < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            groups.truncate(count as usize);
-            let effective = unsafe { libc::getegid() };
-            if !groups.contains(&effective) {
-                groups.push(effective);
-            }
-            Ok(groups)
-        };
-        match query() {
+        match supplementary_groups() {
             Ok(groups) => {
                 let values = groups
                     .into_iter()
@@ -300,21 +283,47 @@ pub(crate) fn getgroups(
                     .collect::<Vec<_>>();
                 context.array_rooted(&values)
             }
-            Err(error) => {
-                let errno = error.raw_os_error().unwrap_or(libc::EIO);
-                let code =
-                    super::super::util_system_error_shared_vm::system_error_name(-f64::from(errno));
-                let error = context.error_rooted(&format!("getgroups {code}"))?;
-                let number = context.number(-f64::from(errno));
-                install(context, error, "errno", number)?;
-                let code = context.string_rooted(&code);
-                install(context, error, "code", code)?;
-                let syscall = context.string_rooted("getgroups");
-                install(context, error, "syscall", syscall)?;
-                Err(context.throw(error))
-            }
+            Err(error) => getgroups_failure(context, error),
         }
     }
     #[cfg(not(unix))]
     context.array_rooted(&[])
+}
+
+/// The process's supplementary groups, with its effective group added when absent.
+#[cfg(unix)]
+fn supplementary_groups() -> Result<Vec<libc::gid_t>, std::io::Error> {
+    let count = unsafe { libc::getgroups(0, std::ptr::null_mut()) };
+    if count < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut groups = vec![0 as libc::gid_t; count as usize];
+    let count = unsafe { libc::getgroups(count, groups.as_mut_ptr()) };
+    if count < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    groups.truncate(count as usize);
+    let effective = unsafe { libc::getegid() };
+    if !groups.contains(&effective) {
+        groups.push(effective);
+    }
+    Ok(groups)
+}
+
+/// The `getgroups` system error, installed on the thrown error with its errno and code.
+#[cfg(unix)]
+fn getgroups_failure(
+    context: &mut NativeContext<'_>,
+    error: std::io::Error,
+) -> Result<RootId, RootedError> {
+    let errno = error.raw_os_error().unwrap_or(libc::EIO);
+    let code = super::super::util_system_error_shared_vm::system_error_name(-f64::from(errno));
+    let error = context.error_rooted(&format!("getgroups {code}"))?;
+    let number = context.number(-f64::from(errno));
+    install(context, error, "errno", number)?;
+    let code = context.string_rooted(&code);
+    install(context, error, "code", code)?;
+    let syscall = context.string_rooted("getgroups");
+    install(context, error, "syscall", syscall)?;
+    Err(context.throw(error))
 }

@@ -2,6 +2,8 @@
 //! generator functions over an event source; `spec` and `lcov` are Transform classes.
 //! Each renders events through [`Reporter`], one at a time, as Node's reporters do.
 use super::report::{Directive, Kind, Reporter, Style, TestReport};
+#[path = "reporters_event.rs"]
+mod event;
 #[path = "reporters_failure.rs"]
 mod failure_text;
 use crate::host::shared_vm::commonjs::{cached_native_binding, stream_module};
@@ -10,6 +12,7 @@ use crate::modules::host_members::{
 };
 use crate::modules::js::{Context, Outcome, get, is_undefined, put};
 use crate::modules::stream_shared_vm::inherit;
+use event::{feed, parse};
 use quench_runtime::{RootId, RootedError};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -57,60 +60,65 @@ members!(
     ]
 );
 
-/// One test event, as the reporter consumes it.
-enum Event {
-    Report(TestReport),
-    Subtest { nesting: usize, name: String },
-    Plan { nesting: usize, count: f64 },
-    Diagnostic { nesting: usize, message: String },
-    Output(String),
-    Ignored,
-}
-
 /// The `node:test/reporters` builtin, its exports built once.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     cached_native_binding(c, "\0node:test/reporters", |c| {
         let stream = stream_module(c)?;
         let transform = get(c, stream, "Transform")?;
-        let spec = transform_class(
-            c,
-            Member::SpecConstruct,
-            "SpecReporter",
-            transform,
-            &[
-                ("_transform", Member::SpecTransform),
-                ("_flush", Member::SpecFlush),
-            ],
-        )?;
-        let lcov = transform_class(
-            c,
-            Member::LcovConstruct,
-            "LcovReporter",
-            transform,
-            &[("_transform", Member::LcovTransform)],
-        )?;
-        let instance = c.construct_rooted(lcov, lcov, &[])?;
+        let spec = spec_class(c, transform)?;
+        let lcov = lcov_instance(c, transform)?;
         let dot = function(c, Member::Dot, "dot", &[])?;
         let junit = function(c, Member::Junit, "junit", &[])?;
         let tap = function(c, Member::Tap, "tap", &[])?;
         let members = [
             ("dot", dot),
             ("junit", junit),
-            ("lcov", instance),
+            ("lcov", lcov),
             ("spec", spec),
             ("tap", tap),
         ];
-        let default = c.object_rooted()?;
-        for (name, value) in members {
-            put(c, default, name, value)?;
-        }
-        let exports = c.object_rooted()?;
-        put(c, exports, "default", default)?;
-        for (name, value) in members {
-            put(c, exports, name, value)?;
-        }
-        Ok(exports)
+        exports_object(c, members)
     })
+}
+
+/// The `SpecReporter` Transform class: `_transform` and `_flush` formatting events.
+fn spec_class(c: &mut Context<'_>, transform: RootId) -> Outcome {
+    transform_class(
+        c,
+        Member::SpecConstruct,
+        "SpecReporter",
+        transform,
+        &[
+            ("_transform", Member::SpecTransform),
+            ("_flush", Member::SpecFlush),
+        ],
+    )
+}
+
+/// The `lcov` instance: a `LcovReporter` Transform whose `_transform` reacts to nothing.
+fn lcov_instance(c: &mut Context<'_>, transform: RootId) -> Outcome {
+    let lcov = transform_class(
+        c,
+        Member::LcovConstruct,
+        "LcovReporter",
+        transform,
+        &[("_transform", Member::LcovTransform)],
+    )?;
+    c.construct_rooted(lcov, lcov, &[])
+}
+
+/// The module's exports: each reporter under its name, and under `default` too.
+fn exports_object(c: &mut Context<'_>, members: [(&str, RootId); 5]) -> Outcome {
+    let default = c.object_rooted()?;
+    for (name, value) in members {
+        put(c, default, name, value)?;
+    }
+    let exports = c.object_rooted()?;
+    put(c, exports, "default", default)?;
+    for (name, value) in members {
+        put(c, exports, name, value)?;
+    }
+    Ok(exports)
 }
 
 /// Dispatches a call of any `Member` function: the exports and Transform classes here, the
@@ -382,108 +390,6 @@ fn reject(c: &mut Context<'_>, reason: RootId) -> Outcome {
 fn then(c: &mut Context<'_>, promise: RootId, handler: RootId) -> Outcome {
     let method = get(c, promise, "then")?;
     c.call_rooted(method, promise, &[handler])
-}
-
-fn parse(c: &mut Context<'_>, event: RootId) -> Result<Event, RootedError> {
-    if !c.is_object_rooted(event)? {
-        return Ok(Event::Ignored);
-    }
-    let kind = text_of(c, event, "type")?.unwrap_or_default();
-    let data = get(c, event, "data")?;
-    if !c.is_object_rooted(data)? {
-        return Ok(Event::Ignored);
-    }
-    let nesting = number_of(c, data, "nesting")?.unwrap_or(0.0) as usize;
-    Ok(match kind.as_str() {
-        "test:pass" => Event::Report(report(c, data, true, nesting)?),
-        "test:fail" => Event::Report(report(c, data, false, nesting)?),
-        "test:start" => Event::Subtest {
-            nesting,
-            name: text_of(c, data, "name")?.unwrap_or_default(),
-        },
-        "test:plan" => Event::Plan {
-            nesting,
-            count: number_of(c, data, "count")?.unwrap_or(0.0),
-        },
-        "test:diagnostic" => Event::Diagnostic {
-            nesting,
-            message: text_of(c, data, "message")?.unwrap_or_default(),
-        },
-        "test:stdout" | "test:stderr" => {
-            Event::Output(text_of(c, data, "message")?.unwrap_or_default())
-        }
-        _ => Event::Ignored,
-    })
-}
-
-/// A `test:pass` or `test:fail` event's data as a completed report.
-fn report(
-    c: &mut Context<'_>,
-    data: RootId,
-    passed: bool,
-    nesting: usize,
-) -> Result<TestReport, RootedError> {
-    let details = get(c, data, "details")?;
-    let has_details = c.is_object_rooted(details)?;
-    let duration_ms = if has_details {
-        number_of(c, details, "duration_ms")?.unwrap_or(0.0)
-    } else {
-        0.0
-    };
-    let suite = has_details && text_of(c, details, "type")?.as_deref() == Some("suite");
-    let error = if has_details {
-        get(c, details, "error")?
-    } else {
-        c.undefined()
-    };
-    let failure = if !passed && c.is_object_rooted(error)? {
-        Some(failure_text::failure(c, error)?)
-    } else {
-        None
-    };
-    Ok(TestReport {
-        name: text_of(c, data, "name")?.unwrap_or_default(),
-        nesting,
-        number: number_of(c, data, "testNumber")?.unwrap_or(0.0) as usize,
-        kind: if suite { Kind::Suite } else { Kind::Test },
-        directive: directive(c, data)?,
-        passed,
-        cancelled: false,
-        duration_ms,
-        location: None,
-        failure,
-        children: Vec::new(),
-        diagnostics: Vec::new(),
-    })
-}
-
-/// The `skip` or `todo` option: its message, or empty for `true`.
-fn directive(c: &mut Context<'_>, data: RootId) -> Result<Option<Directive>, RootedError> {
-    for name in ["skip", "todo"] {
-        let value = get(c, data, name)?;
-        if !c.truthy_rooted(value)? {
-            continue;
-        }
-        let message = c.string_text(value)?.unwrap_or_default();
-        return Ok(Some(if name == "skip" {
-            Directive::Skip(message)
-        } else {
-            Directive::Todo(message)
-        }));
-    }
-    Ok(None)
-}
-
-/// Routes an event to the reporter's formatting for it.
-fn feed(reporter: &mut Reporter, event: Event) -> String {
-    match event {
-        Event::Report(report) => reporter.event(&report),
-        Event::Subtest { nesting, name } => reporter.subtest(nesting, &name),
-        Event::Plan { nesting, count } => reporter.plan(nesting, count),
-        Event::Diagnostic { nesting, message } => reporter.diagnostic(nesting, &message),
-        Event::Output(text) => reporter.output(&text),
-        Event::Ignored => String::new(),
-    }
 }
 
 fn register(reporter: Reporter) -> u64 {

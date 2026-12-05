@@ -221,6 +221,22 @@ fn check_observables_case(
         .join(format!("observables.{extension}"));
     write_observables_entry(&entry, source, extension);
     let expected = run_node_observables(&entry, &directory, profile, extension);
+    let expected_value = observables_oracle_value(&expected);
+    let binary = directory.join(format!("{profile}-{extension}"));
+    let report = directory.join(format!("{profile}-{extension}.json"));
+    compile_observables(&entry, &sdk, &binary, &report, profile, extension);
+    fs::remove_dir_all(&sources).unwrap();
+    let actual = run_observables_native(&binary, &directory, &expected, profile, extension);
+    let value: serde_json::Value = serde_json::from_slice(&actual.stdout).unwrap();
+    assert_eq!(value, expected_value, "{profile}/{extension}");
+    assert_native_observables_report(&report, &binary);
+    eprintln!(
+        "framework complete observables ({profile}/{extension}) matched Node after source removal: {}",
+        binary.display()
+    );
+}
+
+fn observables_oracle_value(expected: &std::process::Output) -> serde_json::Value {
     let expected_value: serde_json::Value = serde_json::from_slice(&expected.stdout).unwrap();
     assert_eq!(expected_value["type"], "string");
     assert_eq!(expected_value["thrown"]["same"], true);
@@ -230,20 +246,14 @@ fn check_observables_case(
             .unwrap()
             .contains("&lt;&amp;&gt;")
     );
-    let binary = directory.join(format!("{profile}-{extension}"));
-    let report = directory.join(format!("{profile}-{extension}.json"));
-    compile_observables(&entry, &sdk, &binary, &report, profile, extension);
-    fs::remove_dir_all(&sources).unwrap();
-    let actual = run_observables_native(&binary, &directory, &expected, profile, extension);
-    let value: serde_json::Value = serde_json::from_slice(&actual.stdout).unwrap();
-    assert_eq!(value, expected_value, "{profile}/{extension}");
-    let report: serde_json::Value = serde_json::from_slice(&fs::read(&report).unwrap()).unwrap();
-    assert_reduced_payload(&report, &binary);
+    expected_value
+}
+
+fn assert_native_observables_report(report: &std::path::PathBuf, binary: &std::path::PathBuf) {
+    use std::fs;
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+    assert_reduced_payload(&report, binary);
     assert_eq!(report["execution_mode"], "native_only");
     assert_eq!(report["source_compilation"], false);
     assert_eq!(report["bytecode_interpreter"], false);
-    eprintln!(
-        "framework complete observables ({profile}/{extension}) matched Node after source removal: {}",
-        binary.display()
-    );
 }

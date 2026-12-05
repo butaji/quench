@@ -310,6 +310,9 @@ pub(crate) unsafe fn resume_fault(_context: *mut u8, _error: usize) -> bool {
     false
 }
 
+/// The word of an error record that holds the length of its message (after the class and the message's bytes).
+const RECORD_LENGTH_WORD: usize = 2;
+
 /// An error record's class name and message (`ERROR_WORDS`).
 ///
 /// # Safety
@@ -319,7 +322,7 @@ pub(crate) unsafe fn describe(error: usize) -> (&'static [u8], &'static [u8]) {
     unsafe {
         let words = error as *const usize;
         let name = ERROR_NAMES.get(*words).copied().unwrap_or(ERROR_NAMES[0]);
-        let (bytes, length) = (*words.add(1) as *const u8, *words.add(2));
+        let (bytes, length) = (*words.add(1) as *const u8, *words.add(RECORD_LENGTH_WORD));
         let message = if bytes.is_null() {
             &[][..]
         } else {

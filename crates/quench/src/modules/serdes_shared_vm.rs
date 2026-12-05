@@ -18,6 +18,19 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+#[path = "serdes_shared_vm/ops.rs"]
+mod ops;
+#[path = "serdes_shared_vm/views.rs"]
+mod views;
+
+pub(crate) use ops::{
+    read_double, read_header, read_raw_bytes, read_uint32, read_uint64, read_value,
+    receive_array_buffer, release_buffer, transfer_array_buffer, treat_views_as_host_objects,
+    wire_format_version, write_double, write_header, write_raw_bytes, write_uint32, write_uint64,
+    write_value,
+};
+pub(crate) use views::{read_view, view_bytes, write_view};
+
 /// One serializer: the runtime state, absent while a `writeValue` runs, and its output.
 struct SerializerEntry {
     identity: HostWeakRoot,
@@ -123,270 +136,7 @@ fn method(
     Ok(c.is_callable_rooted(value)?.then_some(value))
 }
 
-/// `SerializerContext` as V8's delegate.
-struct ScriptedSerializer {
-    receiver: RootId,
-}
-
-impl SerializerDelegate for ScriptedSerializer {
-    fn write_host_object(
-        &mut self,
-        c: &mut Context<'_>,
-        _: &WireOutput,
-        object: RootId,
-    ) -> Result<Option<RootId>, RootedError> {
-        match method(c, self.receiver, "_writeHostObject")? {
-            Some(write) => c.call_rooted(write, self.receiver, &[object]).map(|_| None),
-            // V8's default delegate.
-            None => {
-                let message = format!(
-                    "{} could not be cloned.",
-                    c.clone_description_rooted(object)
-                );
-                Err(throw_error(c, &message))
-            }
-        }
-    }
-
-    fn shared_array_buffer_id(
-        &mut self,
-        c: &mut Context<'_>,
-        buffer: RootId,
-    ) -> Result<u32, RootedError> {
-        match method(c, self.receiver, "_getSharedArrayBufferId")? {
-            Some(get) => {
-                let id = c.call_rooted(get, self.receiver, &[buffer])?;
-                uint32(c, id)
-            }
-            None => {
-                let message = format!(
-                    "{} could not be cloned.",
-                    c.clone_description_rooted(buffer)
-                );
-                Err(throw_error(c, &message))
-            }
-        }
-    }
-
-    fn data_clone_error(&mut self, c: &mut Context<'_>, message: &str) -> RootedError {
-        let message = c.string_rooted(message);
-        let error = method(c, self.receiver, "_getDataCloneError")
-            .and_then(|get| {
-                get.ok_or_else(|| RootedError::host("_getDataCloneError is not a function"))
-            })
-            .and_then(|get| c.call_rooted(get, self.receiver, &[message]));
-        match error {
-            Ok(error) => c.throw(error),
-            Err(error) => error,
-        }
-    }
-}
-
-/// `DeserializerContext` as V8's delegate.
-struct ScriptedDeserializer {
-    receiver: RootId,
-}
-
 pub(crate) use quench_runtime::DESERIALIZATION_ERROR;
-
-impl DeserializerDelegate for ScriptedDeserializer {
-    fn read_host_object(
-        &mut self,
-        c: &mut Context<'_>,
-        _: &SharedWireInput,
-    ) -> Result<HostObjectRead<RootId>, RootedError> {
-        let Some(read) = method(c, self.receiver, "_readHostObject")? else {
-            return Err(throw_error(c, DESERIALIZATION_ERROR));
-        };
-        let object = c.call_rooted(read, self.receiver, &[])?;
-        let is_object = c.rooted_value(object).is_some_and(|value| value.is_heap())
-            && c.string_text(object)?.is_none();
-        if !is_object {
-            let error = c.type_error_rooted("readHostObject must return an object")?;
-            return Err(c.throw(error));
-        }
-        Ok(HostObjectRead::Object(object))
-    }
-
-    fn shared_array_buffer(&mut self, c: &mut Context<'_>, _: u32) -> Result<RootId, RootedError> {
-        Err(throw_error(c, DESERIALIZATION_ERROR))
-    }
-}
-
-/// A view class lib/v8.js serializes as a host object: its index on the wire, its element
-/// size and its global constructor.
-pub(crate) struct ViewType {
-    brand: BuiltinBrand,
-    index: u32,
-    element_size: usize,
-    constructor: &'static str,
-}
-
-/// lib/v8.js `arrayBufferViewTypes`; a Node Buffer travels under `BUFFER_INDEX`.
-const VIEW_TYPES: [ViewType; 13] = [
-    ViewType {
-        brand: BuiltinBrand::Int8Array,
-        index: 0,
-        element_size: 1,
-        constructor: "Int8Array",
-    },
-    ViewType {
-        brand: BuiltinBrand::Uint8Array,
-        index: 1,
-        element_size: 1,
-        constructor: "Uint8Array",
-    },
-    ViewType {
-        brand: BuiltinBrand::Uint8ClampedArray,
-        index: 2,
-        element_size: 1,
-        constructor: "Uint8ClampedArray",
-    },
-    ViewType {
-        brand: BuiltinBrand::Int16Array,
-        index: 3,
-        element_size: 2,
-        constructor: "Int16Array",
-    },
-    ViewType {
-        brand: BuiltinBrand::Uint16Array,
-        index: 4,
-        element_size: 2,
-        constructor: "Uint16Array",
-    },
-    ViewType {
-        brand: BuiltinBrand::Int32Array,
-        index: 5,
-        element_size: 4,
-        constructor: "Int32Array",
-    },
-    ViewType {
-        brand: BuiltinBrand::Uint32Array,
-        index: 6,
-        element_size: 4,
-        constructor: "Uint32Array",
-    },
-    ViewType {
-        brand: BuiltinBrand::Float32Array,
-        index: 7,
-        element_size: 4,
-        constructor: "Float32Array",
-    },
-    ViewType {
-        brand: BuiltinBrand::Float64Array,
-        index: 8,
-        element_size: 8,
-        constructor: "Float64Array",
-    },
-    ViewType {
-        brand: BuiltinBrand::DataView,
-        index: 9,
-        element_size: 1,
-        constructor: "DataView",
-    },
-    ViewType {
-        brand: BuiltinBrand::BigInt64Array,
-        index: 11,
-        element_size: 8,
-        constructor: "BigInt64Array",
-    },
-    ViewType {
-        brand: BuiltinBrand::BigUint64Array,
-        index: 12,
-        element_size: 8,
-        constructor: "BigUint64Array",
-    },
-    ViewType {
-        brand: BuiltinBrand::Float16Array,
-        index: 13,
-        element_size: 2,
-        constructor: "Float16Array",
-    },
-];
-pub(crate) const BUFFER_INDEX: u32 = 10;
-const BUFFER_ELEMENT_SIZE: usize = 1;
-
-/// Write `view` as lib/v8.js's `_writeHostObject` does: its wire index, byte length and
-/// bytes. `false`, writing nothing, when it is no view of a serializable class.
-pub(crate) fn write_view(
-    c: &mut Context<'_>,
-    output: &WireOutput,
-    view: RootId,
-) -> Result<bool, RootedError> {
-    let Some(storage) = c.buffer_storage_rooted(view)? else {
-        return Ok(false);
-    };
-    let key = c.string_rooted("constructor");
-    let constructor = c.get_property_rooted(view, key)?;
-    let buffer = crate::modules::buffer_shared_vm::fast_buffer(c)?;
-    let index = if c.same_value_rooted(constructor, buffer)? {
-        BUFFER_INDEX
-    } else {
-        match VIEW_TYPES
-            .iter()
-            .find(|view_type| view_type.brand == storage.kind)
-        {
-            Some(view_type) => view_type.index,
-            None => return Ok(false),
-        }
-    };
-    let bytes = c.view_bytes_rooted(view).unwrap_or_default();
-    quench_runtime::write_uint32(output, index);
-    quench_runtime::write_uint32(output, bytes.len() as u32);
-    quench_runtime::write_raw_bytes(output, &bytes);
-    Ok(true)
-}
-
-/// Read a view `write_view` wrote, as lib/v8.js's `_readHostObject` does. The input's
-/// bytes start at `base` in `buffer`: an aligned view shares them, a misaligned one gets
-/// a copy. `None` for an unknown class index.
-pub(crate) fn read_view(
-    c: &mut Context<'_>,
-    input: &SharedWireInput,
-    buffer: RootId,
-    base: usize,
-) -> Result<Option<RootId>, RootedError> {
-    let (index, byte_length) = {
-        let mut input = input.borrow_mut();
-        (input.read_uint32(), input.read_uint32())
-    };
-    let (Some(index), Some(byte_length)) = (index, byte_length) else {
-        return Err(throw_error(c, DESERIALIZATION_ERROR));
-    };
-    let (element_size, constructor) = if index == BUFFER_INDEX {
-        (
-            BUFFER_ELEMENT_SIZE,
-            crate::modules::buffer_shared_vm::fast_buffer_constructor(c)?,
-        )
-    } else {
-        let Some(view_type) = VIEW_TYPES.iter().find(|view_type| view_type.index == index) else {
-            return Ok(None);
-        };
-        let constructor = c.with_startup_intrinsics(|c| {
-            let global = c.global_root()?;
-            c.get_named_property_rooted(global, view_type.constructor)
-        })?;
-        (view_type.element_size, constructor)
-    };
-    let byte_length = byte_length as usize;
-    let Some(offset) = input.borrow_mut().read_raw(byte_length) else {
-        return Err(throw_error(c, DESERIALIZATION_ERROR));
-    };
-    let start = base + offset;
-    let (buffer, start) = if start.is_multiple_of(element_size) {
-        (buffer, start)
-    } else {
-        let bytes = c
-            .bytes_prefix_rooted(buffer, start + byte_length)
-            .unwrap_or_default();
-        let copy = c.uint8_array_rooted(&bytes[start.min(bytes.len())..])?;
-        (c.get_named_property_rooted(copy, "buffer")?, 0)
-    };
-    let start = c.number(start as f64);
-    let length = c.number((byte_length / element_size) as f64);
-    c.construct_rooted(constructor, constructor, &[buffer, start, length])
-        .map(Some)
-}
 
 /// The prototype methods of `Serializer` and `Deserializer`, in Node's order: `(name,
 /// operation)`.
@@ -547,22 +297,6 @@ pub(crate) fn deserializer(
     Ok(receiver)
 }
 
-/// The bytes of an ArrayBuffer view; none for any other value.
-pub(crate) fn view_bytes(
-    c: &mut Context<'_>,
-    value: RootId,
-) -> Result<Option<Vec<u8>>, RootedError> {
-    let storage = c.buffer_storage_rooted(value)?;
-    let is_view = storage.is_some_and(|storage| {
-        storage.kind != BuiltinBrand::ArrayBuffer && storage.kind != BuiltinBrand::SharedArrayBuffer
-    });
-    Ok(if is_view {
-        c.view_bytes_rooted(value)
-    } else {
-        None
-    })
-}
-
 /// Release what the handles of collected serializers and deserializers root.
 pub(crate) fn prune_collected(
     c: &mut Context<'_>,
@@ -570,44 +304,62 @@ pub(crate) fn prune_collected(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let shared = state(c);
-    let (serializers, deserializers) = {
-        let state = shared.borrow();
-        let dead = |identity: HostWeakRoot| !c.host_weak_root_is_live(identity);
-        let serializers: Vec<u64> = state
-            .serdes
-            .serializers
-            .iter()
-            .filter(|(_, entry)| dead(entry.identity))
-            .map(|(id, _)| *id)
-            .collect();
-        let deserializers: Vec<u64> = state
-            .serdes
-            .deserializers
-            .iter()
-            .filter(|(_, entry)| dead(entry.identity))
-            .map(|(id, _)| *id)
-            .collect();
-        (serializers, deserializers)
-    };
+    let (serializers, deserializers) = dead_handles(c, &shared.borrow());
     for id in serializers {
-        let entry = shared.borrow_mut().serdes.serializers.remove(&id);
-        if let Some(mut entry) = entry {
-            c.release_host_weak_root(entry.identity);
-            if let Some(serializer) = entry.serializer.as_mut() {
-                c.serializer_release(serializer);
-            }
-        }
+        release_serializer(c, &shared, id);
     }
     for id in deserializers {
-        let entry = shared.borrow_mut().serdes.deserializers.remove(&id);
-        if let Some(mut entry) = entry {
-            c.release_host_weak_root(entry.identity);
-            if let Some(deserializer) = entry.deserializer.as_mut() {
-                c.deserializer_release(deserializer);
-            }
-        }
+        release_deserializer(c, &shared, id);
     }
     Ok(c.undefined())
+}
+
+/// The handle ids of the serializers and deserializers whose objects were collected.
+fn dead_handles(c: &Context<'_>, table: &crate::host::SharedNodeState) -> (Vec<u64>, Vec<u64>) {
+    let dead = |identity: HostWeakRoot| !c.host_weak_root_is_live(identity);
+    let serializers = table
+        .serdes
+        .serializers
+        .iter()
+        .filter(|(_, entry)| dead(entry.identity))
+        .map(|(id, _)| *id)
+        .collect();
+    let deserializers = table
+        .serdes
+        .deserializers
+        .iter()
+        .filter(|(_, entry)| dead(entry.identity))
+        .map(|(id, _)| *id)
+        .collect();
+    (serializers, deserializers)
+}
+
+fn release_serializer(
+    c: &mut Context<'_>,
+    shared: &Rc<RefCell<crate::host::SharedNodeState>>,
+    id: u64,
+) {
+    let entry = shared.borrow_mut().serdes.serializers.remove(&id);
+    if let Some(mut entry) = entry {
+        c.release_host_weak_root(entry.identity);
+        if let Some(serializer) = entry.serializer.as_mut() {
+            c.serializer_release(serializer);
+        }
+    }
+}
+
+fn release_deserializer(
+    c: &mut Context<'_>,
+    shared: &Rc<RefCell<crate::host::SharedNodeState>>,
+    id: u64,
+) {
+    let entry = shared.borrow_mut().serdes.deserializers.remove(&id);
+    if let Some(mut entry) = entry {
+        c.release_host_weak_root(entry.identity);
+        if let Some(deserializer) = entry.deserializer.as_mut() {
+            c.deserializer_release(deserializer);
+        }
+    }
 }
 
 /// After a collection: release what collected handles root, through `serdesPrune`.
@@ -621,295 +373,6 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) -> Result<(
     runtime.release_root(prune);
     runtime.release_root(result?);
     Ok(())
-}
-
-/// Run `operation` with the handle's serializer taken out of the table, so hooks that
-/// re-enter the binding see it busy rather than borrowed.
-fn with_serializer<T>(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    operation: impl FnOnce(&mut Context<'_>, &mut ValueSerializer) -> Result<T, RootedError>,
-) -> Result<T, RootedError> {
-    let id = handle(c, receiver)?;
-    let taken = state(c)
-        .borrow_mut()
-        .serdes
-        .serializers
-        .get_mut(&id)
-        .and_then(|entry| entry.serializer.take());
-    let Some(mut serializer) = taken else {
-        return Err(throw_error(c, "Serializer is busy or released"));
-    };
-    let result = operation(c, &mut serializer);
-    match state(c).borrow_mut().serdes.serializers.get_mut(&id) {
-        Some(entry) => entry.serializer = Some(serializer),
-        None => drop(serializer),
-    }
-    result
-}
-
-fn with_deserializer<T>(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    operation: impl FnOnce(&mut Context<'_>, &mut ValueDeserializer) -> Result<T, RootedError>,
-) -> Result<T, RootedError> {
-    let id = handle(c, receiver)?;
-    let taken = state(c)
-        .borrow_mut()
-        .serdes
-        .deserializers
-        .get_mut(&id)
-        .and_then(|entry| entry.deserializer.take());
-    let Some(mut deserializer) = taken else {
-        return Err(throw_error(c, "Deserializer is busy or released"));
-    };
-    let result = operation(c, &mut deserializer);
-    match state(c).borrow_mut().serdes.deserializers.get_mut(&id) {
-        Some(entry) => entry.deserializer = Some(deserializer),
-        None => drop(deserializer),
-    }
-    result
-}
-
-pub(crate) fn write_header(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    with_serializer(c, receiver, |_, serializer| {
-        serializer.write_header();
-        Ok(())
-    })?;
-    Ok(c.undefined())
-}
-
-/// `writeValue(value)`: true once written; exceptions propagate.
-pub(crate) fn write_value(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let value = arg(c, args, 0);
-    with_serializer(c, receiver, |c, serializer| {
-        c.serializer_write_value(serializer, value, &mut ScriptedSerializer { receiver })
-    })?;
-    Ok(c.boolean(true))
-}
-
-/// `releaseBuffer()`: the bytes written so far as a Buffer; the serializer starts over.
-pub(crate) fn release_buffer(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    let output = serializer_output(c, receiver)?;
-    crate::modules::buffer_shared_vm::from_vec(c, output.take())
-}
-
-pub(crate) fn transfer_array_buffer(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let id = arg(c, args, 0);
-    let id = uint32(c, id)?;
-    let buffer = arg(c, args, 1);
-    let accepted = with_serializer(c, receiver, |c, serializer| {
-        c.serializer_transfer_array_buffer(serializer, id, buffer)
-    })?;
-    if !accepted {
-        return Err(throw_coded(
-            c,
-            ErrorClass::TypeError,
-            crate::modules::codes::INVALID_ARG_TYPE,
-            "arrayBuffer must be an ArrayBuffer",
-        ));
-    }
-    Ok(c.undefined())
-}
-
-pub(crate) fn write_uint32(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let output = serializer_output(c, receiver)?;
-    let value = arg(c, args, 0);
-    let value = uint32(c, value)?;
-    quench_runtime::write_uint32(&output, value);
-    Ok(c.undefined())
-}
-
-pub(crate) fn write_uint64(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let output = serializer_output(c, receiver)?;
-    let (hi, lo) = (arg(c, args, 0), arg(c, args, 1));
-    let (hi, lo) = (uint32(c, hi)?, uint32(c, lo)?);
-    quench_runtime::write_uint64(&output, (u64::from(hi) << u32::BITS) | u64::from(lo));
-    Ok(c.undefined())
-}
-
-pub(crate) fn write_double(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let output = serializer_output(c, receiver)?;
-    let value = arg(c, args, 0);
-    let value = c.to_number(value)?;
-    quench_runtime::write_double(&output, value);
-    Ok(c.undefined())
-}
-
-pub(crate) fn write_raw_bytes(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let output = serializer_output(c, receiver)?;
-    let view = arg(c, args, 0);
-    let Some(bytes) = view_bytes(c, view)? else {
-        return Err(throw_coded(
-            c,
-            ErrorClass::TypeError,
-            crate::modules::codes::INVALID_ARG_TYPE,
-            "source must be a TypedArray or a DataView",
-        ));
-    };
-    quench_runtime::write_raw_bytes(&output, &bytes);
-    Ok(c.undefined())
-}
-
-pub(crate) fn treat_views_as_host_objects(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let mode = arg(c, args, 0);
-    let mode = c.truthy_rooted(mode)?;
-    with_serializer(c, receiver, |_, serializer| {
-        serializer.set_treat_array_buffer_views_as_host_objects(mode);
-        Ok(())
-    })?;
-    Ok(c.undefined())
-}
-
-pub(crate) fn read_header(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    with_deserializer(c, receiver, |c, deserializer| {
-        c.deserializer_read_header(deserializer)
-    })?;
-    Ok(c.boolean(true))
-}
-
-pub(crate) fn read_value(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    with_deserializer(c, receiver, |c, deserializer| {
-        c.deserializer_read_value(deserializer, &mut ScriptedDeserializer { receiver })
-    })
-}
-
-pub(crate) fn receive_array_buffer(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let id = arg(c, args, 0);
-    let id = uint32(c, id)?;
-    let buffer = arg(c, args, 1);
-    let accepted = with_deserializer(c, receiver, |c, deserializer| {
-        c.deserializer_transfer_array_buffer(deserializer, id, buffer)
-    })?;
-    if !accepted {
-        return Err(throw_coded(
-            c,
-            ErrorClass::TypeError,
-            crate::modules::codes::INVALID_ARG_TYPE,
-            "arrayBuffer must be an ArrayBuffer or SharedArrayBuffer",
-        ));
-    }
-    Ok(c.undefined())
-}
-
-pub(crate) fn wire_format_version(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    let input = deserializer_input(c, receiver)?;
-    let version = input.borrow().version();
-    Ok(c.number(f64::from(version)))
-}
-
-pub(crate) fn read_uint32(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    let input = deserializer_input(c, receiver)?;
-    let value = input.borrow_mut().read_uint32();
-    match value {
-        Some(value) => Ok(c.number(f64::from(value))),
-        None => Err(throw_error(c, "ReadUint32() failed")),
-    }
-}
-
-/// `readUint64()`: `[hi, lo]`.
-pub(crate) fn read_uint64(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    let input = deserializer_input(c, receiver)?;
-    let value = input.borrow_mut().read_uint64();
-    let Some(value) = value else {
-        return Err(throw_error(c, "ReadUint64() failed"));
-    };
-    let hi = c.number(f64::from((value >> u32::BITS) as u32));
-    let lo = c.number(f64::from(value as u32));
-    c.array_rooted(&[hi, lo])
-}
-
-pub(crate) fn read_double(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    let input = deserializer_input(c, receiver)?;
-    let value = input.borrow_mut().read_double();
-    match value {
-        Some(value) => Ok(c.number(value)),
-        None => Err(throw_error(c, "ReadDouble() failed")),
-    }
-}
-
-/// `_readRawBytes(length)`: the bytes' offset in the deserializer's buffer.
-pub(crate) fn read_raw_bytes(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let input = deserializer_input(c, receiver)?;
-    let length = arg(c, args, 0);
-    let length = c.to_number(length)?;
-    let offset = if length.is_finite() && length >= 0.0 {
-        input.borrow_mut().read_raw(length as usize)
-    } else {
-        None
-    };
-    match offset {
-        Some(offset) => Ok(c.number(offset as f64)),
-        None => Err(throw_error(c, "ReadRawBytes() failed")),
-    }
 }
 
 impl State {

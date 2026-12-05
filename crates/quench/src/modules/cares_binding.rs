@@ -172,14 +172,7 @@ fn submit(
         let _ = reply.send(work());
     });
     if let Err(error) = submitted {
-        c.release_root(request);
-        super::async_hooks_shared_vm::complete_callback_context(c, async_id)?;
-        return match error.raw_os_error() {
-            Some(errno) => Ok(c.number((-errno) as f64)),
-            None => Err(RootedError::host(format!(
-                "native DNS work submission failed: {error}"
-            ))),
-        };
+        return refused_submission(c, request, async_id, error);
     }
     state.borrow_mut().poll_on(
         crate::host::node_host::PollSlot::Cares,
@@ -191,6 +184,24 @@ fn submit(
         receiver,
     });
     Ok(c.number(0.0))
+}
+
+/// Undoes a request whose work the native pool refused: its root is released and its async
+/// context completes. An OS error becomes the negated errno the binding returns to JavaScript.
+fn refused_submission(
+    c: &mut Context<'_>,
+    request: RootId,
+    async_id: u64,
+    error: std::io::Error,
+) -> Result<RootId, RootedError> {
+    c.release_root(request);
+    super::async_hooks_shared_vm::complete_callback_context(c, async_id)?;
+    match error.raw_os_error() {
+        Some(errno) => Ok(c.number((-errno) as f64)),
+        None => Err(RootedError::host(format!(
+            "native DNS work submission failed: {error}"
+        ))),
+    }
 }
 /// Poll phase transfers retained roots to the canonical native callback dispatcher.
 pub(crate) fn poll(

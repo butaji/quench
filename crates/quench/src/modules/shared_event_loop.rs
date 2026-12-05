@@ -4,6 +4,9 @@ use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::collections::{HashMap, HashSet, VecDeque};
 
+#[path = "shared_event_loop/timers.rs"]
+mod timers;
+
 /// Callback queues and scheduler state for the shared Node host.
 pub struct SharedEventLoop {
     shared: SharedCallbacks,
@@ -54,9 +57,28 @@ pub(crate) fn queue_next_tick(
         id,
         resource: context.retain(resource)?,
     });
-    // The job object owns the mutable callback/argument slots. The retained
-    // callable is only an invocation view, as for Timeout handles; it is never exposed to
-    // guest code, so every tick without a receiver shares one.
+    let invocation = tick_invocation(context, receiver)?;
+    let callback = context.retain(invocation)?;
+    let receiver = context.retain(resource)?;
+    node_state(context)
+        .borrow_mut()
+        .scheduler
+        .queue_shared_next_tick(SharedCallback {
+            execution,
+            callback,
+            receiver,
+            args: Vec::new(),
+        });
+    Ok(())
+}
+
+/// The invocation view a tick calls through. The job object owns the mutable callback and
+/// argument slots; the retained callable is never exposed to guest code, as for Timeout
+/// handles, so every tick without a receiver shares one.
+fn tick_invocation(
+    context: &mut NativeContext<'_>,
+    receiver: RootId,
+) -> Result<RootId, RootedError> {
     let receiverless = context
         .rooted_value(receiver)
         .is_some_and(|value| value.is_undefined());
@@ -64,8 +86,8 @@ pub(crate) fn queue_next_tick(
     let cached = receiverless
         .then(|| shared.borrow().tick_invocation)
         .flatten();
-    let invocation = match cached {
-        Some(invocation) => invocation,
+    match cached {
+        Some(invocation) => Ok(invocation),
         None => {
             let invocation = context.host_function_with_data(
                 crate::host::shared_vm::operation!("asyncTickInvoke"),
@@ -74,22 +96,9 @@ pub(crate) fn queue_next_tick(
             if receiverless {
                 shared.borrow_mut().tick_invocation = Some(context.retain(invocation)?);
             }
-            invocation
+            Ok(invocation)
         }
-    };
-    let callback = context.retain(invocation)?;
-    let receiver = context.retain(resource)?;
-    let args = Vec::new();
-    node_state(context)
-        .borrow_mut()
-        .scheduler
-        .queue_shared_next_tick(SharedCallback {
-            execution,
-            callback,
-            receiver,
-            args,
-        });
-    Ok(())
+    }
 }
 
 /// Node's `processTicksAndRejections` step for one tick: read the TickObject's current
@@ -316,154 +325,6 @@ impl SharedEventLoop {
         }
         self.shared.immediates = retained;
         released
-    }
-
-    pub fn reserve_shared_timer_id(&mut self) -> Option<u64> {
-        let id = self.shared.next_timer_id;
-        self.shared.next_timer_id = id.checked_add(1)?;
-        Some(id)
-    }
-
-    pub fn queue_shared_timer(
-        &mut self,
-        id: u64,
-        delay: std::time::Duration,
-        interval: Option<std::time::Duration>,
-        callback: SharedCallback,
-    ) {
-        self.shared.timers.push_back(SharedTimer {
-            id,
-            due: quench_runtime::clock::instant_now() + delay,
-            interval,
-            refed: true,
-            callback,
-        });
-    }
-
-    pub fn take_due_shared_timer(&mut self, now: std::time::Instant) -> Option<SharedTimer> {
-        let index = self
-            .shared
-            .timers
-            .iter()
-            .enumerate()
-            .filter(|(_, timer)| timer.due <= now)
-            .min_by_key(|(_, timer)| timer.due)
-            .map(|(index, _)| index)?;
-        let timer = self.shared.timers.remove(index)?;
-        self.shared.firing_timers.insert(
-            timer.id,
-            SharedFiringTimer {
-                refed: timer.refed,
-                refreshed_due: None,
-                repeat_started: None,
-            },
-        );
-        Some(timer)
-    }
-
-    pub fn next_shared_timer_due(&self) -> Option<std::time::Instant> {
-        self.shared.timers.iter().map(|timer| timer.due).min()
-    }
-
-    pub fn has_refed_shared_timers(&self) -> bool {
-        self.shared.timers.iter().any(|timer| timer.refed)
-            || self.shared.firing_timers.values().any(|timer| timer.refed)
-    }
-
-    pub fn discard_unreferenced_shared_timers(&mut self) -> Vec<SharedCallback> {
-        let mut retained = VecDeque::new();
-        let mut released = Vec::new();
-        for timer in std::mem::take(&mut self.shared.timers) {
-            if timer.refed {
-                retained.push_back(timer);
-            } else {
-                released.push(timer.callback);
-                self.shared.cancelled_timers.remove(&timer.id);
-            }
-        }
-        self.shared.timers = retained;
-        released
-    }
-
-    pub fn set_shared_timer_ref(&mut self, id: u64, refed: bool) {
-        if let Some(timer) = self.shared.timers.iter_mut().find(|timer| timer.id == id) {
-            timer.refed = refed;
-            return;
-        }
-        if let Some(current) = self.shared.firing_timers.get_mut(&id) {
-            current.refed = refed;
-        }
-    }
-
-    pub fn begin_shared_timer_repeat(&mut self, id: u64) {
-        if let Some(timer) = self.shared.firing_timers.get_mut(&id) {
-            timer.repeat_started = Some(quench_runtime::clock::instant_now());
-        }
-    }
-
-    /// Refresh the existing queue/firing owner; the caller creates a new owner
-    /// only when the previous callback has completed and been released.
-    pub fn refresh_shared_timer(&mut self, id: u64, delay: std::time::Duration) -> bool {
-        let due = quench_runtime::clock::instant_now() + delay;
-        if let Some(index) = self.shared.timers.iter().position(|timer| timer.id == id) {
-            let mut timer = self
-                .shared
-                .timers
-                .remove(index)
-                .expect("located queued timer");
-            timer.due = due;
-            self.shared.timers.push_back(timer);
-            self.shared.cancelled_timers.remove(&id);
-            return true;
-        }
-        if let Some(timer) = self.shared.firing_timers.get_mut(&id) {
-            timer.refreshed_due = Some(due);
-            self.shared.cancelled_timers.remove(&id);
-            return true;
-        }
-        false
-    }
-
-    pub fn cancel_shared_timer(&mut self, id: u64) -> Option<SharedCallback> {
-        if self.shared.firing_timers.contains_key(&id) {
-            self.shared.cancelled_timers.insert(id);
-            return None;
-        }
-        let index = self.shared.timers.iter().position(|timer| timer.id == id)?;
-        self.shared.timers.remove(index).map(|timer| timer.callback)
-    }
-
-    pub fn complete_shared_timer(
-        &mut self,
-        mut timer: SharedTimer,
-        completed_at: std::time::Instant,
-    ) -> Option<SharedCallback> {
-        let firing = self.shared.firing_timers.remove(&timer.id);
-        if let Some(firing) = &firing {
-            timer.refed = firing.refed;
-        }
-        if self.shared.cancelled_timers.remove(&timer.id) {
-            return Some(timer.callback);
-        }
-        let next_due = match timer.interval {
-            Some(interval) => firing
-                .as_ref()
-                .and_then(|firing| firing.repeat_started)
-                .unwrap_or(completed_at)
-                .checked_add(interval),
-            None => firing.and_then(|firing| firing.refreshed_due),
-        };
-        let Some(next_due) = next_due else {
-            return Some(timer.callback);
-        };
-        self.shared.timers.push_back(SharedTimer {
-            id: timer.id,
-            due: next_due,
-            interval: timer.interval,
-            refed: timer.refed,
-            callback: timer.callback,
-        });
-        None
     }
 
     pub fn take_shared_next_tick(&mut self) -> Option<SharedCallback> {

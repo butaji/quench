@@ -260,25 +260,26 @@ impl SharedAsyncHooksState {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::HostSnap;
+        self.require_at_rest()?;
+        self.require_no_pending_resources()?;
+        let cells = &self.identity.0;
+        cells.next_async_id.get().write(writer)?;
+        cells.next_local_storage_id.get().write(writer)?;
+        self.next_job_id.write(writer)?;
+        self.module.write(writer)?;
+        self.registry.write_snapshot(writer)
+    }
+
+    /// Refuses a snapshot taken inside an async execution context.
+    fn require_at_rest(&self) -> Result<(), String> {
+        use crate::host::startup_snapshot::require_quiescent;
         let Self {
             identity,
-            module,
-            registry,
             default_trigger_async_id,
-            context_triggers,
-            job_resources,
-            next_job_id,
-            job_stack,
-            promise_resources,
-            promise_resources_pruned_epoch: _,
-            promise_parents,
-            promise_hook_registry,
             scoped_resource,
             entered_scopes,
-            local_stores,
-            store_references,
-            enabled_local_storages,
+            ..
         } = self;
         let cells = &identity.0;
         // The top level's context, or the native one the event loop polls in, which a restored
@@ -295,7 +296,24 @@ impl SharedAsyncHooksState {
                 && scoped_resource.is_none()
                 && entered_scopes.is_empty(),
             "an async execution context",
-        )?;
+        )
+    }
+
+    /// Refuses a snapshot that still holds a live async resource or local storage.
+    fn require_no_pending_resources(&self) -> Result<(), String> {
+        use crate::host::startup_snapshot::require_quiescent;
+        let Self {
+            context_triggers,
+            job_resources,
+            job_stack,
+            promise_resources,
+            promise_parents,
+            promise_hook_registry,
+            local_stores,
+            store_references,
+            enabled_local_storages,
+            ..
+        } = self;
         require_quiescent(
             context_triggers.is_empty()
                 && job_resources.is_empty()
@@ -307,12 +325,7 @@ impl SharedAsyncHooksState {
                 && store_references.is_empty()
                 && enabled_local_storages.is_empty(),
             "an async resource",
-        )?;
-        cells.next_async_id.get().write(writer)?;
-        cells.next_local_storage_id.get().write(writer)?;
-        next_job_id.write(writer)?;
-        module.write(writer)?;
-        registry.write_snapshot(writer)
+        )
     }
 
     pub(crate) fn read_snapshot(

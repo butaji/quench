@@ -102,21 +102,7 @@ pub(crate) fn constructor(
     if c.is_callable_rooted(cached)? {
         return Ok(cached);
     }
-    let hooks = super::async_hooks_shared_vm::module(c)?;
-    let resource = get(c, hooks, "AsyncResource")?;
-    let (referencing, prototype) = subclass(
-        c,
-        REFERENCING_CLASS,
-        crate::host::shared_vm::operation!("emitterAsyncReferencingConstructor"),
-        resource,
-    )?;
-    define_accessor(
-        c,
-        prototype,
-        "eventEmitter",
-        crate::host::shared_vm::operation!("emitterAsyncEventEmitter"),
-    )?;
-    put(c, data, "asyncReferencingClass", referencing)?;
+    define_referencing_class(c, data)?;
     let emitter = get(c, data, "emitter")?;
     let (class, prototype) = subclass(
         c,
@@ -143,8 +129,60 @@ pub(crate) fn constructor(
     Ok(class)
 }
 
-/// `new EventEmitterAsyncResource(options)`: a string names the resource; otherwise
-/// `options.name` does (required of the class itself), else the subclass's name.
+/// Builds `EventEmitterReferencingAsyncResource` over `AsyncResource` and records it on `data`.
+fn define_referencing_class(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
+    let hooks = super::async_hooks_shared_vm::module(c)?;
+    let resource = get(c, hooks, "AsyncResource")?;
+    let (referencing, prototype) = subclass(
+        c,
+        REFERENCING_CLASS,
+        crate::host::shared_vm::operation!("emitterAsyncReferencingConstructor"),
+        resource,
+    )?;
+    define_accessor(
+        c,
+        prototype,
+        "eventEmitter",
+        crate::host::shared_vm::operation!("emitterAsyncEventEmitter"),
+    )?;
+    put(c, data, "asyncReferencingClass", referencing)
+}
+
+/// The resource options and name of `new EventEmitterAsyncResource(options)`: a string names the
+/// resource; otherwise `options.name` does (required of the class itself), else the subclass's name.
+fn resource_options_and_name(
+    c: &mut Context<'_>,
+    options: RootId,
+) -> Result<(RootId, RootId), RootedError> {
+    if c.string_text(options)?.is_some() {
+        return Ok((c.undefined(), options));
+    }
+    let name = if is_nullish(c, options) {
+        c.undefined()
+    } else {
+        get(c, options, "name")?
+    };
+    let data = api(c)?;
+    let class = get(c, data, "asyncEmitterClass")?;
+    let target = c.new_target_rooted().unwrap_or(class);
+    if c.strict_equal_rooted(target, class)? && c.string_text(name)?.is_none() {
+        return Err(super::util_shared_vm::argument_type_error(
+            c,
+            name,
+            "options.name",
+            "string",
+        )?);
+    }
+    let name = if c.truthy_rooted(name)? {
+        name
+    } else {
+        get(c, target, "name")?
+    };
+    Ok((options, name))
+}
+
+/// `new EventEmitterAsyncResource(options)`: the resource's options and name, then the emitter
+/// constructor run on the receiver and the referencing resource attached to it.
 pub(crate) fn initialize(
     c: &mut Context<'_>,
     receiver: RootId,
@@ -152,32 +190,7 @@ pub(crate) fn initialize(
 ) -> Result<RootId, RootedError> {
     require_new(c, CLASS)?;
     let options = arg(c, args, 0);
-    let (options, name) = if c.string_text(options)?.is_some() {
-        (c.undefined(), options)
-    } else {
-        let name = if is_nullish(c, options) {
-            c.undefined()
-        } else {
-            get(c, options, "name")?
-        };
-        let data = api(c)?;
-        let class = get(c, data, "asyncEmitterClass")?;
-        let target = c.new_target_rooted().unwrap_or(class);
-        if c.strict_equal_rooted(target, class)? && c.string_text(name)?.is_none() {
-            return Err(super::util_shared_vm::argument_type_error(
-                c,
-                name,
-                "options.name",
-                "string",
-            )?);
-        }
-        let name = if c.truthy_rooted(name)? {
-            name
-        } else {
-            get(c, target, "name")?
-        };
-        (options, name)
-    };
+    let (options, name) = resource_options_and_name(c, options)?;
     let data = api(c)?;
     let emitter = get(c, data, "emitter")?;
     c.call_rooted(emitter, receiver, &[options])?;

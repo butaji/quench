@@ -5,6 +5,10 @@ use crate::modules::js::{get, node_state};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 
+#[path = "async_hook_registry_shared_vm/hook_setup.rs"]
+mod hook_setup;
+pub(crate) use hook_setup::initialize_hook;
+
 #[derive(Clone, Copy)]
 pub(super) enum HookKind {
     Init,
@@ -127,67 +131,6 @@ fn key(
 ) -> Result<RootId, RootedError> {
     let keys = get(context, api, "keys")?;
     get(context, keys, &kind.index().to_string())
-}
-
-pub(crate) fn initialize_hook(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let undefined = context.undefined();
-    let hook = args.first().copied().unwrap_or(undefined);
-    let api = context.host_function_data()?;
-    for (index, kind) in HookKind::ALL.iter().enumerate() {
-        let value = args.get(index + 1).copied().unwrap_or(undefined);
-        if !context
-            .rooted_value(value)
-            .is_some_and(|v| v.is_undefined())
-            && !context.is_callable_rooted(value)?
-        {
-            return Err(throw_plain_coded(
-                context,
-                Plain::TypeError,
-                crate::modules::codes::ASYNC_CALLBACK,
-                &format!("hook.{} must be a function", kind.name()),
-            ));
-        }
-    }
-    let track = args
-        .get(HookKind::ALL.len() + 1)
-        .copied()
-        .unwrap_or(undefined);
-    if !context
-        .rooted_value(track)
-        .is_some_and(|v| v.is_undefined() || v.as_bool().is_some())
-    {
-        return Err(super::util_shared_vm::argument_type_error(
-            context,
-            track,
-            "trackPromises",
-            "boolean",
-        )?);
-    }
-    let no_promise = context
-        .rooted_value(track)
-        .is_some_and(|v| v.as_bool() == Some(false));
-    let promise = args.get(HookKind::ALL.len()).copied().unwrap_or(undefined);
-    for (index, kind) in HookKind::ALL.iter().enumerate() {
-        let value = args.get(index + 1).copied().unwrap_or(undefined);
-        let key = key(context, api, *kind)?;
-        context.assign_property_rooted(hook, key, value)?;
-    }
-    if no_promise && context.is_callable_rooted(promise)? {
-        return Err(throw_plain_coded(
-            context,
-            Plain::TypeError,
-            crate::modules::codes::INVALID_ARG_VALUE,
-            "The argument 'trackPromises' must not be false when promiseResolve is enabled. Received false",
-        ));
-    }
-    let key = get(context, api, "noPromiseKey")?;
-    let value = context.boolean(no_promise);
-    context.assign_property_rooted(hook, key, value)?;
-    Ok(undefined)
 }
 
 pub(crate) fn enable(

@@ -2,8 +2,13 @@
 //! `FSWatcher`) and the adapters that route their methods to the host operations, which
 //! take the receiver as their first argument.
 
-use crate::modules::js::{Context, Outcome, arg, get, is_undefined, node_state, put};
+use crate::modules::js::{Context, Outcome, get, put};
 use quench_runtime::{RootId, RootedError};
+
+#[path = "facade/recursive_class.rs"]
+mod recursive_class;
+use recursive_class::recursive_api;
+pub(crate) use recursive_class::{construct_recursive_watcher, recursive_method};
 
 /// The values a function's data array holds.
 fn data(c: &mut Context<'_>) -> Result<Vec<RootId>, RootedError> {
@@ -89,6 +94,18 @@ fn receiver_method(
     put(c, prototype, key, method)
 }
 
+/// `ref` and `unref` on `prototype`: `native(this, true)` and `native(this, false)`.
+fn ref_methods(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    native: quench_runtime::HostFunctionId,
+    yes: RootId,
+    no: RootId,
+) -> Result<(), RootedError> {
+    receiver_method(c, prototype, "ref", native, &[yes])?;
+    receiver_method(c, prototype, "unref", native, &[no])
+}
+
 /// A constructor whose instances are `EventEmitter`s, with its prototype.
 fn emitter_class(
     c: &mut Context<'_>,
@@ -155,21 +172,31 @@ pub(crate) fn watch_api(c: &mut Context<'_>) -> Outcome {
         crate::host::shared_vm::operation!("fsWatchClose"),
         &[],
     )?;
-    receiver_method(
+    ref_methods(
         c,
         prototype,
-        "ref",
         crate::host::shared_vm::operation!("fsWatchRef"),
-        &[yes],
-    )?;
-    receiver_method(
-        c,
-        prototype,
-        "unref",
-        crate::host::shared_vm::operation!("fsWatchRef"),
-        &[no],
+        yes,
+        no,
     )?;
     put(c, api, "FSWatcher", watcher)?;
+    event_class(c, api, yes, no)?;
+    let watch = c.host_function_named(crate::host::shared_vm::operation!("fsWatch"), "watch")?;
+    put(c, api, "watch", watch)?;
+    let recursive = recursive_api(c)?;
+    put(c, api, "recursive", recursive)?;
+    let promise = promise_api(c)?;
+    put(c, api, "promise", promise)?;
+    Ok(api)
+}
+
+/// `FSEvent`: a constructor whose prototype carries the handle methods and `initialized`.
+fn event_class(
+    c: &mut Context<'_>,
+    api: RootId,
+    yes: RootId,
+    no: RootId,
+) -> Result<(), RootedError> {
     let event = c.host_constructor_named(
         crate::host::shared_vm::operation!("fsEventConstruct"),
         "FSEvent",
@@ -182,19 +209,12 @@ pub(crate) fn watch_api(c: &mut Context<'_>) -> Outcome {
         crate::host::shared_vm::operation!("fsWatchHandleClose"),
         &[],
     )?;
-    receiver_method(
+    ref_methods(
         c,
         prototype,
-        "ref",
         crate::host::shared_vm::operation!("fsWatchHandleRef"),
-        &[yes],
-    )?;
-    receiver_method(
-        c,
-        prototype,
-        "unref",
-        crate::host::shared_vm::operation!("fsWatchHandleRef"),
-        &[no],
+        yes,
+        no,
     )?;
     receiver_method(
         c,
@@ -203,6 +223,12 @@ pub(crate) fn watch_api(c: &mut Context<'_>) -> Outcome {
         crate::host::shared_vm::operation!("fsWatchHandleHasRef"),
         &[],
     )?;
+    handle_initialized(c, prototype)?;
+    put(c, api, "FSEvent", event)
+}
+
+/// The `initialized` accessor: `fsWatchHandleInitialized` run on the receiver.
+fn handle_initialized(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     let native = c.host_function(crate::host::shared_vm::operation!(
         "fsWatchHandleInitialized"
     ))?;
@@ -219,165 +245,25 @@ pub(crate) fn watch_api(c: &mut Context<'_>) -> Outcome {
         getter,
         None,
         false,
-    )?;
-    put(c, api, "FSEvent", event)?;
-    let watch = c.host_function_named(crate::host::shared_vm::operation!("fsWatch"), "watch")?;
-    put(c, api, "watch", watch)?;
-    let recursive = recursive_api(c)?;
-    put(c, api, "recursive", recursive)?;
-    let promise = promise_api(c)?;
-    put(c, api, "promise", promise)?;
-    Ok(api)
+    )
 }
 
-/// The recursive watcher's private state.
-fn recursive_state(c: &mut Context<'_>, this: RootId) -> Outcome {
-    let key = state_key(c)?;
-    c.get_property_rooted(this, key)
-}
-
-fn state_key(c: &mut Context<'_>) -> Outcome {
-    const KEY: &str = "\0fs:recursiveWatcherState";
-    let shared = node_state(c);
-    if let Some(symbol) = shared.borrow().builtin_cache.get(KEY).copied() {
-        return Ok(symbol);
-    }
-    let symbol = c.private_symbol_rooted(Some("#state"));
-    let retained = c.retain(symbol)?;
-    shared
-        .borrow_mut()
-        .builtin_cache
-        .insert(KEY.to_owned(), retained);
-    Ok(symbol)
-}
-
-/// `class FSWatcher extends EventEmitter { constructor(options = {}) { super(); this.#state = initialize(options); } }`
-pub(crate) fn construct_recursive_watcher(
+/// `makeIterator` over the `next` and `finish` host operations.
+fn make_iterator_function(
     c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-) -> Outcome {
-    initialize_emitter(c, this, &[])?;
-    let options = arg(c, args, 0);
-    let options = if is_undefined(c, options) {
-        c.object_rooted()?
-    } else {
-        options
-    };
-    let undefined = c.undefined();
-    let state = super::recursive::initialize(c, undefined, &[options])?;
-    let key = state_key(c)?;
-    c.set_property_rooted(this, key, state, this)?;
-    Ok(c.undefined())
-}
-
-/// A recursive watcher method: `native(this, this.#state, ...args)`, or without the
-/// receiver `native(this.#state, ...bound)`.
-pub(crate) fn recursive_method(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let values = data(c)?;
-    let with_receiver = c.truthy_rooted(values[1])?;
-    let state = recursive_state(c, this)?;
-    let mut forwarded = if with_receiver {
-        vec![this, state]
-    } else {
-        vec![state]
-    };
-    forwarded.extend_from_slice(&values[2..]);
-    forwarded.extend_from_slice(args);
-    let undefined = c.undefined();
-    c.call_rooted(values[0], undefined, &forwarded)
-}
-
-fn recursive_api(c: &mut Context<'_>) -> Outcome {
-    let api = c.object_rooted()?;
-    let (watcher, prototype) = emitter_class(
-        c,
-        crate::host::shared_vm::operation!("fsRecursiveWatcherConstruct"),
-        "FSWatcher",
-    )?;
-    let start = c.symbol_rooted(Some("kFSWatchStart"));
-    let iterator = crate::modules::fs_shared_vm::classes::well_known_symbol(
-        c,
-        "asyncIterator",
-        "Symbol.asyncIterator",
-    )?;
-    let yes = c.boolean(true);
-    let no = c.boolean(false);
-    for (key, native, with_receiver, bound) in [
-        (
-            start,
-            crate::host::shared_vm::operation!("fsRecursiveStart"),
-            yes,
-            None,
-        ),
-        (
-            c.string_rooted("close"),
-            crate::host::shared_vm::operation!("fsRecursiveClose"),
-            yes,
-            None,
-        ),
-        (
-            c.string_rooted("ref"),
-            crate::host::shared_vm::operation!("fsRecursiveRef"),
-            no,
-            Some(yes),
-        ),
-        (
-            c.string_rooted("unref"),
-            crate::host::shared_vm::operation!("fsRecursiveRef"),
-            no,
-            Some(no),
-        ),
-        (
-            iterator,
-            crate::host::shared_vm::operation!("fsRecursiveIterate"),
-            yes,
-            None,
-        ),
-    ] {
-        let native = c.host_function(native)?;
-        let mut captured = vec![native, with_receiver];
-        captured.extend(bound);
-        let environment = c.array_rooted(&captured)?;
-        let method = c.host_function_with_data(
-            crate::host::shared_vm::operation!("fsRecursiveMethod"),
-            environment,
-        )?;
-        c.set_property_rooted(prototype, key, method, prototype)?;
-    }
-    put(c, api, "FSWatcher", watcher)?;
-    put(c, api, "startSymbol", start)?;
-    let notify = c.host_function(crate::host::shared_vm::operation!("fsRecursiveNotify"))?;
-    let make_callback =
-        c.host_function_with_data(crate::host::shared_vm::operation!("fsWatchBind"), notify)?;
-    put(c, api, "makeCallback", make_callback)?;
-    let next = c.host_function(crate::host::shared_vm::operation!("fsRecursiveNext"))?;
-    let finish = c.host_function(crate::host::shared_vm::operation!("fsRecursiveReturn"))?;
+    next: quench_runtime::HostFunctionId,
+    finish: quench_runtime::HostFunctionId,
+) -> Result<RootId, RootedError> {
+    let next = c.host_function(next)?;
+    let finish = c.host_function(finish)?;
     let natives = c.array_rooted(&[next, finish])?;
-    let make_iterator = c.host_function_with_data(
+    c.host_function_with_data(
         crate::host::shared_vm::operation!("fsWatchMakeIterator"),
         natives,
-    )?;
-    put(c, api, "makeIterator", make_iterator)?;
-    let global = c.global_root()?;
-    let map = get(c, global, "Map")?;
-    put(c, api, "MapConstructor", map)?;
-    let map_prototype = get(c, map, "prototype")?;
-    for (name, method) in [
-        ("mapGet", "get"),
-        ("mapSet", "set"),
-        ("mapDelete", "delete"),
-    ] {
-        let function = get(c, map_prototype, method)?;
-        put(c, api, name, function)?;
-    }
-    let path = crate::modules::path_shared_vm::module(c)?;
-    for name in ["resolve", "join", "relative", "basename"] {
-        let function = get(c, path, name)?;
-        put(c, api, name, function)?;
-    }
-    Ok(api)
+    )
 }
+
+/// The `Map` methods and the `path` functions the recursive watcher reads from the API.
 
 fn promise_api(c: &mut Context<'_>) -> Outcome {
     let api = c.object_rooted()?;
@@ -400,12 +286,10 @@ fn promise_api(c: &mut Context<'_>) -> Outcome {
     c.set_prototype_rooted(prototype, parent)?;
     c.set_prototype_rooted(abort, error)?;
     put(c, api, "AbortError", abort)?;
-    let next = c.host_function(crate::host::shared_vm::operation!("fsPromiseWatchNext"))?;
-    let finish = c.host_function(crate::host::shared_vm::operation!("fsPromiseWatchReturn"))?;
-    let natives = c.array_rooted(&[next, finish])?;
-    let make_iterator = c.host_function_with_data(
-        crate::host::shared_vm::operation!("fsWatchMakeIterator"),
-        natives,
+    let make_iterator = make_iterator_function(
+        c,
+        crate::host::shared_vm::operation!("fsPromiseWatchNext"),
+        crate::host::shared_vm::operation!("fsPromiseWatchReturn"),
     )?;
     put(c, api, "makeIterator", make_iterator)?;
     Ok(api)
@@ -424,27 +308,7 @@ pub(crate) fn stat_watch_api(c: &mut Context<'_>) -> Outcome {
     put(c, prototype, "start", start)?;
     let yes = c.boolean(true);
     let no = c.boolean(false);
-    receiver_method(
-        c,
-        prototype,
-        "stop",
-        crate::host::shared_vm::operation!("fsStatWatchStop"),
-        &[],
-    )?;
-    receiver_method(
-        c,
-        prototype,
-        "ref",
-        crate::host::shared_vm::operation!("fsStatWatchRef"),
-        &[yes],
-    )?;
-    receiver_method(
-        c,
-        prototype,
-        "unref",
-        crate::host::shared_vm::operation!("fsStatWatchRef"),
-        &[no],
-    )?;
+    stat_watcher_methods(c, prototype, yes, no)?;
     put(c, api, "StatWatcher", watcher)?;
     let watch = c.host_function_named(
         crate::host::shared_vm::operation!("fsStatWatch"),
@@ -457,6 +321,29 @@ pub(crate) fn stat_watch_api(c: &mut Context<'_>) -> Outcome {
     )?;
     put(c, api, "unwatchFile", unwatch)?;
     Ok(api)
+}
+
+/// `StatWatcher.prototype.stop`, `ref` and `unref`.
+fn stat_watcher_methods(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    yes: RootId,
+    no: RootId,
+) -> Result<(), RootedError> {
+    receiver_method(
+        c,
+        prototype,
+        "stop",
+        crate::host::shared_vm::operation!("fsStatWatchStop"),
+        &[],
+    )?;
+    ref_methods(
+        c,
+        prototype,
+        crate::host::shared_vm::operation!("fsStatWatchRef"),
+        yes,
+        no,
+    )
 }
 
 pub(crate) fn noop(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {

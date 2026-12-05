@@ -112,25 +112,38 @@ pub(crate) fn install(
             ("Port", "port"),
         ] {
             let name = format!("{prefix}{suffix}");
-            let data = context.null_object_rooted()?;
-            let value = context.string_rooted(method);
-            set(context, data, "method", value)?;
-            let value = context.string_rooted(field);
-            set(context, data, "field", value)?;
-            let operation = context.host_function_with_data(
-                crate::host::shared_vm::operation!("netSocketEndpointView"),
-                data,
-            )?;
-            let getter = super::net_internal_shared_vm::method(context, operation, &name)?;
-            let descriptor = context.null_object_rooted()?;
-            set(context, descriptor, "get", getter)?;
-            let yes = context.boolean(true);
-            set(context, descriptor, "enumerable", yes)?;
-            let no = context.boolean(false);
-            set(context, descriptor, "configurable", no)?;
-            let key = context.string_rooted(&name);
-            context.define_property_descriptor_rooted(prototype, key, descriptor)?;
+            define_endpoint_getter(context, prototype, &name, method, field)?;
         }
     }
+    Ok(())
+}
+
+/// Defines `prototype[name]` as an enumerable, non-configurable getter reading `field`
+/// from the endpoint returned by the socket's `method`.
+fn define_endpoint_getter(
+    context: &mut NativeContext<'_>,
+    prototype: RootId,
+    name: &str,
+    method: &str,
+    field: &str,
+) -> Result<(), RootedError> {
+    let data = context.null_object_rooted()?;
+    let value = context.string_rooted(method);
+    set(context, data, "method", value)?;
+    let value = context.string_rooted(field);
+    set(context, data, "field", value)?;
+    let operation = context.host_function_with_data(
+        crate::host::shared_vm::operation!("netSocketEndpointView"),
+        data,
+    )?;
+    let getter = super::net_internal_shared_vm::method(context, operation, name)?;
+    let descriptor = context.null_object_rooted()?;
+    set(context, descriptor, "get", getter)?;
+    let yes = context.boolean(true);
+    set(context, descriptor, "enumerable", yes)?;
+    let no = context.boolean(false);
+    set(context, descriptor, "configurable", no)?;
+    let key = context.string_rooted(name);
+    context.define_property_descriptor_rooted(prototype, key, descriptor)?;
     Ok(())
 }

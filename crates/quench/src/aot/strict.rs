@@ -78,9 +78,13 @@ fn waiting(
         Ok(rest) => {
             let path = journal.with_extension("rest");
             fs::write(&path, &rest).map_err(|error| format!("{}: {error}", path.display()))?;
-            Ok(json!({"status": "waiting", "effects": effects, "rest": path, "rest_bytes": rest.len(), "stdin_alone": alone}))
+            Ok(
+                json!({"status": "waiting", "effects": effects, "rest": path, "rest_bytes": rest.len(), "stdin_alone": alone}),
+            )
         }
-        Err(why) => Ok(json!({"status": "waiting", "effects": effects, "rest": null, "unsaved": why, "stdin_alone": alone})),
+        Err(why) => Ok(
+            json!({"status": "waiting", "effects": effects, "rest": null, "unsaved": why, "stdin_alone": alone}),
+        ),
     }
 }
 
@@ -265,25 +269,11 @@ fn record_status(
 ) -> Result<Option<String>, String> {
     match left["status"].as_str() {
         Some("effects") => {
-            let effects = serde_json::from_value(left["effects"].clone())
-                .map_err(|error| error.to_string())?;
-            variants.push(Variant {
-                answers: assumed.clone(),
-                waits: false,
-                alone: false,
-                effects,
-                exit: left["exit"].as_i64().unwrap_or(0) as i32,
-            });
+            variants.push(effects_variant(left, assumed)?);
             Ok(None)
         }
         Some("waiting") => {
-            variants.push(Variant {
-                answers: assumed.clone(),
-                waits: true,
-                alone: left["stdin_alone"].as_bool() == Some(true),
-                effects: Vec::new(),
-                exit: 0,
-            });
+            variants.push(waiting_variant(left, assumed));
             Ok(None)
         }
         Some("dynamic") => Ok(Some(
@@ -296,6 +286,29 @@ fn record_status(
             "build-time evaluation journal: unknown status {}",
             left["status"]
         )),
+    }
+}
+
+/// The variant of an `effects` journal entry: the effects it ran to, and its exit, under `assumed`.
+fn effects_variant(left: &Value, assumed: &Answers) -> Result<Variant, String> {
+    Ok(Variant {
+        answers: assumed.clone(),
+        waits: false,
+        alone: false,
+        effects: serde_json::from_value(left["effects"].clone())
+            .map_err(|error| error.to_string())?,
+        exit: left["exit"].as_i64().unwrap_or(0) as i32,
+    })
+}
+
+/// The variant of a `waiting` journal entry: it reads its standard input under `assumed`.
+fn waiting_variant(left: &Value, assumed: &Answers) -> Variant {
+    Variant {
+        answers: assumed.clone(),
+        waits: true,
+        alone: left["stdin_alone"].as_bool() == Some(true),
+        effects: Vec::new(),
+        exit: 0,
     }
 }
 

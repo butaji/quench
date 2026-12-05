@@ -1,5 +1,12 @@
 //! Canonical native PKey ownership. Weak JS handle identities never own JS roots;
 //! the actual EVP_PKEY survives through every independently held Arc request.
+mod der;
+mod ec_pkcs8;
+mod errors;
+mod jwk;
+mod raw;
+mod store;
+
 pub(crate) use super::crypto_key_material_shared_vm::{
     asymmetric as key, register_asymmetric as register,
 };
@@ -7,107 +14,34 @@ use super::{
     crypto_asymmetric::{Encoding, Format, KeyError, KeyKind, OwnedKey},
     crypto_secret_material::Material,
 };
+use crate::modules::codes;
 use crate::modules::js::{Context, define, get};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+pub(crate) use ec_pkcs8::export_ec_private_pkcs8;
+use errors::native_error;
+use jwk::import_jwk;
+pub(crate) use jwk::{export_jwk, export_owned_jwk};
 use quench_runtime::{RootId, RootedError};
+use raw::{import_raw, raw_format};
 use std::sync::Arc;
-fn decoder_unsupported(c: &mut Context<'_>) -> RootedError {
-    match c.error_rooted("error:1E08010C:DECODER routines::unsupported") {
-        Ok(error) => {
-            let key = c.string_rooted("library");
-            let value = c.string_rooted("DECODER routines");
-            match c.define_data_property_rooted(error, key, value, true, true, true) {
-                Ok(_) => c.throw(error),
-                Err(error) => error,
-            }
-        }
-        Err(error) => error,
-    }
-}
-fn native_error(c: &mut Context<'_>, error: KeyError) -> RootedError {
-    match error {
-        KeyError::OpenSsl(stack) => super::crypto_error_shared_vm::decorated(c, stack),
-        KeyError::UnsupportedPrivatePkcs1 => decoder_unsupported(c),
-        KeyError::InvalidRawKey => throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::INVALID_ARG_VALUE,
-            "Invalid key data",
-        ),
-        KeyError::InvalidCurve(name) => throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INVALID_CURVE,
-            &format!("Invalid EC curve: {name}"),
-        ),
-        KeyError::MissingPassphrase => throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::MISSING_PASSPHRASE,
-            "Passphrase required for encrypted key",
-        ),
-        KeyError::UnsupportedJwkCurve(curve) => {
-            let message = format!("Unsupported JWK EC curve: {curve}.");
-            throw_plain_coded(
-                c,
-                Plain::Error,
-                crate::modules::codes::CRYPTO_JWK_UNSUPPORTED_CURVE,
-                &message,
-            )
-        }
-        KeyError::UnsupportedJwkKeyType => throw_plain_coded(
-            c,
-            Plain::Error,
-            crate::modules::codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE,
-            "Unsupported JWK Key Type.",
-        ),
-        KeyError::UnsupportedJwkAlgorithm => throw_plain_coded(
-            c,
-            Plain::Error,
-            crate::modules::codes::CRYPTO_INVALID_JWK,
-            "Unsupported JWK AKP \"alg\"",
-        ),
-        KeyError::MissingKeySeed => throw_plain_coded(
-            c,
-            Plain::Error,
-            crate::modules::codes::CRYPTO_OPERATION_FAILED,
-            "key does not have an available seed",
-        ),
-        KeyError::InvalidJwk => throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INVALID_JWK,
-            "Invalid JWK key",
-        ),
-        // Node distinguishes a cipher name that cannot be resolved from
-        // incompatible options for a cipher it did resolve. Keep the provider
-        // lookup error intact through key serialization.
-        KeyError::Unsupported("unknown cipher") => throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_UNKNOWN_CIPHER,
-            "Unknown cipher",
-        ),
-        KeyError::Unsupported(text) => throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
-            text,
-        ),
-    }
-}
+use store::import_store_uri;
+
 fn number(c: &mut Context<'_>, value: RootId) -> Result<u32, RootedError> {
     Ok(c.to_number(value)? as u32)
 }
+
 fn optional_bytes(c: &mut Context<'_>, value: RootId) -> Option<Material> {
     c.bytes_prefix_rooted(value, usize::MAX).map(Material::new)
 }
+
 fn optional_string(c: &mut Context<'_>, value: RootId) -> Result<Option<String>, RootedError> {
     c.string_text(value)
 }
+
 fn encoding(value: u32) -> Option<Encoding> {
     super::crypto_key_layout::Encoding::from_native(value).map(|encoding| encoding.provider())
 }
+
 fn serialization_format(value: u32) -> Option<Format> {
     match super::crypto_key_layout::Format::from_native(value)? {
         super::crypto_key_layout::Format::Der => Some(Format::Der),
@@ -115,6 +49,19 @@ fn serialization_format(value: u32) -> Option<Format> {
         _ => None,
     }
 }
+
+/// The native key `handle` holds, or the uninitialized-key error.
+fn live_key(c: &mut Context<'_>, handle: RootId) -> Result<Arc<OwnedKey>, RootedError> {
+    key(c, handle)?.ok_or_else(|| {
+        throw_plain_coded(
+            c,
+            Plain::TypeError,
+            codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
+            "Uninitialized asymmetric key",
+        )
+    })
+}
+
 /// Called only after the central KeyObjectHandle receiver and source-side
 /// encoding validation. Return type is the actual native KeyType ABI.
 pub(crate) fn initialize(
@@ -131,7 +78,7 @@ pub(crate) fn initialize(
             return Err(throw_plain_coded(
                 c,
                 Plain::TypeError,
-                crate::modules::codes::INVALID_ARG_VALUE,
+                codes::INVALID_ARG_VALUE,
                 "Invalid asymmetric key type",
             ));
         }
@@ -140,6 +87,7 @@ pub(crate) fn initialize(
     register(c, handle, owned)?;
     Ok(if kind == KeyKind::Public { 1 } else { 2 })
 }
+
 /// `args` is the native [targetType,data,format,type,passphrase,namedCurve] ABI.
 /// Jobs and key consumers borrow this same parser without allocating a JS handle.
 pub(crate) fn import_input(
@@ -150,189 +98,80 @@ pub(crate) fn import_input(
     let missing = c.undefined();
     let arg = |n: usize| args.get(n).copied().unwrap_or(missing);
     if let Some(old) = key(c, arg(1))? {
-        let owned = match (kind, old.kind()) {
-            (KeyKind::Public, _) => Arc::new(old.to_public().map_err(|e| native_error(c, e))?),
-            (KeyKind::Private, KeyKind::Private) => old,
-            _ => {
-                return Err(throw_plain_coded(
-                    c,
-                    Plain::TypeError,
-                    crate::modules::codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
-                    "Invalid key object type public, expected private.",
-                ));
-            }
-        };
-        return Ok(owned);
-    }
-    if number(c, arg(2))? == 2 {
-        return import_jwk(c, arg(1), kind);
+        return reuse_key(c, kind, old);
     }
     let input_format = number(c, arg(2))?;
+    if input_format == 2 {
+        return import_jwk(c, arg(1), kind);
+    }
     if input_format == super::crypto_key_layout::Format::Store as u32 {
-        // Node's prepareAsymmetricKey() turns private-key URLs into a STORE
-        // record: { uri, properties }. File URLs have already been converted
-        // to paths by fileURLToPath(), while provider URIs remain strings.
-        // The OpenSSL STORE API is not exposed by openssl-rs, so support the
-        // common file-backed case here and feed its PEM bytes through the same
-        // key importer as ordinary private key material.
-        if kind != KeyKind::Private {
-            return Err(throw_plain_coded(
-                c,
-                Plain::TypeError,
-                crate::modules::codes::INVALID_ARG_TYPE,
-                "Private key URL cannot be used as a public key",
-            ));
-        }
-        let record = arg(1);
-        let uri = if let Some(uri) = c.string_text(record)? {
-            uri
-        } else {
-            let key = c.string_rooted("uri");
-            let uri = c.get_property_rooted(record, key)?;
-            c.string_text(uri)?.ok_or_else(|| {
-                throw_plain_coded(
-                    c,
-                    Plain::TypeError,
-                    crate::modules::codes::INVALID_ARG_TYPE,
-                    "Key URL must be a string",
-                )
-            })?
-        };
-        let path = std::path::PathBuf::from(&uri);
-        let path = if path.is_absolute() {
-            Some(path)
-        } else {
-            url::Url::parse(&uri)
-                .ok()
-                .and_then(|url| url.to_file_path().ok())
-        };
-        let Some(path) = path else {
-            return Err(throw_plain_coded(
-                c,
-                Plain::Error,
-                crate::modules::codes::OSSL_OSSL_STORE_UNSUPPORTED,
-                "No store loader is available for this key URI",
-            ));
-        };
-        let data = std::fs::read(path).map_err(|error| {
-            throw_plain_coded(
-                c,
-                Plain::Error,
-                crate::modules::codes::CRYPTO_OPERATION_FAILED,
-                &error.to_string(),
-            )
-        })?;
-        let passphrase = optional_bytes(c, arg(4));
-        // Node reports an explicit missing-passphrase error for encrypted
-        // file-backed keys. OpenSSL 3's decoder otherwise returns its generic
-        // interrupted/cancelled stack before the STORE boundary can expose
-        // that more useful key-loading condition.
-        let encrypted_pem = data
-            .windows(b"-----BEGIN ENCRYPTED PRIVATE KEY-----".len())
-            .any(|window| window == b"-----BEGIN ENCRYPTED PRIVATE KEY-----")
-            || data
-                .windows(b"Proc-Type: 4,ENCRYPTED".len())
-                .any(|window| window == b"Proc-Type: 4,ENCRYPTED");
-        if encrypted_pem && passphrase.is_none() {
-            return Err(native_error(c, KeyError::MissingPassphrase));
-        }
-        let owned = OwnedKey::import(kind, &data, Format::Pem, None, passphrase.as_deref(), None)
-            .map_err(|error| match error {
-            error @ KeyError::MissingPassphrase => native_error(c, error),
-            KeyError::OpenSsl(_) if passphrase.is_none() => throw_plain_coded(
-                c,
-                Plain::Error,
-                crate::modules::codes::CRYPTO_OPERATION_FAILED,
-                "Unable to load private key from store URI",
-            ),
-            error => native_error(c, error),
-        })?;
-        return Ok(Arc::new(owned));
+        return import_store_uri(c, kind, arg(1), arg(4));
     }
     let bytes = optional_bytes(c, arg(1)).ok_or_else(|| {
         throw_plain_coded(
             c,
             Plain::TypeError,
-            crate::modules::codes::INVALID_ARG_TYPE,
+            codes::INVALID_ARG_TYPE,
             "Key material must be a BufferSource",
         )
     })?;
-    let raw_format = match number(c, arg(2))? {
-        3 => Some(super::crypto_asymmetric::RawFormat::Public),
-        4 => Some(super::crypto_asymmetric::RawFormat::Private),
-        5 => Some(super::crypto_asymmetric::RawFormat::Seed),
-        _ => None,
-    };
-    if let Some(format) = raw_format {
-        let algorithm = optional_string(c, arg(3))?.ok_or_else(|| {
-            throw_plain_coded(
-                c,
-                Plain::TypeError,
-                crate::modules::codes::INVALID_ARG_TYPE,
-                "Raw key type must be a string",
-            )
-        })?;
-        const RAW_KEY_TYPES: &[&str] = &[
-            "rsa",
-            "rsa-pss",
-            "dsa",
-            "dh",
-            "ec",
-            "ed25519",
-            "ed448",
-            "x25519",
-            "x448",
-            "ml-dsa-44",
-            "ml-dsa-65",
-            "ml-dsa-87",
-            "ml-kem-512",
-            "ml-kem-768",
-            "ml-kem-1024",
-            "slh-dsa-sha2-128s",
-            "slh-dsa-sha2-128f",
-            "slh-dsa-shake-128s",
-            "slh-dsa-shake-128f",
-            "slh-dsa-sha2-192s",
-            "slh-dsa-sha2-192f",
-            "slh-dsa-shake-192s",
-            "slh-dsa-shake-192f",
-            "slh-dsa-sha2-256s",
-            "slh-dsa-sha2-256f",
-            "slh-dsa-shake-256s",
-            "slh-dsa-shake-256f",
-        ];
-        if !RAW_KEY_TYPES.contains(&algorithm.as_str()) {
-            let received = algorithm.split('\0').next().unwrap_or(&algorithm);
-            return Err(throw_plain_coded(
-                c,
-                Plain::TypeError,
-                crate::modules::codes::INVALID_ARG_VALUE,
-                &format!("Invalid asymmetricKeyType: {received}"),
-            ));
-        }
-        let named_curve = optional_string(c, arg(5))?;
-        let owned = OwnedKey::import_raw(kind, &bytes, format, &algorithm, named_curve.as_deref())
-            .map_err(|e| native_error(c, e))?;
-        return Ok(Arc::new(owned));
+    match raw_format(input_format) {
+        Some(format) => import_raw(c, kind, &bytes, format, arg(3), arg(5)),
+        None => import_encoded(c, kind, &bytes, input_format, arg(3), arg(4), arg(5)),
     }
-    let format = serialization_format(number(c, arg(2))?).ok_or_else(|| {
+}
+
+/// The native key an existing key object supplies: a public import derives its public half,
+/// and a private import takes the private key as it is.
+fn reuse_key(
+    c: &mut Context<'_>,
+    kind: KeyKind,
+    old: Arc<OwnedKey>,
+) -> Result<Arc<OwnedKey>, RootedError> {
+    match (kind, old.kind()) {
+        (KeyKind::Public, _) => Ok(Arc::new(old.to_public().map_err(|e| native_error(c, e))?)),
+        (KeyKind::Private, KeyKind::Private) => Ok(old),
+        _ => Err(throw_plain_coded(
+            c,
+            Plain::TypeError,
+            codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
+            "Invalid key object type public, expected private.",
+        )),
+    }
+}
+
+/// A key in one of the serialized encodings the native `format` code names, with its
+/// encoding, passphrase and curve taken from the given values.
+fn import_encoded(
+    c: &mut Context<'_>,
+    kind: KeyKind,
+    bytes: &[u8],
+    format: u32,
+    encoding_value: RootId,
+    passphrase: RootId,
+    named_curve: RootId,
+) -> Result<Arc<OwnedKey>, RootedError> {
+    let format = serialization_format(format).ok_or_else(|| {
         throw_plain_coded(
             c,
             Plain::TypeError,
-            crate::modules::codes::INVALID_ARG_VALUE,
+            codes::INVALID_ARG_VALUE,
             "Unsupported key format",
         )
     })?;
-    let enc = if c.rooted_value(arg(3)).is_some_and(|v| v.is_undefined()) {
+    let enc = if c
+        .rooted_value(encoding_value)
+        .is_some_and(|v| v.is_undefined())
+    {
         None
     } else {
-        encoding(number(c, arg(3))?)
+        encoding(number(c, encoding_value)?)
     };
-    let passphrase = optional_bytes(c, arg(4));
-    let named_curve = optional_string(c, arg(5))?;
+    let passphrase = optional_bytes(c, passphrase);
+    let named_curve = optional_string(c, named_curve)?;
     let owned = OwnedKey::import(
         kind,
-        &bytes,
+        bytes,
         format,
         enc,
         passphrase.as_deref(),
@@ -347,21 +186,14 @@ pub(crate) fn export(
     handle: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let key = key(c, handle)?.ok_or_else(|| {
-        throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
-            "Uninitialized asymmetric key",
-        )
-    })?;
+    let key = live_key(c, handle)?;
     let missing = c.undefined();
     let arg = |n: usize| args.get(n).copied().unwrap_or(missing);
     let format = serialization_format(number(c, arg(0))?).ok_or_else(|| {
         throw_plain_coded(
             c,
             Plain::TypeError,
-            crate::modules::codes::INVALID_ARG_VALUE,
+            codes::INVALID_ARG_VALUE,
             "Unsupported key format",
         )
     })?;
@@ -369,7 +201,7 @@ pub(crate) fn export(
         throw_plain_coded(
             c,
             Plain::TypeError,
-            crate::modules::codes::INVALID_ARG_VALUE,
+            codes::INVALID_ARG_VALUE,
             "Unsupported key encoding",
         )
     })?;
@@ -388,165 +220,12 @@ pub(crate) fn export(
     }
 }
 
-/// Export an EC private key in WebCrypto's PKCS#8 form. Node embeds the public
-/// point in the RFC 5915 ECPrivateKey inside PrivateKeyInfo, retaining the
-/// outer PKCS#8 version 0. OpenSSL's generic serializer omits that inner
-/// `[1] BIT STRING`; add it only for this WebCrypto-specific operation so
-/// ordinary KeyObject PKCS#8 exports retain their existing encoding.
-pub(crate) fn export_ec_private_pkcs8(
-    c: &mut Context<'_>,
-    handle: RootId,
-) -> Result<RootId, RootedError> {
-    let key = key(c, handle)?.ok_or_else(|| {
-        throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
-            "Uninitialized asymmetric key",
-        )
-    })?;
-    if key.key_type_name().as_deref() != Some("ec") {
-        let format = c.number(0.0);
-        let encoding = c.number(1.0);
-        return export(c, handle, &[format, encoding]);
-    }
-
-    use super::crypto_asymmetric::{Encoding, Format};
-    let private_info = key
-        .export(Format::Der, Encoding::Pkcs8, None, None)
-        .map_err(|error| native_error(c, error))?;
-    let public_point = key
-        .raw_public(false)
-        .map_err(|error| native_error(c, error))?;
-
-    fn read_der_length(bytes: &[u8], cursor: &mut usize) -> Option<usize> {
-        let first = *bytes.get(*cursor)?;
-        *cursor += 1;
-        if first & 0x80 == 0 {
-            return Some(usize::from(first));
-        }
-        let count = usize::from(first & 0x7f);
-        if count == 0 || count > std::mem::size_of::<usize>() {
-            return None;
-        }
-        let start = *cursor;
-        let end = start.checked_add(count)?;
-        let encoded = bytes.get(start..end)?;
-        let mut length = 0usize;
-        for byte in encoded {
-            length = length.checked_mul(256)?.checked_add(usize::from(*byte))?;
-        }
-        *cursor = end;
-        Some(length)
-    }
-
-    fn append_der_length(output: &mut Vec<u8>, length: usize) {
-        if length < 128 {
-            output.push(length as u8);
-            return;
-        }
-        let bytes = length.to_be_bytes();
-        let first = bytes
-            .iter()
-            .position(|byte| *byte != 0)
-            .unwrap_or(bytes.len() - 1);
-        output.push(0x80 | (bytes.len() - first) as u8);
-        output.extend_from_slice(&bytes[first..]);
-    }
-
-    fn read_tlv<'a>(bytes: &'a [u8], cursor: &mut usize) -> Option<(u8, &'a [u8], &'a [u8])> {
-        let start = *cursor;
-        let tag = *bytes.get(start)?;
-        *cursor = start.checked_add(1)?;
-        let length = read_der_length(bytes, cursor)?;
-        let content_start = *cursor;
-        let content_end = content_start.checked_add(length)?;
-        let content = bytes.get(content_start..content_end)?;
-        *cursor = content_end;
-        Some((tag, content, bytes.get(start..content_end)?))
-    }
-
-    fn encode_tlv(tag: u8, content: &[u8]) -> Vec<u8> {
-        let mut encoded = Vec::with_capacity(content.len() + 8);
-        encoded.push(tag);
-        append_der_length(&mut encoded, content.len());
-        encoded.extend_from_slice(content);
-        encoded
-    }
-
-    let fail_der = || RootedError::host("EC PKCS#8 export had an invalid DER structure");
-    let mut outer_cursor = 0usize;
-    let (outer_tag, outer_content, outer_sequence) =
-        read_tlv(&private_info, &mut outer_cursor).ok_or_else(fail_der)?;
-    if outer_tag != 0x30 || outer_cursor != private_info.len() {
-        return Err(fail_der());
-    }
-
-    let mut outer_items = Vec::new();
-    let mut content_cursor = 0usize;
-    let mut inserted_public = false;
-    while content_cursor < outer_content.len() {
-        let (tag, content, encoded) =
-            read_tlv(outer_content, &mut content_cursor).ok_or_else(fail_der)?;
-        if tag != 0x04 || inserted_public {
-            outer_items.extend_from_slice(encoded);
-            continue;
-        }
-
-        // The PrivateKey OCTET STRING contains an ECPrivateKey sequence.
-        let mut inner_cursor = 0usize;
-        let (inner_tag, inner_content, inner_sequence) =
-            read_tlv(content, &mut inner_cursor).ok_or_else(fail_der)?;
-        if inner_tag != 0x30 || inner_cursor != content.len() {
-            return Err(fail_der());
-        }
-
-        let mut inner_items = Vec::new();
-        let mut inner_content_cursor = 0usize;
-        let mut has_public = false;
-        while inner_content_cursor < inner_content.len() {
-            let (inner_item_tag, _, encoded) =
-                read_tlv(inner_content, &mut inner_content_cursor).ok_or_else(fail_der)?;
-            has_public |= inner_item_tag == 0xa1;
-            inner_items.extend_from_slice(encoded);
-        }
-        if !has_public {
-            // RFC 5915 [1] is EXPLICIT, and wraps a BIT STRING whose first
-            // content octet records zero unused bits.
-            let mut bit_string = Vec::with_capacity(public_point.len() + 1);
-            bit_string.push(0x00);
-            bit_string.extend_from_slice(&public_point);
-            let encoded_bit_string = encode_tlv(0x03, &bit_string);
-            let encoded_public = encode_tlv(0xa1, &encoded_bit_string);
-            inner_items.extend_from_slice(&encoded_public);
-        }
-        let encoded_inner = encode_tlv(0x30, &inner_items);
-        outer_items.extend_from_slice(&encode_tlv(0x04, &encoded_inner));
-        inserted_public = true;
-        let _ = inner_sequence;
-    }
-    if !inserted_public {
-        return Err(fail_der());
-    }
-
-    let _ = outer_sequence;
-    let bytes = Material::new(encode_tlv(0x30, &outer_items));
-    super::buffer_shared_vm::from_bytes(c, &bytes)
-}
-
 pub(crate) fn key_detail(
     c: &mut Context<'_>,
     handle: RootId,
     target: RootId,
 ) -> Result<RootId, RootedError> {
-    let key = key(c, handle)?.ok_or_else(|| {
-        throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
-            "Uninitialized asymmetric key",
-        )
-    })?;
+    let key = live_key(c, handle)?;
     if !matches!(
         key.key_type(),
         Some("rsa" | "rsa-pss" | "dsa" | "ec" | "dh")
@@ -554,10 +233,21 @@ pub(crate) fn key_detail(
         return Err(throw_plain_coded(
             c,
             Plain::RangeError,
-            crate::modules::codes::CRYPTO_INVALID_KEYTYPE,
+            codes::CRYPTO_INVALID_KEYTYPE,
             "Invalid key type",
         ));
     }
+    define_key_details(c, target, &key)?;
+    Ok(target)
+}
+
+/// The sizes, curve, digests and salt length a key reports, defined on `target` in Node's
+/// order.
+fn define_key_details(
+    c: &mut Context<'_>,
+    target: RootId,
+    key: &OwnedKey,
+) -> Result<(), RootedError> {
     let details = key.details().map_err(|e| native_error(c, e))?;
     for (name, value) in [
         ("modulusLength", details.modulus_length),
@@ -586,269 +276,29 @@ pub(crate) fn key_detail(
         let value = c.number(f64::from(value));
         define(c, target, "saltLength", value)?
     }
-    Ok(target)
+    Ok(())
 }
+
 pub(crate) fn key_type(c: &mut Context<'_>, handle: RootId) -> Result<RootId, RootedError> {
-    let key = key(c, handle)?.ok_or_else(|| {
-        throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
-            "Uninitialized asymmetric key",
-        )
-    })?;
+    let key = live_key(c, handle)?;
     Ok(match key.key_type_name() {
         Some(value) => c.string_rooted(&value),
         None => c.undefined(),
     })
 }
-/// JWK strings are transient projections. Decoded private components are owned
-/// by Jwk immediately and scrubbed even if a later accessor throws.
-fn import_jwk(
-    c: &mut Context<'_>,
-    object: RootId,
-    kind: KeyKind,
-) -> Result<Arc<OwnedKey>, RootedError> {
-    use super::crypto_asymmetric::Jwk;
-    let kty = get(c, object, "kty")?;
-    let kty = c.string_text(kty)?.ok_or_else(|| {
-        throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INVALID_JWK,
-            "Invalid JWK key",
-        )
-    })?;
-    let mut jwk = Jwk {
-        kty,
-        crv: None,
-        alg: None,
-        fields: Default::default(),
-        oth: Vec::new(),
-    };
-    if !matches!(jwk.kty.as_str(), "RSA" | "EC" | "OKP" | "AKP") {
-        return Err(throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INVALID_JWK,
-            &format!("{} is not a supported JWK key type", jwk.kty),
-        ));
-    }
-    if jwk.kty == "AKP" {
-        let alg = get(c, object, "alg")?;
-        jwk.alg = c.string_text(alg)?;
-        if jwk.alg.is_none() {
-            return Err(native_error(c, KeyError::UnsupportedJwkAlgorithm));
-        }
-    } else if jwk.kty != "RSA" {
-        let crv = get(c, object, "crv")?;
-        jwk.crv = c.string_text(crv)?;
-    }
-    let fields: &[&str] = match jwk.kty.as_str() {
-        "RSA" => &["n", "e", "d", "p", "q", "dp", "dq", "qi"],
-        "EC" => &["x", "y", "d"],
-        "AKP" => &["pub", "priv"],
-        _ => &["x", "d"],
-    };
-    for name in fields {
-        if matches!(*name, "p" | "q" | "dp" | "dq" | "qi") && !jwk.fields.contains_key("d") {
-            continue;
-        }
-        let value = get(c, object, name)?;
-        if let Some(mut text) = c.string_text(value)? {
-            let bytes = super::buffer_codec::base64_decode(text.as_bytes());
-            super::crypto_secret_material::cleanse(unsafe { text.as_bytes_mut() });
-            jwk.fields.insert((*name).into(), bytes);
-        } else if matches!(*name, "d" | "pub" | "priv")
-            && !c.rooted_value(value).is_some_and(|v| v.is_undefined())
-        {
-            // A missing private component has its own Node error, but a
-            // present component of the wrong type is malformed JWK data.
-            return Err(throw_plain_coded(
-                c,
-                Plain::TypeError,
-                crate::modules::codes::CRYPTO_INVALID_JWK,
-                &format!("Invalid JWK {} key", jwk.kty),
-            ));
-        }
-    }
-    if jwk.kty == "RSA" {
-        let other_primes = get(c, object, "oth")?;
-        if !c
-            .rooted_value(other_primes)
-            .is_some_and(|value| value.is_undefined())
-        {
-            if !c.is_array_rooted(other_primes)? {
-                return Err(throw_plain_coded(
-                    c,
-                    Plain::TypeError,
-                    crate::modules::codes::CRYPTO_INVALID_JWK,
-                    "Invalid JWK RSA key",
-                ));
-            }
-            let length_value = get(c, other_primes, "length")?;
-            let length = c.to_number(length_value)?;
-            if !length.is_finite() || length < 0.0 || length > 8.0 {
-                return Err(throw_plain_coded(
-                    c,
-                    Plain::TypeError,
-                    crate::modules::codes::CRYPTO_INVALID_JWK,
-                    "Invalid JWK RSA key",
-                ));
-            }
-            for index in 0..length as usize {
-                let index = c.number(index as f64);
-                let item = c.get_property_rooted(other_primes, index)?;
-                if !c.is_object_rooted(item)? || c.is_array_rooted(item)? {
-                    return Err(throw_plain_coded(
-                        c,
-                        Plain::TypeError,
-                        crate::modules::codes::CRYPTO_INVALID_JWK,
-                        "Invalid JWK RSA key",
-                    ));
-                }
-                let mut components = [Vec::new(), Vec::new(), Vec::new()];
-                for (slot, name) in components.iter_mut().zip(["r", "d", "t"]) {
-                    let value = get(c, item, name)?;
-                    let Some(mut text) = c.string_text(value)? else {
-                        return Err(throw_plain_coded(
-                            c,
-                            Plain::TypeError,
-                            crate::modules::codes::CRYPTO_INVALID_JWK,
-                            "Invalid JWK RSA key",
-                        ));
-                    };
-                    *slot = super::buffer_codec::base64_decode(text.as_bytes());
-                    super::crypto_secret_material::cleanse(unsafe { text.as_bytes_mut() });
-                }
-                jwk.oth.push(components);
-            }
-        }
-    }
-    if kind == KeyKind::Private
-        && !(if jwk.kty == "AKP" {
-            jwk.fields.contains_key("priv")
-        } else {
-            jwk.fields.contains_key("d")
-        })
-    {
-        return Err(throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INVALID_JWK,
-            "JWK does not contain private key material",
-        ));
-    }
-    let owned = OwnedKey::import_jwk(kind, &jwk).map_err(|error| {
-        let text = match jwk.kty.as_str() {
-            "RSA" => "Invalid JWK RSA key",
-            "EC" => "Invalid JWK EC key",
-            "OKP" => "Invalid JWK OKP key",
-            "AKP" => "Invalid JWK AKP key",
-            _ => "Invalid JWK key",
-        };
-        match error {
-            KeyError::InvalidJwk => throw_plain_coded(
-                c,
-                Plain::TypeError,
-                crate::modules::codes::CRYPTO_INVALID_JWK,
-                text,
-            ),
-            error => native_error(c, error),
-        }
-    })?;
-    Ok(Arc::new(owned))
-}
-pub(crate) fn export_jwk(
-    c: &mut Context<'_>,
-    handle: RootId,
-    target: RootId,
-    allow_rsa_pss: bool,
-) -> Result<RootId, RootedError> {
-    let key = key(c, handle)?.ok_or_else(|| {
-        throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
-            "Uninitialized asymmetric key",
-        )
-    })?;
-    export_owned_jwk(c, &key, target, allow_rsa_pss)
-}
-pub(crate) fn export_owned_jwk(
-    c: &mut Context<'_>,
-    key: &OwnedKey,
-    target: RootId,
-    allow_rsa_pss: bool,
-) -> Result<RootId, RootedError> {
-    let jwk = key
-        .export_jwk_with_flags(allow_rsa_pss)
-        .map_err(|e| native_error(c, e))?;
-    let value = c.string_rooted(&jwk.kty);
-    define(c, target, "kty", value)?;
-    if let Some(alg) = &jwk.alg {
-        let value = c.string_rooted(alg);
-        define(c, target, "alg", value)?;
-    }
-    // Native Node insertion order is observable through ownKeys and JSON.
-    let fields: &[&str] = match jwk.kty.as_str() {
-        "RSA" => &["n", "e", "d", "p", "q", "dp", "dq", "qi"],
-        "EC" => &["x", "y", "crv", "d"],
-        "OKP" => &["crv", "x", "d"],
-        "AKP" => &["pub", "priv"],
-        _ => &[],
-    };
-    for name in fields {
-        if *name == "crv" {
-            if let Some(crv) = &jwk.crv {
-                let value = c.string_rooted(crv);
-                define(c, target, name, value)?
-            }
-            continue;
-        }
-        if let Some(bytes) = jwk.fields.get(*name) {
-            let mut text = super::buffer_codec::base64_encode(bytes, false, true);
-            let value = c.string_rooted(&text);
-            super::crypto_secret_material::cleanse(unsafe { text.as_bytes_mut() });
-            define(c, target, name, value)?;
-        }
-    }
-    if !jwk.oth.is_empty() {
-        let mut values = Vec::with_capacity(jwk.oth.len());
-        for [r, d, t] in &jwk.oth {
-            let item = c.object_rooted()?;
-            for (name, bytes) in [("r", r), ("d", d), ("t", t)] {
-                let mut text = super::buffer_codec::base64_encode(bytes, false, true);
-                let value = c.string_rooted(&text);
-                super::crypto_secret_material::cleanse(unsafe { text.as_bytes_mut() });
-                define(c, item, name, value)?;
-            }
-            values.push(item);
-        }
-        let value = c.array_rooted(&values)?;
-        define(c, target, "oth", value)?;
-    }
-    Ok(target)
-}
+
 pub(crate) fn raw(
     c: &mut Context<'_>,
     handle: RootId,
     private: bool,
     compressed: bool,
 ) -> Result<RootId, RootedError> {
-    let key = key(c, handle)?.ok_or_else(|| {
-        throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
-            "Uninitialized asymmetric key",
-        )
-    })?;
+    let key = live_key(c, handle)?;
     if matches!(key.key_type(), Some("rsa" | "rsa-pss" | "dsa" | "dh")) {
         return Err(throw_plain_coded(
             c,
             Plain::Error,
-            crate::modules::codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
+            codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
             "The selected key encoding is incompatible with the key type",
         ));
     }
@@ -862,15 +312,9 @@ pub(crate) fn raw(
     );
     super::buffer_shared_vm::from_bytes(c, &bytes)
 }
+
 pub(crate) fn raw_seed(c: &mut Context<'_>, handle: RootId) -> Result<RootId, RootedError> {
-    let key = key(c, handle)?.ok_or_else(|| {
-        throw_plain_coded(
-            c,
-            Plain::TypeError,
-            crate::modules::codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
-            "Uninitialized asymmetric key",
-        )
-    })?;
+    let key = live_key(c, handle)?;
     if !key
         .key_type_name()
         .is_some_and(|name| name.starts_with("ml-dsa-") || name.starts_with("ml-kem-"))
@@ -878,7 +322,7 @@ pub(crate) fn raw_seed(c: &mut Context<'_>, handle: RootId) -> Result<RootId, Ro
         return Err(throw_plain_coded(
             c,
             Plain::Error,
-            crate::modules::codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
+            codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
             "The selected key encoding is incompatible with the key type",
         ));
     }

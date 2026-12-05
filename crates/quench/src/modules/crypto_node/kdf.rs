@@ -154,26 +154,7 @@ fn scrypt_parameters(
     let password = super::binary_like(c, password, "password", undefined)?;
     let salt = super::binary_like(c, salt, "salt", undefined)?;
     let length = super::integer_argument(c, length, "keylen", 0.0, INT32_MAX)? as usize;
-    let (mut cost, mut block_size, mut parallelization, mut max_memory) = (
-        SCRYPT_COST,
-        SCRYPT_BLOCK_SIZE,
-        SCRYPT_PARALLELIZATION,
-        SCRYPT_MAX_MEMORY,
-    );
-    if c.truthy_rooted(options)? && c.is_object_rooted(options)? {
-        cost = scrypt_option(c, options, "N", "cost", SCRYPT_COST)?;
-        block_size = scrypt_option(c, options, "r", "blockSize", SCRYPT_BLOCK_SIZE)?;
-        parallelization =
-            scrypt_option(c, options, "p", "parallelization", SCRYPT_PARALLELIZATION)?;
-        let memory = get(c, options, "maxmem")?;
-        if !is_undefined(c, memory) {
-            let maximum = crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
-            max_memory = super::integer_argument(c, memory, "maxmem", 0.0, maximum)?;
-            if max_memory == 0.0 {
-                max_memory = SCRYPT_MAX_MEMORY;
-            }
-        }
-    }
+    let (cost, block_size, parallelization, max_memory) = scrypt_limits(c, options)?;
     let parameters = ScryptParameters {
         password,
         salt,
@@ -183,6 +164,51 @@ fn scrypt_parameters(
         parallelization: parallelization as u64,
         max_memory: max_memory as u64,
     };
+    check_scrypt_parameters(c, &parameters)?;
+    Ok(parameters)
+}
+
+/// The cost, block size, parallelization and memory limit `options` sets, each defaulted.
+fn scrypt_limits(
+    c: &mut Context<'_>,
+    options: RootId,
+) -> Result<(f64, f64, f64, f64), RootedError> {
+    if !c.truthy_rooted(options)? || !c.is_object_rooted(options)? {
+        return Ok((
+            SCRYPT_COST,
+            SCRYPT_BLOCK_SIZE,
+            SCRYPT_PARALLELIZATION,
+            SCRYPT_MAX_MEMORY,
+        ));
+    }
+    let cost = scrypt_option(c, options, "N", "cost", SCRYPT_COST)?;
+    let block_size = scrypt_option(c, options, "r", "blockSize", SCRYPT_BLOCK_SIZE)?;
+    let parallelization =
+        scrypt_option(c, options, "p", "parallelization", SCRYPT_PARALLELIZATION)?;
+    let max_memory = scrypt_max_memory(c, options)?;
+    Ok((cost, block_size, parallelization, max_memory))
+}
+
+/// The `maxmem` option's limit; absent or `0` means the default.
+fn scrypt_max_memory(c: &mut Context<'_>, options: RootId) -> Result<f64, RootedError> {
+    let memory = get(c, options, "maxmem")?;
+    if is_undefined(c, memory) {
+        return Ok(SCRYPT_MAX_MEMORY);
+    }
+    let maximum = crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
+    let max_memory = super::integer_argument(c, memory, "maxmem", 0.0, maximum)?;
+    Ok(if max_memory == 0.0 {
+        SCRYPT_MAX_MEMORY
+    } else {
+        max_memory
+    })
+}
+
+/// Checks the parameters alone; OpenSSL's reason is thrown when it rejects them.
+fn check_scrypt_parameters(
+    c: &mut Context<'_>,
+    parameters: &ScryptParameters,
+) -> Result<(), RootedError> {
     // EVP_PBE_scrypt with no output checks the parameters alone.
     // SAFETY: a null key asks only for the parameter check; the slices outlive the call.
     let valid = unsafe {
@@ -199,15 +225,15 @@ fn scrypt_parameters(
             0,
         )
     } == 1;
-    if !valid {
-        let stack = openssl::error::ErrorStack::get();
-        let reason = stack
-            .errors()
-            .first()
-            .map(|error| crypto_error_shared_vm::message(error.code(), ERROR_TEXT_BYTES));
-        return Err(errors::throw(c, CryptoError::InvalidScryptParams(reason)));
+    if valid {
+        return Ok(());
     }
-    Ok(parameters)
+    let stack = openssl::error::ErrorStack::get();
+    let reason = stack
+        .errors()
+        .first()
+        .map(|error| crypto_error_shared_vm::message(error.code(), ERROR_TEXT_BYTES));
+    Err(errors::throw(c, CryptoError::InvalidScryptParams(reason)))
 }
 
 fn scrypt_bytes(c: &mut Context<'_>, parameters: ScryptParameters) -> Outcome {

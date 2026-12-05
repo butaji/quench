@@ -3,8 +3,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::shared_run::EntryGoal;
-
 /// Non-empty `NODE_OPTIONS` from the process environment.
 pub(crate) fn node_options() -> Option<String> {
     std::env::var("NODE_OPTIONS")
@@ -14,31 +12,22 @@ pub(crate) fn node_options() -> Option<String> {
 
 mod armed;
 pub(crate) use armed::{Armed, Hooks, Teardown};
+mod capabilities;
+mod configure;
+mod entry;
+mod handles;
+mod poll;
 mod snapshot;
+
+pub use capabilities::{HostCapabilities, HostPoller, HostPollers, unlinked_operation};
+pub(crate) use entry::{CommonJsCache, CommonJsEntry, InlineSource};
+pub(crate) use handles::{
+    ChildHandlePhase, ChildProcessEvent, LazyState, NetSocket, SharedChildProcess,
+};
+pub(crate) use poll::{POLL_SLOTS, PollSlot, PollSource};
 
 /// Output callback owned by the canonical Node host boundary.
 pub type NodeOutputSink = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
-
-#[derive(Clone, Copy, Default)]
-pub(crate) enum InlineSource {
-    #[default]
-    Eval,
-    Stdin,
-}
-impl InlineSource {
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Eval => "[eval]",
-            Self::Stdin => "[stdin]",
-        }
-    }
-    pub(crate) fn compilation_name(self) -> &'static str {
-        match self {
-            Self::Eval => "<eval>",
-            Self::Stdin => "[stdin]",
-        }
-    }
-}
 
 #[cfg(feature = "native-execution")]
 pub type NativeProgramResolver =
@@ -47,48 +36,6 @@ pub type NativeProgramResolver =
         &[&str],
     )
         -> Result<Option<quench_runtime::NativeJsProgram>, quench_runtime::NativeSourceError>;
-
-/// One I/O source the event loop polls, in the host's terms: a compiled image's catalog names
-/// the sources its program can reach, so a program that cannot create a socket links no
-/// transport (and no `openssl`), one that imports no child-process module links no child poller.
-pub type HostPoller = fn(
-    &mut quench_runtime::Runtime<NodeHost>,
-    &quench_runtime::ResidualProgram,
-) -> Result<bool, String>;
-
-/// The event loop's polled I/O sources. Every field is absent unless the program can reach the
-/// module that owns it; the CLI and non-sliced hosts install all of them (`pollers::all`).
-#[derive(Clone, Copy, Default)]
-pub struct HostPollers {
-    pub child_ipc: Option<HostPoller>,
-    pub child_process: Option<HostPoller>,
-    pub carriers: Option<HostPoller>,
-    /// UDP and TCP sockets, polled together with the collection safepoint between them and the
-    /// next source (`process_shared_vm::poll_io`).
-    pub transport: Option<HostPoller>,
-    pub worker: Option<HostPoller>,
-    pub napi: Option<HostPoller>,
-    pub dns: Option<HostPoller>,
-}
-
-/// The host services an executable links, in one value: the operation table and the event
-/// loop's polled sources. A compiled image's catalog derives each from what its program can
-/// reach; the CLI and every non-sliced host link all of them.
-#[derive(Clone, Copy, Default)]
-pub struct HostCapabilities {
-    pub operations: &'static [quench_runtime::HostCallback],
-    pub pollers: HostPollers,
-}
-
-impl HostCapabilities {
-    /// Every host service, for the CLI and any host that runs arbitrary source.
-    pub fn all() -> Self {
-        Self {
-            operations: crate::host::shared_vm::OPERATION_CALLBACKS,
-            pollers: crate::host::pollers::all(),
-        }
-    }
-}
 
 pub struct NodeHost {
     #[cfg(feature = "native-execution")]
@@ -131,22 +78,6 @@ pub struct NodeHost {
 }
 
 impl NodeHost {
-    /// Resolve linked code by the loader's exact name, source and shaping inputs.
-    #[cfg(feature = "native-execution")]
-    pub fn with_native_programs(
-        mut self,
-        resolver: impl FnMut(
-            &str,
-            &[&str],
-        ) -> Result<
-            Option<quench_runtime::NativeJsProgram>,
-            quench_runtime::NativeSourceError,
-        > + 'static,
-    ) -> Self {
-        self.native_program_resolver = Some(Box::new(resolver));
-        self
-    }
-
     /// `path`'s real path through the loaders' known-real paths (`real_path`); a path that
     /// cannot be resolved is returned as it is.
     pub(crate) fn real_path(&mut self, path: std::path::PathBuf) -> std::path::PathBuf {
@@ -154,31 +85,7 @@ impl NodeHost {
     }
 }
 
-#[derive(Clone)]
-pub(crate) struct CommonJsEntry {
-    pub(crate) path: std::path::PathBuf,
-    pub(crate) goal: EntryGoal,
-}
-
-/// Before node:module is built the loader owns its cache directly. Thereafter
-/// Module._cache is authoritative, including guest replacement of that property.
-#[derive(Clone, Copy)]
-pub(crate) enum CommonJsCache {
-    Bootstrap(quench_runtime::RootId),
-    Module(quench_runtime::RootId),
-}
-
 impl SharedNodeState {
-    /// Has the event loop poll `source` in `slot` from now on.
-    pub(crate) fn poll_on(&mut self, slot: PollSlot, source: PollSource) {
-        self.poll_sources[slot as usize] = Some(source);
-    }
-
-    /// The source set in `slot`, if any.
-    pub(crate) fn poll_source(&self, slot: PollSlot) -> Option<PollSource> {
-        self.poll_sources[slot as usize]
-    }
-
     /// The release hooks of each state its module wrote, in teardown order (`Armed`).
     pub(crate) fn armed_hooks(&self) -> impl Iterator<Item = Hooks> {
         [
@@ -195,6 +102,20 @@ impl SharedNodeState {
         .into_iter()
         .flatten()
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NetServerPhase {
+    PendingListen,
+    Listening,
+    Closing,
+}
+
+pub(crate) struct NetServer {
+    pub(crate) root: quench_runtime::RootId,
+    pub(crate) listener: u64,
+    pub(crate) connections: std::collections::HashSet<u64>,
+    pub(crate) phase: NetServerPhase,
 }
 
 /// Host-owned state and lifecycle data for the shared VM path.
@@ -309,117 +230,7 @@ pub(crate) struct SharedNodeState {
     pub(crate) poll_sources: [Option<PollSource>; POLL_SLOTS],
 }
 
-/// One I/O source's poll: whether any of its work ran.
-pub(crate) type PollSource = fn(
-    &mut quench_runtime::Runtime<NodeHost>,
-    &quench_runtime::ResidualProgram,
-    &Rc<RefCell<SharedNodeState>>,
-) -> Result<bool, String>;
-
-/// The I/O sources a module sets (`SharedNodeState::poll_on`), in the order the poll phase
-/// runs them.
-#[derive(Clone, Copy)]
-pub(crate) enum PollSlot {
-    ChildIpc,
-    Child,
-    Cares,
-    Udp,
-    Napi,
-    Worker,
-    Dns,
-    Hmr,
-}
-pub(crate) const POLL_SLOTS: usize = PollSlot::Hmr as usize + 1;
-
-pub(crate) struct NetSocket {
-    pub(crate) root: quench_runtime::RootId,
-    pub(crate) encoding: Option<String>,
-    pub(crate) parent_server: Option<u64>,
-    pub(crate) write_callbacks: std::collections::VecDeque<quench_runtime::RootId>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NetServerPhase {
-    PendingListen,
-    Listening,
-    Closing,
-}
-
-pub(crate) struct NetServer {
-    pub(crate) root: quench_runtime::RootId,
-    pub(crate) listener: u64,
-    pub(crate) connections: std::collections::HashSet<u64>,
-    pub(crate) phase: NetServerPhase,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)] // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): fold exit and terminal facts into this one lifecycle enum (Running, Exited{code,signal}, Closing, Closed) and delete the separate flags.
-pub(crate) enum ChildHandlePhase {
-    Open,
-    Closing,
-    Closed,
-}
-
-pub(crate) struct SharedChildProcess {
-    pub(crate) cancel: crate::modules::child_process_shared_vm::Cancellation, // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): store only the ChildHandlePhase lifecycle here; close_dispatched and exit facts become variants.
-    pub(crate) handle_phase: ChildHandlePhase,
-    pub(crate) referenced: bool,
-    pub(crate) close_dispatched: bool,
-    pub(crate) child: Option<quench_runtime::RootId>,
-    pub(crate) stdout: Option<quench_runtime::RootId>,
-    pub(crate) stderr: Option<quench_runtime::RootId>,
-    #[cfg(unix)]
-    pub(crate) stdout_pipe: crate::modules::child_process_output_shared_vm::Output,
-    #[cfg(unix)]
-    pub(crate) stderr_pipe: crate::modules::child_process_output_shared_vm::Output,
-    pub(crate) stdin_stream: Option<quench_runtime::RootId>,
-    pub(crate) stdin: crate::modules::child_process_input_shared_vm::Input,
-    #[cfg(unix)]
-    pub(crate) extra_inputs: Vec<(usize, crate::modules::child_process_input_shared_vm::Input)>,
-    #[cfg(unix)]
-    pub(crate) extra_outputs: Vec<(
-        usize,
-        crate::modules::child_process_output_shared_vm::Output,
-    )>,
-    pub(crate) ipc: Option<crate::modules::child_process_ipc_shared_vm::IpcChannel>,
-    pub(crate) ipc_pipe: Option<u64>,
-    pub(crate) events: std::sync::mpsc::Receiver<ChildProcessEvent>,
-    /// Held until the loop delivers the child's exit; dropping it lets the waiter reap the
-    /// child, which stays signalable as a zombie until then, as under Node.
-    pub(crate) reap: Option<std::sync::mpsc::Sender<()>>,
-    pub(crate) stdout_terminal: bool,
-    pub(crate) stderr_terminal: bool,
-    pub(crate) exit: Option<(Option<i32>, Option<String>)>,
-}
-
-pub(crate) enum ChildProcessEvent {
-    Stdout(Vec<u8>),
-    Stderr(Vec<u8>),
-    ExtraStdout(usize, Vec<u8>),
-    StdoutEnd,
-    StderrEnd,
-    ExtraStdoutEnd(usize),
-    Exit(Option<i32>, Option<String>),
-}
-
 impl SharedNodeState {
-    /// Child output pipes with pending guest demand. The event loop polls them
-    /// with the transport descriptors, so a child's write wakes the loop at once
-    /// instead of being found on the fallback poll interval.
-    #[cfg(unix)]
-    pub(crate) fn child_output_descriptors(&self) -> Vec<std::os::fd::RawFd> {
-        let mut descriptors = Vec::new();
-        for process in self.child_processes.values() {
-            for pipe in [&process.stdout_pipe, &process.stderr_pipe] {
-                if pipe.wants_read() {
-                    if let Some(fd) = pipe.descriptor() {
-                        descriptors.push(fd);
-                    }
-                }
-            }
-        }
-        descriptors
-    }
-
     fn new(
         fs: crate::modules::fs_state::FsState,
         cwd: crate::modules::process_state::ProcessCwd,
@@ -555,26 +366,8 @@ impl NodeHost {
     pub fn with_capabilities(argv: Vec<String>, capabilities: HostCapabilities) -> Self {
         #[cfg(feature = "profile-memory")]
         crate::shared_run::profile_startup_boundary("node_host_begin");
-        // The Node test common/tmpdir helper exposes a per-process host path.
-        // Under the test runner, materialize that parent at host construction so
-        // fixtures can create files there even when the helper's JS-side refresh
-        // hook is absent from a reduced bootstrap realm. Other runs create nothing:
-        // every process had left an empty directory in /tmp.
-        if std::env::var_os(crate::shared_run::CHILD_RUNNER_ENV).is_some() {
-            let tmp = std::path::PathBuf::from(format!("/tmp/quench-{}", std::process::id()));
-            let _ = std::fs::create_dir_all(tmp);
-        }
-        let fs = crate::modules::fs_state::FsState::new();
-        let argv = crate::modules::process_state::ProcessArgs::new(argv);
-        let async_identity = crate::modules::async_hooks_state::AsyncIdentity::new();
-        #[cfg(feature = "profile-memory")]
-        crate::shared_run::profile_startup_boundary("node_host_arguments_ready");
-        let process_control = crate::modules::process_state::ProcessControl::new();
-        #[cfg(feature = "profile-memory")]
-        crate::shared_run::profile_startup_boundary("node_host_process_control_ready");
-        let cwd = crate::modules::process_state::ProcessCwd::from_current_directory();
-        #[cfg(feature = "profile-memory")]
-        crate::shared_run::profile_startup_boundary("node_host_cwd_ready");
+        create_test_runner_tmp_parent();
+        let shared = startup_shared_state(argv);
         Self {
             capabilities,
             #[cfg(feature = "native-execution")]
@@ -583,13 +376,7 @@ impl NodeHost {
             #[cfg(feature = "native-execution")]
             native_program_resolver: None,
             bootstrapped: false,
-            shared_state: Rc::new(RefCell::new(SharedNodeState::new(
-                fs,
-                cwd,
-                argv,
-                process_control,
-                async_identity,
-            ))),
+            shared_state: Rc::new(RefCell::new(shared)),
             commonjs_entry: None,
             inline_source: InlineSource::default(),
             eval_builtin_globals: false,
@@ -611,76 +398,6 @@ impl NodeHost {
         super::shared_vm::source_kind(path)
     }
 
-    /// Execute a file through the CommonJS loader during shared-VM initialization.
-    pub fn with_commonjs_entry(mut self, path: std::path::PathBuf) -> Self {
-        self.commonjs_entry = Some(CommonJsEntry {
-            path,
-            goal: EntryGoal::Node,
-        });
-        self
-    }
-
-    pub fn with_commonjs_entry_goal(mut self, path: std::path::PathBuf, goal: EntryGoal) -> Self {
-        self.commonjs_entry = Some(CommonJsEntry { path, goal });
-        self
-    }
-
-    /// Retain the Node invocation flags supplied by the fixture adapter.
-    pub fn with_exec_argv(self, exec_argv: Vec<String>) -> Result<Self, String> {
-        let (cwd, node_options) = {
-            let shared = self.shared_state.borrow();
-            (shared.cwd.path(), shared.initial_node_options.clone())
-        };
-        crate::modules::util_env::load_startup_env_files(node_options.as_deref(), &exec_argv, &cwd);
-        let mode =
-            crate::modules::process_state::UnhandledRejectionMode::from_exec_argv(&exec_argv)?;
-        let net_timeout =
-            crate::modules::net_config::auto_select_family_attempt_timeout_from_exec_argv(
-                &exec_argv,
-            );
-        let net_family = crate::modules::net_config::auto_select_family_from_exec_argv(&exec_argv);
-        let mut shared = self.shared_state.borrow_mut();
-        let env_node_options = self::node_options();
-        let effective_node_options = env_node_options
-            .as_deref()
-            .or(shared.initial_node_options.as_deref());
-        shared.cli_options = crate::modules::cli_options::CliOptions::parse(
-            effective_node_options,
-            &exec_argv,
-            shared.initial_pending_deprecation,
-        )?;
-        shared.initial_node_options = env_node_options;
-        shared.report_config = crate::modules::report_configuration_shared_vm::State::from_options(
-            &shared.cli_options,
-        );
-        shared.trace.configure(&exec_argv);
-        shared.exec_argv = exec_argv;
-        shared.unhandled_rejection_mode = mode;
-        if let Some(enabled) = net_family {
-            shared.net_auto_select_family = enabled;
-        }
-        if let Some(net_timeout) = net_timeout {
-            shared.net_auto_select_family_attempt_timeout = net_timeout;
-        }
-        drop(shared);
-        Ok(self)
-    }
-
-    pub fn with_output_sink(self, sink: NodeOutputSink) -> Self {
-        self.shared_state.borrow_mut().output = Some(sink);
-        self
-    }
-
-    pub fn with_stdout_sink(self, sink: NodeOutputSink) -> Self {
-        self.shared_state.borrow_mut().stdout_output = Some(sink);
-        self
-    }
-
-    pub fn with_initial_node_options(self, options: Option<String>) -> Self {
-        self.shared_state.borrow_mut().initial_node_options = options;
-        self
-    }
-
     pub(crate) fn shared_state(&self) -> Rc<RefCell<SharedNodeState>> {
         self.shared_state.clone()
     }
@@ -691,36 +408,31 @@ impl NodeHost {
     }
 }
 
-/// The callback of a host operation an image did not link: its program was compiled as one
-/// that cannot reach it (`aot::operations`).
-pub fn unlinked_operation(
-    _: &mut quench_runtime::NativeContext<'_>,
-    _: quench_runtime::RootId,
-    _: &[quench_runtime::RootId],
-) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
-    Err(quench_runtime::RootedError::host(
-        "this host operation is not linked into the compiled image",
-    ))
+/// The Node test common/tmpdir helper exposes a per-process host path. Under the test runner,
+/// materialize that parent at host construction so fixtures can create files there even when
+/// the helper's JS-side refresh hook is absent from a reduced bootstrap realm. Other runs create
+/// nothing: every process had left an empty directory in /tmp.
+fn create_test_runner_tmp_parent() {
+    if std::env::var_os(crate::shared_run::CHILD_RUNNER_ENV).is_some() {
+        let tmp = std::path::PathBuf::from(format!("/tmp/quench-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(tmp);
+    }
 }
 
-/// A module's state, made on the module's first use and dropped through its own vtable: a
-/// program that never uses the module links none of its code, and none of its dependencies'.
-#[derive(Default)]
-pub(crate) struct LazyState(Option<Box<dyn std::any::Any>>);
-
-impl LazyState {
-    /// The state, if the module has made it.
-    pub(crate) fn get<T: 'static>(&self) -> Option<&T> {
-        self.0.as_ref().and_then(|state| state.downcast_ref())
-    }
-
-    /// The state, made now if the module has not made it.
-    pub(crate) fn get_or_default<T: Default + 'static>(&mut self) -> &mut T {
-        self.0
-            .get_or_insert_with(|| Box::new(T::default()))
-            .downcast_mut()
-            .expect("a lazy state slot holds one module's state")
-    }
+/// The state a host starts with, from its arguments and the process it runs in.
+fn startup_shared_state(argv: Vec<String>) -> SharedNodeState {
+    let fs = crate::modules::fs_state::FsState::new();
+    let argv = crate::modules::process_state::ProcessArgs::new(argv);
+    let async_identity = crate::modules::async_hooks_state::AsyncIdentity::new();
+    #[cfg(feature = "profile-memory")]
+    crate::shared_run::profile_startup_boundary("node_host_arguments_ready");
+    let process_control = crate::modules::process_state::ProcessControl::new();
+    #[cfg(feature = "profile-memory")]
+    crate::shared_run::profile_startup_boundary("node_host_process_control_ready");
+    let cwd = crate::modules::process_state::ProcessCwd::from_current_directory();
+    #[cfg(feature = "profile-memory")]
+    crate::shared_run::profile_startup_boundary("node_host_cwd_ready");
+    SharedNodeState::new(fs, cwd, argv, process_control, async_identity)
 }
 
 mod reset;

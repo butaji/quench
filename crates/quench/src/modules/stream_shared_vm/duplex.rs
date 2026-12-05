@@ -24,8 +24,9 @@ pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
     Ok(c.undefined())
 }
 
-fn initialize(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(), RootedError> {
-    let events: Vec<&str> = ["close", "error"]
+/// The events a Duplex listens for: `close` and `error` first, then each half's, once.
+fn duplex_events() -> Vec<&'static str> {
+    ["close", "error"]
         .into_iter()
         .chain(
             WRITABLE_EVENTS
@@ -39,46 +40,60 @@ fn initialize(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(), 
                 .copied()
                 .filter(|event| !matches!(*event, "close" | "error")),
         )
-        .collect();
-    shape_events(c, this, &events)?;
+        .collect()
+}
+
+fn initialize(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(), RootedError> {
+    shape_events(c, this, &duplex_events())?;
     let readable = state::create(c, Class::ReadableState, options, this, true)?;
     put(c, this, "_readableState", readable)?;
     let writable = state::create(c, Class::WritableState, options, this, true)?;
     put(c, this, "_writableState", writable)?;
-    let no = c.boolean(false);
     if c.truthy_rooted(options)? {
-        let half_open = get(c, options, "allowHalfOpen")?;
-        let allow = !c.strict_equal_rooted(half_open, no)?;
-        put_bool(c, this, "allowHalfOpen", allow)?;
-        let readable_option = get(c, options, "readable")?;
-        if c.strict_equal_rooted(readable_option, no)? {
-            put(c, readable, "readable", no)?;
-            change(
-                c,
-                readable,
-                state::readable::ENDED | state::readable::END_EMITTED,
-                0,
-            )?;
-        }
-        let writable_option = get(c, options, "writable")?;
-        if c.strict_equal_rooted(writable_option, no)? {
-            put(c, writable, "writable", no)?;
-            let closed =
-                state::writable::ENDING | state::writable::ENDED | state::writable::FINISHED;
-            change(c, writable, closed, 0)?;
-        }
-        adopt_options(c, this, options, &[("read", "_read")])?;
-        adopt_options(c, this, options, WRITABLE_OPTIONS)?;
-        let signal = get(c, options, "signal")?;
-        if c.truthy_rooted(signal)? {
-            super::utils::add_abort_signal(c, signal, this)?;
-        }
+        apply_options(c, this, (readable, writable), options)?;
     } else {
         put_bool(c, this, "allowHalfOpen", true)?;
     }
     let stream = intrinsic(c, |i| i.class(Class::Stream))?;
     c.call_rooted(stream, this, &[options])?;
     super::destroy::construct_if_defined(c, this)
+}
+
+/// Applies the Duplex options: `allowHalfOpen`, the `readable`/`writable` opt-outs, the adopted
+/// `read`/`write` methods and the `signal`.
+fn apply_options(
+    c: &mut Context<'_>,
+    this: RootId,
+    (readable, writable): (RootId, RootId),
+    options: RootId,
+) -> Result<(), RootedError> {
+    let no = c.boolean(false);
+    let half_open = get(c, options, "allowHalfOpen")?;
+    let allow = !c.strict_equal_rooted(half_open, no)?;
+    put_bool(c, this, "allowHalfOpen", allow)?;
+    let readable_option = get(c, options, "readable")?;
+    if c.strict_equal_rooted(readable_option, no)? {
+        put(c, readable, "readable", no)?;
+        change(
+            c,
+            readable,
+            state::readable::ENDED | state::readable::END_EMITTED,
+            0,
+        )?;
+    }
+    let writable_option = get(c, options, "writable")?;
+    if c.strict_equal_rooted(writable_option, no)? {
+        put(c, writable, "writable", no)?;
+        let closed = state::writable::ENDING | state::writable::ENDED | state::writable::FINISHED;
+        change(c, writable, closed, 0)?;
+    }
+    adopt_options(c, this, options, &[("read", "_read")])?;
+    adopt_options(c, this, options, WRITABLE_OPTIONS)?;
+    let signal = get(c, options, "signal")?;
+    if c.truthy_rooted(signal)? {
+        super::utils::add_abort_signal(c, signal, this)?;
+    }
+    Ok(())
 }
 
 /// The Writable accessors a Duplex shares, by the same functions.
@@ -132,33 +147,41 @@ pub(crate) fn transform(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
     Ok(c.undefined())
 }
 
+/// A Transform whose `readableHighWaterMark` is zero: a copy of the options with no
+/// `highWaterMark`, a zero readable mark and the writable mark (zero when absent); else `options`.
+fn zero_mark_options(c: &mut Context<'_>, options: RootId) -> Result<RootId, RootedError> {
+    let mark = state::high_water_mark(c, false, options, "readableHighWaterMark", true)?;
+    if mark != 0.0 {
+        return Ok(options);
+    }
+    let global = c.global_root()?;
+    let object = get(c, global, "Object")?;
+    let copy = c.object_rooted()?;
+    let copy = call_method(c, object, "assign", &[copy, options])?;
+    let null = c.null();
+    put(c, copy, "highWaterMark", null)?;
+    let zero = c.number(0.0);
+    put(c, copy, "readableHighWaterMark", zero)?;
+    let writable_mark = get(c, options, "writableHighWaterMark")?;
+    let writable_mark = if c.truthy_rooted(writable_mark)? {
+        writable_mark
+    } else {
+        zero
+    };
+    put(c, copy, "writableHighWaterMark", writable_mark)?;
+    Ok(copy)
+}
+
 fn initialize_transform(
     c: &mut Context<'_>,
     this: RootId,
     options: RootId,
 ) -> Result<(), RootedError> {
-    let mut options = options;
-    if c.truthy_rooted(options)? {
-        let mark = state::high_water_mark(c, false, options, "readableHighWaterMark", true)?;
-        if mark == 0.0 {
-            let global = c.global_root()?;
-            let object = get(c, global, "Object")?;
-            let copy = c.object_rooted()?;
-            let copy = call_method(c, object, "assign", &[copy, options])?;
-            let null = c.null();
-            put(c, copy, "highWaterMark", null)?;
-            let zero = c.number(0.0);
-            put(c, copy, "readableHighWaterMark", zero)?;
-            let writable_mark = get(c, options, "writableHighWaterMark")?;
-            let writable_mark = if c.truthy_rooted(writable_mark)? {
-                writable_mark
-            } else {
-                zero
-            };
-            put(c, copy, "writableHighWaterMark", writable_mark)?;
-            options = copy;
-        }
-    }
+    let options = if c.truthy_rooted(options)? {
+        zero_mark_options(c, options)?
+    } else {
+        options
+    };
     initialize(c, this, options)?;
     let readable = get(c, this, "_readableState")?;
     change(c, readable, 0, state::readable::SYNC)?;

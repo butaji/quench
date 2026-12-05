@@ -140,44 +140,47 @@ fn is_container(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError>
 /// A payload with its keys replaced by transport records (the payload itself when it
 /// holds none).
 pub(crate) fn prepare(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {
-    fn walk(
-        c: &mut Context<'_>,
-        value: RootId,
-        seen: &mut Vec<(RootId, RootId, bool)>,
-    ) -> Result<(RootId, bool), RootedError> {
-        if !c.is_object_rooted(value)? {
-            return Ok((value, false));
-        }
-        if let Some(record) = record(c, value)? {
-            return Ok((record, true));
-        }
-        if !is_container(c, value)? {
-            return Ok((value, false));
-        }
-        for (old, copy, found) in seen.iter() {
-            if c.strict_equal_rooted(*old, value)? {
-                return Ok((*copy, *found));
-            }
-        }
-        let copy = if c.is_array_rooted(value)? {
-            c.array_rooted(&[])?
-        } else {
-            c.object_rooted()?
-        };
-        let index = seen.len();
-        seen.push((value, copy, false));
-        let mut found = false;
-        for key in c.enumerable_own_keys_rooted(value, false, true)? {
-            let child = c.get_property_rooted(value, key)?;
-            let (child, child_found) = walk(c, child, seen)?;
-            found |= child_found;
-            c.define_data_property_rooted(copy, key, child, true, true, true)?;
-        }
-        seen[index].2 = found;
-        Ok((copy, found))
-    }
-    let (copy, found) = walk(c, value, &mut Vec::new())?;
+    let (copy, found) = replace_keys(c, value, &mut Vec::new())?;
     Ok(if found { copy } else { value })
+}
+
+/// `value`'s copy with each key replaced by its record, and whether any key was. `seen` maps
+/// each container already copied to its copy and to whether that copy holds a record.
+fn replace_keys(
+    c: &mut Context<'_>,
+    value: RootId,
+    seen: &mut Vec<(RootId, RootId, bool)>,
+) -> Result<(RootId, bool), RootedError> {
+    if !c.is_object_rooted(value)? {
+        return Ok((value, false));
+    }
+    if let Some(record) = record(c, value)? {
+        return Ok((record, true));
+    }
+    if !is_container(c, value)? {
+        return Ok((value, false));
+    }
+    for (old, copy, found) in seen.iter() {
+        if c.strict_equal_rooted(*old, value)? {
+            return Ok((*copy, *found));
+        }
+    }
+    let copy = if c.is_array_rooted(value)? {
+        c.array_rooted(&[])?
+    } else {
+        c.object_rooted()?
+    };
+    let index = seen.len();
+    seen.push((value, copy, false));
+    let mut found = false;
+    for key in c.enumerable_own_keys_rooted(value, false, true)? {
+        let child = c.get_property_rooted(value, key)?;
+        let (child, child_found) = replace_keys(c, child, seen)?;
+        found |= child_found;
+        c.define_data_property_rooted(copy, key, child, true, true, true)?;
+    }
+    seen[index].2 = found;
+    Ok((copy, found))
 }
 
 /// A received payload with its transport records imported as keys again.

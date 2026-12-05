@@ -48,7 +48,7 @@ pub(crate) fn collect_garbage(
     context.collect()?;
     crate::modules::performance_binding_shared_vm::notify_forced_gc(
         context,
-        started.elapsed().as_secs_f64() * 1000.0,
+        started.elapsed().as_secs_f64() * quench_runtime::units::MILLISECONDS_PER_SECOND,
     )?;
     Ok(context.undefined())
 }
@@ -118,6 +118,19 @@ fn install_exit_and_streams(
 
 /// The native methods, each under the property and function name Node reports.
 fn install_methods(context: &mut NativeContext<'_>, process: RootId) -> Result<(), RootedError> {
+    install_cwd_methods(context, process)?;
+    install_identity_queries(context, process)?;
+    install_umask_dlopen_and_getgroups(context, process)?;
+    #[cfg(unix)]
+    install_identity_changes(context, process)?;
+    Ok(())
+}
+
+/// `nextTick`, `cwd` and `chdir`.
+fn install_cwd_methods(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
     // Property, native operation and the function name Node reports.
     for (name, operation, function_name) in [
         (
@@ -135,26 +148,48 @@ fn install_methods(context: &mut NativeContext<'_>, process: RootId) -> Result<(
             crate::host::shared_vm::marked_operation!("processChdir"),
             "wrappedChdir",
         ),
+    ] {
+        let function = context.host_function_named(operation.id(), function_name)?;
+        install(context, process, name, function)?;
+    }
+    Ok(())
+}
+
+/// The user and group ids a process reads.
+fn install_identity_queries(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
+    for (name, operation) in [
         (
             "getuid",
             crate::host::shared_vm::marked_operation!("processGetuid"),
-            "getuid",
         ),
         (
             "geteuid",
             crate::host::shared_vm::marked_operation!("processGeteuid"),
-            "geteuid",
         ),
         (
             "getgid",
             crate::host::shared_vm::marked_operation!("processGetgid"),
-            "getgid",
         ),
         (
             "getegid",
             crate::host::shared_vm::marked_operation!("processGetegid"),
-            "getegid",
         ),
+    ] {
+        let function = context.host_function_named(operation.id(), name)?;
+        install(context, process, name, function)?;
+    }
+    Ok(())
+}
+
+/// `umask`, `dlopen` and, where the platform has groups, `getgroups`.
+fn install_umask_dlopen_and_getgroups(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
+    for (name, operation, function_name) in [
         (
             "umask",
             crate::host::shared_vm::marked_operation!("processUmask"),
@@ -178,7 +213,15 @@ fn install_methods(context: &mut NativeContext<'_>, process: RootId) -> Result<(
         context.define_data_property_rooted(function, key, name, false, false, true)?;
         install(context, process, "getgroups", function)?;
     }
-    #[cfg(unix)]
+    Ok(())
+}
+
+/// The user and group ids a process may change.
+#[cfg(unix)]
+fn install_identity_changes(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
     for (name, operation) in [
         (
             "setuid",
@@ -230,6 +273,19 @@ fn install_control_methods(
 
     let raw_debug = context.host_function(crate::host::shared_vm::operation!("processRawDebug"))?;
     install(context, process, "_rawDebug", raw_debug)?;
+    install_binding_and_capture_methods(context, process)?;
+    let active_handles = context.host_function(crate::host::shared_vm::operation!(
+        "processGetActiveHandles"
+    ))?;
+    install(context, process, "_getActiveHandles", active_handles)?;
+    Ok(())
+}
+
+/// `binding` and the uncaught-exception capture callbacks, each a constructor.
+fn install_binding_and_capture_methods(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
     for (name, operation) in [
         (
             "binding",
@@ -251,10 +307,6 @@ fn install_control_methods(
         let function = context.host_constructor_named(operation.id(), name)?;
         install(context, process, name, function)?;
     }
-    let active_handles = context.host_function(crate::host::shared_vm::operation!(
-        "processGetActiveHandles"
-    ))?;
-    install(context, process, "_getActiveHandles", active_handles)?;
     Ok(())
 }
 

@@ -54,7 +54,27 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     let global = context.global_root()?;
     let emitter = get(context, global, "__nodeEventEmitter")?;
     let prototype = get(context, emitter, "prototype")?;
-    // Node's `EventEmitter.setMaxListeners` is an anonymous function assignment.
+    define_max_listener_methods(context, data, emitter, prototype)?;
+    define_default_max_listeners(context, data, emitter)?;
+    for (name, field) in [
+        ("kMaxEventTargetListeners", "maxKey"),
+        ("kMaxEventTargetListenersWarned", "warnedKey"),
+    ] {
+        let key = context.string_rooted(name);
+        let value = get(context, data, field)?;
+        context.define_data_property_rooted(emitter, key, value, false, false, false)?;
+    }
+    Ok(())
+}
+
+/// Defines `getMaxListeners` and `setMaxListeners` on the EventEmitter prototype and on the
+/// emitter constructor. Node's `EventEmitter.setMaxListeners` is an anonymous function assignment.
+fn define_max_listener_methods(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    emitter: RootId,
+    prototype: RootId,
+) -> Result<(), RootedError> {
     for (target, name, function_name, operation) in [
         (
             prototype,
@@ -85,6 +105,15 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         let value = context.host_function_named_with_data(operation.id(), function_name, data)?;
         context.define_data_property_rooted(target, key, value, true, true, true)?;
     }
+    Ok(())
+}
+
+/// Defines the emitter's `defaultMaxListeners` accessor pair over the shared default.
+fn define_default_max_listeners(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    emitter: RootId,
+) -> Result<(), RootedError> {
     let descriptor = context.null_object_rooted()?;
     let getter = context.host_function_named_with_data(
         crate::host::shared_vm::operation!("eventsDefaultMaxGet"),
@@ -102,14 +131,6 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     set(context, descriptor, "enumerable", yes)?;
     let key = context.string_rooted("defaultMaxListeners");
     context.define_property_descriptor_rooted(emitter, key, descriptor)?;
-    for (name, field) in [
-        ("kMaxEventTargetListeners", "maxKey"),
-        ("kMaxEventTargetListenersWarned", "warnedKey"),
-    ] {
-        let key = context.string_rooted(name);
-        let value = get(context, data, field)?;
-        context.define_data_property_rooted(emitter, key, value, false, false, false)?;
-    }
     Ok(())
 }
 

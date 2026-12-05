@@ -137,42 +137,58 @@ pub(crate) fn decoder_constructor(
             .type_error_rooted("Class constructor TextDecoder cannot be invoked without 'new'")?;
         return Err(context.throw(error));
     }
-    let label = argument(context, args, 0);
-    let label = if context
-        .rooted_value(label)
-        .is_some_and(|value| value.is_undefined())
-    {
-        context.string_rooted("utf-8")
-    } else {
-        let text = context.to_string_code_units(label)?;
-        context.string_units_rooted(&text)
-    };
+    let label = constructor_label(context, args)?;
     let missing = context.undefined();
     let encoding = canonical_encoding(context, missing, &[label])?;
     let options = argument(context, args, 1);
-    let (fatal, ignore_bom) = if context.is_object_rooted(options)? {
-        let fatal = context.get_named_property_rooted(options, "fatal")?;
-        let ignore = context.get_named_property_rooted(options, "ignoreBOM")?;
-        (
-            context.truthy_rooted(fatal)?,
-            context.truthy_rooted(ignore)?,
-        )
-    } else if context
-        .rooted_value(options)
-        .is_some_and(|value| value.is_undefined() || value.is_null())
-    {
-        (false, false)
-    } else {
-        return Err(super::util_shared_vm::argument_type_error(
-            context, options, "options", "object",
-        )?);
-    };
+    let (fatal, ignore_bom) = constructor_flags(context, options)?;
     let fatal = context.boolean(fatal);
     let ignore_bom = context.boolean(ignore_bom);
     let state = context.array_rooted(&[encoding, fatal, ignore_bom])?;
     reset_stream(context, state)?;
     super::private_slots::write(context, this, DECODER_SLOT, state)?;
     Ok(missing)
+}
+
+/// The label the constructor resolves: `utf-8` when none is given, else its string.
+fn constructor_label(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let label = argument(context, args, 0);
+    if context
+        .rooted_value(label)
+        .is_some_and(|value| value.is_undefined())
+    {
+        Ok(context.string_rooted("utf-8"))
+    } else {
+        let text = context.to_string_code_units(label)?;
+        Ok(context.string_units_rooted(&text))
+    }
+}
+
+/// The `fatal` and `ignoreBOM` options; `undefined` or `null` options mean both are false.
+fn constructor_flags(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+) -> Result<(bool, bool), RootedError> {
+    if context.is_object_rooted(options)? {
+        let fatal = context.get_named_property_rooted(options, "fatal")?;
+        let ignore = context.get_named_property_rooted(options, "ignoreBOM")?;
+        return Ok((
+            context.truthy_rooted(fatal)?,
+            context.truthy_rooted(ignore)?,
+        ));
+    }
+    if context
+        .rooted_value(options)
+        .is_some_and(|value| value.is_undefined() || value.is_null())
+    {
+        return Ok((false, false));
+    }
+    Err(super::util_shared_vm::argument_type_error(
+        context, options, "options", "object",
+    )?)
 }
 
 fn state_field(

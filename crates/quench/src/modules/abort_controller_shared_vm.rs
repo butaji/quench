@@ -11,6 +11,10 @@ use super::event_target_shared_vm::{
 use crate::modules::js::{Context, arg, get, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
 
+#[path = "abort_controller_shared_vm/composite.rs"]
+mod composite;
+pub(crate) use composite::static_any;
+
 pub(super) const SIGNAL_SLOT: &str = "signalSlot";
 pub(super) const CONTROLLER_SLOT: &str = "controllerSlot";
 pub(crate) use crate::modules::keys::ABORT_EVENT;
@@ -96,6 +100,17 @@ const CONTROLLER_MEMBERS: [Member; 2] = [
 
 /// Builds both classes and records them in the event group's data.
 pub(crate) fn install(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
+    install_signal_class(c, data)?;
+    install_controller_class(c, data)?;
+    let abort = c.host_function_named(
+        crate::host::shared_vm::operation!("abortSignalAbort"),
+        "abortSignal",
+    )?;
+    put(c, data, "abortSignal", abort)?;
+    Ok(())
+}
+
+fn install_signal_class(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     let target = get(c, data, "eventTargetCtor")?;
     let target_prototype = get(c, target, "prototype")?;
     let signal = c.host_constructor_named(
@@ -118,6 +133,10 @@ pub(crate) fn install(c: &mut Context<'_>, data: RootId) -> Result<(), RootedErr
         )),
     )?;
     put(c, data, "abortSignalCtor", signal)?;
+    Ok(())
+}
+
+fn install_controller_class(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     let controller = c.host_constructor_named(
         crate::host::shared_vm::operation!("abortControllerConstructor"),
         "AbortController",
@@ -133,11 +152,6 @@ pub(crate) fn install(c: &mut Context<'_>, data: RootId) -> Result<(), RootedErr
         )),
     )?;
     put(c, data, "abortControllerCtor", controller)?;
-    let abort = c.host_function_named(
-        crate::host::shared_vm::operation!("abortSignalAbort"),
-        "abortSignal",
-    )?;
-    put(c, data, "abortSignal", abort)?;
     Ok(())
 }
 
@@ -205,18 +219,6 @@ fn abort_reason(c: &mut Context<'_>, reason: RootId) -> Result<RootId, RootedErr
 fn values(c: &mut Context<'_>, state: RootId, name: &str) -> Result<Vec<RootId>, RootedError> {
     let list = get(c, state, name)?;
     c.array_like_values_rooted(list)
-}
-
-fn append(
-    c: &mut Context<'_>,
-    state: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let list = get(c, state, name)?;
-    let push = get(c, list, "push")?;
-    c.call_rooted(push, list, &[value])?;
-    Ok(())
 }
 
 /// Node's `abortSignal(signal, reason)`.
@@ -379,87 +381,6 @@ pub(crate) fn timeout_fire(
     let reason = dom_exception(c, TIMED_OUT)?;
     abort(c, signal, reason)?;
     Ok(c.undefined())
-}
-
-/// The `sequence<AbortSignal>` conversion's failure.
-fn not_a_sequence(c: &mut Context<'_>) -> RootedError {
-    match c.type_error_rooted("Value can not be converted to sequence.") {
-        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(
-            c,
-            error,
-            crate::modules::codes::INVALID_ARG_TYPE,
-        ) {
-            Ok(()) => c.throw(error),
-            Err(error) => error,
-        },
-        Err(error) => error,
-    }
-}
-
-/// `AbortSignal.any(signals)`: a composite signal following the non-composite sources of
-/// `signals`, aborted at once by the first already aborted one.
-pub(crate) fn static_any(
-    c: &mut Context<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let signals = arg(c, args, 0);
-    if !super::event_target_shared_vm::is_object_like(c, signals)? {
-        return Err(not_a_sequence(c));
-    }
-    let global = c.global_root()?;
-    let symbol = get(c, global, "Symbol")?;
-    let iterator_key = get(c, symbol, "iterator")?;
-    let method = c.get_property_rooted(signals, iterator_key)?;
-    if !c.is_callable_rooted(method)? {
-        return Err(not_a_sequence(c));
-    }
-    let iterator = c.iterator_rooted(signals)?;
-    let mut sources = Vec::new();
-    while let Some(signal) = c.iterator_step_rooted(&iterator)? {
-        sources.push(signal);
-    }
-    for (index, &signal) in sources.iter().enumerate() {
-        let name = format!("signals[{index}]");
-        if is_undefined(c, signal) {
-            return Err(super::util_shared_vm::argument_type_error(
-                c,
-                signal,
-                &name,
-                "AbortSignal",
-            )?);
-        }
-        super::util_shared_vm::validate_abort_signal(c, signal, &name)?;
-    }
-    let result = create_signal(c, None, true)?;
-    let result_state = signal_slot(c, result)?;
-    for signal in sources {
-        if aborted(c, signal)? {
-            let reason = get(c, signal, field::REASON)?;
-            abort(c, result, reason)?;
-            return Ok(result);
-        }
-        let Some(state) = slot(c, signal, SIGNAL_SLOT)? else {
-            continue;
-        };
-        let originals = if flag(c, state, field::COMPOSITE)? {
-            values(c, state, field::SOURCES)?
-        } else {
-            vec![signal]
-        };
-        for source in originals {
-            if values(c, result_state, field::SOURCES)?
-                .iter()
-                .any(|&known| c.strict_equal_rooted(known, source).unwrap_or(false))
-            {
-                continue;
-            }
-            append(c, result_state, field::SOURCES, source)?;
-            let source_state = signal_slot(c, source)?;
-            append(c, source_state, field::DEPENDENTS, result)?;
-        }
-    }
-    Ok(result)
 }
 
 /// `[util.inspect.custom]`: `AbortSignal { aborted }`.

@@ -56,40 +56,10 @@ fn interface(url: &str, bytes: &[u8]) -> Interface {
     };
     let mut interface = Interface::default();
     for import in &module.imports {
-        if import.module.starts_with(RESERVED_MODULE_PREFIX) {
-            interface.link_error.get_or_insert_with(|| {
-                format!("Invalid Wasm import \"{}\" in {url}", import.module)
-            });
-        }
-        if RESERVED_NAME_PREFIXES
-            .iter()
-            .any(|prefix| import.name.starts_with(prefix))
-        {
-            interface.link_error.get_or_insert_with(|| {
-                format!("Invalid Wasm import name \"{}\" in {url}", import.name)
-            });
-        }
-        if import.kind == ExternKind::Global {
-            interface
-                .global_imports
-                .push((import.module.clone(), import.name.clone()));
-        }
-        if !interface.modules.contains(&import.module) {
-            interface.modules.push(import.module.clone());
-        }
+        interface.add_import(url, import);
     }
     for export in &module.exports {
-        if RESERVED_NAME_PREFIXES
-            .iter()
-            .any(|prefix| export.name.starts_with(prefix))
-        {
-            interface.link_error.get_or_insert_with(|| {
-                format!("Invalid Wasm export name \"{}\" in {url}", export.name)
-            });
-        }
-        interface
-            .exports
-            .push((export.name.clone(), export.kind == ExternKind::Global));
+        interface.add_export(url, export);
     }
     if interface.link_error.is_some() {
         // Node rejects the module before it links, so none of its import modules resolve.
@@ -98,18 +68,67 @@ fn interface(url: &str, bytes: &[u8]) -> Interface {
     interface
 }
 
+impl Interface {
+    /// Records `import`, and the reserved module or name it is rejected for.
+    fn add_import(&mut self, url: &str, import: &quench_wasm::Import) {
+        if import.module.starts_with(RESERVED_MODULE_PREFIX) {
+            self.link_error.get_or_insert_with(|| {
+                format!("Invalid Wasm import \"{}\" in {url}", import.module)
+            });
+        }
+        if RESERVED_NAME_PREFIXES
+            .iter()
+            .any(|prefix| import.name.starts_with(prefix))
+        {
+            self.link_error.get_or_insert_with(|| {
+                format!("Invalid Wasm import name \"{}\" in {url}", import.name)
+            });
+        }
+        if import.kind == ExternKind::Global {
+            self.global_imports
+                .push((import.module.clone(), import.name.clone()));
+        }
+        if !self.modules.contains(&import.module) {
+            self.modules.push(import.module.clone());
+        }
+    }
+
+    /// Records `export`, and the reserved name it is rejected for.
+    fn add_export(&mut self, url: &str, export: &quench_wasm::Export) {
+        if RESERVED_NAME_PREFIXES
+            .iter()
+            .any(|prefix| export.name.starts_with(prefix))
+        {
+            self.link_error.get_or_insert_with(|| {
+                format!("Invalid Wasm export name \"{}\" in {url}", export.name)
+            });
+        }
+        self.exports
+            .push((export.name.clone(), export.kind == ExternKind::Global));
+    }
+}
+
 /// The facade module text for the Wasm module at `path` whose record is `name`: the path,
 /// or the file URL whose query or fragment is part of the module's identity.
 pub(crate) fn facade(name: &str, path: &std::path::Path, bytes: &[u8]) -> Result<String, String> {
-    // The URL that resolves to the record itself.
-    let url = if name.starts_with(crate::host::shared_vm::FILE_SCHEME) {
-        name.to_owned()
-    } else {
-        url::Url::from_file_path(path)
-            .map_err(|_| "invalid Wasm module path".to_owned())?
-            .to_string()
-    };
+    let url = facade_url(name, path)?;
     let interface = interface(&url, bytes);
+    Ok(facade_source(&url, path, &interface))
+}
+
+/// The URL that resolves to the record itself: `name` when it is a file URL, else the file
+/// URL of `path`.
+fn facade_url(name: &str, path: &std::path::Path) -> Result<String, String> {
+    if name.starts_with(crate::host::shared_vm::FILE_SCHEME) {
+        return Ok(name.to_owned());
+    }
+    Ok(url::Url::from_file_path(path)
+        .map_err(|_| "invalid Wasm module path".to_owned())?
+        .to_string())
+}
+
+/// The facade's source for the module at `path`, whose record is `url`.
+fn facade_source(url: &str, path: &std::path::Path, interface: &Interface) -> String {
     // The facade's own namespace identifies its instance to modules that import it.
     let mut source = format!("import * as $self from {};\n", json!(url));
     let mut imports = String::new();
@@ -137,7 +156,7 @@ pub(crate) fn facade(name: &str, path: &std::path::Path, bytes: &[u8]) -> Result
     for (index, _) in interface.exports.iter().enumerate() {
         source.push_str(&format!("$export_{index} = $exports[{index}];\n"));
     }
-    Ok(source)
+    source
 }
 
 /// The facade of a `.wasm` entry file, whose record is its path.
@@ -208,41 +227,78 @@ pub(crate) fn instantiate(
     let argument = |index: usize| args.get(index).copied().unwrap_or(undefined);
     let (path, own_namespace, imports) = (argument(0), argument(1), argument(2));
     let (global_imports, exports, link_error) = (argument(3), argument(4), argument(5));
-    let binding = commonjs::cached_native_binding(context, BINDING, |context| {
-        // Loading the module graph touched code that evaluating it does not run.
-        crate::host::resident_pages::release_read_only_pages();
-        // The warning comes after the module compiles, which releases the compiler's pages:
-        // its functions compile now.
-        crate::modules::process_warning_shared_vm::prepare(context)?;
-        context.with_startup_intrinsics(|context| {
-            let global = context.global_root()?;
-            let wasm = get(context, global, "WebAssembly")?;
-            let weak_map = get(context, global, "WeakMap")?;
-            let instances = context.construct_rooted(weak_map, weak_map, &[])?;
-            let prototype = get(context, weak_map, "prototype")?;
-            let members = [
-                instances,
-                get(context, wasm, "Module")?,
-                get(context, wasm, "Instance")?,
-                get(context, wasm, "LinkError")?,
-                get(context, prototype, "set")?,
-            ];
-            context.array_rooted(&members)
-        })
-    })?;
-    let mut members = Vec::with_capacity(BINDING_MEMBERS);
-    for index in 0..BINDING_MEMBERS {
-        members.push(get(context, binding, &index.to_string())?);
-    }
-    let [instances, module, instance, link_error_class, set_instance] = members
-        .try_into()
-        .map_err(|_| RootedError::host("Wasm module binding is incomplete"))?;
+    let binding = commonjs::cached_native_binding(context, BINDING, binding_array)?;
+    let [instances, module, instance, link_error_class, set_instance] =
+        binding_members(context, binding)?;
     let path_text = context.to_string(path)?;
     let bytes = std::fs::read(&path_text)
         .map_err(|error| RootedError::host(format!("{path_text}: {error}")))?;
     let bytes = context.uint8_array_from_rooted(bytes)?;
-    let compiled = match context.construct_rooted(module, module, &[bytes]) {
-        Ok(compiled) => compiled,
+    let compiled = compile(context, module, &path_text, bytes)?;
+    if context.truthy_rooted(link_error)? {
+        let error = context.construct_rooted(link_error_class, link_error_class, &[link_error])?;
+        return Err(context.throw(error));
+    }
+    warn_once(context)?;
+    wrap_imports(context, instances, imports, global_imports)?;
+    let created = context.construct_rooted(instance, instance, &[compiled, imports])?;
+    let instance_exports = get(context, created, "exports")?;
+    context.call_rooted(set_instance, instances, &[own_namespace, instance_exports])?;
+    let values = export_values(context, instance_exports, exports, undefined)?;
+    // Compiling, warning and instantiating ran host code the module's own code does not run.
+    crate::host::resident_pages::release_read_only_pages();
+    context.array_rooted(&values)
+}
+
+/// The shared binding's members, built over the startup intrinsics (see `BINDING`).
+fn binding_array(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
+    // Loading the module graph touched code that evaluating it does not run.
+    crate::host::resident_pages::release_read_only_pages();
+    // The warning comes after the module compiles, which releases the compiler's pages:
+    // its functions compile now.
+    crate::modules::process_warning_shared_vm::prepare(context)?;
+    context.with_startup_intrinsics(|context| {
+        let global = context.global_root()?;
+        let wasm = get(context, global, "WebAssembly")?;
+        let weak_map = get(context, global, "WeakMap")?;
+        let instances = context.construct_rooted(weak_map, weak_map, &[])?;
+        let prototype = get(context, weak_map, "prototype")?;
+        let members = [
+            instances,
+            get(context, wasm, "Module")?,
+            get(context, wasm, "Instance")?,
+            get(context, wasm, "LinkError")?,
+            get(context, prototype, "set")?,
+        ];
+        context.array_rooted(&members)
+    })
+}
+
+/// The members of the shared binding `binding`, in `BINDING`'s order.
+fn binding_members(
+    context: &mut NativeContext<'_>,
+    binding: RootId,
+) -> Result<[RootId; BINDING_MEMBERS], RootedError> {
+    let mut members = Vec::with_capacity(BINDING_MEMBERS);
+    for index in 0..BINDING_MEMBERS {
+        members.push(get(context, binding, &index.to_string())?);
+    }
+    let members: [RootId; BINDING_MEMBERS] = members
+        .try_into()
+        .map_err(|_| RootedError::host("Wasm module binding is incomplete"))?;
+    Ok(members)
+}
+
+/// Compiles the module's `bytes` as `module` (a `WebAssembly.Module`), prefixing the message
+/// of a `CompileError` with the module's path.
+fn compile(
+    context: &mut NativeContext<'_>,
+    module: RootId,
+    path_text: &str,
+    bytes: RootId,
+) -> Result<RootId, RootedError> {
+    match context.construct_rooted(module, module, &[bytes]) {
+        Ok(compiled) => Ok(compiled),
         Err(RootedError {
             exception: Some(error),
             ..
@@ -251,14 +307,14 @@ pub(crate) fn instantiate(
             let message = context.to_string(message)?;
             let message = context.string_rooted(&format!("{path_text}: {message}"));
             set(context, error, "message", message)?;
-            return Err(context.throw(error));
+            Err(context.throw(error))
         }
-        Err(error) => return Err(error),
-    };
-    if context.truthy_rooted(link_error)? {
-        let error = context.construct_rooted(link_error_class, link_error_class, &[link_error])?;
-        return Err(context.throw(error));
+        Err(error) => Err(error),
     }
+}
+
+/// Emits Node's experimental warning for importing Wasm module instances, once per process.
+fn warn_once(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     if cached(context, WARNED).is_none() {
         let warned = context.boolean(true);
         commonjs::cached_native_binding(context, WARNED, |_| Ok(warned))?;
@@ -273,6 +329,18 @@ pub(crate) fn instantiate(
         let kind = context.string_rooted(EXPERIMENTAL_WARNING);
         context.call_rooted(emit_warning, process, &[message, kind])?;
     }
+    Ok(())
+}
+
+/// Replaces each import namespace of `imports` whose module has an instance (in `instances`)
+/// with a null-prototype copy of it, carrying the instance's globals that `global_imports`
+/// names.
+fn wrap_imports(
+    context: &mut NativeContext<'_>,
+    instances: RootId,
+    imports: RootId,
+    global_imports: RootId,
+) -> Result<(), RootedError> {
     let global_imports = pairs(context, global_imports)?;
     for module in context.own_keys_rooted(imports)? {
         let namespace = context.get_property_rooted(imports, module)?;
@@ -297,9 +365,17 @@ pub(crate) fn instantiate(
         }
         context.set_property_rooted(imports, module, wrapped, imports)?;
     }
-    let created = context.construct_rooted(instance, instance, &[compiled, imports])?;
-    let instance_exports = get(context, created, "exports")?;
-    context.call_rooted(set_instance, instances, &[own_namespace, instance_exports])?;
+    Ok(())
+}
+
+/// The values of the instance's exports that `exports` names (`[name, isGlobal]` entries): a
+/// global's as its value, `undefined` for one without.
+fn export_values(
+    context: &mut NativeContext<'_>,
+    instance_exports: RootId,
+    exports: RootId,
+    undefined: RootId,
+) -> Result<Vec<RootId>, RootedError> {
     let mut values = Vec::new();
     for (name, is_global) in pairs(context, exports)? {
         let value = context.get_property_rooted(instance_exports, name)?;
@@ -311,7 +387,5 @@ pub(crate) fn instantiate(
         };
         values.push(value);
     }
-    // Compiling, warning and instantiating ran host code the module's own code does not run.
-    crate::host::resident_pages::release_read_only_pages();
-    context.array_rooted(&values)
+    Ok(values)
 }

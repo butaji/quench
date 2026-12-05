@@ -117,55 +117,49 @@ pub(crate) enum Coded {
 
 impl Coded {
     fn describe(self) -> (&'static str, &'static str, &'static str, i32) {
+        let (code, prefix) = self.node_code_and_prefix();
+        let (uv_code, errno) = self.uv_code_and_errno();
+        (code, prefix, uv_code, errno)
+    }
+
+    /// The Node error code and the message prefix of the kind.
+    fn node_code_and_prefix(self) -> (&'static str, &'static str) {
         match self {
-            Self::IsDirectory => (
-                crate::modules::codes::FS_EISDIR,
-                "Path is a directory",
-                "EISDIR",
-                libc::EISDIR,
-            ),
-            Self::CopyInvalid => (
-                crate::modules::codes::FS_CP_EINVAL,
-                "Invalid src or dest",
-                "EINVAL",
-                libc::EINVAL,
-            ),
+            Self::IsDirectory => (crate::modules::codes::FS_EISDIR, "Path is a directory"),
+            Self::CopyInvalid => (crate::modules::codes::FS_CP_EINVAL, "Invalid src or dest"),
             Self::CopyDirectoryToNonDirectory => (
                 crate::modules::codes::FS_CP_DIR_TO_NON_DIR,
                 "Cannot overwrite non-directory with directory",
-                "EISDIR",
-                libc::EISDIR,
             ),
             Self::CopyNonDirectoryToDirectory => (
                 crate::modules::codes::FS_CP_NON_DIR_TO_DIR,
                 "Cannot overwrite directory with non-directory",
-                "ENOTDIR",
-                libc::ENOTDIR,
             ),
-            Self::CopyExists => (
-                crate::modules::codes::FS_CP_EEXIST,
-                "Target already exists",
-                "EEXIST",
-                libc::EEXIST,
-            ),
+            Self::CopyExists => (crate::modules::codes::FS_CP_EEXIST, "Target already exists"),
             Self::CopySocket => (
                 crate::modules::codes::FS_CP_SOCKET,
                 "Cannot copy a socket file",
-                "EINVAL",
-                libc::EINVAL,
             ),
             Self::CopyFifo => (
                 crate::modules::codes::FS_CP_FIFO_PIPE,
                 "Cannot copy a FIFO pipe",
-                "EINVAL",
-                libc::EINVAL,
             ),
             Self::CopyUnknown => (
                 crate::modules::codes::FS_CP_UNKNOWN,
                 "Cannot copy an unknown file type",
-                "EINVAL",
-                libc::EINVAL,
             ),
+        }
+    }
+
+    /// The libuv error code and errno the kind reports.
+    fn uv_code_and_errno(self) -> (&'static str, i32) {
+        match self {
+            Self::IsDirectory | Self::CopyDirectoryToNonDirectory => ("EISDIR", libc::EISDIR),
+            Self::CopyNonDirectoryToDirectory => ("ENOTDIR", libc::ENOTDIR),
+            Self::CopyExists => ("EEXIST", libc::EEXIST),
+            Self::CopyInvalid | Self::CopySocket | Self::CopyFifo | Self::CopyUnknown => {
+                ("EINVAL", libc::EINVAL)
+            }
         }
     }
 }

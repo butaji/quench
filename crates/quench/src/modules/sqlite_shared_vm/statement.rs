@@ -17,6 +17,10 @@ use turso_core::{
 };
 use turso_parser::ast;
 
+#[path = "statement/columns.rs"]
+mod columns;
+use columns::columns;
+
 members!(
     Member,
     "sqliteStatement",
@@ -402,81 +406,6 @@ fn iterator_return(c: &mut Context<'_>) -> Outcome {
     let done = c.boolean(true);
     put(c, finished, DONE, done)?;
     end_of_iteration(c)
-}
-
-/// `columns()`: one object per result column, with the parts the engine reports.
-fn columns(c: &mut Context<'_>, this: RootId) -> Outcome {
-    let index = statement_index(c, this)?;
-    let described = with_state(c, |state| {
-        let entry = &state.statements[index];
-        let connection = state.connection(entry.database).cloned();
-        let stmt = &entry.stmt;
-        (0..stmt.num_columns())
-            .map(|position| {
-                let name = stmt.get_column_name(position).into_owned();
-                let declared = stmt.get_column_decltype(position);
-                (name, declared, origin(connection.as_ref(), stmt, position))
-            })
-            .collect::<Vec<_>>()
-    });
-    let mut objects = Vec::with_capacity(described.len());
-    for (name, declared, origin) in described {
-        let object = c.object_rooted()?;
-        let name = c.string_rooted(&name);
-        let declared = optional_string(c, declared.as_deref());
-        let (column, database, table) = match origin {
-            Some((table, column)) => (
-                c.string_rooted(&column),
-                c.string_rooted("main"),
-                c.string_rooted(&table),
-            ),
-            None => (c.null(), c.null(), c.null()),
-        };
-        put_pair(
-            c,
-            object,
-            [
-                ("column", column),
-                ("database", database),
-                ("name", name),
-                ("table", table),
-                ("type", declared),
-            ],
-        )?;
-        objects.push(object);
-    }
-    c.array_rooted(&objects)
-}
-
-/// The main-database table and column that result column `position` reads straight from, as
-/// `columns()` reports them. A subquery or an expression has none, and the engine exposes none.
-fn origin(
-    connection: Option<&Arc<Connection>>,
-    stmt: &Statement,
-    position: usize,
-) -> Option<(String, String)> {
-    let program = stmt.get_program();
-    let ast::Expr::Column { table, column, .. } = &program.result_columns.get(position)?.expr
-    else {
-        return None;
-    };
-    let (_, table_ref) = program.table_references.find_table_by_internal_id(*table)?;
-    let table_name = table_ref.get_name();
-    if !is_main_table(connection, table_name) {
-        return None;
-    }
-    let column_name = table_ref.get_column_at(*column)?.name.clone()?;
-    Some((table_name.to_owned(), column_name))
-}
-
-/// Whether `table` is a real table of the main database.
-fn is_main_table(connection: Option<&Arc<Connection>>, table: &str) -> bool {
-    let Some(connection) = connection else {
-        return false;
-    };
-    connection.with_schema(MAIN_DB_ID, |schema| {
-        schema.get_btree_table(NamespaceId::ROOT, table).is_some()
-    })
 }
 
 fn optional_string(c: &mut Context<'_>, text: Option<&str>) -> RootId {

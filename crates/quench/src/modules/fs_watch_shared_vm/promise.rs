@@ -334,20 +334,12 @@ pub(crate) fn event(
     let kind = args.get(1).copied().unwrap_or_else(|| context.undefined());
     let filename = args.get(2).copied().unwrap_or_else(|| context.undefined());
     let matcher = get(context, data, "matcher")?;
-    if !is_nullish(context, filename) && !is_nullish(context, matcher) {
-        let undefined = context.undefined();
-        let ignored = context.call_rooted(matcher, undefined, &[filename])?;
-        if context.truthy_rooted(ignored)? {
-            return Ok(undefined);
-        }
+    if is_ignored(context, matcher, filename)? {
+        return Ok(context.undefined());
     }
     let queue = get(context, data, "queue")?;
     let options = get(context, data, "options")?;
-    let capacity = get(context, options, "maxQueue")?;
-    let capacity = context
-        .rooted_value(capacity)
-        .and_then(|value| value.as_number())
-        .ok_or_else(|| RootedError::host("invalid watch queue limit"))?;
+    let capacity = queue_capacity(context, options)?;
     let record = context.object_rooted()?;
     if queue_length(context, queue)? < capacity {
         let value = context.null_object_rooted()?;
@@ -357,28 +349,69 @@ pub(crate) fn event(
         call(context, "push", queue, &[record])?;
         settle(context, data)?;
     } else {
-        let overflow = get(context, options, "overflow")?;
-        if context.string_text(overflow)?.as_deref() == Some("error") {
-            clear_queue(context, queue)?;
-            let error = plain_coded(
-                context,
-                Plain::Error,
-                crate::modules::codes::FS_WATCH_QUEUE_OVERFLOW,
-                &format!("fs.watch() queued more than {capacity} events"),
-            )?;
-            define(context, record, "error", error)?;
-            call(context, "push", queue, &[record])?;
-            settle(context, data)?;
-        } else {
-            let global = context.global_root()?;
-            let process = get(context, global, "process")?;
-            let emit = get(context, process, "emitWarning")?;
-            let text = context.string_rooted("fs.watch maxQueue exceeded");
-            context.call_rooted(emit, process, &[text])?;
-        }
+        overflow(context, data, queue, options, record, capacity)?;
     }
     Ok(context.undefined())
 }
+
+/// Whether the watch's `ignore` matcher drops `filename` (a nullish name or matcher never does).
+fn is_ignored(
+    context: &mut NativeContext<'_>,
+    matcher: RootId,
+    filename: RootId,
+) -> Result<bool, RootedError> {
+    if is_nullish(context, filename) || is_nullish(context, matcher) {
+        return Ok(false);
+    }
+    let undefined = context.undefined();
+    let ignored = context.call_rooted(matcher, undefined, &[filename])?;
+    context.truthy_rooted(ignored)
+}
+
+/// The queue limit `options.maxQueue`, which must be a number.
+fn queue_capacity(context: &mut NativeContext<'_>, options: RootId) -> Result<f64, RootedError> {
+    let capacity = get(context, options, "maxQueue")?;
+    context
+        .rooted_value(capacity)
+        .and_then(|value| value.as_number())
+        .ok_or_else(|| RootedError::host("invalid watch queue limit"))
+}
+
+/// A full queue: under the `error` overflow policy the queue is cleared and a coded error is
+/// queued; any other policy warns through `process.emitWarning`.
+fn overflow(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    queue: RootId,
+    options: RootId,
+    record: RootId,
+    capacity: f64,
+) -> Result<(), RootedError> {
+    let overflow = get(context, options, "overflow")?;
+    if context.string_text(overflow)?.as_deref() != Some("error") {
+        return warn_max_queue_exceeded(context);
+    }
+    clear_queue(context, queue)?;
+    let error = plain_coded(
+        context,
+        Plain::Error,
+        crate::modules::codes::FS_WATCH_QUEUE_OVERFLOW,
+        &format!("fs.watch() queued more than {capacity} events"),
+    )?;
+    define(context, record, "error", error)?;
+    call(context, "push", queue, &[record])?;
+    settle(context, data)
+}
+
+fn warn_max_queue_exceeded(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
+    let global = context.global_root()?;
+    let process = get(context, global, "process")?;
+    let emit = get(context, process, "emitWarning")?;
+    let text = context.string_rooted("fs.watch maxQueue exceeded");
+    context.call_rooted(emit, process, &[text])?;
+    Ok(())
+}
+
 pub(crate) fn cancel(
     context: &mut NativeContext<'_>,
     _: RootId,

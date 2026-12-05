@@ -180,37 +180,52 @@ pub(crate) fn allocate_before_library(
     let fast = fast_buffer_constructor(c)?;
     c.with_startup_intrinsics(|c| {
         if is_pooled(size) {
-            let state = match node_state(c).borrow().buffer_pool {
-                PoolOwner::Host(state) => Some(state),
-                _ => None,
-            };
-            let mut state = match state {
-                Some(state) => state,
-                None => create_pool(c, fast)?,
-            };
-            if size > POOL_SIZE - pool_slot(c, state, PoolSlot::Offset)? {
-                state = create_pool(c, fast)?;
-            }
-            let pool = get_slot(c, state, PoolSlot::Pool)?;
-            let start =
-                pool_slot(c, state, PoolSlot::Base)? + pool_slot(c, state, PoolSlot::Offset)?;
-            let start = c.number(start as f64);
-            let length = c.number(size as f64);
-            let buffer = c.construct_rooted(fast, fast, &[pool, start, length])?;
-            let offset = pool_slot(c, state, PoolSlot::Offset)? + size;
-            // `alignPool`.
-            let offset = offset.next_multiple_of(POOL_SLICE_ALIGNMENT);
-            let offset = c.number(offset as f64);
-            set_slot(c, state, PoolSlot::Offset, offset)?;
-            return Ok(Some(buffer));
+            allocate_pooled(c, fast, size).map(Some)
+        } else {
+            allocate_unpooled(c, fast, size).map(Some)
         }
-        let length = c.number(size as f64);
-        if size <= HEAP_BUFFER_LIMIT {
-            return c.construct_rooted(fast, fast, &[length]).map(Some);
-        }
-        let backing = unsafe_array_buffer(c, length)?;
-        c.construct_rooted(fast, fast, &[backing]).map(Some)
     })
+}
+
+/// A pooled `allocate(size)`: a slice of the host's pool, which is replaced by a fresh pool
+/// when the slice does not fit in what remains.
+fn allocate_pooled(c: &mut Context<'_>, fast: RootId, size: usize) -> Result<RootId, RootedError> {
+    let state = match node_state(c).borrow().buffer_pool {
+        PoolOwner::Host(state) => Some(state),
+        _ => None,
+    };
+    let mut state = match state {
+        Some(state) => state,
+        None => create_pool(c, fast)?,
+    };
+    if size > POOL_SIZE - pool_slot(c, state, PoolSlot::Offset)? {
+        state = create_pool(c, fast)?;
+    }
+    let pool = get_slot(c, state, PoolSlot::Pool)?;
+    let start = pool_slot(c, state, PoolSlot::Base)? + pool_slot(c, state, PoolSlot::Offset)?;
+    let start = c.number(start as f64);
+    let length = c.number(size as f64);
+    let buffer = c.construct_rooted(fast, fast, &[pool, start, length])?;
+    let offset = pool_slot(c, state, PoolSlot::Offset)? + size;
+    // `alignPool`.
+    let offset = offset.next_multiple_of(POOL_SLICE_ALIGNMENT);
+    let offset = c.number(offset as f64);
+    set_slot(c, state, PoolSlot::Offset, offset)?;
+    Ok(buffer)
+}
+
+/// An unpooled `allocate(size)`: a heap-sized buffer, or one over a backing store of its own.
+fn allocate_unpooled(
+    c: &mut Context<'_>,
+    fast: RootId,
+    size: usize,
+) -> Result<RootId, RootedError> {
+    let length = c.number(size as f64);
+    if size <= HEAP_BUFFER_LIMIT {
+        return c.construct_rooted(fast, fast, &[length]);
+    }
+    let backing = unsafe_array_buffer(c, length)?;
+    c.construct_rooted(fast, fast, &[backing])
 }
 
 /// `createPool()`: a pool-sized FastBuffer aligned inside a padded, untransferable ArrayBuffer.
@@ -327,23 +342,7 @@ pub(crate) fn encode_bytes(
             "The \"string\" argument must be of type string",
         ));
     };
-    let name = match encoding.filter(|encoding| {
-        !c.rooted_value(*encoding)
-            .is_some_and(|value| value.is_undefined())
-    }) {
-        None => "utf8".to_owned(),
-        Some(encoding) => match c.string_text(encoding)? {
-            Some(name) => name,
-            None => {
-                return Err(throw_plain_coded(
-                    c,
-                    Plain::TypeError,
-                    crate::modules::codes::INVALID_ARG_TYPE,
-                    "The \"encoding\" argument must be of type string",
-                ));
-            }
-        },
-    };
+    let name = encoding_name(c, encoding)?;
     let Some(canonical) = super::buffer_codec::canonical_encoding(&name) else {
         return Err(throw_plain_coded(
             c,
@@ -353,6 +352,25 @@ pub(crate) fn encode_bytes(
         ));
     };
     Ok(super::buffer_codec::encode_units(&units, canonical))
+}
+
+/// The encoding name a `Buffer.from` call asked for: UTF-8 when it is absent or undefined.
+fn encoding_name(c: &mut Context<'_>, encoding: Option<RootId>) -> Result<String, RootedError> {
+    let Some(encoding) = encoding.filter(|encoding| {
+        !c.rooted_value(*encoding)
+            .is_some_and(|value| value.is_undefined())
+    }) else {
+        return Ok("utf8".to_owned());
+    };
+    match c.string_text(encoding)? {
+        Some(name) => Ok(name),
+        None => Err(throw_plain_coded(
+            c,
+            Plain::TypeError,
+            crate::modules::codes::INVALID_ARG_TYPE,
+            "The \"encoding\" argument must be of type string",
+        )),
+    }
 }
 
 /// `PoolOwner` tags, in declaration order.

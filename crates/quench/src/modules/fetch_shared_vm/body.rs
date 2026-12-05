@@ -90,41 +90,8 @@ pub(crate) fn extract(
     c: &mut Context<'_>,
     object: RootId,
 ) -> Result<(RootId, Option<String>), RootedError> {
-    if matches!(c.value_type_rooted(object), Some(ValueType::String)) {
-        let text = super::usv_string(c, object)?;
-        return Ok((
-            from_bytes(c, text.into_bytes())?,
-            Some(TEXT_PLAIN.to_owned()),
-        ));
-    }
-    if crate::modules::url_whatwg_shared_vm::is_search_params(c, object)? {
-        let text = crate::modules::url_whatwg_shared_vm::params_to_string(c, object, &[])?;
-        let text = c.to_string(text)?;
-        return Ok((
-            from_bytes(c, text.into_bytes())?,
-            Some(FORM_URLENCODED.to_owned()),
-        ));
-    }
-    if c.has_builtin_brand_rooted(object, quench_runtime::BuiltinBrand::AnyArrayBuffer)?
-        || c.has_builtin_brand_rooted(object, quench_runtime::BuiltinBrand::ArrayBufferView)?
-    {
-        let bytes = match web::view_parts(c, object)? {
-            Some(parts) => c.with_buffer_bytes_rooted(parts.buffer, |bytes| {
-                bytes[parts.offset..parts.offset + parts.length].to_vec()
-            }),
-            None => c.with_buffer_bytes_rooted(object, <[u8]>::to_vec),
-        }
-        .unwrap_or_default();
-        return Ok((from_bytes(c, bytes)?, None));
-    }
-    if blob_shared_vm::is_blob(c, object)? {
-        let bytes = blob_shared_vm::chunks(c, object)?.concat();
-        let kind = blob_shared_vm::type_of(c, object)?;
-        return Ok((from_bytes(c, bytes)?, (!kind.is_empty()).then_some(kind)));
-    }
-    if let Some(form) = super::private_slot::read(c, object, super::Slot::FormData)? {
-        let (bytes, kind) = form_data::serialize(c, form)?;
-        return Ok((from_bytes(c, bytes)?, Some(kind)));
+    if let Some(body) = extract_bytes(c, object)? {
+        return Ok(body);
     }
     if let Some(stream) = web::state_of(c, object, web::Brand::ReadableStream)? {
         if readable::is_disturbed(c, stream)? || readable::is_locked(c, stream)? {
@@ -141,6 +108,65 @@ pub(crate) fn extract(
         from_bytes(c, text.into_bytes())?,
         Some(TEXT_PLAIN.to_owned()),
     ))
+}
+
+/// A string or URLSearchParams body: its text, with the content type that text implies.
+fn extract_text(
+    c: &mut Context<'_>,
+    object: RootId,
+) -> Result<Option<(RootId, Option<String>)>, RootedError> {
+    if matches!(c.value_type_rooted(object), Some(ValueType::String)) {
+        let text = super::usv_string(c, object)?;
+        return Ok(Some((
+            from_bytes(c, text.into_bytes())?,
+            Some(TEXT_PLAIN.to_owned()),
+        )));
+    }
+    if crate::modules::url_whatwg_shared_vm::is_search_params(c, object)? {
+        let text = crate::modules::url_whatwg_shared_vm::params_to_string(c, object, &[])?;
+        let text = c.to_string(text)?;
+        return Ok(Some((
+            from_bytes(c, text.into_bytes())?,
+            Some(FORM_URLENCODED.to_owned()),
+        )));
+    }
+    Ok(None)
+}
+
+/// The bodies whose bytes are known up front (a buffer or view, a Blob, a FormData), with the
+/// content type each implies; `None` for any other value.
+fn extract_bytes(
+    c: &mut Context<'_>,
+    object: RootId,
+) -> Result<Option<(RootId, Option<String>)>, RootedError> {
+    if let Some(body) = extract_text(c, object)? {
+        return Ok(Some(body));
+    }
+    if c.has_builtin_brand_rooted(object, quench_runtime::BuiltinBrand::AnyArrayBuffer)?
+        || c.has_builtin_brand_rooted(object, quench_runtime::BuiltinBrand::ArrayBufferView)?
+    {
+        let bytes = match web::view_parts(c, object)? {
+            Some(parts) => c.with_buffer_bytes_rooted(parts.buffer, |bytes| {
+                bytes[parts.offset..parts.offset + parts.length].to_vec()
+            }),
+            None => c.with_buffer_bytes_rooted(object, <[u8]>::to_vec),
+        }
+        .unwrap_or_default();
+        return Ok(Some((from_bytes(c, bytes)?, None)));
+    }
+    if blob_shared_vm::is_blob(c, object)? {
+        let bytes = blob_shared_vm::chunks(c, object)?.concat();
+        let kind = blob_shared_vm::type_of(c, object)?;
+        return Ok(Some((
+            from_bytes(c, bytes)?,
+            (!kind.is_empty()).then_some(kind),
+        )));
+    }
+    if let Some(form) = super::private_slot::read(c, object, super::Slot::FormData)? {
+        let (bytes, kind) = form_data::serialize(c, form)?;
+        return Ok(Some((from_bytes(c, bytes)?, Some(kind))));
+    }
+    Ok(None)
 }
 
 /// Whether `object` has an async iterator, which undici reads as a body stream.

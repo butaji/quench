@@ -5,13 +5,22 @@
 use super::emit::{Emitter, Held};
 use super::heap::{FIELD_BYTES, GROWN_CAPACITY, GROWN_VALUES, GROWN_WORDS, INLINE_VALUES};
 use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
-use super::lower::{Edge, Key};
-use super::ops;
-use super::trails;
-use quench_layers::engine::closed::{self, ClosedPlans, ElementAt, ElementWrite, Rep};
+use super::lower::Edge;
+use quench_layers::engine::closed::{self, ClosedPlans};
 use quench_layers::engine::closed_code::{self as code, ir};
-use quench_runtime::bytecode::{Constant, RegisterWindow, WideInstruction};
+use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
 use quench_runtime::staged::{Allocation, sealed};
+
+#[path = "object_emit/constants.rs"]
+mod constants;
+#[path = "object_emit/literals.rs"]
+mod literals;
+#[path = "object_emit/reads.rs"]
+mod reads;
+#[path = "object_emit/stores.rs"]
+mod stores;
+#[path = "object_emit/tested_reads.rs"]
+mod tested_reads;
 
 /// The alignment of an object in a frame slot as a power of two: a word, its fields' unit.
 const WORD_ALIGN_SHIFT: u8 = 3;
@@ -45,7 +54,8 @@ impl Emitter<'_, '_> {
                 bytes as u32,
                 WORD_ALIGN_SHIFT,
             ));
-            self.b.declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
+            self.b
+                .declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
             return code::slot_address(self.b, self.module.pointer, slot);
         }
         self.arena_object(bytes, written)
@@ -67,19 +77,34 @@ impl Emitter<'_, '_> {
             let size = code::constant(self.b, pointer, bytes as i64);
             return self.edge_call(Edge::ArenaAllocate, &[size])[0];
         };
-        // The bump row takes the class's whole cell and zeroes none of it: the marking reads every word of a cell, so
-        // the site writes each its caller does not, their count the class's fact (`host::cell_bytes`).
+        self.bump_object(bytes, class, written)
+    }
+
+    /// The object of `bytes` the bump row of size class `class` takes. The bump row takes the class's whole cell and
+    /// zeroes none of it: the marking reads every word of a cell, so the site writes each its caller does not, their
+    /// count the class's fact (`host::cell_bytes`); where the arena must grow, the allocating row takes its place.
+    fn bump_object(&mut self, bytes: usize, class: usize, written: usize) -> ir::Value {
+        let pointer = self.module.pointer;
         let cell = super::host::cell_bytes(class);
         let size = code::constant(self.b, pointer, cell as i64);
         let class = code::constant(self.b, pointer, class as i64);
         let bumped = self.edge_call(Edge::ArenaBump, &[size, class])[0];
-        let (have, grow, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let (have, grow, done) = (
+            self.b.create_block(),
+            self.b.create_block(),
+            self.b.create_block(),
+        );
         let object = self.b.append_block_param(done, pointer);
         code::branch(self.b, bumped, have, grow);
         self.b.switch_to_block(have);
         let zero = code::constant(self.b, pointer, 0);
         for word in written..cell / FIELD_BYTES {
-            closed::field_write(self.b, bumped, sealed::Place::word(word, sealed::Held::Word), zero);
+            closed::field_write(
+                self.b,
+                bumped,
+                sealed::Place::word(word, sealed::Held::Word),
+                zero,
+            );
         }
         code::jump(self.b, done, &[bumped]);
         self.b.switch_to_block(grow);
@@ -88,91 +113,6 @@ impl Emitter<'_, '_> {
         code::jump(self.b, done, &[grown]);
         self.b.switch_to_block(done);
         object
-    }
-
-    /// The address of element `index` of the array literal at `site`, and the element's kind.
-    fn element_at(&self, site: (u32, u32), index: usize) -> Result<(usize, Val), String> {
-        let kind = self
-            .module
-            .analysis
-            .facts
-            .element(site, index)
-            .cloned()
-            .ok_or("an element no definition wrote")?;
-        Ok((index * FIELD_BYTES, kind))
-    }
-
-    /// The constant array `MakeConstArray` builds at `pc`: its words, each element written as the program constant
-    /// it holds (`heap::define_constants` joined their kinds into the site's elements). The row then defines the
-    /// value as the word `allocate_value` takes.
-    fn constant_array(
-        &mut self,
-        pc: usize,
-        constant: u32,
-        count: u16,
-    ) -> Result<ir::Value, String> {
-        let site = (self.index, pc as u32);
-        if let Some(shared) = self.shared_array(site, constant, count) {
-            return Ok(shared);
-        }
-        let allocated = self.array_at(pc, usize::from(count));
-        for index in 0..usize::from(count) {
-            let (offset, element) = self.element_at(site, index)?;
-            let held = self.constant_held(constant as usize + index)?;
-            let word = match (held, element.held_rank()) {
-                (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
-                (Held::Boolean(byte), None) if element == Val::Boolean => byte,
-                (Held::Pointer(value), None) if element.is_pointer() => value,
-                _ => return Err(format!("a constant of an element of {element:?}")),
-            };
-            closed::element_write(self.b, allocated, place(offset, &element)?, word);
-        }
-        Ok(allocated)
-    }
-
-    /// The one read-only record every evaluation of the constant array at `site` is (`heap::Facts::shared`): its
-    /// words as `constant_array` writes them, laid out at build time. `None` where its arrays are values apart, or an
-    /// element is held as a word of its own (an int32-or-absent one).
-    fn shared_array(&mut self, site: (u32, u32), constant: u32, count: u16) -> Option<ir::Value> {
-        let facts = &self.module.analysis.facts;
-        if !facts.shared(site) {
-            return None;
-        }
-        let mut bytes = Vec::with_capacity(usize::from(count) * FIELD_BYTES);
-        for index in 0..usize::from(count) {
-            let element = facts.element(site, index)?;
-            let word: u64 = match (self.module.program.constants.get(constant as usize + index)?, element.held_rank()) {
-                (Constant::Number(number), Some(RANK_INT32)) if kinds::is_int32(*number) => *number as i32 as i64 as u64,
-                (Constant::Number(number), Some(RANK_NUMBER)) => number.to_bits(),
-                (Constant::Boolean(value), None) if *element == Val::Boolean => u64::from(*value),
-                (Constant::Null, None) if element.is_pointer() => 0,
-                _ => return None,
-            };
-            bytes.extend_from_slice(&word.to_le_bytes());
-        }
-        let pointer = self.module.pointer;
-        Some(self.data.words(self.b, bytes, pointer))
-    }
-
-    /// The value of program constant `index` as its element holds it: an int32 or binary64 Number, a boolean's byte,
-    /// or `null`'s word.
-    fn constant_held(&mut self, index: usize) -> Result<Held, String> {
-        let program = self.module.program;
-        let pointer = self.module.pointer;
-        Ok(match program.constants.get(index) {
-            Some(Constant::Number(number)) if kinds::is_int32(*number) => Held::Number(
-                code::constant(self.b, ir::types::I32, *number as i64),
-                RANK_INT32,
-            ),
-            Some(Constant::Number(number)) => {
-                Held::Number(code::number(self.b, *number), RANK_NUMBER)
-            }
-            Some(Constant::Boolean(value)) => {
-                Held::Boolean(code::constant(self.b, ir::types::I8, i64::from(*value)))
-            }
-            Some(Constant::Null) => Held::Pointer(code::constant(self.b, pointer, 0)),
-            _ => return Err(format!("a constant array of constant {index}")),
-        })
     }
 
     /// The array the literal or construction at `pc` builds with `length` elements: a growing array is its record
@@ -202,26 +142,14 @@ impl Emitter<'_, '_> {
                 GROWN_CAPACITY => capacity,
                 _ => zero,
             };
-            closed::field_write(self.b, allocated, sealed::Place::word(word, sealed::Held::Word), value);
+            closed::field_write(
+                self.b,
+                allocated,
+                sealed::Place::word(word, sealed::Held::Word),
+                value,
+            );
         }
         allocated
-    }
-
-    /// The array `new Array(n)` at `pc` builds: `n` words (`heap::literal_length`), each hole `undefined` as its
-    /// elements' kind holds it (`register_emit::UNDEFINED_WORD` among objects, `Val::Nullish`; an int32's NaN,
-    /// `Val::NumberOptional`; an int32's absent word, `Val::Optional`); elements no store
-    /// fills hold no word.
-    /// The word a hole of a growing array of `element` holds, which `Edge::ArrayReserve` fills the holes it grows with:
-    /// `undefined` among objects (`register_emit::UNDEFINED_WORD`), the absent word of an int32-or-absent
-    /// (`Val::Optional`, `closed_code::ABSENT_INT32`), the NaN of a binary64 `undefined` (`Val::NumberOptional`).
-    fn hole_word(&mut self, element: &Val) -> Result<ir::Value, String> {
-        let bits = match element {
-            kind if kind.is_pointer() => super::register_emit::UNDEFINED_WORD,
-            Val::Optional(..) => code::ABSENT_INT32,
-            Val::NumberOptional(_) => f64::NAN.to_bits() as i64,
-            kind => return Err(format!("a hole of a growing array of {kind:?}")),
-        };
-        Ok(code::constant(self.b, ir::types::I64, bits))
     }
 
     /// The growing array `new Array(n)` at `pc` builds for an `n` known only at run time: its record, then `n + 1`
@@ -278,15 +206,28 @@ impl Emitter<'_, '_> {
     /// The empty object the literal or construction at `pc` builds: an object of its site's class
     /// (`Bodies::literal_class`), allocated as a construction's is; its definitions then write its fields' places.
     pub(super) fn object_at(&mut self, pc: usize) -> Result<ir::Value, String> {
-        let class = self
-            .module
+        let class = self.object_class(pc)?;
+        Ok(self.object_of(pc, class))
+    }
+
+    /// The class of the object literal or construction at `pc` (`Bodies::literal_class`).
+    fn object_class(&self, pc: usize) -> Result<u32, String> {
+        self.module
             .analysis
             .bodies
             .literal_class(self.index, pc)
-            .ok_or("an object literal at no site")?;
-        let allocated = self.allocate(pc, self.module.analysis.object_bytes(class), self.tagged_words(class));
+            .ok_or_else(|| "an object literal at no site".to_owned())
+    }
+
+    /// An object of `class` built at `pc`: its words allocated as a construction's are, its tag written.
+    fn object_of(&mut self, pc: usize, class: u32) -> ir::Value {
+        let allocated = self.allocate(
+            pc,
+            self.module.analysis.object_bytes(class),
+            self.tagged_words(class),
+        );
         self.tag(allocated, class);
-        Ok(allocated)
+        allocated
     }
 
     /// The plan of an array literal's row (`closed::ClosedPlans`): the words its allocation takes (an
@@ -298,224 +239,31 @@ impl Emitter<'_, '_> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<ClosedPlans, String> {
-        match Allocation::decode(instruction, &[]) {
+        let Some((_, allocation)) = Allocation::decode(instruction, &[]) else {
+            return self.element_write_plan(state, instruction);
+        };
+        match allocation {
             // A growing array is its record (length, values' address, capacity), empty: the push edge grows it.
-            Some((_, Allocation::Array { length, .. })) => {
-                return Ok(ClosedPlans {
-                    allocated: Some(self.array_at(pc, length as usize)),
-                    ..ClosedPlans::default()
-                });
+            Allocation::Array { length, .. } => {
+                Ok(allocated_plan(self.array_at(pc, length as usize)))
             }
             // An empty object literal is an object of its site's class (`Bodies::literal_class`), allocated as a
             // construction's is; its definitions then write its fields' places.
-            Some((_, Allocation::Empty)) => {
-                return Ok(ClosedPlans {
-                    allocated: Some(self.object_at(pc)?),
-                    ..ClosedPlans::default()
-                });
-            }
-            // An object literal of keys is an object of its site's class, each key's value written to its field's
-            // place as a store would write it.
-            Some((_, Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. })) => {
-                let class = self
-                    .module
-                    .analysis
-                    .bodies
-                    .literal_class(self.index, pc)
-                    .ok_or("an object literal at no site")?;
-                let allocated = self.allocate(pc, self.module.analysis.object_bytes(class), self.tagged_words(class));
-                self.tag(allocated, class);
-                let (site, values) =
-                    super::heap::object_literal(instruction).ok_or("no object literal")?;
-                let atoms = self
-                    .module
-                    .program
-                    .object_site_atoms(site)
-                    .ok_or("an object literal of no shape")?;
-                for (atom, register) in atoms.iter().zip(values) {
-                    self.literal_field(state, allocated, class, *atom, register)?;
-                }
-                return Ok(ClosedPlans {
-                    allocated: Some(allocated),
-                    ..ClosedPlans::default()
-                });
+            Allocation::Empty => Ok(allocated_plan(self.object_at(pc)?)),
+            Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. } => {
+                self.object_literal_plan(pc, state, instruction)
             }
             // A constant array is its site's words, each element written as the program constant it holds (`constant_array`).
-            Some((_, Allocation::ConstArray { constant, count })) => {
-                let allocated = self.constant_array(pc, constant, count)?;
-                return Ok(ClosedPlans {
-                    allocated: Some(allocated),
-                    ..ClosedPlans::default()
-                });
+            Allocation::ConstArray { constant, count } => {
+                Ok(allocated_plan(self.constant_array(pc, constant, count)?))
             }
             // A bound closure is its maker's record (`Facts::bound`): this function's.
-            Some((_, Allocation::Closure { function }))
-                if self.module.analysis.facts.bound(function) =>
-            {
-                let record = self.record_of(self.index);
-                return Ok(ClosedPlans {
-                    allocated: Some(record),
-                    ..ClosedPlans::default()
-                });
+            Allocation::Closure { function } if self.module.analysis.facts.bound(function) => {
+                Ok(allocated_plan(self.record_of(self.index)))
             }
-            // A concatenation the build holds as Static pieces (`Val::Concat`): each part's value captured as its
-            // piece, as a `+`'s operands are (`Emitter::concat_plan`).
-            Some((_, Allocation::Concat { window })) => {
-                for at in 0..window.count {
-                    let register = window.base + at;
-                    let kind = kinds::register(state, register)?;
-                    let held = self.read(usize::from(register), &kind);
-                    self.capture(pc as u32, at as u8, held, &kind);
-                }
-                let placeholder = code::constant(self.b, self.module.pointer, 0);
-                return Ok(ClosedPlans {
-                    host: Some((placeholder, Rep::Static)),
-                    ..ClosedPlans::default()
-                });
-            }
-            Some(_) => return Ok(ClosedPlans::default()),
-            None => {}
+            Allocation::Concat { window } => self.concat_plan(pc, state, window),
+            _ => Ok(ClosedPlans::default()),
         }
-        let Val::Array(function, at) = kinds::register(state, instruction.register_b())? else {
-            return Err("an element of no array".into());
-        };
-        let (offset, element) = self.element_at((function, at), instruction.imm() as usize)?;
-        let kind = kinds::register(state, instruction.register_a())?;
-        let widen = match (kind.held_rank(), element.held_rank()) {
-            (Some(from), Some(to)) if from == to => false,
-            // An int32 widens to the element's word (`closed::widened`).
-            (Some(RANK_INT32), Some(_)) => true,
-            (None, None) if kind.is_pointer() && element.is_pointer() => false,
-            _ => return Err(format!("an element of {kind:?} in an array of {element:?}")),
-        };
-        let kept = self
-            .element_key((function, at), instruction.imm() as usize, &element)
-            .map(|key| self.vars.get(self.b, key));
-        Ok(ClosedPlans {
-            element_write: Some(ElementWrite {
-                place: place(offset, &element)?,
-                widen,
-                kept,
-            }),
-            ..ClosedPlans::default()
-        })
-    }
-
-    /// Writes the value of an object literal's key `atom`, held in `register`, into its field of `class` in the
-    /// allocated object, as a store would write it. A field that holds its value whole takes no write.
-    fn literal_field(
-        &mut self,
-        state: &[Val],
-        allocated: ir::Value,
-        class: u32,
-        atom: u32,
-        register: u16,
-    ) -> Result<(), String> {
-        let (offset, field) = self.field_of(&Val::Object(class), atom)?;
-        if field.whole() {
-            return Ok(());
-        }
-        let place = place(offset, &field)?;
-        let kind = kinds::register(state, register)?;
-        let held = match kind {
-            Val::Null => Held::Pointer(code::constant(self.b, self.module.pointer, 0)),
-            _ => self.read(usize::from(register), &kind),
-        };
-        let held = self.conform(held, &kind, &field)?;
-        let word = match (held, field.held_rank()) {
-            (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
-            (Held::Pointer(value), None) if field.is_pointer() => value,
-            _ => return Err(format!("a literal's {kind:?} in a field of {field:?}")),
-        };
-        closed::field_write(self.b, allocated, place, word);
-        Ok(())
-    }
-
-    /// The variable an element of the array literal at `site` stays in, where this function builds
-    /// the literal at most once per entry: residual arrays are never written after their
-    /// definitions, so a read of the element is the value defined (Static binding), no load.
-    fn element_key(&self, site: (u32, u32), index: usize, element: &Val) -> Option<Key> {
-        let rank = element.held_rank().or_else(|| {
-            element
-                .is_pointer()
-                .then_some(super::lower::POINTER_ELEMENT)
-        })?;
-        (site.0 == self.index
-            && self.built_once(site.1 as usize)
-            && !self.module.analysis.facts.stored(site))
-        .then_some(Key::Element(site.1, index, rank))
-    }
-
-    /// An element at a key a comparison bounded, of a fixed literal or a growing array's values (`through`): at the
-    /// key's own index, or past the register the key is a constant from (`offset_key`), its words folded into the read.
-    fn indexed_at(
-        &self,
-        at: usize,
-        instruction: WideInstruction,
-        element: sealed::Place,
-        through: Option<ir::Value>,
-    ) -> ElementAt {
-        let Some((key, constant)) = instruction
-            .operand_c()
-            .register_index()
-            .and_then(|key| self.offset_key(at, key))
-        else {
-            return Self::at_key(element, through);
-        };
-        let words = i32::try_from(FIELD_BYTES).unwrap_or(i32::MAX);
-        match constant.checked_mul(words).and_then(|bytes| element.offset.checked_add(bytes)) {
-            Some(offset) => ElementAt::Offset { element: sealed::Place { offset, ..element }, key, through },
-            None => Self::at_key(element, through),
-        }
-    }
-
-    /// The element at the read's own key: of a growing array's values (`through`), else of the literal's words.
-    fn at_key(element: sealed::Place, through: Option<ir::Value>) -> ElementAt {
-        match through {
-            Some(values) => ElementAt::Through { values, element },
-            None => ElementAt::Indexed(element),
-        }
-    }
-
-    /// The variable the element an indexed read of the literal at `site` names stays in (`element_key`), where the
-    /// build fixes the index (`ops::static_index`); `None` where it does not, or the element has no variable.
-    fn held_element(&mut self, instruction: WideInstruction, site: (u32, u32)) -> Result<Option<ElementAt>, String> {
-        let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
-            return Ok(None);
-        };
-        let Ok((_, element)) = self.element_at(site, index) else {
-            return Ok(None);
-        };
-        let Some(key) = self.element_key(site, index, &element) else {
-            return Ok(None);
-        };
-        let var = self.vars.get(self.b, key);
-        let rep = super::register_emit::rep_of(match element.held_rank() {
-            Some(rank) => Held::Number(self.b.use_var(var), rank),
-            None => Held::Pointer(self.b.use_var(var)),
-        });
-        Ok(Some(ElementAt::Known(rep.0.ok_or("an element of no word")?, rep.1)))
-    }
-
-    /// Whether no path from the instruction at `pc` comes back to it.
-    fn built_once(&self, pc: usize) -> bool {
-        let code = self.module.analysis.bodies.code(self.index);
-        let (mut seen, mut work) = (vec![false; code.len()], vec![pc]);
-        while let Some(at) = work.pop() {
-            let mut next = Vec::new();
-            quench_runtime::bytecode::for_each_instruction_successor(at, code[at], |to| {
-                next.push(to)
-            });
-            for to in next.into_iter().filter(|to| *to < code.len()) {
-                if to == pc {
-                    return false;
-                }
-                if !std::mem::replace(&mut seen[to], true) {
-                    work.push(to);
-                }
-            }
-        }
-        true
     }
 
     /// The plan of an indexed read of an array literal at the index the build fixes (`ops::static_index`): the
@@ -529,356 +277,10 @@ impl Emitter<'_, '_> {
         if instruction.op().stores_element() {
             return self.element_store_plan(at, state, instruction);
         }
-        let (site, shared) = match kinds::operand(&self.context(), state, instruction.operand_b()) {
-            Ok(Val::Array(function, pc)) => ((function, pc), false),
-            Ok(Val::Arrays(sites)) => (super::union::union_site(&self.module.analysis.facts, &sites)?, true),
-            _ => return self.argument_plan(at, state, instruction),
-        };
-        let (function, pc) = site;
-        if shared && !self.guarded(at) {
-            let key = kinds::index_kind(kinds::operand(&self.context(), state, instruction.operand_c())?);
-            return match key {
-                Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_) => {
-                    self.unbounded_element_plan(at, instruction, site, &key)
-                }
-                other => Err(format!("an element of a union of arrays at {other:?}")),
-            };
+        match self.read_site(state, instruction)? {
+            Some((site, shared)) => self.site_read_plan(at, state, instruction, site, shared),
+            None => self.argument_plan(at, state, instruction),
         }
-        // An index the relations of this point bound below the literal's length (`trails::in_bounds`).
-        let bounded = self.guarded(at)
-            || instruction.operand_c().register_index().is_some_and(|key| {
-                let holder = super::ops::holder(&self.context(), at, instruction.register_b());
-                trails::in_bounds(state, &self.kinds.relations[at], key, kinds::Bound { site: (function, pc), holder })
-            });
-        // A key that is an int32 in the literal's bounds or absent reads its element or `undefined` (`Val::Optional`).
-        if let Ok(key @ Val::Optional(range, _)) =
-            kinds::operand(&self.context(), state, instruction.operand_c()).map(kinds::index_kind)
-        {
-            return self.optional_element_plan(at, instruction, (function, pc), (&key, range));
-        }
-        // A Number key, or a growing array's int32 key no comparison bounded, is tested (`ops::element`).
-        match kinds::operand(&self.context(), state, instruction.operand_c()).map(kinds::index_kind) {
-            Ok(key @ (Val::Number | Val::Real(..) | Val::Integer(_))) => {
-                return self.unbounded_element_plan(at, instruction, (function, pc), &key);
-            }
-            Ok(key @ Val::Int(_))
-                if !bounded && self.module.analysis.facts.grown((function, pc)).is_some() =>
-            {
-                return self.unbounded_element_plan(at, instruction, (function, pc), &key);
-            }
-            _ => {}
-        }
-        // A covered access the fast copy steps reads at its stepped address (`loop_step`).
-        if let Some(plan) = self.stepped_plan(at, (function, pc))? {
-            return Ok(plan);
-        }
-        // A fixed literal's element at an index the build fixes stays in its variable, guarded or not.
-        if self.module.analysis.facts.grown((function, pc)).is_none() {
-            if let Some(at) = self.held_element(instruction, (function, pc))? {
-                return Ok(ClosedPlans { element_read: Some(at), ..ClosedPlans::default() });
-            }
-        }
-        // An index a comparison bounded below the array's length reads one of its values, with no test: a fixed
-        // literal's words, or a growing array's values through its record.
-        if bounded {
-            let site = (function, pc);
-            let element = place(0, &self.module.analysis.facts.values(site))?;
-            let at = match self.module.analysis.facts.grown(site) {
-                Some(_) => {
-                    let array = usize::from(instruction.operand_b().register_index().ok_or("an array of no register")?);
-                    let values = self.grown_values(array);
-                    self.indexed_at(at, instruction, element, Some(values))
-                }
-                None => self.indexed_at(at, instruction, element, None),
-            };
-            return Ok(ClosedPlans {
-                element_read: Some(at),
-                ..ClosedPlans::default()
-            });
-        }
-        self.fixed_or_masked_plan(at, state, instruction, (function, pc))
-    }
-
-    /// The plan of a read of the literal at `(function, pc)` at a key no comparison bounds: at an index the build fixes,
-    /// its element's variable or sealed word; at a key masked into the literal, the union of the elements it reaches;
-    /// else a tested read (`unbounded_element_plan`).
-    fn fixed_or_masked_plan(
-        &mut self,
-        at: usize,
-        state: &[Val],
-        instruction: WideInstruction,
-        (function, pc): (u32, u32),
-    ) -> Result<ClosedPlans, String> {
-        let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
-            // A key whose range is masked into the literal reads the union of the elements it reaches.
-            let Ok(key @ Val::Int(range)) =
-                kinds::operand(&self.context(), state, instruction.operand_c())
-            else {
-                return Ok(ClosedPlans::default());
-            };
-            if !ops::masked_within(&self.context(), (function, pc), range) {
-                return self.unbounded_element_plan(at, instruction, (function, pc), &key);
-            }
-            let element =
-                super::union::masked_element(&self.context(), (function, pc), ops::masked(range)?)?;
-            return Ok(ClosedPlans {
-                element_read: Some(self.indexed_at(at, instruction, place(0, &element)?, None)),
-                ..ClosedPlans::default()
-            });
-        };
-        let at = match self.held_element(instruction, (function, pc))? {
-            Some(at) => at,
-            None => {
-                let (offset, element) = self.element_at((function, pc), index)?;
-                ElementAt::Sealed(place(offset, &element)?)
-            }
-        };
-        Ok(ClosedPlans {
-            element_read: Some(at),
-            ..ClosedPlans::default()
-        })
-    }
-
-    /// The plan of an element read at a key that is an int32 or absent (`Val::Optional`): the key's int32 and its tag
-    /// (the word's low half, `closed_code::optional_present`), and the word of `undefined` in the result's kind, which the read selects
-    /// where the key is absent.
-    fn optional_element_plan(
-        &mut self,
-        at: usize,
-        instruction: WideInstruction,
-        site: (u32, u32),
-        (key, range): (&Val, quench_runtime::typed_ir::IntRange),
-    ) -> Result<ClosedPlans, String> {
-        let element = super::union::masked_element(&self.context(), site, ops::masked(range)?)?;
-        let result = self.after(at)?[usize::from(instruction.result_register())].clone();
-        let absent = self.absent_hole(&element, &result)?.ok_or_else(|| {
-            format!("an element of {element:?} read as {result:?} at an absent key")
-        })?;
-        let slot = usize::from(
-            instruction
-                .operand_c()
-                .register_index()
-                .ok_or("an absent key of no register")?,
-        );
-        let Held::Number(word, RANK_OPTIONAL) = self.read(slot, key) else {
-            return Err("an absent key of no int32-or-absent word".into());
-        };
-        let (index, present) = (code::truncated(self.b, word), code::optional_present(self.b, word));
-        Ok(ClosedPlans {
-            element_read: Some(ElementAt::Optional {
-                element: place(0, &element)?,
-                index,
-                present,
-                absent,
-                through: None,
-            }),
-            ..ClosedPlans::default()
-        })
-    }
-
-    /// The plan of an element read at an int32 key no fact bounds into the literal (`ops::element`): the key tested
-    /// against the literal's length (`closed_code::bounded_index`), its element where it lies inside, else `undefined`
-    /// in the result's kind.
-    fn unbounded_element_plan(
-        &mut self,
-        at: usize,
-        instruction: WideInstruction,
-        site: (u32, u32),
-        key: &Val,
-    ) -> Result<ClosedPlans, String> {
-        let analysis = &self.module.analysis;
-        let grown = analysis.facts.grown(site).is_some();
-        let fixed = super::heap::literal_length(&analysis.bodies, &analysis.facts, site);
-        let element = analysis.facts.values(site);
-        let result = self.after(at)?[usize::from(instruction.result_register())].clone();
-        let absent = self.absent_hole(&element, &result)?.ok_or_else(|| {
-            format!("an element of {element:?} read as {result:?} past the literal")
-        })?;
-        let array = usize::from(instruction.operand_b().register_index().ok_or("an array of no register")?);
-        // A literal's length is its count, Static; a growing array's, its header's length word.
-        let length = match (grown, fixed) {
-            (false, Some(length)) => code::constant(self.b, ir::types::I32, length as i64),
-            (true, _) => self.grown_length(array),
-            (false, None) => return Err("an element read of no literal".into()),
-        };
-        let slot = usize::from(
-            instruction
-                .operand_c()
-                .register_index()
-                .ok_or("a key of no register")?,
-        );
-        let (index, present) = self.key_index(slot, key, grown, length)?;
-        Ok(ClosedPlans {
-            element_read: Some(ElementAt::Optional {
-                element: place(0, &element)?,
-                index,
-                present,
-                absent,
-                through: grown.then(|| self.grown_values(array)),
-            }),
-            ..ClosedPlans::default()
-        })
-    }
-
-    /// The hole a read past an element of `element` takes, as a result of kind `result` holds it (`closed::Absent`);
-    /// `None` where the result's kind holds no hole of that element.
-    fn absent_hole(&self, element: &Val, result: &Val) -> Result<Option<closed::Absent>, String> {
-        Ok(match result {
-            kind if kind.is_pointer() && element.is_pointer() => Some(closed::Absent::Word(
-                self.module.pointer,
-                super::register_emit::UNDEFINED_WORD,
-            )),
-            // An int32-or-absent element's hole is its absent word, a binary64's NaN: the result holds it as the
-            // element does.
-            Val::Optional(..) | Val::NumberOptional(_) if element.held_rank() == result.held_rank() => {
-                Some(absent_word(element)?)
-            }
-            _ => None,
-        })
-    }
-
-    /// The index a read of a growing array or a fixed literal takes at `key` (in frame slot `slot`) against `length`, and
-    /// whether it lies in the array. A growing array's element is read in the branch the test takes, so its index stays
-    /// unclamped there; a fixed literal's load clamps to 0 where absent, so it needs no branch. An `Integer` key is
-    /// integral already, so it takes no integrality test (`closed_code::integer_index`).
-    fn key_index(
-        &mut self,
-        slot: usize,
-        key: &Val,
-        grown: bool,
-        length: ir::Value,
-    ) -> Result<(ir::Value, ir::Value), String> {
-        Ok(match (self.read(slot, key), grown) {
-            (Held::Number(number, super::kinds::RANK_NUMBER), _) if matches!(key, Val::Integer(_)) => {
-                code::integer_index(self.b, number, length)
-            }
-            (Held::Number(number, super::kinds::RANK_INT32), true) => {
-                (number, code::in_bounds(self.b, number, length))
-            }
-            (Held::Number(number, super::kinds::RANK_INT32), false) => {
-                code::bounded_index(self.b, number, length)
-            }
-            (Held::Number(number, super::kinds::RANK_NUMBER), true) => {
-                code::number_test(self.b, number, length)
-            }
-            (Held::Number(number, super::kinds::RANK_NUMBER), false) => {
-                code::bounded_number_index(self.b, number, length)
-            }
-            _ => return Err("an element key of no number".into()),
-        })
-    }
-
-    /// The plan of an indexed store into an array literal (`heap::store_element` bounded its key into the
-    /// literal): the element's place past the word the key's int32 indexes, the value widened where the
-    /// elements hold binary64s and it is an int32.
-    fn element_store_plan(
-        &mut self,
-        at: usize,
-        state: &[Val],
-        instruction: WideInstruction,
-    ) -> Result<ClosedPlans, String> {
-        let (site, shared) = match kinds::register(state, instruction.register_b())? {
-            Val::Array(function, pc) => ((function, pc), false),
-            Val::Arrays(sites) => (super::union::union_site(&self.module.analysis.facts, &sites)?, true),
-            _ => return Err("an element store into no array literal".into()),
-        };
-        let element = self.module.analysis.facts.values(site);
-        let grown = self.module.analysis.facts.grown(site).is_some();
-        let grow = if grown {
-            self.element_grow(at, state, instruction, (site, shared), &element)?
-        } else {
-            None
-        };
-        let kind = kinds::register(state, instruction.register_a())?;
-        let widen = self.element_store_widen(&kind, &element)?;
-        Ok(ClosedPlans {
-            element_store: Some(closed::ElementStore {
-                place: place(0, &element)?,
-                widen,
-                through: grown.then_some(instruction.register_b()),
-                grow,
-                step: self.step_at(at),
-            }),
-            ..ClosedPlans::default()
-        })
-    }
-
-    /// Whether a store of a value of kind `kind` into an array of `element` widens it to the element's word: an int32
-    /// does (`closed::widened`), an int32-or-absent is its Number in a binary64 element (`Rep::Optional`).
-    fn element_store_widen(&self, kind: &Val, element: &Val) -> Result<bool, String> {
-        Ok(match (kind.held_rank(), element.held_rank()) {
-            (Some(from), Some(to)) if from == to => false,
-            (Some(RANK_INT32), Some(_)) => true,
-            (Some(RANK_OPTIONAL), Some(RANK_NUMBER)) => false,
-            (None, None) if kind.is_pointer() && element.is_pointer() => false,
-            _ => {
-                return Err(format!(
-                    "an element store of {kind:?} in an array of {element:?}"
-                ));
-            }
-        })
-    }
-
-    /// The growth a store into a growing array (`site`, `shared` where its register holds several arrays) needs, where
-    /// no comparison bounded its key below the length: the growth edge and the operands it takes, which the store
-    /// checks at the write (`ElementGrow`), after its value is computed. `None` where a comparison bounded the key.
-    fn element_grow(
-        &mut self,
-        at: usize,
-        state: &[Val],
-        instruction: WideInstruction,
-        (site, shared): ((u32, u32), bool),
-        element: &Val,
-    ) -> Result<Option<closed::ElementGrow>, String> {
-        let array = kinds::Bound { site, holder: super::ops::holder(&self.context(), at, instruction.register_b()) };
-        if self.guarded(at) || (!shared && trails::in_bounds(state, &self.kinds.relations[at], instruction.register_c(), array)) {
-            return Ok(None);
-        }
-        let array = kinds::register(state, instruction.register_b())?;
-        let Held::Pointer(array) = self.read(usize::from(instruction.register_b()), &array) else {
-            return Err("an element store into no array".into());
-        };
-        let key = kinds::register(state, instruction.register_c())?;
-        // The 64-bit key: an int32 sign-extended, an `Integer` (a binary64 integer) converted exactly.
-        let key = match (self.read(usize::from(instruction.register_c()), &key), &key) {
-            (Held::Number(key, RANK_INT32), _) => code::sign_extended(self.b, key),
-            (Held::Number(key, super::kinds::RANK_NUMBER), Val::Integer(_)) => code::integer_key(self.b, key),
-            _ => return Err("an element store at no int32 or Integer key".into()),
-        };
-        let absent = self.hole_word(element)?;
-        let length = self.grown_length(usize::from(instruction.register_b()));
-        self.note_call();
-        Ok(Some(closed::ElementGrow {
-            edge: self.edge_callee(Edge::ArrayReserve),
-            register: instruction.register_b(),
-            array,
-            length,
-            key,
-            absent,
-        }))
-    }
-
-    /// The plan of an indexed read of `process.argv`: the host reads the argument at the edge into the
-    /// result's words (its bytes and length), and the row defines the Static value it is to the build.
-    fn argument_plan(
-        &mut self,
-        pc: usize,
-        state: &[Val],
-        instruction: WideInstruction,
-    ) -> Result<ClosedPlans, String> {
-        let held = self.argument(state, instruction)?;
-        let result = usize::from(instruction.result_register());
-        let kind = self
-            .after(pc)?
-            .get(result)
-            .cloned()
-            .ok_or("an argument read past the frame")?;
-        self.write(result, &kind, held);
-        let placeholder = code::constant(self.b, self.module.pointer, 0);
-        Ok(ClosedPlans {
-            element_read: Some(ElementAt::Known(placeholder, Rep::Static)),
-            ..ClosedPlans::default()
-        })
     }
 
     /// A call of a known closure, the receiver register `receiver` its `this`: an object's address
@@ -904,6 +306,35 @@ impl Emitter<'_, '_> {
             },
             _ => None,
         }
+    }
+
+    /// Whether no path from the instruction at `pc` comes back to it.
+    fn built_once(&self, pc: usize) -> bool {
+        let code = self.module.analysis.bodies.code(self.index);
+        let (mut seen, mut work) = (vec![false; code.len()], vec![pc]);
+        while let Some(at) = work.pop() {
+            let mut next = Vec::new();
+            quench_runtime::bytecode::for_each_instruction_successor(at, code[at], |to| {
+                next.push(to)
+            });
+            for to in next.into_iter().filter(|to| *to < code.len()) {
+                if to == pc {
+                    return false;
+                }
+                if !std::mem::replace(&mut seen[to], true) {
+                    work.push(to);
+                }
+            }
+        }
+        true
+    }
+}
+
+/// The plan of a row that defines the object `allocated`, which its allocation took.
+fn allocated_plan(allocated: ir::Value) -> ClosedPlans {
+    ClosedPlans {
+        allocated: Some(allocated),
+        ..ClosedPlans::default()
     }
 }
 

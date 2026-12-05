@@ -12,13 +12,17 @@
 use super::host;
 use super::lower;
 use crate::host::compile_cache::CompileCache;
-use quench_layers::engine::closed_code::ir::TargetIsa;
+use quench_layers::engine::closed_code::ir::{self, TargetIsa};
 use quench_layers::engine::{
-    NativeData, NativeFunction, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE,
+    NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction,
 };
-use quench_runtime::vm::jit_backend::code_sites::{site_table, CodeSites};
+use quench_runtime::vm::jit_backend::code_sites::{CodeSites, site_table};
 use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
 use std::path::Path;
+
+#[path = "memory/mapping.rs"]
+mod mapping;
+use mapping::Mapping;
 
 /// The alignment of each function in the mapping.
 const FUNCTION_ALIGNMENT: usize = 16;
@@ -37,6 +41,10 @@ const WRITABLE_WORD: usize = 2;
 const ENTRY_WORD: usize = 1;
 /// The name of the cache's residual images (`CompileCache::entry`).
 const CACHE_NAME: &str = "residual-image";
+/// The `cpuid` leaf of the basic feature flags (`processor_features`).
+const BASIC_FEATURE_LEAF: u32 = 1;
+/// The `cpuid` leaf of the extended feature flags, read at sub-leaf 0 (`processor_features`).
+const EXTENDED_FEATURE_LEAF: u32 = 7;
 
 /// Runs the script `entry` with `arguments` (`process.argv.slice(2)`) as its residual program:
 /// its exit status, or `None` where the analysis does not keep it (the engine runs it then).
@@ -117,7 +125,6 @@ enum Cached {
 
 /// The image in the cache file `path`, mapped executable at `IMAGE_BASE`.
 fn cached(path: &Path) -> Cached {
-    use std::os::fd::AsRawFd;
     let Ok(file) = std::fs::File::open(path) else {
         return Cached::Absent;
     };
@@ -127,9 +134,23 @@ fn cached(path: &Path) -> Cached {
     if size == 0 {
         return Cached::Declined;
     }
-    if size < TRAILER_BYTES {
+    if size < TRAILER_BYTES || !map_image(&file, size) {
         return Cached::Absent;
     }
+    let [writable, offset] = trailer_words(size);
+    let trailer = size - TRAILER_BYTES;
+    if offset >= size || writable > trailer || (writable < trailer && writable % PAGE_BYTES != 0) {
+        return Cached::Absent;
+    }
+    if writable < trailer && !make_writable(IMAGE_BASE + writable, trailer - writable) {
+        return Cached::Absent;
+    }
+    Cached::Program(IMAGE_BASE + offset)
+}
+
+/// Maps the whole of `file`, `size` bytes, executable at `IMAGE_BASE`; false where the address is taken.
+fn map_image(file: &std::fs::File, size: usize) -> bool {
+    use std::os::fd::AsRawFd;
     // SAFETY: a private read-only mapping of a whole file at an address nothing else holds
     // (`MAP_FIXED_NOREPLACE` fails rather than replace one); entries are replaced by rename,
     // never written in place.
@@ -143,33 +164,32 @@ fn cached(path: &Path) -> Cached {
             0,
         )
     };
-    if base as usize != IMAGE_BASE {
-        return Cached::Absent;
-    }
+    base as usize == IMAGE_BASE
+}
+
+/// The trailer's words of a mapping of `size` bytes, counted back from its end: the writable records' offset, then the
+/// entry's.
+fn trailer_words(size: usize) -> [usize; 2] {
     // SAFETY: the trailer, the mapping's last two words.
-    let [writable, offset] = [WRITABLE_WORD, ENTRY_WORD].map(|word| unsafe {
+    [WRITABLE_WORD, ENTRY_WORD].map(|word| unsafe {
         std::ptr::read_unaligned(
             (IMAGE_BASE + size - word * std::mem::size_of::<u64>()) as *const u64,
         )
-    } as usize);
-    let trailer = size - TRAILER_BYTES;
-    if offset >= size || writable > trailer || (writable < trailer && writable % PAGE_BYTES != 0) {
-        return Cached::Absent;
-    }
-    // The writable records' pages, private to this process (copied on write, never written to the file).
+    } as usize)
+}
+
+/// Makes the `len` bytes of an image's writable records from `at` readable and writable: private to this process
+/// (copied on write, never written to the file).
+fn make_writable(at: usize, len: usize) -> bool {
     // SAFETY: pages inside the mapping just made.
-    if writable < trailer
-        && unsafe {
-            libc::mprotect(
-                (IMAGE_BASE + writable) as *mut libc::c_void,
-                trailer - writable,
-                libc::PROT_READ | libc::PROT_WRITE,
-            )
-        } != 0
-    {
-        return Cached::Absent;
-    }
-    Cached::Program(IMAGE_BASE + offset)
+    let status = unsafe {
+        libc::mprotect(
+            at as *mut libc::c_void,
+            len,
+            libc::PROT_READ | libc::PROT_WRITE,
+        )
+    };
+    status == 0
 }
 
 /// The features of this processor that the code may use (`cpuid` leaves 1 and 7), which a
@@ -179,8 +199,8 @@ fn processor_features() -> u64 {
     {
         use std::hash::{Hash, Hasher};
         let (basic, extended) = (
-            std::arch::x86_64::__cpuid(1),
-            std::arch::x86_64::__cpuid_count(7, 0),
+            std::arch::x86_64::__cpuid(BASIC_FEATURE_LEAF),
+            std::arch::x86_64::__cpuid_count(EXTENDED_FEATURE_LEAF, 0),
         );
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (
@@ -223,8 +243,34 @@ fn link(
     isa: &dyn TargetIsa,
 ) -> Result<Mapping, String> {
     let mut layout = compile(functions, isa)?;
-    // The site table (`jit_backend::code_sites`): its bytes now, each function's address once the code is placed.
-    let site_addresses = match sites.and_then(|at| records.get_mut(at)) {
+    let site_addresses = site_table_addresses(sites, &mut records, &layout);
+    let records = &records[..];
+    let (writable, trailer) = place_records(&mut layout, records);
+    let mapping = Mapping::new(trailer + TRAILER_BYTES)?;
+    for place in &layout.placed {
+        layout.addresses[place.index] = mapping.address(place.offset);
+    }
+    for (record, at) in records.iter().zip(&layout.data) {
+        mapping.write(*at, &record.bytes);
+    }
+    write_addresses(records, &layout, &mapping)?;
+    write_site_addresses(sites, &layout, &mapping, &site_addresses);
+    link_code(&layout, &mapping)?;
+    let main = layout.addresses[layout.main.ok_or("no main")?] - mapping.address(0);
+    mapping.write(trailer, &(writable as u64).to_ne_bytes());
+    mapping.write(trailer + std::mem::size_of::<u64>(), &main.to_ne_bytes());
+    mapping.seal(writable..trailer)?;
+    Ok(mapping)
+}
+
+/// The site table (`jit_backend::code_sites`) of the placed code, written into its record now: the entries' offsets
+/// and functions, whose addresses `write_site_addresses` writes once the code is placed.
+fn site_table_addresses(
+    sites: Option<usize>,
+    records: &mut [NativeData],
+    layout: &Layout,
+) -> Vec<(u32, u32)> {
+    match sites.and_then(|at| records.get_mut(at)) {
         Some(record) => {
             let functions: Vec<(u32, CodeSites)> = layout
                 .placed
@@ -236,24 +282,14 @@ fn link(
             addresses
         }
         None => Vec::new(),
-    };
-    let records = &records[..];
-    // The read-only records after the code, then the writable ones on pages of their own up to the trailer's page.
+    }
+}
+
+/// Lays out `records` after the code: the read-only ones, then the writable ones on pages of their own up to the
+/// trailer's page. Returns the writable pages' offset and the trailer's.
+fn place_records(layout: &mut Layout, records: &[NativeData]) -> (usize, usize) {
     layout.data = vec![0; records.len()];
-    let place = |layout: &mut Layout, writable: bool| {
-        for (index, record) in records
-            .iter()
-            .enumerate()
-            .filter(|(_, record)| record.writable == writable)
-        {
-            let at = layout
-                .size
-                .next_multiple_of(record.alignment.max(1) as usize);
-            layout.size = at + record.bytes.len();
-            layout.data[index] = at;
-        }
-    };
-    place(&mut layout, false);
+    place_records_of(layout, records, false);
     // An image with no writable record keeps every page sealed: its writable range is empty, at the trailer.
     let unit = if records.iter().any(|record| record.writable) {
         PAGE_BYTES
@@ -262,22 +298,42 @@ fn link(
     };
     layout.size = layout.size.next_multiple_of(unit);
     let writable = layout.size;
-    place(&mut layout, true);
-    let trailer = layout.size.next_multiple_of(unit);
-    let mapping = Mapping::new(trailer + TRAILER_BYTES)?;
-    for place in &layout.placed {
-        layout.addresses[place.index] = mapping.address(place.offset);
+    place_records_of(layout, records, true);
+    (writable, layout.size.next_multiple_of(unit))
+}
+
+/// Places each record whose writability is `writable` after the layout's size, at its alignment.
+fn place_records_of(layout: &mut Layout, records: &[NativeData], writable: bool) {
+    for (index, record) in records
+        .iter()
+        .enumerate()
+        .filter(|(_, record)| record.writable == writable)
+    {
+        let at = layout
+            .size
+            .next_multiple_of(record.alignment.max(1) as usize);
+        layout.size = at + record.bytes.len();
+        layout.data[index] = at;
     }
-    for (record, at) in records.iter().zip(&layout.data) {
-        mapping.write(*at, &record.bytes);
-    }
-    write_addresses(records, &layout, &mapping)?;
+}
+
+/// Writes each function's address into the site table, at the offsets `site_addresses` names.
+fn write_site_addresses(
+    sites: Option<usize>,
+    layout: &Layout,
+    mapping: &Mapping,
+    site_addresses: &[(u32, u32)],
+) {
     if let Some(table) = sites.and_then(|at| layout.data.get(at)) {
-        for (offset, function) in &site_addresses {
+        for (offset, function) in site_addresses {
             let address = layout.addresses[*function as usize];
             mapping.write(table + *offset as usize, &address.to_ne_bytes());
         }
     }
+}
+
+/// Links each placed function's code at its address, resolving its references to the functions and records of `layout`.
+fn link_code(layout: &Layout, mapping: &Mapping) -> Result<(), String> {
     for place in &layout.placed {
         let linked =
             place.code.link(
@@ -292,16 +348,16 @@ fn link(
             )?;
         mapping.write(place.offset, &linked);
     }
-    let main = layout.addresses[layout.main.ok_or("no main")?] - mapping.address(0);
-    mapping.write(trailer, &(writable as u64).to_ne_bytes());
-    mapping.write(trailer + std::mem::size_of::<u64>(), &main.to_ne_bytes());
-    mapping.seal(writable..trailer)?;
-    Ok(mapping)
+    Ok(())
 }
 
 /// Writes each record's function addresses (a dispatch table's entries) and record addresses (the root table's
 /// starts and ends) at their offsets, as the system linker resolves them in an image file.
-fn write_addresses(records: &[NativeData], layout: &Layout, mapping: &Mapping) -> Result<(), String> {
+fn write_addresses(
+    records: &[NativeData],
+    layout: &Layout,
+    mapping: &Mapping,
+) -> Result<(), String> {
     for (record, at) in records.iter().zip(&layout.data) {
         for entry in &record.function_addresses {
             let address = layout
@@ -312,7 +368,10 @@ fn write_addresses(records: &[NativeData], layout: &Layout, mapping: &Mapping) -
             mapping.write(at + entry.offset as usize, &address.to_ne_bytes());
         }
         for entry in &record.data_addresses {
-            let target = layout.data.get(entry.data as usize).ok_or("a record's address of no record")?;
+            let target = layout
+                .data
+                .get(entry.data as usize)
+                .ok_or("a record's address of no record")?;
             let address = mapping.address(*target).wrapping_add_signed(entry.addend);
             mapping.write(at + entry.offset as usize, &address.to_ne_bytes());
         }
@@ -336,21 +395,7 @@ fn compile(functions: Vec<NativeFunction>, isa: &dyn TargetIsa) -> Result<Layout
                     host::edge(&name).ok_or("an edge row this process lacks")? as u64
             }
             NativeFunction::Definition { name, function } => {
-                let (code, sites) = quench_runtime::vm::jit_backend::compile_function(
-                    function,
-                    isa,
-                    None,
-                    |compiled, function| {
-                        let code = RelocatableCode::extract(compiled, function).ok_or(
-                            quench_runtime::vm::jit_backend::NativeCompileRejection::Relocations,
-                        )?;
-                        let sites = CodeSites::of(compiled).ok_or(
-                            quench_runtime::vm::jit_backend::NativeCompileRejection::Relocations,
-                        )?;
-                        Ok((code, sites))
-                    },
-                )
-                .map_err(|_| "a function Cranelift rejects")?;
+                let (code, sites) = compile_relocatable(function, isa)?;
                 let offset = layout.size.next_multiple_of(FUNCTION_ALIGNMENT);
                 layout.size = offset + code.code.len();
                 layout.main = layout.main.or((name == "main").then_some(index));
@@ -367,88 +412,17 @@ fn compile(functions: Vec<NativeFunction>, isa: &dyn TargetIsa) -> Result<Layout
     Ok(layout)
 }
 
-/// A private mapping written, then sealed executable; it lives as long as the process.
-struct Mapping {
-    base: *mut u8,
-    size: usize,
-}
-
-impl Mapping {
-    fn new(size: usize) -> Result<Self, String> {
-        // SAFETY: fresh private anonymous mappings at addresses nothing else holds.
-        let map = |at: usize, fixed: i32| unsafe {
-            libc::mmap(
-                at as *mut libc::c_void,
-                size,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | fixed,
-                -1,
-                0,
-            )
-        };
-        // `IMAGE_BASE` where it is free; anywhere otherwise (valgrind places mappings itself).
-        let base = match map(IMAGE_BASE, libc::MAP_FIXED_NOREPLACE) {
-            libc::MAP_FAILED => map(0, 0),
-            base => base,
-        };
-        if base == libc::MAP_FAILED {
-            return Err("no memory for the program's code".into());
-        }
-        Ok(Self {
-            base: base.cast(),
-            size,
-        })
-    }
-
-    /// The entry's address: the offset the image's trailer holds.
-    fn entry(&self) -> usize {
-        let bytes = self.bytes();
-        let trailer = bytes[bytes.len() - std::mem::size_of::<u64>()..]
-            .try_into()
-            .unwrap_or_default();
-        self.base as usize + u64::from_ne_bytes(trailer) as usize
-    }
-
-    /// The whole image, trailer included.
-    fn bytes(&self) -> &[u8] {
-        // SAFETY: the mapping, readable for the life of the process.
-        unsafe { std::slice::from_raw_parts(self.base, self.size) }
-    }
-
-    fn address(&self, offset: usize) -> u64 {
-        self.base as u64 + offset as u64
-    }
-
-    fn write(&self, offset: usize, bytes: &[u8]) {
-        // SAFETY: the layout keeps every write inside the mapping, which is still writable.
-        unsafe {
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.base.add(offset), bytes.len())
-        };
-    }
-
-    /// Makes the mapping executable and read-only, but for the pages of its writable records (`writable`), which
-    /// stay readable and writable.
-    fn seal(&self, writable: std::ops::Range<usize>) -> Result<(), String> {
-        // SAFETY: the whole mapping, which this owns, then pages inside it.
-        let sealed = unsafe {
-            libc::mprotect(
-                self.base.cast(),
-                self.size,
-                libc::PROT_READ | libc::PROT_EXEC,
-            )
-        } == 0
-            && (writable.is_empty()
-                || unsafe {
-                    libc::mprotect(
-                        self.base.add(writable.start).cast(),
-                        writable.len(),
-                        libc::PROT_READ | libc::PROT_WRITE,
-                    )
-                } == 0);
-        if sealed {
-            Ok(())
-        } else {
-            Err("the program's code cannot be made executable".into())
-        }
-    }
+/// Compiles `function` for `isa`, keeping its relocatable code and its site table.
+fn compile_relocatable(
+    function: ir::Function,
+    isa: &dyn TargetIsa,
+) -> Result<(RelocatableCode, CodeSites), String> {
+    quench_runtime::vm::jit_backend::compile_function(function, isa, None, |compiled, function| {
+        let code = RelocatableCode::extract(compiled, function)
+            .ok_or(quench_runtime::vm::jit_backend::NativeCompileRejection::Relocations)?;
+        let sites = CodeSites::of(compiled)
+            .ok_or(quench_runtime::vm::jit_backend::NativeCompileRejection::Relocations)?;
+        Ok((code, sites))
+    })
+    .map_err(|_| "a function Cranelift rejects".into())
 }

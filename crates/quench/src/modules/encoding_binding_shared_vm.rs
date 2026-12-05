@@ -125,21 +125,23 @@ pub(crate) fn decode(
     let text = if fatal {
         match std::str::from_utf8(bytes) {
             Ok(text) => text.into(),
-            Err(_) => {
-                let error =
-                    c.type_error_rooted("The encoded data was not valid for encoding utf-8")?;
-                super::node_errors_shared_vm::decorate_type_error(
-                    c,
-                    error,
-                    crate::modules::codes::ENCODING_INVALID_ENCODED_DATA,
-                )?;
-                return Err(c.throw(error));
-            }
+            Err(_) => return Err(invalid_utf8_error(c)?),
         }
     } else {
         String::from_utf8_lossy(bytes)
     };
     Ok(c.string_rooted(&text))
+}
+
+/// The `ERR_ENCODING_INVALID_ENCODED_DATA` TypeError thrown by a fatal UTF-8 decode.
+fn invalid_utf8_error(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
+    let error = c.type_error_rooted("The encoded data was not valid for encoding utf-8")?;
+    super::node_errors_shared_vm::decorate_type_error(
+        c,
+        error,
+        crate::modules::codes::ENCODING_INVALID_ENCODED_DATA,
+    )?;
+    Ok(c.throw(error))
 }
 
 /// `toASCII(domain)`: UTS #46 ToASCII, or the empty string on failure (`ada::idna::to_ascii`).
