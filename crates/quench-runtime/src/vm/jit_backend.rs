@@ -455,6 +455,7 @@ mod branch_shape_tests;
 #[cfg(all(test, feature = "jit"))]
 #[path = "jit_backend/tests.rs"]
 mod tests;
+
 #[cfg(all(test, not(feature = "jit")))]
 mod execution_only_tests {
     #[test]

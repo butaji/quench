@@ -221,13 +221,39 @@ impl Vm {
         } else {
             frames.based + frames.lane_sites.len()
         };
+        let walk = self.walk_captured_stack(
+            &frames,
+            limit,
+            depths,
+            trim_constructor,
+            constructor_opt,
+        );
+        match capture_limit {
+            Some(_) => StackData::Captured {
+                records: walk.records,
+                source: walk.source,
+            },
+            None => StackData::Formatted(Value::UNDEFINED),
+        }
+    }
+
+    /// Walks the frames of a capture of up to `limit` call sites, `depths` deep, trimmed through
+    /// `constructor_opt` when `trim_constructor` and that function is on the stack.
+    fn walk_captured_stack(
+        &mut self,
+        frames: &CapturedFrames,
+        limit: usize,
+        depths: usize,
+        trim_constructor: bool,
+        constructor_opt: Value,
+    ) -> CaptureWalk {
         // V8's Error.captureStackTrace only trims through constructorOpt when
         // that function is present in the current stack. Async continuations
         // commonly resume after the requested function has left the active
         // stack (for example assert.rejects); in that case retain the full
         // stack instead of dropping every frame.
         let constructor_frame = trim_constructor
-            .then(|| self.constructor_frame_depth(&frames, depths, constructor_opt))
+            .then(|| self.constructor_frame_depth(frames, depths, constructor_opt))
             .flatten();
         let mut walk = CaptureWalk::new(
             limit,
@@ -239,18 +265,12 @@ impl Vm {
             if walk.records.len() >= limit {
                 break;
             }
-            walk.visit_frame(self, &frames, depth, constructor_frame);
+            walk.visit_frame(self, frames, depth, constructor_frame);
         }
         if walk.constructor_found {
             walk.push_remaining_native_frames(self);
         }
-        match capture_limit {
-            Some(_) => StackData::Captured {
-                records: walk.records,
-                source: walk.source,
-            },
-            None => StackData::Formatted(Value::UNDEFINED),
-        }
+        walk
     }
 
     /// The frames a capture of up to `limit` call sites reads. No frame is read where none is

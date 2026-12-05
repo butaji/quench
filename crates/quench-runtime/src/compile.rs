@@ -1873,15 +1873,23 @@ impl<'a> Compiler<'a> {
             self.reject(function.span, LAZY_FUNCTION_BODY_NOT_ALONE);
             return self.compile_plain_function(function, context);
         };
-        // The body's declarations, admitted with the program's names, join the program's declared
-        // environment at its positions; its annotations resolve against the names they were admitted with.
-        let names = reparsed.declared.type_names.clone();
-        self.declared_types
-            .append(std::mem::take(&mut reparsed.declared));
+        let names = self.admit_body_declarations(&mut reparsed.declared);
         #[cfg(test)]
         REPARSED_BODIES.with(|count| count.set(count.get() + 1));
         let again = reparsed.function().expect("checked above");
         self.with_type_names(names, |this| this.compile_plain_function(again, context))
+    }
+
+    /// Admits a lazily parsed body's declarations, which were admitted with the program's names:
+    /// they join the program's declared environment at their positions, and the names they were
+    /// admitted with are those the body's annotations resolve against.
+    fn admit_body_declarations(
+        &mut self,
+        declared: &mut crate::bytecode::DeclaredTypes,
+    ) -> Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>> {
+        let names = declared.type_names.clone();
+        self.declared_types.append(std::mem::take(declared));
+        names
     }
 
     /// The type names a lazily parsed body is parsed again with, and the nesting it is parsed

@@ -80,17 +80,12 @@ impl Vm {
         self.call_value(p, target, receiver, &bound_then(&bound_args, args))
     }
 
-    /// The call a call of `callee` with `receiver` and `args` makes without an observable
-    /// step of its own: a bound function without bound arguments calls its target with its
-    /// bound `this` and the same arguments (ECMA-262 10.4.1.1), and `Function.prototype.call`
-    /// calls its receiver with the first argument as `this` and the rest (20.2.3.3), so an
-    /// uncurried builtin (`bind.bind(call)(f)`) calls `f`. `None` unless at least one such
-    /// layer was peeled within `CALL_FORWARDING_DEPTH`; the target may still be anything,
-    /// which the caller checks before making the call itself, and otherwise makes the
-    /// original call.
-    /// With `args` the caller owns (`SmallVec`), as an applied list's copied elements, a
-    /// bound function's bound arguments lead the values it passes on (10.4.1.1); borrowed
-    /// arguments (`&[Value]`) leave such a call to the original call.
+    /// The call a call of `callee` with `receiver` and `args` makes without an observable step
+    /// of its own: a bound function calls its target with its bound `this` and values first
+    /// (ECMA-262 10.4.1.1), and `Function.prototype.call` calls its receiver with the first
+    /// argument as `this` (20.2.3.3). `None` unless such a layer was peeled within
+    /// `CALL_FORWARDING_DEPTH`, which leaves the original call to the caller; borrowed arguments
+    /// (`&[Value]`) leave a bound function's call to it too, an owned `SmallVec` takes its values.
     pub fn forwarded_call<A: ForwardedArgs>(
         &self,
         mut callee: Value,
@@ -100,27 +95,23 @@ impl Vm {
         let mut through_call = false;
         for depth in 0..CALL_FORWARDING_DEPTH {
             match self.heap.function(callee) {
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::FunctionBoundCall),
-                    env,
-                    ..
-                }) => {
-                    (callee, receiver) = self.peel_bound_layer(*env, &mut args)?;
+                Some(record)
+                    if matches!(record.kind, FunctionKind::Native(Native::FunctionBoundCall)) =>
+                {
+                    (callee, receiver) = self.peel_bound_layer(record.env, &mut args)?;
                 }
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::FunctionCall),
-                    ..
-                }) => {
+                Some(record)
+                    if matches!(record.kind, FunctionKind::Native(Native::FunctionCall)) =>
+                {
                     through_call |= depth == 0;
                     (callee, receiver) = (receiver, args.shift());
                 }
                 record => {
-                    let kind = record.map(|record| record.kind);
                     return (depth != 0).then_some(Forwarded {
                         callee,
                         receiver,
                         args,
-                        kind,
+                        kind: record.map(|record| record.kind),
                         through_call,
                     });
                 }

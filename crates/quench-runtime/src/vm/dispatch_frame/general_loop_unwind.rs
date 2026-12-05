@@ -94,7 +94,14 @@ impl Vm {
     ) -> Result<(usize, usize), JsError> {
         let mut state = (frame, pc, throwing_pc, error);
         loop {
-            match self.unwind_step(entry_program, pending_calls, cursor, executing, fast_lane, state)? {
+            match self.unwind_step(
+                entry_program,
+                pending_calls,
+                cursor,
+                executing,
+                fast_lane,
+                state,
+            )? {
                 ControlFlow::Break(resumed) => return Ok(resumed),
                 ControlFlow::Continue(next) => state = next,
             }

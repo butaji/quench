@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "frame_pushes/frame_bindings.rs"]
+mod frame_bindings;
+use frame_bindings::bind_wasm_locals;
+
 /// The back-edge counter of a JavaScript activation the lane admits but gave no view yet: a loop that turns
 /// hot derives its function's view (`note_back_edge`). `None` for a Wasm body or an activation that has one.
 fn deferred_back_edges(
@@ -12,22 +16,6 @@ fn deferred_back_edges(
 ) -> Option<HotLoop> {
     (admitted && view.is_null() && program.kind != crate::bytecode::ProgramKind::Wasm)
         .then(|| HotLoop::of(function_code))
-}
-
-/// Binds a Wasm activation's locals: the parameters where the function keeps them, every other local
-/// undefined. Each slot is written once.
-#[inline]
-fn bind_wasm_locals(frame: &mut Frame, function: &crate::bytecode::Function, arguments: &[Value]) {
-    let local_arguments = &arguments[..arguments
-        .len()
-        .min(usize::from(function.local_parameter_count()))];
-    frame.locals.clear();
-    if function.locals != 0 {
-        frame.locals.extend_from_slice(local_arguments);
-        frame
-            .locals
-            .resize(usize::from(function.locals), Value::UNDEFINED);
-    }
 }
 
 impl Vm {
@@ -462,36 +450,6 @@ impl Vm {
         self.bind_detached_frame(p, &mut frame, id, function, (env, this), context, passed);
         frame.adopt_registers(function, registers);
         Some(frame)
-    }
-
-    /// Binds the frame of a detached plain activation of `function` (`id`) as `activate_plain_frame` binds
-    /// one: its locals and invocation, its placement at `(env, this)`, the `with` objects it inherits and
-    /// its construction target.
-    #[allow(clippy::too_many_arguments)]
-    fn bind_detached_frame(
-        &mut self,
-        p: &ResidualProgram,
-        frame: &mut Frame,
-        id: u32,
-        function: &crate::bytecode::Function,
-        (env, this): (Value, Value),
-        context: CallContext,
-        passed: &[Value],
-    ) {
-        let local_count = if function.call_plan(p).addresses_locals {
-            usize::from(function.locals)
-        } else {
-            0
-        };
-        frame.reset_locals_undefined(local_count);
-        self.initialize_frame_invocation(p, frame, function, context, passed);
-        self.place_plain_frame(frame, id, (env, this));
-        frame.with_objects =
-            self.captured_with_objects_for_function(env, function.inherited_with_scope, p.kind);
-        // A `new.target` set for this activation has no observable binding to land in.
-        if self.take_construction_target(context).is_some() {
-            frame.context = frame.context.constructed();
-        }
     }
 
     /// Places a plain activation's frame of `id` at its function's start in the active program,

@@ -200,6 +200,14 @@ impl FromIterator<(usize, GlobalRead)> for GlobalReads {
     }
 }
 
+/// A store to the global slot `cell` of `table` makes it `Mutable` now (as its first store would),
+/// which retires the code that folds its readers.
+fn note_slot_store(table: u32, cell: GlobalCell, store: bool) {
+    while store && crate::heap::global_value_fact(table, cell).is_some() {
+        crate::heap::note_global_write(table, cell);
+    }
+}
+
 impl Vm {
     /// The read of `atom` through cache `site` from the active realm's global scope as a Stable
     /// fact, where the cell the lane's own read resolves it to (`Vm::global_name_read`) is not
@@ -212,24 +220,8 @@ impl Vm {
         site: u16,
     ) -> GlobalRead {
         let globals = self.realm.globals;
-        let (value, cell) = match self.global_name_read(code, atom, site) {
-            super::field_cache::GlobalNameRead::Value(value, Some(hint)) => {
-                (value, GlobalCell::Slot(u32::from(hint.slot)))
-            }
-            super::field_cache::GlobalNameRead::Value(value, None) => {
-                // A lexical binding's value, or a cached field (which names no cell of the scope).
-                let index = self
-                    .realm
-                    .global_lexical_declarations
-                    .contains(&atom)
-                    .then(|| self.realm.global_lexical_bindings.get_index_of(&atom))
-                    .flatten();
-                let Some(index) = index.and_then(|index| u32::try_from(index).ok()) else {
-                    return GlobalRead::Dynamic;
-                };
-                (value, GlobalCell::Binding(index))
-            }
-            _ => return GlobalRead::Dynamic,
+        let Some((value, cell)) = self.global_read_cell(code, atom, site) else {
+            return GlobalRead::Dynamic;
         };
         let Some(table) = self
             .heap
@@ -242,14 +234,13 @@ impl Vm {
         let ty = Type::function(value)
             .filter(|_| self.heap.function(value).is_some())
             .unwrap_or_else(|| Type::immediate(value));
-        let realm_offset = Self::realm_globals_offset();
         match (crate::heap::global_value_fact(table, cell), cell) {
             (Some(fact), _) => GlobalRead::Stable {
                 value,
                 ty,
                 fact,
                 global: globals,
-                realm_offset,
+                realm_offset: Self::realm_globals_offset(),
             },
             // A binding that is written (`Mutable`) holds no value for code to fold: its word is read live.
             (None, GlobalCell::Binding(_)) => self
@@ -257,6 +248,37 @@ impl Vm {
                 .map_or(GlobalRead::Dynamic, GlobalRead::Lexical),
             (None, GlobalCell::Slot(_)) => GlobalRead::Dynamic,
         }
+    }
+
+    /// The value a by-name read of `atom` through cache `site` finds, with the global-scope cell
+    /// it reads: a cached global object field's slot, or a lexical binding's word. `None` where the
+    /// read names neither.
+    fn global_read_cell(
+        &mut self,
+        code: &super::ResidualProgram,
+        atom: Atom,
+        site: u16,
+    ) -> Option<(Value, GlobalCell)> {
+        match self.global_name_read(code, atom, site) {
+            super::field_cache::GlobalNameRead::Value(value, Some(hint)) => {
+                Some((value, GlobalCell::Slot(u32::from(hint.slot))))
+            }
+            // A lexical binding's value, or a cached field (which names no cell of the scope).
+            super::field_cache::GlobalNameRead::Value(value, None) => {
+                let index = u32::try_from(self.global_lexical_index(atom)?).ok()?;
+                Some((value, GlobalCell::Binding(index)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The index of the active realm's global lexical binding `atom`, if it is declared and bound.
+    fn global_lexical_index(&self, atom: Atom) -> Option<usize> {
+        self.realm
+            .global_lexical_declarations
+            .contains(&atom)
+            .then(|| self.realm.global_lexical_bindings.get_index_of(&atom))
+            .flatten()
     }
 
     /// The byte offset in the VM of the active realm's global object, which code that folds a
@@ -285,12 +307,9 @@ impl Vm {
             .object_mut(globals)
             .map(crate::heap::Object::global_values_table)?;
         let cell = GlobalCell::Slot(u32::from(hint.slot));
-        // Code that stores the slot makes it `Mutable` now (its first store would): its folded readers retire.
-        while store && crate::heap::global_value_fact(table, cell).is_some() {
-            crate::heap::note_global_write(table, cell);
-        }
-        let held = crate::heap::global_value_fact(table, cell).is_some();
+        note_slot_store(table, cell, store);
         let inherited = self.heap.object(globals)?.was_used_as_prototype();
+        let held = crate::heap::global_value_fact(table, cell).is_some();
         if store && (held || inherited || self.method_caches_may_name(atom)) {
             return None;
         }
@@ -316,12 +335,7 @@ impl Vm {
     /// value: no constant, and a cell that is `Mutable`, which no code folds and whose writes notify nothing.
     pub fn global_lexical_slot(&mut self, atom: Atom, store: bool) -> Option<LexicalSlot> {
         let globals = self.realm.globals;
-        let index = self
-            .realm
-            .global_lexical_declarations
-            .contains(&atom)
-            .then(|| self.realm.global_lexical_bindings.get_index_of(&atom))
-            .flatten()?;
+        let index = self.global_lexical_index(atom)?;
         let table = self
             .heap
             .object_mut(globals)
@@ -344,12 +358,7 @@ impl Vm {
     /// The fact of the global lexical binding `atom` of the active realm while it is not `Mutable`: the store
     /// the VM makes holds the cell, so the write that makes it `Mutable` retires the code that stores through the VM.
     pub fn held_lexical(&mut self, atom: Atom) -> Option<GlobalFact> {
-        let index = self
-            .realm
-            .global_lexical_declarations
-            .contains(&atom)
-            .then(|| self.realm.global_lexical_bindings.get_index_of(&atom))
-            .flatten()?;
+        let index = self.global_lexical_index(atom)?;
         let table = self
             .heap
             .object_mut(self.realm.globals)
