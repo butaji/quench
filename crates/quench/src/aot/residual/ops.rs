@@ -915,10 +915,12 @@ fn held(cx: &Context<'_>, pc: usize, instruction: WideInstruction, value: Val) -
 }
 
 /// The frame slot that holds the value `register` holds at `pc`: the home it was loaded from (`loaded_local`: a
-/// local, a capture's, a field of `this`), else the register itself. Every write of a slot ends its bounds
-/// (`kinds::unbind`).
+/// local, a capture's, a field of `this`), else the register of the first read of its access path in its run
+/// (`paths::first_read`), else the register itself. Every write of a slot ends its bounds (`kinds::unbind`).
 pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
-    let slot = loaded_local(cx, pc, register).unwrap_or(usize::from(register));
+    let slot = loaded_local(cx, pc, register)
+        .or_else(|| super::paths::first_read(cx, pc, register).map(usize::from))
+        .unwrap_or(usize::from(register));
     u16::try_from(slot).ok().filter(|slot| *slot != super::kinds::UNHELD).unwrap_or(super::kinds::UNHELD)
 }
 

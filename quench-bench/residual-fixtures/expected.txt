@@ -55,3 +55,4 @@ bound_identity.js 100000|0|bound_identity 6|aot
 pop_bound.js 1000|0|=node|aot
 global_undefined.js 1000|0|=node|aot
 text_length.js 1000|0|=node|aot
+path_bound.js 100|0|=node|aot
