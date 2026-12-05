@@ -80,7 +80,7 @@ fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
 /// contiguously, the collected heap's, without collecting (`grow_allocate`). Never null, and no safepoint.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_region_allocate(size: usize) -> *mut u8 {
-    if !super::system::CONTIGUOUS {
+    if !CONTIGUOUS {
         return grow_allocate(size, true);
     }
     // SAFETY: the run's one thread owns the arena.

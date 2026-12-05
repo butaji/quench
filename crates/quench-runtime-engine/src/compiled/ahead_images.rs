@@ -27,7 +27,7 @@ pub const AHEAD_BUILD_ID: u64 = match u64::from_str_radix(env!("QUENCH_ENGINE_BU
 fn quench_engine_build_id() -> u64 {
     AHEAD_BUILD_ID
 }
-const _: quench_runtime::vm::engine_types::EngineBuildIdHook = quench_engine_build_id;
+const _: quench_runtime::vm::layer_hooks::signatures::engine_build_id = quench_engine_build_id;
 
 pub use quench_runtime::vm::engine_types::AHEAD_BUILD_ID_PREFIX;
 

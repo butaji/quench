@@ -250,18 +250,6 @@ pub struct NativeJsProgram {
     pub frozen: Option<FrozenAssumptions>,
 }
 
-pub type NativeFromLinkedImageHook =
-    unsafe fn(ResidualProgram, *const u8) -> Result<NativeJsProgram, String>;
-pub type EngineBuildIdHook = fn() -> u64;
-
-unsafe extern "Rust" {
-    fn quench_engine_native_from_linked_image(
-        program: ResidualProgram,
-        image: *const u8,
-    ) -> Result<NativeJsProgram, String>;
-}
-const _: NativeFromLinkedImageHook = quench_engine_native_from_linked_image;
-
 impl NativeJsProgram {
     /// Adopt a statically linked image table (the engine's `NativeJsProgramOps1::from_linked_image`),
     /// named here so an image's driver, which links the core and its host, reaches it
@@ -276,7 +264,7 @@ impl NativeJsProgram {
         image: *const u8,
     ) -> Result<Self, String> {
         // SAFETY: the caller's contract is the hook's.
-        unsafe { quench_engine_native_from_linked_image(program, image) }
+        unsafe { crate::vm::layer_hooks::native_from_linked_image(program, image) }
     }
 }
 

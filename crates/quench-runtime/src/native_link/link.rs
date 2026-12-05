@@ -70,10 +70,6 @@ impl NativeSupport {
     /// build it was lowered for, so a library rebuilt from a changed tree would link an executable
     /// that refuses its own images.
     pub fn check_build(&self) -> Result<(), String> {
-        unsafe extern "Rust" {
-            safe fn quench_engine_build_id() -> u64;
-        }
-        const _: crate::vm::engine_types::EngineBuildIdHook = quench_engine_build_id;
         let library = self
             .engine
             .as_ref()
@@ -89,7 +85,7 @@ impl NativeSupport {
             })
             .map(|window| String::from_utf8_lossy(&window[prefix.len()..]).into_owned())
             .ok_or_else(|| format!("{} names no quench build", library.display()))?;
-        let own = format!("{:016x}", quench_engine_build_id());
+        let own = format!("{:016x}", crate::vm::layer_hooks::engine_build_id());
         if id != own {
             return Err(format!(
                 "the engine library {} is build {id}, but this compiler is build {own}: the tree changed \
