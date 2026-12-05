@@ -79,6 +79,9 @@ mod supernode_rules;
 mod table;
 #[path = "build/transfer.rs"]
 mod transfer;
+#[macro_use]
+#[path = "../quench-runtime/src/staged/wasm_lists.rs"]
+mod wasm_lists;
 #[path = "stencils/wasm_families.rs"]
 mod wasm_families;
 #[path = "stencils/wasm_kinds.rs"]
