@@ -56,6 +56,9 @@ mod utf8;
 #[path = "replay_support/number_text.rs"]
 mod number_text;
 
+/// The words of the site table the build writes (one definition with the build's).
+#[path = "../../../quench-runtime/src/vm/jit_backend/site_layout.rs"]
+mod site_layout;
 /// Where a throw resumes (one definition with the process's own residual run).
 #[path = "residual/unwind.rs"]
 #[allow(dead_code)]
