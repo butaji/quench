@@ -22,7 +22,7 @@ impl ValueArena {
         // Slot owners and representations are derived where they are kept (`Heap::track_slot_representations`).
         let Self {
             values: _,
-            free,
+            free: _,
             released_values,
             shape_lengths,
             shape_chains: _,
@@ -48,9 +48,19 @@ impl ValueArena {
         for bucket in 0..BUCKETS {
             writer.u32s(&self.free_starts(bucket));
         }
-        let _ = free;
         writer.len(*released_values);
         writer.u32s(shape_lengths);
+        Self::write_dictionaries(writer, dictionaries, free_dictionaries, *next_dictionary);
+    }
+
+    /// The dictionaries a snapshot keeps: each one's entries by key, then the free ids and the
+    /// next id to allocate.
+    fn write_dictionaries(
+        writer: &mut crate::snapshot::Writer,
+        dictionaries: &FxHashMap<u32, FxHashMap<u32, Value>>,
+        free_dictionaries: &[u32],
+        next_dictionary: u32,
+    ) {
         writer.len(dictionaries.len());
         for (id, entries) in dictionaries {
             writer.u32(*id);
@@ -61,7 +71,7 @@ impl ValueArena {
             }
         }
         writer.u32s(free_dictionaries);
-        writer.u32(*next_dictionary);
+        writer.u32(next_dictionary);
     }
 
     /// The arena's words with every word of `runs` (the tracked runs of live objects) in the
@@ -94,23 +104,7 @@ impl ValueArena {
         }
         let released_values = reader.len()?;
         let mut values: PropertyBuffer = values.into();
-        let mut lists = [FreeRuns::EMPTY; BUCKETS];
-        for (list, starts) in lists.iter_mut().zip(&free) {
-            // Pushed last to first, so the list pops in the order it was written.
-            for &start in starts.iter().rev() {
-                if start as usize >= values.len() {
-                    return Err(crate::snapshot::SnapshotError(
-                        "free run past the arena".into(),
-                    ));
-                }
-                values[start as usize] = Value::from_bits(u64::from(list.head));
-                *list = FreeRuns {
-                    head: start,
-                    len: list.len + 1,
-                    unreleased: list.unreleased + 1,
-                };
-            }
-        }
+        let lists = Self::read_free_lists(&mut values, &free)?;
         let shape_lengths = reader.u32s()?;
         let dictionaries = crate::snapshot::read_list(reader, |reader| {
             let id = reader.u32()?;
@@ -130,5 +124,31 @@ impl ValueArena {
             next_dictionary: reader.u32()?,
             ..Self::default()
         })
+    }
+
+    /// The free lists of a snapshot's released runs, each run's first word linking to the one
+    /// before it, as `push_free` writes them.
+    fn read_free_lists(
+        values: &mut PropertyBuffer,
+        free: &[Vec<u32>; BUCKETS],
+    ) -> crate::snapshot::SnapshotResult<[FreeRuns; BUCKETS]> {
+        let mut lists = [FreeRuns::EMPTY; BUCKETS];
+        for (list, starts) in lists.iter_mut().zip(free) {
+            // Pushed last to first, so the list pops in the order it was written.
+            for &start in starts.iter().rev() {
+                if start as usize >= values.len() {
+                    return Err(crate::snapshot::SnapshotError(
+                        "free run past the arena".into(),
+                    ));
+                }
+                values[start as usize] = Value::from_bits(u64::from(list.head));
+                *list = FreeRuns {
+                    head: start,
+                    len: list.len + 1,
+                    unreleased: list.unreleased + 1,
+                };
+            }
+        }
+        Ok(lists)
     }
 }

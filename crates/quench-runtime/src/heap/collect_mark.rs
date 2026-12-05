@@ -41,24 +41,8 @@ impl Heap {
         // No reference to a small string's view outlives the shared borrow it came from.
         self.small_views.clear();
         let age = self.promotion_age();
-        // The shared unit strings are no roots: one the sweep frees must not be handed out.
-        if let Some(strings) = &mut self.ascii_unit_strings {
-            strings.fill(Value::UNDEFINED);
-        }
-        self.charge_materialized_text();
-        // The sweep may free an array whose record a later array reuses.
-        retire_array_storage_proofs();
-        debug_assert_eq!(self.collection_state, CollectionState::Idle);
-        self.collection_state = if full {
-            CollectionState::FullMarking
-        } else {
-            CollectionState::MinorMarking
-        };
-        // Live slots grow only by allocation and shrink only by sweeping, so the peak is
-        // observed here and when it is reported rather than on every allocation.
-        self.peak_live = self.peak_live.max(self.live_slots());
-        self.collections += 1;
-        self.marked_prototypes = [None; MARKED_PROTOTYPE_WAYS];
+        self.release_shared_state();
+        self.enter_marking(full);
         #[cfg(feature = "profile-aggregate")]
         let allocations_between_collections = self.allocated_since_collection() as u64;
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
@@ -81,6 +65,33 @@ impl Heap {
             #[cfg(debug_assertions)]
             pinned: Vec::new(),
         }
+    }
+
+    /// Releases the state a collection's marks must not keep: the shared unit strings are no roots,
+    /// the materialized text is charged, and the array storage proofs the sweep may invalidate go.
+    fn release_shared_state(&mut self) {
+        // One the sweep frees must not be handed out.
+        if let Some(strings) = &mut self.ascii_unit_strings {
+            strings.fill(Value::UNDEFINED);
+        }
+        self.charge_materialized_text();
+        // The sweep may free an array whose record a later array reuses.
+        retire_array_storage_proofs();
+    }
+
+    /// Enters the marking state of a collection and counts it.
+    fn enter_marking(&mut self, full: bool) {
+        debug_assert_eq!(self.collection_state, CollectionState::Idle);
+        self.collection_state = if full {
+            CollectionState::FullMarking
+        } else {
+            CollectionState::MinorMarking
+        };
+        // Live slots grow only by allocation and shrink only by sweeping, so the peak is
+        // observed here and when it is reported rather than on every allocation.
+        self.peak_live = self.peak_live.max(self.live_slots());
+        self.collections += 1;
+        self.marked_prototypes = [None; MARKED_PROTOTYPE_WAYS];
     }
 
     /// The counts a collection makes by kind, the reference-count start of a full one, and, for a
@@ -218,6 +229,34 @@ impl Heap {
         }
     }
 
+    /// A minor collection's remembered owners, visited before the mark stack: each one's children
+    /// are pushed, and its ephemerons are judged against the marks.
+    fn visit_remembered_owners(
+        &self,
+        work: &mut Vec<Value>,
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        ephemerons: &mut weak::EphemeronWork,
+    ) {
+        let properties = &self.properties;
+        let mut last_proto = PushedProtos::default();
+        for index in self.remembered.iter().copied() {
+            let value = Value::heap(index);
+            if let Some(cell) = self.get(value) {
+                Self::children(
+                    value,
+                    cell,
+                    properties,
+                    work,
+                    object_roots,
+                    GcTraceKind::Collection,
+                    &mut last_proto,
+                );
+                let mark_bits = mark_bits!(self);
+                ephemerons.remembered(value, cell, |target| mark_bits.is_marked(target), work);
+            }
+        }
+    }
+
     /// Marks everything the mark stack reaches (`mark_work`): a minor collection first visits the
     /// remembered owners, then the ephemerons and environments the roots reach are traced.
     pub(super) fn trace_marks(
@@ -236,25 +275,7 @@ impl Heap {
         }
         let mut ephemerons = weak::EphemeronWork::default();
         if !full {
-            let properties = &self.properties;
-            let remembered = &self.remembered;
-            let mut last_proto = PushedProtos::default();
-            for index in remembered.iter().copied() {
-                let value = Value::heap(index);
-                if let Some(cell) = self.get(value) {
-                    Self::children(
-                        value,
-                        cell,
-                        properties,
-                        work,
-                        object_roots,
-                        GcTraceKind::Collection,
-                        &mut last_proto,
-                    );
-                    let mark_bits = mark_bits!(self);
-                    ephemerons.remembered(value, cell, |target| mark_bits.is_marked(target), work);
-                }
-            }
+            self.visit_remembered_owners(work, object_roots, &mut ephemerons);
         }
         let parallel = self.parallel_mark(parallel_object_roots);
         self.mark_work(

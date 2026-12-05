@@ -340,6 +340,15 @@ fn marked_index<S: Stage>(stage: &mut S, found: S::Word, length: S::Word) -> S::
     stage.select(lone, index, length)
 }
 
+/// Whether the wide unit at `index` is a high surrogate (0xD800..=0xDBFF).
+#[inline(always)]
+fn high_surrogate_at<S: Stage>(stage: &mut S, units: S::Word, index: S::Word) -> S::Cond {
+    let unit = super::code_units::code_unit(stage, true, units, index);
+    let from_high = stage.add_imm(unit, HIGH_SURROGATES_START.wrapping_neg());
+    let quarter = stage.constant(SURROGATE_HALF_UNITS);
+    stage.ult(from_high, quarter)
+}
+
 /// Whether the wide unit at `index` is a low surrogate (0xDC00..=0xDFFF).
 #[inline(always)]
 fn low_surrogate_at<S: Stage>(stage: &mut S, units: S::Word, index: S::Word) -> S::Cond {
@@ -364,10 +373,7 @@ fn lone_surrogate_step<S: Stage>(
         surrogate,
         #[inline(always)]
         |stage| {
-            let unit = super::code_units::code_unit(stage, true, units, index);
-            let from_high = stage.add_imm(unit, HIGH_SURROGATES_START.wrapping_neg());
-            let quarter = stage.constant(SURROGATE_HALF_UNITS);
-            let high = stage.ult(from_high, quarter);
+            let high = high_surrogate_at(stage, units, index);
             let room = stage.ult(past, length);
             let pairable = stage.all(high, room);
             let paired = stage.choose(
@@ -429,7 +435,8 @@ pub fn to_well_formed_row<S: Stage>(stage: &mut S, units: S::Word, length: S::Wo
     );
 }
 
-/// Writes U+FFFD over the wide unit at `index` of the units at `out`: the lone surrogate `to_well_formed_row` found.
+/// Writes U+FFFD over the wide unit at `index` of the units at `out`: a lone surrogate
+/// `to_well_formed_row` found.
 #[inline(always)]
 fn replace_unit<S: Stage>(stage: &mut S, out: S::Word, index: S::Word) -> S::Word {
     let offset = stage.mul_imm(index, WIDE_UNIT_BYTES);

@@ -1,12 +1,11 @@
 //! The string rows of `charCodeAt` and `charAt` over a flat string's units, and the unit forms
 //! a comparison of a one-character string reads (`string_unit_at`), each at the string's width.
 
-use super::*;
 use super::super::builtins::{
     char_at_ascii, char_at_ascii_within, char_code_at, char_code_at_within,
 };
+use super::*;
 use crate::Value;
-
 
 /// `builtins::char_code_at` of `string`.
 #[inline(always)]

@@ -2849,30 +2849,7 @@ impl Vm {
         unsafe {
             self.programs.retire_native_calls_across_realms();
         }
-        let leaving = ParkedRealm {
-            global: previous,
-            state: GlobalLexicalState {
-                declarations: std::mem::take(&mut self.realm.global_lexical_declarations),
-                bindings: std::mem::take(&mut self.realm.global_lexical_bindings),
-                immutable_bindings: std::mem::take(
-                    &mut self.realm.immutable_global_lexical_bindings,
-                ),
-            },
-            prototypes: REALM_FOLLOWING_PROTOTYPES
-                .map(|native| *self.realm_prototype_field(native)),
-            promise_constructor: self.promise_constructor,
-        };
-        let parked = match self.realm.parked.replace(leaving) {
-            Some(parked) if parked.global == global => Some(parked),
-            parked => {
-                if let Some(parked) = parked {
-                    self.realm
-                        .global_lexical_states
-                        .insert(parked.global, parked.state);
-                }
-                None
-            }
-        };
+        let parked = self.park_leaving_realm(previous, global);
         self.realm.globals = global;
         let state = match parked {
             Some(parked) => self.unpark_realm_fields(global, parked),
@@ -2887,6 +2864,35 @@ impl Vm {
         self.realm.global_lexical_declarations = state.declarations;
         self.realm.global_lexical_bindings = state.bindings;
         self.realm.immutable_global_lexical_bindings = state.immutable_bindings;
+    }
+
+    /// Parks the realm `previous` being left, and returns the realm parked for `global` when that
+    /// is the one parked last; any other parked realm keeps its global lexical state.
+    fn park_leaving_realm(&mut self, previous: Value, global: Value) -> Option<ParkedRealm> {
+        let leaving = ParkedRealm {
+            global: previous,
+            state: GlobalLexicalState {
+                declarations: std::mem::take(&mut self.realm.global_lexical_declarations),
+                bindings: std::mem::take(&mut self.realm.global_lexical_bindings),
+                immutable_bindings: std::mem::take(
+                    &mut self.realm.immutable_global_lexical_bindings,
+                ),
+            },
+            prototypes: REALM_FOLLOWING_PROTOTYPES
+                .map(|native| *self.realm_prototype_field(native)),
+            promise_constructor: self.promise_constructor,
+        };
+        match self.realm.parked.replace(leaving) {
+            Some(parked) if parked.global == global => Some(parked),
+            parked => {
+                if let Some(parked) = parked {
+                    self.realm
+                        .global_lexical_states
+                        .insert(parked.global, parked.state);
+                }
+                None
+            }
+        }
     }
 
     /// Restores the realm-following fields `parked` held for `global`, which the switch makes
@@ -3557,69 +3563,93 @@ impl Vm {
         match &mut prepared.proof {
             CallbackProof::Lane { roots, lane } => {
                 let arguments = *roots + CALL_ROOTS_BESIDE_ARGUMENTS;
-                // The proof's slots root the arguments while it is the innermost proof, whatever
-                // call roots the native pushed since (`prepared_roots`).
-                if args.len() <= PREPARED_ARGUMENT_ROOTS
-                    && self.prepared_roots.len() == arguments + PREPARED_ARGUMENT_ROOTS
-                {
-                    let slots =
-                        &mut self.prepared_roots[arguments..arguments + PREPARED_ARGUMENT_ROOTS];
-                    for (index, slot) in slots.iter_mut().enumerate() {
-                        *slot = args.get(index).copied().unwrap_or(Value::UNDEFINED);
-                    }
-                    if let Some(result) = self.call_prepared_lane(lane, args) {
-                        return result;
-                    }
+                if let Some(result) = self.call_prepared_proof_lane(arguments, lane, args) {
+                    return result;
                 }
             }
             CallbackProof::First => prepared.proof = CallbackProof::Second,
             CallbackProof::Second => {
-                // Preparing can resolve the callee's target, which can allocate: the arguments
-                // stay rooted across it, as `call_value` roots them.
-                let start = self.active_call_roots.len();
-                self.active_call_roots.extend_from_slice(args);
-                let lane = self.prepare_lane_callback(prepared.callee, prepared.this);
-                self.active_call_roots.truncate(start);
-                prepared.proof = match lane {
-                    Some(lane) => {
-                        let roots = self.prepared_roots.len();
-                        self.prepared_roots
-                            .extend_from_slice(&[prepared.callee, prepared.this]);
-                        self.prepared_roots
-                            .extend_from_slice(&[Value::UNDEFINED; PREPARED_ARGUMENT_ROOTS]);
-                        CallbackProof::Lane { roots, lane }
-                    }
-                    None => CallbackProof::General,
-                };
+                prepared.proof = self.prove_callback(prepared.callee, prepared.this, args);
                 if matches!(prepared.proof, CallbackProof::Lane { .. }) {
                     return self.call_prepared(p, prepared, args);
                 }
             }
             CallbackProof::General => {}
         }
-        // A native a lane called runs its user callee in that lane where the lane's own call of
-        // it would, as `call_value_with_target_inner` runs one, without its target resolution
-        // first; the arguments stay rooted as `call_value` roots them.
-        if self.lane_native.is_some()
-            && matches!(
-                self.heap.function(prepared.callee),
+        if let Some(result) =
+            self.call_prepared_native_in_lane(prepared.callee, prepared.this, args)
+        {
+            return result;
+        }
+        self.call_value(p, prepared.callee, prepared.this, args)
+    }
+
+    /// The lane proof's call: the arguments go in its slots while it is the innermost proof,
+    /// whatever call roots the native pushed since (`prepared_roots`).
+    fn call_prepared_proof_lane(
+        &mut self,
+        arguments: usize,
+        lane: &mut engine_types::PreparedLaneCallback,
+        args: &[Value],
+    ) -> Option<Result<Value, JsError>> {
+        if args.len() > PREPARED_ARGUMENT_ROOTS
+            || self.prepared_roots.len() != arguments + PREPARED_ARGUMENT_ROOTS
+        {
+            return None;
+        }
+        let slots = &mut self.prepared_roots[arguments..arguments + PREPARED_ARGUMENT_ROOTS];
+        for (index, slot) in slots.iter_mut().enumerate() {
+            *slot = args.get(index).copied().unwrap_or(Value::UNDEFINED);
+        }
+        self.call_prepared_lane(lane, args)
+    }
+
+    /// The proof a loop's second call establishes: the lane proof where the lane that called
+    /// the native can run the callee, else `General`. The arguments stay rooted across the
+    /// preparation, which can allocate.
+    fn prove_callback(&mut self, callee: Value, this: Value, args: &[Value]) -> CallbackProof {
+        let start = self.active_call_roots.len();
+        self.active_call_roots.extend_from_slice(args);
+        let lane = self.prepare_lane_callback(callee, this);
+        self.active_call_roots.truncate(start);
+        match lane {
+            Some(lane) => {
+                let roots = self.prepared_roots.len();
+                self.prepared_roots.extend_from_slice(&[callee, this]);
+                self.prepared_roots
+                    .extend_from_slice(&[Value::UNDEFINED; PREPARED_ARGUMENT_ROOTS]);
+                CallbackProof::Lane { roots, lane }
+            }
+            None => CallbackProof::General,
+        }
+    }
+
+    /// A native a lane called runs its user callee in that lane where the lane's own call of it
+    /// would, as `call_value_with_target_inner` runs one, without its target resolution first;
+    /// the arguments stay rooted as `call_value` roots them.
+    fn call_prepared_native_in_lane(
+        &mut self,
+        callee: Value,
+        this: Value,
+        args: &[Value],
+    ) -> Option<Result<Value, JsError>> {
+        if self.lane_native.is_none()
+            || !matches!(
+                self.heap.function(callee),
                 Some(FunctionRecord {
                     kind: FunctionKind::User(..),
                     ..
                 })
             )
         {
-            let start = self.active_call_roots.len();
-            self.active_call_roots
-                .extend_from_slice(&[prepared.callee, prepared.this]);
-            self.active_call_roots.extend_from_slice(args);
-            let result = self.native_callback_in_lane(prepared.callee, prepared.this, args);
-            self.active_call_roots.truncate(start);
-            if let Some(result) = result {
-                return result;
-            }
+            return None;
         }
-        self.call_value(p, prepared.callee, prepared.this, args)
+        let start = self.active_call_roots.len();
+        self.active_call_roots.extend_from_slice(&[callee, this]);
+        self.active_call_roots.extend_from_slice(args);
+        let result = self.native_callback_in_lane(callee, this, args);
+        self.active_call_roots.truncate(start);
+        result
     }
 
     fn call_value_from_frame(
@@ -3656,20 +3686,8 @@ impl Vm {
         args: &[Value],
         target: Option<CallTarget>,
     ) -> Result<Value, JsError> {
-        // Guest code observes the frame stack; a native that runs beside activations does not.
-        // A script callee of such a native runs as an activation above them where it can.
-        if self.lane_deferred.is_some() && !self.callee_runs_beside_activations(callee) {
-            if matches!(
-                self.heap.function(callee),
-                Some(FunctionRecord {
-                    kind: FunctionKind::User(..),
-                    ..
-                })
-            ) && let Some(result) = self.deferred_callback_in_lane(callee, this, args)
-            {
-                return result;
-            }
-            self.materialize_deferred_lane();
+        if let Some(result) = self.call_beside_lane_deferred(callee, this, args) {
+            return result;
         }
         if matches!(self.heap.get(callee), Some(Cell::Proxy { .. })) {
             return self.proxy_call(p, callee, this, args);
@@ -3689,107 +3707,89 @@ impl Vm {
                 self.call_native_guarded_arguments_held(p, native, this, args, callee)
             }
             CallTarget::User(program_id, id, env) => {
-                // A native a lane called runs its callee in that lane where the lane's own call
-                // of it would.
-                if self.lane_native.is_some()
-                    && let Some(result) = self.native_callback_in_lane(callee, this, args)
-                {
-                    return result;
-                }
-                let program = self.programs.get(program_id).ok_or_else(|| {
-                    self.type_error(p, "function belongs to an unavailable program".into())
-                })?;
-                // The profile's user targets count general and numeric bodies apart.
-                let numeric = program
-                    .function_get(id as usize)
-                    .is_some_and(|function| function.dispatch == DispatchClass::Numeric);
-                self.profile
-                    .call_target(1 + usize::from(numeric), args.len());
-                let active_program = self.replace_active_program(program_id);
-                let realm = self
-                    .heap
-                    .function(callee)
-                    .map_or(self.realm.globals, |function| self.record_realm(function));
-                let current_global = self.switch_realm_global(realm);
-                let result = if program
-                    .function_get(id as usize)
-                    .is_some_and(|function| function.is_class_constructor)
-                    && !self
-                        .construct_target
-                        .is_some_and(|target| target.callee == callee)
-                {
-                    Err(self.type_error(p, "class constructor cannot be called without new".into()))
-                } else {
-                    self.call_user_maybe_async(
-                        &program,
-                        id,
-                        env,
-                        this,
-                        args,
-                        CallContext::user_function(id, callee),
-                    )
-                };
-                self.restore_active_program(active_program);
-                self.switch_realm_global(current_global);
-                result
+                self.call_user_target(p, callee, this, args, (program_id, id, env))
             }
         }
     }
 
-    /// Counts collections; see `Heap::collection_epoch`.
-    pub(crate) fn collection_epoch(&self) -> u64 {
-        self.heap.collection_epoch()
-    }
-
-    pub fn with_call_roots<R>(
+    /// Guest code observes the frame stack; a native that runs beside activations does not.
+    /// A script callee of such a native runs as an activation above them where it can.
+    fn call_beside_lane_deferred(
         &mut self,
-        values: impl IntoIterator<Item = Value>,
-        call: impl FnOnce(&mut Self) -> R,
-    ) -> R {
-        let start = self.active_call_roots.len();
-        self.active_call_roots.extend(values);
-        let result = call(self);
-        self.active_call_roots.truncate(start);
-        result
+        callee: Value,
+        this: Value,
+        args: &[Value],
+    ) -> Option<Result<Value, JsError>> {
+        if self.lane_deferred.is_none() || self.callee_runs_beside_activations(callee) {
+            return None;
+        }
+        if matches!(
+            self.heap.function(callee),
+            Some(FunctionRecord {
+                kind: FunctionKind::User(..),
+                ..
+            })
+        ) && let Some(result) = self.deferred_callback_in_lane(callee, this, args)
+        {
+            return Some(result);
+        }
+        self.materialize_deferred_lane();
+        None
     }
 
-    pub(super) fn call_user_for_construct(
+    /// Runs a user function's body as `call_value_with_target_inner` does: its program and realm
+    /// are active around the call, and a class constructor cannot be called without `new`.
+    fn call_user_target(
         &mut self,
         p: &ResidualProgram,
         callee: Value,
+        this: Value,
         args: &[Value],
-    ) -> Result<(Value, Value), JsError> {
-        let (program_id, id, env, realm) = match self.heap.function(callee) {
-            Some(record) => match record.kind {
-                FunctionKind::User(program_id, id) => {
-                    (program_id, id, record.env, self.record_realm(record))
-                }
-                FunctionKind::Native(_) => {
-                    return Err(self.type_error(p, "constructor is not a user function".into()));
-                }
-            },
-            None => return Err(self.type_error(p, "constructor is not a user function".into())),
-        };
+        (program_id, id, env): (ProgramId, u32, Value),
+    ) -> Result<Value, JsError> {
+        // A native a lane called runs its callee in that lane where the lane's own call
+        // of it would.
+        if self.lane_native.is_some()
+            && let Some(result) = self.native_callback_in_lane(callee, this, args)
+        {
+            return result;
+        }
         let program = self.programs.get(program_id).ok_or_else(|| {
             self.type_error(p, "function belongs to an unavailable program".into())
         })?;
-        let previous_program = self.replace_active_program(program_id);
-        let previous_global = self.switch_realm_global(realm);
-        let outcome = self.call_user_construct_frame(
-            &program,
-            id,
-            env,
-            args,
-            CallContext::user_function(id, callee),
-        );
-        self.set_active_program(previous_program);
-        self.switch_realm_global(previous_global);
-        match outcome? {
-            FrameOutcome::ConstructComplete { value, this } => Ok((value, this)),
-            _ => Err(JsError(
-                "constructor activation did not complete synchronously".into(),
-            )),
-        }
+        // The profile's user targets count general and numeric bodies apart.
+        let numeric = program
+            .function_get(id as usize)
+            .is_some_and(|function| function.dispatch == DispatchClass::Numeric);
+        self.profile
+            .call_target(1 + usize::from(numeric), args.len());
+        let active_program = self.replace_active_program(program_id);
+        let realm = self
+            .heap
+            .function(callee)
+            .map_or(self.realm.globals, |function| self.record_realm(function));
+        let current_global = self.switch_realm_global(realm);
+        let result = if program
+            .function_get(id as usize)
+            .is_some_and(|function| function.is_class_constructor)
+            && !self
+                .construct_target
+                .is_some_and(|target| target.callee == callee)
+        {
+            Err(self.type_error(p, "class constructor cannot be called without new".into()))
+        } else {
+            self.call_user_maybe_async(
+                &program,
+                id,
+                env,
+                this,
+                args,
+                CallContext::user_function(id, callee),
+            )
+        };
+        self.restore_active_program(active_program);
+        self.switch_realm_global(current_global);
+        result
     }
 }
 

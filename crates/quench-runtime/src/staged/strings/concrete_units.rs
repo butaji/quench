@@ -2,9 +2,9 @@
 //! (`concrete_char_code_at`, `concrete_char_at`), and the relative-index and code point helpers
 //! the runtime's builtins share on the same stage.
 
-use super::*;
 use super::super::Concrete;
 use super::super::spans::concrete_span;
+use super::*;
 use crate::Value;
 use crate::vm::wtf16::{JsString, Units};
 

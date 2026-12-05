@@ -144,7 +144,9 @@ const CONCEPTS: &[Concept] = &[
         name: "call-row",
         homes: &[
             "quench-runtime/src/staged/invoke.rs",
+            "quench-runtime/src/staged/invoke/",
             "quench-runtime/src/staged/protocol.rs",
+            "quench-runtime/src/staged/protocol/",
             "quench-runtime/src/staged/call_body.rs",
         ],
         marks: &[Mark::Named(&[

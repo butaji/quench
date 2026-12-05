@@ -55,12 +55,8 @@ impl Heap {
         } = self.sweep_slots(cycle, compacts);
         let legacy_live = live;
         let mut lists = self.sweep_lists(compacts);
-        let (records_live, trace_records_us) = self.sweep_record_phase(
-            cycle,
-            compacts,
-            &mut lists,
-            &mut live_payload_bytes,
-        );
+        let (records_live, trace_records_us) =
+            self.sweep_record_phase(cycle, compacts, &mut lists, &mut live_payload_bytes);
         live += records_live;
         self.count_swept_slots(swept_slots, freed_cells);
         Swept {
@@ -95,7 +91,12 @@ impl Heap {
         let output = if let Some(pool) = sweep_pool {
             self.sweep_full_parallel(pool, compacts)
         } else {
-            self.sweep_serial(cycle.full, compacts, cycle.age, &mut cycle.remembered_owners)
+            self.sweep_serial(
+                cycle.full,
+                compacts,
+                cycle.age,
+                &mut cycle.remembered_owners,
+            )
         };
         if output.freed_cells > 0 {
             buffer_bytes::bump_view_epoch();

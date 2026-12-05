@@ -108,7 +108,6 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         entry: M::Block,
         parameters: [M::Word; PARAMETERS],
     ) -> Self {
-        b.enter_open(entry);
         let [
             bytes,
             length,
@@ -119,11 +118,9 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
             last,
             found,
         ] = parameters;
-        let (position, top, start) = Self::declare_cursors(b, position_in, stack);
+        let (position, top, start) = Self::enter_cursors(b, entry, position_in, stack);
         let instructions: Vec<_> = plan.insts.iter().map(|_| b.new_block()).collect();
-        let (backtrack, overflow) = (b.new_block(), b.new_block());
-        let mut emit = Self {
-            b,
+        Self {
             flags,
             plan,
             bytes,
@@ -137,21 +134,23 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
             start,
             marks: Vec::new(),
             instructions,
-            backtrack,
-            overflow,
+            backtrack: b.new_block(),
+            overflow: b.new_block(),
             resumes: Vec::new(),
-        };
-        emit.enter_search();
-        emit
+            b,
+        }
+        .enter_search()
     }
 
-    /// The cursors of a search, defined where it enters: the position, the stack top and the
-    /// start of the run.
-    fn declare_cursors(
+    /// Enters `entry`, where the cursors of a search are defined: the position, the stack top and
+    /// the start of the run.
+    fn enter_cursors(
         b: &mut M,
+        entry: M::Block,
         position_in: M::Word,
         stack: M::Word,
     ) -> (M::Variable, M::Variable, M::Variable) {
+        b.enter_open(entry);
         let (position, top, start) = (
             b.declare_variable(Lane::I64),
             b.declare_variable(Lane::I64),
@@ -165,12 +164,13 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
     }
 
     /// Pushes the barrier that ends the search's first run, then enters the first instruction.
-    fn enter_search(&mut self) {
+    fn enter_search(mut self) -> Self {
         let barrier = self.constant(BARRIER);
         let zero = self.constant(0);
         self.push_frame(barrier, zero, zero);
         self.b
             .goto(self.instructions[self.plan.entry as usize], &[]);
+        self
     }
 
     fn constant(&mut self, value: i64) -> M::Word {

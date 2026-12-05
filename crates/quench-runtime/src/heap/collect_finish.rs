@@ -26,7 +26,12 @@ fn collection_trace_times(cycle: &Cycle, swept: &Swept) -> (u128, u128) {
 
 impl Heap {
     /// The phases after a collection's sweep, in order.
-    pub(super) fn finish_sweep(&mut self, cycle: &Cycle, mut swept: Swept, has_closure_reads: bool) {
+    pub(super) fn finish_sweep(
+        &mut self,
+        cycle: &Cycle,
+        mut swept: Swept,
+        has_closure_reads: bool,
+    ) {
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         let compaction_started = std::time::Instant::now();
         self.settle_swept_arrays(cycle.full, &mut swept);
@@ -65,12 +70,11 @@ impl Heap {
 
     /// Narrows the arrays a sweep listed as narrowable, and traces what that saved.
     fn narrow_swept_arrays(&mut self, full: bool, narrowable_arrays: Vec<RecordId>) {
-        let (candidates, mut narrowed, mut saved_total) =
-            (narrowable_arrays.len(), 0usize, 0usize);
+        let (candidates, mut narrowed, mut saved_total) = (narrowable_arrays.len(), 0usize, 0usize);
         for record_id in narrowable_arrays {
             // SAFETY: the sweep listed these from the records it kept.
-            let saved = unsafe { self.array_records.get_live_mut_unbarriered(record_id) }
-                .narrow_elements();
+            let saved =
+                unsafe { self.array_records.get_live_mut_unbarriered(record_id) }.narrow_elements();
             narrowed += usize::from(saved != 0);
             saved_total += saved;
             self.payload_bytes = self.payload_bytes.saturating_sub(saved);
@@ -124,7 +128,8 @@ impl Heap {
         {
             let resident = self.properties.resident_words();
             let (last, fulls) = self.narrow_pass;
-            if resident > last + last / NARROW_PASS_GROWTH_SHARE || fulls >= NARROW_PASS_FULL_INTERVAL
+            if resident > last + last / NARROW_PASS_GROWTH_SHARE
+                || fulls >= NARROW_PASS_FULL_INTERVAL
             {
                 self.narrow_live_runs();
                 self.narrow_pass = (resident, 0);
