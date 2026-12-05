@@ -72,9 +72,26 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
         (MathCall::Unary(operation), [argument]) => rounding(operation, argument),
         // The wrapping product of two ToInt32s is an int32 whatever the operands.
         (MathCall::Imul, _) => Some(INT32),
+        (MathCall::Extreme(maximum), arguments) => extreme(maximum, arguments),
         _ => None,
     };
     Ok(rounded.unwrap_or(Val::Number))
+}
+
+/// The kind `Math.max` (`maximum`) or `Math.min` of int32 `arguments` is: one of them, so an int32 between the
+/// extremes of their bounds. Any other operand keeps the Number (`None`).
+fn extreme(maximum: bool, arguments: &[Val]) -> Option<Val> {
+    let ranges = arguments
+        .iter()
+        .map(|argument| match argument {
+            Val::Int(range) => Some(*range),
+            _ => None,
+        })
+        .collect::<Option<Vec<IntRange>>>()?;
+    let pick = |a: i64, b: i64| if maximum { a.max(b) } else { a.min(b) };
+    let first = ranges.first()?;
+    let (low, high) = ranges.iter().fold((first.min, first.max), |(low, high), range| (pick(low, range.min), pick(high, range.max)));
+    IntRange::bounds(low, high).map(Val::Int)
 }
 
 /// The kind `Math.floor`, `Math.ceil` or `Math.trunc` of `argument` is, where it is an integer: an int32 is its own

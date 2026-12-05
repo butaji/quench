@@ -385,7 +385,6 @@ impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
         match frame.completion() {
             Some(Completion::Plain) => ChainCompletion::Plain,
             Some(Completion::Cross) => ChainCompletion::Cross,
-            Some(Completion::ReturnsToBody) => ChainCompletion::ReturnsToBody,
             _ => ChainCompletion::Flagged,
         }
     }
@@ -410,10 +409,6 @@ impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
             // The outermost runs now: its window is the running one its return pops.
             unsafe { (*self.cx).registers = Registers(outermost.window_ptr()) };
         }
-    }
-    #[inline(always)]
-    fn end_body(&mut self, value: Value) -> Option<Resumed> {
-        end_body_callee(self.cx, value)
     }
     #[inline(always)]
     fn reenter_caller(&mut self, outermost: ActivationView) {
@@ -450,17 +445,6 @@ pub(crate) fn complete_returning_chain_in_lane(
     value: Value,
 ) -> Option<Resumed> {
     complete_plain_chain_in_lane(cx, value)
-}
-
-/// The end of the nested run of a body's callee, the innermost activation (`Completion::ReturnsToBody`),
-/// with `value`: its caller's state restored and the call's register set, as the general loop's
-/// completion of it does (`body_calls::ends_run`).
-#[inline(always)]
-pub(crate) fn end_body_callee(cx: *mut LaneContext, value: Value) -> Option<Resumed> {
-    let vm = unsafe { vm(cx) };
-    let frame = vm.lane_stack.pop_activation()?;
-    let (_, this) = restore_caller_in_lane(cx, &frame);
-    body_calls::ends_run(cx, &frame, Completion::ReturnsToBody, this, value)
 }
 
 /// `complete_activation_in_lane` of a native's callback (`Completion::ReturnsToNative`): the

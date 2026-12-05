@@ -116,12 +116,6 @@ pub enum Completion {
     /// keeps (`step_array_iteration_in_lane`). Made a frame, its pending call finishes the
     /// iteration on the native's path (`CallCompletion::ArrayStep`).
     ArrayStep,
-    /// A plain call a lane body made of a callee that runs in the lane (`body_calls`): its
-    /// return ends that nested run with the value, which the body's call takes. Made a
-    /// frame, it is a plain call's.
-    ReturnsToBody,
-    /// `ReturnsToBody` of a body's `new`. Made a frame, it is a construction's.
-    ConstructsToBody,
     /// A Wasm call of a JavaScript-backed import (`WasmActivation::activate_import` in `wasm_calls`), of
     /// another program than its Wasm caller's: its return gives the caller the value's Wasm
     /// form and runs the caller's program and instance again, as its side record keeps them

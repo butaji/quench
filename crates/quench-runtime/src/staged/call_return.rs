@@ -102,8 +102,6 @@ pub enum ChainCompletion {
     Plain,
     /// The returned value, from another program's activation, which enters its caller's program.
     Cross,
-    /// A lane body's callee, which ends the run its call started.
-    ReturnsToBody,
     /// A completion that needs its side record (a construction, a settle, a native's callback...).
     Flagged,
 }
@@ -126,8 +124,6 @@ pub trait ReturningChain {
     fn call_result(frame: &Self::Frame) -> u64;
     /// Drops the `above` activations past `outermost`, which runs next.
     fn discard(&mut self, above: usize, outermost: Self::Frame);
-    /// The return into the lane body that called `outermost`'s activation.
-    fn end_body(&mut self, value: Self::Value) -> Option<Self::Resume>;
     /// Enters `outermost`'s caller's program, which a crossing activation above it left.
     fn reenter_caller(&mut self, outermost: Self::Frame);
     /// The running activation's return, the run's outermost (`step_activation_return_of`).
@@ -140,8 +136,7 @@ pub trait ReturningChain {
 
 /// The outermost frame of the run the innermost one completes, each returning the completion of
 /// the call above it: how many lie above it, the frame, and whether the run crosses programs.
-/// A body's callee ends the run (unless a crossing frame lies above it); a flagged completion,
-/// or a frame that is not a script one, declines it.
+/// A flagged completion, or a frame that is not a script one, declines it.
 #[inline(always)]
 pub fn returning_chain<S: ReturningChain>(
     frames: impl Iterator<Item = Option<S::Frame>>,
@@ -150,7 +145,6 @@ pub fn returning_chain<S: ReturningChain>(
     for frame in frames {
         let frame = frame?;
         match S::completion(&frame) {
-            ChainCompletion::ReturnsToBody => return (!crossed).then_some((above, frame, false)),
             ChainCompletion::Flagged => return None,
             completion => crossed |= completion == ChainCompletion::Cross,
         }
@@ -164,8 +158,8 @@ pub fn returning_chain<S: ReturningChain>(
 
 /// The return with `value` of a run of script activations, of one program or several, each
 /// returning the completion of the call above it (`return f(...)`), down to one whose call takes
-/// the value: the inner ones drop, and the outermost returns as its completion says (into a lane
-/// body, across programs, or plainly, back in its caller's program where the run crossed).
+/// the value: the inner ones drop, and the outermost returns as its completion says (across
+/// programs, or plainly, back in its caller's program where the run crossed).
 /// `None`, which changes nothing, leaves any other completion to the general returns.
 #[inline(always)]
 pub fn step_returning_chain_of<S: ReturningChain>(
@@ -176,7 +170,6 @@ pub fn step_returning_chain_of<S: ReturningChain>(
     let (above, outermost, crossed) = returning_chain::<S>(frames)?;
     stage.discard(above, outermost);
     match S::completion(&outermost) {
-        ChainCompletion::ReturnsToBody => return stage.end_body(value),
         ChainCompletion::Cross => return step_cross_return_of(stage, value),
         _ => {}
     }

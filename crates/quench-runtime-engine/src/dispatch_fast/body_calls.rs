@@ -14,55 +14,23 @@ use quench_runtime::staged::call_body::{CallActivation, concrete_admits_target_p
 
 /// The end of a nested run at the return with `value` of `frame` (its return words), popped with its
 /// caller's state restored: a native's callback's (`Completion::ReturnsToNative`), whose
-/// native takes the value, a job's (`Completion::ResumesJob`), whose run ends with it for the
-/// job to deliver, or a body's callee's, whose call's register takes it, a construction's
-/// receiver (`this`) for a non-object. `None` for any other completion.
+/// native takes the value, or a job's (`Completion::ResumesJob`), whose run ends with it for the
+/// job to deliver. `None` for any other completion.
 #[inline(always)]
 pub(crate) fn ends_run(
     cx: *mut LaneContext,
     frame: &ActivationView,
     completion: Completion,
-    this: Value,
     value: Value,
 ) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     match completion {
         Completion::ReturnsToNative | Completion::ResumesJob => {}
-        Completion::ReturnsToBody | Completion::ConstructsToBody => {
-            let value = setters::completed_value(vm, frame, completion, this, value);
-            // SAFETY: the call record belongs to the caller's live view, whose registers the context names.
-            let destination =
-                unsafe { (*frame.call()).a } & quench_runtime::bytecode::REGISTER_MASK;
-            quench_runtime::staged::call_complete::concrete_write_call_result(
-                unsafe { (*cx).registers }.0.expose_provenance() as u64,
-                destination,
-                value,
-            );
-        }
         _ => return None,
     }
     vm.lane_completion
         .set(LaneCompletion::NativeReturned(value));
     Some(Resumed::Exit(exit(frame.call())))
-}
-
-/// Whether `activation`, which becomes the frame at index `frame`, is the entry frame of
-/// the general loop that finishes it, as a native's callback or a job's is. A body's callee is not:
-/// its frame's return leaves the lane instead (`LaneStack::body_boundary`), which the
-/// innermost such frame decides.
-pub(crate) fn enters_as_frame(
-    stack: &mut LaneStack,
-    activation: &Activation,
-    frame: usize,
-) -> bool {
-    match activation.script().map(|script| script.completion) {
-        Some(Completion::ReturnsToNative | Completion::ResumesJob) => true,
-        Some(Completion::ReturnsToBody | Completion::ConstructsToBody) => {
-            stack.body_boundary = Some(frame);
-            false
-        }
-        _ => false,
-    }
 }
 
 /// Whether `resume`, the record a body's callee left at, is where the lane left for the
@@ -99,9 +67,7 @@ fn run_nested(cx: *mut LaneContext, resume: Ip, acc: Value) -> Option<Ip> {
         (*cx).resumed_acc = Slot::of(acc);
         (*cx).memory = MemoryView::script(cx);
     }
-    let outer = vm.lane_stack.body_boundary.take();
     let left = dispatch_in_lane(cx, resume);
-    vm.lane_stack.body_boundary = outer;
     vm.lane_completion
         .take_native_returned()
         .is_none()

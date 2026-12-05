@@ -422,6 +422,13 @@ impl Data {
 
     /// The address of data record `index` in the function `builder` emits. The record's global value
     /// is declared once per function, so repeated uses name the same address.
+    /// Forgets the symbols declared in the function being built, which an aborted attempt declared in a function that
+    /// is thrown away: the retry, of the same name, declares its own.
+    pub(crate) fn forget_symbols(&mut self) {
+        self.symbols_of = None;
+        self.symbols.clear();
+    }
+
     fn symbol(&mut self, builder: &mut FunctionBuilder<'_>, index: u32, pointer: ir::Type) -> ir::Value {
         if self.symbols_of.as_ref() != Some(&builder.func.name) {
             self.symbols_of = Some(builder.func.name.clone());

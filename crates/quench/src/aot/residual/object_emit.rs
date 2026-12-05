@@ -819,8 +819,11 @@ impl Emitter<'_, '_> {
             return Err("an element store into no array".into());
         };
         let key = kinds::register(state, instruction.register_c())?;
-        let Held::Number(key, RANK_INT32) = self.read(usize::from(instruction.register_c()), &key) else {
-            return Err("an element store at no int32 key".into());
+        // The 64-bit key: an int32 sign-extended, an `Integer` (a binary64 integer) converted exactly.
+        let key = match (self.read(usize::from(instruction.register_c()), &key), &key) {
+            (Held::Number(key, RANK_INT32), _) => code::sign_extended(self.b, key),
+            (Held::Number(key, super::kinds::RANK_NUMBER), Val::Integer(_)) => code::integer_key(self.b, key),
+            _ => return Err("an element store at no int32 or Integer key".into()),
         };
         let absent = self.hole_word(element)?;
         let length = self.grown_length(usize::from(instruction.register_b()));
@@ -868,14 +871,19 @@ impl Emitter<'_, '_> {
         receiver: u16,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let this = match kinds::register(state, receiver) {
+        let this = self.receiver_word(state, receiver);
+        self.call_function(state, function, environment, this, window)
+    }
+
+    /// The object word register `receiver` holds as a call's `this`; `None` where its kind is no object.
+    pub(super) fn receiver_word(&mut self, state: &[Val], receiver: u16) -> Option<ir::Value> {
+        match kinds::register(state, receiver) {
             Ok(kind) if kind.is_pointer() => match self.read(usize::from(receiver), &kind) {
                 Held::Pointer(value) => Some(value),
                 _ => None,
             },
             _ => None,
-        };
-        self.call_function(state, function, environment, this, window)
+        }
     }
 }
 

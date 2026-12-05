@@ -6,7 +6,7 @@
 use super::kinds::{Call, Context, Intrinsic, Val, operand, register};
 use super::trails::{self, LeTable};
 use oxc_ast::ast::BinaryOperator as B;
-use quench_runtime::bytecode::{ConstructArguments, Operand, Traits, WideInstruction};
+use quench_runtime::bytecode::{ConstructArguments, Operand, RegisterWindow, Traits, WideInstruction};
 use quench_runtime::typed_ir::IntRange;
 use std::borrow::Cow;
 
@@ -36,6 +36,10 @@ pub(super) struct Facts {
     /// the prototype the constructor was made with, whose next link is `Object.prototype`. The entry past every class
     /// is `Object.prototype`'s, whose methods are those the program stores there (`object_prototype`).
     pub(super) protos: Vec<Val>,
+    /// Each class whose prototype two replacements set to different objects: one closure the maker makes per call
+    /// (`Class.create`'s), whose calls the analysis then copies per site so each makes a class of its own
+    /// (`kinds::group_sites`).
+    pub(super) clashed: Vec<u32>,
     /// Each class's fields its prototype holds `null` for (`C.prototype.f = null`): a field of the class whose
     /// every object starts with `null` there, which its construction writes, until its own store shadows it.
     pub(super) defaults: Vec<Vec<u32>>,
@@ -88,6 +92,7 @@ impl Facts {
             classes: vec![Vec::new(); classes],
             methods: vec![Vec::new(); classes + 1],
             protos: vec![Val::Unset; classes + 1],
+            clashed: Vec::new(),
             defaults: vec![Vec::new(); classes],
             arrays: Vec::new(),
             statics: vec![Vec::new(); functions + super::ops::INTRINSICS.len() + 1],
@@ -130,15 +135,12 @@ impl Facts {
     }
 
     /// Joins `value` into field `atom` of `class`, which gains the field at its end. A concatenation is stored as the
-    /// string value it makes (`Emitter::converted_store`): a field holds one word, not its captured pieces.
+    /// string value it makes (`Val::as_word`, `Emitter::converted_store`).
     pub(super) fn store_field(&mut self, class: u32, atom: u32, value: &Val) {
         let Some(fields) = self.classes.get_mut(class as usize) else {
             return;
         };
-        let value = &match value {
-            Val::Concat(_) => Val::Str,
-            value => value.clone(),
-        };
+        let value = &value.as_word();
         match fields.iter_mut().find(|(field, _)| *field == atom) {
             Some((_, kind)) => *kind = kind.join(value),
             None => fields.push((atom, value.clone())),
@@ -193,35 +195,36 @@ impl Facts {
     }
 
     /// The closure method `atom` of `class` is, where its prototype chain holds one: its prototype's own methods, then
-    /// each next link's (`protos`), ending at `Object.prototype`'s.
+    /// each next link's (`protos`), ending at `Object.prototype`'s. A link that is an object (a prototype replaced by
+    /// a literal, `C.prototype = { m: function () {} }`) holds its own fields first: a closure there is the method.
     pub(super) fn method(&self, class: u32, atom: u32) -> Option<&Val> {
-        self.find_link(class, |at| {
-            self.methods
-                .get(at as usize)?
-                .iter()
-                .find(|(method, _)| *method == atom)
-                .map(|(_, kind)| kind)
+        self.find_link(class, |at, object| {
+            let own = object.then(|| self.field(at, atom)).flatten().map(|(_, kind)| kind);
+            own.filter(|kind| matches!(kind, Val::Closure(_))).or_else(|| {
+                self.methods.get(at as usize)?.iter().find(|(method, _)| *method == atom).map(|(_, kind)| kind)
+            })
         })
     }
 
     /// Whether a link of `class`'s prototype chain holds field `atom` (`field`), which an object of `class` reads.
     pub(super) fn inherits_field(&self, class: u32, atom: u32) -> bool {
-        self.find_link(class, |at| self.field(at, atom)).is_some()
+        self.find_link(class, |at, _| self.field(at, atom)).is_some()
     }
 
     /// The first link of `class`'s prototype chain `find` answers for: each link is a prototype (`prototype`), then the
-    /// next link (`protos`), ending at `Object.prototype`'s. A chain is at most every class long.
-    fn find_link<T>(&self, class: u32, find: impl Fn(u32) -> Option<T>) -> Option<T> {
-        let mut at = class;
+    /// next link (`protos`), ending at `Object.prototype`'s. `find` learns whether the link is an object (another
+    /// link's replacement), whose own fields it holds. A chain is at most every class long.
+    fn find_link<T>(&self, class: u32, find: impl Fn(u32, bool) -> Option<T>) -> Option<T> {
+        let (mut at, mut object) = (class, false);
         for _ in 0..self.methods.len() {
             at = self.prototype(at);
-            if let Some(found) = find(at) {
+            if let Some(found) = find(at, object) {
                 return Some(found);
             }
-            at = match self.protos.get(at as usize)? {
+            (at, object) = match self.protos.get(at as usize)? {
                 _ if at == self.object_prototype() => return None,
-                Val::Object(next) => *next,
-                _ => self.object_prototype(),
+                Val::Object(next) => (*next, true),
+                _ => (self.object_prototype(), false),
             };
         }
         None
@@ -255,7 +258,12 @@ impl Facts {
                 *proto = joined;
                 Ok(())
             }
-            other => Err(format!("a prototype replaced by {other:?}")),
+            other => {
+                if !self.clashed.contains(&class) {
+                    self.clashed.push(class);
+                }
+                Err(format!("a prototype replaced by {other:?}"))
+            }
         }
     }
 
@@ -662,17 +670,7 @@ pub(super) fn construct(
             }
             return Ok(Val::Array(site.0, site.1));
         }
-        // `new Error(message)`: an error record whose message is the message's text (`Emitter::failure`).
-        Val::Constructor(Intrinsic::Error | Intrinsic::TypeError | Intrinsic::RangeError)
-            if window.count <= 1 =>
-        {
-            return match (window.count, register(state, window.base)) {
-                (0, _) => Ok(Val::Failure),
-                (_, Ok(Val::Unset)) => Ok(Val::Unset),
-                (_, Ok(message)) if super::ops::printable(&message).is_ok() => Ok(Val::Failure),
-                (_, message) => Err(format!("an error of the message {message:?}")),
-            };
-        }
+        Val::Constructor(intrinsic) if ERRORS.contains(&intrinsic) => return failure(state, window),
         Val::Constructor(Intrinsic::Object) if window.count == 0 => {
             return cx
                 .bodies
@@ -692,6 +690,20 @@ pub(super) fn construct(
     seed_defaults(facts, cx.bodies.origin(body), body);
     calls.push((body, arguments, Val::Object(body), site));
     Ok(Val::Object(body))
+}
+
+/// The error constructors whose record the residual builds (`Emitter::failure`).
+pub(super) const ERRORS: [Intrinsic; 3] = [Intrinsic::Error, Intrinsic::TypeError, Intrinsic::RangeError];
+
+/// `new Error(message)`, and `Error(message)`, which constructs as `new` does (ECMA-262 §20.5.1.1): an error record
+/// whose message is the message's text (`Emitter::failure`).
+pub(super) fn failure(state: &[Val], window: RegisterWindow) -> Result<Val, String> {
+    match (window.count, register(state, window.base)) {
+        (0, _) => Ok(Val::Failure),
+        (1, Ok(Val::Unset)) => Ok(Val::Unset),
+        (1, Ok(message)) if super::ops::printable(&message).is_ok() => Ok(Val::Failure),
+        (_, message) => Err(format!("an error of the message {message:?}")),
+    }
 }
 
 /// A copy's object starts with the fields its prototype holds `null` for, as its original's do (`Facts::defaults`).
@@ -970,7 +982,7 @@ pub(super) fn store_element(
         let past = match register(state, key)? {
             Val::Unset => return Ok(()),
             _ if !shared && trails::in_bounds(state, rels, key, site) => false,
-            Val::Int(range) if range.min >= 0 => true,
+            Val::Int(range) | Val::Integer(range) if range.min >= 0 => true,
             other => {
                 return Err(format!(
                     "an element store into a growing array at {other:?}"

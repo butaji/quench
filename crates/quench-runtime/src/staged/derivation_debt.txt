@@ -1,7 +1,7 @@
 # Derivation debt: each place a tier decides an opcode's meaning outside its staged row
 # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are
 # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 409
+# total 398
 ../../quench-bjit/stencils/call_rows.rs fn:stencil_hand 9
 ../../quench-bjit/stencils/environment_rows.rs Operation:GlobalWrite 2
 ../../quench-bjit/stencils/environment_rows.rs Operation:LoadCapture 1
@@ -207,7 +207,6 @@
 ../../quench-runtime-engine/src/dispatch_fast/vm_steps.rs fn:lane_* 3
 ../../quench-runtime-engine/src/dispatch_fast/wasm_instance.rs fn:lane_* 2
 ../../quench-runtime-engine/src/string_case_derivation.rs Meaning:StringCaseIndex 1
-../../quench/src/aot/image.rs fn:lane_* 1
 bytecode/validate.rs is:is_call_with_eval_flags 2
 bytecode/validate/domains.rs is:is_relocatable_local_access 2
 staged/alias_pins.rs Operation:BranchTable 1
@@ -278,13 +277,4 @@ vm/operations.rs Operation:Number 4
 vm/primitive_bench/field_reads.rs Operation:GetField 1
 vm/primitive_bench/fields.rs Operation:SetField 1
 vm/program_store/lane_views.rs fn:lane_* 1
-vm/wasm_js/copy_shape.rs Operation:Call 1
-vm/wasm_js/copy_shape.rs Operation:GetField 1
-vm/wasm_js/copy_shape.rs Operation:LoadCapture 1
-vm/wasm_js/copy_shape.rs Operation:LoadLocalChecked 1
-vm/wasm_js/copy_shape.rs Operation:LoadLocalPlain 1
-vm/wasm_js/copy_shape.rs Operation:Move 1
-vm/wasm_js/copy_shape.rs Operation:Nop 2
-vm/wasm_js/copy_shape.rs Operation:Number 1
-vm/wasm_js/copy_shape.rs Operation:Return 1
 wasm/memory.rs fn:lane_* 2
