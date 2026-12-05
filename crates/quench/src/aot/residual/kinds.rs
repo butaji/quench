@@ -621,12 +621,10 @@ impl Val {
         match (self, other) {
             (Self::Unset, value) | (value, Self::Unset) => value.clone(),
             (left, right) if left == right => left.clone(),
-            (left, right) if optional(left, right, widen).is_some() => {
-                optional(left, right, widen).unwrap_or(Self::Top)
-            }
-            (left, right) if number_optional(left, right).is_some() => {
-                number_optional(left, right).unwrap_or(Self::Top)
-            }
+            // Two int32 ranges meet no arm before their ranks' (`integers`).
+            (Self::Int(_), Self::Int(_)) => integers(self, other, widen),
+            (left, right) if let Some(joined) = optional(left, right, widen) => joined,
+            (left, right) if let Some(joined) = number_optional(left, right) => joined,
             // `undefined` joined into `null` or an object kind is a word 0 too, read only where it reads as `null` does.
             (left, right)
                 if left.nullish() && right.nullish() && (left.undefined() || right.undefined()) =>
@@ -690,13 +688,9 @@ impl Val {
             {
                 integers(left, right, widen)
             }
-            (left, right) if integer_hull(left, right, widen).is_some() => {
-                integer_hull(left, right, widen).unwrap_or(Self::Top)
-            }
+            (left, right) if let Some(joined) = integer_hull(left, right, widen) => joined,
             // Intervals join as their hull: a Number bounded by both (an int32 bounds as its own value).
-            (left, right) if super::reals::hull(left, right).is_some() => {
-                super::reals::hull(left, right).unwrap_or(Self::Top)
-            }
+            (left, right) if let Some(joined) = super::reals::hull(left, right) => joined,
             (left, right) => match (left.objects(), right.objects(), left.rank(), right.rank()) {
                 (Some(a), Some(b), ..) => super::union::union(a, b),
                 (_, _, Some(a), Some(b)) => Self::of_rank(a.max(b)),
@@ -1801,10 +1795,10 @@ fn solve(
     let mut work = Worklist::starting(code.len());
     let mut refusals = Vec::new();
     states[0] = Some(entry);
+    // The point's state the instruction steps, and the one it started from: buffers each step refills.
+    let (mut state, mut before) = (Vec::new(), Vec::new());
     while let Some(pc) = work.pop() {
-        let mut state = states[pc]
-            .clone()
-            .ok_or("an unreached instruction was queued")?;
+        state.clone_from(states[pc].as_ref().ok_or("an unreached instruction was queued")?);
         // What the instruction may raise goes to the handler that protects it, with the state before it, or leaves
         // the function.
         let thrown = match raised(&cx, &state, pc, code[pc]) {
@@ -1865,11 +1859,11 @@ fn solve(
         }
         let mut rels = tables[pc].clone();
         // Only a point that holds rows settles them, so only it keeps the state it started from.
-        let before = if rels.is_empty() {
-            Vec::new()
+        if rels.is_empty() {
+            before.clear();
         } else {
-            state.clone()
-        };
+            before.clone_from(&state);
+        }
         let returned = match transfer(&cx, pc, code[pc], &mut state, &rels, out) {
             Ok(returned) => returned,
             Err(reason) => {
