@@ -49,6 +49,8 @@ use std::{
     path::Path,
 };
 
+use quench_tier_corpus::paths::{DEFAULT_INVERSIONS, TIER_INVERSIONS};
+
 use crate::{
     build::NODE, c_bound, config::Config, ir_floor, op_budget, process, step::Verdict,
     tiers::INTERPRETER,
@@ -74,11 +76,6 @@ mod tier_faults;
 
 const BUDGETS: &str = "crates/quench-tier-corpus/ir_budget.txt";
 const HANDLERS: &str = "crates/quench-tier-corpus/ir_budget_handlers.txt";
-/// The shrink-only debt lists: each op whose b-jit count is past no-jit's (`op b-jit`), each op
-/// whose default count is past b-jit's (`op default`), each default count past its budget, each
-/// interpreter count past its budget.
-const TIER_INVERSIONS: &str = "crates/quench-tier-corpus/tier_inversions.txt";
-const DEFAULT_INVERSIONS: &str = "crates/quench-tier-corpus/tier_inversions_default.txt";
 const DEFAULT_OVER: &str = "crates/quench-tier-corpus/default_over_budget.txt";
 const INTERPRETER_OVER: &str = "crates/quench-tier-corpus/interpreter_over_budget.txt";
 /// Node's optimizing JIT (TurboFan, node 22, after warm-up) per op, in the same Ir per iteration:

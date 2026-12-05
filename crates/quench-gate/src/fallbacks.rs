@@ -13,10 +13,10 @@
 
 use std::{collections::BTreeSet, env, fs, path::PathBuf};
 
+use quench_tier_corpus::paths::FALLBACKS;
+
 use crate::{build::NODE, config::Config, process, step::Verdict};
 
-/// The offender list, one `kind operation (reason)` per line, sorted.
-pub const LIST: &str = "crates/quench-tier-corpus/fallbacks.txt";
 const KERNELS: &str = "crates/quench-tier-corpus/cparity/js";
 const EXTRA_CORPUS: &str = "QUENCH_FALLBACK_CORPUS";
 const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
@@ -96,7 +96,7 @@ pub fn run(config: &Config) -> Verdict {
 /// Holds the fallbacks the corpus reached (`found`) to the offender list: rewrites the list
 /// under `QUENCH_DEBT_WRITE=1` when that adds nothing, otherwise fails on each new or gone line.
 fn compare_with_list(config: &Config, found: BTreeSet<String>) -> Verdict {
-    let path = config.root.join(LIST);
+    let path = config.root.join(FALLBACKS);
     let recorded = listed(&fs::read_to_string(&path).unwrap_or_default());
     let new: Vec<_> = found.difference(&recorded).collect();
     let gone: Vec<_> = recorded.difference(&found).collect();

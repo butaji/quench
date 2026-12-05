@@ -7,7 +7,6 @@
 //! semantics, so any difference is a bug in a tier; a run that passes the time limit proves nothing and is skipped.
 mod generate;
 mod model;
-mod rng;
 mod run;
 mod shrink;
 

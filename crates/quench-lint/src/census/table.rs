@@ -1,5 +1,7 @@
 //! The census's metrics: what each counts, where, and which way it moves toward done.
 
+use quench_tier_corpus::paths::{DEFAULT_INVERSIONS, FALLBACKS, TIER_INVERSIONS, TIER_ORDER};
+
 use super::{Direction, Extract, Metric, Source, extract};
 
 /// The tier policy's own files: the one home that may read the mode (TOD-2456).
@@ -15,11 +17,6 @@ const COMPILED: &str = "crates/quench-runtime-engine/src/compiled";
 const LOWERING_FRAGMENTS: &[&str] = &["lower", "region"];
 const RUNTIME: &str = "crates/quench-runtime/src";
 const ENGINE: &str = "crates/quench-runtime-engine/src";
-/// The expensive fallbacks the corpus reaches (quench-gate step `fallbacks`), one `kind operation (reason)` per line.
-const FALLBACKS: &str = "crates/quench-tier-corpus/fallbacks.txt";
-const TIER_ORDER: &str = "crates/quench-tier-corpus/tier_order.txt";
-const TIER_INVERSIONS: &str = "crates/quench-tier-corpus/tier_inversions.txt";
-const DEFAULT_INVERSIONS: &str = "crates/quench-tier-corpus/tier_inversions_default.txt";
 const LANE_DISPATCH: &str = "crates/quench-runtime-engine/src/dispatch_fast";
 
 pub(super) const METRICS: &[Metric] = &[
@@ -171,7 +168,10 @@ pub(super) const METRICS: &[Metric] = &[
     Metric {
         name: "mode_reads_outside_policy",
         direction: Direction::Down,
-        sources: &[Source::Outside(RUNTIME, MODE_POLICY), Source::Outside(ENGINE, MODE_POLICY)],
+        sources: &[
+            Source::Outside(RUNTIME, MODE_POLICY),
+            Source::Outside(ENGINE, MODE_POLICY),
+        ],
         extract: Extract::Syntax(extract::mode_reads),
     },
     Metric {

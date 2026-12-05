@@ -111,7 +111,8 @@ pub fn stencil(name: &str) -> Option<Stencil> {
     let (mut relocs, mut imm32) = (Vec::new(), Vec::new());
     for raw in library.relocs[RELOC_BYTES * field(entry, RELOC_START)..]
         [..RELOC_BYTES * field(entry, RELOC_COUNT)]
-        .as_chunks::<RELOC_BYTES>().0
+        .as_chunks::<RELOC_BYTES>()
+        .0
     {
         let (offset, kind, index) = (
             u32::from(u16::from_le_bytes([raw[0], raw[1]])),

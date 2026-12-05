@@ -20,10 +20,10 @@ use std::{
     thread,
 };
 
+use quench_tier_corpus::paths::TIER_ORDER;
+
 use crate::{build::NODE, config::Config, cparity, process, step::Verdict, tiers::INTERPRETER};
 
-/// The violations, one `program higher>lower` per line, sorted.
-pub const LIST: &str = "crates/quench-tier-corpus/tier_order.txt";
 const EXTRA_CORPUS: &str = "QUENCH_TIER_ORDER_CORPUS";
 /// The JIT tiers patch the code they emit (call links, stubs): valgrind must see each write, or it runs
 /// a stale translation and the program crashes partway with a total that counts only that part.
@@ -234,7 +234,7 @@ pub fn run(config: &Config) -> Verdict {
     let programs = corpus(config)?;
     let mut measured = measure_runs(config, &host, &programs);
     let (table, found) = tabulate(&programs, &mut measured)?;
-    let path = config.root.join(LIST);
+    let path = config.root.join(TIER_ORDER);
     let recorded = listed(&fs::read_to_string(&path).unwrap_or_default());
     let new: Vec<&String> = found.difference(&recorded).collect();
     let gone = recorded.difference(&found).count();

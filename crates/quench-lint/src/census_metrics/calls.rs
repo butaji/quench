@@ -59,7 +59,9 @@ pub fn mode_reads(file: &syn::File) -> usize {
             matches!(&*call.func, syn::Expr::Path(callee) if MODE_READERS.iter().any(|reader| ends_with(&callee.path, reader)))
         }
         syn::Expr::Binary(binary) if crate::is_equality(&binary.op) => {
-            [&*binary.left, &*binary.right].into_iter().any(names_execution_mode)
+            [&*binary.left, &*binary.right]
+                .into_iter()
+                .any(names_execution_mode)
         }
         _ => false,
     })
@@ -67,7 +69,12 @@ pub fn mode_reads(file: &syn::File) -> usize {
 
 fn ends_with(path: &syn::Path, tail: &[&str]) -> bool {
     path.segments.len() >= tail.len()
-        && path.segments.iter().rev().zip(tail.iter().rev()).all(|(segment, name)| segment.ident == name)
+        && path
+            .segments
+            .iter()
+            .rev()
+            .zip(tail.iter().rev())
+            .all(|(segment, name)| segment.ident == name)
 }
 
 fn names_execution_mode(expr: &syn::Expr) -> bool {

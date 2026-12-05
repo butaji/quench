@@ -7,10 +7,11 @@
 //! report the same digest.
 
 mod features;
+pub mod paths;
 mod rng;
 
 use features::{FEATURES, Feature};
-use rng::Rng;
+pub use rng::Rng;
 
 /// How a program reports its digest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

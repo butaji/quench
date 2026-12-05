@@ -7,7 +7,8 @@ const SHIFT_FIRST: u32 = 30;
 const SHIFT_SECOND: u32 = 27;
 const SHIFT_LAST: u32 = 31;
 
-pub(crate) struct Rng(u64);
+/// The seeded stream the corpus and `quench-fuzz` both draw from.
+pub struct Rng(u64);
 
 /// One SplitMix64 finalizer round over `state`.
 pub(crate) fn mix(state: u64) -> u64 {
@@ -18,11 +19,11 @@ pub(crate) fn mix(state: u64) -> u64 {
 }
 
 impl Rng {
-    pub(crate) fn new(seed: u64) -> Self {
+    pub fn new(seed: u64) -> Self {
         Self(seed)
     }
 
-    pub(crate) fn next(&mut self) -> u64 {
+    pub fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(GOLDEN_GAMMA);
         mix(self.0.wrapping_sub(GOLDEN_GAMMA))
     }
@@ -32,8 +33,18 @@ impl Rng {
         low + self.next() % (high - low + 1)
     }
 
-    pub(crate) fn below(&mut self, bound: usize) -> usize {
+    /// A number in `0..bound`; `bound` is positive.
+    pub fn below(&mut self, bound: usize) -> usize {
         self.range(0, bound as u64 - 1) as usize
+    }
+
+    /// Whether an event of odds one in `n` happens; `n` is positive.
+    pub fn one_in(&mut self, n: usize) -> bool {
+        self.below(n) == 0
+    }
+
+    pub fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
+        &items[self.below(items.len())]
     }
 
     pub(crate) fn chance(&mut self) -> bool {

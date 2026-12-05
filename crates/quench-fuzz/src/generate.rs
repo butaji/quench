@@ -2,7 +2,7 @@
 //! specializes on, chosen to cross the representation boundaries where tiers may disagree (int32 overflow, `-0`,
 //! NaN, holes, strings, `null` receivers, shape changes after the code that assumed a shape was compiled).
 use crate::model::{Driver, Expr, FIELDS, Function, LOCALS, PARAMS, Program, Shape, Slot, Stmt};
-use crate::rng::Rng;
+use quench_tier_corpus::Rng;
 
 const BINARY: &[&str] = &[
     "+", "-", "*", "/", "%", "|", "&", "^", "<<", ">>", ">>>", "<", "<=", ">", "===", "==", "!==", "&&", "||",
