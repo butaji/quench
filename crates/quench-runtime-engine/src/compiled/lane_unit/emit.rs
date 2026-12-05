@@ -261,9 +261,6 @@ impl Emitter {
     /// `continuation`. An exit-only operation and a nested field lookup keep the operands the lowering reads in place
     /// (`lane_kept`).
     #[allow(clippy::too_many_arguments)]
-    // HAND-WRITTEN [op Return]
-    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn emit_inlined(
         &mut self,
         instruction: WideInstruction,
@@ -288,12 +285,8 @@ impl Emitter {
             Some(kept) if super::super::osr_loop::inlined_returning(instruction) => {
                 let mut parts = smallvec::smallvec![kept];
                 parts.extend(unfold::into(
-                    WideInstruction::new(
-                        quench_runtime::bytecode::Op::Return,
+                    quench_runtime::staged::meaning::return_instruction(
                         instruction.result_register(),
-                        0,
-                        0,
-                        0,
                     ),
                     &frame,
                 )?);
@@ -334,10 +327,7 @@ fn lane_kept(
     Some(match () {
         _ if returning && !site_field_read(instruction) => return None,
         _ if Operation::<u64, ()>::is_throw(instruction)
-            || matches!(
-                Operation::<u64, ()>::decode_load_name(instruction, ()),
-                Some(Operation::LoadName { receiver: None, .. })
-            ) =>
+            || quench_runtime::staged::meaning_facts::is_receiverless_load_name(instruction) =>
         {
             WideInstruction::new(
                 instruction.op(),

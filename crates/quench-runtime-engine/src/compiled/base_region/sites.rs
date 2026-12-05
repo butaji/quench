@@ -312,12 +312,9 @@ impl Vm {
                     .register_index()?;
                 let named = match origin(code, &joins, pc, register) {
                     Origin::Written(load)
-                        if matches!(
-                            quench_runtime::staged::Operation::<(), ()>::decode_load_name(load, ()),
-                            Some(quench_runtime::staged::Operation::LoadName {
-                                receiver: None,
-                                ..
-                            })
+                        if quench_runtime::staged::meaning_facts::is_bare_load_operation(
+                            quench_runtime::staged::Operation::<(), ()>::decode_load_name(load, ())
+                                .as_ref(),
                         ) =>
                     {
                         self.global_value(program, load)

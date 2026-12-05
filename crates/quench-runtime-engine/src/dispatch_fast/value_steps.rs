@@ -178,19 +178,13 @@ unsafe fn activation_field_read(
 }
 
 /// The named field store `instruction` at `call_pc` of the innermost activation (`SetField` off a register or
-// HAND-WRITTEN [Operation SetField]
-// Why: matches the SetField Operation by hand to pick the lane's field store from the decoded record.
-// Delete by: a field-store query on the staged row (staged/property_write.rs) should decide this, not an Operation match here.
-/// `SetThisField`, `staged::Operation::SetField`), made by the interpreter's own cached store (`Vm::set_field_cached`) over the
+/// `SetThisField`, the staged field store row), made by the interpreter's own cached store (`Vm::set_field_cached`) over the
 /// activation's registers, an add or a setter included: `LANE_CALL_COMPLETED`, `LANE_CALL_LEFT` where a setter it ran
 /// made the activations frames, `LANE_CALL_MISSED` where it raised; `None` for any other record, or a receiver that is
 /// no object (a primitive's store, an unbound `this`, is the frame step's).
 ///
 /// # Safety
 /// As `activation_value_step`.
-// HAND-WRITTEN [Operation SetField]
-// Why: decodes the SetField Operation by hand, checks the receiver is an object, and runs the cached store itself.
-// Delete by: the receiver proof should be an edge fact minted at publish, and the staged SetField row runs the store.
 unsafe fn activation_field_write(
     cx: *mut LaneContext,
     call_pc: u64,
@@ -201,16 +195,12 @@ unsafe fn activation_field_write(
     }
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let Some(quench_runtime::staged::Operation::SetField {
-        value,
-        base: object,
-        atom,
-        site,
-        strict,
-    }) = quench_runtime::staged::Operation::<(), ()>::decode(
+    let decoded = quench_runtime::staged::Operation::<(), ()>::decode(
         instruction,
         quench_runtime::staged::DecodeContext::of(code),
-    )
+    );
+    let Some((value, object, atom, site, strict)) =
+        quench_runtime::staged::meaning_fast::set_field_store(decoded.as_ref())
     else {
         return None;
     };
@@ -289,19 +279,13 @@ unsafe fn activation_literal_step(
 }
 
 /// The element read or store `instruction` at `call_pc` of the innermost activation (`GetIndex`, `SetIndex`:
-// HAND-WRITTEN [Operation ElementRead]
-// Why: matches the ElementRead Operation by hand to pick the element access from the lane's decoded record.
-// Delete by: an element-access query on the staged element row (staged/element_rows.rs) should decide this, not this match.
-/// `staged::Operation::ElementRead`, `ElementWrite`), made by the interpreter's own element access (`Vm::get_index`,
+/// the staged element row's `ElementAccess`), made by the interpreter's own element access (`Vm::get_index`,
 /// `Vm::set_index_mode`) over the activation's registers: `LANE_CALL_COMPLETED` with its effect made,
 /// `LANE_CALL_LEFT` where guest code it ran (a getter, a setter, a key's conversion) made the activations frames,
 /// `LANE_CALL_MISSED` where it raised; `None` for any other record, or a base that is no object.
 ///
 /// # Safety
 /// As `activation_value_step`.
-// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
-// Why: decodes the element Operation by hand and runs the get or set itself, choosing the key and base registers.
-// Delete by: the staged element row should own the key and base registers, and the lane runs whichever row it returns.
 unsafe fn activation_element_step(
     cx: *mut LaneContext,
     call_pc: u64,
@@ -314,11 +298,14 @@ unsafe fn activation_element_step(
     let code = unsafe { &*(*cx).code };
     let r = unsafe { (*cx).registers };
     let ip = unsafe { (*cx).base.add(call_pc as usize) };
-    match quench_runtime::staged::Operation::<(), ()>::decode(
-        instruction,
-        quench_runtime::staged::DecodeContext::of(code),
-    )? {
-        quench_runtime::staged::Operation::ElementRead {
+    let access = quench_runtime::staged::meaning_fast::element_access(
+        quench_runtime::staged::Operation::<(), ()>::decode(
+            instruction,
+            quench_runtime::staged::DecodeContext::of(code),
+        )?,
+    )?;
+    match access {
+        quench_runtime::staged::meaning_fast::ElementAccess::Read {
             base,
             key,
             destination,
@@ -338,7 +325,7 @@ unsafe fn activation_element_step(
                 return Some(LANE_CALL_COMPLETED);
             }
         }
-        quench_runtime::staged::Operation::ElementWrite {
+        quench_runtime::staged::meaning_fast::ElementAccess::Write {
             value,
             base,
             key,
@@ -360,7 +347,6 @@ unsafe fn activation_element_step(
                 return Some(LANE_CALL_COMPLETED);
             }
         }
-        _ => return None,
     }
     unsafe {
         (*cx).callee_resume = following(ip);

@@ -17,9 +17,6 @@ impl Vm {
         self.attach_promise_reaction(p, source, Value::UNDEFINED, Value::UNDEFINED, target)
     }
 
-    // HAND-WRITTEN [is is_yield_star]
-    // Why: decodes the suspended generator's instruction by hand to find the yield star iterator and its register.
-    // Delete by: the continuation should carry its delegated iterator as an edge fact minted at suspend, not be re-decoded here.
     pub(in crate::vm) fn yield_star_iterator(&self, generator: Value) -> Option<(Value, u16)> {
         let record = match self.heap.iterator(generator) {
             Some(IteratorRecord { ext, .. }) => ext.generator.as_ref()?,
@@ -34,14 +31,13 @@ impl Vm {
         } else {
             instruction.as_wide()
         };
-        if !instruction.op().is_yield_star() {
-            return None;
-        }
+        let (iterator_register, destination) =
+            crate::staged::meaning_facts::delegated_iterator_registers(instruction)?;
         let iterator = *continuation
             .frame
             .registers
-            .get(usize::from(instruction.register_c()))?;
-        (!iterator.is_undefined()).then_some((iterator, instruction.result_register()))
+            .get(usize::from(iterator_register))?;
+        (!iterator.is_undefined()).then_some((iterator, destination))
     }
 
     pub(super) fn return_from_yield_star(

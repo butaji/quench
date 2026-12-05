@@ -370,3 +370,115 @@ pub(crate) fn concrete_record_replace(
         .and_then(|view| replace_present(&mut stage, view, index as u64, value.to_bits(), ()))
         .is_some()
 }
+
+/// The dense element read `base[key]` into `destination` (`ElementRead`), run as its step: its word, `None` where it leaves.
+#[cfg(stencil_build)]
+#[inline(always)]
+pub(crate) fn step_element_read_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    base: Register,
+    key: Register,
+    destination: Register,
+) -> Option<S::Word> {
+    let operation = Operation::ElementRead {
+        base,
+        key: Operand::register(key),
+        destination,
+    };
+    match super::steps::step_of::<KIND, _, _>(stage, frame, operation) {
+        Step::Value(word) => Some(word),
+        _ => None,
+    }
+}
+
+/// The dense element write `base[key] = value` (`ElementWrite`, not strict), run as its step: `None` where it leaves.
+#[cfg(stencil_build)]
+#[inline(always)]
+pub(crate) fn step_element_write_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    value: Register,
+    base: Register,
+    key: Register,
+) -> Option<()> {
+    let operation = Operation::ElementWrite {
+        value,
+        base,
+        key,
+        strict: false,
+    };
+    match super::steps::step_of::<KIND, _, _>(stage, frame, operation) {
+        Step::Value(_) => Some(()),
+        _ => None,
+    }
+}
+
+/// Whether the register `source` holds a direct array (`DirectArray`), run as its step.
+#[cfg(stencil_build)]
+#[inline(always)]
+pub(crate) fn step_direct_array_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    source: Register,
+) -> bool {
+    let operation = Operation::DirectArray { source };
+    matches!(
+        super::steps::step_of::<KIND, _, _>(stage, frame, operation),
+        Step::Value(_)
+    )
+}
+
+/// The length of the array `source` into `destination` (`ArrayLength`), run as its step: whether it holds.
+#[cfg(stencil_build)]
+#[inline(always)]
+pub(crate) fn step_array_length_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    source: Register,
+) -> bool {
+    let operation = Operation::ArrayLength {
+        destination,
+        source,
+    };
+    matches!(
+        super::steps::step_of::<KIND, _, _>(stage, frame, operation),
+        Step::Value(_)
+    )
+}
+
+/// The length of the typed array `source` into `destination` (`TypedLength`), run as its step: whether it holds.
+#[cfg(stencil_build)]
+#[inline(always)]
+pub(crate) fn step_typed_length_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    source: Register,
+) -> bool {
+    let operation = Operation::TypedLength {
+        destination,
+        source,
+    };
+    matches!(
+        super::steps::step_of::<KIND, _, _>(stage, frame, operation),
+        Step::Value(_)
+    )
+}
+
+/// Appends the word of `value` to the array `array` (`ArrayAppend`), run as its step: whether it holds.
+#[cfg(stencil_build)]
+#[inline(always)]
+pub(crate) fn step_array_append_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    array: Register,
+    value: Register,
+) -> bool {
+    let operation = Operation::ArrayAppend { array, value };
+    matches!(
+        super::steps::step_of::<KIND, _, _>(stage, frame, operation),
+        Step::Value(_)
+    )
+}

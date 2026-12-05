@@ -2,7 +2,7 @@
 //! a code dependency's liveness and the realm proof, each the staged entry rows
 //! (`staged/entry.rs`) run on `StencilStage`.
 
-use crate::bytecode::{FieldBase, FieldLookup, Register};
+use crate::bytecode::{FieldBase, Register};
 use crate::codes::{
     FIELD_ROW, HELD_LINK_AT, HELD_ROW, LIVE_ROW, MEM, REALM_ROW, SITE_ROW, SITE_STORE_ROW,
     THIS_SITE_ROW, THIS_STORE_ROW,
@@ -11,11 +11,11 @@ use crate::heap_rows::{context_word, word_at};
 use crate::layout::words::TAG_SHIFT;
 use crate::layout::{CONTEXT_THIS, JS_STEP_PROPERTY_BUFFER, JS_STEP_VM, PROPERTY_BUFFER_BASE};
 use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
-use crate::places::{DEST, Places, settle, site_object, tagged_place};
-use crate::places_property::{Callout, HeldRead, PlannedPlaces, planned_frame, receiver_read};
+use crate::places::{DEST, LEFT, Places, settle, site_object, tagged_place};
+use crate::places_property::{Callout, HeldRead, PlannedPlaces, planned_frame};
 use crate::stage::StencilStage;
-use crate::staged::{Constant, Operation, Step, op_kind, step_of, step_property_of};
-use crate::typed_ir::Type;
+use crate::staged::ic::{step_field_read_of, step_host_read_of, step_host_store_of};
+use crate::staged::{Constant, Operation, Step, op_kind, step_of};
 use crate::words::{FIRST_TAG, HOLE_FOURTH, LAST_HOLE, hole, hole64, is_int};
 
 /// A field read of the loop entry's record (`FIELD_ROW`): the entry record's word, its byte offset
@@ -24,10 +24,11 @@ use crate::words::{FIRST_TAG, HOLE_FOURTH, LAST_HOLE, hole, hole64, is_int};
 fn field_row<const D: u8>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::from_hole(HOLE_A);
     let mut places = Places::new::<D, MEM, MEM>(s);
-    let step = step_property_of::<{ op_kind::GET_FIELD }, _, _>(
+    let step = step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
         &mut stage,
         &mut planned_frame(&mut places, [], Callout::LoopEntry),
-        receiver_read(),
+        FieldBase::register(LEFT),
+        DEST,
     );
     let word = match step {
         Step::Value(word) => Some(word),
@@ -40,22 +41,14 @@ fn field_row<const D: u8>(s: S, payload: usize) -> Out {
 /// (`entry::site_chain`, whose first and second entry offsets are hole 2's low and high halves):
 /// `object` is the receiver the row names, read as the site's VM callout (`FieldGetHost`).
 #[inline(always)]
-// HAND-WRITTEN [Operation FieldGetHost]
-// Why: builds a FieldGetHost operation by hand and runs its property step to read the host field.
-// Delete by: decode the FieldGetHost row from the instruction instead of building it; the staged row in staged/ owns the read.
 fn site_row<const D: u8, const CHAIN: bool>(s: S, payload: usize, object: u64) -> Out {
     let header = word_at(payload, JS_STEP_PROPERTY_BUFFER) as usize;
     let mut stage = StencilStage::with_values(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE));
     let mut places = Places::new::<D, MEM, MEM>(s);
-    let read = Operation::FieldGetHost {
-        object,
-        atom: 0,
-        site: 0,
-    };
-    let step = step_property_of::<{ op_kind::FIELD_GET_HOST }, _, _>(
+    let step = step_host_read_of::<{ op_kind::FIELD_GET_HOST }, _, _>(
         &mut stage,
         &mut planned_frame(&mut places, [], Callout::SiteRead { chained: CHAIN }),
-        read,
+        object,
     );
     let word = match step {
         Step::Value(word) => Some(word),
@@ -71,9 +64,6 @@ fn site_row<const D: u8, const CHAIN: bool>(s: S, payload: usize, object: u64) -
 /// the slot of one shape, hole 4 (`Decoded::slot_shape`); the entry is the site's live one, which
 /// may since name another shape, so an ungated store leaves for a receiver of any other shape.
 #[inline(always)]
-// HAND-WRITTEN [Operation StoreField]
-// Why: tests the int32 and double admission for a frame store and builds the StoreField operation itself.
-// Delete by: the staged store row should carry its admission fact; an edge fact minted at publish replaces this operand test.
 fn site_store_row<const A: u8, const GATED: bool>(
     s: S,
     payload: usize,
@@ -92,17 +82,11 @@ fn site_store_row<const A: u8, const GATED: bool>(
     let header = word_at(payload, JS_STEP_PROPERTY_BUFFER) as usize;
     let mut stage = StencilStage::storing(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE), payload);
     let mut places = Places::new::<MEM, A, MEM>(s);
-    let store = Operation::StoreField {
-        base,
-        value,
-        fact: Type::ANY,
-        atom: 0,
-        site: 0,
-    };
-    let step = step_property_of::<{ op_kind::STORE_FIELD }, _, _>(
+    let step = step_host_store_of::<{ op_kind::STORE_FIELD }, _, _>(
         &mut stage,
         &mut planned_frame(&mut places, [], Callout::SiteStore { gated: GATED }),
-        store,
+        base,
+        value,
     );
     let stored = match step {
         Step::Value(word) => Some(word),
@@ -116,9 +100,6 @@ fn site_store_row<const A: u8, const GATED: bool>(
 /// the register the site names, is read as the staged `GetField` of its exact shape and prototype link (hole 1's low and
 /// high halves), which leaves the row otherwise (`PrototypeProof::Linked`, the planned frame of `PlannedPlaces::held`).
 #[inline(always)]
-// HAND-WRITTEN [Operation GetField]
-// Why: builds a GetField operation over a held receiver, with its own shape and link proof, instead of decoding it.
-// Delete by: an edge fact minted for the held receiver at publish, plus decoding the GetField row, replaces building it here.
 fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
     let object = if ENTRY {
         context_word(s.frame, CONTEXT_THIS)
@@ -143,13 +124,12 @@ fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
         held: Some(held),
         receiver: None,
     };
-    let read = Operation::GetField {
-        base: FieldBase::THIS,
-        lookup: FieldLookup::Site(0),
-        destination: DEST,
-    };
-    let word = match step_property_of::<{ op_kind::GET_FIELD }, _, _>(&mut stage, &mut frame, read)
-    {
+    let word = match step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+        &mut stage,
+        &mut frame,
+        FieldBase::THIS,
+        DEST,
+    ) {
         Step::Value(word) => Some(word),
         _ => None,
     };

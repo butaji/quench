@@ -242,14 +242,9 @@ pub(crate) fn class_member_read(
 /// exactly a direct object or array (`OBJECT_PLAIN` and `ARRAY` only: `typeof` of each is `'object'`): the
 /// entry test admits no other word, and no instruction writes the register, so the test is that Boolean,
 /// written to the destination as a constant. `None` for any other row.
-// HAND-WRITTEN [Meaning Unary]
-// Why: checks the Unary meaning and matches the typeof test to fold a typeof into a constant by hand.
-// Delete by: a staged Unary row with its typeof operator answers the fold, decided once at decode from the row.
 pub(crate) fn typeof_fold(function: &Function, instruction: WideInstruction) -> Option<Decoded> {
-    if !quench_runtime::staged::meaning::means(
-        instruction,
-        quench_runtime::staged::meaning::Meaning::Unary,
-    ) || instruction.result_flags() != 0
+    if !quench_runtime::staged::meaning_facts::denotes_unary(instruction)
+        || instruction.result_flags() != 0
     {
         return None;
     }
@@ -340,27 +335,20 @@ fn nullish_result(
 /// jump: to its target where taken, else to the next row (as `Nop` is). Covers `JumpTrue`/`JumpFalse` on
 /// the register's truthiness (`constant_truth`) and the equality jumps `??`, `?.` and `== null` take
 /// (`JumpBinaryFalse`, `nullish_result`). `None` for any other row, or where the entry does not decide it.
-// HAND-WRITTEN [Meaning CompareJump; Operation JumpIf]
-// Why: matches JumpIf and the CompareJump meaning to fold a branch to a constant by hand.
-// Delete by: a staged fold row for JumpIf and CompareJump, with guard languages minted at publish, replaces this match.
 pub(crate) fn branch_fold(
     function: &Function,
     constants: &[Value],
     pc: u32,
     instruction: WideInstruction,
 ) -> Option<Decoded> {
-    let taken = match Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY) {
-        Some(Operation::JumpIf { register, taken }) => {
-            constant_truth(guard_languages(function, register)?)? == taken
-        }
-        _ if quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::CompareJump,
-        ) =>
-        {
-            !nullish_result(function, constants, instruction)?
-        }
-        _ => return None,
+    use quench_runtime::staged::meaning_facts::{is_compare_jump, jump_if_parts};
+    let operation = Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY);
+    let taken = if let Some((register, taken)) = jump_if_parts(operation.as_ref()) {
+        constant_truth(guard_languages(function, register)?)? == taken
+    } else if is_compare_jump(instruction) {
+        !nullish_result(function, constants, instruction)?
+    } else {
+        return None;
     };
     let target = if taken {
         instruction.jump_target()

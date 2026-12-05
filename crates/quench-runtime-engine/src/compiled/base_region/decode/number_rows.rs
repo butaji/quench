@@ -35,18 +35,13 @@ pub(crate) fn numeric_row(
     None
 }
 
-// HAND-WRITTEN [Meaning Binary; Meaning NumericArithmetic]
-// Why: tests the Binary and NumericArithmetic meanings to build generic numeric rows, deciding the row kind by hand.
-// Delete by: decode the row once from the instruction with Operation decode (staged/operation.rs), so the kind comes from the row.
 fn meaning_row(
     numbers: Numbers,
     instruction: WideInstruction,
     plain: bool,
 ) -> Option<Option<Decoded>> {
-    if quench_runtime::staged::meaning::means(
-        instruction,
-        quench_runtime::staged::meaning::Meaning::Binary,
-    ) {
+    use quench_runtime::staged::meaning_facts::{denotes_binary, denotes_numeric_arithmetic};
+    if denotes_binary(instruction) {
         return Some(
             binary(numbers, instruction)
                 .ok()
@@ -57,10 +52,7 @@ fn meaning_row(
                 .filter(|_| plain),
         );
     }
-    if quench_runtime::staged::meaning::means(
-        instruction,
-        quench_runtime::staged::meaning::Meaning::NumericArithmetic,
-    ) {
+    if denotes_numeric_arithmetic(instruction) {
         return Some(binary(numbers, instruction).ok().filter(|_| plain));
     }
     None
@@ -68,11 +60,9 @@ fn meaning_row(
 
 /// The row of an instruction the staged operation it denotes names (`Operation::decode`): the moves, jumps and Number
 /// operations of the loop's own kinds. `None` where the operation is none of them (the caller goes on).
-// HAND-WRITTEN [Operation Move; Operation Number; dispatches per opcode or row]
-// Why: matches the move, jump and number operations by hand to decode the row's kind.
-// Delete by: decode the row once through Operation decode in staged/ and drop this operation match for the staged row kinds.
 fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<Decoded>> {
-    use quench_runtime::staged::{NumberOperation, Operation};
+    use quench_runtime::staged::Operation;
+    use quench_runtime::staged::meaning_facts::{is_move_operation, is_to_numeric_operation};
     let copy = || {
         Decoded::number(
             Kind::Move,
@@ -85,32 +75,27 @@ fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<D
     let plain = instruction.result_flags() == 0;
     // The moves and jumps by the staged operation the instruction denotes (`Operation::decode`).
     let op = Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY);
-    match op {
-        Some(Operation::Move { .. }) => Some(plain.then(copy)),
-        // A Number operand is its own numeric value: the loop's entry guards and its own rows prove
-        // it, and a function's row proves it itself (`checked`).
-        Some(Operation::Number(NumberOperation::ToNumeric { .. })) => {
-            Some(plain.then(|| Decoded {
-                checked: true,
-                ..copy()
-            }))
-        }
-        _ => jump_row(op, instruction, numbers, plain),
+    if is_move_operation(op.as_ref()) {
+        Some(plain.then(copy))
+    // A Number operand is its own numeric value: the loop's entry guards and its own rows prove
+    // it, and a function's row proves it itself (`checked`).
+    } else if is_to_numeric_operation(op.as_ref()) {
+        Some(plain.then(|| Decoded {
+            checked: true,
+            ..copy()
+        }))
+    } else {
+        jump_row(op, instruction, numbers, plain)
     }
 }
 
-/// The row of a Number operation over a register that its loop takes: an int32 case, an increment or decrement.
-// HAND-WRITTEN [Operation LogicalNot; Operation Number]
-// Why: matches LogicalNot and IncDec to build Not, Add and Sub rows by hand, instead of the staged row giving its kind.
-// Delete by: a row kind query on the staged row (staged/operation.rs) gives these kinds, and the Decoded row is built from it.
+/// The row of a Number operation over a register that its loop takes: a `!x`, an increment or decrement, or else an
+/// int32 case index (`int_case_row`).
 fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<Decoded>> {
-    use quench_runtime::staged::NumberOperation;
-    match op {
-        // `!x`: the boolean of its truthiness.
-        Some(Operation::LogicalNot {
-            destination,
-            source,
-        }) => Some(plain.then(|| {
+    use quench_runtime::staged::meaning_facts::{inc_dec_parts, logical_not_parts};
+    // `!x`: the boolean of its truthiness.
+    if let Some((destination, source)) = logical_not_parts(op.as_ref()) {
+        return Some(plain.then(|| {
             Decoded::number(
                 Kind::Not,
                 Some(destination),
@@ -118,14 +103,11 @@ fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<De
                 None,
                 None,
             )
-        })),
-        // `++`/`--`: the int32 update by one (the row's overflow leaves, as the staged one does).
-        Some(Operation::Number(NumberOperation::IncDec {
-            destination,
-            source,
-            decrement,
-            ..
-        })) => Some(plain.then(|| {
+        }));
+    }
+    // `++`/`--`: the int32 update by one (the row's overflow leaves, as the staged one does).
+    if let Some((destination, source, decrement)) = inc_dec_parts(op.as_ref()) {
+        return Some(plain.then(|| {
             Decoded::number(
                 if decrement { Kind::Sub } else { Kind::Add },
                 Some(destination),
@@ -133,77 +115,63 @@ fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<De
                 Some(Source::Constant(Value::integer(1).to_bits())),
                 None,
             )
-        })),
-        _ => int_case_row(op, plain),
+        }));
     }
+    int_case_row(op, plain)
 }
 
 /// The row of an int32 case index: its operand's case slot among the labels from `minimum` to `maximum`.
-// HAND-WRITTEN [Operation Number]
-// Why: matches the IntCase Number operation to build its row with the hole and minimum, instead of the staged row.
-// Delete by: an IntCase row query on the staged row (staged/operation.rs) supplies the hole and minimum, removing this match.
 fn int_case_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<Decoded>> {
-    use quench_runtime::staged::NumberOperation;
-    match op {
-        // `IntCaseIndex`: the case slot of the operand among the labels from `minimum` (its immediate) to `maximum`, which
-        // the row takes as `Decoded::hole` (the stencil's hole 3).
-        // A register operand only: the row reads its operand from a frame slot.
-        Some(Operation::Number(NumberOperation::IntCase {
-            destination,
-            source,
-            minimum,
-            maximum,
-            count: _,
-        })) => Some(
-            source
-                .register_index()
-                .filter(|_| plain)
-                .map(|source| Decoded {
-                    hole: u64::from(maximum as u32),
-                    ..Decoded::number(
-                        Kind::IntCase,
-                        Some(destination),
-                        Some(Source::Register(source)),
-                        Some(Source::Constant(Value::integer(minimum).to_bits())),
-                        None,
-                    )
-                }),
-        ),
-        _ => None,
-    }
+    // `IntCaseIndex`: the case slot of the operand among the labels from `minimum` (its immediate) to `maximum`, which
+    // the row takes as `Decoded::hole` (the stencil's hole 3).
+    // A register operand only: the row reads its operand from a frame slot.
+    let (destination, source, minimum, maximum) =
+        quench_runtime::staged::meaning_facts::int_case_parts(op.as_ref())?;
+    Some(
+        source
+            .register_index()
+            .filter(|_| plain)
+            .map(|source| Decoded {
+                hole: u64::from(maximum as u32),
+                ..Decoded::number(
+                    Kind::IntCase,
+                    Some(destination),
+                    Some(Source::Register(source)),
+                    Some(Source::Constant(Value::integer(minimum).to_bits())),
+                    None,
+                )
+            }),
+    )
 }
 
 /// The row of a jump or a comparison jump, or else of the Number operation after them (`number_op_row`).
-// HAND-WRITTEN [Operation CompareJump; Operation Jump; Operation JumpIf; dispatches per opcode or row]
-// Why: matches Jump, JumpIf and a negated CompareJump to build jump rows by hand, instead of asking the staged row.
-// Delete by: a jump row query on the staged row (staged/operation.rs) yields these rows, so this match is dropped.
 fn jump_row(
     op: Option<Operation<(), ()>>,
     instruction: WideInstruction,
     numbers: Numbers,
     plain: bool,
 ) -> Option<Option<Decoded>> {
-    match op {
-        Some(Operation::Jump) => Some(Some(Decoded::number(
+    use quench_runtime::staged::meaning_facts::{
+        is_jump_operation, jump_if_parts, negated_comparison_jump,
+    };
+    if is_jump_operation(op.as_ref()) {
+        return Some(Some(Decoded::number(
             Kind::Jump,
             None,
             None,
             None,
             Some(instruction.jump_target()),
-        ))),
-        Some(Operation::JumpIf { register, taken }) => {
-            Some(Some(truthiness_jump(instruction, register, taken)))
-        }
-        // A comparison jump (`JumpBinaryFalse`): a Number relation, or `==`/`===` (`!=`/`!==`)
-        // of Numbers, which the loop's entry guards and its rows prove its operands are.
-        Some(Operation::CompareJump {
-            comparison,
-            left,
-            right,
-            negate: true,
-        }) => Some(relation_jump(numbers, instruction, comparison, (left, right)).ok()),
-        _ => number_op_row(op, plain),
+        )));
     }
+    if let Some((register, taken)) = jump_if_parts(op.as_ref()) {
+        return Some(Some(truthiness_jump(instruction, register, taken)));
+    }
+    // A comparison jump (`JumpBinaryFalse`): a Number relation, or `==`/`===` (`!=`/`!==`)
+    // of Numbers, which the loop's entry guards and its own rows prove its operands are.
+    if let Some((comparison, left, right)) = negated_comparison_jump(op.as_ref()) {
+        return Some(relation_jump(numbers, instruction, comparison, (left, right)).ok());
+    }
+    number_op_row(op, plain)
 }
 
 /// A jump on `register`'s truthiness: taken where it is truthy (`taken`, `JumpTrue`) or falsy.

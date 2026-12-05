@@ -574,9 +574,6 @@ unsafe fn lane_allocate_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
 ///
 /// # Safety
 /// As `body_general_step`.
-// HAND-WRITTEN [Meaning CompareJump]
-// Why: checks that the call record is a CompareJump and decides a comparison branch from its record at the call site.
-// Delete by: a staged row query on the CompareJump row replaces this meaning check, and the leaf case moves to an edge fact.
 pub(crate) unsafe fn decided_compare_jump(cx: *mut LaneContext, call_pc: u64) -> Option<u64> {
     use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED};
     // A body entered as a frameless leaf (`enter_cell_body_in_lane`) runs before its activation is made: the
@@ -590,10 +587,8 @@ pub(crate) unsafe fn decided_compare_jump(cx: *mut LaneContext, call_pc: u64) ->
     // SAFETY: the context's program outlives the lane run.
     let body = unsafe { &*(*cx).code }.function(running_function_in_lane(cx) as usize);
     let instruction = body.widened(*body.code.get(call_pc as usize)?);
-    if !quench_runtime::staged::meaning::means(
-        instruction,
-        quench_runtime::staged::meaning::Meaning::CompareJump,
-    ) || instruction.result_flags() != 0
+    if !quench_runtime::staged::meaning_facts::is_compare_jump(instruction)
+        || instruction.result_flags() != 0
     {
         return None;
     }

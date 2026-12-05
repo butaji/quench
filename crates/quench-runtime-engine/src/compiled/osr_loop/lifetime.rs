@@ -3,6 +3,7 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::staged::meaning_facts as facts;
 use std::collections::{BTreeMap, BTreeSet};
 #[path = "lifetime/parts.rs"]
 mod parts;
@@ -163,10 +164,8 @@ fn definition_root(
     }
     let offset = definition.checked_sub(flow.entry_count())?;
     let instruction = *flow.instructions.get(offset)?;
-    if !matches!(
-        crate::compiled::decoded(instruction),
-        Some(quench_runtime::staged::Operation::Move { .. })
-    ) || instruction.result_flags() != 0
+    if !facts::is_move_operation(crate::compiled::decoded(instruction).as_ref())
+        || instruction.result_flags() != 0
     {
         return None;
     }
@@ -179,18 +178,9 @@ fn definition_root(
     )
 }
 
-/// The array access `instruction` is, by its staged row: `Some(true)` for an element read, `Some(false)`
-/// for an element write or the object-coercible check before one, `None` for any other.
-// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite; Operation RequireObjectCoercible; dispatches per opcode or row]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
+/// The array access `instruction` is, by its staged row (`facts::element_access_operation`).
 fn element_access(instruction: WideInstruction) -> Option<bool> {
-    use quench_runtime::staged::Operation;
-    match Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY)? {
-        Operation::ElementRead { .. } => Some(true),
-        Operation::ElementWrite { .. } | Operation::RequireObjectCoercible { .. } => Some(false),
-        _ => None,
-    }
+    facts::element_access_operation(crate::compiled::decoded(instruction).as_ref())
 }
 
 /// Whether every definition of `receiver` reaching `offset` is an element read: a nested array

@@ -8,6 +8,7 @@ use quench_runtime::bytecode::{
     Atom, Constant, FieldLookup, Function, PropertyDefinitionMode,
     WideInstruction,
 };
+use quench_runtime::staged::meaning_facts as facts;
 
 /// The bodies a call site's callee may name statically: a superset of the callees it meets,
 /// which the unit's inlining budgets choose among, each behind its own body guard. A name,
@@ -115,40 +116,21 @@ impl Hints {
 
     /// The atom that a method store names: a store to a register receiver, a field definition, or a method
     /// definition under a name.
-    // HAND-WRITTEN [Operation Protocol; Operation SetField]
-    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn method_store_atom(
         instruction: WideInstruction,
         definitions: &[Option<Definition>],
     ) -> Option<Atom> {
         let decoded = crate::compiled::decoded(instruction);
-        if let Some(quench_runtime::staged::Operation::SetField { base, .. }) = decoded {
-            // A store to a register receiver names its atom; a store to `this` names none.
-            base.map(|_| instruction.atom_index())
-        } else if matches!(
-            decoded,
-            Some(quench_runtime::staged::Operation::Protocol {
-                step: quench_runtime::staged::Protocol::Class(
-                    quench_runtime::staged::protocol_classes::ClassStep::DefineField { .. }
-                ),
-                ..
-            })
-        ) {
+        let decoded = decoded.as_ref();
+        // A store to a register receiver names its atom; a store to `this` names none.
+        if facts::is_register_set_field_operation(decoded) || facts::is_define_field_operation(decoded) {
             Some(instruction.atom_index())
-        } else if matches!(
-            decoded,
-            Some(quench_runtime::staged::Operation::Protocol {
-                step: quench_runtime::staged::Protocol::Literal(
-                    quench_runtime::staged::protocol_literals::LiteralStep::DefinePropertyRecord { .. }
-                ),
-                ..
-            })
-        ) && matches!(
-            instruction.property_definition_mode(),
-            Some(PropertyDefinitionMode::Method | PropertyDefinitionMode::ReadonlyMethod)
-        ) && let Some(Definition::Name(atom)) =
-            definitions[usize::from(instruction.register_c())]
+        } else if facts::is_define_property_record_operation(decoded)
+            && matches!(
+                instruction.property_definition_mode(),
+                Some(PropertyDefinitionMode::Method | PropertyDefinitionMode::ReadonlyMethod)
+            )
+            && let Some(Definition::Name(atom)) = definitions[usize::from(instruction.register_c())]
         {
             Some(atom)
         } else {
@@ -171,9 +153,6 @@ impl Hints {
     }
 
     /// What `instruction` of function `id` defines its result as.
-    // HAND-WRITTEN [Operation GlobalTypeof; Operation LoadCapture; Operation Move; Operation Protocol; dispatches per opcode or row]
-    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn definition(
         &self,
         id: usize,
@@ -181,17 +160,9 @@ impl Hints {
         definitions: &[Option<Definition>],
     ) -> Option<Definition> {
         let decoded = crate::compiled::decoded(instruction);
+        let completed = crate::compiled::decoded_completed(instruction);
         match () {
-            _ if matches!(
-                decoded,
-                Some(quench_runtime::staged::Operation::Protocol {
-                    step: quench_runtime::staged::Protocol::Literal(
-                        quench_runtime::staged::protocol_literals::LiteralStep::Closure { .. }
-                    ),
-                    ..
-                })
-            ) =>
-            {
+            _ if facts::is_closure_operation(decoded.as_ref()) => {
                 Some(Definition::Closure(instruction.closure_function_index()))
             }
             _ if quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)
@@ -203,31 +174,17 @@ impl Hints {
                     .flatten()
                     .map(Definition::Name)
             }
-            _ if matches!(
-                decoded,
-                Some(quench_runtime::staged::Operation::Move { .. })
-            ) =>
-            {
-                definitions
-                    .get(usize::from(instruction.register_b()))
-                    .copied()
-                    .flatten()
-            }
-            _ if quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ())
-                .is_some()
-                || matches!(
-                    decoded,
-                    Some(quench_runtime::staged::Operation::GlobalTypeof { .. })
-                ) =>
+            _ if facts::is_move_operation(decoded.as_ref()) => definitions
+                .get(usize::from(instruction.register_b()))
+                .copied()
+                .flatten(),
+            _ if facts::is_load_name(instruction)
+                || facts::is_global_typeof_operation(decoded.as_ref()) =>
             {
                 single(self.named.get(instruction.atom_index() as usize))
             }
             // A store's definition defines no register, so only a load's reaches `definitions`.
-            _ if matches!(
-                crate::compiled::decoded_completed(instruction),
-                Some(quench_runtime::staged::Operation::LoadCapture { .. })
-            ) =>
-            {
+            _ if facts::is_load_capture_operation(completed.as_ref()) => {
                 single(self.captured(id, instruction))
             }
             _ => None,
@@ -257,9 +214,6 @@ impl Hints {
     }
 
     /// The targets of function `id`'s calls, per PC.
-    // HAND-WRITTEN [Operation GetField; Operation LoadCapture; Operation Move; Operation Protocol; dispatches per opcode or row]
-    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn targets(&self, id: usize, function: &Function) -> Vec<StaticTargets> {
         let mut methods_by_register = vec![None::<Candidates>; usize::from(function.registers)];
         function.instructions().map(|instruction| {
@@ -268,15 +222,14 @@ impl Hints {
             let target = (super::super::meaning_compiled::is_call(instruction)).then(|| methods_by_register[usize::from(instruction.register_b())].as_deref()
                 .map(|candidates| self.narrow(candidates, instruction.call_window().count))).flatten().unwrap_or_default();
             let method = match () {
-                _ if matches!(decoded, Some(quench_runtime::staged::Operation::Protocol {
-                        step: quench_runtime::staged::Protocol::Literal(quench_runtime::staged::protocol_literals::LiteralStep::Closure { .. }), .. })) =>
+                _ if facts::is_closure_operation(decoded.as_ref()) =>
                     Some(vec![instruction.closure_function_index()]),
-                _ if matches!(completed, Some(quench_runtime::staged::Operation::GetField { .. })) => match instruction.field_lookup() {
+                _ if facts::is_get_field_operation(completed.as_ref()) => match instruction.field_lookup() {
                     Some(FieldLookup::Atom { atom, .. }) => self.methods.get(atom as usize).cloned(),
                     _ => None,
                 },
-                _ if matches!(completed, Some(quench_runtime::staged::Operation::LoadCapture { .. })) => self.captured(id, instruction).cloned(),
-                _ if matches!(decoded, Some(quench_runtime::staged::Operation::Move { .. })) => methods_by_register[usize::from(instruction.register_b())].clone(),
+                _ if facts::is_load_capture_operation(completed.as_ref()) => self.captured(id, instruction).cloned(),
+                _ if facts::is_move_operation(decoded.as_ref()) => methods_by_register[usize::from(instruction.register_b())].clone(),
                 _ => None,
             };
             clear_written_hints(&mut methods_by_register, instruction);

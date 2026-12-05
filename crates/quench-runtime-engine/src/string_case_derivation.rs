@@ -101,25 +101,9 @@ impl StringCaseFilter {
     }
 }
 
-/// The filter of the string-case selector `instruction` over its constant range in `constants`. The range is the one
-/// `operand_in_lane` validated before installing the selector.
-fn selector_filter(
-    heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
-    constants: &[Value],
-    instruction: &WideInstruction,
-) -> Option<StringCaseFilter> {
-    let start = instruction.imm() as usize;
-    start
-        .checked_add(usize::from(instruction.b()))
-        .and_then(|end| constants.get(start..end))
-        .and_then(|cases| StringCaseFilter::new(heap, cases))
-}
-
 /// Replaces each string-case selector of `records` (decoded as `decoded`) whose constants
 /// admit a filter with the filtered selector, and returns the filters the records point into.
-// HAND-WRITTEN [Meaning StringCaseIndex]
-// Why: matches the StringCaseIndex meaning by hand to pick string-case filters for each record.
-// Delete by: a string-case meaning query on the staged row (staged/strings.rs) should produce these filters.
+/// A selector's range is the one `operand_in_lane` validated before installing the selector.
 pub(crate) fn specialize(
     heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     constants: &[Value],
@@ -129,13 +113,11 @@ pub(crate) fn specialize(
     let mut filters = Vec::new();
     let mut sites = Vec::new();
     for (pc, instruction) in decoded.iter().enumerate() {
-        if !quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::StringCaseIndex,
-        ) {
-            continue;
-        }
-        let Some(filter) = selector_filter(heap, constants, instruction) else {
+        let Some(filter) =
+            quench_runtime::staged::meaning_facts::string_case_constants(*instruction)
+                .and_then(|range| constants.get(range))
+                .and_then(|cases| StringCaseFilter::new(heap, cases))
+        else {
             continue;
         };
         filters.push(filter);

@@ -275,20 +275,16 @@ pub(super) fn reads_environment_slot_on_numeric_path(
 }
 
 /// Whether a numeric function stores to a captured local slot of `instruction` through its numeric path.
-// HAND-WRITTEN [is is_relocatable_local_access]
-// Why: tests the relocatable local access trait and the local store flag to decide captured stores on numeric functions, by opcode.
-// Delete by: a local access query on the staged row (staged/operation.rs) answers relocatable access, so this trait test goes.
 pub(super) fn numeric_store_on_environment_slot(
     function: &super::super::FunctionSlot,
     instruction: super::super::WideInstruction,
     slot_is_captured: bool,
 ) -> bool {
     let op = instruction.op();
+    let relocatable = crate::staged::meaning_facts::is_relocatable_local_access(instruction);
     function.dispatch == super::super::DispatchClass::Numeric
-        && ((op.is_relocatable_local_access()
-            && op.traits().has(Traits::LOCAL_SLOT_STORE)
-            && slot_is_captured)
-            || op.is_relocatable_local_access()
+        && ((relocatable && op.traits().has(Traits::LOCAL_SLOT_STORE) && slot_is_captured)
+            || relocatable
                 && !op.traits().has(Traits::LOCAL_SLOT_STORE)
                 && instruction.numeric_local_store_target().is_some()
                 && slot_is_captured)

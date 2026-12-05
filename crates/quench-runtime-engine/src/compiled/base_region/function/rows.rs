@@ -92,8 +92,10 @@ fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper>
         return Some(LaneHelper::ClosureStep);
     }
     // An array literal's element define (`base_body::define_element_step`).
-    if staged::Operation::<(), ()>::decode_literal(instruction, ())
-        .is_some_and(|operation| matches!(operation, staged::Operation::DefineElement { .. }))
+    if staged::meaning_facts::define_element_parts(
+        staged::Operation::<(), ()>::decode_literal(instruction, ()).as_ref(),
+    )
+    .is_some()
     {
         return Some(LaneHelper::DefineElementStep);
     }

@@ -1,6 +1,7 @@
 //! Part of the OSR loop analysis (split out of `osr_loop.rs`).
 
 use super::*;
+use quench_runtime::staged::meaning_facts as facts;
 #[path = "webs_flow/record.rs"]
 mod record;
 use record::*;
@@ -229,32 +230,17 @@ pub(crate) fn object_read_is_dynamic(
     }
 }
 
-// HAND-WRITTEN [Operation Move]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
-/// Whether `instruction` is a register move, by its staged row (`Operation::Move`).
-// HAND-WRITTEN [Operation Move]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
+/// Whether `instruction` is a register move, by its staged row.
 pub(crate) fn is_move_row(instruction: WideInstruction) -> bool {
-    matches!(
-        Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY),
-        Some(Operation::Move { .. })
+    facts::is_move_operation(
+        Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY).as_ref(),
     )
 }
 
-// HAND-WRITTEN [Operation JumpIf]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
-/// Whether `instruction` jumps on its register's truthiness, by its staged row (`Operation::JumpIf`).
-// HAND-WRITTEN [Operation JumpIf]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
+/// Whether `instruction` jumps on its register's truthiness, by its staged row.
 pub(crate) fn is_truthiness_row(instruction: WideInstruction) -> bool {
-    matches!(
-        Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY),
-        Some(Operation::JumpIf { .. })
-    )
+    facts::jump_if_parts(Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY).as_ref())
+        .is_some()
 }
 
 

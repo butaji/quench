@@ -82,13 +82,14 @@ fn env_row<const D: u8>(s: S) -> Out {
     hop(settle(frame, step, Out::Next))
 }
 
-/// A store of the value operand (hole 0) into the same slot of an initialized binding. Its caller proved the value
-/// no heap reference (`base_region::steps::plan_fast`), so the environment's write barrier has nothing to record.
-#[inline(always)]  // AUDIT(TOD-2539 #43) open work order (do it, then delete this comment; never delete it unfixed): Merge this with its env read counterpart into one row generic over `<const WRITE: bool>`; delete the duplicate body.
+/// A store of the value operand (hole 0) into the same slot: the plain store of an initialized binding, which its caller
+/// proved no heap reference (`base_region::steps::plan_fast`), so the environment's write barrier has nothing to record;
+/// or, where `DEFINE`, the define that `environment_write` answers for every binding state.
+#[inline(always)] // AUDIT(TOD-2539 #43) open work order (do it, then delete this comment; never delete it unfixed): Merge this with its env read counterpart into one row generic over `<const WRITE: bool>`; delete the duplicate body.
 // HAND-WRITTEN [Operation StoreEnvLocal]
-// Why: builds a plain StoreEnvLocal Operation and skips the write barrier on the caller's heap-free proof, decided here.
-// Delete by: an edge fact minted at publish should carry the no-heap-reference proof, replacing the plan_fast re-check.
-fn env_set_row<const A: u8>(s: S) -> Out {
+// Why: builds a StoreEnvLocal Operation by hand, choosing the plain store or the define path from a const flag.
+// Delete by: decode the StoreEnvLocal row with its initialize flag from the instruction, so the staged row picks the path.
+fn env_store_row<const A: u8, const DEFINE: bool>(s: S) -> Out {
     let mut stage = StencilStage::from_hole(HOLE_A);
     let mut frame = Places::new::<A, A, 0>(s);
     let step = step_names_of::<{ op_kind::STORE_ENV_LOCAL }, _, _>(
@@ -98,29 +99,7 @@ fn env_set_row<const A: u8>(s: S) -> Out {
             source: DEST,
             slot: 0,
             result: None,
-            initialize: false,
-        },
-    );
-    settle(frame, step, Out::Taken)
-}
-
-/// A definition of the value operand (hole 0) into the same slot, whatever initialized or uninitialized binding it holds:
-/// the staged `StoreEnvLocal` with `initialize`, which the frame defines (`environment_write`).
-#[inline(always)]
-// HAND-WRITTEN [Operation StoreEnvLocal]
-// Why: builds an initializing StoreEnvLocal Operation by hand, choosing the define path for every binding state here.
-// Delete by: decode the StoreEnvLocal row with its initialize flag from the instruction, so the staged row picks the define path.
-fn env_define_row<const A: u8>(s: S) -> Out {
-    let mut stage = StencilStage::from_hole(HOLE_A);
-    let mut frame = Places::new::<A, A, 0>(s);
-    let step = step_names_of::<{ op_kind::STORE_ENV_LOCAL }, _, _>(
-        &mut stage,
-        &mut frame,
-        Operation::StoreEnvLocal {
-            source: DEST,
-            slot: 0,
-            result: None,
-            initialize: true,
+            initialize: DEFINE,
         },
     );
     settle(frame, step, Out::Taken)
@@ -265,12 +244,12 @@ pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8>(
         CAPTURE_ROW => capture_row::<D>(s),
         CAPTURE_SET_ROW => capture_set_row::<A>(s),
         ENV_ROW => env_row::<D>(s),
-        ENV_SET_ROW => env_set_row::<A>(s),
+        ENV_SET_ROW => env_store_row::<A, false>(s),
         GLOBAL_READ_ROW => global_read_row::<D>(s, payload),
         GLOBAL_STORE_ROW => global_store_row::<A, ENTRY>(s, payload),
         LEXICAL_READ_ROW => lexical_read_row::<D>(s),
         LEXICAL_WRITE_ROW => lexical_write_row::<A>(s),
         CALLEE_CAPTURE_ROW => callee_capture_row::<D>(s),
-        _ => env_define_row::<A>(s),
+        _ => env_store_row::<A, true>(s),
     }
 }

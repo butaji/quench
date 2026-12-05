@@ -22,9 +22,6 @@ impl Vm {
     /// `f` (`InterpreterFrame::step_row`). A taken jump sets `pc`, and a back-edge jump publishes its
     /// PC and checks for a due collection.
     #[inline(never)]
-    // HAND-WRITTEN [Operation Jump]
-    // Why: checks row admission by hand, then steps the frame for the decoded operation with the jump row path.
-    // Delete by: the admission gate should be a staged row query (staged/admission.rs) and the step should go through the staged step only.
     pub(super) fn run_row(
         &mut self,
         p: &ResidualProgram,
@@ -34,7 +31,7 @@ impl Vm {
         allow_inline_calls: bool,
         operation: crate::staged::Operation<u64, ()>,
     ) -> RowRun {
-        use crate::staged::{Edge, Operation};
+        use crate::staged::Edge;
         if !self.row_admitted(p, f, operation) {
             return RowRun::Declined;
         }
@@ -54,7 +51,7 @@ impl Vm {
         }
         if matches!(run, RowRun::Done(Edge::Target)) {
             *pc = i.jump_target() as usize;
-            if matches!(operation, Operation::Jump) {
+            if crate::staged::meaning_facts::is_jump_operation(Some(&operation)) {
                 // The target is the next instruction to run, so a collection scans the roots
                 // live before it: a resume PC would name the instruction before the target,
                 // an unrelated one whose liveness can drop registers the target reads.
@@ -81,25 +78,18 @@ impl Vm {
     /// Whether the staged row `operation` may run on frame `f`: the checked local rows need the
     /// frame's slots to be its own (`Function::has_plain_locals`); every other row is admitted.
     #[inline(always)]
-    // HAND-WRITTEN [Operation InitializeLocal; Operation LoadLocalChecked; Operation StoreLocalChecked; dispatches per opcode or row]
-    // Why: matches the LoadLocalChecked, StoreLocalChecked and InitializeLocal operations to decide if locals are plain.
-    // Delete by: a plain-locals edge fact minted at publish replaces this per-operation check.
     pub(in crate::vm) fn row_admitted(
         &self,
         p: &ResidualProgram,
         f: usize,
         operation: crate::staged::Operation<u64, ()>,
     ) -> bool {
-        match operation {
-            crate::staged::Operation::LoadLocalChecked { .. }
-            | crate::staged::Operation::StoreLocalChecked { .. }
-            | crate::staged::Operation::InitializeLocal { .. } => {
-                let function = self.frames[f].function;
-                p.function(function as usize)
-                    .has_plain_locals(function == super::super::ROOT_FUNCTION_ID)
-            }
-            _ => true,
+        if !crate::staged::meaning_facts::needs_plain_locals(Some(&operation)) {
+            return true;
         }
+        let function = self.frames[f].function;
+        p.function(function as usize)
+            .has_plain_locals(function == super::super::ROOT_FUNCTION_ID)
     }
 
     /// `i` decoded under `context` and run as its staged row (`run_row`). The fast prelude already
@@ -496,9 +486,6 @@ impl Vm {
 
     /// `Runner::Flow`: a flow row that reads the program's constants (`LoadConst`) decodes over the active program's
     /// constants (`DecodeContext::constant_at`), then runs as its row on the frame, which answers every constant load.
-    // HAND-WRITTEN [Operation LoadConst; dispatches per opcode or row]
-    // Why: decodes the LoadConst row by hand with a constant lookup and runs it through the flow record path.
-    // Delete by: the constant load row should be stepped by the staged step directly, with no per-opcode arm here.
     fn run_flow_record(
         &mut self,
         p: &ResidualProgram,
@@ -516,7 +503,9 @@ impl Vm {
             ..crate::staged::DecodeContext::EMPTY
         };
         match crate::staged::Operation::<u64, ()>::decode(i, context) {
-            Some(operation @ crate::staged::Operation::LoadConst { .. }) => {
+            Some(operation)
+                if crate::staged::meaning_facts::is_load_const_operation(Some(&operation)) =>
+            {
                 match self.run_row(p, f, i, pc, allow_inline_calls, operation) {
                     RowRun::Done(_) => Ok(StepResult::Continue),
                     RowRun::Stop(stop) => stop,
@@ -541,9 +530,6 @@ impl Vm {
     /// The record is decoded once, and that operation is the row run. A jump on a heap value's truthiness is the
     /// VM's, which runs no guest code. A local slot the decode declines (`Operation::of` is `None`) is a Wasm step,
     /// as the general step always took it.
-    // HAND-WRITTEN [Operation Jump; Operation JumpIf; Operation LoadLocalPlain; Operation Move; Operation StoreLocalPlain; dispatches per opcode or row]
-    // Why: matches the Move, LoadLocalPlain, StoreLocalPlain, Jump and JumpIf operations to pick register rows by hand.
-    // Delete by: a register-row query on the staged row (staged/register_frame.rs) should admit these rows, not an opcode match.
     pub(super) fn register_row_step(
         &mut self,
         p: &ResidualProgram,
@@ -552,23 +538,23 @@ impl Vm {
         pc: &mut usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
-        let Some(
-            operation @ (crate::staged::Operation::Move { .. }
-            | crate::staged::Operation::LoadLocalPlain { .. }
-            | crate::staged::Operation::StoreLocalPlain { .. }
-            | crate::staged::Operation::Jump
-            | crate::staged::Operation::JumpIf { .. }),
-        ) = crate::staged::Operation::<u64, ()>::of(i)
-        else {
-            #[cfg(feature = "wasm")]
+        let operation = match crate::staged::Operation::<u64, ()>::of(i) {
+            Some(operation)
+                if crate::staged::meaning_facts::is_register_row_operation(Some(&operation)) =>
             {
-                return self.step_wasm(p, f, i, pc);
+                operation
             }
-            #[cfg(not(feature = "wasm"))]
-            {
-                return Err(JsError::validation(
-                    "WebAssembly is unavailable in this build".into(),
-                ));
+            _ => {
+                #[cfg(feature = "wasm")]
+                {
+                    return self.step_wasm(p, f, i, pc);
+                }
+                #[cfg(not(feature = "wasm"))]
+                {
+                    return Err(JsError::validation(
+                        "WebAssembly is unavailable in this build".into(),
+                    ));
+                }
             }
         };
         match self.run_row(p, f, i, pc, allow_inline_calls, operation) {
@@ -576,7 +562,8 @@ impl Vm {
             RowRun::Stop(stop) => return stop,
             RowRun::Declined => {}
         }
-        let crate::staged::Operation::JumpIf { register, taken } = operation else {
+        let Some((register, taken)) = crate::staged::meaning_facts::jump_if_parts(Some(&operation))
+        else {
             unreachable!("validated bytecode bounds the registers and slots of a register row");
         };
         if self.truthy(self.read(f, register)) == taken {

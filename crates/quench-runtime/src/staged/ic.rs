@@ -11,8 +11,16 @@ use super::object::{
 use super::region::Region;
 
 pub use super::ic_read::*;
+#[cfg(stencil_build)]
+use super::property::property_step_of;
+#[cfg(stencil_build)]
+use super::{NumericFrame, NumericStage, Operation, Step};
+#[cfg(stencil_build)]
+use crate::bytecode::{FieldBase, FieldLookup, Register};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Representation;
+#[cfg(stencil_build)]
+use crate::typed_ir::Type;
 
 /// One step of a proved property read, over the record the read has reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -610,3 +618,86 @@ pub unsafe fn concrete_site_store(
 
 #[cfg(test)]
 mod tests;
+
+/// `GetField` of `base` read into `destination` through the site's entry (lookup zero), run as its property step.
+#[cfg(stencil_build)]
+#[inline(always)]
+pub(crate) fn step_field_read_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    base: FieldBase,
+    destination: Register,
+) -> Step<S::Word, F::Control> {
+    property_step_of::<KIND, _, _>(
+        stage,
+        frame,
+        Operation::GetField {
+            base,
+            lookup: FieldLookup::Site(0),
+            destination,
+        },
+    )
+}
+
+/// `SetField` of `value` into `base` (`this` for `None`) through the site's store plan, run as its property step.
+#[cfg(stencil_build)]
+#[inline(always)]
+pub(crate) fn step_field_set_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    value: Register,
+    base: Option<Register>,
+) -> Step<S::Word, F::Control> {
+    property_step_of::<KIND, _, _>(
+        stage,
+        frame,
+        Operation::SetField {
+            value,
+            base,
+            atom: 0,
+            site: 0,
+            strict: false,
+        },
+    )
+}
+
+/// `FieldGetHost` of `object` read through the frame's site probe, run as its property step.
+#[cfg(stencil_build)]
+#[inline(always)]
+pub(crate) fn step_host_read_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    object: S::Word,
+) -> Step<S::Word, F::Control> {
+    property_step_of::<KIND, _, _>(
+        stage,
+        frame,
+        Operation::FieldGetHost {
+            object,
+            atom: 0,
+            site: 0,
+        },
+    )
+}
+
+/// `StoreField` of the word `value` into `base` (`this` for `None`) through the site's store plan, run as its property step.
+#[cfg(stencil_build)]
+#[inline(always)]
+pub(crate) fn step_host_store_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    base: Option<Register>,
+    value: S::Word,
+) -> Step<S::Word, F::Control> {
+    property_step_of::<KIND, _, _>(
+        stage,
+        frame,
+        Operation::StoreField {
+            base,
+            value,
+            fact: Type::ANY,
+            atom: 0,
+            site: 0,
+        },
+    )
+}

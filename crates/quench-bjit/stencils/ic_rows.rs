@@ -33,6 +33,7 @@
 //! covers every id a patch names. The entry's holes would move from `Planned::holes` into a
 //! per-row record of field offsets for this, which the stitcher keeps beside the code.
 
+use crate::bytecode::FieldBase;
 use crate::codes::{
     IC_GET_HOLDER_ROW, IC_GET_ROW, IC_KNOWN_GET_FLAT_ROW, IC_KNOWN_GET_ROW,
     IC_KNOWN_SET_ADMITTED_ROW, IC_KNOWN_SET_FLAT_ADMITTED_ROW, IC_KNOWN_SET_FLAT_ROW,
@@ -43,15 +44,16 @@ use crate::heap_rows::{payload, word_at};
 use crate::layout::JS_STEP_OBJECT_RECORD_BASE;
 use crate::numeric::{HOLE_A, Out, S, deliver, is_int, number_word};
 use crate::places::deliver_number;
-use crate::places::{Places, finish_chained, site_object};
-use crate::places_property::{Callout, planned_frame, receiver_read, receiver_set};
+use crate::places::{DEST, LEFT, Places, finish_chained, site_object};
+use crate::places_property::{Callout, planned_frame};
 use crate::stage::StencilStage;
-use crate::staged::ic::{self, IcOp};
+use crate::staged::ic::{self, IcOp, step_field_read_of, step_field_set_of};
 use crate::staged::ic_flat::own_field_flat;
 use crate::staged::object::{Form, direct_object_record, object_record_at};
+
 use crate::staged::slot_store::{proved_flat_store, proved_known_store, store_admitted};
 use crate::staged::value::direct_object_id;
-use crate::staged::{Stage, Step, op_kind, step_property_of};
+use crate::staged::{Stage, Step, op_kind};
 use crate::typed_ir::Representation;
 use crate::words::{hole, hole64};
 
@@ -101,10 +103,13 @@ fn get_row<const HOLDER: bool, const CHAINED: bool, const D: u8>(s: S, payload: 
             IcOp::GuardShape(0),
             IcOp::LoadPrototypeSlot(0),
         ];
-        step_property_of::<{ op_kind::GET_FIELD }, _, _>(
+        let mut frame = planned_frame(&mut places, ops, Callout::Plan);
+        frame.receiver = Some(receiver);
+        step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
             &mut stage,
-            &mut received(planned_frame(&mut places, ops, Callout::Plan), receiver),
-            receiver_read(),
+            &mut frame,
+            FieldBase::register(LEFT),
+            DEST,
         )
     } else {
         let ops = [
@@ -116,26 +121,16 @@ fn get_row<const HOLDER: bool, const CHAINED: bool, const D: u8>(s: S, payload: 
                 rep: Representation::Tagged,
             },
         ];
-        step_property_of::<{ op_kind::GET_FIELD }, _, _>(
+        let mut frame = planned_frame(&mut places, ops, Callout::Plan);
+        frame.receiver = Some(receiver);
+        step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
             &mut stage,
-            &mut received(planned_frame(&mut places, ops, Callout::Plan), receiver),
-            receiver_read(),
+            &mut frame,
+            FieldBase::register(LEFT),
+            DEST,
         )
     };
     finish_chained::<CHAINED>(places.s, step, |s, word| deliver::<D>(s, word))
-}
-
-/// `frame` with register `LEFT` reading `receiver`.
-#[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: copies the receiver into the planned frame itself rather than letting the staged step carry it.
-// Delete by: the staged step's frame should take the receiver from the row, so this one-field setter can be deleted.
-fn received<const N: usize>(
-    mut frame: crate::places_property::PlannedPlaces<'_, N>,
-    receiver: u64,
-) -> crate::places_property::PlannedPlaces<'_, N> {
-    frame.receiver = Some(receiver);
-    frame
 }
 
 /// A set: `SetField` of the value (`A`, hole 1) into the receiver (hole 0), through the entry's
@@ -145,10 +140,11 @@ fn received<const N: usize>(
 fn set_row<const INT: bool, const CHAINED: bool, const A: u8>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     let mut places = Places::new::<MEM, A, MEM>(s);
-    let step = step_property_of::<{ op_kind::SET_FIELD }, _, _>(
+    let step = step_field_set_of::<{ op_kind::SET_FIELD }, _, _>(
         &mut stage,
         &mut planned_frame(&mut places, [], Callout::FlatStore { int: INT }),
-        receiver_set(),
+        LEFT,
+        Some(DEST),
     );
     finish_chained::<CHAINED>(places.s, step, |s, _| Out::Next(s))
 }

@@ -35,6 +35,7 @@ pub(crate) mod run;
 pub(crate) mod shape;
 pub(crate) mod typed;
 
+use quench_runtime::staged::meaning_facts as facts;
 use recur::Recurrence;
 use run::State;
 pub(crate) use shape::Shape;
@@ -100,12 +101,7 @@ fn drop_dead_temps(
         return guarded;
     };
     let exits: Vec<usize> = (header..=backedge)
-        .filter(|&pc| {
-            quench_runtime::staged::meaning::means(
-                decoded[pc],
-                quench_runtime::staged::meaning::Meaning::CompareJump,
-            )
-        })
+        .filter(|&pc| facts::is_compare_jump(decoded[pc]))
         .map(|pc| decoded[pc].jump_target() as usize)
         .collect();
     let Some(&exit) = exits.first() else {
@@ -126,9 +122,6 @@ fn drop_dead_temps(
 /// A register scalar of `shape` that every definition in the function loads with a non-number
 /// constant (`a === "abc"` in the body): the kernel runs on numbers, so every entry would decline,
 /// and an installed kernel costs the view its int kinds and proven loop step (`int_kinds`).
-// HAND-WRITTEN [Meaning LoadConst]
-// Why: tests each LoadConst record for a non-number constant by hand to reject the register as a scalar.
-// Delete by: a number-kind fact minted at publish should mark the constant, and the staged LoadConst row answers the question.
 fn never_number_scalar(
     shape: &Shape,
     decoded: &[WideInstruction],
@@ -147,10 +140,8 @@ fn never_number_scalar(
             if !register_in(definitions(instruction, &[]), usize::from(register)) {
                 continue;
             }
-            let non_number = quench_runtime::staged::meaning::means(
-                instruction,
-                quench_runtime::staged::meaning::Meaning::LoadConst,
-            ) && instruction.result_flags() == 0
+            let non_number = facts::is_load_const_instruction(instruction)
+                && instruction.result_flags() == 0
                 && constants
                     .get(instruction.constant_index())
                     .is_some_and(|constant| constant.as_number().is_none());
@@ -287,9 +278,6 @@ fn register(kernel: &LoopKernel) -> Option<u16> {
 /// record, and the kernel the loop's parked site (`install_loop_sites`), which it places where it
 /// stands down; a parked site no kernel takes is placed here. Runs after every other pass: the
 /// kernel keeps the record's final handler and leaves the record's operand to it.
-// HAND-WRITTEN [Operation Jump]
-// Why: matches the Jump Operation by hand to find each loop's backedge before installing its kernel record.
-// Delete by: a backedge fact minted at publish should name each loop, so a staged Jump row query replaces this decode.
 pub(crate) fn install_loop_kernels(
     decoded: &[WideInstruction],
     constants: &[Value],
@@ -301,12 +289,12 @@ pub(crate) fn install_loop_kernels(
     let mut kernels = Vec::new();
     for backedge in 0..decoded.len() {
         let jump = decoded[backedge];
-        if !matches!(
+        if !facts::is_jump_operation(
             quench_runtime::staged::Operation::<(), ()>::decode(
                 jump,
                 quench_runtime::staged::DecodeContext::EMPTY
-            ),
-            Some(quench_runtime::staged::Operation::Jump)
+            )
+            .as_ref(),
         ) {
             continue;
         }

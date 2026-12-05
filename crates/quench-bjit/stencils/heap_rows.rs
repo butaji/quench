@@ -31,7 +31,6 @@
 //! Every failed proof leaves through exit 0 with nothing written, so the interpreter runs the
 //! instruction.
 
-use crate::bytecode::Operand;
 // A store's strictness decides only the VM's refused store, which a row leaves to at its miss: the
 // rows build their writes `strict: false`.
 use crate::codes::{
@@ -69,6 +68,10 @@ use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
 use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense, entry_typed, typed_kind};
 use crate::stage::StencilStage;
 pub(crate) use crate::stage::stage_site;
+use crate::staged::element_rows::{
+    step_array_append_of, step_array_length_of, step_direct_array_of, step_element_read_of,
+    step_element_write_of, step_typed_length_of,
+};
 use crate::staged::object::Form;
 use crate::staged::{
     Frame, Operation, Stage, Step, op_kind, step_local_of, step_of, step_value_of, string_length,
@@ -306,74 +309,43 @@ fn stores_row(s: S) -> Out {
 
 /// `DirectArray`: continues where the register at hole 1 holds a direct array.
 #[inline(always)]
-// HAND-WRITTEN [Operation DirectArray]
-// Why: builds the DirectArray proof row for the register at hole 1 and runs its staged step itself.
-// Delete by: decode the DirectArray row from the instruction, or a register kind edge fact minted at publish, replaces it.
 fn array_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let proof = Operation::DirectArray { source: LEFT };
-    let done = matches!(
-        step_of::<{ op_kind::DIRECT_ARRAY }, _, _>(
-            &mut StencilStage::from_hole(0),
-            &mut frame,
-            proof
-        ),
-        Step::Value(_)
+    let done = step_direct_array_of::<{ op_kind::DIRECT_ARRAY }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        LEFT,
     );
     finish(frame, done)
-}
-
-/// The staged element operation over the row's places (`ELEMENT_SITES`): its word, `None` where it
-/// left at its miss edge.
-#[inline(always)]
-fn staged_element<const KIND: u16>(
-    frame: &mut Places,
-    operation: Operation<u64, ()>,
-) -> Option<u64> {
-    match step_of::<KIND, _, _>(
-        &mut StencilStage::from_hole(ELEMENT_SITES),
-        frame,
-        operation,
-    ) {
-        Step::Value(word) => Some(word),
-        _ => None,
-    }
 }
 
 /// An element read: the array word is hole 1; an entry row's record offset is hole 1 too. A dense
 /// read is the staged `ElementRead` (`key` the register at hole 2); an entry row's read is the same
 /// operation through the loop entry's view (`PlacesView` over `entry_dense`).
 #[inline(always)]
-// HAND-WRITTEN [Operation ElementRead]
-// Why: builds the ElementRead row for dense and entry reads and picks the view per loop entry by hand.
-// Delete by: decode the ElementRead row from the instruction (staged/ rows) and take the loop entry view from an edge fact.
 fn index_row<const ENTRY: bool, const D: u8, const B: u8>(s: S, payload: usize) -> Out {
     if ENTRY {
         let view = entry_dense::<HOLE_A>(payload);
         let mut places = Places::new::<D, MEM, B>(s);
-        let read = Operation::ElementRead {
-            base: LEFT,
-            key: Operand::register(RIGHT),
-            destination: DEST,
-        };
         let mut frame = PlacesView::new(&mut places, LEFT, view);
-        match step_of::<{ op_kind::ELEMENT_READ }, _, _>(
+        match step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
             &mut StencilStage::from_hole(ELEMENT_SITES),
             &mut frame,
-            read,
+            LEFT,
+            RIGHT,
+            DEST,
         ) {
-            Step::Value(word) => deliver::<D>(places.s, word),
-            _ => Out::Exit(places.s),
+            Some(word) => deliver::<D>(places.s, word),
+            None => Out::Exit(places.s),
         }
     } else {
         let mut frame = Places::new::<D, MEM, B>(s);
-        match staged_element::<{ op_kind::ELEMENT_READ }>(
+        match step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
+            &mut StencilStage::from_hole(ELEMENT_SITES),
             &mut frame,
-            Operation::ElementRead {
-                base: LEFT,
-                key: Operand::register(RIGHT),
-                destination: DEST,
-            },
+            LEFT,
+            RIGHT,
+            DEST,
         ) {
             Some(word) => deliver::<D>(frame.s, word),
             None => Out::Exit(frame.s),
@@ -384,38 +356,29 @@ fn index_row<const ENTRY: bool, const D: u8, const B: u8>(s: S, payload: usize) 
 /// An element store: the array is hole 0, the value hole 1, the index hole 2. A dense store is the
 /// staged `ElementWrite`; an entry row's store is the same operation through the loop entry's view (`PlacesView`).
 #[inline(always)]
-// HAND-WRITTEN [Operation ElementWrite]
-// Why: builds the ElementWrite row and picks its dense or entry view by hand, deciding the store outcome here.
-// Delete by: decode the ElementWrite row from the instruction and let a staged view query choose the entry view.
 fn store_row<const ENTRY: bool, const A: u8, const B: u8>(s: S, payload: usize) -> Out {
     if ENTRY {
         let view = entry_dense::<0>(payload);
         let mut places = Places::new::<MEM, A, B>(s);
-        let write = Operation::ElementWrite {
-            value: LEFT,
-            base: DEST,
-            key: RIGHT,
-            strict: false,
-        };
         let mut frame = PlacesView::new(&mut places, DEST, view);
-        match step_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
+        match step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
             &mut StencilStage::from_hole(ELEMENT_SITES),
             &mut frame,
-            write,
+            LEFT,
+            DEST,
+            RIGHT,
         ) {
-            Step::Value(_) => Out::Next(places.s),
-            _ => Out::Exit(places.s),
+            Some(()) => Out::Next(places.s),
+            None => Out::Exit(places.s),
         }
     } else {
         let mut frame = Places::new::<MEM, A, B>(s);
-        let done = staged_element::<{ op_kind::ELEMENT_WRITE }>(
+        let done = step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
+            &mut StencilStage::from_hole(ELEMENT_SITES),
             &mut frame,
-            Operation::ElementWrite {
-                value: LEFT,
-                base: DEST,
-                key: RIGHT,
-                strict: false,
-            },
+            LEFT,
+            DEST,
+            RIGHT,
         )
         .is_some();
         finish(frame, done)
@@ -425,9 +388,6 @@ fn store_row<const ENTRY: bool, const A: u8, const B: u8>(s: S, payload: usize) 
 /// A typed element read: the entry words' offset is hole 1, the Number delivered as `Value::number` makes it
 /// (`PlacesView` over the typed view of the kind).
 #[inline(always)]
-// HAND-WRITTEN [Operation ElementRead]
-// Why: builds the typed ElementRead row and decides the kind and index fallback by hand, converting the Number result.
-// Delete by: a typed view minted at publish plus the staged ElementRead row replaces this kind proof and fallback.
 fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
     s: S,
     payload: usize,
@@ -449,21 +409,17 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
             index_row::<false, D, B>(s, payload)
         };
     };
-    let read = Operation::ElementRead {
-        base: LEFT,
-        key: Operand::register(RIGHT),
-        destination: DEST,
-    };
     let mut frame = PlacesView::new(&mut places, LEFT, view);
-    let word = match step_of::<{ op_kind::ELEMENT_READ }, _, _>(
+    let word = step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
         &mut StencilStage::from_hole(ELEMENT_SITES),
         &mut frame,
-        read,
-    ) {
-        Step::Value(word) => Some(word),
-        _ if !ENTRY => return index_row::<false, D, B>(s, payload),
-        _ => None,
-    };
+        LEFT,
+        RIGHT,
+        DEST,
+    );
+    if word.is_none() && !ENTRY {
+        return index_row::<false, D, B>(s, payload);
+    }
     // The entry's view is typed, so the Number is the double its bits hold, delivered canonical.
     match word {
         Some(word) => deliver::<D>(places.s, canonical(f64::from_bits(word))),
@@ -474,9 +430,6 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
 /// A typed element store of the Number operand (hole 1): the entry words' offset is hole 0, the index hole 2
 /// (`PlacesView` over the typed view of the kind).
 #[inline(always)]
-// HAND-WRITTEN [Operation ElementWrite]
-// Why: builds the typed ElementWrite row and chooses the proved view and generic fallback by hand.
-// Delete by: a typed store row decoded from the instruction, with its view an edge fact minted at publish, replaces this.
 fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
     s: S,
     payload: usize,
@@ -498,43 +451,31 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
             store_row::<false, A, B>(s, payload)
         };
     };
-    let write = Operation::ElementWrite {
-        value: LEFT,
-        base: DEST,
-        key: RIGHT,
-        strict: false,
-    };
     let mut frame = PlacesView::new(&mut places, DEST, view);
-    match step_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
+    let written = step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
         &mut StencilStage::from_hole(ELEMENT_SITES),
         &mut frame,
-        write,
-    ) {
-        Step::Value(_) => Out::Next(places.s),
-        _ if !ENTRY => store_row::<false, A, B>(s, payload),
-        _ => Out::Exit(places.s),
+        LEFT,
+        DEST,
+        RIGHT,
+    );
+    match written {
+        Some(()) => Out::Next(places.s),
+        None if !ENTRY => store_row::<false, A, B>(s, payload),
+        None => Out::Exit(places.s),
     }
 }
 
 /// A typed array's `length` (`TypedLength`): the count the loop entry's words hold, an int32. The frame
 /// reads the entry words at the site hole 1 names (`places_heap.rs`).
 #[inline(always)]
-// HAND-WRITTEN [Operation TypedLength]
-// Why: builds the TypedLength row to read the loop entry words and sets the int32 result by hand.
-// Delete by: decode the TypedLength row from the instruction; a staged length query owns the entry word read.
 fn typed_length_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let length = Operation::TypedLength {
-        destination: DEST,
-        source: LEFT,
-    };
-    let done = matches!(
-        step_of::<{ op_kind::TYPED_LENGTH }, _, _>(
-            &mut StencilStage::from_hole(HOLE_A),
-            &mut frame,
-            length
-        ),
-        Step::Value(_)
+    let done = step_typed_length_of::<{ op_kind::TYPED_LENGTH }, _, _>(
+        &mut StencilStage::from_hole(HOLE_A),
+        &mut frame,
+        DEST,
+        LEFT,
     );
     finish(frame, done)
 }
@@ -629,22 +570,13 @@ fn empty_row<const KIND: u8, const D: u8>(s: S, payload: usize) -> Out {
 /// `ArrayLength`: the `length` of the direct array at hole 1, defined into the destination. A string's
 /// length (`string_length::length_of`) is the fallback where the array operation does not hold.
 #[inline(always)]
-// HAND-WRITTEN [Operation ArrayLength]
-// Why: builds the ArrayLength row and falls back to the string length by hand, choosing between the two records.
-// Delete by: a staged length query decodes array or string from the row, so this fallback is deleted.
 fn length_row<const D: u8>(s: S, payload: usize) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let length = Operation::ArrayLength {
-        destination: DEST,
-        source: LEFT,
-    };
-    if matches!(
-        step_of::<{ op_kind::ARRAY_LENGTH }, _, _>(
-            &mut StencilStage::from_hole(0),
-            &mut frame,
-            length
-        ),
-        Step::Value(_)
+    if step_array_length_of::<{ op_kind::ARRAY_LENGTH }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        DEST,
+        LEFT,
     ) {
         return finish(frame, true);
     }
@@ -666,22 +598,13 @@ fn length_row<const D: u8>(s: S, payload: usize) -> Out {
 /// `ArrayAppend`: the Number operand (hole 1) appended to the array at hole 0 where its backing is writable
 /// and its capacity word has room (`Places::heap_array_append`); a hit continues at TAKEN.
 #[inline(always)]
-// HAND-WRITTEN [Operation ArrayAppend]
-// Why: builds the ArrayAppend row for the Number operand and sends hits past the helper by hand.
-// Delete by: decode the ArrayAppend row from the instruction; the staged fusion row owns the append and its hit edge.
 fn append_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);
-    let append = Operation::ArrayAppend {
-        array: DEST,
-        value: LEFT,
-    };
-    let done = matches!(
-        step_of::<{ op_kind::ARRAY_APPEND }, _, _>(
-            &mut StencilStage::from_hole(ELEMENT_SITES),
-            &mut frame,
-            append
-        ),
-        Step::Value(_)
+    let done = step_array_append_of::<{ op_kind::ARRAY_APPEND }, _, _>(
+        &mut StencilStage::from_hole(ELEMENT_SITES),
+        &mut frame,
+        DEST,
+        LEFT,
     );
     finish_fast(frame, done)
 }

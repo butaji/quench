@@ -25,6 +25,7 @@
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{ImmediateRole, OperandKind, WideInstruction};
 use quench_runtime::compile::liveness::RegisterMasks;
+use quench_runtime::staged::meaning_facts as facts;
 use quench_runtime::value::Value;
 
 pub(crate) use quench_runtime::vm::engine_types::Kind;
@@ -227,21 +228,12 @@ fn speculative(kinds: &[Kind], followed: &[u16], at: &[Kind]) -> Vec<u16> {
 }
 
 /// The registers the operands of operator and comparison-jump records read.
-// HAND-WRITTEN [Meaning Binary; Meaning CompareJump]
-// Why: tests Binary and CompareJump meaning by hand to collect the operand registers each row reads.
-// Delete by: a reads query on the staged Binary and CompareJump rows (staged/effects.rs) replaces these meaning checks.
 fn operand_registers_read(
     decoded: &[WideInstruction],
 ) -> quench_runtime::compile::liveness::RegisterSet {
     let mut read = quench_runtime::compile::liveness::RegisterSet::default();
     for &instruction in decoded {
-        if quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::Binary,
-        ) || quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::CompareJump,
-        ) {
+        if facts::is_binary_instruction(instruction) || facts::is_compare_jump(instruction) {
             for operand in [instruction.operand_b(), instruction.operand_c()] {
                 if let (Some(OperandKind::Register), Some(register)) =
                     (operand.kind(), operand.register_index())
@@ -428,9 +420,6 @@ fn binary_kind(
 }
 
 /// The kind of the value `instruction` defines in its result register, given the current `kinds`.
-// HAND-WRITTEN [Meaning Binary; Meaning IncDec; Meaning LoadConst; Meaning Move]
-// Why: dispatches per meaning (LoadConst, Move, IncDec, Binary) by hand to derive the result kind of a row.
-// Delete by: a result kind query on the staged row (staged/ rows), with kinds proven at publish, replaces this chain.
 fn kind_of(
     instruction: WideInstruction,
     constants: &[Value],
@@ -447,27 +436,15 @@ fn kind_of(
         return Kind::Tagged;
     }
     match () {
-        _ if quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::LoadConst,
-        ) =>
-        {
+        _ if facts::is_load_const_instruction(instruction) => {
             match constants.get(instruction.constant_index()) {
                 Some(constant) if constant.as_int().is_some() => Kind::Int32,
                 _ => Kind::Tagged,
             }
         }
-        _ if quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::Move,
-        ) =>
-        {
-            register_kind(instruction.register_b())
-        }
-        _ if quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::IncDec,
-        ) && speculate
+        _ if facts::is_move_instruction(instruction) => register_kind(instruction.register_b()),
+        _ if facts::is_inc_dec_instruction(instruction)
+            && speculate
             && instruction.numeric_local_target().is_none() =>
         {
             match register_kind(instruction.register_b()) {
@@ -475,10 +452,8 @@ fn kind_of(
                 _ => Kind::Speculative,
             }
         }
-        _ if quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::Binary,
-        ) && instruction.numeric_local_target().is_none() =>
+        _ if facts::is_binary_instruction(instruction)
+            && instruction.numeric_local_target().is_none() =>
         {
             binary_kind(instruction, constants, register_kind)
         }

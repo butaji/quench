@@ -9,19 +9,16 @@ use super::{
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::meaning::{Meaning, means};
+use quench_runtime::staged::meaning_facts as facts;
 use quench_runtime::vm::engine_types::LaneView;
 
 /// The counter of `step` where it is a flagless `i++` in place, and its kind where that is an int32 one.
-// HAND-WRITTEN [Meaning IncDec]
-// Why: checks the IncDec meaning and the in-place flags by hand to pick the int32 counter of a loop step.
-// Delete by: an in-place counter query on the staged row (staged/meaning.rs) should answer this, with the kind from an edge fact.
 fn int_counter(
     pc: usize,
     step: WideInstruction,
     kinds: &int_kinds::IntKinds,
 ) -> Option<(u16, bool)> {
-    let in_place = means(step, Meaning::IncDec)
+    let in_place = facts::is_inc_dec_instruction(step)
         && step.numeric_local_target().is_none()
         && step.boolean_flag() == Some(false)
         && step.result_flags() == 0
@@ -34,9 +31,6 @@ fn int_counter(
 /// Gives each `(IncDec, Jump)` back edge over an int32 counter that its target's test compares its `PROVEN_STEP` form; a
 /// speculative one joins `speculating` with its checked form. Returns the counters before a backward jump, which a loop
 /// site holds and which fuse only once it retires (`retired_step`).
-// HAND-WRITTEN [Meaning CompareJump; dispatches per opcode or row]
-// Why: matches the CompareJump meaning and the jump target by hand to prove each back edge's counter step.
-// Delete by: a loop step fact minted at publish should carry the proven step, so the staged jump row decides it here.
 pub(crate) fn prove_loop_steps(
     decoded: &[WideInstruction],
     constants: &[quench_runtime::value::Value],
@@ -69,7 +63,7 @@ pub(crate) fn prove_loop_steps(
         };
         if !decoded
             .get(target)
-            .is_some_and(|&test| means(test, Meaning::CompareJump))
+            .is_some_and(|&test| facts::is_compare_jump(test))
             || Operand(records[target].b).register_index() != Some(counter)
         {
             continue;

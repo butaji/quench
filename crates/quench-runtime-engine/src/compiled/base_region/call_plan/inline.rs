@@ -257,9 +257,8 @@ fn reads_receiver(instruction: WideInstruction) -> bool {
 fn reads_plain_element(instruction: WideInstruction) -> bool {
     instruction.result_flags() == 0
         && !instruction.returns_from_frame()
-        && matches!(
-            crate::compiled::decoded_completed(instruction),
-            Some(quench_runtime::staged::Operation::ElementRead { .. })
+        && quench_runtime::staged::meaning_facts::is_element_read_operation(
+            crate::compiled::decoded_completed(instruction).as_ref(),
         )
         && instruction.operand_b().register_index().is_some()
 }
@@ -274,15 +273,11 @@ fn reads_plain_field(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` is a named field store (`this.f = x`, `o.f = x`), not returning: the emitter makes it a site store on
 /// the call's receiver or the renamed object register.
-// HAND-WRITTEN [Operation SetField]
-// Why: matches the SetField Operation by hand to decide the call's receiver store is plain and not returning.
-// Delete by: a store query on the staged row (staged/effects.rs) should answer this, so the Operation match is removed.
 fn stores_plain_receiver(instruction: WideInstruction) -> bool {
     instruction.result_flags() == 0
         && !instruction.returns_from_frame()
-        && matches!(
-            crate::compiled::decoded(instruction),
-            Some(quench_runtime::staged::Operation::SetField { .. })
+        && quench_runtime::staged::meaning_facts::is_set_field_operation(
+            crate::compiled::decoded(instruction).as_ref(),
         )
 }
 
@@ -350,9 +345,8 @@ impl Emitter<'_> {
     fn capture_row(&self, instruction: WideInstruction) -> Option<Decoded> {
         let (values, len) = self.callee.captures;
         let slot = usize::from(instruction.capture_slot());
-        let capture = matches!(
-            crate::compiled::decoded_completed(instruction),
-            Some(quench_runtime::staged::Operation::LoadCapture { .. })
+        let capture = quench_runtime::staged::meaning_facts::is_load_capture_operation(
+            crate::compiled::decoded_completed(instruction).as_ref(),
         );
         (capture && instruction.capture_depth() == 0 && values != 0 && slot < len).then(|| {
             Decoded {
@@ -448,14 +442,9 @@ impl Emitter<'_> {
     /// A relation or an equality as its value (`(s & 4) !== 0`): the staged row over a register left operand and a
     /// register or Number-constant right one, its miss the leave at the callee's instruction (`Step::Guard`), which the
     /// interpreter resumes in the materialized frame. No helper runs behind it, so it names no caller record.
-    // HAND-WRITTEN [Meaning Binary]
-    // Why: checks the Binary meaning and builds the guarded compare row by hand, choosing the staged binary code itself.
-    // Delete by: a compare row minted by the staged decode (staged/compare.rs) should replace this hand-built Guard row.
     fn compare_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        if !quench_runtime::staged::meaning::means(
-            renamed,
-            quench_runtime::staged::meaning::Meaning::Binary,
-        ) || renamed.result_flags() != 0
+        if !quench_runtime::staged::meaning_facts::denotes_binary(renamed)
+            || renamed.result_flags() != 0
         {
             return None;
         }
@@ -547,8 +536,7 @@ impl Emitter<'_> {
             let source = self.callee.code[pc as usize];
             let first = index == 0 || unfolded.origin[index - 1] != Some(pc);
             let returning = unfold::returns_result(source);
-            let completes =
-                source.op() == quench_runtime::bytecode::Op::Return || (returning && !first);
+            let completes = quench_runtime::staged::returns(source.op()) || (returning && !first);
             let decoded = self.row(pc, *instruction)?;
             // A leave between the computation and the return resumes at the instruction, which a row
             // reading what it wrote would apply twice.

@@ -325,9 +325,6 @@ pub(super) fn store_is_strict_in_lane(cx: *mut LaneContext, ip: Ip) -> Option<bo
 }
 
 /// The named field store at the record `ip`, as its opcode says; `None` for any other record.
-// HAND-WRITTEN [Operation SetField]
-// Why: matches the SetField row by hand to tell a store to this from a register store and pick its receiver.
-// Delete by: a receiver query on the staged SetField row (staged/ rows) answers Register or This; this match is deleted.
 pub(super) fn field_store_at(cx: *mut LaneContext, ip: Ip) -> Option<FieldStore> {
     let vm = unsafe { vm(cx) };
     let function = match vm.lane_stack.top_frame() {
@@ -338,20 +335,18 @@ pub(super) fn field_store_at(cx: *mut LaneContext, ip: Ip) -> Option<FieldStore>
     // innermost activation's view.
     let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
     let body = code.function(function as usize);
-    match crate::compiled::decoded(body.widened(body.code[pc])) {
-        // A store to `this` has no base register (`SetThisField`).
-        Some(quench_runtime::staged::Operation::SetField { base, strict, .. }) => {
-            Some(FieldStore {
-                receiver: if base.is_some() {
-                    StoreReceiver::Register
-                } else {
-                    StoreReceiver::This
-                },
-                strict,
-            })
-        }
-        _ => None,
-    }
+    let decoded = crate::compiled::decoded(body.widened(body.code[pc]));
+    // A store to `this` has no base register (`SetThisField`).
+    quench_runtime::staged::meaning_fast::set_field_store(decoded.as_ref()).map(
+        |(_, base, _, _, strict)| FieldStore {
+            receiver: if base.is_some() {
+                StoreReceiver::Register
+            } else {
+                StoreReceiver::This
+            },
+            strict,
+        },
+    )
 }
 
 /// The brand of private name `atom` at the record `ip`, whose home follows the running
