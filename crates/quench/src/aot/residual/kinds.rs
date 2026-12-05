@@ -1217,9 +1217,10 @@ pub(super) fn analyze(
 /// layout.
 pub(super) fn lowered<T>(
     specialized: impl FnOnce() -> Result<ResidualProgram, String>,
-    stdin_alone: bool,
+    (stdin_alone, census): (bool, super::refusals::Census),
     lower: impl Fn(&ResidualProgram, &Analysis) -> Result<T, String>,
 ) -> Result<T, String> {
+    census.begin();
     let mut program = specialized()?;
     let mut analysis = analyze(&mut program, stdin_alone)?;
     match lower(&program, &analysis) {
@@ -1294,11 +1295,9 @@ fn analyze_bodies(
         for (copy, origin) in bodies.copy_origins() {
             out.facts.parents[copy] = facts.parents[origin];
         }
-        let prior = functions.clone();
-        solve_round((program, &bodies), &mut functions, &facts, &mut out, &mut reuse)?;
+        let mut changed = solve_round((program, &bodies), &mut functions, &facts, &mut out, &mut reuse)?;
         let calls = std::mem::take(&mut out.calls);
-        enter_calls((program, &bodies, entry, &out.facts), &mut functions, calls, (splits, round < EXACT_ARGUMENT_ROUNDS), &mut reuse)?;
-        let mut changed = functions != prior;
+        changed |= enter_calls((program, &bodies, entry, &out.facts), &mut functions, calls, (splits, round < EXACT_ARGUMENT_ROUNDS), &mut reuse)?;
         super::union::link_arrays(&functions, &mut out.facts);
         changed |= out.facts != facts;
         facts = out.facts;
@@ -1308,7 +1307,7 @@ fn analyze_bodies(
             continue;
         }
         if !changed {
-            refused(&functions)?;
+            super::refusals::refused(&functions)?;
             super::stdin_lines::confined(program, &bodies, &functions, &facts)?;
             super::regions::mark_regions(&bodies, &mut functions, &facts);
             let tagged = super::union::tagged(&functions, &facts);
@@ -1325,18 +1324,8 @@ fn analyze_bodies(
         }
     }
     // The refusals of the last round, where it holds any, name what kept the kinds from settling as well.
-    refused(&functions)?;
+    super::refusals::refused(&functions)?;
     Err("the kinds did not settle".into())
-}
-
-/// Every refusal of the settled `functions` at once (`FunctionKinds::refusals`), so one compile names each blocker.
-fn refused(functions: &[Option<FunctionKinds>]) -> Result<(), String> {
-    let refusals: Vec<&str> =
-        functions.iter().flatten().flat_map(|kinds| kinds.refusals.iter().map(String::as_str)).collect();
-    match refusals.is_empty() {
-        true => Ok(()),
-        false => Err(refusals.join("; ")),
-    }
 }
 
 /// The functions a solve has reached and the round that last reached a new one: the late rounds
@@ -1355,7 +1344,8 @@ fn enter_calls(
     calls: Vec<Call>,
     (splits, exact): (&mut Vec<super::bodies::Specialized>, bool),
     reuse: &mut super::reuse::Reuse,
-) -> Result<(), String> {
+) -> Result<bool, String> {
+    let entered = super::reuse::entries(functions);
     let before = super::reuse::signatures(functions);
     let called: Vec<u32> = calls.iter().map(|call| call.0).collect();
     for call in calls.iter().cloned() {
@@ -1367,18 +1357,19 @@ fn enter_calls(
     for (at, _) in before.iter().zip(&after).enumerate().filter(|(_, (a, b))| a != b) {
         reuse.signature_changed(at);
     }
-    Ok(())
+    Ok(super::reuse::entries(functions) != entered)
 }
 
 /// Solves each reached function once, in order, over the round's `facts`: a function none of whose inputs changed
-/// since its last solve takes that solve's kinds and calls (`reuse::Reuse`).
+/// since its last solve takes that solve's kinds and calls (`reuse::Reuse`). Whether any function's kinds changed.
 fn solve_round(
     (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
     functions: &mut [Option<FunctionKinds>],
     facts: &super::heap::Facts,
     out: &mut Out,
     reuse: &mut super::reuse::Reuse,
-) -> Result<(), String> {
+) -> Result<bool, String> {
+    let mut changed = false;
     for index in 0..functions.len() {
         let Some(current) = functions[index].as_ref() else {
             continue;
@@ -1395,15 +1386,14 @@ fn solve_round(
             solved.returns = current.returns.join(&solved.returns);
             solved.throws = current.throws.join(&solved.throws);
         }
-        // The solve read the signatures as they stood before its own: a change of its own is one it did not read.
-        let signed = (&solved.returns, &solved.throws) != (&current.returns, &current.throws);
         reuse.keep(index, (facts, bodies.captures(index as u32)), &solved, out.calls[first..].to_vec());
-        if signed {
+        // The solve read the signatures as they stood before its own: a change of its own is one it did not read.
+        if (&solved.returns, &solved.throws) != (&current.returns, &current.throws) {
             reuse.signature_changed(index);
         }
-        functions[index] = Some(solved);
+        changed |= std::mem::replace(&mut functions[index], Some(solved)) != functions[index];
     }
-    Ok(())
+    Ok(changed)
 }
 
 impl Reach {
@@ -1739,7 +1729,7 @@ fn solve(
     let mut returns = Val::Unset;
     let mut throws = Val::Unset;
     let mut work = Worklist::starting(code.len());
-    let mut refusals = Vec::new();
+    let mut refusals = super::refusals::Refusals::default();
     states[0] = Some(entry);
     while let Some(pc) = work.pop() {
         let mut state = states[pc]
@@ -1750,7 +1740,7 @@ fn solve(
         let thrown = match raised(&cx, &state, pc, code[pc]) {
             Ok(thrown) => thrown,
             Err(reason) => {
-                refusals.push(format!("{reason} (function {index} pc {pc})"));
+                refusals.add(format!("{reason} (function {index} pc {pc})"))?;
                 continue;
             }
         };
@@ -1817,7 +1807,7 @@ fn solve(
                     .name
                     .and_then(|atom| cx.program.atoms.get(atom as usize))
                     .map_or("<anonymous>", |name| name.as_ref());
-                refusals.push(format!("{reason} (function {index} {name} pc {pc} {:?})", code[pc].op()));
+                refusals.add(format!("{reason} (function {index} {name} pc {pc} {:?})", code[pc].op()))?;
                 continue;
             }
         };
@@ -1851,7 +1841,7 @@ fn solve(
         relations: tables,
         region: false,
         loops,
-        refusals,
+        refusals: refusals.into(),
     })
 }
 

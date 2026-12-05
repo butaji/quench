@@ -43,6 +43,8 @@ mod ops;
 /// Access-path identity of field reads: the holder a bound keeps across reads of one path.
 mod paths;
 mod reals;
+/// The refusals a build names: the first for a run, every one for a compile.
+mod refusals;
 mod regions;
 mod reuse;
 #[path = "residual/print.rs"]
@@ -98,7 +100,7 @@ fn program_object(entry: &Path, stdin_alone: bool) -> Result<(Vec<u8>, emit::Pro
     let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
     kinds::lowered(
         || specialized(entry),
-        stdin_alone,
+        (stdin_alone, refusals::Census::Every),
         |program, analysis| {
             lower::object(
                 program,
@@ -113,6 +115,7 @@ fn program_object(entry: &Path, stdin_alone: bool) -> Result<(Vec<u8>, emit::Pro
 /// The names among `names` that no binding of the engine's realm holds: the edge proves it once, at the build, by
 /// reading each in a fresh realm of the host the engine runs a script in, where the read raises a ReferenceError.
 /// A residual program never writes a global (a global write is outside its forms), so the fact holds for its run.
+/// One probe program reads `PROBE_NAMES` names and answers which raised as the bits of an int32.
 fn unbound(names: &[&str]) -> Vec<String> {
     if names.is_empty() {
         return Vec::new();
@@ -122,16 +125,37 @@ fn unbound(names: &[&str]) -> Vec<String> {
     };
     let mut runtime = quench_runtime::Runtime::new(host);
     names
-        .iter()
-        .filter(|name| {
-            let probe = format!(
-                "try {{ {name}; }} catch (error) {{ if (error instanceof ReferenceError) throw 0; }}"
-            );
-            quench_runtime::Engine::specialize(&probe, "unbound")
-                .is_ok_and(|program| runtime.execute(&program).is_err())
+        .chunks(PROBE_NAMES)
+        .flat_map(|chunk| {
+            let raised = probe_unbound(&mut runtime, chunk);
+            chunk.iter().enumerate().filter(move |(bit, _)| raised & (1 << bit) != 0).map(|(_, name)| (*name).to_owned())
         })
-        .map(|name| (*name).to_owned())
         .collect()
+}
+
+/// The names one probe reads: the bits of a non-negative int32.
+const PROBE_NAMES: usize = 31;
+
+/// The bits of the names of `chunk` whose read raises a ReferenceError in `runtime`'s realm. The probe is a block of
+/// the script's own scope, so each read resolves as the program's top level would; it throws its answer, held in a
+/// binding named apart from every name it reads.
+fn probe_unbound(runtime: &mut quench_runtime::Runtime<crate::NodeHost>, chunk: &[&str]) -> u32 {
+    let mut answer = String::from("raised");
+    while chunk.contains(&answer.as_str()) {
+        answer.push('_');
+    }
+    let reads: String = chunk
+        .iter()
+        .enumerate()
+        .map(|(bit, name)| format!("try {{ {name}; }} catch (error) {{ if (error instanceof ReferenceError) {answer} |= {}; }}\n", 1u32 << bit))
+        .collect();
+    let probe = format!("{{ let {answer} = 0;\n{reads}throw {answer}; }}");
+    quench_runtime::Engine::specialize(&probe, "unbound")
+        .ok()
+        .and_then(|program| runtime.execute(&program).err())
+        .and_then(|thrown| thrown.thrown_value())
+        .and_then(quench_runtime::Value::as_number)
+        .map_or(0, |raised| raised as u32)
 }
 
 /// The program of the script `entry`: an ES module as one, any other wrapped as a CommonJS module is

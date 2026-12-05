@@ -52,7 +52,7 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
         .as_ref()
         .map_or(Cached::Absent, |slot| cached(slot.path()))
     {
-        Cached::Program(main) => main,
+        Cached::Program(main) => Some(main),
         Cached::Declined => return None,
         Cached::Absent => {
             let built = build(&source, &path);
@@ -67,10 +67,13 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
                 (Some(slot), Err(_)) => slot.store(&[]),
                 _ => {}
             }
-            built.ok()?.entry()
+            built.ok().map(|image| image.entry())
         }
     };
+    // Kept or declined, the compiler's pages are never touched again: a declined script's engine
+    // must not run beside them.
     release_compiler_pages();
+    let main = main?;
     host::set_arguments(arguments);
     // SAFETY: `main` is a linked entry, `() -> i32` on this ISA's calling convention.
     Some(unsafe { std::mem::transmute::<usize, unsafe extern "C" fn() -> i32>(main)() })
@@ -92,7 +95,7 @@ fn build(source: &str, path: &str) -> Result<Mapping, String> {
     // No build-time run proves standard input the sole pending source here (`strict::Outcome::Waits`).
     let (functions, records, sites, isa) = super::kinds::lowered(
         || super::specialized_source(source, path, module),
-        false,
+        (false, super::refusals::Census::First),
         |program, analysis| {
             // The analysis's code pages are not run again: they leave before code generation's come in.
             release_compiler_pages();

@@ -299,14 +299,14 @@ fn define_functions(
     let mut context = FunctionBuilderContext::new();
     let mut provenance = Provenance::default();
     let mut defined: Vec<Option<NativeFunction>> = (0..reached.len()).map(|_| None).collect();
-    // Every function's refusal, not the first one's: one compile names each blocker (R-cb).
-    let mut refusals = Vec::new();
+    // Every function's refusal, where the build names each blocker (`refusals::Census`).
+    let mut refusals = super::refusals::Refusals::default();
     for at in super::collects::order(module.program, module.analysis, reached) {
         let (index, kinds) = reached[at];
         let (function, emitted) = match emit_function(module, data, &mut context, index, kinds) {
             Ok(emitted) => emitted,
             Err(refusal) => {
-                refusals.push(refusal);
+                refusals.add(refusal)?;
                 continue;
             }
         };
@@ -317,9 +317,7 @@ fn define_functions(
         };
         defined[at] = Some(NativeFunction::Definition { name, function });
     }
-    if !refusals.is_empty() {
-        return Err(refusals.join("; "));
-    }
+    refusals.verdict()?;
     Ok((defined.into_iter().flatten().collect(), provenance))
 }
 

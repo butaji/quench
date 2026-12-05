@@ -49,6 +49,12 @@ pub(super) fn signatures(functions: &[Option<FunctionKinds>]) -> Vec<Signature> 
         .collect()
 }
 
+/// What a round's calls change of each function (`kinds::enter`): whether it is reached, and its parameters, `this`
+/// and argument count.
+pub(super) fn entries(functions: &[Option<FunctionKinds>]) -> Vec<Option<(Vec<Val>, Val, Argc)>> {
+    functions.iter().map(|kinds| kinds.as_ref().map(|kinds| (kinds.params.clone(), kinds.this.clone(), kinds.argc))).collect()
+}
+
 impl Reuse {
     /// Starts a round over `facts`, with late widening `late`: raises the epoch of each part that changed since
     /// the last round.
