@@ -84,7 +84,7 @@ fn coalesce_moves(
     analysis: &mut CodeLiveness,
 ) -> (Vec<usize>, bool) {
     let protected = super::once::protected_of(function);
-    let storage = promoted_storage(function);
+    let storage = parameter_storage(function);
     let mut changed = Vec::new();
     let mut live_exact = true;
     for target in 0..function.code.len() {
@@ -154,11 +154,13 @@ fn finish_coalescing(
     )
 }
 
-/// The registers that are promoted local storage, which legacy `f.arguments` reflection reads.
-fn promoted_storage(function: &BcFunction) -> RegisterSet {
+/// The parameters' promoted storage, which legacy `f.arguments` reflection reads; no other
+/// promoted local is observable between a producer and its move.
+pub(super) fn parameter_storage(function: &BcFunction) -> RegisterSet {
     function
         .local_registers
         .iter()
+        .filter(|entry| entry.local < function.params)
         .fold(RegisterSet::default(), |mask, entry| {
             mask | register_bit(entry.register)
         })
@@ -170,7 +172,7 @@ fn promoted_storage(function: &BcFunction) -> RegisterSet {
 /// block that neither reads nor writes `dst` or `src`, the handlers covering the producer read
 /// neither register (`CodeLiveness::handler_live`; the span lies under one set of handlers,
 /// since its boundaries are protected positions), `src` is dead after the move, and neither
-/// register is promoted local storage (which legacy `f.arguments` reflection reads). Each
+/// register is a parameter's promoted storage (which legacy `f.arguments` reflection reads). Each
 /// coalesced span updates the transfer masks and live sets it changes before the next move is
 /// read (`CodeLiveness::coalesce`), so spans may nest and chain within one pass.
 fn coalesce_move(

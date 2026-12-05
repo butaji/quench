@@ -313,13 +313,7 @@ struct Scope {
 
 impl Scope {
     fn of(function: &BcFunction) -> Self {
-        let parameters = function
-            .local_registers
-            .iter()
-            .filter(|entry| entry.local < function.params)
-            .fold(RegisterSet::default(), |mask, entry| {
-                mask | register_bit(entry.register)
-            });
+        let parameters = parameter_storage(function);
         Self {
             protected: protected_positions(
                 &function.code,
