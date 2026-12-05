@@ -9,6 +9,7 @@ pub use super::meaning_parts::*;
 
 use super::protocol_classes::ClassStep;
 use super::{NumberOperation, Operation, Passing, Protocol};
+use crate::bytecode::Register;
 
 /// Whether the decoded `operation` is a comparison jump (`CompareJump`).
 pub fn is_compare_jump_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
@@ -222,11 +223,6 @@ pub fn is_define_property_record_operation<W, P>(operation: Option<&Operation<W,
             ..
         })
     )
-}
-
-/// Whether the decoded `operation` throws its first operand (`Throw`).
-pub fn is_throw_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::Throw { .. }))
 }
 
 /// Whether the decoded `operation` returns (`Return`).
