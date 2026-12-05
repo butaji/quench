@@ -439,8 +439,7 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
     payload: usize,
 ) -> Out {
     let mut places = Places::new::<D, MEM, B>(s);
-    // A value the proof or the read declines (another kind, an index past the count) takes the
-    // generic element row, as the access did before its kind was observed.
+    // A declined proof or read (another kind, an index past the count) takes the generic row.
     let Some(view) = typed::typed_index_view::<KIND, ENTRY>(&mut places, payload) else {
         return if ENTRY {
             Out::Exit(s)
@@ -762,31 +761,40 @@ fn staged_builder_row<const KIND: u8, const ENTRY: bool, const D: u8, const A: u
 // HAND-WRITTEN [fn:stencil_hand]
 // Why: branches per row kind to pick the stencil body, deciding which family module's row runs.
 // Delete by: the planner lays one staged step per row, so this kind dispatch moves into the staged step driver.
+// The staged rows (`staged_rows.rs`) are fast arms the planner lays a helper step behind: a hit hops past it.
 pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8>(
     s: S,
 ) -> Out {
-    // The staged rows (`staged_rows.rs`) are fast arms the planner lays a helper step behind: a hit hops past it.
     if const { KIND >= STAGED_FIRST && KIND <= STAGED_LAST } {
         return hop(staged_rows::run::<KIND, D, A, B>(s));
     }
     let payload = payload(&s);
     match KIND {
-        CAPTURE_ROW | CAPTURE_SET_ROW | ENV_ROW | ENV_SET_ROW | ENV_DEFINE_ROW | GLOBAL_READ_ROW
-        | GLOBAL_STORE_ROW | LEXICAL_READ_ROW | LEXICAL_WRITE_ROW | CALLEE_CAPTURE_ROW => {
-            environment_rows::run::<KIND, ENTRY, D, A>(s, payload)
-        }
-        FIELD_ROW | SITE_ROW | SITE_STORE_ROW | THIS_SITE_ROW | THIS_STORE_ROW | HELD_ROW | LIVE_ROW
-        | REALM_ROW | CONSTANT_ROW => site_rows::run::<KIND, ENTRY, D, A>(s, payload),
+        CAPTURE_ROW | CAPTURE_SET_ROW | ENV_ROW | ENV_SET_ROW | ENV_DEFINE_ROW
+        | GLOBAL_READ_ROW | GLOBAL_STORE_ROW | LEXICAL_READ_ROW | LEXICAL_WRITE_ROW
+        | CALLEE_CAPTURE_ROW => environment_rows::run::<KIND, ENTRY, D, A>(s, payload),
+        FIELD_ROW | SITE_ROW | SITE_STORE_ROW | THIS_SITE_ROW | THIS_STORE_ROW | HELD_ROW
+        | LIVE_ROW | REALM_ROW | CONSTANT_ROW => site_rows::run::<KIND, ENTRY, D, A>(s, payload),
         OBJECT_ROW | KEY_ROW | TYPEOF_INDEX_ROW | TYPEOF_STRING_ROW | TYPEOF_IS_ROW
         | TYPEOF_ISNOT_ROW | INSTANCEOF_ROW | FOR_IN_ROW => key_rows::run::<KIND>(s, payload),
-        ADD_PACKED_ROW | ADD_ARENA_ROW | ADD_EITHER_ROW | THIS_ADD_PACKED_ROW | THIS_ADD_ARENA_ROW
-        | THIS_ADD_EITHER_ROW | NAME_EITHER_ROW | NAME_ARENA_ROW => {
+        ADD_PACKED_ROW | ADD_ARENA_ROW | ADD_EITHER_ROW | THIS_ADD_PACKED_ROW
+        | THIS_ADD_ARENA_ROW | THIS_ADD_EITHER_ROW | NAME_EITHER_ROW | NAME_ARENA_ROW => {
             name_rows::run::<KIND, ENTRY, A>(s, payload)
         }
-        IC_GET_ROW | IC_GET_HOLDER_ROW | IC_SET_ROW | IC_SET_INT_ROW | IC_PROOF_ROW
-        | IC_KNOWN_GET_ROW | IC_KNOWN_SET_ROW | IC_KNOWN_SET_INT_ROW | IC_KNOWN_SET_ADMITTED_ROW
-        | IC_KNOWN_SET_INT_ADMITTED_ROW | IC_KNOWN_GET_FLAT_ROW | IC_KNOWN_SET_FLAT_ROW
-        | IC_KNOWN_SET_INT_FLAT_ROW | IC_KNOWN_SET_FLAT_ADMITTED_ROW
+        IC_GET_ROW
+        | IC_GET_HOLDER_ROW
+        | IC_SET_ROW
+        | IC_SET_INT_ROW
+        | IC_PROOF_ROW
+        | IC_KNOWN_GET_ROW
+        | IC_KNOWN_SET_ROW
+        | IC_KNOWN_SET_INT_ROW
+        | IC_KNOWN_SET_ADMITTED_ROW
+        | IC_KNOWN_SET_INT_ADMITTED_ROW
+        | IC_KNOWN_GET_FLAT_ROW
+        | IC_KNOWN_SET_FLAT_ROW
+        | IC_KNOWN_SET_INT_FLAT_ROW
+        | IC_KNOWN_SET_FLAT_ADMITTED_ROW
         | IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW => ic_rows::run::<KIND, ENTRY, D, A>(s),
         _ => builder_row::<KIND, ENTRY, D, A, B>(s, payload),
     }

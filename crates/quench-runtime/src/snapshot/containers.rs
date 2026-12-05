@@ -108,7 +108,7 @@ impl Snap for crate::bitset::BitSet {
         Ok(())
     }
     fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        let flags = read_list(reader, Reader::bool)?;
+        let flags = read_list(reader, |reader| reader.bool())?;
         Ok(Self::from_fn(flags.len(), |index| flags[index]))
     }
 }

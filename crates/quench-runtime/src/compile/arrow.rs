@@ -155,7 +155,7 @@ impl Compiler<'_> {
                 .take_while(|item| item.initializer.is_none())
                 .count() as u16,
             parameter_end_pc: 0,
-            parameter_atoms,
+            parameter_atoms: parameter_atoms.into_iter().collect(),
             rare: crate::bytecode::FunctionRare {
                 declared_parameters: declared_parameters.into(),
                 ..Default::default()
