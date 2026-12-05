@@ -94,52 +94,62 @@ impl LaneStack {
     /// # Safety
     /// The caller checked that the activations' capacity exceeds their length.
     #[inline(always)]
-    unsafe fn push_activation(&mut self, mut activation: Activation, window: *mut Value) {
-        // Every script activation of the lane's own windows writes its header below its window
-        // instead of a record (one-frame-one-call.md F4), and what a record would hold past the
-        // header (keeping, environment, a completion past `Plain`, a caller of another program)
-        // goes to one side record its header's flags name (`lane_frames::Side`). The header
-        // names its caller's program (`PlainFrames::program`), which a side record keeps too.
-        if let Some(flags) = Self::header_flags(&activation, window) {
-            debug_assert!(self.plain_program_holds(activation.caller_program()));
-            // The first plain activation over the records names their count to the proved
-            // calls above it (`plain_room`).
-            // Its window is filled already, so the bound counts from the window, not the top.
-            // Every header's window is the lane stack's, at least `CONTEXT` words, as the
-            // bound assumes.
-            if self.plain.depth.get() == 0 {
-                self.refresh_plain_bound(window.addr());
-            }
-            let ActivationKind::Script(script) = activation.kind() else {
-                unreachable!()
-            };
-            use quench_runtime::staged::protocol::{PlainHeader, push_plain};
-            let header = PlainHeader::new(
-                activation.call().expose_provenance() as u64,
-                activation.caller_registers().0.expose_provenance() as u64,
-                activation.caller_base().expose_provenance() as u64,
-                activation.function(),
-                script.argc,
-                flags,
-                script.callee.to_bits(),
-            );
-            let side = lane_frames::Side::of(script, activation.caller_program(), flags);
-            push_plain(
-                &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-                self.plain_frames_word() as u64,
-                window.expose_provenance() as u64,
-                header,
-                u64::from(activation.caller_program().raw()),
-            );
-            if let Some(side) = side {
-                self.sides.get_mut().push(side);
-            }
-            return;
+    unsafe fn push_activation(&mut self, activation: Activation, window: *mut Value) {
+        match Self::header_flags(&activation, window) {
+            Some(flags) => self.push_plain_activation(activation, window, flags),
+            // SAFETY: as this function's.
+            None => unsafe { self.push_record_activation(activation, window) },
         }
+    }
+
+    /// Push a script activation of the lane's own window as a plain header instead of a record
+    /// (one-frame-one-call.md F4); what a record would hold past the header goes to the side record
+    /// its flags name (`lane_frames::Side`), which keeps the caller's program too.
+    #[inline]
+    fn push_plain_activation(&mut self, activation: Activation, window: *mut Value, flags: u64) {
+        debug_assert!(self.plain_program_holds(activation.caller_program()));
+        // The first plain activation over the records names their count to the proved calls above
+        // it (`plain_room`), counted from its filled window. Every header's window is the lane
+        // stack's, at least `CONTEXT` words, as the bound assumes.
+        if self.plain.depth.get() == 0 {
+            self.refresh_plain_bound(window.addr());
+        }
+        let ActivationKind::Script(script) = activation.kind() else {
+            unreachable!()
+        };
+        use quench_runtime::staged::protocol::{PlainHeader, push_plain};
+        let header = PlainHeader::new(
+            activation.call().expose_provenance() as u64,
+            activation.caller_registers().0.expose_provenance() as u64,
+            activation.caller_base().expose_provenance() as u64,
+            activation.function(),
+            script.argc,
+            flags,
+            script.callee.to_bits(),
+        );
+        let side = lane_frames::Side::of(script, activation.caller_program(), flags);
+        push_plain(
+            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            self.plain_frames_word() as u64,
+            window.expose_provenance() as u64,
+            header,
+            u64::from(activation.caller_program().raw()),
+        );
+        if let Some(side) = side {
+            self.sides.get_mut().push(side);
+        }
+    }
+
+    /// Push an activation that no plain header holds as a record over the records, which seals the
+    /// plain headers below it where they are (one-frame-one-call.md F4 (3)): no spill.
+    ///
+    /// # Safety
+    /// The caller checked that the activations' capacity exceeds their length.
+    #[cold]
+    #[inline(never)]
+    unsafe fn push_record_activation(&mut self, mut activation: Activation, window: *mut Value) {
         activation.window = window.addr();
         let frame_storage_bytes = activation.frame_storage_bytes();
-        // A record over plain headers seals them where they are (one-frame-one-call.md F4 (3)):
-        // no spill.
         self.seal_plain();
         let records = self.records_mut();
         debug_assert!(

@@ -120,10 +120,8 @@ impl LaneStack {
         // The records change: the proved calls' bound no longer holds.
         self.plain.bound.set(0);
         // Innermost first, the frames above the records floor alone (`frames_to_spill`); each
-        // record keeps its side record where its completion carries a payload (`record_sided`),
-        // which a header's carries exactly then.
-        // Filled in place and read by reference: a spill moves a few frames, and a frame view is
-        // large, so neither a returned nor a consumed vector is copied whole.
+        // record keeps its side record where its completion carries a payload (`record_sided`).
+        // Filled in place and read by reference: a frame view is large, so it is not copied.
         let mut frames = frame_walk::SpilledFrames::new();
         let (floor, sides_below) = self.frames_to_spill(&mut frames);
         // SAFETY: the walk above ended; no reference into the records or side records lives.

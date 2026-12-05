@@ -64,30 +64,10 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
             ..
         }) = self.plan
         else {
-            if self.trust_this
-                && object == self.this.to_bits()
-                && let Some(records) =
-                    quench_runtime::staged::PropertyFrame::object_records(self, stage)
-            {
-                return Some(quench_runtime::staged::ic::Reached::bare(
-                    quench_runtime::staged::object::object_record_at(
-                        stage,
-                        records,
-                        object & u64::from(u32::MAX),
-                    ),
-                ));
-            }
-            return quench_runtime::staged::property::receiver(stage, self, object, miss);
+            return self.undivided_receiver(stage, object, miss);
         };
-        // SAFETY: the heap is the lane's, live for the read.
-        if functions
-            && let Some(record) = unsafe { &*heap }
-                .heap_reads()
-                .function_receiver(Value::from_bits(object))
-        {
-            return Some(quench_runtime::staged::ic::Reached::bare(
-                record as *const quench_runtime::tier_surface::Object as u64,
-            ));
+        if functions && let Some(reached) = Self::function_receiver_of(heap, object) {
+            return Some(reached);
         }
         if let Some(id) = Value::from_bits(object).direct_object_index() {
             return Some(quench_runtime::staged::ic::Reached::bare(
@@ -101,6 +81,48 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         Some(quench_runtime::staged::ic::Reached::bare(
             record as *const quench_runtime::tier_surface::Object as u64,
         ))
+    }
+
+    /// The function record of `object` a plan that starts from functions reads first (`function_receiver`).
+    #[inline]
+    fn function_receiver_of(
+        heap: *const Vm,
+        object: u64,
+    ) -> Option<quench_runtime::staged::ic::Reached<u64, bool>> {
+        // SAFETY: the heap is the lane's, live for the read.
+        unsafe { &*heap }
+            .heap_reads()
+            .function_receiver(Value::from_bits(object))
+            .map(|record| {
+                quench_runtime::staged::ic::Reached::bare(
+                    record as *const quench_runtime::tier_surface::Object as u64,
+                )
+            })
+    }
+
+    /// The receiver of a row whose plan divides no objects: a trusted `this`'s direct record, else the
+    /// property stage's own receiver (`property::receiver`).
+    #[inline]
+    fn undivided_receiver(
+        &mut self,
+        stage: &mut Concrete,
+        object: u64,
+        miss: (),
+    ) -> Option<quench_runtime::staged::ic::Reached<u64, bool>> {
+        if self.trust_this
+            && object == self.this.to_bits()
+            && let Some(records) =
+                quench_runtime::staged::PropertyFrame::object_records(self, stage)
+        {
+            return Some(quench_runtime::staged::ic::Reached::bare(
+                quench_runtime::staged::object::object_record_at(
+                    stage,
+                    records,
+                    object & u64::from(u32::MAX),
+                ),
+            ));
+        }
+        quench_runtime::staged::property::receiver(stage, self, object, miss)
     }
 
     /// `base[key]` past the dense and any-backing reads: the VM's element read at the row's site

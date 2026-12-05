@@ -121,11 +121,30 @@ pub fn emit_native_module_with_sites(
     leaves::inline_leaves(&mut functions, &*isa)?;
     let symbols = declare_native_functions(&mut module, &functions)?;
     let data_symbols = declare_native_data(&mut module, &data)?;
+    let code_sites =
+        define_native_bodies(&mut module, &*isa, &symbols, data_symbols.len(), functions)?;
+    record_code_sites(&mut data, sites, &code_sites);
+    let data_ids = data_symbols.clone();
+    for (id, item) in data_symbols.into_iter().zip(data) {
+        define_native_data(&mut module, &*isa, &symbols, &data_ids, id, item)?;
+    }
+    module.finish().emit().map_err(|error| error.to_string())
+}
+
+/// Defines the bodies of `functions` in order: coded ones are defined as they are, and each
+/// compiled one's site table is kept under its function index.
+fn define_native_bodies(
+    module: &mut ObjectModule,
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    symbols: &[cranelift_module::FuncId],
+    data_count: usize,
+    functions: Vec<NativeFunction>,
+) -> Result<Vec<(u32, quench_runtime::vm::jit_backend::code_sites::CodeSites)>, String> {
     let mut code_sites = Vec::new();
     for (index, definition) in functions.into_iter().enumerate() {
         let definition = match definition {
             NativeFunction::Code(code) => {
-                define_code(&mut module, symbols[index], code)?;
+                define_code(module, symbols[index], code)?;
                 continue;
             }
             other => other,
@@ -133,24 +152,29 @@ pub fn emit_native_module_with_sites(
         let NativeFunction::Definition { name, function } = definition else {
             continue;
         };
-        check_native_references(&name, &function, symbols.len(), data_symbols.len())?;
-        let defined = define_native_function(&mut module, &*isa, symbols[index], &name, function)?;
+        check_native_references(&name, &function, symbols.len(), data_count)?;
+        let defined = define_native_function(module, isa, symbols[index], &name, function)?;
         code_sites.push((index as u32, defined));
     }
+    Ok(code_sites)
+}
+
+/// Fills the data record `sites` names, where one is given, with the site table of the defined functions,
+/// which an image's unwinder reads.
+fn record_code_sites(
+    data: &mut [NativeData],
+    sites: Option<usize>,
+    code_sites: &[(u32, quench_runtime::vm::jit_backend::code_sites::CodeSites)],
+) {
     if let Some(record) = sites.and_then(|at| data.get_mut(at)) {
         let (bytes, addresses) =
-            quench_runtime::vm::jit_backend::code_sites::site_table(&code_sites);
+            quench_runtime::vm::jit_backend::code_sites::site_table(code_sites);
         record.bytes = bytes;
         record.function_addresses = addresses
             .into_iter()
             .map(|(offset, function)| NativeFunctionAddress { offset, function })
             .collect();
     }
-    let data_ids = data_symbols.clone();
-    for (id, item) in data_symbols.into_iter().zip(data) {
-        define_native_data(&mut module, &*isa, &symbols, &data_ids, id, item)?;
-    }
-    module.finish().emit().map_err(|error| error.to_string())
 }
 
 /// Declares every function (defined, coded or imported) in order, so that its index names its symbol.

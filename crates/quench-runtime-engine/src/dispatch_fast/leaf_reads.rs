@@ -88,6 +88,13 @@ impl LeafRead {
                 index: element.c,
             });
         }
+        Self::of_record(target, entry)
+    }
+
+    /// The leaf read of a record that is not an element read: nested, private, or a returning field
+    /// read of its kind.
+    #[inline]
+    fn of_record(target: &ScriptCallTarget, entry: &LaneInstruction) -> Option<Self> {
         let handler = entry.handler;
         if handler
             == returning_row_of!(
@@ -113,45 +120,9 @@ impl LeafRead {
                 function: target.function,
             });
         }
-        let kind = if handler
-            == returning_row_of!(
-                quench_runtime::bytecode::FIELD_READ,
-                RETURNING_FIELD_POLYMORPHIC,
-                NOT_LEAF
-            ) as *const ()
-        {
-            RETURNING_FIELD_POLYMORPHIC
-        } else if returning_own_row(handler)
-            || handler
-                == returning_row_of!(
-                    quench_runtime::bytecode::FIELD_READ,
-                    RETURNING_FIELD_OWN,
-                    NOT_LEAF
-                ) as *const ()
-        {
-            RETURNING_FIELD_OWN
-        } else if handler
-            == returning_row_of!(
-                quench_runtime::bytecode::FIELD_READ,
-                RETURNING_FIELD_HOLDER,
-                NOT_LEAF
-            ) as *const ()
-        {
-            RETURNING_FIELD_HOLDER
-        } else if handler
-            == returning_row_of!(
-                quench_runtime::bytecode::FIELD_READ,
-                RETURNING_FIELD_INHERITED,
-                NOT_LEAF
-            ) as *const ()
-        {
-            RETURNING_FIELD_INHERITED
-        } else {
-            return None;
-        };
         Some(Self::Field {
             base: entry.b,
-            kind,
+            kind: returning_field_kind(handler)?,
             cache: entry.c,
         })
     }
@@ -173,20 +144,8 @@ impl LeafRead {
                 base: field_base,
                 field,
                 index,
-            } => {
-                let array = field.run(vm, code, base(field_base)?)?;
-                vm.direct_dense_element(array, arguments.get(index)?)
-            }
-            Self::Nested { site } => {
-                // SAFETY: a nested record of the running program names its site.
-                let site = unsafe { code.field_sites.get_unchecked(site as usize) };
-                nested_own_field_hit(
-                    vm,
-                    code,
-                    site,
-                    read_base_in_lane(site.base, arguments, this)?,
-                )
-            }
+            } => element_read(vm, code, field, base(field_base)?, index, arguments),
+            Self::Nested { site } => nested_read(vm, code, site, arguments, this),
             // The callee runs frameless, capturing from its closure's environment.
             Self::Private {
                 base: field_base,
@@ -205,24 +164,102 @@ impl LeafRead {
                 base: field_base,
                 kind,
                 cache,
-            } => {
-                let object = base(field_base)?;
-                match kind {
-                    RETURNING_FIELD_POLYMORPHIC => {
-                        returning_field_hit::<RETURNING_FIELD_POLYMORPHIC>(vm, code, object, cache)
-                    }
-                    RETURNING_FIELD_OWN => {
-                        returning_field_hit::<RETURNING_FIELD_OWN>(vm, code, object, cache)
-                    }
-                    // A record prototype's method, read with no call; any other declines the
-                    // read, and the activation's own record reads it.
-                    RETURNING_FIELD_HOLDER => {
-                        vm.primary_record_holder_field_hit(code, object, cache)
-                    }
-                    _ => returning_field_hit::<RETURNING_FIELD_INHERITED>(vm, code, object, cache),
-                }
-            }
+            } => field_read(vm, code, base(field_base)?, kind, cache),
         }
+    }
+}
+
+/// The kind (`RETURNING_FIELD_*`) of a returning field read's row, `None` for any other row.
+fn returning_field_kind(handler: *const ()) -> Option<u8> {
+    if handler
+        == returning_row_of!(
+            quench_runtime::bytecode::FIELD_READ,
+            RETURNING_FIELD_POLYMORPHIC,
+            NOT_LEAF
+        ) as *const ()
+    {
+        Some(RETURNING_FIELD_POLYMORPHIC)
+    } else if returning_own_row(handler)
+        || handler
+            == returning_row_of!(
+                quench_runtime::bytecode::FIELD_READ,
+                RETURNING_FIELD_OWN,
+                NOT_LEAF
+            ) as *const ()
+    {
+        Some(RETURNING_FIELD_OWN)
+    } else if handler
+        == returning_row_of!(
+            quench_runtime::bytecode::FIELD_READ,
+            RETURNING_FIELD_HOLDER,
+            NOT_LEAF
+        ) as *const ()
+    {
+        Some(RETURNING_FIELD_HOLDER)
+    } else if handler
+        == returning_row_of!(
+            quench_runtime::bytecode::FIELD_READ,
+            RETURNING_FIELD_INHERITED,
+            NOT_LEAF
+        ) as *const ()
+    {
+        Some(RETURNING_FIELD_INHERITED)
+    } else {
+        None
+    }
+}
+
+/// The dense element a parameter `index` names, of the array `field` reads from `object`.
+#[inline]
+fn element_read(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    field: FieldHit,
+    object: Value,
+    index: u16,
+    arguments: ReadArguments,
+) -> Option<Value> {
+    let array = field.run(vm, code, object)?;
+    vm.direct_dense_element(array, arguments.get(index)?)
+}
+
+/// The nested own read of field site `site` of the running program.
+#[inline]
+fn nested_read(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    site: u32,
+    arguments: ReadArguments,
+    this: Value,
+) -> Option<Value> {
+    // SAFETY: a nested record of the running program names its site.
+    let site = unsafe { code.field_sites.get_unchecked(site as usize) };
+    nested_own_field_hit(
+        vm,
+        code,
+        site,
+        read_base_in_lane(site.base, arguments, this)?,
+    )
+}
+
+/// The returning field read of `kind` on `object`, with its cache.
+#[inline]
+fn field_read(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    object: Value,
+    kind: u8,
+    cache: u16,
+) -> Option<Value> {
+    match kind {
+        RETURNING_FIELD_POLYMORPHIC => {
+            returning_field_hit::<RETURNING_FIELD_POLYMORPHIC>(vm, code, object, cache)
+        }
+        RETURNING_FIELD_OWN => returning_field_hit::<RETURNING_FIELD_OWN>(vm, code, object, cache),
+        // A record prototype's method, read with no call; any other declines the
+        // read, and the activation's own record reads it.
+        RETURNING_FIELD_HOLDER => vm.primary_record_holder_field_hit(code, object, cache),
+        _ => returning_field_hit::<RETURNING_FIELD_INHERITED>(vm, code, object, cache),
     }
 }
 

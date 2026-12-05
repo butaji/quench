@@ -151,36 +151,64 @@ impl<const ACC: u8> LaneFrame<ACC> {
         site: u16,
         private_site: usize,
     ) -> Option<Value> {
-        let probe = {
-            let vm = unsafe { vm(cx) };
-            // A string's own `length`, which its chain never shadows, as a tokenizer's
-            // `this.input.length` reads: no cache records a primitive's, and the probes below
-            // all decline it (`Vm::cached_string_field_hit`).
-            if atom == vm.length_atom {
-                if let Some(length) = vm.string_length_value(object) {
-                    return Some(length);
-                }
-                // An array's own `length` (`Vm::own_array_length`), which no field cache records
-                // either, as `lane_get_length` reads it: a returning or local-based `GetField`
-                // (`return rest.length`) otherwise reaches it only past the getter and miss paths.
-                if let Some(length) = vm.own_array_length(object) {
-                    return Some(Value::length(length));
-                }
+        match Self::cached_probe(cx, code, object, atom, site, private_site) {
+            Ok(answer) => answer,
+            Err(probe) => Self::cached_probed(cx, code, object, atom, site, probe),
+        }
+    }
+
+    /// The answer a read's probe gives before any lookup past the field caches, or the probe that the
+    /// lookups past them take (`cached_probed`).
+    #[inline]
+    fn cached_probe(
+        cx: *mut LaneContext,
+        code: &ResidualProgram,
+        object: Value,
+        atom: quench_runtime::bytecode::Atom,
+        site: u16,
+        private_site: usize,
+    ) -> Result<Option<Value>, super::super::object::FieldCacheProbe> {
+        let vm = unsafe { vm(cx) };
+        // A string's own `length`, which its chain never shadows, as a tokenizer's
+        // `this.input.length` reads: no cache records a primitive's, and the probes below
+        // all decline it (`Vm::cached_string_field_hit`).
+        if atom == vm.length_atom {
+            if let Some(length) = vm.string_length_value(object) {
+                return Ok(Some(length));
             }
-            let class = vm.atom_class(atom);
-            // A private field, which no field cache records, at its site.
-            if private_site != 0 && class.contains(super::super::object::AtomClass::PRIVATE) {
-                return Self::private_value(cx, private_site, code, object, atom);
+            // An array's own `length` (`Vm::own_array_length`), which no field cache records
+            // either, as `lane_get_length` reads it: a returning or local-based `GetField`
+            // (`return rest.length`) otherwise reaches it only past the getter and miss paths.
+            if let Some(length) = vm.own_array_length(object) {
+                return Ok(Some(Value::length(length)));
             }
-            // A typed array's geometry, which no field cache records (`AtomClass::VIRTUAL_FIELD`).
-            if class.contains(super::super::object::AtomClass::VIRTUAL_FIELD)
-                && let Some(value) = vm.typed_array_geometry_read(object, atom)
-            {
-                return Some(value);
-            }
-            vm.prepare_named_function_info_lookup(object, atom);
-            vm.cached_field_hit(code, object, site)
-        };
+        }
+        let class = vm.atom_class(atom);
+        // A private field, which no field cache records, at its site.
+        if private_site != 0 && class.contains(super::super::object::AtomClass::PRIVATE) {
+            return Ok(Self::private_value(cx, private_site, code, object, atom));
+        }
+        // A typed array's geometry, which no field cache records (`AtomClass::VIRTUAL_FIELD`).
+        if class.contains(super::super::object::AtomClass::VIRTUAL_FIELD)
+            && let Some(value) = vm.typed_array_geometry_read(object, atom)
+        {
+            return Ok(Some(value));
+        }
+        vm.prepare_named_function_info_lookup(object, atom);
+        Err(vm.cached_field_hit(code, object, site))
+    }
+
+    /// The answer to a read whose probe missed the field caches: a proxy's trap, an accessor's getter, or the
+    /// lookups past them (`cached_miss`).
+    #[inline]
+    fn cached_probed(
+        cx: *mut LaneContext,
+        code: &ResidualProgram,
+        object: Value,
+        atom: quench_runtime::bytecode::Atom,
+        site: u16,
+        probe: super::super::object::FieldCacheProbe,
+    ) -> Option<Value> {
         match probe {
             super::super::object::FieldCacheProbe::Hit(value) => Some(value),
             // A proxy's handler answers its reads (`getter_activation_in_lane` runs the trap): no
@@ -194,23 +222,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
             // reach the same accessor and decline it.
             // A getter the lane cannot answer in place is the activation's to call
             // (`getter_activation_in_lane`); only a virtual field may still answer.
-            probe => {
-                match unsafe { super::super::AccessorCall::of(cx).getter_read(object, atom, site) }
-                {
-                    Some(Some(value)) => Some(value),
-                    Some(None) => unsafe { vm(cx) }.pure_virtual_field(object, atom),
-                    // SAFETY: the context outlives the lane run.
-                    None => Self::cached_miss(
-                        unsafe { vm(cx) },
-                        code,
-                        object,
-                        atom,
-                        site,
-                        probe,
-                        unsafe { (*cx).registers }.env(),
-                    ),
-                }
-            }
+            probe => Self::cached_accessor(cx, code, object, atom, site, probe),
         }
     }
 
@@ -226,18 +238,8 @@ impl<const ACC: u8> LaneFrame<ACC> {
         probe: super::super::object::FieldCacheProbe,
         environment: Value,
     ) -> Option<Value> {
-        // A private field reads from the object's private elements before any cache, as the
-        // general loop's `GetField` does. Its home follows the running function and the
-        // environment its frame would capture from: the lane's frame, or a frameless activation's
-        // function and environment, whose frame would hold that environment as its closure's.
         if vm.is_private_name(atom) {
-            return match vm.lane_stack.top_frame() {
-                None => vm.private_field_value(code, object, atom),
-                Some(activation) => {
-                    let function = activation.script().map(|_| activation.function())?;
-                    vm.memoized_private_field_value(code, environment, function, object, atom)
-                }
-            };
+            return private_miss_value(vm, code, environment, object, atom);
         }
         match probe {
             super::super::object::FieldCacheProbe::Hit(value) => Some(value),
@@ -257,6 +259,32 @@ impl<const ACC: u8> LaneFrame<ACC> {
         // A collection's `size` or a buffer view's field, which no cache records
         // (`AtomClass::VIRTUAL_FIELD`).
         .or_else(|| vm.pure_virtual_field(object, atom))
+    }
+
+    /// The answer to a probe past the proxy test: an accessor's getter, or the lookups past it (`cached_miss`).
+    #[inline]
+    fn cached_accessor(
+        cx: *mut LaneContext,
+        code: &ResidualProgram,
+        object: Value,
+        atom: quench_runtime::bytecode::Atom,
+        site: u16,
+        probe: super::super::object::FieldCacheProbe,
+    ) -> Option<Value> {
+        match unsafe { super::super::AccessorCall::of(cx).getter_read(object, atom, site) } {
+            Some(Some(value)) => Some(value),
+            Some(None) => unsafe { vm(cx) }.pure_virtual_field(object, atom),
+            // SAFETY: the context outlives the lane run.
+            None => Self::cached_miss(
+                unsafe { vm(cx) },
+                code,
+                object,
+                atom,
+                site,
+                probe,
+                unsafe { (*cx).registers }.env(),
+            ),
+        }
     }
 
     /// The private-name slot of `object`'s field `atom` at the record address `site`: the
@@ -308,6 +336,27 @@ impl<const ACC: u8> LaneFrame<ACC> {
         };
         (unsafe { vm(cx) }).store_property_slot(object, slot, value);
         true
+    }
+}
+
+/// The private field of `object` a miss reads, from the object's private elements before any cache, as the
+/// general loop's `GetField` does. Its home follows the running function and the environment its frame would
+/// capture from: the lane's frame, or a frameless activation's function and environment, whose frame would
+/// hold that environment as its closure's.
+#[inline]
+fn private_miss_value(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    environment: Value,
+    object: Value,
+    atom: quench_runtime::bytecode::Atom,
+) -> Option<Value> {
+    match vm.lane_stack.top_frame() {
+        None => vm.private_field_value(code, object, atom),
+        Some(activation) => {
+            let function = activation.script().map(|_| activation.function())?;
+            vm.memoized_private_field_value(code, environment, function, object, atom)
+        }
     }
 }
 

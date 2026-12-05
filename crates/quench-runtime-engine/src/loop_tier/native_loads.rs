@@ -1,5 +1,6 @@
 //! The descriptors of the field reads and stores a loop region's native code makes itself.
 
+use super::field_reads::field_read_pcs;
 use super::*;
 
 /// The descriptors of the dynamic field reads of `region` native code makes itself.

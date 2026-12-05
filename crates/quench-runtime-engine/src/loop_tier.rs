@@ -399,7 +399,6 @@ impl LoopTier {
 
 #[path = "loop_tier/field_reads.rs"]
 mod field_reads;
-use self::field_reads::*;
 
 /// The plain region of `site`'s loop, which leaves at each method call the inliner declined
 /// (`MethodCalls::Exit`).

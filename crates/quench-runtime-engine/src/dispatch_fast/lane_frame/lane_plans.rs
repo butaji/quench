@@ -45,13 +45,11 @@ impl RecordPlan {
         base: quench_runtime::bytecode::FieldBase,
         records: u64,
     ) -> Self {
-        use quench_runtime::staged::ic::IcOp;
+        use quench_runtime::{staged::ic::IcOp, value_vec::INLINE_FORM};
         let none = IcOp::GuardLayout(first.0);
-        let bits = if matches!(form, Form::Packed) {
-            quench_runtime::value_vec::INLINE_FORM
-        } else {
-            0
-        };
+        let bits = matches!(form, Form::Packed)
+            .then_some(INLINE_FORM)
+            .unwrap_or_default();
         let hops = [
             (IcOp::GuardShape(first.0), first.1, first.2),
             (
