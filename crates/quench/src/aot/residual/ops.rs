@@ -557,11 +557,9 @@ pub(super) fn forwarding_call(
         Val::Unset => return Ok(Val::Unset),
         other => return Err(format!("a forwarding call of {other:?}")),
     };
-    let Some(count) = argument_count(cx)? else {
+    let Some(arguments) = forwarded_arguments(cx, function)? else {
         return Ok(Val::Unset);
     };
-    let params = &cx.functions[cx.function as usize].as_ref().ok_or("a forwarding call of no function")?.params;
-    let arguments = params.get(..count).ok_or("an argument past the parameters")?.to_vec();
     let window = instruction.call_window();
     let this = match (reads_this(cx, function), window.count) {
         (false, _) => Val::Undefined,
@@ -570,6 +568,20 @@ pub(super) fn forwarding_call(
     };
     out.calls.push((function, arguments, this, Some((cx.function, pc as u32))));
     Ok(cx.functions.get(function as usize).and_then(Option::as_ref).map_or(Val::Unset, |known| known.returns.clone()))
+}
+
+/// The kinds a forwarding call in the function `cx` is in passes `function` (`FunctionKinds::forwarded_count`): its
+/// parameters at the count it forwards; `None` where no call has reached it.
+fn forwarded_arguments(cx: &Context<'_>, function: u32) -> Result<Option<Vec<Val>>, String> {
+    let Some(known) = cx.functions.get(cx.function as usize).and_then(Option::as_ref) else {
+        return Ok(None);
+    };
+    let count = match (known.argc, known.forwarded_count(cx.bodies, function)) {
+        (Argc::Unset, _) => return Ok(None),
+        (_, Some(count)) => count,
+        (_, None) => return Err("a forwarding call of a function that reads arguments at several counts".into()),
+    };
+    Ok(Some(known.params.get(..count).ok_or("an argument past the parameters")?.to_vec()))
 }
 
 /// `ArgumentsLength`: the count the function's calls pass, a constant of each copy (`group_by_count`).

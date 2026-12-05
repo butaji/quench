@@ -735,7 +735,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// and the function's own arguments, its saved parameters at its count.
     fn forwarded(&mut self, pc: usize, state: &[Val], function: u32, window: RegisterWindow) -> Result<Held, String> {
         let function = self.module.analysis.bodies.callee(self.index, pc, function);
-        let Argc::Count(count) = self.kinds.argc else {
+        let Some(count) = self.kinds.forwarded_count(&self.module.analysis.bodies, function) else {
             return Err("a forwarding call of a function no single count reaches".into());
         };
         let this = self.receiver_word(state, window.base);

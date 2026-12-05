@@ -840,6 +840,17 @@ impl Argc {
 }
 
 impl FunctionKinds {
+    /// The count `f.apply(t, arguments)` forwards to `callee`: the calls' one count, or where they pass several, the
+    /// parameters' (the most any call passes, a shorter call's missing ones `undefined`), which a callee that reads no
+    /// `arguments` cannot tell from each call's own. `None` where neither holds.
+    pub(super) fn forwarded_count(&self, bodies: &super::bodies::Bodies, callee: u32) -> Option<usize> {
+        match self.argc {
+            Argc::Count(count) => Some(count),
+            Argc::Varies if !bodies.reads_arguments(callee) => Some(self.params.len()),
+            Argc::Varies | Argc::Unset => None,
+        }
+    }
+
     fn called(params: Vec<Val>, this: Val) -> Self {
         Self {
             params,

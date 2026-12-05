@@ -137,8 +137,23 @@ fn richards_program() -> String {
 /// what Node prints, `-0` and NaN products included.
 #[test]
 fn constant_copies_print_what_node_prints() {
-    let directory = directory("constant-copies");
-    let entry = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/residual/constant_copies.js");
+    residual_prints(
+        "constant_copies",
+        "1.5\n-1\n9\n-Infinity\n-Infinity\n1.5\n-1\n-3\n-Infinity\nInfinity\n",
+    );
+}
+
+/// Classes one maker builds forward `arguments` to an `initialize` that reads none, called with several counts: each
+/// call runs at the most any call passes, the missing ones `undefined`, and prints what Node prints.
+#[test]
+fn forwarded_counts_print_what_node_prints() {
+    residual_prints("forwarded_counts", "24\n");
+}
+
+/// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
+fn residual_prints(name: &str, printed: &str) {
+    let directory = directory(name);
+    let entry = format!("{}/tests/fixtures/residual/{name}.js", env!("CARGO_MANIFEST_DIR"));
     let output = directory.join("program");
     let report_path = directory.join("report.json");
     let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
@@ -153,7 +168,6 @@ fn constant_copies_print_what_node_prints() {
     assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
     assert_eq!(report(&report_path)["execution_mode"], "residual");
     let run = Command::new(&output).output().unwrap();
-    let printed = "1.5\n-1\n9\n-Infinity\n-Infinity\n1.5\n-1\n-3\n-Infinity\nInfinity\n";
     assert_eq!(String::from_utf8_lossy(&run.stdout), printed);
     fs::remove_dir_all(directory).unwrap();
 }
