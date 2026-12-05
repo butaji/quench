@@ -25,12 +25,16 @@ pub(crate) use concrete::{
     concrete_record_element,
 };
 pub use concrete::{concrete_replace_elements, concrete_replace_run};
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use concrete::concrete_replace_element;
 pub use view::DenseView;
 pub(crate) use view::{prove_view, read_element, replace_present};
 pub use write::{
     append_element, fill_hole, replace_element, replace_uncounted_element, uncount_backing,
 };
 pub(super) use write::{other, recount};
+#[cfg(stencil_build)]
+pub(crate) use write::append_in_room;
 
 /// Element `index` of the dense backing of `length` values at `values`, with its address:
 /// `None` (leaving at `miss`) past the backing or at a hole (`Value::DELETED`), which the

@@ -32,7 +32,7 @@ pub(super) use heap_builder::parse_cache::JsonParseCache;
 use heap_builder::{
     JsonBuildError, JsonHeapBuilder, JsonRevivalBuilder, JsonSnapshot, short_run_ends,
 };
-pub(crate) use parse_builder::json_literal_length;
+pub use parse_builder::json_literal_length;
 use parse_builder::*;
 use parse_stacks::{JsonFrame, JsonStacks};
 use parse_units::*;
