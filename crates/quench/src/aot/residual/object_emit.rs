@@ -871,14 +871,19 @@ impl Emitter<'_, '_> {
         receiver: u16,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let this = match kinds::register(state, receiver) {
+        let this = self.receiver_word(state, receiver);
+        self.call_function(state, function, environment, this, window)
+    }
+
+    /// The object word register `receiver` holds as a call's `this`; `None` where its kind is no object.
+    pub(super) fn receiver_word(&mut self, state: &[Val], receiver: u16) -> Option<ir::Value> {
+        match kinds::register(state, receiver) {
             Ok(kind) if kind.is_pointer() => match self.read(usize::from(receiver), &kind) {
                 Held::Pointer(value) => Some(value),
                 _ => None,
             },
             _ => None,
-        };
-        self.call_function(state, function, environment, this, window)
+        }
     }
 }
 

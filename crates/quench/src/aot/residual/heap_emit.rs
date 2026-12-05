@@ -439,6 +439,7 @@ impl Emitter<'_, '_> {
             result,
             Val::Closure(_)
                 | Val::Invoke(_)
+                | Val::Apply(_)
                 | Val::Prototype(_)
                 | Val::Method(_)
                 | Val::Push(_)

@@ -8,7 +8,7 @@ use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_call_opcode, is_construct_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_call_opcode, is_construct_opcode, is_forwarding_call_opcode,
     is_define_array_element_opcode, is_jump_opcode, is_load_const_opcode, is_make_closure_opcode,
     is_return_opcode,
 };
@@ -124,6 +124,9 @@ pub(super) enum Val {
     /// `call` of `Function.prototype` read from closure `f`, a Static method no program writes: its call is `f`'s,
     /// with its first argument as `this` (`ops::call`).
     Invoke(u32),
+    /// `apply` of `Function.prototype` read from closure `f`: a forwarding call (`f.apply(t, arguments)`) is `f`'s,
+    /// with `t` as `this` and the caller's arguments as its own (`ops::forwarding_call`).
+    Apply(u32),
     /// The length of the array literal built at (function, pc) when it was read: an int32 at least 0. Arrays only
     /// grow (a residual array is never shortened), so an index below it stays below the array's length.
     Length((u32, u32)),
@@ -435,6 +438,7 @@ impl Val {
                 | Self::Text(_)
                 | Self::Closure(_)
                 | Self::Invoke(_)
+                | Self::Apply(_)
                 | Self::Prototype(_)
                 | Self::Process
                 | Self::Math
@@ -467,6 +471,7 @@ impl Val {
             Self::Bool(value) => Some(*value),
             Self::Closure(_)
             | Self::Invoke(_)
+            | Self::Apply(_)
             | Self::Bound(_)
             | Self::Object(_)
             | Self::Union(_, false)
@@ -926,7 +931,7 @@ pub(super) fn called(
         return Some(Vec::new());
     }
     match state.get(usize::from(instruction.register_b()))? {
-        Val::Closure(function) | Val::Bound(function) | Val::Invoke(function) => {
+        Val::Closure(function) | Val::Bound(function) | Val::Invoke(function) | Val::Apply(function) => {
             Some(vec![*function])
         }
         Val::Closures(functions, _) => Some(functions.to_vec()),
@@ -1488,10 +1493,21 @@ fn join_group(
     })
 }
 
-/// Whether `callee`'s code reads its arguments (`ArgumentsLength`, `ArgumentGet`), so its count is a fact of each copy.
+/// Whether `callee` makes a closure whose prototype two replacements set to different objects (`Facts::clashed`).
+fn makes_clashed_class(bodies: &super::bodies::Bodies, facts: &super::heap::Facts, callee: u32) -> bool {
+    bodies
+        .code(callee)
+        .iter()
+        .any(|instruction| is_make_closure_opcode(*instruction) && facts.clashed.contains(&instruction.imm()))
+}
+
+/// Whether `callee`'s code reads its arguments (`ArgumentsLength`, `ArgumentGet`, a call that forwards them), so its
+/// count is a fact of each copy.
 fn reads_arguments(bodies: &super::bodies::Bodies, callee: u32) -> bool {
     bodies.code(callee).iter().any(|instruction| {
-        is_arguments_length_opcode(*instruction) || is_argument_get_opcode(*instruction)
+        is_arguments_length_opcode(*instruction)
+            || is_argument_get_opcode(*instruction)
+            || is_forwarding_call_opcode(*instruction)
     })
 }
 
@@ -1519,12 +1535,14 @@ fn group_sites(
     for (callee, arguments, this, site) in calls {
         let Some((caller, pc)) = *site else { continue };
         let reads = reads_arguments(bodies, *callee);
-        let needed = clashing(*callee) || (reads && varies(*callee));
+        let maker = makes_clashed_class(bodies, facts, *callee);
+        let needed = maker || clashing(*callee) || (reads && varies(*callee));
         if !needed || !copyable((program, bodies, facts), caller, *callee) {
             continue;
         }
         let count = if reads { arguments.len() } else { 0 };
-        let group = join_group(&mut groups, (*callee, count, this, arguments, (caller, pc)));
+        // A maker of a class whose prototype clashes runs as one copy per site: each makes a class of its own.
+        let group = if maker { (caller, pc) } else { join_group(&mut groups, (*callee, count, this, arguments, (caller, pc))) };
         let argc = reads.then(|| arguments.len() as u16);
         grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group, argc });
     }
@@ -2045,6 +2063,10 @@ pub(super) fn transfer(
         _ if instruction.op().stores_element() => {
             super::heap::store_element(cx, state, rels, instruction, &mut out.facts)?;
             return Ok(None);
+        }
+        _ if is_forwarding_call_opcode(instruction) => {
+            super::heap::called_out(cx, state, &mut out.facts);
+            super::ops::forwarding_call(cx, state, pc, instruction, out)?
         }
         _ if is_call_opcode(instruction) => {
             super::heap::called_out(cx, state, &mut out.facts);

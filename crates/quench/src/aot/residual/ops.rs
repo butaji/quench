@@ -542,6 +542,35 @@ fn argument_count(cx: &Context<'_>) -> Result<Option<usize>, String> {
     }
 }
 
+/// `f.apply(t, arguments)` (`CallForwardingArguments`) of a closure `f`: `f`'s call with `t` as `this` and the
+/// arguments the function was called with, its parameters at its count (a constant of each copy, `Argc`).
+pub(super) fn forwarding_call(
+    cx: &Context<'_>,
+    state: &[Val],
+    pc: usize,
+    instruction: WideInstruction,
+    out: &mut super::kinds::Out,
+) -> Result<Val, String> {
+    let function = match register(state, instruction.register_b())? {
+        Val::Apply(function) => cx.bodies.callee(cx.function, pc, function),
+        Val::Unset => return Ok(Val::Unset),
+        other => return Err(format!("a forwarding call of {other:?}")),
+    };
+    let Some(count) = argument_count(cx)? else {
+        return Ok(Val::Unset);
+    };
+    let params = &cx.functions[cx.function as usize].as_ref().ok_or("a forwarding call of no function")?.params;
+    let arguments = params.get(..count).ok_or("an argument past the parameters")?.to_vec();
+    let window = instruction.call_window();
+    let this = match (reads_this(cx, function), window.count) {
+        (false, _) => Val::Undefined,
+        (true, 0) => return Err("a forwarding call with no receiver".into()),
+        (true, _) => register(state, window.base)?,
+    };
+    out.calls.push((function, arguments, this, Some((cx.function, pc as u32))));
+    Ok(cx.functions.get(function as usize).and_then(Option::as_ref).map_or(Val::Unset, |known| known.returns.clone()))
+}
+
 /// `ArgumentsLength`: the count the function's calls pass, a constant of each copy (`group_by_count`).
 fn arguments_length(cx: &Context<'_>) -> Result<Val, String> {
     Ok(match argument_count(cx)? {
@@ -823,6 +852,7 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         (Val::Closure(function), name) => match cx.facts.static_field(function, atom) {
             Some((_, kind)) => kind.clone(),
             None if name == Some("call") => Val::Invoke(function),
+            None if name == Some("apply") => Val::Apply(function),
             None => cx
                 .facts
                 .method(cx.facts.object_prototype(), atom)
@@ -1323,6 +1353,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::NumberMethod(_)
         | Val::CharCodeAt
         | Val::Invoke(_)
+        | Val::Apply(_)
         | Val::Constructor(_) => "function",
         kind if kind.rank().is_some() => "number",
         kind if kind.class().is_some() || kind.objects().is_some() => "object",

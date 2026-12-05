@@ -36,6 +36,10 @@ pub(super) struct Facts {
     /// the prototype the constructor was made with, whose next link is `Object.prototype`. The entry past every class
     /// is `Object.prototype`'s, whose methods are those the program stores there (`object_prototype`).
     pub(super) protos: Vec<Val>,
+    /// Each class whose prototype two replacements set to different objects: one closure the maker makes per call
+    /// (`Class.create`'s), whose calls the analysis then copies per site so each makes a class of its own
+    /// (`kinds::group_sites`).
+    pub(super) clashed: Vec<u32>,
     /// Each class's fields its prototype holds `null` for (`C.prototype.f = null`): a field of the class whose
     /// every object starts with `null` there, which its construction writes, until its own store shadows it.
     pub(super) defaults: Vec<Vec<u32>>,
@@ -88,6 +92,7 @@ impl Facts {
             classes: vec![Vec::new(); classes],
             methods: vec![Vec::new(); classes + 1],
             protos: vec![Val::Unset; classes + 1],
+            clashed: Vec::new(),
             defaults: vec![Vec::new(); classes],
             arrays: Vec::new(),
             statics: vec![Vec::new(); functions + super::ops::INTRINSICS.len() + 1],
@@ -190,35 +195,36 @@ impl Facts {
     }
 
     /// The closure method `atom` of `class` is, where its prototype chain holds one: its prototype's own methods, then
-    /// each next link's (`protos`), ending at `Object.prototype`'s.
+    /// each next link's (`protos`), ending at `Object.prototype`'s. A link that is an object (a prototype replaced by
+    /// a literal, `C.prototype = { m: function () {} }`) holds its own fields first: a closure there is the method.
     pub(super) fn method(&self, class: u32, atom: u32) -> Option<&Val> {
-        self.find_link(class, |at| {
-            self.methods
-                .get(at as usize)?
-                .iter()
-                .find(|(method, _)| *method == atom)
-                .map(|(_, kind)| kind)
+        self.find_link(class, |at, object| {
+            let own = object.then(|| self.field(at, atom)).flatten().map(|(_, kind)| kind);
+            own.filter(|kind| matches!(kind, Val::Closure(_))).or_else(|| {
+                self.methods.get(at as usize)?.iter().find(|(method, _)| *method == atom).map(|(_, kind)| kind)
+            })
         })
     }
 
     /// Whether a link of `class`'s prototype chain holds field `atom` (`field`), which an object of `class` reads.
     pub(super) fn inherits_field(&self, class: u32, atom: u32) -> bool {
-        self.find_link(class, |at| self.field(at, atom)).is_some()
+        self.find_link(class, |at, _| self.field(at, atom)).is_some()
     }
 
     /// The first link of `class`'s prototype chain `find` answers for: each link is a prototype (`prototype`), then the
-    /// next link (`protos`), ending at `Object.prototype`'s. A chain is at most every class long.
-    fn find_link<T>(&self, class: u32, find: impl Fn(u32) -> Option<T>) -> Option<T> {
-        let mut at = class;
+    /// next link (`protos`), ending at `Object.prototype`'s. `find` learns whether the link is an object (another
+    /// link's replacement), whose own fields it holds. A chain is at most every class long.
+    fn find_link<T>(&self, class: u32, find: impl Fn(u32, bool) -> Option<T>) -> Option<T> {
+        let (mut at, mut object) = (class, false);
         for _ in 0..self.methods.len() {
             at = self.prototype(at);
-            if let Some(found) = find(at) {
+            if let Some(found) = find(at, object) {
                 return Some(found);
             }
-            at = match self.protos.get(at as usize)? {
+            (at, object) = match self.protos.get(at as usize)? {
                 _ if at == self.object_prototype() => return None,
-                Val::Object(next) => *next,
-                _ => self.object_prototype(),
+                Val::Object(next) => (*next, true),
+                _ => (self.object_prototype(), false),
             };
         }
         None
@@ -252,7 +258,12 @@ impl Facts {
                 *proto = joined;
                 Ok(())
             }
-            other => Err(format!("a prototype replaced by {other:?}")),
+            other => {
+                if !self.clashed.contains(&class) {
+                    self.clashed.push(class);
+                }
+                Err(format!("a prototype replaced by {other:?}"))
+            }
         }
     }
 

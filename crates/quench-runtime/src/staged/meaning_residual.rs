@@ -49,6 +49,12 @@ pub fn is_call_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_call()
 }
 
+/// Whether `instruction` is a call that forwards its caller's `arguments` (`f.apply(t, arguments)`), as the staged call
+/// rows read it (`meaning_dispatch::forwarding_call`).
+pub fn is_forwarding_call_opcode(instruction: WideInstruction) -> bool {
+    super::meaning_dispatch::forwarding_call(instruction)
+}
+
 /// Whether `instruction` is a `Construct` record.
 pub fn is_construct_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_construct()
