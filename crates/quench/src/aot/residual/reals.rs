@@ -160,7 +160,7 @@ pub(super) fn unit_factor(
     };
     let source = operands[other];
     let identity = NumberOperation::Unary { destination, source, operation: NumberUnary::Plus, domain };
-    Some((identity, kinds[other].clone()))
+    Some((identity, *kinds[other]))
 }
 
 /// The int32 range ToInt32 of a kind lies in: an int32's own range, or the truncations of a binary64 interval's ends

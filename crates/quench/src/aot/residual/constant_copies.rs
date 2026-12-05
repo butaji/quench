@@ -85,7 +85,7 @@ fn passed_constants(
         .map(|at| {
             state
                 .get(usize::from(window.base + at))
-                .cloned()
+                .copied()
                 .unwrap_or(Val::Top)
         })
         .collect();
