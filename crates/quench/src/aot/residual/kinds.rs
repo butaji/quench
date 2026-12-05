@@ -1254,22 +1254,33 @@ fn analyze_bodies(
         }
         if !changed {
             declines.verdict()?;
-            super::stdin_lines::confined(program, &bodies, &functions, &facts)?;
-            super::regions::mark_regions(&bodies, &mut functions, &facts);
-            let tagged = super::union::tagged(&functions, &facts);
-            let closure_tags = closure_tags(&functions, &facts)?;
-            return Ok(Analysis {
-                entry,
-                bodies,
-                functions,
-                facts,
-                tagged,
-                closure_tags,
-            });
+            return settled(program, entry, bodies, functions, facts);
         }
     }
     declines.verdict()?;
     Err("the kinds did not settle".into())
+}
+
+/// The analysis of kinds that settled with no decline: the stdin confinement checked, regions marked and tags read.
+fn settled(
+    program: &ResidualProgram,
+    entry: u32,
+    bodies: super::bodies::Bodies,
+    mut functions: Vec<Option<FunctionKinds>>,
+    facts: super::heap::Facts,
+) -> Result<Analysis, String> {
+    super::stdin_lines::confined(program, &bodies, &functions, &facts)?;
+    super::regions::mark_regions(&bodies, &mut functions, &facts);
+    let tagged = super::union::tagged(&functions, &facts);
+    let closure_tags = closure_tags(&functions, &facts)?;
+    Ok(Analysis {
+        entry,
+        bodies,
+        functions,
+        facts,
+        tagged,
+        closure_tags,
+    })
 }
 
 /// The functions a solve has reached and the round that last reached a new one: the late rounds
@@ -1322,28 +1333,43 @@ fn solve_round(
             continue;
         }
         let first = out.calls.len();
-        let mut solved = match solve((program, bodies), index, current, functions, facts, out) {
-            Ok(solved) => solved,
+        match solve((program, bodies), index, current, functions, facts, out) {
+            Ok(solved) => {
+                let solved = widened_answer(current, solved);
+                let calls = out.calls[first..].to_vec();
+                keep_solve(reuse, (index, facts, bodies), current, &solved, calls);
+                functions[index] = Some(solved);
+            }
             // The calls it made before the decline stay: their callees are solved too, so a decline
             // in a caller hides none in its callees.
-            Err(reason) => {
-                declines.note(index, reason);
-                continue;
-            }
-        };
-        // A late round widens what a function answers against its last answer, as it widens its joins: a recursion
-        // whose result grows a step a round (`1 + f(tail)`) would otherwise never settle.
-        if LATE_WIDENING.with(std::cell::Cell::get) {
-            solved.returns = current.returns.join(&solved.returns);
-            solved.throws = current.throws.join(&solved.throws);
+            Err(reason) => declines.note(index, reason),
         }
-        // The solve read the signatures as they stood before its own: a change of its own is one it did not read.
-        let signed = (&solved.returns, &solved.throws) != (&current.returns, &current.throws);
-        reuse.keep(index, (facts, bodies.captures(index as u32)), &solved, out.calls[first..].to_vec());
-        if signed {
-            reuse.signature_changed(index);
-        }
-        functions[index] = Some(solved);
+    }
+}
+
+/// A late round widens what a function answers against its last answer, as it widens its joins: a recursion whose
+/// result grows a step a round (`1 + f(tail)`) would otherwise never settle.
+fn widened_answer(current: &FunctionKinds, mut solved: FunctionKinds) -> FunctionKinds {
+    if LATE_WIDENING.with(std::cell::Cell::get) {
+        solved.returns = current.returns.join(&solved.returns);
+        solved.throws = current.throws.join(&solved.throws);
+    }
+    solved
+}
+
+/// Tells `reuse` of a solve and its `calls`. The solve read the signatures as they stood before its own: a change
+/// of its own is one it did not read.
+fn keep_solve(
+    reuse: &mut super::reuse::Reuse,
+    (index, facts, bodies): (usize, &super::heap::Facts, &super::bodies::Bodies),
+    current: &FunctionKinds,
+    solved: &FunctionKinds,
+    calls: Vec<Call>,
+) {
+    let signed = (&solved.returns, &solved.throws) != (&current.returns, &current.throws);
+    reuse.keep(index, (facts, bodies.captures(index as u32)), solved, calls);
+    if signed {
+        reuse.signature_changed(index);
     }
 }
 
