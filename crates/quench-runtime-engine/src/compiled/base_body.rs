@@ -98,7 +98,7 @@ pub(super) unsafe extern "C" fn constant_step(
         let (code, program, registers) = unsafe { (&*(*cx).code, (*cx).program, (*cx).registers) };
         let body = code.function(crate::dispatch_fast::running_function_in_lane(cx) as usize);
         let instruction = body.widened(body.code[call_pc as usize]);
-        let loaded = quench_runtime::staged::meaning_facts::denotes_load_const(instruction)
+        let loaded = quench_runtime::staged::meaning_facts::is_load_const_instruction(instruction)
             && instruction.result_flags() == 0;
         // SAFETY: the VM is the running lane's.
         match loaded

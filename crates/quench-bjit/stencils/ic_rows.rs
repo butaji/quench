@@ -47,7 +47,8 @@ use crate::places::deliver_number;
 use crate::places::{DEST, LEFT, Places, finish_chained, site_object};
 use crate::places_property::{Callout, planned_frame};
 use crate::stage::StencilStage;
-use crate::staged::ic::{self, IcOp, step_field_read_of, step_field_set_of};
+use crate::staged::ic::{self, IcOp};
+use crate::staged::stencil_rows::{step_field_read_of, step_field_set_of};
 use crate::staged::ic_flat::own_field_flat;
 use crate::staged::object::{Form, direct_object_record, object_record_at};
 

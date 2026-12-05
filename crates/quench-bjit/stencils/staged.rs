@@ -224,6 +224,9 @@ mod element_frame;
 #[path = "../../quench-runtime/src/staged/element_rows.rs"]
 pub(crate) mod element_rows;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/stencil_rows.rs"]
+pub(crate) mod stencil_rows;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/heap.rs"]
 mod heap;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]

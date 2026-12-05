@@ -68,7 +68,7 @@ use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
 use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense, entry_typed, typed_kind};
 use crate::stage::StencilStage;
 pub(crate) use crate::stage::stage_site;
-use crate::staged::element_rows::{
+use crate::staged::stencil_rows::{
     step_array_append_of, step_array_length_of, step_direct_array_of, step_element_read_of,
     step_element_write_of, step_typed_length_of,
 };

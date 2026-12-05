@@ -14,7 +14,7 @@ use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
 use crate::places::{DEST, LEFT, Places, settle, site_object, tagged_place};
 use crate::places_property::{Callout, HeldRead, PlannedPlaces, planned_frame};
 use crate::stage::StencilStage;
-use crate::staged::ic::{step_field_read_of, step_host_read_of, step_host_store_of};
+use crate::staged::stencil_rows::{step_field_read_of, step_host_read_of, step_host_store_of};
 use crate::staged::{Constant, Operation, Step, op_kind, step_of};
 use crate::words::{FIRST_TAG, HOLE_FOURTH, LAST_HOLE, hole, hole64, is_int};
 

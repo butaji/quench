@@ -323,7 +323,7 @@ fn named_row(
     pc: u32,
     instruction: WideInstruction,
 ) -> Option<Decoded> {
-    use quench_runtime::staged::meaning_facts::{denotes_binary, is_get_field_operation};
+    use quench_runtime::staged::meaning_facts::{is_binary_instruction, is_get_field_operation};
     let operation = staged_of(instruction);
     // A Binary with a Number constant operand has no staged row (the staged binary takes registers only), so the
     // membership row takes the meaning alone.
@@ -332,7 +332,7 @@ fn named_row(
         && !instruction.writes_current_this()
     {
         field_row(region, facts, known, pc, instruction)
-    } else if denotes_binary(instruction) {
+    } else if is_binary_instruction(instruction) {
         membership_row(known, pc, instruction, instruction.result_register())
     } else if instruction
         .op()

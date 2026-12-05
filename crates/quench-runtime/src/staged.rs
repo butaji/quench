@@ -114,6 +114,8 @@ pub(crate) mod frame_arm;
 pub mod meaning;
 pub(crate) mod meaning_dispatch;
 pub mod meaning_facts;
+mod meaning_instructions;
+mod meaning_parts;
 pub mod meaning_fast;
 pub mod meaning_residual;
 pub use callout::{CallOut, OperandValues};
