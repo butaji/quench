@@ -8,6 +8,8 @@ const ROOT_TOP_BIT: u32 = 0x0020_0000;
 const LOW_WORD_TO_HIGH_SHIFT: u32 = 11;
 /// The left shift that pairs with `LOW_WORD_TO_HIGH_SHIFT`: the bits that stay in the low word.
 const LOW_WORD_LEFT_SHIFT: u32 = u32::BITS - LOW_WORD_TO_HIGH_SHIFT;
+/// The step that carries an inexact root's low word up by one unit of its last place.
+const ROUND_UP_STEP: u32 = 2;
 
 /// The restoring-method state: the root bits `q`/`q1`, the running square `[s0, s1]` and the
 /// remainder `[ix0, ix1]`, the last two as 64-bit values split into words.
@@ -98,7 +100,9 @@ fn normalize_root(mut ix0: u32, mut ix1: u32) -> (u32, u32, i32) {
     m -= EXP_BIAS;
     ix0 = (ix0 & HIGH_MANTISSA_MASK as u32) | HIDDEN_BIT as u32;
     if (m & 1) != 0 {
-        ix0 = ix0.wrapping_add(ix0).wrapping_add((ix1 & WORD_SIGN) >> (u32::BITS - 1));
+        ix0 = ix0
+            .wrapping_add(ix0)
+            .wrapping_add((ix1 & WORD_SIGN) >> (u32::BITS - 1));
         ix1 = ix1.wrapping_add(ix1);
     }
     (ix0, ix1, m >> 1)
@@ -160,7 +164,7 @@ fn round_root(mut q: u32, mut q1: u32) -> (u32, u32) {
             if q1 == u32::MAX - 1 {
                 q += 1;
             }
-            q1 = q1.wrapping_add(2);
+            q1 = q1.wrapping_add(ROUND_UP_STEP);
         } else {
             q1 = q1.wrapping_add(q1 & 1);
         }

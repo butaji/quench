@@ -68,9 +68,8 @@ impl<M: RegexpMachine> Emit<'_, M> {
     /// The code a resume frame continues at: `sp` is the popped frame's address.
     pub(super) fn resume(&mut self, resume: Resume) {
         let frame = self.top();
-        let flags = self.flags;
-        let first = self.b.raw_load(Lane::I64, flags, frame, FIRST_OPERAND);
-        let second = self.b.raw_load(Lane::I64, flags, frame, SECOND_OPERAND);
+        let first = self.b.raw_load(Lane::I64, self.flags, frame, FIRST_OPERAND);
+        let second = self.b.raw_load(Lane::I64, self.flags, frame, SECOND_OPERAND);
         // A repeat's frame names the repeat; the shared row resumes after it.
         let entry = match resume {
             Resume::Choice(pc) => Resumed::Choice {
@@ -82,36 +81,42 @@ impl<M: RegexpMachine> Emit<'_, M> {
                 floor: first,
                 position: second,
             },
-            Resume::Lazy(pc) => {
-                let Inst::UnitRepeat { test, .. } = self.plan.insts[pc as usize] else {
-                    unreachable!("a lazy frame names a repeat")
-                };
-                Resumed::Lazy {
-                    pc: pc + 1,
-                    test,
-                    ceiling: first,
-                    position: second,
-                }
-            }
+            Resume::Lazy(pc) => Resumed::Lazy {
+                pc: pc + 1,
+                test: self.repeat_test(pc),
+                ceiling: first,
+                position: second,
+            },
             Resume::GreedyBack(pc) => Resumed::GreedyBack {
                 pc: pc + 1,
                 ceiling: first,
                 position: second,
             },
-            Resume::LazyBack(pc) => {
-                let Inst::UnitRepeatBack { test, .. } = self.plan.insts[pc as usize] else {
-                    unreachable!("a backward lazy frame names a backward repeat")
-                };
-                Resumed::LazyBack {
-                    pc: pc + 1,
-                    test,
-                    floor: first,
-                    position: second,
-                }
-            }
+            Resume::LazyBack(pc) => Resumed::LazyBack {
+                pc: pc + 1,
+                test: self.back_repeat_test(pc),
+                floor: first,
+                position: second,
+            },
             Resume::LookFail(pc) => return self.look_failed(pc, first),
         };
         let step = m::resume(self, entry);
         self.finish_step(step);
+    }
+
+    /// The unit test of the forward repeat at `pc`, which a lazy frame names.
+    fn repeat_test(&self, pc: u32) -> UnitTest {
+        let Inst::UnitRepeat { test, .. } = self.plan.insts[pc as usize] else {
+            unreachable!("a lazy frame names a repeat")
+        };
+        test
+    }
+
+    /// The unit test of the backward repeat at `pc`, which a backward lazy frame names.
+    fn back_repeat_test(&self, pc: u32) -> UnitTest {
+        let Inst::UnitRepeatBack { test, .. } = self.plan.insts[pc as usize] else {
+            unreachable!("a backward lazy frame names a backward repeat")
+        };
+        test
     }
 }

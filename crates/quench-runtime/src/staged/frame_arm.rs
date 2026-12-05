@@ -69,7 +69,8 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
     }
 }
 
-/// `frame_arm` past its local, jump and field rows: the arithmetic, index, control and call rows.
+/// `frame_arm` past its local, jump and field rows: the arithmetic and index rows, then the
+/// control and call rows.
 // HAND-WRITTEN [dispatches per opcode or row]
 // Why: maps arithmetic, field, index and call opcodes to frame arms by hand.
 // Delete by: the staged rows should carry their frame arm; a staged table lookup replaces this match.
@@ -82,6 +83,16 @@ const fn frame_arm_past_fields(op: Op) -> FrameArm {
         Op::SetIndex => FrameArm::SetIndex,
         Op::IncDec => FrameArm::IncDec,
         Op::ToNumeric => FrameArm::ToNumeric,
+        _ => frame_arm_control(op),
+    }
+}
+
+/// `frame_arm` of the jump, return and call rows; every other opcode is `Other`.
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: maps the jump, return and call opcodes to frame arms by hand.
+// Delete by: the staged control rows should carry their frame arm; a staged table lookup replaces this match.
+const fn frame_arm_control(op: Op) -> FrameArm {
+    match op {
         Op::Jump => FrameArm::Jump,
         Op::Return => FrameArm::Return,
         Op::Call => FrameArm::Call,

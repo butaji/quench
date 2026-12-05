@@ -19,66 +19,6 @@ pub fn word_bytes(index: u16) -> u64 {
     u64::from(u32::from(index) * WORD_BYTES)
 }
 
-/// The arguments a call passes, where the caller's registers hold them.
-#[derive(Clone, Copy)]
-pub enum Passed<'a, W> {
-    /// `count` consecutive words at `arguments`.
-    Window { arguments: W, count: u16 },
-    /// The words of the caller's file at `file` that the register numbers `registers` name, in order.
-    List { file: W, registers: &'a [u16] },
-}
-
-impl<W> Passed<'_, W> {
-    /// How many arguments are passed.
-    pub(crate) fn count(&self) -> usize {
-        match self {
-            Self::Window { count, .. } => usize::from(*count),
-            Self::List { registers, .. } => registers.len(),
-        }
-    }
-}
-
-/// `fill_window` as one store per register of the window: the prefix, the arguments the window
-/// holds room for, then `undefined`.
-#[inline(always)]
-pub fn fill_by_rows<S: Stage + ?Sized>(
-    stage: &mut S,
-    top: S::Word,
-    undefined: S::Word,
-    prefix: &[u64],
-    passed: Passed<'_, S::Word>,
-    registers: u16,
-) {
-    let mut next = 0_u16;
-    for bits in prefix.iter().take(usize::from(registers)) {
-        let value = stage.constant(*bits);
-        stage.store_u64(Region::Frame.mutable(), top, word_offset(next), value);
-        next += 1;
-    }
-    for index in 0..passed.count().min(usize::from(registers - next)) {
-        let value = match passed {
-            Passed::Window { arguments, .. } => stage.load_u64(
-                Region::Frame.mutable(),
-                arguments,
-                word_offset(index as u16),
-            ),
-            Passed::List { file, registers } => {
-                stage.load_u64(Region::Frame.mutable(), file, word_offset(registers[index]))
-            }
-        };
-        stage.store_u64(Region::Frame.mutable(), top, word_offset(next), value);
-        next += 1;
-    }
-    for register in next..registers {
-        stage.store_u64(
-            Region::Frame.mutable(),
-            top,
-            word_offset(register),
-            undefined,
-        );
-    }
-}
-
 /// The record space whose barrier a store consults (`Stage::store_gate`): an ordinary object's, or
 /// a function record's, whose own properties are an `Object` at `NATIVE_FUNCTION_LAYOUT.object_offset`.
 /// The two spaces share one block layout, so the gate's reading is one implementation that differs
@@ -514,31 +454,6 @@ pub trait Stage: crate::projection::Sealed {
     {
         super::object::walk_prototypes(self, records, object, target, max_depth)
     }
-}
-
-/// The process tables an operation addresses from a base.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Table {
-    /// The property arena's values, where a flat object's run starts at its position.
-    PropertyValues,
-    /// The object layout table (`heap::layouts`): a record's header words at its layout id
-    /// times eight. Entries never change once written.
-    Layouts,
-}
-
-/// The words an ahead image's loader resolves for a prototype method read, by its holder guard
-/// key (`ic::IcOp::HolderConstant`): proven when the image links, retired by the prototype-value
-/// watch of the holder's exact shape (`heap::subscribe_prototype_values`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImageWord {
-    /// The prototype link (`ProtoLink::bits`) of the holder: the receivers whose prototype it is.
-    HolderLink,
-    /// The value the holder's slot holds at link.
-    HolderValue,
-    /// The layout id (`ProtoLink::arena_layout`) of the objects a construction makes, by a field
-    /// guard key: one compare of a record's own word with it proves the exact shape, the plain
-    /// arena run and the prototype link (`ic::IcOp::GuardFormed` of an `ic::SYMBOLIC_SHAPE` id).
-    Layout,
 }
 
 /// `Stage::loop_words` on a stage that runs its rows (machine words, `bool` conditions: the

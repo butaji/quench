@@ -263,17 +263,33 @@ fn result_sign(hx: i32, yisint: i32) -> Option<f64> {
 fn huge_exponent_result(w: PowWords, s: f64) -> Option<f64> {
     if w.iy > Y_OVER_2_64_HIGH {
         if w.ix <= BELOW_ONE_HIGH {
-            return Some(if w.hy < 0 { POW_HUGE * POW_HUGE } else { TINY * TINY });
+            return Some(if w.hy < 0 {
+                POW_HUGE * POW_HUGE
+            } else {
+                TINY * TINY
+            });
         }
         if w.ix >= ONE_HIGH {
-            return Some(if w.hy > 0 { POW_HUGE * POW_HUGE } else { TINY * TINY });
+            return Some(if w.hy > 0 {
+                POW_HUGE * POW_HUGE
+            } else {
+                TINY * TINY
+            });
         }
     }
     if w.ix < BELOW_ONE_HIGH {
-        return Some(if w.hy < 0 { s * POW_HUGE * POW_HUGE } else { s * TINY * TINY });
+        return Some(if w.hy < 0 {
+            s * POW_HUGE * POW_HUGE
+        } else {
+            s * TINY * TINY
+        });
     }
     if w.ix > ONE_HIGH {
-        return Some(if w.hy > 0 { s * POW_HUGE * POW_HUGE } else { s * TINY * TINY });
+        return Some(if w.hy > 0 {
+            s * POW_HUGE * POW_HUGE
+        } else {
+            s * TINY * TINY
+        });
     }
     None
 }
