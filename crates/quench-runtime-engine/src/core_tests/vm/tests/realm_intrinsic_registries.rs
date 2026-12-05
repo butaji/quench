@@ -50,22 +50,12 @@ fn realm_lexical_state_follows_the_active_global_and_stays_rooted() {
     let second_global = vm.object();
     vm.realm.globals = first_global;
     let first_binding = vm.intern_atom("firstRealmBinding");
-    vm.realm.global_lexical_declarations.insert(first_binding);
-    vm.realm
-        .global_lexical_bindings
-        .insert(first_binding, Value::number(1.0));
+    declare_global_lexical(&mut vm, first_binding, 1.0);
 
     assert_eq!(vm.switch_realm_global(second_global), first_global);
-    assert!(
-        !vm.realm
-            .global_lexical_declarations
-            .contains(&first_binding)
-    );
+    assert_global_lexical_absent(&vm, first_binding);
     let second_binding = vm.intern_atom("secondRealmBinding");
-    vm.realm.global_lexical_declarations.insert(second_binding);
-    vm.realm
-        .global_lexical_bindings
-        .insert(second_binding, Value::number(2.0));
+    declare_global_lexical(&mut vm, second_binding, 2.0);
 
     let program = Engine::specialize("print(0);", "realm-switch.js").unwrap();
     vm.collect_now(&program);
@@ -73,170 +63,135 @@ fn realm_lexical_state_follows_the_active_global_and_stays_rooted() {
     assert!(vm.heap.is_live(second_global));
 
     assert_eq!(vm.switch_realm_global(first_global), second_global);
-    assert!(
-        vm.realm
-            .global_lexical_declarations
-            .contains(&first_binding)
-    );
-    assert_eq!(
-        vm.realm.global_lexical_bindings.get(&first_binding),
-        Some(&Value::number(1.0))
-    );
-    assert!(
-        !vm.realm
-            .global_lexical_declarations
-            .contains(&second_binding)
-    );
+    assert_global_lexical_bound(&vm, first_binding, 1.0);
+    assert_global_lexical_absent(&vm, second_binding);
 
     vm.switch_realm_global(second_global);
-    assert!(
-        vm.realm
-            .global_lexical_declarations
-            .contains(&second_binding)
-    );
+    assert_global_lexical_bound(&vm, second_binding, 2.0);
+}
+
+/// Declares a lexical binding in the active realm's global scope with its initial value.
+fn declare_global_lexical(vm: &mut Vm, binding: quench_runtime::bytecode::Atom, value: f64) {
+    vm.realm.global_lexical_declarations.insert(binding);
+    vm.realm
+        .global_lexical_bindings
+        .insert(binding, Value::number(value));
+}
+
+fn assert_global_lexical_bound(vm: &Vm, binding: quench_runtime::bytecode::Atom, value: f64) {
+    assert!(vm.realm.global_lexical_declarations.contains(&binding));
     assert_eq!(
-        vm.realm.global_lexical_bindings.get(&second_binding),
-        Some(&Value::number(2.0))
+        vm.realm.global_lexical_bindings.get(&binding),
+        Some(&Value::number(value))
     );
+}
+
+fn assert_global_lexical_absent(vm: &Vm, binding: quench_runtime::bytecode::Atom) {
+    assert!(!vm.realm.global_lexical_declarations.contains(&binding));
+}
+
+/// The intrinsic objects one realm registers in the engine's realm registries.
+#[derive(Clone, Copy)]
+struct RealmIntrinsicObjects {
+    global: Value,
+    error_prototype: Value,
+    iterator_prototype: Value,
+    regexp_constructor: Value,
+    regexp_prototype: Value,
+    segmenter_prototype: Value,
+}
+
+impl RealmIntrinsicObjects {
+    fn new(vm: &mut Vm) -> Self {
+        Self {
+            global: vm.object(),
+            error_prototype: vm.object(),
+            iterator_prototype: vm.object(),
+            regexp_constructor: vm.object(),
+            regexp_prototype: vm.object(),
+            segmenter_prototype: vm.object(),
+        }
+    }
+
+    fn objects(self) -> [Value; 6] {
+        [
+            self.global,
+            self.error_prototype,
+            self.iterator_prototype,
+            self.regexp_constructor,
+            self.regexp_prototype,
+            self.segmenter_prototype,
+        ]
+    }
+
+    fn register(self, vm: &mut Vm) {
+        let intrinsics = &mut vm.realm.intrinsics;
+        intrinsics
+            .builtin_prototypes
+            .insert((self.global, Native::TypeError), self.error_prototype);
+        intrinsics.iterator_prototypes.insert(
+            self.global,
+            IteratorRealmPrototypes {
+                helper: self.iterator_prototype,
+                wrapper: self.iterator_prototype,
+                generator: self.iterator_prototype,
+                async_generator: self.iterator_prototype,
+            },
+        );
+        intrinsics.regexp_intrinsics.insert(
+            self.global,
+            RegExpIntrinsics::new(self.regexp_constructor, self.regexp_prototype),
+        );
+        intrinsics
+            .intl_segmenter_prototypes
+            .insert(self.global, self.segmenter_prototype);
+    }
+
+    fn assert_registered(self, vm: &Vm) {
+        let intrinsics = &vm.realm.intrinsics;
+        assert_eq!(
+            intrinsics
+                .builtin_prototypes
+                .get(&(self.global, Native::TypeError)),
+            Some(&self.error_prototype)
+        );
+        assert_eq!(
+            intrinsics
+                .iterator_prototypes
+                .get(&self.global)
+                .map(|prototypes| prototypes.generator),
+            Some(self.iterator_prototype)
+        );
+        assert_eq!(
+            intrinsics
+                .regexp_intrinsics
+                .get(&self.global)
+                .map(|regexp| (regexp.constructor, regexp.prototype)),
+            Some((self.regexp_constructor, self.regexp_prototype))
+        );
+        assert_eq!(
+            intrinsics.intl_segmenter_prototypes.get(&self.global),
+            Some(&self.segmenter_prototype)
+        );
+    }
 }
 
 #[test]
 fn realm_intrinsic_registries_keep_each_realm_rooted() {
     let mut vm = Vm::new(TestHost::default());
-    let first_global = vm.object();
-    let second_global = vm.object();
-    let first_error_prototype = vm.object();
-    let second_error_prototype = vm.object();
-    let first_iterator_prototype = vm.object();
-    let second_iterator_prototype = vm.object();
-    let first_regexp_constructor = vm.object();
-    let first_regexp_prototype = vm.object();
-    let second_regexp_constructor = vm.object();
-    let second_regexp_prototype = vm.object();
-    let first_segmenter_prototype = vm.object();
-    let second_segmenter_prototype = vm.object();
-    vm.realm
-        .intrinsics
-        .builtin_prototypes
-        .insert((first_global, Native::TypeError), first_error_prototype);
-    vm.realm
-        .intrinsics
-        .builtin_prototypes
-        .insert((second_global, Native::TypeError), second_error_prototype);
-    vm.realm.intrinsics.iterator_prototypes.insert(
-        first_global,
-        IteratorRealmPrototypes {
-            helper: first_iterator_prototype,
-            wrapper: first_iterator_prototype,
-            generator: first_iterator_prototype,
-            async_generator: first_iterator_prototype,
-        },
-    );
-    vm.realm.intrinsics.regexp_intrinsics.insert(
-        first_global,
-        RegExpIntrinsics::new(first_regexp_constructor, first_regexp_prototype),
-    );
-    vm.realm.intrinsics.regexp_intrinsics.insert(
-        second_global,
-        RegExpIntrinsics::new(second_regexp_constructor, second_regexp_prototype),
-    );
-    vm.realm
-        .intrinsics
-        .intl_segmenter_prototypes
-        .insert(first_global, first_segmenter_prototype);
-    vm.realm
-        .intrinsics
-        .intl_segmenter_prototypes
-        .insert(second_global, second_segmenter_prototype);
-    vm.realm.intrinsics.iterator_prototypes.insert(
-        second_global,
-        IteratorRealmPrototypes {
-            helper: second_iterator_prototype,
-            wrapper: second_iterator_prototype,
-            generator: second_iterator_prototype,
-            async_generator: second_iterator_prototype,
-        },
-    );
+    let first = RealmIntrinsicObjects::new(&mut vm);
+    let second = RealmIntrinsicObjects::new(&mut vm);
+    first.register(&mut vm);
+    second.register(&mut vm);
 
     let program = Engine::specialize("print(0);", "realm-intrinsics.js").unwrap();
     vm.collect_now(&program);
 
-    for object in [
-        first_global,
-        second_global,
-        first_error_prototype,
-        second_error_prototype,
-        first_iterator_prototype,
-        second_iterator_prototype,
-        first_regexp_constructor,
-        first_regexp_prototype,
-        second_regexp_constructor,
-        second_regexp_prototype,
-        first_segmenter_prototype,
-        second_segmenter_prototype,
-    ] {
+    for object in first.objects().into_iter().chain(second.objects()) {
         assert!(vm.heap.is_live(object));
     }
-    assert_eq!(
-        vm.realm
-            .intrinsics
-            .builtin_prototypes
-            .get(&(first_global, Native::TypeError)),
-        Some(&first_error_prototype)
-    );
-    assert_eq!(
-        vm.realm
-            .intrinsics
-            .builtin_prototypes
-            .get(&(second_global, Native::TypeError)),
-        Some(&second_error_prototype)
-    );
-    assert_eq!(
-        vm.realm
-            .intrinsics
-            .iterator_prototypes
-            .get(&first_global)
-            .map(|prototypes| prototypes.generator),
-        Some(first_iterator_prototype)
-    );
-    assert_eq!(
-        vm.realm
-            .intrinsics
-            .iterator_prototypes
-            .get(&second_global)
-            .map(|prototypes| prototypes.generator),
-        Some(second_iterator_prototype)
-    );
-    assert_eq!(
-        vm.realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&first_global)
-            .map(|intrinsics| (intrinsics.constructor, intrinsics.prototype)),
-        Some((first_regexp_constructor, first_regexp_prototype))
-    );
-    assert_eq!(
-        vm.realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&second_global)
-            .map(|intrinsics| (intrinsics.constructor, intrinsics.prototype)),
-        Some((second_regexp_constructor, second_regexp_prototype))
-    );
-    assert_eq!(
-        vm.realm
-            .intrinsics
-            .intl_segmenter_prototypes
-            .get(&first_global),
-        Some(&first_segmenter_prototype)
-    );
-    assert_eq!(
-        vm.realm
-            .intrinsics
-            .intl_segmenter_prototypes
-            .get(&second_global),
-        Some(&second_segmenter_prototype)
-    );
+    first.assert_registered(&vm);
+    second.assert_registered(&vm);
 }
 
 /// The guest source of `primitive_intrinsic_prototypes_survive_global_replacement_realms_and_collection`.

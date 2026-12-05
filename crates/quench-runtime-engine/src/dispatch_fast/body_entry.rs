@@ -34,21 +34,7 @@ pub(super) fn activate_in_lane(
     // activation): the keeping activation holds them after the registers. A callee no legacy
     // reflection observes is passed its parameters alone, as its frame would keep them.
     if argc > target.params && (!target.drops_extra_arguments() || target.forwards()) {
-        // A call keeping every value it was passed, a rest body's array aside, takes the plain
-        // push with the values after its registers.
-        if !constructs && target.entry != CallEntry::Gathers {
-            return activate_keeping_window_in_lane::<true>(cx, r, ip, target, arguments, this);
-        }
-        return activate_keeping_in_lane::<true>(
-            cx,
-            r,
-            ip,
-            target,
-            ActivationArguments::Window(arguments),
-            this,
-            constructs,
-            None,
-        );
+        return activate_keeping_form_in_lane(cx, r, ip, target, arguments, this, constructs);
     }
     if !activation_room_in_lane(vm, target) {
         return Err(script_call_frame_in_lane(ip, usize::from(target.room)));
@@ -65,6 +51,35 @@ pub(super) fn activate_in_lane(
         this,
         constructs,
     ))
+}
+
+/// `activate_in_lane`'s keeping form, for a call passed more values than its target keeps as parameters: a call
+/// keeping every value it was passed, a rest body's array aside, takes the plain push with the values after
+/// its registers.
+#[cold]
+#[inline(never)]
+fn activate_keeping_form_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    arguments: u16,
+    this: Value,
+    constructs: bool,
+) -> Result<(Registers, Ip), Ip> {
+    if !constructs && target.entry != CallEntry::Gathers {
+        return activate_keeping_window_in_lane::<true>(cx, r, ip, target, arguments, this);
+    }
+    activate_keeping_in_lane::<true>(
+        cx,
+        r,
+        ip,
+        target,
+        ActivationArguments::Window(arguments),
+        this,
+        constructs,
+        None,
+    )
 }
 
 /// Whether the lane stack takes `target`'s activation: capacity, the guest-call budget and
@@ -110,6 +125,22 @@ pub(super) fn tier_prologue_resumed(
     {
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
+    tier_prologue_entry(cx, r, view, (function, params), own, base)
+}
+
+/// `tier_prologue_resumed` past its counted hit: a function of a program with a loaded AOT image enters the
+/// image's body at its first entry; any other enters its tier (`tier_direct_in_lane`, `tier_enter_in_lane`).
+#[cold]
+#[inline(never)]
+fn tier_prologue_entry(
+    cx: *mut LaneContext,
+    r: Registers,
+    view: Carried,
+    (function, params): (u32, usize),
+    own: Option<&LaneView>,
+    base: Ip,
+) -> Resumed {
+    let vm = unsafe { vm(cx) };
     // A function of a program with a loaded AOT image enters the image's body at its first entry.
     // SAFETY: the prologue is this record, written when the tier claimed the function (`claim_for_tier`).
     if let Some(own) = own

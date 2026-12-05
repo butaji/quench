@@ -2,10 +2,31 @@
 
 use super::*;
 
-#[test]
-fn serialized_multi_result_bundles_trace_raw_scalars_and_guard_scalar_entry_effects() {
-    const TAG_COLLISION_TEST_BITS: u64 = 0x7ffc_1234_5678_9abc;
-    let signature = quench_runtime::WasmSignature {
+const TAG_COLLISION_TEST_BITS: u64 = 0x7ffc_1234_5678_9abc;
+
+/// Writes `program` to a temporary binary named for `kind` and reads back the decoded copy.
+fn reload_through_binary(program: &ResidualProgram, kind: &str) -> ResidualProgram {
+    let path = std::env::temp_dir().join(format!("quench-{kind}-owner-{}.qbc", std::process::id()));
+    program.write_binary(&path).unwrap();
+    let decoded = ResidualProgram::read_binary(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    decoded
+}
+
+/// The memory of `instance`: slot 0 of its environment.
+fn instance_memory(vm: &Vm, instance: &quench_runtime::WasmInstance) -> Value {
+    vm.heap
+        .environment_slot(instance_environment(vm, instance), 0)
+        .unwrap()
+}
+
+fn instance_environment(vm: &Vm, instance: &quench_runtime::WasmInstance) -> Value {
+    vm.root_value(instance.environment).unwrap()
+}
+
+/// The `(i64, f64, v128)` signature shared by both bundle functions.
+fn bundle_signature() -> quench_runtime::WasmSignature {
+    quench_runtime::WasmSignature {
         params: vec![
             quench_runtime::WasmType::I64,
             quench_runtime::WasmType::F64,
@@ -16,8 +37,13 @@ fn serialized_multi_result_bundles_trace_raw_scalars_and_guard_scalar_entry_effe
             quench_runtime::WasmType::F64,
             quench_runtime::WasmType::V128,
         ],
-    };
-    let mut function = quench_runtime::Engine::lower_wasm_module_with_globals(
+    }
+}
+
+/// Function 0 returns its three arguments after storing them to the global; function 1
+/// calls function 0 with its arguments.
+fn lower_bundle_owners(signature: &quench_runtime::WasmSignature) -> quench_runtime::WasmFunction {
+    quench_runtime::Engine::lower_wasm_module_with_globals(
         "bundle-owners",
         1,
         [
@@ -42,31 +68,33 @@ fn serialized_multi_result_bundles_trace_raw_scalars_and_guard_scalar_entry_effe
             ],
         ]
         .into_iter()
-        .map(|operators| quench_runtime::WasmFunctionBody {
-            ty: quench_runtime::WasmCallableType::Embedded(signature.clone()),
-            locals: vec![],
-            operators: operators.into_iter().map(Ok),
-        }),
+        .map(|operators| embedded_body(signature.clone(), operators)),
         &quench_runtime::WasmTypes::default(),
         &[quench_runtime::WasmGlobal {
             initial: quench_runtime::WasmValue::I32(0).into(),
             mutable: true,
         }],
     )
-    .unwrap();
-    let path = std::env::temp_dir().join(format!("quench-multi-owner-{}.qbc", std::process::id()));
-    function.module.program.write_binary(&path).unwrap();
-    let decoded = ResidualProgram::read_binary(&path).unwrap();
-    std::fs::remove_file(path).unwrap();
-    function.module.program = Rc::new(decoded);
-    let values = [
+    .unwrap()
+}
+
+/// The arguments of the bundle call, each carrying the tag-collision bits.
+fn bundle_values() -> [quench_runtime::WasmValue; 3] {
+    [
         quench_runtime::WasmValue::I64(TAG_COLLISION_TEST_BITS as i64),
         quench_runtime::WasmValue::F64(TAG_COLLISION_TEST_BITS),
         quench_runtime::WasmValue::V128(
             u128::from(TAG_COLLISION_TEST_BITS)
                 | (u128::from(TAG_COLLISION_TEST_BITS) << u64::BITS),
         ),
-    ];
+    ]
+}
+
+#[test]
+fn serialized_multi_result_bundles_trace_raw_scalars_and_guard_scalar_entry_effects() {
+    let mut function = lower_bundle_owners(&bundle_signature());
+    function.module.program = Rc::new(reload_through_binary(&function.module.program, "multi"));
+    let values = bundle_values();
     let mut vm = Vm::new(quench_runtime::SystemHost);
     let instance = vm.instantiate_wasm(&function).unwrap();
     assert!(vm.invoke_wasm(&instance, 1, &values).is_err());
@@ -95,46 +123,49 @@ fn serialized_multi_result_bundles_trace_raw_scalars_and_guard_scalar_entry_effe
     assert!(vm.release_root(root));
 }
 
-#[test]
-fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
-    const TAG_COLLISION_TEST_BITS: u64 = 0x7ffc_1234_5678_9abc;
+/// Two bodies over one memory: a 64-bit atomic store and load, and a grow.
+fn memory_owner_bodies() -> [quench_runtime::WasmFunctionBody<
+    std::vec::IntoIter<Result<Operator<'static>, wasmparser::BinaryReaderError>>,
+>; 2] {
     let memarg = wasmparser::MemArg {
         align: 0,
         max_align: 3,
         offset: 0,
         memory: 0,
     };
-    let mut module = quench_runtime::Engine::lower_wasm_module_with_state(
+    let i64_unary = || quench_runtime::WasmSignature {
+        params: vec![quench_runtime::WasmType::I64],
+        results: vec![quench_runtime::WasmType::I64],
+    };
+    [
+        embedded_body(
+            i64_unary(),
+            vec![
+                Operator::I64Const { value: 0 },
+                Operator::LocalGet { local_index: 0 },
+                Operator::I64AtomicStore { memarg },
+                Operator::I64Const { value: 0 },
+                Operator::I64AtomicLoad { memarg },
+                Operator::End,
+            ],
+        ),
+        embedded_body(
+            i64_unary(),
+            vec![
+                Operator::LocalGet { local_index: 0 },
+                Operator::MemoryGrow { mem: 0 },
+                Operator::End,
+            ],
+        ),
+    ]
+}
+
+/// A module whose memory owners are instantiated independently: one 64-bit memory that
+/// may grow to two pages, holding the tag-collision bits in a data segment.
+fn lower_memory_owners_module() -> quench_runtime::WasmModule {
+    quench_runtime::Engine::lower_wasm_module_with_state(
         "memory-owners",
-        [
-            (
-                vec![quench_runtime::WasmType::I64],
-                vec![quench_runtime::WasmType::I64],
-                vec![
-                    Operator::I64Const { value: 0 },
-                    Operator::LocalGet { local_index: 0 },
-                    Operator::I64AtomicStore { memarg },
-                    Operator::I64Const { value: 0 },
-                    Operator::I64AtomicLoad { memarg },
-                    Operator::End,
-                ],
-            ),
-            (
-                vec![quench_runtime::WasmType::I64],
-                vec![quench_runtime::WasmType::I64],
-                vec![
-                    Operator::LocalGet { local_index: 0 },
-                    Operator::MemoryGrow { mem: 0 },
-                    Operator::End,
-                ],
-            ),
-        ]
-        .into_iter()
-        .map(|(params, results, operators)| quench_runtime::WasmFunctionBody {
-            ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature { params, results }),
-            locals: vec![],
-            operators: operators.into_iter().map(Ok),
-        }),
+        memory_owner_bodies(),
         &quench_runtime::WasmTypes::default(),
         &[],
         &[quench_runtime::WasmMemory {
@@ -155,12 +186,12 @@ fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
             bytes: Rc::new(TAG_COLLISION_TEST_BITS.to_le_bytes().to_vec()),
         }],
     )
-    .unwrap();
-    let path = std::env::temp_dir().join(format!("quench-memory-owner-{}.qbc", std::process::id()));
-    module.program.write_binary(&path).unwrap();
-    module.program = Rc::new(ResidualProgram::read_binary(&path).unwrap());
-    std::fs::remove_file(path).unwrap();
-    let mut invalid = (*module.program).clone();
+    .unwrap()
+}
+
+/// Asserts that a memory address whose constant is no longer an integer fails validation.
+fn assert_corrupt_memory_address_fails_validation(program: &ResidualProgram) {
+    let mut invalid = program.clone();
     let address = invalid
         .function(0)
         .code
@@ -170,16 +201,18 @@ fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
         .unwrap();
     invalid.constants[address.constant_index()] = quench_runtime::bytecode::Constant::Number(0.0);
     assert!(invalid.validate().is_err());
+}
+
+#[test]
+fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
+    let mut module = lower_memory_owners_module();
+    module.program = Rc::new(reload_through_binary(&module.program, "memory"));
+    assert_corrupt_memory_address_fails_validation(&module.program);
     let mut vm = Vm::new(quench_runtime::SystemHost);
     let first = vm.instantiate_wasm_module(&module).unwrap();
     let second = vm.instantiate_wasm_module(&module).unwrap();
-    let memory = |vm: &Vm, instance: &quench_runtime::WasmInstance| {
-        vm.heap
-            .environment_slot(vm.root_value(instance.environment).unwrap(), 0)
-            .unwrap()
-    };
-    let first_memory = memory(&vm, &first);
-    let second_memory = memory(&vm, &second);
+    let first_memory = instance_memory(&vm, &first);
+    let second_memory = instance_memory(&vm, &second);
     assert_ne!(first_memory, second_memory);
     while !vm.heap.should_collect() {
         vm.heap.alloc(Cell::WasmBits64(TAG_COLLISION_TEST_BITS));
@@ -192,12 +225,40 @@ fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
     assert!(vm.heap.is_live(first_memory));
     assert!(vm.heap.is_live(second_memory));
     assert!(vm.release_root(third.environment));
+    assert_first_instance_stores_and_grows_its_own_memory(
+        &mut vm,
+        &module,
+        &first,
+        first_memory,
+        second_memory,
+    );
+    assert_released_first_instance_drops_its_memory(
+        &mut vm,
+        &module,
+        &first,
+        first_memory,
+        second_memory,
+    );
+}
+
+/// Asserts that the first instance's store and grow change its own memory only, and
+/// that the second instance's bytes stay as they were.
+fn assert_first_instance_stores_and_grows_its_own_memory(
+    vm: &mut Vm,
+    module: &quench_runtime::WasmModule,
+    first: &quench_runtime::WasmInstance,
+    first_memory: Value,
+    second_memory: Value,
+) {
     assert!(
-        vm.execute_wasm(&module.function(0).unwrap(), &[quench_runtime::WasmValue::I64(0)])
-            .is_err()
+        vm.execute_wasm(
+            &module.function(0).unwrap(),
+            &[quench_runtime::WasmValue::I64(0)]
+        )
+        .is_err()
     );
     assert_eq!(
-        vm.invoke_wasm(&first, 0, &[quench_runtime::WasmValue::I64(-1)])
+        vm.invoke_wasm(first, 0, &[quench_runtime::WasmValue::I64(-1)])
             .unwrap(),
         Some(quench_runtime::WasmValue::I64(-1))
     );
@@ -207,7 +268,7 @@ fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
         TAG_COLLISION_TEST_BITS.to_le_bytes()
     );
     assert_eq!(
-        vm.invoke_wasm(&first, 1, &[quench_runtime::WasmValue::I64(1)])
+        vm.invoke_wasm(first, 1, &[quench_runtime::WasmValue::I64(1)])
             .unwrap(),
         Some(quench_runtime::WasmValue::I64(1))
     );
@@ -220,15 +281,26 @@ fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
         vm.wasm_memory_bytes(second_memory).unwrap().len(),
         quench_runtime::wasm::memory::WASM_PAGE_BYTES
     );
+}
+
+/// Asserts that a foreign VM cannot call the first instance, and that releasing its root
+/// frees its memory while the second instance's memory stays live.
+fn assert_released_first_instance_drops_its_memory(
+    vm: &mut Vm,
+    module: &quench_runtime::WasmModule,
+    first: &quench_runtime::WasmInstance,
+    first_memory: Value,
+    second_memory: Value,
+) {
     let mut foreign = Vm::new(quench_runtime::SystemHost);
     assert!(
         foreign
-            .invoke_wasm(&first, 1, &[quench_runtime::WasmValue::I64(0)])
+            .invoke_wasm(first, 1, &[quench_runtime::WasmValue::I64(0)])
             .is_err()
     );
     assert!(vm.release_root(first.environment));
     assert!(
-        vm.invoke_wasm(&first, 1, &[quench_runtime::WasmValue::I64(0)])
+        vm.invoke_wasm(first, 1, &[quench_runtime::WasmValue::I64(0)])
             .is_err()
     );
     vm.collect_now(module.residual());
@@ -237,39 +309,42 @@ fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
     assert!(vm.frames.is_empty());
 }
 
-#[test]
-fn serialized_bulk_bindings_share_immutable_facts_and_drop_only_the_instance_owner() {
-    const TAG_COLLISION_TEST_BITS: u64 = 0x7ffc_1234_5678_9abc;
-    let mut module = quench_runtime::Engine::lower_wasm_module_with_state(
-        "segment-owners",
-        [
-            (
-                vec![quench_runtime::WasmType::I32; 3],
-                vec![
-                    Operator::LocalGet { local_index: 0 },
-                    Operator::LocalGet { local_index: 1 },
-                    Operator::LocalGet { local_index: 2 },
-                    Operator::MemoryInit {
-                        data_index: 0,
-                        mem: 0,
-                    },
-                    Operator::End,
-                ],
-            ),
-            (
-                vec![],
-                vec![Operator::DataDrop { data_index: 0 }, Operator::End],
-            ),
-        ]
-        .into_iter()
-        .map(|(params, operators)| quench_runtime::WasmFunctionBody {
-            ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
-                params,
+/// Two bodies over one passive data segment: a `memory.init` of three arguments, and a
+/// `data.drop`.
+fn segment_owner_bodies() -> [quench_runtime::WasmFunctionBody<
+    std::vec::IntoIter<Result<Operator<'static>, wasmparser::BinaryReaderError>>,
+>; 2] {
+    [
+        embedded_body(
+            quench_runtime::WasmSignature {
+                params: vec![quench_runtime::WasmType::I32; 3],
                 results: vec![],
-            }),
-            locals: vec![],
-            operators: operators.into_iter().map(Ok),
-        }),
+            },
+            vec![
+                Operator::LocalGet { local_index: 0 },
+                Operator::LocalGet { local_index: 1 },
+                Operator::LocalGet { local_index: 2 },
+                Operator::MemoryInit {
+                    data_index: 0,
+                    mem: 0,
+                },
+                Operator::End,
+            ],
+        ),
+        embedded_body(
+            quench_runtime::WasmSignature {
+                params: vec![],
+                results: vec![],
+            },
+            vec![Operator::DataDrop { data_index: 0 }, Operator::End],
+        ),
+    ]
+}
+
+fn lower_segment_owners_module() -> quench_runtime::WasmModule {
+    quench_runtime::Engine::lower_wasm_module_with_state(
+        "segment-owners",
+        segment_owner_bodies(),
         &quench_runtime::WasmTypes::default(),
         &[],
         &[quench_runtime::WasmMemory {
@@ -287,24 +362,20 @@ fn serialized_bulk_bindings_share_immutable_facts_and_drop_only_the_instance_own
             bytes: Rc::new(TAG_COLLISION_TEST_BITS.to_le_bytes().to_vec()),
         }],
     )
-    .unwrap();
-    let path =
-        std::env::temp_dir().join(format!("quench-segment-owner-{}.qbc", std::process::id()));
-    module.program.write_binary(&path).unwrap();
-    module.program = Rc::new(ResidualProgram::read_binary(&path).unwrap());
-    std::fs::remove_file(path).unwrap();
+    .unwrap()
+}
+
+#[test]
+fn serialized_bulk_bindings_share_immutable_facts_and_drop_only_the_instance_owner() {
+    let mut module = lower_segment_owners_module();
+    module.program = Rc::new(reload_through_binary(&module.program, "segment"));
     let mut vm = Vm::new(quench_runtime::SystemHost);
     let first = vm.instantiate_wasm_module(&module).unwrap();
     let second = vm.instantiate_wasm_module(&module).unwrap();
-    let environment =
-        |vm: &Vm, instance: &quench_runtime::WasmInstance| vm.root_value(instance.environment).unwrap();
-    let memory = vm
-        .heap
-        .environment_slot(environment(&vm, &first), 0)
-        .unwrap();
+    let memory = instance_memory(&vm, &first);
     let data = vm
         .heap
-        .environment_slot(environment(&vm, &first), 1)
+        .environment_slot(instance_environment(&vm, &first), 1)
         .unwrap();
     assert_eq!(Rc::strong_count(&module.data[0].bytes), 3);
     assert!(
@@ -331,7 +402,8 @@ fn serialized_bulk_bindings_share_immutable_facts_and_drop_only_the_instance_own
     vm.collect_now(module.residual());
     assert_eq!(Rc::strong_count(&module.data[0].bytes), 2);
     assert_eq!(
-        vm.heap.environment_slot(environment(&vm, &first), 1),
+        vm.heap
+            .environment_slot(instance_environment(&vm, &first), 1),
         Some(Value::UNDEFINED)
     );
     vm.invoke_wasm(

@@ -21,51 +21,57 @@ fn proxy_introspection_roots_release_after_nested_validation() {
     }
 }
 
+const PROTOTYPE_PHASES: &[&str] = &[
+    "success",
+    "getter",
+    "trap",
+    "extensible",
+    "target-prototype",
+    "fallback",
+    "revoke-fallback",
+    "invalid-trap",
+    "invalid-result",
+    "mismatch",
+    "revoked",
+    "sealed",
+];
+
+const DESCRIPTOR_PHASES: &[&str] = &[
+    "success",
+    "key",
+    "getter",
+    "trap",
+    "target-descriptor",
+    "extensible",
+    "descriptor-value",
+    "fallback",
+    "revoke-fallback",
+    "invalid-trap",
+    "invalid-result",
+    "mismatch",
+    "revoked",
+    "hide-absent",
+    "hide-present",
+    "hide-frozen",
+];
+
+const EXTENSIBLE_PHASES: &[&str] = &[
+    "success",
+    "getter",
+    "trap",
+    "extensible",
+    "fallback",
+    "revoke-fallback",
+    "invalid-trap",
+    "mismatch",
+    "revoked",
+];
+
 fn introspection_phases(operation: &str) -> &'static [&'static str] {
     match operation {
-        "prototype" => &[
-            "success",
-            "getter",
-            "trap",
-            "extensible",
-            "target-prototype",
-            "fallback",
-            "revoke-fallback",
-            "invalid-trap",
-            "invalid-result",
-            "mismatch",
-            "revoked",
-            "sealed",
-        ],
-        "descriptor" => &[
-            "success",
-            "key",
-            "getter",
-            "trap",
-            "target-descriptor",
-            "extensible",
-            "descriptor-value",
-            "fallback",
-            "revoke-fallback",
-            "invalid-trap",
-            "invalid-result",
-            "mismatch",
-            "revoked",
-            "hide-absent",
-            "hide-present",
-            "hide-frozen",
-        ],
-        _ => &[
-            "success",
-            "getter",
-            "trap",
-            "extensible",
-            "fallback",
-            "revoke-fallback",
-            "invalid-trap",
-            "mismatch",
-            "revoked",
-        ],
+        "prototype" => PROTOTYPE_PHASES,
+        "descriptor" => DESCRIPTOR_PHASES,
+        _ => EXTENSIBLE_PHASES,
     }
 }
 

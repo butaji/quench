@@ -74,23 +74,24 @@ fn assert_released_root_import_is_rejected(
     vm.collect_now(imported.residual());
 }
 
+/// A tag of type zero imported from the owner's `tag` export.
+fn imported_owner_tag() -> quench_runtime::WasmTag {
+    quench_runtime::WasmTag {
+        ty: 0,
+        import: Some(quench_runtime::WasmImportName {
+            index: 0,
+            module: "owner".into(),
+            name: "tag".into(),
+        }),
+    }
+}
+
 #[test]
 fn tag_import_roots_transfer_identity_without_retaining_exporter_environment() {
     let types = tag_owner_types();
     let exported = lower_tag_owner(&types, &[owned_tag(0), owned_tag(0)]).unwrap();
     assert_undeclarable_tags_are_rejected(&types);
-    let imported = lower_tag_owner(
-        &types,
-        &[quench_runtime::WasmTag {
-            ty: 0,
-            import: Some(quench_runtime::WasmImportName {
-                index: 0,
-                module: "owner".into(),
-                name: "tag".into(),
-            }),
-        }],
-    )
-    .unwrap();
+    let imported = lower_tag_owner(&types, &[imported_owner_tag()]).unwrap();
     let mut vm = Vm::new(quench_runtime::SystemHost);
     let owner = vm.instantiate_wasm_module(&exported).unwrap();
     let owner_env = vm.root_value(owner.environment).unwrap();

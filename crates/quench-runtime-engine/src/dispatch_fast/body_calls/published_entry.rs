@@ -26,19 +26,10 @@ pub(crate) fn enter_published_body(
         own.release_from_tier();
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
-    // A body a lifecycle edge retired gives its prologue back and warms again.
-    // The cell's body is borrowed: its publication wrote it there once, and the view pins it while the run
-    // lasts (`cell_method`); only a body the cell does not hold is leased from the view.
     let mut leased = None;
-    let method: &crate::compiled::LaneMethod = match own.cell_method() {
-        Some(method) => method,
-        None => match own.body_view_in_lane() {
-            Some(method) => &*leased.insert(method),
-            None => {
-                own.settle_retired_body();
-                return Resumed::At(r, base, Carried::script_in(cx, view));
-            }
-        },
+    let Some(method) = entry_method(own, &mut leased) else {
+        own.settle_retired_body();
+        return Resumed::At(r, base, Carried::script_in(cx, view));
     };
     // A body whose rows write past the frame's registers runs where the frame's storage reaches them.
     let reaches = frame_reaches_in_lane(cx, method.caller_registers(), method.frame_reach());
@@ -56,6 +47,22 @@ pub(crate) fn enter_published_body(
     // A frame entered while another body runs keeps that body's entry words (`run_nested_lane_method`).
     let left = run_entry_body(cx, vm, method, (program, code), r, receiver, captures);
     body_concluded_in_lane(cx, r, ip, own, method, left, function)
+}
+
+/// The body `own` is entered with, or `None` where its view holds none: the cell's body, borrowed (its publication
+/// wrote it there once, and the view pins it while the run lasts, `cell_method`), else one leased from the view
+/// into `leased`. A body a lifecycle edge retired gives its prologue back and warms again.
+fn entry_method<'a>(
+    own: &'a LaneView,
+    leased: &'a mut Option<std::rc::Rc<crate::compiled::LaneMethod>>,
+) -> Option<&'a crate::compiled::LaneMethod> {
+    match own.cell_method() {
+        Some(method) => Some(method),
+        None => {
+            let method = own.body_view_in_lane()?;
+            Some(&**leased.insert(method))
+        }
+    }
 }
 
 /// Whether `own`'s entry finds no body and the AOT image's body for `function` declines to be specialized

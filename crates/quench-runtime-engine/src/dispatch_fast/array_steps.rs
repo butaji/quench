@@ -5,10 +5,10 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::staged::array_iteration::{self as step_rules, Kind};
-#[cfg(test)]
-pub(crate) mod tests;
 #[path = "array_steps/steps.rs"]
 mod steps;
+#[cfg(test)]
+pub(crate) mod tests;
 pub(crate) use steps::{
     array_step_returned, step_array_iteration_in_lane, step_array_iteration_in_place_in_lane,
 };
@@ -179,29 +179,44 @@ pub(crate) fn begin_array_iteration_in_lane(
             Some(iteration.completion()),
         ));
     };
-    if let Some(element) = lane_dense_element(vm, receiver, index) {
-        // SAFETY: the running lane's context.
-        let caller_base = unsafe { (*cx).base };
-        let step = LaneArrayStep {
-            iteration,
-            element,
-            index,
-            entry,
-            to_body: false,
-            header: shape.header,
-            caller_base,
-        };
-        if let Some(start) = push_array_step_in_lane(cx, &shape, step) {
-            // SAFETY: the entry made the callback's registers the context's.
-            return Some(Resumed::At(
-                unsafe { (*cx).registers },
-                start,
-                Carried::script(cx),
-            ));
-        }
+    if let Some(element) = lane_dense_element(vm, receiver, index)
+        && let Some(resumed) = push_first_step_in_lane(cx, &shape, entry, iteration, element, index)
+    {
+        return Some(resumed);
     }
     iteration.visited -= 1;
     Some(resume_array_iteration_in_lane(cx, ip, iteration, false))
+}
+
+/// `begin_array_iteration_in_lane`'s first callback, for the element at `index`: its step pushed
+/// (`push_array_step_in_lane`) and entered. `None`, which changes nothing, where the lane stack
+/// lacks room.
+fn push_first_step_in_lane(
+    cx: *mut LaneContext,
+    shape: &PreparedShape,
+    entry: PreparedEntry,
+    iteration: quench_runtime::vm::array_indexed::ArrayIteration,
+    element: Value,
+    index: usize,
+) -> Option<Resumed> {
+    // SAFETY: the running lane's context.
+    let caller_base = unsafe { (*cx).base };
+    let step = LaneArrayStep {
+        iteration,
+        element,
+        index,
+        entry,
+        to_body: false,
+        header: shape.header,
+        caller_base,
+    };
+    let start = push_array_step_in_lane(cx, shape, step)?;
+    // SAFETY: the entry made the callback's registers the context's.
+    Some(Resumed::At(
+        unsafe { (*cx).registers },
+        start,
+        Carried::script(cx),
+    ))
 }
 
 /// `begin_array_iteration_in_lane`'s setup: the iteration, with a reducer's accumulator, and
@@ -237,15 +252,25 @@ fn array_iteration_setup_in_lane(
     )?;
     let mut iteration = vm.fresh_array_iteration(native, receiver, callback, this_arg, length)?;
     note_allocation(vm);
-    // A reducer without an initial value starts from its first element, which a dense
-    // array holds present; anything else leaves the call to the native.
     if step_rules::takes_accumulator(Kind::of(native)) {
-        iteration.result = match args.get(1) {
-            Some(initial) => *initial,
-            None => lane_dense_element(vm, receiver, iteration.advance()?)?,
-        };
+        seed_reducer_result(vm, &mut iteration, receiver, args)?;
     }
     Some((iteration, shape, entry))
+}
+
+/// A reducer's accumulator: its initial value, or without one its first element, which a dense
+/// array holds present; anything else leaves the call to the native (`None`).
+fn seed_reducer_result(
+    vm: &Vm,
+    iteration: &mut quench_runtime::vm::array_indexed::ArrayIteration,
+    receiver: Value,
+    args: &[Value],
+) -> Option<()> {
+    iteration.result = match args.get(1) {
+        Some(initial) => *initial,
+        None => lane_dense_element(vm, receiver, iteration.advance()?)?,
+    };
+    Some(())
 }
 
 /// The array `receiver` names: a direct array's record, found inline as
@@ -390,4 +415,3 @@ pub(crate) fn body_array_iteration_in_lane(
     });
     Some(body_calls::finish_array_iteration(cx, start))
 }
-

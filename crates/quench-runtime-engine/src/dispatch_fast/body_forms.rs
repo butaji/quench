@@ -75,17 +75,8 @@ impl<'a> BodyCall<'a> {
             {
                 site
             }
-            _ => {
-                let body = code.function(function as usize);
-                let site = Invocation::of(
-                    body.widened(body.code[call_pc as usize]),
-                    DecodeContext::of(code),
-                )?;
-                unsafe {
-                    (*cx).body_site = Some((std::ptr::from_ref(code), function, call_pc, site))
-                };
-                site
-            }
+            // SAFETY: as `at`.
+            _ => unsafe { decode_body_site(cx, code, function, call_pc) }?,
         };
         let list = match site.arguments {
             Arguments::List(list) => list.registers(&code.method_arguments),
@@ -251,10 +242,28 @@ impl<'a> BodyCall<'a> {
         this: Value,
         constructs: bool,
     ) -> (Registers, Ip) {
+        let window = self.fill_listed_window(cx, target);
+        enter_window_in_lane::<false, false>(
+            cx,
+            self.registers,
+            self.ip,
+            target,
+            window,
+            self.argc(),
+            this,
+            constructs,
+            None,
+            None,
+        )
+    }
+
+    /// The window at the lane stack's top that a list's call fills with its listed registers, which the
+    /// stack's top then covers: the target's registers and the context words.
+    fn fill_listed_window(&self, cx: *mut LaneContext, target: &ScriptCallTarget) -> Registers {
         let stack = &mut unsafe { vm(cx) }.lane_stack;
         // SAFETY: capacity holds the window's admitted room (`ScriptCallTarget::room`); the listed
         // registers are the caller's, outside it; each slot is written before the length covers it.
-        let window = unsafe {
+        unsafe {
             let top = stack.values.top();
             let listed = Passed::List {
                 file: self.registers.0 as u64,
@@ -271,20 +280,31 @@ impl<'a> BodyCall<'a> {
                 top.add(usize::from(target.registers) + quench_runtime::vm::lane_values::CONTEXT),
             );
             Registers(top)
-        };
-        enter_window_in_lane::<false, false>(
-            cx,
-            self.registers,
-            self.ip,
-            target,
-            window,
-            self.argc(),
-            this,
-            constructs,
-            None,
-            None,
-        )
+        }
     }
+}
+
+/// The call form of the record at `call_pc` of `function`, decoded for the running body and kept as the
+/// run's `body_site` (`BodyCall::at`'s miss); `None` for a form no row runs.
+///
+/// # Safety
+/// As `BodyCall::at`: `cx` is the running lane's context.
+#[cold]
+#[inline(never)]
+unsafe fn decode_body_site(
+    cx: *mut LaneContext,
+    code: &ResidualProgram,
+    function: u32,
+    call_pc: u64,
+) -> Option<Invocation> {
+    let body = code.function(function as usize);
+    let site = Invocation::of(
+        body.widened(body.code[call_pc as usize]),
+        DecodeContext::of(code),
+    )?;
+    // SAFETY: the context is the running lane's.
+    unsafe { (*cx).body_site = Some((std::ptr::from_ref(code), function, call_pc, site)) };
+    Some(site)
 }
 
 /// The function a known call names (`Callee::Known`), the callee its site linked: the cached

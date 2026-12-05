@@ -181,7 +181,7 @@ fn assert_next_entry_compiles_the_whole_module(
 
 #[test]
 fn compiled_wasm_selective_tiering_promotes_a_hot_fast_call_known() {
-    let module = lower_fast_call_known_module(hot_fast_call_loop_root());
+    let module = lower_fast_call_known_module(root_hot_loop_operators());
     assert_loop_root_calls_known_callee_one(&module);
     let function = module.select_function(0).unwrap();
     let mut vm = Vm::new(quench_runtime::SystemHost);
@@ -212,31 +212,6 @@ fn compiled_wasm_selective_tiering_promotes_a_hot_fast_call_known() {
     // The threshold call enters native code, and the remaining calls in
     // the same loop are routed back through the general native path.
     assert_eq!(tier.native_entries(1), Some(9));
-}
-
-/// A root that adds `Call` of function 1 to a counter-driven loop, 40 times.
-fn hot_fast_call_loop_root() -> Vec<Operator<'static>> {
-    vec![
-        Operator::I32Const { value: 40 },
-        Operator::LocalSet { local_index: 0 },
-        Operator::I32Const { value: 0 },
-        Operator::LocalSet { local_index: 1 },
-        Operator::Loop {
-            blockty: wasmparser::BlockType::Empty,
-        },
-        Operator::LocalGet { local_index: 1 },
-        Operator::Call { function_index: 1 },
-        Operator::I32Add,
-        Operator::LocalSet { local_index: 1 },
-        Operator::LocalGet { local_index: 0 },
-        Operator::I32Const { value: -1 },
-        Operator::I32Add,
-        Operator::LocalTee { local_index: 0 },
-        Operator::BrIf { relative_depth: 0 },
-        Operator::End,
-        Operator::LocalGet { local_index: 1 },
-        Operator::End,
-    ]
 }
 
 /// Asserts that the root of `module` (function 0) calls function 1 as a known callee.

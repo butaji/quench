@@ -46,11 +46,7 @@ fn property_copy_operands_source(phase: &str) -> String {
 }
 
 fn call_operands(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -> Vec<Value> {
-    let atom = vm.intern_atom("operands");
-    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-    let operands = vm
-        .call_value(program, factory, Value::UNDEFINED, &[])
-        .unwrap();
+    let operands = call_global(vm, program, "operands", &[]);
     vm.heap
         .array_elements(operands)
         .map(|elements| elements.to_vec())

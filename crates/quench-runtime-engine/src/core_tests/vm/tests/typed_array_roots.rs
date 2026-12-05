@@ -53,7 +53,10 @@ const INITIALIZATION_SOURCES: [(&str, bool); 8] = [
 
 #[test]
 fn typed_initialization_roots_release_after_iterator_and_conversion_errors() {
-    for compile in [Engine::specialize as Compile, Engine::specialize_unspecialized] {
+    for compile in [
+        Engine::specialize as Compile,
+        Engine::specialize_unspecialized,
+    ] {
         for (name, kind) in [
             ("Uint8Array", TypedArrayKind::Uint8),
             ("BigInt64Array", TypedArrayKind::BigInt64),
@@ -104,7 +107,10 @@ fn initialization_case(
 
 #[test]
 fn typed_fill_and_assignment_roots_release_after_coercion() {
-    for compile in [Engine::specialize as Compile, Engine::specialize_unspecialized] {
+    for compile in [
+        Engine::specialize as Compile,
+        Engine::specialize_unspecialized,
+    ] {
         for constructor in ["Uint8Array", "BigInt64Array", "BigUint64Array"] {
             let element = if constructor == "Uint8Array" {
                 "7"
@@ -177,7 +183,10 @@ fn set_case(compile: Compile, constructor: &str, element: &str, fails: bool) {
 
 #[test]
 fn typed_sort_snapshot_roots_release_after_comparator_errors() {
-    for compile in [Engine::specialize as Compile, Engine::specialize_unspecialized] {
+    for compile in [
+        Engine::specialize as Compile,
+        Engine::specialize_unspecialized,
+    ] {
         for constructor in ["Uint8Array", "BigInt64Array", "BigUint64Array"] {
             for (comparator, fails) in [
                 ("undefined", false),
@@ -213,9 +222,8 @@ fn sort_snapshot_case(
     } else {
         "[3n, 1n, 2n]"
     };
-    let source = format!(
-        "var source = new {constructor}({values}); var comparator = {comparator};"
-    );
+    let source =
+        format!("var source = new {constructor}({values}); var comparator = {comparator};");
     let program = compile(&source, "typed-sort-roots.js").unwrap();
     vm.execute(&program).unwrap();
     let source_atom = vm.intern_atom("source");
@@ -240,7 +248,10 @@ fn sort_snapshot_case(
 
 #[test]
 fn completed_typed_array_iterators_release_source_and_backing() {
-    for compile in [Engine::specialize as Compile, Engine::specialize_unspecialized] {
+    for compile in [
+        Engine::specialize as Compile,
+        Engine::specialize_unspecialized,
+    ] {
         for native in [
             Native::Uint8ArrayKeys,
             Native::Uint8ArrayValues,

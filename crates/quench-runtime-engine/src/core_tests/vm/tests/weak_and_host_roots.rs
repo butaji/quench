@@ -1,6 +1,7 @@
 //! VM regressions: weak and host roots.
 
 use super::*;
+use quench_runtime::ResidualProgram;
 
 #[test]
 fn closures_share_on_demand_function_source_and_program_roots_it() {
@@ -133,17 +134,19 @@ fn alloc_registry_with_token(vm: &mut Vm) -> (Value, Value, Value) {
     let token = vm.heap.alloc_object(Vm::empty_object(Value::NULL));
     let target_handle = vm.heap.weak_handle(target).unwrap();
     let token_handle = vm.heap.weak_handle(token).unwrap();
-    let registry = vm.heap.alloc(quench_runtime::heap::Cell::FinalizationRegistry {
-        object: Box::new(Vm::empty_object(Value::NULL)),
-        callback: Value::UNDEFINED,
-        entries: Box::new(quench_runtime::heap::FinalizationEntries(vec![
-            quench_runtime::heap::FinalizationEntry {
-                target: target_handle,
-                held: Value::number(1.0),
-                token: Some(token_handle),
-            },
-        ])),
-    });
+    let registry = vm
+        .heap
+        .alloc(quench_runtime::heap::Cell::FinalizationRegistry {
+            object: Box::new(Vm::empty_object(Value::NULL)),
+            callback: Value::UNDEFINED,
+            entries: Box::new(quench_runtime::heap::FinalizationEntries(vec![
+                quench_runtime::heap::FinalizationEntry {
+                    target: target_handle,
+                    held: Value::number(1.0),
+                    token: Some(token_handle),
+                },
+            ])),
+        });
     (target, token, registry)
 }
 
@@ -283,4 +286,3 @@ fn escaped_function_outlives_script_owner(vm: &mut Vm, program: &ResidualProgram
     vm.collect_now(program);
     assert_eq!(vm.programs.live_count(), before);
 }
-

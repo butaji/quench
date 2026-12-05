@@ -91,7 +91,10 @@ fn fallback_replacement(all: bool, kind: &str) -> &'static str {
 
 #[test]
 fn string_replace_protocol_roots_receiver_search_and_replacement() {
-    for compile in [Engine::specialize as Compile, Engine::specialize_unspecialized] {
+    for compile in [
+        Engine::specialize as Compile,
+        Engine::specialize_unspecialized,
+    ] {
         for (all, phases) in [
             (false, &["method", "call"][..]),
             (
@@ -142,7 +145,10 @@ fn replace_protocol_case(compile: Compile, all: bool, phase: &str, abrupt: bool)
 
 #[test]
 fn string_replace_fallback_roots_conversions_and_repeated_callback_input() {
-    for compile in [Engine::specialize as Compile, Engine::specialize_unspecialized] {
+    for compile in [
+        Engine::specialize as Compile,
+        Engine::specialize_unspecialized,
+    ] {
         for all in [false, true] {
             for kind in ["template", "empty", "nonempty"] {
                 let phases = if kind == "template" {
@@ -195,7 +201,10 @@ fn replace_fallback_case(compile: Compile, all: bool, kind: &str, phase: &str, a
 
 #[test]
 fn string_split_roots_protocol_and_conversion_inputs() {
-    for compile in [Engine::specialize as Compile, Engine::specialize_unspecialized] {
+    for compile in [
+        Engine::specialize as Compile,
+        Engine::specialize_unspecialized,
+    ] {
         for (custom, phases) in [
             (true, &["method", "call"][..]),
             (false, &["method", "input", "limit", "separator"][..]),

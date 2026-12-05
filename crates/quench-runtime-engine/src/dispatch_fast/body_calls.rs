@@ -132,20 +132,8 @@ pub(crate) unsafe fn body_call_status(context: u64, call_pc: u64) -> (u64, bool)
     // innermost native frame's caller state where one stands (any depth, not only the top).
     vm.link_natives(cx);
     super::leaf_calls::materialize_running_leaf_in_lane(cx);
-    let (status, in_place) = if vm.lane_stack.top_native().is_some() {
-        (
-            native_frames::in_innermost_frame(cx, || unsafe { body_call_in_lane(cx, call_pc) }),
-            false,
-        )
-    } else {
-        // No native frame stands: `in_innermost_frame` would install none, and the call says whether a
-        // native answered it in place.
-        // SAFETY: the caller's contract.
-        match unsafe { BodyCall::at(cx, call_pc) } {
-            Some(call) => body_call(cx, &call),
-            None => (miss(vm, Miss::Form), false),
-        }
-    };
+    // SAFETY: the caller's contract.
+    let (status, in_place) = unsafe { body_call_in_frame(cx, call_pc) };
     // SAFETY: `context` is the running lane's.
     unsafe { refresh_body_bases(context) };
     let vm = unsafe { self::vm(cx) };
@@ -156,6 +144,26 @@ pub(crate) unsafe fn body_call_status(context: u64, call_pc: u64) -> (u64, bool)
     }
     note_call_status(cx, "call", call_pc, status);
     (status, in_place)
+}
+
+/// `body_call_status`'s call of the running body: in the innermost native frame where one stands, else
+/// as the body's own call, and whether a native answered it in place.
+///
+/// # Safety
+/// As `body_call_status`.
+unsafe fn body_call_in_frame(cx: *mut LaneContext, call_pc: u64) -> (u64, bool) {
+    if unsafe { vm(cx) }.lane_stack.top_native().is_some() {
+        let status =
+            native_frames::in_innermost_frame(cx, || unsafe { body_call_in_lane(cx, call_pc) });
+        return (status, false);
+    }
+    // No native frame stands: `in_innermost_frame` would install none, and the call says whether a
+    // native answered it in place.
+    // SAFETY: the caller's contract.
+    match unsafe { BodyCall::at(cx, call_pc) } {
+        Some(call) => body_call(cx, &call),
+        None => (miss(unsafe { vm(cx) }, Miss::Form), false),
+    }
 }
 
 /// With `body-leave` tracing, names a body helper's call that did not complete in place.
@@ -290,37 +298,47 @@ fn body_script_call(
     let Some(this) = direct_call_this_in_lane(vm, target, receiver) else {
         return miss(vm, Miss::Receiver);
     };
-    // SAFETY: as `call_read_in_lane`.
     if target.entry.answered_by_read() {
-        // SAFETY: as `call_read_in_lane`.
-        if let Some(value) = unsafe { body_read_answer(cx, call, target, this) } {
-            call.registers.set(call.site.result, value);
-            return LANE_CALL_COMPLETED;
-        }
-        // The read missed (a receiver its layout does not name): the body runs as the registers-only
-        // activation such an entry makes then (`CallEntry::activates_registers_only`), not a leave.
-        let fixed = call.argc() <= target.params.min(FIXED_ARGUMENT_COPIES);
-        let how = quench_runtime::staged::call_body::concrete_activation(
-            target.entry.activates_registers_only(),
-            target.forwards(),
-            fixed,
-            false,
-        );
-        if !how.plain {
-            return miss(vm, Miss::CallReadAnswer);
-        }
-        if !activation_room_in_lane(vm, target) {
-            return miss(vm, Miss::NoActivationRoom);
-        }
-        if let Some(missed) = declined_callee_miss(cx, target) {
-            return missed;
-        }
-        return body_activate_in_lane(cx, call, target, this, false, how);
+        return body_read_call(cx, call, target, this);
     }
     let Some(how) = activation_form(target, call.argc()) else {
         return miss(vm, Miss::EntryNotActivation);
     };
     if how.plain && !activation_room_in_lane(vm, target) {
+        return miss(vm, Miss::NoActivationRoom);
+    }
+    if let Some(missed) = declined_callee_miss(cx, target) {
+        return missed;
+    }
+    body_activate_in_lane(cx, call, target, this, false, how)
+}
+
+/// A body's call of a target whose entry is answered by its read (`answered_by_read`): the read's value
+/// completes the call; a read that missed (a receiver its layout does not name) runs the body as the
+/// registers-only activation such an entry makes then (`CallEntry::activates_registers_only`), not a leave.
+fn body_read_call(
+    cx: *mut LaneContext,
+    call: &BodyCall,
+    target: &ScriptCallTarget,
+    this: Value,
+) -> u64 {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: as `call_read_in_lane`.
+    if let Some(value) = unsafe { body_read_answer(cx, call, target, this) } {
+        call.registers.set(call.site.result, value);
+        return LANE_CALL_COMPLETED;
+    }
+    let fixed = call.argc() <= target.params.min(FIXED_ARGUMENT_COPIES);
+    let how = quench_runtime::staged::call_body::concrete_activation(
+        target.entry.activates_registers_only(),
+        target.forwards(),
+        fixed,
+        false,
+    );
+    if !how.plain {
+        return miss(vm, Miss::CallReadAnswer);
+    }
+    if !activation_room_in_lane(vm, target) {
         return miss(vm, Miss::NoActivationRoom);
     }
     if let Some(missed) = declined_callee_miss(cx, target) {

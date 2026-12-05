@@ -85,8 +85,16 @@ pub(crate) fn admit_register_roles(
 
 /// The tags of a region's registers before its roles pass: the held field paths, the dynamic
 /// arrays, the tagged registers, and the registers the region defines.
-fn tags_of(source: Source<'_>, header_live: Option<RegisterSet>) -> Result<Tags, RegionAnalysisFailure> {
-    let (rooted, paths) = held_paths(source.instructions, source.sites, header_live, source.objects);
+fn tags_of(
+    source: Source<'_>,
+    header_live: Option<RegisterSet>,
+) -> Result<Tags, RegionAnalysisFailure> {
+    let (rooted, paths) = held_paths(
+        source.instructions,
+        source.sites,
+        header_live,
+        source.objects,
+    );
     let dynamic_arrays = dynamic_arrays(source.instructions, &paths, source.header)?;
     let mut tagged = tagged_or_reject(
         source.instructions,
@@ -150,7 +158,8 @@ fn derive_roles(
 ) -> Result<RegionRoles, RegionAnalysisFailure> {
     let held = held_fields(&mut scanned.admission, tags.paths);
     check_scanned(&scanned, source, registers, backedge)?;
-    let identity_branches = identity_branch_map(source.instructions, source.constants, source.header);
+    let identity_branches =
+        identity_branch_map(source.instructions, source.constants, source.header);
     let (numbers, tagged) = register_roles(&scanned.admission);
     let arrays = array_uses(
         &scanned.admission,

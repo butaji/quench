@@ -5,9 +5,6 @@ use crate::compiled::CompiledProgramOps1 as _;
 use crate::compiled::WasmDriverVm as _;
 use crate::compiled::indirect_profile::CompiledProgramOps2 as _;
 
-/// The callers of the indirect call in the artifact cache module: only function 2 makes one.
-const INDIRECT_CALLERS: [bool; 4] = [false, false, true, false];
-
 /// A body of `value` as its only result.
 fn constant_operators(value: i32) -> Vec<Operator<'static>> {
     vec![Operator::I32Const { value }, Operator::End]
@@ -108,6 +105,8 @@ fn assert_artifact_target_unprofiled(
     let env = vm
         .root_value(instance.environment)
         .expect("live Wasm instance environment");
+    // Only function 2 makes the indirect call.
+    let indirect_callers = [false, false, true, false];
     let compiled = vm
         .programs
         .compiled(program)
@@ -115,16 +114,13 @@ fn assert_artifact_target_unprofiled(
         .expect("diagnostic Wasm program");
     assert!(
         compiled
-            .profiled_indirect_targets(vm, program, env, &INDIRECT_CALLERS)
+            .profiled_indirect_targets(vm, program, env, &indirect_callers)
             .is_empty()
     );
 }
 
 /// Asserts that a collected artifact's direct references and call-site counts are retired.
-fn assert_collected_reference_sites_retired(
-    vm: &Vm,
-    module: &quench_runtime::WasmModule,
-) {
+fn assert_collected_reference_sites_retired(vm: &Vm, module: &quench_runtime::WasmModule) {
     let program = vm
         .programs
         .find_shared(&module.program)
@@ -168,22 +164,23 @@ fn compiled_wasm_indirect_call_reuses_artifact_local_native_target() {
     assert_collected_reference_sites_retired(&vm, &module);
 }
 
+/// Function 1 mutates its own table slot and collects while its direct native body is still
+/// active, then returns the old result.
+fn mutating_target_operators() -> Vec<Operator<'static>> {
+    vec![
+        Operator::Call { function_index: 0 },
+        Operator::Drop,
+        Operator::I32Const { value: 42 },
+        Operator::End,
+    ]
+}
+
 /// Function 1 calls the import, function 2 is the replacement, and function 3 calls table entry 0.
-fn reentrant_mutation_module() -> quench_runtime::WasmModule {
+fn reentrant_mutation_module()-> quench_runtime::WasmModule {
     quench_runtime::Engine::lower_wasm_module_with_imports(
         "compiled-indirect-reentrant-mutation-gc",
         [
-            // This target mutates its own table slot and collects while its
-            // direct native body is still active, then returns the old result.
-            embedded_body(
-                i32_result_signature(),
-                vec![
-                    Operator::Call { function_index: 0 },
-                    Operator::Drop,
-                    Operator::I32Const { value: 42 },
-                    Operator::End,
-                ],
-            ),
+            embedded_body(i32_result_signature(), mutating_target_operators()),
             embedded_body(i32_result_signature(), constant_operators(9)),
             embedded_body(i32_result_signature(), indirect_call_operators()),
         ],
@@ -226,7 +223,9 @@ fn instantiate_with_reentrant_import(
     signature: quench_runtime::WasmSignature,
 ) -> quench_runtime::WasmInstance {
     // Reads `WebAssembly`: the lazy namespace installs the prototypes a table's `set` comes from.
-    let bootstrap = quench_runtime::Engine::specialize("void WebAssembly", "jit-indirect-gc-bootstrap.js").unwrap();
+    let bootstrap =
+        quench_runtime::Engine::specialize("void WebAssembly", "jit-indirect-gc-bootstrap.js")
+            .unwrap();
     vm.execute(&bootstrap).unwrap();
     let helper = vm
         .compile_embedding_host_script(
@@ -280,11 +279,7 @@ fn compiled_wasm_indirect_target_roots_across_reentrant_table_mutation_and_gc() 
     let module = reentrant_mutation_module();
     let mut vm = Vm::new(quench_runtime::test_host::TestHost::default().with_test262());
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    let instance = instantiate_with_reentrant_import(
-        &mut vm,
-        &module,
-        i32_result_signature(),
-    );
+    let instance = instantiate_with_reentrant_import(&mut vm, &module, i32_result_signature());
     let (table, replacement) = publish_table_and_replacement(&mut vm, &module, &instance);
 
     let roots_before = vm.heap.root_count_for_test();

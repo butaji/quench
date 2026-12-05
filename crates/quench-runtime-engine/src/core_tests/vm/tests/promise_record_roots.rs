@@ -2,20 +2,21 @@
 
 use super::*;
 
-#[test]
-fn unreachable_promise_callback_and_aggregate_cycles_are_collected() {
-    let mut vm = Vm::new(TestHost::default());
-    let program = Engine::specialize(
-        // A species other than %Promise% keeps a real capability; %Promise% reactions settle
-        // their promise directly.
-        "function make() { var p = new Promise(() => {}), q = new Promise(() => {}), value = {}; q.constructor = { [Symbol.species]: function (executor) { return new Promise(executor); } }; var handler = () => value; return [p, q, p.then(handler), q.then(handler), p.finally(handler), Promise.all([p])]; }",
-        "promise-owner-cycles.js",
-    ).unwrap();
-    vm.execute(&program).unwrap();
+/// The program of `unreachable_promise_callback_and_aggregate_cycles_are_collected`. A species
+/// other than %Promise% keeps a real capability; %Promise% reactions settle their promise directly.
+const PROMISE_OWNER_CYCLES_SOURCE: &str = "function make() { var p = new Promise(() => {}), q = new Promise(() => {}), value = {}; q.constructor = { [Symbol.species]: function (executor) { return new Promise(executor); } }; var handler = () => value; return [p, q, p.then(handler), q.then(handler), p.finally(handler), Promise.all([p])]; }";
+
+/// Runs `make` of `PROMISE_OWNER_CYCLES_SOURCE`, asserting it makes six promises, and returns the
+/// array holding them with every owner-table key that references one of them.
+fn promise_owner_cycles(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+) -> (Value, Vec<Value>) {
+    vm.execute(program).unwrap();
     let name = vm.intern_atom("make");
     let factory = vm.own_property(vm.realm.globals, name).unwrap();
     let values = vm
-        .call_value(&program, factory, Value::UNDEFINED, &[])
+        .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
     let promises: Vec<_> = vm
         .heap
@@ -33,6 +34,15 @@ fn unreachable_promise_callback_and_aggregate_cycles_are_collected() {
         .chain(vm.realm.promise.reaction_capabilities.keys())
         .copied()
         .collect();
+    (values, owners)
+}
+
+#[test]
+fn unreachable_promise_callback_and_aggregate_cycles_are_collected() {
+    let mut vm = Vm::new(TestHost::default());
+    let program =
+        Engine::specialize(PROMISE_OWNER_CYCLES_SOURCE, "promise-owner-cycles.js").unwrap();
+    let (values, owners) = promise_owner_cycles(&mut vm, &program);
     assert!(!vm.realm.promise.finally_handler_callbacks.is_empty());
     assert!(!vm.realm.promise.aggregates.is_empty());
     assert!(!vm.realm.promise.aggregate_jobs.is_empty());
@@ -161,71 +171,85 @@ fn internal_promise_then_handlers_survive_species_reentry_and_release_after_jobs
     assert!(vm.heap.weak_value(weak).is_none());
 }
 
+/// The receivers of `promise_finally_restores_roots_after_each_effect_completion`: each object
+/// literal, whether its `finally` call fails, and whether the handler is callable.
+const FINALLY_RECEIVER_CASES: [(&str, bool, bool); 6] = [
+    (
+        "({get constructor() {$262.gc(); throw 'constructor';}})",
+        true,
+        false,
+    ),
+    ("({constructor: {[Symbol.species]: () => {}}})", true, false),
+    (THROWING_THEN_RECEIVER, true, false),
+    (
+        "({constructor: undefined, get then() {$262.gc(); return function() {$262.gc(); throw 'call';};}})",
+        true,
+        false,
+    ),
+    (
+        "({constructor: undefined, get then() {$262.gc(); return function(a,b) {$262.gc(); return a === b ? 42 : 0;};}})",
+        false,
+        false,
+    ),
+    (THROWING_THEN_RECEIVER, true, true),
+];
+
+/// A receiver whose `then` collects and throws.
+const THROWING_THEN_RECEIVER: &str =
+    "({constructor: undefined, get then() {$262.gc(); throw 'then';}})";
+
 #[test]
 fn promise_finally_restores_roots_after_each_effect_completion() {
-    let cases = [
-        (
-            "({get constructor() {$262.gc(); throw 'constructor';}})",
-            true,
-        ),
-        ("({constructor: {[Symbol.species]: () => {}}})", true),
-        (
-            "({constructor: undefined, get then() {$262.gc(); throw 'then';}})",
-            true,
-        ),
-        (
-            "({constructor: undefined, get then() {$262.gc(); return function() {$262.gc(); throw 'call';};}})",
-            true,
-        ),
-        (
-            "({constructor: undefined, get then() {$262.gc(); return function(a,b) {$262.gc(); return a === b ? 42 : 0;};}})",
-            false,
-        ),
-    ];
-    let callable_case = "({constructor: undefined, get then() {$262.gc(); throw 'then';}})";
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        for (source, fails, callable) in cases
-            .into_iter()
-            .map(|(source, fails)| (source, fails, false))
-            .chain(std::iter::once((callable_case, true, true)))
-        {
-            let mut vm = Vm::new(TestHost::default().with_test262());
+        for (source, fails, callable) in FINALLY_RECEIVER_CASES {
             let program = compile(
                 &format!("function create() {{return {source};}} function createHandler() {{return function() {{}};}}"),
                 "finally-roots.js",
             )
             .unwrap();
-            vm.execute(&program).unwrap();
-            let atom = vm.intern_atom("create");
-            let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-            let receiver = vm
-                .call_value(&program, factory, Value::UNDEFINED, &[])
-                .unwrap();
-            let handler = if callable {
-                let atom = vm.intern_atom("createHandler");
-                let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-                vm.call_value(&program, factory, Value::UNDEFINED, &[])
-                    .unwrap()
-            } else {
-                vm.object()
-            };
-            let receiver_weak = vm.heap.weak_handle(receiver).unwrap();
-            let handler_weak = vm.heap.weak_handle(handler).unwrap();
-            let roots = vm.heap.root_count_for_test();
-            let incoming = vm.active_call_roots.len();
-            let result = vm.call_native(&program, Native::PromiseFinally, receiver, &[handler]);
-            assert_eq!(result.is_err(), fails, "{source}");
-            if !fails {
-                assert_eq!(result.unwrap(), Value::number(42.0));
-            }
-            assert_eq!(vm.heap.root_count_for_test(), roots, "{source}");
-            assert_eq!(vm.active_call_roots.len(), incoming, "{source}");
-            vm.collect_now(&program);
-            assert!(vm.heap.weak_value(receiver_weak).is_none(), "{source}");
-            assert!(vm.heap.weak_value(handler_weak).is_none(), "{source}");
+            assert_finally_restores_roots(&program, source, fails, callable);
         }
     }
+}
+
+/// Calls `finally` on the `create()` receiver of `source` with a handler, asserting the outcome,
+/// that the call restores the roots, and that it releases its receiver and handler.
+fn assert_finally_restores_roots(
+    program: &quench_runtime::ResidualProgram,
+    source: &str,
+    fails: bool,
+    callable: bool,
+) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    vm.execute(program).unwrap();
+    let atom = vm.intern_atom("create");
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let receiver = vm
+        .call_value(program, factory, Value::UNDEFINED, &[])
+        .unwrap();
+    let handler = if callable {
+        let atom = vm.intern_atom("createHandler");
+        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+        vm.call_value(program, factory, Value::UNDEFINED, &[])
+            .unwrap()
+    } else {
+        vm.object()
+    };
+    let receiver_weak = vm.heap.weak_handle(receiver).unwrap();
+    let handler_weak = vm.heap.weak_handle(handler).unwrap();
+    let roots = vm.heap.root_count_for_test();
+    let incoming = vm.active_call_roots.len();
+    let result = vm.call_native(program, Native::PromiseFinally, receiver, &[handler]);
+    assert_eq!(result.is_err(), fails, "{source}");
+    if !fails {
+        assert_eq!(result.unwrap(), Value::number(42.0));
+    }
+    assert_eq!(vm.heap.root_count_for_test(), roots, "{source}");
+    assert_eq!(vm.active_call_roots.len(), incoming, "{source}");
+    vm.collect_now(program);
+    assert!(vm.heap.weak_value(receiver_weak).is_none(), "{source}");
+    assert!(vm.heap.weak_value(handler_weak).is_none(), "{source}");
 }

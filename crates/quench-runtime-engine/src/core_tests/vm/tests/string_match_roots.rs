@@ -68,12 +68,13 @@ fn assert_echoed_inputs(
     vm.heap.release_root(owner);
 }
 
-/// Checks a fallback result after a collection: the intrinsic matcher over the converted input.
-/// Returns the matcher for further checks.
+/// Checks a fallback result after a collection: the intrinsic matcher over the converted input,
+/// with the given flags when a case pins them. Returns the matcher for further checks.
 fn assert_fallback_result(
     vm: &mut Vm,
     program: &quench_runtime::ResidualProgram,
     value: Value,
+    flags: Option<&str>,
 ) -> Value {
     let owner = vm.heap.root(value);
     vm.collect_now(program);
@@ -82,6 +83,11 @@ fn assert_fallback_result(
     assert!(
         matches!(vm.heap.get(matcher),Some(super::super::Cell::RegExp{meta,..})if meta.source.host_string()=="a")
     );
+    if let Some(flags) = flags {
+        assert!(
+            matches!(vm.heap.get(matcher),Some(super::super::Cell::RegExp{meta,..})if meta.flags.text()==flags)
+        );
+    }
     let atom = vm.intern_atom("input");
     let input = vm.own_property(value, atom).unwrap();
     assert!(
@@ -97,11 +103,11 @@ fn assert_fallback_result(
 fn assert_thrown_kind(
     vm: &mut Vm,
     program: &quench_runtime::ResidualProgram,
-    thrown: Value,
+    thrown: Option<Value>,
     phase: &str,
 ) {
     let atom = vm.intern_atom("kind");
-    let value = vm.own_property(thrown, atom).unwrap();
+    let value = vm.own_property(thrown.unwrap(), atom).unwrap();
     assert_eq!(vm.to_string(program, value).unwrap(), phase);
 }
 
@@ -193,9 +199,7 @@ fn string_match_search_fallback_roots_converted_input_and_fresh_matcher() {
                     assert_eq!(outcome.is_ok(), !abrupt, "{name}/{phase}/{abrupt}");
                     inputs.assert_kept(&vm);
                     match outcome {
-                        Ok(value) => {
-                            assert_fallback_result(&mut vm, &program, value);
-                        }
+                        Ok(value) => assert_fallback_result(&mut vm, &program, value, None),
                         Err(error) => assert_thrown_kind(
                             &mut vm,
                             &program,
@@ -267,6 +271,9 @@ fn all_custom_dispatch_source(phase: &str, abrupt: bool) -> String {
     )
 }
 
+/// A primitive pattern is the one-unit string `'a'`, the heap's shared string for its unit
+/// (`Heap::ascii_unit_strings`), which the program's own `'a'` keeps: strings have no identity,
+/// so only the receiver must die.
 #[test]
 fn string_match_all_fallback_roots_input_and_intrinsic_matcher() {
     for compile in [
@@ -277,7 +284,7 @@ fn string_match_all_fallback_roots_input_and_intrinsic_matcher() {
             ("object", &["input", "pattern", "method", "call"][..]),
             ("primitive", &["input", "method", "call"][..]),
         ] {
-            for phase in phases {
+            for &phase in phases {
                 for abrupt in [false, true] {
                     let mut vm = Vm::new(TestHost::default().with_test262());
                     let source = all_fallback_source(phase, abrupt);
@@ -290,22 +297,11 @@ fn string_match_all_fallback_roots_input_and_intrinsic_matcher() {
                     assert_eq!(outcome.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
                     inputs.assert_kept(&vm);
                     match outcome {
-                        Ok(value) => {
-                            let matcher = assert_fallback_result(&mut vm, &program, value);
-                            assert!(
-                                matches!(vm.heap.get(matcher), Some(super::super::Cell::RegExp{meta,..}) if meta.flags.text()=="g")
-                            );
+                        Ok(value) => assert_fallback_result(&mut vm, &program, value, Some("g")),
+                        Err(error) => {
+                            assert_thrown_kind(&mut vm, &program, error.thrown_value(), phase)
                         }
-                        Err(error) => assert_thrown_kind(
-                            &mut vm,
-                            &program,
-                            error.thrown_value().unwrap(),
-                            *phase,
-                        ),
                     }
-                    // A primitive pattern is the one-unit string `'a'`, the heap's shared string
-                    // for its unit (`Heap::ascii_unit_strings`), which the program's own `'a'`
-                    // keeps: strings have no identity, so only the receiver must die.
                     let released = if kind == "object" { 2 } else { 1 };
                     assert_collected(&mut vm, &program, inputs.handles.into_iter().take(released));
                 }

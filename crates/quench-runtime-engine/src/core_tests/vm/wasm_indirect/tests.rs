@@ -2,8 +2,8 @@
 //! carries beside its references through every event that writes it, and the calls through them.
 
 use super::*;
-use crate::ext_traits::*;
 use crate::compiled::CompiledProgramOps1 as _;
+use crate::ext_traits::*;
 use quench_runtime::wasm::CanonicalSignature;
 use quench_runtime::{
     Engine, WasmCallableType, WasmFunctionBody, WasmInstance, WasmTable, WasmTrap, WasmTypes,
@@ -169,34 +169,44 @@ fn rows(vm: &Vm, table: Value) -> Vec<TableTarget> {
     }
 }
 
-#[test]
-fn a_row_names_the_function_and_the_instance_of_its_element_through_every_write() {
-    let mut vm = Vm::new(quench_runtime::SystemHost);
-    let built = module();
-    let instance = vm.instantiate_wasm_module(&built).unwrap();
+/// The address of the instance record of `instance`, an instance of module `built`.
+fn instance_record(vm: &Vm, instance: &WasmInstance, built: &quench_runtime::WasmModule) -> u64 {
     let environment = vm.root_value(instance.environment).unwrap();
     let program = vm
         .programs
         .find_shared(&built.program)
         .expect("a registered program");
-    let record = vm
-        .wasm_instance_address(environment, program)
-        .expect("an instance record") as u64;
+    vm.wasm_instance_address(environment, program)
+        .expect("an instance record") as u64
+}
+
+/// The rows of the entries of the instance at `record`: entry 0 is a row of the signature
+/// `first`, any other entry a row of the signature `second`.
+fn entry_rows(first: TableTarget, second: TableTarget, record: u64) -> impl Fn(u32) -> TableTarget {
+    move |entry| TableTarget {
+        signature: if entry == 0 {
+            first.signature
+        } else {
+            second.signature
+        },
+        entry,
+        instance: record,
+        body: InstanceContext::published_body(record as usize, entry),
+    }
+}
+
+#[test]
+fn a_row_names_the_function_and_the_instance_of_its_element_through_every_write() {
+    let mut vm = Vm::new(quench_runtime::SystemHost);
+    let built = module();
+    let instance = vm.instantiate_wasm_module(&built).unwrap();
+    let record = instance_record(&vm, &instance, &built);
     let (table, other) = (
         vm.wasm_table(&instance, 0).unwrap(),
         vm.wasm_table(&instance, 1).unwrap(),
     );
     let (first, second_row) = (rows(&vm, table)[0], rows(&vm, other)[0]);
-    let function = |entry: u32| TableTarget {
-        signature: if entry == 0 {
-            first.signature
-        } else {
-            second_row.signature
-        },
-        entry,
-        instance: record,
-        body: InstanceContext::published_body(record as usize, entry),
-    };
+    let function = entry_rows(first, second_row, record);
     assert_eq!(rows(&vm, table), [function(0); 3]);
 
     let second = vm.wasm_table_get(other, 0).unwrap();
@@ -410,6 +420,32 @@ fn growing_module() -> quench_runtime::WasmModule {
     .unwrap()
 }
 
+/// Table 0 of `instance` holds the grow function of `other` and table 1 its size function.
+fn point_table_at_grow_and_size(vm: &mut Vm, instance: &WasmInstance, other: &WasmInstance) {
+    let table = vm.wasm_table(instance, 0).unwrap();
+    let grow = vm.wasm_function(other, 0).unwrap();
+    let size = vm.wasm_function(other, 1).unwrap();
+    vm.wasm_table_fill(table, 0, grow, 1).unwrap();
+    vm.wasm_table_fill(table, 1, size, 1).unwrap();
+}
+
+/// Three rounds of a grow through the table and a size read through it, each round one page
+/// further.
+fn grow_and_size_rounds(vm: &mut Vm, instance: &WasmInstance, compiled: bool) {
+    for round in 0..3 {
+        assert_eq!(
+            call(vm, instance, 0),
+            Ok(1 + round),
+            "grow, compiled={compiled}"
+        );
+        assert_eq!(
+            call(vm, instance, 1),
+            Ok(2 + round),
+            "size, compiled={compiled}"
+        );
+    }
+}
+
 /// TOD-1790: a call into another instance reads the length its memory has now, not the one
 /// it had when its code was last published, in the interpreter and in the tier alike.
 #[test]
@@ -424,23 +460,8 @@ fn a_call_into_another_instance_sees_the_memory_it_grew() {
             vm.invoke_wasm(&other, 1, &[]).unwrap(),
             Some(WasmValue::I32(1))
         );
-        let table = vm.wasm_table(&instance, 0).unwrap();
-        let grow = vm.wasm_function(&other, 0).unwrap();
-        let size = vm.wasm_function(&other, 1).unwrap();
-        vm.wasm_table_fill(table, 0, grow, 1).unwrap();
-        vm.wasm_table_fill(table, 1, size, 1).unwrap();
-        for round in 0..3 {
-            assert_eq!(
-                call(&mut vm, &instance, 0),
-                Ok(1 + round),
-                "grow, compiled={compiled}"
-            );
-            assert_eq!(
-                call(&mut vm, &instance, 1),
-                Ok(2 + round),
-                "size, compiled={compiled}"
-            );
-        }
+        point_table_at_grow_and_size(&mut vm, &instance, &other);
+        grow_and_size_rounds(&mut vm, &instance, compiled);
         // The VM's own read agrees, and a failed growth changes nothing.
         assert_eq!(
             vm.invoke_wasm(&other, 1, &[]).unwrap(),

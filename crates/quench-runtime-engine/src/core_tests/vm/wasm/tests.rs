@@ -91,8 +91,9 @@ fn compiled_instance(module: &quench_runtime::WasmModule) -> (Vm, quench_runtime
     (vm, instance)
 }
 
-fn root_first_hot_fallback_fixture() -> quench_runtime::WasmI32Function {
-    let root = vec![
+/// The root of the root-first hot fallback fixture: a counted loop calling function 1.
+fn root_hot_loop_operators() -> Vec<Operator<'static>> {
+    vec![
         Operator::I32Const { value: 40 },
         Operator::LocalSet { local_index: 0 },
         Operator::I32Const { value: 0 },
@@ -112,12 +113,15 @@ fn root_first_hot_fallback_fixture() -> quench_runtime::WasmI32Function {
         Operator::End,
         Operator::LocalGet { local_index: 1 },
         Operator::End,
-    ];
+    ]
+}
+
+fn root_first_hot_fallback_fixture() -> quench_runtime::WasmI32Function {
     quench_runtime::Engine::lower_wasm_i32_module(
         "compiled-wasm-root-first-hot-callee",
         0,
         [
-            (0, 2, true, root),
+            (0, 2, true, root_hot_loop_operators()),
             (
                 0,
                 0,
@@ -153,43 +157,7 @@ fn walk_list_at_safepoints(
     nodes: i32,
     walk: Vec<Operator<'static>>,
 ) -> Option<quench_runtime::WasmValue> {
-    const WORD: i32 = 4;
-    const LIST_HEAD: i32 = WORD;
-    let memarg = wasmparser::MemArg {
-        align: 2,
-        max_align: 2,
-        offset: 0,
-        memory: 0,
-    };
-    let mut operators = vec![
-        Operator::I32Const { value: LIST_HEAD },
-        Operator::LocalSet { local_index: 1 },
-        Operator::Loop {
-            blockty: wasmparser::BlockType::Empty,
-        },
-        // [address] = address + WORD, up to the last node.
-        Operator::LocalGet { local_index: 1 },
-        Operator::LocalGet { local_index: 1 },
-        Operator::I32Const { value: WORD },
-        Operator::I32Add,
-        Operator::I32Store { memarg },
-        Operator::LocalGet { local_index: 1 },
-        Operator::I32Const { value: WORD },
-        Operator::I32Add,
-        Operator::LocalTee { local_index: 1 },
-        Operator::LocalGet { local_index: 0 },
-        Operator::I32Const { value: WORD },
-        Operator::I32Mul,
-        Operator::I32LtU,
-        Operator::BrIf { relative_depth: 0 },
-        Operator::End,
-        // The last node ends the list.
-        Operator::LocalGet { local_index: 1 },
-        Operator::I32Const { value: 0 },
-        Operator::I32Store { memarg },
-        Operator::I32Const { value: LIST_HEAD },
-        Operator::LocalSet { local_index: 1 },
-    ];
+    let mut operators = link_list_operators();
     operators.extend(walk);
     operators.extend([Operator::LocalGet { local_index: 2 }, Operator::End]);
     let module = lower_walk_list_module(name, operators);
@@ -206,7 +174,49 @@ fn walk_list_at_safepoints(
         .unwrap()
 }
 
-fn lower_walk_list_module(name: &str, operators: Vec<Operator<'static>>) -> quench_runtime::WasmModule {
+/// Links the list words from `LIST_HEAD` and leaves local 1 at `LIST_HEAD` for the walk.
+fn link_list_operators() -> Vec<Operator<'static>> {
+    const WORD: i32 = 4;
+    const LIST_HEAD: i32 = WORD;
+    vec![
+        Operator::I32Const { value: LIST_HEAD },
+        Operator::LocalSet { local_index: 1 },
+        Operator::Loop {
+            blockty: wasmparser::BlockType::Empty,
+        },
+        // [address] = address + WORD, up to the last node.
+        Operator::LocalGet { local_index: 1 },
+        Operator::LocalGet { local_index: 1 },
+        Operator::I32Const { value: WORD },
+        Operator::I32Add,
+        Operator::I32Store {
+            memarg: WALK_MEMARG,
+        },
+        Operator::LocalGet { local_index: 1 },
+        Operator::I32Const { value: WORD },
+        Operator::I32Add,
+        Operator::LocalTee { local_index: 1 },
+        Operator::LocalGet { local_index: 0 },
+        Operator::I32Const { value: WORD },
+        Operator::I32Mul,
+        Operator::I32LtU,
+        Operator::BrIf { relative_depth: 0 },
+        Operator::End,
+        // The last node ends the list.
+        Operator::LocalGet { local_index: 1 },
+        Operator::I32Const { value: 0 },
+        Operator::I32Store {
+            memarg: WALK_MEMARG,
+        },
+        Operator::I32Const { value: LIST_HEAD },
+        Operator::LocalSet { local_index: 1 },
+    ]
+}
+
+fn lower_walk_list_module(
+    name: &str,
+    operators: Vec<Operator<'static>>,
+) -> quench_runtime::WasmModule {
     let module = quench_runtime::Engine::lower_wasm_module_with_state(
         name,
         [quench_runtime::WasmFunctionBody {
