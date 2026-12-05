@@ -72,9 +72,15 @@ pub struct Program {
     pub drivers: Vec<Driver>,
 }
 
-/// The locals each function declares, and the fields each shape has.
+/// The parameters each function takes, the locals it declares, and the fields each shape has.
+pub const PARAMS: u8 = 2;
 pub const LOCALS: u8 = 4;
 pub const FIELDS: u8 = 3;
+
+/// The calls either side of a driver's switch that print, so the change of arguments shows in the output.
+const SWITCH_WINDOW: u16 = 2;
+/// A driver prints every this many calls, so a long run shows its progress.
+const PRINT_EVERY: u16 = 250;
 
 /// The prelude every program shares: how a result prints, the string clamp, and the shapes. Sloppy mode, so a
 /// store to a primitive is ignored rather than thrown and most runs reach the code after it.
@@ -119,10 +125,11 @@ impl Driver {
     fn render(&self, text: &mut String) {
         let argument = |side: usize| format!("i < {} ? {} : {}", self.switch, self.early[side], self.late[side]);
         let last = self.calls - 1;
-        let edge = self.switch.saturating_sub(2);
+        let edge = self.switch.saturating_sub(SWITCH_WINDOW);
         text.push_str(&format!(
-            "for (let i = 0; i < {calls}; i++) {{\n  let r;\n  try {{ r = show(g{f}({a}, {b})); }} catch (e) {{ r = \"E\" + (e && e.name); }}\n  h = mix(h, r);\n  if (i % 250 === 0 || (i >= {edge} && i <= {top}) || i === {last}) console.log(\"g{f}\", i, r);\n}}\n",
-            calls = self.calls, f = self.function, a = argument(0), b = argument(1), top = self.switch + 2,
+            "for (let i = 0; i < {calls}; i++) {{\n  let r;\n  try {{ r = show(g{f}({a}, {b})); }} catch (e) {{ r = \"E\" + (e && e.name); }}\n  h = mix(h, r);\n  if (i % {every} === 0 || (i >= {edge} && i <= {top}) || i === {last}) console.log(\"g{f}\", i, r);\n}}\n",
+            calls = self.calls, f = self.function, a = argument(0), b = argument(1), every = PRINT_EVERY,
+            top = self.switch + SWITCH_WINDOW,
         ));
     }
 }
@@ -180,6 +187,12 @@ impl Expr {
             Expr::Lit(text) => (*text).to_owned(),
             Expr::Int(value) => format!("({value})"),
             Expr::Read(slot) => slot.render(),
+            operation => operation.render_operation(),
+        }
+    }
+
+    fn render_operation(&self) -> String {
+        match self {
             Expr::Binary(op, left, right) => format!("({} {op} {})", left.render(), right.render()),
             Expr::Unary(op, operand) => format!("({op}({}))", operand.render()),
             Expr::Field(object, field) => format!("({}).f{field}", object.render()),
@@ -188,6 +201,7 @@ impl Expr {
             Expr::Make(shape, value) => shape.render(&value.render()),
             Expr::Array(items) => format!("[{}]", items.iter().map(Expr::render).collect::<Vec<_>>().join(", ")),
             Expr::Choose(test, yes, no) => format!("({} ? {} : {})", test.render(), yes.render(), no.render()),
+            _ => unreachable!("atoms render in `render`"),
         }
     }
 }

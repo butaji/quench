@@ -20,6 +20,8 @@ use std::time::Duration;
 const QUENCH_MODES: &[(&str, &[&str])] = &[("no-jit", &["--no-jit"]), ("b-jit", &["--b-jit"]), ("default", &[])];
 const DEFAULT_SEEDS: std::ops::Range<u64> = 0..100;
 const DEFAULT_LIMIT_SECONDS: u64 = 20;
+/// The exit status of a command line that does not parse.
+const USAGE_STATUS: u8 = 2;
 
 struct Options {
     modes: Vec<Mode>,
@@ -41,7 +43,7 @@ fn main() -> ExitCode {
         Ok(options) => options,
         Err(message) => {
             eprintln!("quench-fuzz: {message}");
-            return ExitCode::from(2);
+            return ExitCode::from(USAGE_STATUS);
         }
     };
     let failures = options.seeds.clone().filter(|&seed| !passes(&options, seed)).count();
@@ -64,15 +66,19 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         }
     }
     let quench = quench.ok_or("--quench PATH is required")?;
+    std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
+    Ok(Options { modes: modes(quench, node), seeds, out, limit: Duration::from_secs(limit) })
+}
+
+/// The configurations a program runs in: the Node oracle first when given, then each quench mode.
+fn modes(quench: PathBuf, node: Option<PathBuf>) -> Vec<Mode> {
     let oracle = node.map(|program| Mode { label: "node".into(), program, arguments: Vec::new() });
-    let modes = QUENCH_MODES.iter().map(|(label, arguments)| Mode {
+    let quench_modes = QUENCH_MODES.iter().map(|(label, arguments)| Mode {
         label: (*label).into(),
         program: quench.clone(),
         arguments: arguments.iter().map(|argument| (*argument).into()).collect(),
     });
-    let modes = oracle.into_iter().chain(modes).collect();
-    std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
-    Ok(Options { modes, seeds, out, limit: Duration::from_secs(limit) })
+    oracle.into_iter().chain(quench_modes).collect()
 }
 
 fn parse_range(text: &str) -> Result<std::ops::Range<u64>, String> {
