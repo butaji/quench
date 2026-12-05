@@ -9,7 +9,7 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_call_opcode, is_construct_opcode, is_forwarding_call_opcode,
+    is_call_opcode, is_construct_opcode, is_forwarding_call_opcode,
     is_define_array_element_opcode, is_jump_opcode, is_load_const_opcode, is_make_closure_opcode,
     is_return_opcode,
 };
@@ -1633,20 +1633,7 @@ fn join_group(
 
 /// Whether `callee` makes a closure whose prototype two replacements set to different objects (`Facts::clashed`).
 fn makes_clashed_class(bodies: &super::bodies::Bodies, facts: &super::heap::Facts, callee: u32) -> bool {
-    bodies
-        .code(callee)
-        .iter()
-        .any(|instruction| is_make_closure_opcode(*instruction) && facts.clashed.contains(&instruction.imm()))
-}
-
-/// Whether `callee`'s code reads its arguments (`ArgumentsLength`, `ArgumentGet`, a call that forwards them), so its
-/// count is a fact of each copy.
-pub(super) fn reads_arguments(bodies: &super::bodies::Bodies, callee: u32) -> bool {
-    bodies.code(callee).iter().any(|instruction| {
-        is_arguments_length_opcode(*instruction)
-            || is_argument_get_opcode(*instruction)
-            || is_forwarding_call_opcode(*instruction)
-    })
+    bodies.made(callee).iter().any(|closure| facts.clashed.contains(closure))
 }
 
 /// Regroups the split sites of each callee that needs them this round: one whose parameters or `this` joined to `Top`
@@ -1672,7 +1659,7 @@ fn group_sites(
     let mut grouped: Vec<super::bodies::Specialized> = Vec::new();
     for (callee, arguments, this, site) in calls {
         let Some((caller, pc)) = *site else { continue };
-        let reads = reads_arguments(bodies, *callee);
+        let reads = bodies.reads_arguments(*callee);
         let maker = makes_clashed_class(bodies, facts, *callee);
         let needed = maker || clashing(*callee) || (reads && varies(*callee));
         if !needed || !copyable((program, bodies, facts), caller, *callee) {

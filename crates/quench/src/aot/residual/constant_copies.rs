@@ -65,7 +65,7 @@ fn copyable_callee(
         _ => None,
     }?;
     (bodies.callee(caller, pc, copyable) == copyable
-        && !super::kinds::reads_arguments(bodies, copyable)
+        && !bodies.reads_arguments(copyable)
         && loops(bodies.code(copyable)))
     .then_some(copyable)
 }

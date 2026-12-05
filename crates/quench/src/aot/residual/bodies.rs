@@ -16,6 +16,9 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::compile::aot_facts::truncated;
 use quench_runtime::staged::meaning;
+use quench_runtime::staged::meaning_residual::{
+    is_argument_get_opcode, is_arguments_length_opcode, is_forwarding_call_opcode, is_make_closure_opcode,
+};
 use quench_runtime::staged::{Allocation, InlineEmpty, Operation};
 
 /// The instructions and register count of every function.
@@ -228,6 +231,16 @@ impl Bodies {
         &self.index[function as usize].captures
     }
 
+    /// Whether `function`'s code reads its arguments (`reads_arguments`).
+    pub(super) fn reads_arguments(&self, function: u32) -> bool {
+        self.index[function as usize].reads_arguments
+    }
+
+    /// The closures `function`'s code makes, by function index.
+    pub(super) fn made(&self, function: u32) -> &[u32] {
+        &self.index[function as usize].made
+    }
+
     /// The fields of `this` `function`'s code reads or writes by name, sorted (`heap::this_fields`).
     pub(super) fn this_fields(&self, function: u32) -> &[u32] {
         &self.index[function as usize].this_fields
@@ -389,6 +402,10 @@ struct Index {
     this_fields: Vec<u32>,
     /// Per pc, whether control lands there other than by falling through (`landed`).
     landed: quench_runtime::bitset::BitSet,
+    /// Whether the code reads its arguments (`reads_arguments`).
+    reads_arguments: bool,
+    /// The closures the code makes, by function index (`MakeClosure`'s immediate).
+    made: Vec<u32>,
 }
 
 impl Index {
@@ -397,8 +414,20 @@ impl Index {
             captures: super::heap::captures(code),
             this_fields: super::heap::this_fields(code),
             landed: landed(code),
+            reads_arguments: reads_arguments(code),
+            made: code.iter().filter(|instruction| is_make_closure_opcode(**instruction)).map(|instruction| instruction.imm()).collect(),
         }
     }
+}
+
+/// Whether `code` reads its arguments (`ArgumentsLength`, `ArgumentGet`, a call that forwards them), so its count is a
+/// fact of each copy.
+fn reads_arguments(code: &[WideInstruction]) -> bool {
+    code.iter().any(|instruction| {
+        is_arguments_length_opcode(*instruction)
+            || is_argument_get_opcode(*instruction)
+            || is_forwarding_call_opcode(*instruction)
+    })
 }
 
 /// Per pc of `code` (and the pc past its end), whether some edge other than a fall-through lands there.
