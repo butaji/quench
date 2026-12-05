@@ -3,7 +3,7 @@
 use super::*;
 
 #[path = "compiled_tests/entries.rs"]
-mod entries;
+pub(crate) mod entries;
 #[path = "compiled_tests/isa_lowering.rs"]
 mod isa_lowering;
 #[path = "compiled_tests/loop_carried.rs"]

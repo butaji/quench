@@ -382,8 +382,8 @@ fn strip_section_headers(output: &Path) {
     }
 }
 
-/// ELF identification: the magic, then the class and data encoding bytes.
-const ELF_MAGIC: &[u8] = b"\x7fELF";
+use object::elf::ELFMAG as ELF_MAGIC;
+/// ELF identification: after the magic (`ELF_MAGIC`), the class and data encoding bytes.
 const EI_CLASS_AT: usize = 4;
 const EI_DATA_AT: usize = 5;
 const ELFCLASS64: u8 = 2;
@@ -405,7 +405,7 @@ const PHDR_FILESZ_AT: usize = 0x20;
 
 /// Whether `image` is a little-endian ELF64 file.
 fn is_elf64_le(image: &[u8]) -> bool {
-    image.starts_with(ELF_MAGIC)
+    image.starts_with(&ELF_MAGIC)
         && image.get(EI_CLASS_AT) == Some(&ELFCLASS64)
         && image.get(EI_DATA_AT) == Some(&ELFDATA2LSB)
 }

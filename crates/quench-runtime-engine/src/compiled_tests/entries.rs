@@ -53,7 +53,7 @@ fn compiled_shared_entry_observes_live_termination() {
 }
 
 /// The `started` native of the termination test: it signals `ready` once the guest starts.
-fn started(
+pub(crate) fn started(
     context: &mut quench_runtime::NativeContext<'_>,
     _: quench_runtime::RootId,
     _: &[quench_runtime::RootId],

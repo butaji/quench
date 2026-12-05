@@ -4,6 +4,7 @@
 //! body, leaving to the per-PC fallback where the body does not lower), and the three must agree
 //! on how it ended and what it printed.
 use super::*;
+use crate::compiled_tests::entries::started;
 use crate::native_program::NativeJsProgramOps1 as _;
 use crate::ext_traits::*;
 use quench_runtime::{Engine, ExecutionMode, ResidualProgram, test_host::TestHost};
@@ -342,18 +343,6 @@ fn bounded_entries_split_stop_control_and_keep_generator_parameters() {
     }
 }
 
-fn started(
-    context: &mut quench_runtime::NativeContext<'_>,
-    _: quench_runtime::RootId,
-    _: &[quench_runtime::RootId],
-) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
-    context
-        .host_as::<quench_runtime::test_host::TestHost>()
-        .state::<mpsc::Sender<()>>()
-        .send(())
-        .unwrap();
-    Ok(context.undefined())
-}
 
 /// Runs `source` as an image on a worker, requests termination once it signals `started()`,
 /// and checks the run ends terminated with its call budget restored.
