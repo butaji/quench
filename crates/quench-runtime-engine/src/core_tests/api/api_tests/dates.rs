@@ -2,10 +2,7 @@
 
 use super::*;
 
-#[test]
-fn regression_private_updates_share_numeric_and_reference_semantics() {
-    assert_output_in_execution_modes(
-        r#"
+const PRIVATE_UPDATES_SOURCE: &str = r#"
             var receiverReads = 0;
             class Counter {
                 #value = '4';
@@ -47,30 +44,34 @@ fn regression_private_updates_share_numeric_and_reference_semantics() {
             print(accessor.post() === 9n); print(stored === 10n);
             print(accessor.pre() === 11n); print(stored === 11n);
             print(events.join(','));
-            "#,
-        &[
-            "4",
-            "5",
-            "6",
-            "6",
-            "5",
-            "true",
-            "true",
-            "TypeError",
-            "TypeError",
-            "5",
-            "6",
-            "9",
-            "6",
-            "1",
-            "7",
-            "true",
-            "true",
-            "true",
-            "true",
-            "get,convert,set,get,convert,set",
-        ],
-    );
+"#;
+
+const PRIVATE_UPDATES_OUTPUT: &[&str] = &[
+    "4",
+    "5",
+    "6",
+    "6",
+    "5",
+    "true",
+    "true",
+    "TypeError",
+    "TypeError",
+    "5",
+    "6",
+    "9",
+    "6",
+    "1",
+    "7",
+    "true",
+    "true",
+    "true",
+    "true",
+    "get,convert,set,get,convert,set",
+];
+
+#[test]
+fn regression_private_updates_share_numeric_and_reference_semantics() {
+    assert_output_in_execution_modes(PRIVATE_UPDATES_SOURCE, PRIVATE_UPDATES_OUTPUT);
 }
 
 #[test]
@@ -98,9 +99,7 @@ var reason={};try{Date.parse({toString(){throw reason;}});print(false);}catch(e)
     }
 }
 
-#[test]
-fn regression_date_primitive_conversion_uses_method_hint_and_ordinary_fallback() {
-    let source = r#"var hook=Date.prototype[Symbol.toPrimitive], d=new Date(123), seen=[];
+const DATE_PRIMITIVE_CONVERSION_SOURCE: &str = r#"var hook=Date.prototype[Symbol.toPrimitive], d=new Date(123), seen=[];
 Object.defineProperty(d,Symbol.toPrimitive,{configurable:true,value:function(h){seen.push(h);$262.gc();return h==='default'?7:h==='number'?11:'text';}});
 print(0+d===7);print(d==7);print(Number(d)===11);print(String(d)==='text');print(seen.join('|')==='default|default|number|string');
 delete d[Symbol.toPrimitive];print(0+d==='0'+d.toString());print(Number(d)===123);
@@ -122,11 +121,14 @@ try{0+proxy;print(false);}catch(e){print(e instanceof TypeError && log.length===
 var log=[], reason={}, date=new Date(0);Object.defineProperty(date,Symbol.toPrimitive,{get(){log.push('hook');$262.gc();throw reason;}});
 try{0+date;print(false);}catch(e){print(e===reason && log.join('|')==='hook');}
 "#;
+
+#[test]
+fn regression_date_primitive_conversion_uses_method_hint_and_ordinary_fallback() {
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        let program = compile(source, "date-primitive.js").unwrap();
+        let program = compile(DATE_PRIMITIVE_CONVERSION_SOURCE, "date-primitive.js").unwrap();
         let path =
             std::env::temp_dir().join(format!("quench-date-primitive-{}", std::process::id()));
         program.write_binary(&path).unwrap();
@@ -142,9 +144,7 @@ try{0+date;print(false);}catch(e){print(e===reason && log.join('|')==='hook');}
     }
 }
 
-#[test]
-fn regression_destructuring_iterator_steps_validate_results_and_mark_abrupt_completion() {
-    let source = r#"var cases=[['array-spread',v=>[...v]],['call-spread',v=>(()=>{})(...v)],['for-of',v=>{for(var x of v){}}],['destructure',v=>{var [a]=v;}],['rest',v=>{var [...a]=v;}],['array-from',v=>Array.from(v)],['map',v=>new Map(v)],['set',v=>new Set(v)],['weak-map',v=>new WeakMap(v)],['weak-set',v=>new WeakSet(v)],['typed-array',v=>new Int8Array(v)],['typed-from',v=>Int8Array.from(v)],['yield-star',v=>{var g=(function*(){yield* v;})();g.next();}]];
+const DESTRUCTURING_ITERATOR_STEPS_SOURCE: &str = r#"var cases=[['array-spread',v=>[...v]],['call-spread',v=>(()=>{})(...v)],['for-of',v=>{for(var x of v){}}],['destructure',v=>{var [a]=v;}],['rest',v=>{var [...a]=v;}],['array-from',v=>Array.from(v)],['map',v=>new Map(v)],['set',v=>new Set(v)],['weak-map',v=>new WeakMap(v)],['weak-set',v=>new WeakSet(v)],['typed-array',v=>new Int8Array(v)],['typed-from',v=>Int8Array.from(v)],['yield-star',v=>{var g=(function*(){yield* v;})();g.next();}]];
 for(var entry of cases){var iterable={[Symbol.iterator](){return {next(){return 1;}};}};try {entry[1](iterable);print(entry[0]+':no-error');}catch(e){print(entry[0]+':'+(e instanceof TypeError));}}
 var patterns=[
  value=>{var [x]=value;},value=>{let [x]=value;},value=>{const [x]=value;},
@@ -161,11 +161,102 @@ try {var [x=(()=>{throw reason;})()]=iterator;}catch(e){print(e===reason && clos
 var log=[], count=0, iterable={[Symbol.iterator](){return this;},get next(){log.push('next');return function(){count++;return {done:count>2,value:count};};},return(){log.push('return');return {};}};
 var [a,b]=iterable; print(a===1 && b===2 && log.join('|')==='next|return');
 "#;
+
+const DESTRUCTURING_ITERATOR_STEPS_OUTPUT: &[&str] = &[
+    "array-spread:true",
+    "call-spread:true",
+    "for-of:true",
+    "destructure:true",
+    "rest:true",
+    "array-from:true",
+    "map:true",
+    "set:true",
+    "weak-map:true",
+    "weak-set:true",
+    "typed-array:true",
+    "typed-from:true",
+    "yield-star:true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+];
+
+#[test]
+fn regression_destructuring_iterator_steps_validate_results_and_mark_abrupt_completion() {
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        let program = compile(source, "destructuring-completion.js").unwrap();
+        let program = compile(
+            DESTRUCTURING_ITERATOR_STEPS_SOURCE,
+            "destructuring-completion.js",
+        )
+        .unwrap();
         let path = std::env::temp_dir().join(format!(
             "quench-destructuring-completion-{}",
             std::process::id()
@@ -180,98 +271,13 @@ var [a,b]=iterable; print(a===1 && b===2 && log.join('|')==='next|return');
             runtime.execute(&program).unwrap();
             assert_eq!(
                 output.lines().as_slice(),
-                &[
-                    "array-spread:true",
-                    "call-spread:true",
-                    "for-of:true",
-                    "destructure:true",
-                    "rest:true",
-                    "array-from:true",
-                    "map:true",
-                    "set:true",
-                    "weak-map:true",
-                    "weak-set:true",
-                    "typed-array:true",
-                    "typed-from:true",
-                    "yield-star:true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true"
-                ]
+                DESTRUCTURING_ITERATOR_STEPS_OUTPUT
             );
         }
     }
 }
 
-#[test]
-fn regression_computed_method_updates_preserve_syntax_and_annex_b_targets() {
-    assert_output_in_execution_modes(
-        r#"var i=0;var first={["m"+ ++i](){return 1;}};print(first.m1());print(i);
+const COMPUTED_METHOD_UPDATES_SOURCE: &str = r#"var i=0;var first={["m"+ ++i](){return 1;}};print(first.m1());print(i);
 var j=0;var second={["m"+j++](){return 2;}};print(second.m0());print(j);
 var k=0;var third={[++k](){return 3;}};print(third[1]());
 var n=0;class C{["m"+ ++n](){return 4;}}print(new C().m1());
@@ -287,29 +293,36 @@ for(var code of ['target()=3','target()+=3','++target()','target()++']){
 for(var code of ['target() ||= 3','target?.()=3']){
  try{Function(code);print('accepted');}catch(e){print(e instanceof SyntaxError);}
 }
-"#,
-        &[
-            "1",
-            "1",
-            "2",
-            "1",
-            "3",
-            "4",
-            "5",
-            "6",
-            "7",
-            "[\"m\"+ ++i](){return 1;}",
-            "true",
-            "1",
-            "true",
-            "2",
-            "true",
-            "3",
-            "true",
-            "4",
-            "true",
-            "true",
-        ],
+"#;
+
+const COMPUTED_METHOD_UPDATES_OUTPUT: &[&str] = &[
+    "1",
+    "1",
+    "2",
+    "1",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "[\"m\"+ ++i](){return 1;}",
+    "true",
+    "1",
+    "true",
+    "2",
+    "true",
+    "3",
+    "true",
+    "4",
+    "true",
+    "true",
+];
+
+#[test]
+fn regression_computed_method_updates_preserve_syntax_and_annex_b_targets() {
+    assert_output_in_execution_modes(
+        COMPUTED_METHOD_UPDATES_SOURCE,
+        COMPUTED_METHOD_UPDATES_OUTPUT,
     );
 }
 
@@ -328,10 +341,7 @@ fn regression_global_property_updates_preserve_binding_identity() {
     );
 }
 
-#[test]
-fn regression_super_calls_and_updates_share_receiver_references() {
-    assert_output_in_execution_modes(
-        r#"var events=[];
+const SUPER_CALL_UPDATES_SOURCE: &str = r#"var events=[];
     class Base {
      get value(){events.push('get:'+this.tag);return this.count;}
      set value(v){events.push('set:'+this.tag);this.count=v;}
@@ -355,29 +365,30 @@ fn regression_super_calls_and_updates_share_receiver_references() {
     StaticDerived.test();
     var home={get value(){return this.count;},set value(v){this.count=v;}};
     var object={count:20,__proto__:home,test(){print(super.value++);print(this.count);}};object.test();
-    "#,
-        &[
-            "3",
-            "7",
-            "8",
-            "3",
-            "5",
-            "5",
-            "get:D|method:D|call:D|method:D|call:D|get:D|set:D|get:D|set:D",
-            "true",
-            "true",
-            "true",
-            "12",
-            "20",
-            "21",
-        ],
-    );
-}
+"#;
+
+const SUPER_CALL_UPDATES_OUTPUT: &[&str] = &[
+    "3",
+    "7",
+    "8",
+    "3",
+    "5",
+    "5",
+    "get:D|method:D|call:D|method:D|call:D|get:D|set:D|get:D|set:D",
+    "true",
+    "true",
+    "true",
+    "12",
+    "20",
+    "21",
+];
 
 #[test]
-fn regression_typed_set_validates_after_offset_and_roots_sources() {
-    assert_output_in_execution_modes(
-        r#"
+fn regression_super_calls_and_updates_share_receiver_references() {
+    assert_output_in_execution_modes(SUPER_CALL_UPDATES_SOURCE, SUPER_CALL_UPDATES_OUTPUT);
+}
+
+const TYPED_SET_OFFSET_SOURCE: &str = r#"
 var target = new Int32Array(1); $262.detachArrayBuffer(target.buffer);
 try { target.set(null, {valueOf(){throw 'offset';}}); } catch(e){print(e);}
 try { target.set([], -1); } catch(e){print(e instanceof RangeError);}
@@ -403,24 +414,28 @@ try {target.set({get length(){throw 'length';}}, {valueOf(){$262.detachArrayBuff
 var target = new Uint8Array(new ArrayBuffer(2).transferToImmutable()), order=[];
 try {target.set({get length(){order.push('length');return 0;}}, {valueOf(){order.push('offset');return 0;}});} catch(e){print(e instanceof TypeError);}
 print(order.length);
-"#,
-        &[
-            "offset",
-            "true",
-            "true",
-            "source",
-            "length",
-            "true",
-            "get0,convert0,get1,convert1",
-            "true",
-            "0,7,8",
-            "true",
-            "true",
-            "true",
-            "true",
-            "0",
-        ],
-    );
+"#;
+
+const TYPED_SET_OFFSET_OUTPUT: &[&str] = &[
+    "offset",
+    "true",
+    "true",
+    "source",
+    "length",
+    "true",
+    "get0,convert0,get1,convert1",
+    "true",
+    "0,7,8",
+    "true",
+    "true",
+    "true",
+    "true",
+    "0",
+];
+
+#[test]
+fn regression_typed_set_validates_after_offset_and_roots_sources() {
+    assert_output_in_execution_modes(TYPED_SET_OFFSET_SOURCE, TYPED_SET_OFFSET_OUTPUT);
 }
 
 #[test]

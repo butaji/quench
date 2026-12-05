@@ -67,10 +67,7 @@ fn regression_dynamic_function_fallback_uses_foreign_intrinsics() {
     );
 }
 
-#[test]
-fn regression_native_function_source_uses_installed_names_without_guest_reads() {
-    assert_output_in_execution_modes(
-        r#"
+const NATIVE_FUNCTION_SOURCE_USES_INSTALLED_NAMES_WITHOUT_GUEST_READS_SCRIPT: &str = r#"
             var functions = [Array, Object.prototype.toString, decodeURI, Math.asin,
                 String.prototype.blink, RegExp.prototype[Symbol.split],
                 Object.getOwnPropertyDescriptor(RegExp.prototype, 'flags').get,
@@ -101,7 +98,12 @@ fn regression_native_function_source_uses_installed_names_without_guest_reads() 
             })();
             print(Object.isFrozen(thrower));
             print(Reflect.ownKeys(thrower).sort().join(','));
-            "#,
+            "#;
+
+#[test]
+fn regression_native_function_source_uses_installed_names_without_guest_reads() {
+    assert_output_in_execution_modes(
+        NATIVE_FUNCTION_SOURCE_USES_INSTALLED_NAMES_WITHOUT_GUEST_READS_SCRIPT,
         &[
             "function Array() { [native code] }",
             "function toString() { [native code] }",
@@ -126,10 +128,7 @@ fn regression_native_function_source_uses_installed_names_without_guest_reads() 
     );
 }
 
-#[test]
-fn regression_dynamic_function_display_name_is_not_a_lexical_binding() {
-    assert_output_in_execution_modes(
-        r#"
+const DYNAMIC_FUNCTION_DISPLAY_NAME_IS_NOT_A_LEXICAL_BINDING_SCRIPT: &str = r#"
             var created = Function('return typeof anonymous');
             print(created.name);
             print(created.length);
@@ -159,7 +158,12 @@ fn regression_dynamic_function_display_name_is_not_a_lexical_binding() {
             AsyncGenerator('return typeof anonymous')().next().then(function(step) {
                 print(step.value);
             });
-            "#,
+            "#;
+
+#[test]
+fn regression_dynamic_function_display_name_is_not_a_lexical_binding() {
+    assert_output_in_execution_modes(
+        DYNAMIC_FUNCTION_DISPLAY_NAME_IS_NOT_A_LEXICAL_BINDING_SCRIPT,
         &[
             "anonymous",
             "0",
@@ -185,10 +189,7 @@ fn regression_dynamic_function_display_name_is_not_a_lexical_binding() {
     );
 }
 
-#[test]
-fn regression_bound_function_survives_collecting_metadata_getters() {
-    assert_output_in_execution_modes(
-        r#"
+const BOUND_FUNCTION_SURVIVES_COLLECTING_METADATA_GETTERS_SCRIPT: &str = r#"
             function target(first, second) { return this.base + first.value + second; }
             Object.defineProperty(target, 'length', {
                 configurable: true,
@@ -216,7 +217,12 @@ fn regression_bound_function_survives_collecting_metadata_getters() {
                 try { victim.bind(null); }
                 catch (error) { print(error === marker); }
             }
-            "#,
+            "#;
+
+#[test]
+fn regression_bound_function_survives_collecting_metadata_getters() {
+    assert_output_in_execution_modes(
+        BOUND_FUNCTION_SURVIVES_COLLECTING_METADATA_GETTERS_SCRIPT,
         &[
             "length",
             "name",
@@ -231,10 +237,7 @@ fn regression_bound_function_survives_collecting_metadata_getters() {
     );
 }
 
-#[test]
-fn regression_call_target_ast_preserves_source_and_abrupt_reference_order() {
-    assert_output_in_execution_modes(
-        r#"var index=0;var method={["m"+ ++index](){return 1;}};print(method.m1());print(index);
+const CALL_TARGET_AST_PRESERVES_SOURCE_AND_ABRUPT_REFERENCE_ORDER_SCRIPT: &str = r#"var index=0;var method={["m"+ ++index](){return 1;}};print(method.m1());print(index);
 var effects=[];function target(){effects.push('call');return {valueOf(){effects.push('numeric');return 1;}};}
 function rhs(){effects.push('rhs');return 1;}
 function rejected(code){effects=[];try{eval(code);print('accepted');}catch(e){print(e instanceof ReferenceError);}print(effects.join(','));}
@@ -249,48 +252,55 @@ for(var code of ['target() ||= rhs()','target?.() = rhs()','[target()] = [1]','[
 function original(){target()=rhs();}print(original.toString());
 var key='\0oxc:call-assignment-target';var ordinary={};ordinary[key]=17;print(ordinary[key]);
 try{new (class C{field=eval('target(arguments)=rhs()');})();}catch(e){print(e instanceof SyntaxError);}
-"#,
-        &[
-            "1",
-            "1",
-            "true",
-            "call",
-            "true",
-            "call",
-            "true",
-            "call",
-            "true",
-            "call",
-            "true",
-            "call",
-            "true",
-            "call",
-            "true",
-            "call",
-            "true",
-            "call",
-            "true",
-            "call",
-            "true",
-            "call",
-            "true",
-            "call",
-            "true",
-            "call",
-            "true",
-            "iterator,next,call,close",
-            "true",
-            "get,call",
-            "true",
-            "true",
-            "true",
-            "true",
-            "true",
-            "true",
-            "true",
-            "function original(){target()=rhs();}",
-            "17",
-            "true",
-        ],
+"#;
+
+const CALL_TARGET_AST_PRESERVES_SOURCE_AND_ABRUPT_REFERENCE_ORDER_SCRIPT_OUTPUT: &[&str] = &[
+    "1",
+    "1",
+    "true",
+    "call",
+    "true",
+    "call",
+    "true",
+    "call",
+    "true",
+    "call",
+    "true",
+    "call",
+    "true",
+    "call",
+    "true",
+    "call",
+    "true",
+    "call",
+    "true",
+    "call",
+    "true",
+    "call",
+    "true",
+    "call",
+    "true",
+    "call",
+    "true",
+    "iterator,next,call,close",
+    "true",
+    "get,call",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "function original(){target()=rhs();}",
+    "17",
+    "true",
+];
+
+#[test]
+fn regression_call_target_ast_preserves_source_and_abrupt_reference_order() {
+    assert_output_in_execution_modes(
+        CALL_TARGET_AST_PRESERVES_SOURCE_AND_ABRUPT_REFERENCE_ORDER_SCRIPT,
+        CALL_TARGET_AST_PRESERVES_SOURCE_AND_ABRUPT_REFERENCE_ORDER_SCRIPT_OUTPUT,
     );
 }

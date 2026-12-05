@@ -210,12 +210,10 @@ impl Vm {
         let (saved, admits_frames) =
             unsafe { (LaneEntry::of(&(*frame).dispatch), (*frame).admits_frames) };
         let moved_from = self.cache_epochs.field_entries;
-        // Reentrant entries lend the same TLS context. Preserve the outer
-        // recovery landing and its binding before the inner entry overwrites them.
+        // A reentrant entry lends the TLS context: the outer landing and its binding are kept first.
         // SAFETY: as above.
         let binding = unsafe { context_binding(&(*frame).context) };
-        // The callee runs in the caller's program and its caller's helper allocated nothing since
-        // the caller's body last checked the bases (`BodyRun::bases_stand`).
+        // The callee runs in the caller's program, whose bases its helper left standing (`bases_stand`).
         let exit = self.run_lane_body(&BodyRun {
             method,
             direct_calls: true,

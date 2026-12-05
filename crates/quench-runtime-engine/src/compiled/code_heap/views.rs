@@ -157,21 +157,36 @@ impl Views {
                     0,
                 ) == write
             {
-                libc::mmap(
-                    near.unwrap_or(std::ptr::null_mut()),
-                    bytes,
-                    libc::PROT_READ | libc::PROT_EXEC,
-                    libc::MAP_SHARED
-                        | libc::MAP_NORESERVE
-                        | if near.is_some() { libc::MAP_FIXED } else { 0 },
-                    fd,
-                    0,
-                )
+                Self::map_exec_alias(fd, bytes, near)
             } else {
                 libc::MAP_FAILED
             };
             libc::close(fd);
             alias
+        }
+    }
+
+    /// The executable view of the memfd `fd`, `bytes` long: mapped over the placeholder `near` where one was reserved.
+    ///
+    /// # Safety
+    /// `fd` is a memfd of `bytes` bytes, and `near`, if any, a placeholder of `bytes` bytes that this view replaces.
+    unsafe fn map_exec_alias(
+        fd: libc::c_int,
+        bytes: usize,
+        near: Option<*mut libc::c_void>,
+    ) -> *mut libc::c_void {
+        // SAFETY: the contract above; the caller checks the result against `MAP_FAILED`.
+        unsafe {
+            libc::mmap(
+                near.unwrap_or(std::ptr::null_mut()),
+                bytes,
+                libc::PROT_READ | libc::PROT_EXEC,
+                libc::MAP_SHARED
+                    | libc::MAP_NORESERVE
+                    | if near.is_some() { libc::MAP_FIXED } else { 0 },
+                fd,
+                0,
+            )
         }
     }
 

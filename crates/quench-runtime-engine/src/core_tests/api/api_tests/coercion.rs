@@ -50,34 +50,37 @@ const BINARY_COERCION_FRESH_FIRST_SOURCE: &str = r#"
 "#;
 
 const BINARY_COERCION_FRESH_FIRST_OUTPUT: &[&str] = &[
-            "true",
-            "true",
-            "false",
-            "false",
-            "abc",
-            "false",
-            "false",
-            "true",
-            "true",
-            "49",
-            "35",
-            "294",
-            "6",
-            "0",
-            "47",
-            "45",
-            "2",
-            "5376",
-            "0",
-            "false",
-            "false",
-            "true",
-            "true",
-            "427",
-            "230539333248",
+    "true",
+    "true",
+    "false",
+    "false",
+    "abc",
+    "false",
+    "false",
+    "true",
+    "true",
+    "49",
+    "35",
+    "294",
+    "6",
+    "0",
+    "47",
+    "45",
+    "2",
+    "5376",
+    "0",
+    "false",
+    "false",
+    "true",
+    "true",
+    "427",
+    "230539333248",
 ];
 
 #[test]
 fn regression_binary_coercion_keeps_fresh_first_primitive() {
-    assert_output_in_execution_modes(BINARY_COERCION_FRESH_FIRST_SOURCE, BINARY_COERCION_FRESH_FIRST_OUTPUT);
+    assert_output_in_execution_modes(
+        BINARY_COERCION_FRESH_FIRST_SOURCE,
+        BINARY_COERCION_FRESH_FIRST_OUTPUT,
+    );
 }

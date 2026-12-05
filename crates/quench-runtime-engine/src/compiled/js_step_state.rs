@@ -214,8 +214,8 @@ fn idle_head() -> JsStepHead {
         empty_array_proto: 0,
         ascii_unit_strings: 0,
         armed_array_proofs: quench_runtime::tier_surface::armed_proofs_address(),
-        array_chain_index_free_address:
-            quench_runtime::tier_surface::index_free_chain_link_address(),
+        array_chain_index_free_address: quench_runtime::tier_surface::index_free_chain_link_address(
+        ),
         plain_depth: 0,
         plain_depth_limit: 0,
         body_table: 0,

@@ -100,14 +100,11 @@ pub(super) unsafe fn run_callout<const SINGLE_OPERATION: bool>(
             result: Err(error),
         }));
     }
-    if !SINGLE_OPERATION
-        && let Some(step) = cached_field_read(&mut site, instruction, pc, next_pc)?
+    if !SINGLE_OPERATION && let Some(step) = cached_field_read(&mut site, instruction, pc, next_pc)?
     {
         return Ok(step);
     }
-    if !SINGLE_OPERATION
-        && let Some(step) = cached_field_store(&mut site, instruction, next_pc)
-    {
+    if !SINGLE_OPERATION && let Some(step) = cached_field_store(&mut site, instruction, next_pc) {
         return Ok(step);
     }
     let entry = ChainEntry {
@@ -129,8 +126,8 @@ unsafe fn semantic_instruction(
     pc: usize,
     packed: quench_runtime::bytecode::Instr,
 ) -> Result<WideInstruction, JsError> {
-    let selected = operation
-        .ok_or_else(|| JsError::validation("invalid native semantic opcode".into()))?;
+    let selected =
+        operation.ok_or_else(|| JsError::validation("invalid native semantic opcode".into()))?;
     // Linked operands are already resolved. Admission needs only the
     // source opcode, not a second decoding of every operand field.
     let source_opcode = site.body.op_of(packed);
@@ -161,8 +158,10 @@ unsafe fn semantic_instruction(
     }
     // SAFETY: linked code supplies resolved operands under the entry's
     // ABI contract; the source opcode check precedes all guest effects.
-    Ok(unsafe { &*arguments.cast::<quench_runtime::vm::native_operands::NativeJsOperands>() }
-        .instruction(selected.opcode))
+    Ok(
+        unsafe { &*arguments.cast::<quench_runtime::vm::native_operands::NativeJsOperands>() }
+            .instruction(selected.opcode),
+    )
 }
 
 /// A field read the cache already holds answers its instruction: the value goes to its result
@@ -307,7 +306,9 @@ fn run_chain<const SINGLE_OPERATION: bool>(
                         pc: following,
                         instruction: following_instruction,
                         next: following_next,
-                    } => (pc, instruction, next) = (following, following_instruction, following_next),
+                    } => {
+                        (pc, instruction, next) = (following, following_instruction, following_next)
+                    }
                 }
             }
             result => {
@@ -417,7 +418,14 @@ fn execute_instruction<const SINGLE_OPERATION: bool>(
 ) -> Result<Result<StepResult, JsError>, JsError> {
     let is_call = meaning_compiled::is_ordinary_call(instruction);
     if !(is_call && site.vm.programs.js_jit_diagnostics_enabled()) {
-        return Ok(run_instruction::<SINGLE_OPERATION>(site, operation, instruction, next, is_call)?.0);
+        return Ok(run_instruction::<SINGLE_OPERATION>(
+            site,
+            operation,
+            instruction,
+            next,
+            is_call,
+        )?
+        .0);
     }
     let target = site.vm.frames[site.dispatch.frame]
         .registers
@@ -486,10 +494,7 @@ fn run_instruction<const SINGLE_OPERATION: bool>(
         None
     };
     // A pushed call is the shared frame transition however it then completes.
-    let pushed = matches!(
-        in_loop_call,
-        Some(Ok(StepResult::PushFrame { .. }))
-    );
+    let pushed = matches!(in_loop_call, Some(Ok(StepResult::PushFrame { .. })));
     let in_loop_call = in_loop_call.map(|step| {
         site.vm
             .complete_pushed_call(site.program, site.dispatch.frame, instruction, step)
@@ -506,9 +511,7 @@ fn run_instruction<const SINGLE_OPERATION: bool>(
     } else if let Some(step) = in_loop_call {
         step
     } else if SINGLE_OPERATION {
-        (operation
-            .expect("validated semantic operation")
-            .execute)(
+        (operation.expect("validated semantic operation").execute)(
             site.vm,
             site.program,
             site.dispatch.frame,

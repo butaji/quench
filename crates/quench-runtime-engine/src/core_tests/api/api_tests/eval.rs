@@ -43,10 +43,7 @@ fn regression_iteration_eval_preserves_lexical_precedence() {
     );
 }
 
-#[test]
-fn regression_eval_preserves_strict_context_for_nested_function_expressions() {
-    assert_output_in_execution_modes(
-        r#"
+const EVAL_PRESERVES_STRICT_CONTEXT_FOR_NESTED_FUNCTION_EXPRESSIONS_PROGRAM: &str = r#"
             var sink = {};
             var outcomes = [];
             for (var binding of ['eval', 'arguments']) {
@@ -77,7 +74,12 @@ fn regression_eval_preserves_strict_context_for_nested_function_expressions() {
                 'use strict';
                 print(eval('sink.arguments = 2; sink.arguments'));
             })();
-            "#,
+            "#;
+
+#[test]
+fn regression_eval_preserves_strict_context_for_nested_function_expressions() {
+    assert_output_in_execution_modes(
+        EVAL_PRESERVES_STRICT_CONTEXT_FOR_NESTED_FUNCTION_EXPRESSIONS_PROGRAM,
         &[
             "true,false,true,false,true,false,true,false,true,false,true,false",
             "eval",
@@ -109,10 +111,7 @@ fn regression_eval_created_bindings_shadow_hoisted_captures() {
     );
 }
 
-#[test]
-fn regression_eval_created_bindings_share_captured_storage() {
-    assert_output_in_execution_modes(
-        r#"
+const EVAL_CREATED_BINDINGS_SHARE_CAPTURED_STORAGE_PROGRAM: &str = r#"
             var value = 42;
             function owner() {
                 eval('var value = 5');
@@ -144,7 +143,12 @@ fn regression_eval_created_bindings_share_captured_storage() {
             var iterator = generator();
             var read = iterator.next().value;
             print(read()); iterator.next(); print(read());
-            "#,
+            "#;
+
+#[test]
+fn regression_eval_created_bindings_share_captured_storage() {
+    assert_output_in_execution_modes(
+        EVAL_CREATED_BINDINGS_SHARE_CAPTURED_STORAGE_PROGRAM,
         &[
             "5", "5", "8", "8", "9", "9", "9", "9", "41", "9", "9", "9", "true", "42", "42", "11",
             "12",
@@ -152,10 +156,7 @@ fn regression_eval_created_bindings_share_captured_storage() {
     );
 }
 
-#[test]
-fn regression_eval_var_reuses_existing_activation_binding() {
-    assert_output_in_execution_modes(
-        r#"
+const EVAL_VAR_REUSES_EXISTING_ACTIVATION_BINDING_PROGRAM: &str = r#"
             var globalValue = 17;
             function existing(value) {
                 var read = eval('var value = 4; (function() {return value;})');
@@ -187,7 +188,12 @@ fn regression_eval_var_reuses_existing_activation_binding() {
                 print(q()); print(arguments);
             };
             arrow();
-            "#,
+            "#;
+
+#[test]
+fn regression_eval_var_reuses_existing_activation_binding() {
+    assert_output_in_execution_modes(
+        EVAL_VAR_REUSES_EXISTING_ACTIVATION_BINDING_PROGRAM,
         &[
             "4", "4", "7", "7", "9", "9", "false", "9", "17", "11", "inner", "inner", "param",
             "local",
@@ -195,10 +201,7 @@ fn regression_eval_var_reuses_existing_activation_binding() {
     );
 }
 
-#[test]
-fn regression_assignment_retains_reference_before_rhs_eval() {
-    assert_output_in_execution_modes(
-        r#"
+const ASSIGNMENT_RETAINS_REFERENCE_BEFORE_RHS_EVAL_PROGRAM: &str = r#"
             function simple(declaration) {
               var x = 0;
               var inner = (function() { x = (eval(declaration), 1); return x; })();
@@ -230,7 +233,12 @@ fn regression_assignment_retains_reference_before_rhs_eval() {
             mapped(4);
             function block() { let x = 4; { let x = 5; x = (eval(''), 7); print(x); } print(x); }
             block();
-            "#,
+            "#;
+
+#[test]
+fn regression_assignment_retains_reference_before_rhs_eval() {
+    assert_output_in_execution_modes(
+        ASSIGNMENT_RETAINS_REFERENCE_BEFORE_RHS_EVAL_PROGRAM,
         // Pinned Test262 retains lref; local Node re-resolves after eval.
         &[
             "undefined",
@@ -258,10 +266,7 @@ fn regression_assignment_retains_reference_before_rhs_eval() {
     );
 }
 
-#[test]
-fn regression_direct_eval_writes_captured_bindings() {
-    assert_output_in_execution_modes(
-        r#"
+const DIRECT_EVAL_WRITES_CAPTURED_BINDINGS_PROGRAM: &str = r#"
             function strict(p) {
                 'use strict';
                 function inner() {eval('p = 17');}
@@ -327,7 +332,12 @@ fn regression_direct_eval_writes_captured_bindings() {
             });
             function propertyWrite() {eval('guestValue = 25'); print(eval('guestValue'));}
             propertyWrite(); print(gets); print(stored);
-            "#,
+            "#;
+
+#[test]
+fn regression_direct_eval_writes_captured_bindings() {
+    assert_output_in_execution_modes(
+        DIRECT_EVAL_WRITES_CAPTURED_BINDINGS_PROGRAM,
         &[
             "17",
             "undefined",
@@ -358,10 +368,7 @@ fn regression_direct_eval_writes_captured_bindings() {
     );
 }
 
-#[test]
-fn regression_compiled_eval_retains_caller_method_context() {
-    assert_output_in_execution_modes(
-        r#"var events=[];
+const COMPILED_EVAL_RETAINS_CALLER_METHOD_CONTEXT_PROGRAM: &str = r#"var events=[];
     class Base {
      method(v){events.push('method:'+this.tag);return this.count+v;}
      get value(){events.push('get:'+this.tag);return this.count;}
@@ -396,7 +403,12 @@ fn regression_compiled_eval_retains_caller_method_context() {
     }};
     var objectRead=object.test();object.count=9;print(objectRead());
     try{(0,eval)('super.value');}catch(e){print(e instanceof SyntaxError);}
-    "#,
+    "#;
+
+#[test]
+fn regression_compiled_eval_retains_caller_method_context() {
+    assert_output_in_execution_modes(
+        COMPILED_EVAL_RETAINS_CALLER_METHOD_CONTEXT_PROGRAM,
         &[
             "9",
             "4",

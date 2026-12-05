@@ -113,13 +113,7 @@ impl Vm {
         if !quench_runtime::vm::engine_calls::in_place_in_loop(native) {
             return None;
         }
-        let link = match seen {
-            Some(prototype) => ReceiverLink::Collection {
-                shape: observed.receiver,
-                link: quench_runtime::tier_surface::ProtoLink::of(prototype).bits(),
-            },
-            None => ReceiverLink::None,
-        };
+        let link = collection_link(seen, observed);
         Some(GlobalRead::NativeMember {
             value,
             native,
@@ -155,5 +149,19 @@ impl Vm {
             quench_runtime::vm::native_rows::Holder::WeakSetPrototype => Some(self.weak_set_proto),
             _ => None,
         }
+    }
+}
+
+/// The link a read takes where it saw the member held on the prototype `seen`, of the receiver shape it observed.
+fn collection_link(
+    seen: Option<quench_runtime::value::Value>,
+    observed: quench_runtime::vm::FieldCache,
+) -> ReceiverLink {
+    match seen {
+        Some(prototype) => ReceiverLink::Collection {
+            shape: observed.receiver,
+            link: quench_runtime::tier_surface::ProtoLink::of(prototype).bits(),
+        },
+        None => ReceiverLink::None,
     }
 }

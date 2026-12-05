@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[test]
-fn regression_static_field_initializers_keep_eval_context_and_caller_boundary() {
-    let source = r#"var outside=41, log=[];
+const STATIC_FIELD_INITIALIZERS_KEEP_EVAL_CONTEXT_AND_CALLER_BOUNDARY_PROGRAM: &str = r#"var outside=41, log=[];
 class Base {static value=7;}
 class Fields extends Base {
  static first=(log.push('first'),11);
@@ -30,6 +28,28 @@ function sloppy(){return sloppy.caller;}
 function outer(){class Caller {static value=sloppy();} return Caller.value;}
 print(outer()===null);
 "#;
+
+const STATIC_FIELD_INITIALIZERS_KEEP_EVAL_CONTEXT_AND_CALLER_BOUNDARY_OUTPUT: &[&str] = &[
+    "first|last",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+];
+
+#[test]
+fn regression_static_field_initializers_keep_eval_context_and_caller_boundary() {
+    let source = STATIC_FIELD_INITIALIZERS_KEEP_EVAL_CONTEXT_AND_CALLER_BOUNDARY_PROGRAM;
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
@@ -49,23 +69,7 @@ print(outer()===null);
             runtime.execute(&program).unwrap();
             assert_eq!(
                 output.lines().as_slice(),
-                &[
-                    "first|last",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true",
-                    "true"
-                ]
+                STATIC_FIELD_INITIALIZERS_KEEP_EVAL_CONTEXT_AND_CALLER_BOUNDARY_OUTPUT
             );
         }
     }

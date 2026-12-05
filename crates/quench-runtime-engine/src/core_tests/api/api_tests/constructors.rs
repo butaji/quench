@@ -2,10 +2,7 @@
 
 use super::*;
 
-#[test]
-fn regression_escaped_arrows_share_constructor_this_initialization() {
-    assert_output_in_execution_modes(
-        r#"
+const ESCAPED_ARROWS_SOURCE: &str = r#"
                 var initialize, read, nestedRead, calls = 0, seenTarget;
                 var instance = {value: 45};
                 class Base {
@@ -51,26 +48,30 @@ fn regression_escaped_arrows_share_constructor_this_initialization() {
                 }
                 new Independent(); print(ordinaryRead() === undefined);
                 $262.gc(); print(read() === instance);
-                "#,
-        &[
-            "ReferenceError",
-            "ReferenceError",
-            "ReferenceError",
-            "true",
-            "true",
-            "true",
-            "true",
-            "ReferenceError",
-            "2",
-            "true",
-            "true",
-            "true",
-            "true",
-            "true",
-            "true",
-            "true",
-        ],
-    );
+"#;
+
+const ESCAPED_ARROWS_OUTPUT: &[&str] = &[
+    "ReferenceError",
+    "ReferenceError",
+    "ReferenceError",
+    "true",
+    "true",
+    "true",
+    "true",
+    "ReferenceError",
+    "2",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+];
+
+#[test]
+fn regression_escaped_arrows_share_constructor_this_initialization() {
+    assert_output_in_execution_modes(ESCAPED_ARROWS_SOURCE, ESCAPED_ARROWS_OUTPUT);
 }
 
 #[test]
@@ -167,9 +168,7 @@ fn regression_derived_constructors_preserve_the_actual_superclass() {
     );
 }
 
-#[test]
-fn regression_symbol_constructor_prototype_is_constant_in_each_realm() {
-    let source = r#"var foreign=$262.createRealm().global;
+const SYMBOL_CONSTRUCTOR_PROTOTYPE_SOURCE: &str = r#"var foreign=$262.createRealm().global;
 for(var global of [globalThis,foreign]){
  var C=global.Symbol,proto=C.prototype,d=Object.getOwnPropertyDescriptor(C,'prototype');
  print(d.value===proto && !d.writable && !d.enumerable && !d.configurable);
@@ -192,11 +191,14 @@ for(var global of [globalThis,foreign]){
 }
 print(Symbol.prototype!==foreign.Symbol.prototype && Symbol!==foreign.Symbol);
 "#;
+
+#[test]
+fn regression_symbol_constructor_prototype_is_constant_in_each_realm() {
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        let program = compile(source, "symbol-descriptor.js").unwrap();
+        let program = compile(SYMBOL_CONSTRUCTOR_PROTOTYPE_SOURCE, "symbol-descriptor.js").unwrap();
         let path =
             std::env::temp_dir().join(format!("quench-symbol-descriptor-{}", std::process::id()));
         program.write_binary(&path).unwrap();

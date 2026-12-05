@@ -36,13 +36,7 @@ fn regression_parser_exhaustion_is_catchable_across_dynamic_entry_points() {
         .unwrap();
 }
 
-#[test]
-fn regression_regexp_parser_exhaustion_preserves_syntax_error_and_recovers() {
-    std::thread::Builder::new()
-        .stack_size(quench_runtime::WORKER_STACK_SIZE)
-        .spawn(|| {
-            assert_output_in_execution_modes(
-                r#"
+const REGEXP_PARSER_EXHAUSTION_SOURCE: &str = r#"
                     var intrinsicSyntaxError = SyntaxError;
                     var intrinsicRangeError = RangeError;
                     SyntaxError = function() { throw 'replaced'; };
@@ -66,13 +60,21 @@ fn regression_regexp_parser_exhaustion_preserves_syntax_error_and_recovers() {
                         print(receiver.lastIndex);
                         print(/a/.test('a'));
                     }
-                    "#,
-                &[
-                    "true", "true", "a", "7", "true",
-                    "true", "true", "a", "7", "true",
-                    "true", "true", "a", "7", "true",
-                    "true", "true", "a", "7", "true",
-                ],
+                    "#;
+
+const REGEXP_PARSER_EXHAUSTION_OUTPUT: &[&str] = &[
+    "true", "true", "a", "7", "true", "true", "true", "a", "7", "true", "true", "true", "a", "7",
+    "true", "true", "true", "a", "7", "true",
+];
+
+#[test]
+fn regression_regexp_parser_exhaustion_preserves_syntax_error_and_recovers() {
+    std::thread::Builder::new()
+        .stack_size(quench_runtime::WORKER_STACK_SIZE)
+        .spawn(|| {
+            assert_output_in_execution_modes(
+                REGEXP_PARSER_EXHAUSTION_SOURCE,
+                REGEXP_PARSER_EXHAUSTION_OUTPUT,
             );
         })
         .unwrap()
@@ -147,14 +149,7 @@ fn regression_runtime_owners_share_recursion_budget() {
     }
 }
 
-#[test]
-fn regression_recursive_guest_transitions_throw_and_release_stack_budget() {
-    std::thread::Builder::new()
-        .name("recursion-regression".into())
-        .stack_size(quench_runtime::WORKER_STACK_SIZE)
-        .spawn(|| {
-            assert_output_in_execution_modes(
-                r#"
+const RECURSIVE_GUEST_TRANSITIONS_SOURCE: &str = r#"
                     function check(operation) {
                       try { operation(); print('returned'); }
                       catch (error) {
@@ -190,29 +185,40 @@ fn regression_recursive_guest_transitions_throw_and_release_stack_budget() {
                       var nesting = 10000;
                       JSON.parse('['.repeat(nesting) + '0' + ']'.repeat(nesting));
                     });
-                    "#,
-                &[
-                    "true",
-                    "Maximum call stack size exceeded",
-                    "42",
-                    "true",
-                    "Maximum call stack size exceeded",
-                    "42",
-                    "true",
-                    "Maximum call stack size exceeded",
-                    "42",
-                    "true",
-                    "Maximum call stack size exceeded",
-                    "42",
-                    "true",
-                    "Maximum call stack size exceeded",
-                    "42",
-                    "true",
-                    "Maximum call stack size exceeded",
-                    "42",
-                    "returned",
-                    "42",
-                ],
+                    "#;
+
+const RECURSIVE_GUEST_TRANSITIONS_OUTPUT: &[&str] = &[
+    "true",
+    "Maximum call stack size exceeded",
+    "42",
+    "true",
+    "Maximum call stack size exceeded",
+    "42",
+    "true",
+    "Maximum call stack size exceeded",
+    "42",
+    "true",
+    "Maximum call stack size exceeded",
+    "42",
+    "true",
+    "Maximum call stack size exceeded",
+    "42",
+    "true",
+    "Maximum call stack size exceeded",
+    "42",
+    "returned",
+    "42",
+];
+
+#[test]
+fn regression_recursive_guest_transitions_throw_and_release_stack_budget() {
+    std::thread::Builder::new()
+        .name("recursion-regression".into())
+        .stack_size(quench_runtime::WORKER_STACK_SIZE)
+        .spawn(|| {
+            assert_output_in_execution_modes(
+                RECURSIVE_GUEST_TRANSITIONS_SOURCE,
+                RECURSIVE_GUEST_TRANSITIONS_OUTPUT,
             );
         })
         .unwrap()

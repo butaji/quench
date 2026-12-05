@@ -396,28 +396,7 @@ impl Vm {
         else {
             return None;
         };
-        let cell = stable_cell(*read);
-        let (base, member) = (
-            unit.instructions.get(pc)?.result_register(),
-            unit.instructions.get(pc + 1)?,
-        );
-        if !matches!(
-            quench_runtime::staged::Operation::<u64, ()>::of(*member),
-            Some(quench_runtime::staged::Operation::GetField { .. })
-        ) {
-            return None;
-        }
-        let Some(quench_runtime::bytecode::FieldLookup::Atom {
-            base: read_base,
-            atom,
-            ..
-        }) = member.field_lookup()
-        else {
-            return None;
-        };
-        if read_base.register_index() != Some(base) {
-            return None;
-        }
+        let atom = member_read_atom(unit, pc)?;
         let value = self.own_plain_data(object, atom)??;
         let native = self.native_of(value)?;
         Some((
@@ -427,7 +406,7 @@ impl Vm {
                 native,
                 holder: self.native_holder(object)?,
                 folds: true,
-                cell,
+                cell: stable_cell(*read),
                 link: ReceiverLink::None,
             },
         ))
@@ -439,6 +418,27 @@ impl Vm {
         self.mark_prototype(holder);
         Some(self.object_data(holder)?.shape())
     }
+}
+
+/// The property the GetField at `pc + 1` reads of the value the instruction at `pc` defines.
+fn member_read_atom(unit: &lane_unit::Unit, pc: usize) -> Option<quench_runtime::bytecode::Atom> {
+    let base = unit.instructions.get(pc)?.result_register();
+    let member = unit.instructions.get(pc + 1)?;
+    if !matches!(
+        quench_runtime::staged::Operation::<u64, ()>::of(*member),
+        Some(quench_runtime::staged::Operation::GetField { .. })
+    ) {
+        return None;
+    }
+    let Some(quench_runtime::bytecode::FieldLookup::Atom {
+        base: read_base,
+        atom,
+        ..
+    }) = member.field_lookup()
+    else {
+        return None;
+    };
+    (read_base.register_index() == Some(base)).then_some(atom)
 }
 
 /// The cell a Stable global read holds, which a folded member read keeps (`GlobalRead::NativeMember`'s `cell`).

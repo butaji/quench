@@ -107,9 +107,7 @@ fn regression_descriptor_validation_stops_before_setter_lookup() {
     );
 }
 
-#[test]
-fn regression_definition_modes_execute_after_residual_round_trip() {
-    let source = r#"
+const DEFINITION_MODES_SOURCE: &str = r#"
             var calls = 0, savedDefine = Object.defineProperty;
             Object.defineProperty = function() {calls++; throw 'guest define';};
             var instance, literal;
@@ -133,11 +131,14 @@ fn regression_definition_modes_execute_after_residual_round_trip() {
             print(typeof accessor.get); print(typeof accessor.set); print(accessor.enumerable);
             print(typeof own.get); print(typeof own.set); print(own.enumerable);
         "#;
+
+#[test]
+fn regression_definition_modes_execute_after_residual_round_trip() {
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        let program = compile(source, "definition-modes.js").unwrap();
+        let program = compile(DEFINITION_MODES_SOURCE, "definition-modes.js").unwrap();
         let path =
             std::env::temp_dir().join(format!("quench-definition-modes-{}", std::process::id()));
         program.write_binary(&path).unwrap();
@@ -290,10 +291,7 @@ fn regression_object_create_preserves_collected_descriptor_records() {
     );
 }
 
-#[test]
-fn regression_eval_global_bindings_follow_property_descriptors() {
-    assert_output_in_execution_modes(
-        r#"
+const EVAL_GLOBAL_BINDINGS_SOURCE: &str = r#"
             var initial;
             var x = 23;
             eval('initial = x; var x = 45;');
@@ -315,23 +313,27 @@ fn regression_eval_global_bindings_follow_property_descriptors() {
             print(eval('frozen'));
             try { eval('"use strict"; frozen = 7;'); }
             catch (error) { print(error.name); }
-            "#,
-        &[
-            "23",
-            "45",
-            "45",
-            "true",
-            "true",
-            "false",
-            "71",
-            "12",
-            "71",
-            "2",
-            "2",
-            "2",
-            "TypeError",
-        ],
-    );
+"#;
+
+const EVAL_GLOBAL_BINDINGS_OUTPUT: &[&str] = &[
+    "23",
+    "45",
+    "45",
+    "true",
+    "true",
+    "false",
+    "71",
+    "12",
+    "71",
+    "2",
+    "2",
+    "2",
+    "TypeError",
+];
+
+#[test]
+fn regression_eval_global_bindings_follow_property_descriptors() {
+    assert_output_in_execution_modes(EVAL_GLOBAL_BINDINGS_SOURCE, EVAL_GLOBAL_BINDINGS_OUTPUT);
 }
 
 #[test]

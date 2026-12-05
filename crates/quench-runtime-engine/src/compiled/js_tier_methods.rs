@@ -387,7 +387,11 @@ impl Vm {
 fn pushed_frame_parts(
     step: Result<quench_runtime::vm::StepResult, JsError>,
 ) -> Result<
-    (Register, quench_runtime::stack::GuestCallGuard, Option<Value>),
+    (
+        Register,
+        quench_runtime::stack::GuestCallGuard,
+        Option<Value>,
+    ),
     Result<quench_runtime::vm::StepResult, JsError>,
 > {
     use quench_runtime::vm::{CallCompletion, StepResult};
