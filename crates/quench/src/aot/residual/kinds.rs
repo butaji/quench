@@ -279,6 +279,7 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
     if a.contains(b) {
         return a;
     }
+    super::reuse::note(|reads| reads.widened = true);
     let hull = a.join(b);
     // A bound that grew stops first at the nearest int32 constant of the program past it (widening with
     // thresholds): a join of the constants a program passes (ids, sizes) keeps their hull, which an index into a
@@ -1445,10 +1446,9 @@ fn solve_pass(
             continue;
         }
         let first = out.calls.len();
-        super::heap::take_class_reads();
-        super::heap::take_array_reads();
+        super::reuse::take_reads();
         let mut solved = solve((program, bodies), index, current, functions, facts, out)?;
-        let (classes, arrays) = (super::heap::take_class_reads(), super::heap::take_array_reads());
+        let reads = super::reuse::take_reads();
         // A late round widens what a function answers against its last answer, as it widens its joins: a recursion
         // whose result grows a step a round (`1 + f(tail)`) would otherwise never settle.
         if LATE_WIDENING.with(std::cell::Cell::get) {
@@ -1457,7 +1457,7 @@ fn solve_pass(
         }
         // The solve read the signatures as they stood before its own: a change of its own is one it did not read.
         let signed = (&solved.returns, &solved.throws) != (&current.returns, &current.throws);
-        reuse.keep(index, (facts, bodies.captures(index as u32)), &solved, (out.calls[first..].to_vec(), classes, arrays));
+        reuse.keep(index, (facts, bodies.captures(index as u32)), &solved, (out.calls[first..].to_vec(), reads));
         if signed {
             reuse.signature_changed(index);
         }
