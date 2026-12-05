@@ -129,11 +129,8 @@ impl MemoLeaf {
             } if shape == MEMO_ELEMENT => {
                 element_hit(vm, field_base, field, index, arguments, this, this_record)
             }
-            Self::Length {
-                base: field_base,
-                field,
-            } if shape == MEMO_LENGTH => {
-                length_hit(vm, field_base, field, arguments, this, this_record)
+            Self::Length { base, field } if shape == MEMO_LENGTH => {
+                length_hit(vm, base, field, arguments, this, this_record)
             }
             Self::Nested {
                 base: field_base,
