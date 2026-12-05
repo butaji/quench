@@ -81,10 +81,11 @@ type Is = fn(&Row) -> bool;
 /// opcode decodes to.
 type Alias = (&'static str, fn(Op) -> bool, Is);
 
-/// One alias of the table: its name, its selector, and the operation pattern a decode must match.
+/// One alias of the table: a `staged` selector, named as the selector is, and the operation
+/// pattern a decode of its opcode must match.
 macro_rules! alias {
-    ($name:literal, $selector:expr, $($pattern:pat_param)|+) => {
-        ($name, $selector, |o| matches!(o, $($pattern)|+))
+    ($name:ident, $($pattern:pat_param)|+) => {
+        (stringify!($name), staged::$name, |o| matches!(o, $($pattern)|+))
     };
 }
 
@@ -98,51 +99,51 @@ fn alias_table() -> Vec<Alias> {
 
 fn element_and_arithmetic_aliases() -> Vec<Alias> {
     vec![
-        alias!("reads_named_field", staged::reads_named_field, Operation::GetField { .. }),
-        alias!("reads_element", staged::reads_element, Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }),
-        alias!("writes_element", staged::writes_element, Operation::ElementWrite { .. } | Operation::IndexWrite { .. }),
-        alias!("computes_binary", staged::computes_binary, Operation::Binary { .. } | Operation::Number(_) | Operation::Equality { .. }),
-        alias!("computes_unary", staged::computes_unary, Operation::Unary { .. } | Operation::Number(_) | Operation::LogicalNot { .. } | Operation::TypeofTest { .. } | Operation::TypeofIndex { .. } | Operation::TypeofString { .. } | Operation::Void { .. }),
-        alias!("loads_constant", staged::loads_constant, Operation::LoadConst { .. }),
-        alias!("converts_numeric", staged::converts_numeric, Operation::Number(_)),
-        alias!("increments", staged::increments, Operation::Number(_) | Operation::IncDecLocal { .. }),
-        alias!("calls", staged::calls, Operation::Call(_)),
-        alias!("calls_array", staged::calls_array, Operation::SpreadCall { .. }),
-        alias!("jumps", staged::jumps, Operation::Jump),
-        alias!("returns", staged::returns, Operation::Return { .. }),
+        alias!(reads_named_field, Operation::GetField { .. }),
+        alias!(reads_element, Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }),
+        alias!(writes_element, Operation::ElementWrite { .. } | Operation::IndexWrite { .. }),
+        alias!(computes_binary, Operation::Binary { .. } | Operation::Number(_) | Operation::Equality { .. }),
+        alias!(computes_unary, Operation::Unary { .. } | Operation::Number(_) | Operation::LogicalNot { .. } | Operation::TypeofTest { .. } | Operation::TypeofIndex { .. } | Operation::TypeofString { .. } | Operation::Void { .. }),
+        alias!(loads_constant, Operation::LoadConst { .. }),
+        alias!(converts_numeric, Operation::Number(_)),
+        alias!(increments, Operation::Number(_) | Operation::IncDecLocal { .. }),
+        alias!(calls, Operation::Call(_)),
+        alias!(calls_array, Operation::SpreadCall { .. }),
+        alias!(jumps, Operation::Jump),
+        alias!(returns, Operation::Return { .. }),
     ]
 }
 
 fn environment_and_capture_aliases() -> Vec<Alias> {
     vec![
-        alias!("reads_capture", staged::reads_capture, Operation::LoadCapture { .. }),
-        alias!("reads_name", staged::reads_name, Operation::LoadName { .. }),
-        alias!("reads_environment_slot", staged::reads_environment_slot, Operation::LoadEnvLocal { .. }),
-        alias!("defines_array_element", staged::defines_array_element, Operation::DefineElement { .. }),
-        alias!("requires_object_coercible", staged::requires_object_coercible, Operation::RequireObjectCoercible { .. }),
-        alias!("writes_this_field", staged::writes_this_field, Operation::SetField { .. }),
-        alias!("makes_closure", staged::makes_closure, Operation::Allocate { .. }),
-        alias!("clones_environment", staged::clones_environment, Operation::CloneEnv { .. }),
-        alias!("stores_environment_slot", staged::stores_environment_slot, Operation::StoreEnvLocal { .. }),
-        alias!("writes_environment_slot", staged::writes_environment_slot, Operation::StoreEnvLocal { .. }),
-        alias!("writes_capture", staged::writes_capture, Operation::StoreCapture { .. }),
-        alias!("jumps_when_false", staged::jumps_when_false, Operation::JumpIf { taken: false, .. }),
+        alias!(reads_capture, Operation::LoadCapture { .. }),
+        alias!(reads_name, Operation::LoadName { .. }),
+        alias!(reads_environment_slot, Operation::LoadEnvLocal { .. }),
+        alias!(defines_array_element, Operation::DefineElement { .. }),
+        alias!(requires_object_coercible, Operation::RequireObjectCoercible { .. }),
+        alias!(writes_this_field, Operation::SetField { .. }),
+        alias!(makes_closure, Operation::Allocate { .. }),
+        alias!(clones_environment, Operation::CloneEnv { .. }),
+        alias!(stores_environment_slot, Operation::StoreEnvLocal { .. }),
+        alias!(writes_environment_slot, Operation::StoreEnvLocal { .. }),
+        alias!(writes_capture, Operation::StoreCapture { .. }),
+        alias!(jumps_when_false, Operation::JumpIf { taken: false, .. }),
     ]
 }
 
 fn control_and_protocol_aliases() -> Vec<Alias> {
     vec![
-        alias!("does_nothing", staged::does_nothing, Operation::Nop),
-        alias!("stores_var_binding", staged::stores_var_binding, Operation::Protocol { .. }),
-        alias!("loads_this", staged::loads_this, Operation::LoadThis { .. }),
-        alias!("awaits", staged::awaits, Operation::Suspend { .. }),
-        alias!("constructs", staged::constructs, Operation::Call(_) | Operation::SuperCall { .. }),
-        alias!("selects_string_case", staged::selects_string_case, Operation::StringCaseIndex { .. }),
-        alias!("requires_iterator_result", staged::requires_iterator_result, Operation::RequireIteratorResult { .. }),
-        alias!("compare_jump", staged::compare_jump, Operation::CompareJump { .. }),
-        alias!("binary", staged::binary, Operation::Binary { .. } | Operation::Number(_) | Operation::Equality { .. }),
-        alias!("copies_register", staged::copies_register, Operation::Move { .. }),
-        alias!("calls_method_site", staged::calls_method_site, Operation::Call(_)),
+        alias!(does_nothing, Operation::Nop),
+        alias!(stores_var_binding, Operation::Protocol { .. }),
+        alias!(loads_this, Operation::LoadThis { .. }),
+        alias!(awaits, Operation::Suspend { .. }),
+        alias!(constructs, Operation::Call(_) | Operation::SuperCall { .. }),
+        alias!(selects_string_case, Operation::StringCaseIndex { .. }),
+        alias!(requires_iterator_result, Operation::RequireIteratorResult { .. }),
+        alias!(compare_jump, Operation::CompareJump { .. }),
+        alias!(binary, Operation::Binary { .. } | Operation::Number(_) | Operation::Equality { .. }),
+        alias!(copies_register, Operation::Move { .. }),
+        alias!(calls_method_site, Operation::Call(_)),
     ]
 }
 
