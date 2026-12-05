@@ -31,9 +31,8 @@ fn cached_own<const OP: u8, const ARENA: bool, const MISS: bool>(b: &mut Bencher
         .iter()
         .flat_map(|f| f.instructions())
         .find(|i| {
-            matches!(
-                crate::vm::compiled::decoded(i),
-                Some(crate::staged::Operation::SetField { .. })
+            crate::staged::meaning_facts::is_set_field_operation(
+                crate::vm::compiled::decoded(i).as_ref(),
             )
         })
         .unwrap();
