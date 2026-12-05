@@ -10,10 +10,10 @@ pub enum AsyncStart {
 }
 #[derive(Debug)]
 pub struct AsyncWait {
-    backing: Arc<SharedBacking>,
-    waiter: Arc<Waiter>,
-    offset: usize,
-    deadline: Option<Instant>,
+    pub(super) backing: Arc<SharedBacking>,
+    pub(super) waiter: Arc<Waiter>,
+    pub(super) offset: usize,
+    pub(super) deadline: Option<Instant>,
 }
 impl AsyncWait {
     pub fn poll(&self) -> Option<WaitResult> {
@@ -38,37 +38,5 @@ impl Drop for AsyncWait {
     fn drop(&mut self) {
         let mut storage = self.backing.lock();
         storage.withdraw(self.offset, &self.waiter);
-    }
-}
-impl SharedBacking {
-    pub fn wait_async(
-        self: &Arc<Self>,
-        offset: usize,
-        width: usize,
-        expected: u64,
-        timeout: Option<Duration>,
-    ) -> Result<AsyncStart, AccessError> {
-        let _order = memory_order();
-        if !matches!(width, 4 | 8) {
-            return Err(AccessError::Width);
-        }
-        let mut storage = self.lock();
-        let old = self.load_locked(&storage, offset, width)?;
-        let mask = u64::MAX >> ((8 - width) * 8);
-        if old != (expected & mask) {
-            return Ok(AsyncStart::Ready(WaitResult::NotEqual));
-        }
-        if timeout == Some(Duration::ZERO) {
-            return Ok(AsyncStart::Ready(WaitResult::TimedOut));
-        }
-        let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
-        let waiter = Waiter::new(deadline);
-        storage.enroll(offset, waiter.clone())?;
-        Ok(AsyncStart::Pending(AsyncWait {
-            backing: self.clone(),
-            waiter,
-            offset,
-            deadline,
-        }))
     }
 }

@@ -1,4 +1,4 @@
-//! Mark bits and generational ages of a record space, read by the collector's mark and minor phases.
+//! Mark bits and generational ages of a record space, read by the mark and minor phases.
 
 use super::*;
 

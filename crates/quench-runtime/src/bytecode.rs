@@ -3523,10 +3523,7 @@ impl Function {
         let ordinary_with_rest = registers_layout && !self.activation_binding_reads(tables);
         // A base class constructor laid out as an ordinary function runs frameless when
         // constructed (`script_construct_miss`); its calls, which throw, keep a frame.
-        let constructs_frameless = registers_layout
-            && self.is_class_constructor
-            && !self.rest
-            && !self.binding_reads_beside_class(tables);
+        let constructs_frameless = registers_layout && self.constructs_frameless(tables);
         // A non-suspending async body laid out as an ordinary one's, which keeps no passed
         // values: its activation settles its call's promise.
         RegisterLayout {
@@ -3539,6 +3536,12 @@ impl Function {
                 && !self.rest
                 && self.arguments_slot.is_none(),
         }
+    }
+
+    /// Whether a base class constructor laid out as an ordinary function is one that runs
+    /// frameless when constructed: it has no rest parameter and reads no binding beside its class.
+    fn constructs_frameless(&self, tables: &impl FactTables) -> bool {
+        self.is_class_constructor && !self.rest && !self.binding_reads_beside_class(tables)
     }
 
     /// Whether the body is laid out as its registers whatever kind of function it is: a
@@ -3555,7 +3558,10 @@ impl Function {
             && self.self_binding_slot.is_none()
             && !self.inherited_with_scope
             && promoted_parameters == usize::from(self.params)
-            && self.instructions_of(|op| op == Op::MakeClosure).next().is_none()
+            && self
+                .instructions_of(|op| op == Op::MakeClosure)
+                .next()
+                .is_none()
     }
 
     /// Whether each of the activation's suspension facts holds: the environment it rides, the
@@ -3572,10 +3578,8 @@ impl Function {
         Suspension {
             environment_activation,
             suspended_registers,
-            suspended_environment: self.suspended_environment(
-                tables,
-                suspendable && !suspended_registers,
-            ),
+            suspended_environment: self
+                .suspended_environment(tables, suspendable && !suspended_registers),
             settles_in_loop: self.settles_in_loop(suspended_registers),
         }
     }
@@ -3601,9 +3605,7 @@ impl Function {
     /// encloses: its slots that stand for imports and global bindings are read through the
     /// activation (`Vm::root_binding`).
     fn suspended_environment(&self, tables: &impl FactTables, suspended: bool) -> bool {
-        suspended
-            && (self.parent.is_some() || self.is_async)
-            && self.locals_ride_window(tables)
+        suspended && (self.parent.is_some() || self.is_async) && self.locals_ride_window(tables)
     }
 
     /// Whether the body's registers hold its whole activation (`CallPlan::registers_only`).
@@ -3762,8 +3764,7 @@ impl Function {
                     .iter()
                     .any(|stored: &InitializerStore| stored.parameter().map(usize::from) == Some(p))
         });
-        (completes && all_read && !scan.stores.is_empty())
-            .then(|| scan.stores.into_boxed_slice())
+        (completes && all_read && !scan.stores.is_empty()).then(|| scan.stores.into_boxed_slice())
     }
 
     /// Whether the records from the end of the initializer stores return `undefined` from the

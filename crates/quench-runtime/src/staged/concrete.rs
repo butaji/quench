@@ -361,46 +361,13 @@ impl Stage for Concrete {
         let bytes = length as usize * if wide { CONCRETE_WIDE_UNIT_BYTES } else { 1 };
         // SAFETY: a Concrete span names live, disjoint units the caller holds for the call.
         unsafe {
-            let (from, to) = (source as *const u8, target as *mut u8);
-            // A short run is cheaper copied in line than through a memcpy call: two overlapping
-            // reads of the widest word that fits, from each end.
-            if bytes >= CONCRETE_U64_BYTES && bytes <= SHORT_COPY_MAX {
-                let (head, tail) = (
-                    from.cast::<u64>().read_unaligned(),
-                    from.add(bytes - CONCRETE_U64_BYTES)
-                        .cast::<u64>()
-                        .read_unaligned(),
-                );
-                to.cast::<u64>().write_unaligned(head);
-                to.add(bytes - CONCRETE_U64_BYTES)
-                    .cast::<u64>()
-                    .write_unaligned(tail);
-            } else if bytes >= CONCRETE_U32_BYTES && bytes < CONCRETE_U64_BYTES {
-                let (head, tail) = (
-                    from.cast::<u32>().read_unaligned(),
-                    from.add(bytes - CONCRETE_U32_BYTES)
-                        .cast::<u32>()
-                        .read_unaligned(),
-                );
-                to.cast::<u32>().write_unaligned(head);
-                to.add(bytes - CONCRETE_U32_BYTES)
-                    .cast::<u32>()
-                    .write_unaligned(tail);
-            } else if bytes >= CONCRETE_U16_BYTES && bytes < CONCRETE_U32_BYTES {
-                let (head, tail) = (
-                    from.cast::<u16>().read_unaligned(),
-                    from.add(bytes - CONCRETE_U16_BYTES)
-                        .cast::<u16>()
-                        .read_unaligned(),
-                );
-                to.cast::<u16>().write_unaligned(head);
-                to.add(bytes - CONCRETE_U16_BYTES)
-                    .cast::<u16>()
-                    .write_unaligned(tail);
+            // A short run is cheaper copied in line than through a memcpy call.
+            if (CONCRETE_U16_BYTES..=SHORT_COPY_MAX).contains(&bytes) {
+                copy_overlapping_run(source as *const u8, target as *mut u8, bytes);
             } else if bytes == 1 {
-                to.write(from.read());
-            } else if bytes > SHORT_COPY_MAX {
-                std::ptr::copy_nonoverlapping(source as *const u8, target as *mut u8, bytes);
+                (target as *mut u8).write((source as *const u8).read());
+            } else {
+                copy_remaining_run(source, target, bytes);
             }
         }
     }
@@ -450,5 +417,45 @@ impl Stage for Concrete {
         } else {
             bytes.iter().any(u8::is_ascii_uppercase)
         }
+    }
+}
+
+/// A run of 2 to `SHORT_COPY_MAX` bytes: the widest overlapping word pair of the run's width.
+#[inline(always)]
+unsafe fn copy_overlapping_run(from: *const u8, to: *mut u8, bytes: usize) {
+    // SAFETY: the caller's run of `bytes` is live and disjoint from the target, as `copy_span` requires.
+    unsafe {
+        if bytes >= CONCRETE_U64_BYTES {
+            copy_overlapping_words::<u64>(from, to, bytes);
+        } else if bytes >= CONCRETE_U32_BYTES {
+            copy_overlapping_words::<u32>(from, to, bytes);
+        } else {
+            copy_overlapping_words::<u16>(from, to, bytes);
+        }
+    }
+}
+
+/// Two words of `T`, one at each end of the run, read before either is written.
+#[inline(always)]
+unsafe fn copy_overlapping_words<T: Copy>(from: *const u8, to: *mut u8, bytes: usize) {
+    let tail = bytes - size_of::<T>();
+    // SAFETY: both words lie inside the live run and the target span, as `copy_span` requires.
+    unsafe {
+        let (head, last) = (
+            from.cast::<T>().read_unaligned(),
+            from.add(tail).cast::<T>().read_unaligned(),
+        );
+        to.cast::<T>().write_unaligned(head);
+        to.add(tail).cast::<T>().write_unaligned(last);
+    }
+}
+
+/// The runs `copy_span` does not copy in line: the empty run, and a long one through memcpy.
+#[cold]
+#[inline(never)]
+unsafe fn copy_remaining_run(source: u64, target: u64, bytes: usize) {
+    if bytes > SHORT_COPY_MAX {
+        // SAFETY: the caller's runs are live and disjoint, as `copy_span` requires.
+        unsafe { std::ptr::copy_nonoverlapping(source as *const u8, target as *mut u8, bytes) };
     }
 }

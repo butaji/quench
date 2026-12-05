@@ -410,7 +410,11 @@ fn divide_by_divisor(
             continue;
         }
         let (mut estimate, rest) = divisor.div(window[n], window[n - 1], window[n - PAIR_DIGITS]);
-        let borrow = sub_mul(&mut window[..n - PAIR_DIGITS], &v[..n - PAIR_DIGITS], estimate);
+        let borrow = sub_mul(
+            &mut window[..n - PAIR_DIGITS],
+            &v[..n - PAIR_DIGITS],
+            estimate,
+        );
         let (rest, borrowed) = rest.overflowing_sub(Wide::from(borrow));
         (window[n - PAIR_DIGITS], window[n - 1]) = split(rest);
         if borrowed {

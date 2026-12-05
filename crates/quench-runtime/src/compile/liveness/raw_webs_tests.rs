@@ -57,56 +57,65 @@ fn webs(
 
 #[test]
 fn an_i64_loop_runs_raw_and_its_counter_and_parameter_stay_boxed() {
-    use Operator::*;
-    let get = |local_index| LocalGet { local_index };
-    let set = |local_index| LocalSet { local_index };
-    // x = 88172645463325252; for (i = 0; i != n; i++) { x ^= x << 13; x ^= x >> 7 } return x
     let (webs, instructions) = webs(
-        vec![body(
-            0,
-            vec![ValType::I64, ValType::I32],
-            vec![
-                I64Const {
-                    value: 88172645463325252,
-                },
-                set(1),
-                Block {
-                    blockty: wasmparser::BlockType::Empty,
-                },
-                Loop {
-                    blockty: wasmparser::BlockType::Empty,
-                },
-                get(2),
-                get(0),
-                I32Eq,
-                BrIf { relative_depth: 1 },
-                get(1),
-                get(1),
-                I64Const { value: 13 },
-                I64Shl,
-                I64Xor,
-                set(1),
-                get(1),
-                get(1),
-                I64Const { value: 7 },
-                I64ShrU,
-                I64Xor,
-                set(1),
-                get(2),
-                I32Const { value: 1 },
-                I32Add,
-                set(2),
-                Br { relative_depth: 0 },
-                End,
-                End,
-                get(1),
-                End,
-            ],
-        )],
+        vec![body(0, vec![ValType::I64, ValType::I32], xorshift_loop())],
         vec![FuncType::new([ValType::I32], [ValType::I64])],
         0,
         true,
     );
+    assert_xorshift_loop_is_raw(&webs, &instructions);
+    // The i32 parameter and the counter are never raw.
+    let parameter = function_parameter_register(&instructions);
+    assert!(webs.raw_live.iter().all(|set| !set.contains(parameter)));
+}
+
+/// The operators of `x = 88172645463325252; for (i = 0; i != n; i++) { x ^= x << 13; x ^= x >> 7 }
+/// return x`: `x` is the i64 local 1, `i` the i32 local 2, `n` the parameter.
+fn xorshift_loop() -> Vec<Operator<'static>> {
+    use Operator::*;
+    let get = |local_index| LocalGet { local_index };
+    let set = |local_index| LocalSet { local_index };
+    vec![
+        I64Const {
+            value: 88172645463325252,
+        },
+        set(1),
+        Block {
+            blockty: wasmparser::BlockType::Empty,
+        },
+        Loop {
+            blockty: wasmparser::BlockType::Empty,
+        },
+        get(2),
+        get(0),
+        I32Eq,
+        BrIf { relative_depth: 1 },
+        get(1),
+        get(1),
+        I64Const { value: 13 },
+        I64Shl,
+        I64Xor,
+        set(1),
+        get(1),
+        get(1),
+        I64Const { value: 7 },
+        I64ShrU,
+        I64Xor,
+        set(1),
+        get(2),
+        I32Const { value: 1 },
+        I32Add,
+        set(2),
+        Br { relative_depth: 0 },
+        End,
+        End,
+        get(1),
+        End,
+    ]
+}
+
+/// The raw forms of the xorshift loop's i64 ops, and the webs the analysis finds again for them.
+fn assert_xorshift_loop_is_raw(webs: &RawWebs, instructions: &[crate::bytecode::WideInstruction]) {
     let raw: Vec<_> = instructions
         .iter()
         .zip(&webs.raw_ops)
@@ -136,9 +145,6 @@ fn an_i64_loop_runs_raw_and_its_counter_and_parameter_stay_boxed() {
         )),
         "every i64 op of the loop is raw"
     );
-    // The i32 parameter and the counter are never raw.
-    let parameter = function_parameter_register(&instructions);
-    assert!(webs.raw_live.iter().all(|set| !set.contains(parameter)));
 }
 
 /// The register of the first i32 equality's right operand: the parameter `n`.
@@ -184,46 +190,7 @@ fn an_i64_value_passed_to_a_call_stays_boxed() {
 
 #[test]
 fn the_collection_finds_the_lowering_webs_again_from_the_raw_forms() {
-    use Operator::*;
-    let get = |local_index| LocalGet { local_index };
-    let set = |local_index| LocalSet { local_index };
-    let bodies = || {
-        vec![body(
-            0,
-            vec![ValType::I64, ValType::I32],
-            vec![
-                I64Const {
-                    value: 88172645463325252,
-                },
-                set(1),
-                Block {
-                    blockty: wasmparser::BlockType::Empty,
-                },
-                Loop {
-                    blockty: wasmparser::BlockType::Empty,
-                },
-                get(2),
-                get(0),
-                I32Eq,
-                BrIf { relative_depth: 1 },
-                get(1),
-                get(1),
-                I64Const { value: 13 },
-                I64Shl,
-                I64Xor,
-                set(1),
-                get(2),
-                I32Const { value: 1 },
-                I32Add,
-                set(2),
-                Br { relative_depth: 0 },
-                End,
-                End,
-                get(1),
-                End,
-            ],
-        )]
-    };
+    let bodies = || vec![body(0, vec![ValType::I64, ValType::I32], left_shift_loop())];
     let types = vec![FuncType::new([ValType::I32], [ValType::I64])];
     let (lowering, _) = webs(bodies(), types.clone(), 0, true);
     let module = Engine::lower_wasm_module_with_tables(
@@ -243,3 +210,43 @@ fn the_collection_finds_the_lowering_webs_again_from_the_raw_forms() {
         "the accumulator is raw somewhere"
     );
 }
+
+/// The operators of a loop of one left shift, `x ^= x << 13` in each round, with `x` the i64
+/// local 1 and `i` the i32 local 2.
+fn left_shift_loop() -> Vec<Operator<'static>> {
+    use Operator::*;
+    let get = |local_index| LocalGet { local_index };
+    let set = |local_index| LocalSet { local_index };
+    vec![
+        I64Const {
+            value: 88172645463325252,
+        },
+        set(1),
+        Block {
+            blockty: wasmparser::BlockType::Empty,
+        },
+        Loop {
+            blockty: wasmparser::BlockType::Empty,
+        },
+        get(2),
+        get(0),
+        I32Eq,
+        BrIf { relative_depth: 1 },
+        get(1),
+        get(1),
+        I64Const { value: 13 },
+        I64Shl,
+        I64Xor,
+        set(1),
+        get(2),
+        I32Const { value: 1 },
+        I32Add,
+        set(2),
+        Br { relative_depth: 0 },
+        End,
+        End,
+        get(1),
+        End,
+    ]
+}
+

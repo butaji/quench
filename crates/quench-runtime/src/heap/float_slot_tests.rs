@@ -10,6 +10,29 @@ fn word(heap: &Heap, object: Value, slot: usize) -> Value {
     unsafe { *heap.properties.values_base().add(start + slot) }
 }
 
+/// A fresh object of the shape joins the raw doubles, and a store of an int32 into `objects[0]`
+/// joins that object's words too; returns the fresh object.
+fn join_with_fresh_object(heap: &mut Heap, objects: &[Value]) -> Value {
+    let fresh = heap.alloc_object_with_properties(
+        Value::NULL,
+        1,
+        &[Value::integer(1), Value::number(-0.0), Value::integer(3)],
+    );
+    heap.property_set(objects[0], 2, Value::integer(-4));
+    assert_eq!(word(heap, fresh, 0).to_bits(), 1.0_f64.to_bits());
+    assert_eq!(word(heap, fresh, 1).to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(word(heap, objects[0], 2).to_bits(), (-4.0_f64).to_bits());
+    assert_eq!(
+        heap.property_get(heap.object(objects[0]).unwrap(), 2),
+        Some(Value::integer(-4))
+    );
+    assert_eq!(
+        heap.property_get(heap.object(fresh).unwrap(), 1),
+        Some(Value::number(-0.0))
+    );
+    fresh
+}
+
 #[test]
 fn a_slot_holds_a_raw_double_while_its_owner_is_number_and_a_value_otherwise() {
     with_float_slots(|| {
@@ -39,23 +62,7 @@ fn a_slot_holds_a_raw_double_while_its_owner_is_number_and_a_value_otherwise() {
         }
         assert_eq!(word(&heap, objects[1], 0), Value::number(0.5));
         // A new object of the shape, and a store of an int32, join them.
-        let fresh = heap.alloc_object_with_properties(
-            Value::NULL,
-            1,
-            &[Value::integer(1), Value::number(-0.0), Value::integer(3)],
-        );
-        heap.property_set(objects[0], 2, Value::integer(-4));
-        assert_eq!(word(&heap, fresh, 0).to_bits(), 1.0_f64.to_bits());
-        assert_eq!(word(&heap, fresh, 1).to_bits(), (-0.0_f64).to_bits());
-        assert_eq!(word(&heap, objects[0], 2).to_bits(), (-4.0_f64).to_bits());
-        assert_eq!(
-            heap.property_get(heap.object(objects[0]).unwrap(), 2),
-            Some(Value::integer(-4))
-        );
-        assert_eq!(
-            heap.property_get(heap.object(fresh).unwrap(), 1),
-            Some(Value::number(-0.0))
-        );
+        let fresh = join_with_fresh_object(&mut heap, &objects);
         assert_eq!(heap.unrepresented_slots(), 0);
         // A value that is no Number leaves the type, and the words are values again.
         heap.property_set(objects[2], 2, Value::NULL);

@@ -119,6 +119,7 @@ impl Object {
     }
 
     /// The link of a prototype that is a heap record: its window, or an overflow link.
+    #[inline]
     fn encode_referenced_proto(proto: Value, reference: HeapReference) -> u32 {
         match reference {
             HeapReference::LegacySlot(index) => windowed(proto, 0, LEGACY_SLOT_CAPACITY, index),

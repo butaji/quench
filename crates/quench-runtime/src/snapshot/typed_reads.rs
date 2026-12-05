@@ -12,17 +12,6 @@ impl<'a> Reader<'a> {
         Ok(self.bools::<1>()?[0])
     }
 
-    /// Read contiguous flags with one bounds check and one validity check.
-    /// The wire representation remains one zero-or-one byte per flag.
-    #[inline]
-    pub(crate) fn bools<const N: usize>(&mut self) -> SnapshotResult<[bool; N]> {
-        let bytes = self.array::<N>()?;
-        if bytes.iter().fold(0, |bits, byte| bits | byte) > u8::from(true) {
-            return Err(SnapshotError("invalid snapshot flag".into()));
-        }
-        Ok(bytes.map(|byte| byte != 0))
-    }
-
     #[inline]
     pub(crate) fn u16(&mut self) -> SnapshotResult<u16> {
         Ok(u16::from_le_bytes(self.array()?))

@@ -1,7 +1,7 @@
 //! Tests of the residual validator: each rule rejects the malformed program it names.
 
 use crate::bytecode::tests::one_function;
-use crate::bytecode::{AtomTable, Function, Instr, Op, ResidualProgram};
+use crate::bytecode::{AtomTable, DispatchClass, Function, Instr, Op, ResidualProgram};
 
 #[test]
 fn for_of_pattern_marks_are_validated() {

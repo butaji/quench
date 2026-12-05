@@ -14,32 +14,6 @@ pub(crate) fn memory_order() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AccessError {
-    Bounds,
-    Alignment,
-    Width,
-    Maximum,
-    Poisoned,
-    Waiters,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WaitResult {
-    NotEqual,
-    Ok,
-    TimedOut,
-    Cancelled,
-}
-#[derive(Debug, Clone, Copy)]
-pub enum Rmw {
-    Add,
-    Sub,
-    And,
-    Or,
-    Xor,
-    Exchange,
-    CompareExchange(u64),
-}
 const MAX_ADDRESS_WAITERS: usize = u32::MAX as usize;
 
 /// A waiter's fate; a timeout is not stored, the waiter reads its own clock.
@@ -468,6 +442,43 @@ impl SharedBacking {
         Ok(n)
     }
 }
+
+impl SharedBacking {
+    pub fn wait_async(
+        self: &Arc<Self>,
+        offset: usize,
+        width: usize,
+        expected: u64,
+        timeout: Option<Duration>,
+    ) -> Result<AsyncStart, AccessError> {
+        let _order = memory_order();
+        if !matches!(width, 4 | 8) {
+            return Err(AccessError::Width);
+        }
+        let mut storage = self.lock();
+        let old = self.load_locked(&storage, offset, width)?;
+        let mask = u64::MAX >> ((8 - width) * 8);
+        if old != (expected & mask) {
+            return Ok(AsyncStart::Ready(WaitResult::NotEqual));
+        }
+        if timeout == Some(Duration::ZERO) {
+            return Ok(AsyncStart::Ready(WaitResult::TimedOut));
+        }
+        let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
+        let waiter = Waiter::new(deadline);
+        storage.enroll(offset, waiter.clone())?;
+        Ok(AsyncStart::Pending(AsyncWait {
+            backing: self.clone(),
+            waiter,
+            offset,
+            deadline,
+        }))
+    }
+}
+
+#[path = "shared_backing/access.rs"]
+mod access;
+pub use access::{AccessError, Rmw, WaitResult};
 
 #[path = "shared_backing/async_wait.rs"]
 mod async_wait;

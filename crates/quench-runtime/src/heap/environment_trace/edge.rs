@@ -112,6 +112,25 @@ struct Reached<'r> {
     record: &'r EnvironmentRecord,
     partial: &'r mut PartialEnvironment,
     pending: &'r mut Vec<EnvironmentEdge>,
+    source: Option<&'r dyn ClosureReadSource>,
+}
+
+impl EnvironmentTrace<'_> {
+    /// The environment an edge reads, with the partial entry at `entry`.
+    fn reached<'r>(
+        &'r mut self,
+        environment: Value,
+        record: &'r EnvironmentRecord,
+        entry: usize,
+    ) -> Reached<'r> {
+        Reached {
+            environment,
+            record,
+            partial: &mut self.partial[entry],
+            pending: &mut self.pending,
+            source: self.source,
+        }
+    }
 }
 
 impl Reached<'_> {
@@ -222,15 +241,11 @@ impl Reached<'_> {
     /// copy of one owner in the owner's slots, at most adding the slots the copies list
     /// (playwright, npm lane 2026-10-27: 198K binary searches and as many slot edges, 6% of
     /// the run).
-    fn read_whole(
-        &mut self,
-        source: Option<&dyn ClosureReadSource>,
-        work: &mut Vec<Value>,
-    ) -> Option<bool> {
+    fn read_whole(&mut self, work: &mut Vec<Value>) -> Option<bool> {
         if std::mem::replace(&mut self.partial.whole, true) {
             return None;
         }
-        let source = source.expect("edges are traced only with a source");
+        let source = self.source.expect("edges are traced only with a source");
         let record = self.record;
         let program = record.scope.program();
         match record.slots.default_owner() {
@@ -299,7 +314,6 @@ impl Reached<'_> {
     /// result says whether the lexical `this` binding is read too.
     fn read_edge(
         &mut self,
-        source: Option<&dyn ClosureReadSource>,
         edge: EnvironmentEdge,
         demand: Option<ClosureDemand<'_>>,
         work: &mut Vec<Value>,
@@ -311,7 +325,7 @@ impl Reached<'_> {
                 distance,
                 ..
             } => self.read_closure(program, closure, distance, demand, work),
-            EnvironmentEdge::Whole { .. } => self.read_whole(source, work),
+            EnvironmentEdge::Whole { .. } => self.read_whole(work),
             EnvironmentEdge::Slot { slot, .. } => {
                 self.read_slot(slot, work);
                 Some(false)
@@ -359,14 +373,8 @@ impl Heap {
         else {
             return;
         };
-        let source = trace.source;
-        let mut reached = Reached {
-            environment,
-            record,
-            partial: &mut trace.partial[entry],
-            pending: &mut trace.pending,
-        };
-        let Some(read_lexical_this) = reached.read_edge(source, edge, demand, work) else {
+        let mut reached = trace.reached(environment, record, entry);
+        let Some(read_lexical_this) = reached.read_edge(edge, demand, work) else {
             return;
         };
         if read_lexical_this {

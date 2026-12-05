@@ -226,46 +226,78 @@ impl Cell {
     }
 
     pub(crate) fn profile_variant_name(&self) -> &'static str {
-        match self {
+        self.wasm_variant_name()
+            .or_else(|| self.wasm_module_variant_name())
+            .or_else(|| self.buffer_variant_name())
+            .or_else(|| self.reference_variant_name())
+            .or_else(|| self.state_variant_name())
+            .unwrap_or_else(|| self.temporal_variant_name())
+    }
+
+    /// `profile_variant_name` of a wasm instance or value cell.
+    fn wasm_variant_name(&self) -> Option<&'static str> {
+        Some(match self {
             Self::WasmObject { .. } => "wasm_object",
-            Self::ArrayBuffer { .. } => "array_buffer",
-            Self::TypedArray { .. } => "typed_array",
-            Self::DataView { .. } => "data_view",
-            Self::ShadowRealm { .. } => "shadow_realm",
-            Self::WeakMap { .. } => "weak_map",
-            Self::WeakSet { .. } => "weak_set",
-            Self::WeakRef { .. } => "weak_ref",
-            Self::FinalizationRegistry { .. } => "finalization_registry",
-            Self::ArrayFromAsyncState(_) => "array_from_async_state",
-            Self::AwaitState(_) => "await_state",
-            Self::Proxy { .. } => "proxy",
-            Self::BindingReference { .. } => "binding_reference",
-            Self::WasmBits64(_) => "wasm_bits64",
             Self::WasmInstance(_) => "wasm_instance",
+            Self::WasmBits64(_) => "wasm_bits64",
             Self::WasmV128(_) => "wasm_v128",
             Self::WasmExtern(_) => "wasm_extern",
-            Self::AccessorPair { .. } => "accessor_pair",
+            Self::WasmElements(_) => "wasm_elements",
+            _ => return None,
+        })
+    }
+
+    /// `profile_variant_name` of a wasm module-level cell.
+    fn wasm_module_variant_name(&self) -> Option<&'static str> {
+        Some(match self {
             Self::WasmException { .. } => "wasm_exception",
             Self::WasmTag { .. } => "wasm_tag",
             Self::WasmHostFunction { .. } => "wasm_host_function",
-            Self::WasmElements(_) => "wasm_elements",
             Self::WasmGlobal { .. } => "wasm_global",
             Self::WasmMemory { .. } => "wasm_memory",
             Self::WasmTable { .. } => "wasm_table",
+            _ => return None,
+        })
+    }
+
+    /// `profile_variant_name` of a buffer, number, date, error or promise cell.
+    fn buffer_variant_name(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::ArrayBuffer { .. } => "array_buffer",
+            Self::TypedArray { .. } => "typed_array",
+            Self::DataView { .. } => "data_view",
             Self::BigInt(_) => "bigint",
             Self::Date { .. } => "date",
             Self::RegExp { .. } => "regexp",
             Self::Error(_) => "error",
-            Self::PromiseResolvingState { .. } => "promise_resolving_state",
             Self::Promise(_) => "promise",
-            Self::TemporalDuration { .. }
-            | Self::TemporalPlainDate { .. }
-            | Self::TemporalPlainDateTime { .. }
-            | Self::TemporalPlainMonthDay { .. }
-            | Self::TemporalPlainYearMonth { .. }
-            | Self::TemporalZonedDateTime { .. }
-            | Self::TemporalInstant { .. } => self.temporal_variant_name(),
-        }
+            _ => return None,
+        })
+    }
+
+    /// `profile_variant_name` of a weak, proxy, realm or binding cell.
+    fn reference_variant_name(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::WeakMap { .. } => "weak_map",
+            Self::WeakSet { .. } => "weak_set",
+            Self::WeakRef { .. } => "weak_ref",
+            Self::FinalizationRegistry { .. } => "finalization_registry",
+            Self::ShadowRealm { .. } => "shadow_realm",
+            Self::Proxy { .. } => "proxy",
+            Self::BindingReference { .. } => "binding_reference",
+            _ => return None,
+        })
+    }
+
+    /// `profile_variant_name` of a suspended or resolving state cell.
+    fn state_variant_name(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::ArrayFromAsyncState(_) => "array_from_async_state",
+            Self::AwaitState(_) => "await_state",
+            Self::AccessorPair { .. } => "accessor_pair",
+            Self::PromiseResolvingState { .. } => "promise_resolving_state",
+            _ => return None,
+        })
     }
 
     /// `profile_variant_name` of a Temporal cell.

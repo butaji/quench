@@ -247,6 +247,17 @@ impl<'a> Reader<'a> {
     fn array_through_take<const N: usize>(&mut self) -> SnapshotResult<[u8; N]> {
         Ok(self.take(N)?.try_into().expect("take returns N bytes"))
     }
+
+    /// Read contiguous flags with one bounds check and one validity check.
+    /// The wire representation remains one zero-or-one byte per flag.
+    #[inline]
+    pub(crate) fn bools<const N: usize>(&mut self) -> SnapshotResult<[bool; N]> {
+        let bytes = self.array::<N>()?;
+        if bytes.iter().fold(0, |bits, byte| bits | byte) > u8::from(true) {
+            return Err(SnapshotError("invalid snapshot flag".into()));
+        }
+        Ok(bytes.map(|byte| byte != 0))
+    }
 }
 
 /// A list of `len` items, each read by `item`.

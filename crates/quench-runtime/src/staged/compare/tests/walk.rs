@@ -46,6 +46,11 @@ impl World {
 #[test]
 fn the_unrolled_and_looped_prototype_walks_agree() {
     let world = World::new();
+    assert_unrolled_walk_matches_loop(&world);
+    assert_walk_answers(&world);
+}
+
+fn assert_unrolled_walk_matches_loop(world: &World) {
     let targets = [
         World::link(Value::NULL),
         World::link(world.objects[0]),
@@ -70,6 +75,9 @@ fn the_unrolled_and_looped_prototype_walks_agree() {
             }
         }
     }
+}
+
+fn assert_walk_answers(world: &World) {
     let mut stage = Concrete::new(std::ptr::null());
     let [leaf, middle, root, other] = world.objects;
     let walk = |stage: &mut Concrete, start, prototype, links| {
@@ -119,7 +127,6 @@ fn the_walk_ends_at_the_heaps_null_link() {
 fn an_instanceof_with_a_stable_prototype_walks_the_chain_by_words() {
     let world = World::new();
     let [leaf, middle, root, other] = world.objects;
-    let cell = Value::from_bits(crate::value::ValueLayout::HEAP_TAG | 1);
     for (value, prototype, holds) in [
         (leaf, middle, true),
         (leaf, root, true),
@@ -140,6 +147,17 @@ fn an_instanceof_with_a_stable_prototype_walks_the_chain_by_words() {
         );
         assert!(frame.calls.is_empty(), "{value:?} is decided by its words");
     }
+    assert_cells_are_the_vms_decision(&world);
+    let mut frame = Probe::of(&[leaf, Value::NULL]);
+    frame.records = Some(world.records());
+    frame.answer = Some(false);
+    run(&mut frame, Comparison::Instanceof, true);
+    assert_eq!(frame.calls.len(), 1, "no Stable fact is the VM's decision");
+}
+
+fn assert_cells_are_the_vms_decision(world: &World) {
+    let [_, _, root, _] = world.objects;
+    let cell = Value::from_bits(crate::value::ValueLayout::HEAP_TAG | 1);
     for answer in [true, false] {
         let mut frame = Probe::of(&[cell, Value::NULL]);
         frame.records = Some(world.records());
@@ -159,9 +177,4 @@ fn an_instanceof_with_a_stable_prototype_walks_the_chain_by_words() {
             "a cell the walk does not follow is the VM's"
         );
     }
-    let mut frame = Probe::of(&[leaf, Value::NULL]);
-    frame.records = Some(world.records());
-    frame.answer = Some(false);
-    run(&mut frame, Comparison::Instanceof, true);
-    assert_eq!(frame.calls.len(), 1, "no Stable fact is the VM's decision");
 }

@@ -191,7 +191,6 @@ impl Native {
             || Self::derive_runs_beside_activations_second(self)
     }
 
-    /// The first half of the natives of `derive_runs_beside_activations`, ored with the other half.
     /// The object, array and callback natives of `derive_runs_beside_activations`.
     const fn derive_runs_beside_activations_first(self) -> bool {
         Self::object_and_string_natives(self)
@@ -243,13 +242,11 @@ impl Native {
             || Self::runs_beside_activations_second(self)
     }
 
-    /// The first half of the natives of `runs_beside_activations`, ored with the other half.
     /// The object, string and array natives of `runs_beside_activations`.
     const fn runs_beside_activations_first(self) -> bool {
         Self::object_and_string_natives(self) || Self::array_and_iterator_natives(self)
     }
 
-    /// The second half of the natives of `runs_beside_activations`, ored with the other half.
     /// The callback and other natives of `runs_beside_activations`.
     const fn runs_beside_activations_second(self) -> bool {
         Self::callback_natives(self) || Self::builtin_call_natives(self)

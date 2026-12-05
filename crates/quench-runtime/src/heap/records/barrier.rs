@@ -1,12 +1,15 @@
-//! The write barrier and the remembered log: the records a write logs for the next minor collection.
+//! The write barrier and the remembered log: the records a write logs for the next minor sweep.
 
 use super::*;
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     /// The write barrier for a write into record `id`: the generational log (`remember`).
     #[inline(always)]
-    pub(in crate::heap) fn barrier(&mut self, id: RecordId, properties: &crate::value_vec::ValueArena)
-    where
+    pub(in crate::heap) fn barrier(
+        &mut self,
+        id: RecordId,
+        properties: &crate::value_vec::ValueArena,
+    ) where
         T: TraceRecord,
     {
         if self.rc {

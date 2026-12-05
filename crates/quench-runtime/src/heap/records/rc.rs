@@ -305,7 +305,11 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// After a full collection's mark, before its sweep: shows `visit` each record old at its
     /// start (`old`, from `rc_old_bits`) the mark left (`false`), and each record young then
     /// the mark kept (`true`).
-    pub(in crate::heap) fn rc_full_changes(&self, old: &[u64], mut visit: impl FnMut(RecordId, bool)) {
+    pub(in crate::heap) fn rc_full_changes(
+        &self,
+        old: &[u64],
+        mut visit: impl FnMut(RecordId, bool),
+    ) {
         for (block_index, block) in self.blocks.iter().enumerate() {
             for word_index in 0..BLOCK_WORDS {
                 let was = old
