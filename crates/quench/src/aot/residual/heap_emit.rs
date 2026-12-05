@@ -104,10 +104,9 @@ impl Emitter<'_, '_> {
             Val::Union(classes, _) => classes.to_vec(),
             object => vec![object.class().ok_or("a field of no object")?],
         };
-        // A decline names the field, but a split one keeps its reason, on which `kinds::lowered` aligns the layouts.
-        self.module.analysis.field_place(&classes, atom).map_err(|error| match error.as_str() {
-            super::union::SPLIT_FIELDS => error,
-            _ => format!("{error} (`{}`)", self.module.program.atoms.get(atom as usize).unwrap_or("?")),
+        // A decline names the field.
+        self.module.analysis.field_place(&classes, atom).map_err(|error| {
+            format!("{error} (`{}`)", self.module.program.atoms.get(atom as usize).unwrap_or("?"))
         })
     }
 

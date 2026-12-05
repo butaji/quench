@@ -842,6 +842,9 @@ pub(super) struct Analysis {
     /// The tag of each function any closure set holds (`Val::Closures`), by function (`closure_tags`): one tag per
     /// function across every set, so a set's word is the same word in every set that holds it.
     pub(super) closure_tags: Vec<(u32, u32)>,
+    /// Whether a lowering found a union whose classes keep a field at different places (`field_place`): the fact on
+    /// which `lowered` analyzes the program again with its layouts aligned.
+    pub(super) split_fields: std::cell::Cell<bool>,
 }
 
 impl Analysis {
@@ -1181,8 +1184,8 @@ pub(super) fn lowered<T>(
     let mut program = specialized()?;
     let analysis = analyze(&mut program, stdin_alone, false)?;
     match lower(&program, &analysis) {
-        // Any function's refusal of a split field (each refusal names its place) asks for aligned layouts.
-        Err(reason) if reason.contains(super::union::SPLIT_FIELDS) => {
+        // A lowering that found a split field (`Analysis::split_fields`) asks for aligned layouts.
+        Err(_) if analysis.split_fields.get() => {
             let mut program = specialized()?;
             let analysis = analyze(&mut program, stdin_alone, true)?;
             lower(&program, &analysis)
@@ -1278,6 +1281,7 @@ fn analyze_bodies(
                 facts,
                 tagged,
                 closure_tags,
+                split_fields: std::cell::Cell::new(false),
             });
         }
     }
