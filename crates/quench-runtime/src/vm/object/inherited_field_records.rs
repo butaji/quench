@@ -47,11 +47,23 @@ impl Vm {
             tier: 0,
             depth: u16::from(cache.depth),
         };
-        let first = receiver.proto();
         if cache.proved && cache.proved_prototype == receiver.proto_link() {
             let value = self.proved_inherited_answer(cache)?;
             return Some((hit(value), index, None));
         }
+        self.walked_inherited_hit(receiver, index, cache)
+    }
+
+    /// `cached_inherited_field_value`'s walk, where the entry's proof does not hold for the
+    /// receiver: the recorded chain walked from the receiver's prototype, with the proof the walk
+    /// makes for its entry.
+    fn walked_inherited_hit(
+        &self,
+        receiver: &Object,
+        index: u32,
+        cache: &InheritedFieldCache,
+    ) -> Option<(FieldCacheHit, u32, Option<InheritedChainProof>)> {
+        let first = receiver.proto();
         let (prototype, holder_value, holder) = self.walk_recorded_chain(
             first,
             cache.atom,
@@ -65,7 +77,12 @@ impl Vm {
             holder: holder_value,
             depth: cache.depth,
         };
-        Some((hit(value), index, Some(proof)))
+        let hit = FieldCacheHit {
+            value,
+            tier: 0,
+            depth: u16::from(cache.depth),
+        };
+        Some((hit, index, Some(proof)))
     }
 
     /// The entry of the inherited field cache site `site` recorded for the receiver shape `shape`,
@@ -263,11 +280,29 @@ impl Vm {
             return None;
         }
         let function_links = self.function_links_answer(atom);
+        let cache = Self::inherited_field_entry(object.shape(), atom, function_links);
+        let absence_cacheable = self.inherited_absence_cacheable(object, shape_holds_own, atom);
+        self.walk_inherited_field(object.proto(), cache, absence_cacheable, atom, function_links)
+    }
+
+    /// The walk of `inherited_field` from `first` up the receiver's prototype chain, recording
+    /// the depth it reaches and the shapes it passes: the answer of the first holder of `atom`,
+    /// or `undefined` where the chain ends with the absence cacheable.
+    fn walk_inherited_field(
+        &self,
+        first: Value,
+        mut cache: InheritedFieldCache,
+        absence_cacheable: bool,
+        atom: Atom,
+        function_links: bool,
+    ) -> Option<(
+        InheritedFieldCache,
+        [u32; INHERITED_FIELD_CACHE_MAX_DEPTH],
+        Value,
+    )> {
         // The chain's shapes, which `record_inherited_field` interns as the entry's `chain`.
         let mut shapes = [NO_FIELD_HOLDER; INHERITED_FIELD_CACHE_MAX_DEPTH];
-        let mut cache = Self::inherited_field_entry(object.shape(), atom, function_links);
-        let absence_cacheable = self.inherited_absence_cacheable(object, shape_holds_own, atom);
-        let mut prototype = object.proto();
+        let mut prototype = first;
         for depth in 0..INHERITED_FIELD_CACHE_MAX_DEPTH {
             if prototype.is_null() {
                 return absence_cacheable.then_some((cache, shapes, Value::UNDEFINED));

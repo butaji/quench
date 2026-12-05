@@ -413,16 +413,7 @@ impl Vm {
             kind,
             length,
         );
-        if let Some(target) = target {
-            self.heap.release_root(target);
-        }
-        for value in values {
-            self.heap.release_root(value);
-        }
-        if let Some(root) = comparator {
-            self.heap.release_root(root);
-        }
-        self.heap.release_root(source);
+        self.release_sorted_copy_roots(source, comparator, target, values);
         outcome
     }
 

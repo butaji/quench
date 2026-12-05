@@ -41,7 +41,10 @@ pub(in crate::vm::regexp) fn exec_start(flags: RegExpFlags, last_index: f64) -> 
 /// failure (`None`): a global or sticky regexp's new index, the end or 0; none otherwise. The
 /// caller stores it where its slot is known.
 #[inline(always)]
-pub(in crate::vm::regexp) fn exec_finish(stateful: bool, matched_end: Option<usize>) -> Option<usize> {
+pub(in crate::vm::regexp) fn exec_finish(
+    stateful: bool,
+    matched_end: Option<usize>,
+) -> Option<usize> {
     stateful.then(|| matched_end.unwrap_or(0))
 }
 

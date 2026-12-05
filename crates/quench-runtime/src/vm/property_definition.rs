@@ -192,48 +192,94 @@ impl Vm {
             if let Some(defined) = self.define_exotic_index(p, object, atom, descriptor)? {
                 return Ok(defined);
             }
-            if self.heap.array(object).is_some()
-                && atom == self.length_atom
-                && !self
-                    .object_data(object)
-                    .is_some_and(Object::is_arguments_object)
+            if let Some(defined) =
+                self.define_string_key_answer(p, object, property, atom, descriptor)?
             {
-                return self.define_array_length(p, object, descriptor);
-            }
-            self.evaluate_deferred_namespace_for_key(p, object, Some(property))?;
-            // A lazy data property is configurable with the attributes its data property
-            // will have, so only a descriptor that keeps more of it needs its value.
-            if !descriptor.replaces_kind_fields() {
-                self.materialize_lazy_data_property(p, object, property)?;
-            }
-            if self.heap.array(object).is_some()
-                && let Some(index) = super::object_static::array_index(self.atom_name(atom))
-            {
-                return self.define_array_property(object, index as usize, descriptor);
-            }
-            if self
-                .object_data(object)
-                .is_some_and(Object::is_module_namespace)
-            {
-                let Some(current) = self.module_namespace_value(p, object, atom)? else {
-                    return Ok(false);
-                };
-                let record = descriptor;
-                return Ok(record.configurable != Some(true)
-                    && record.enumerable != Some(false)
-                    && record.writable != Some(false)
-                    && !record.has_accessor_fields()
-                    && record.value.is_none_or(|v| self.same_value(current, v)));
+                return Ok(defined);
             }
         }
-        // A watched member (one a binding stands for, or one its initializer redefines)
-        // materializes before any definition, as before a write.
+        self.materialize_watched_member(p, object, property, descriptor)?;
+        self.define_ordinary_property_key(object, property, descriptor)
+    }
+
+    /// The answer of a string key that the array's length, an array index or a module
+    /// namespace answers itself; `None` leaves the key to the ordinary definition.
+    fn define_string_key_answer(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        property: PropertyKey,
+        atom: Atom,
+        descriptor: PropertyDescriptorRecord,
+    ) -> Result<Option<bool>, JsError> {
+        if self.heap.array(object).is_some()
+            && atom == self.length_atom
+            && !self
+                .object_data(object)
+                .is_some_and(Object::is_arguments_object)
+        {
+            return self.define_array_length(p, object, descriptor).map(Some);
+        }
+        self.evaluate_deferred_namespace_for_key(p, object, Some(property))?;
+        // A lazy data property is configurable with the attributes its data property
+        // will have, so only a descriptor that keeps more of it needs its value.
+        if !descriptor.replaces_kind_fields() {
+            self.materialize_lazy_data_property(p, object, property)?;
+        }
+        if self.heap.array(object).is_some()
+            && let Some(index) = super::object_static::array_index(self.atom_name(atom))
+        {
+            return self
+                .define_array_property(object, index as usize, descriptor)
+                .map(Some);
+        }
+        if self
+            .object_data(object)
+            .is_some_and(Object::is_module_namespace)
+        {
+            return self
+                .define_namespace_property(p, object, atom, descriptor)
+                .map(Some);
+        }
+        Ok(None)
+    }
+
+    /// `[[DefineOwnProperty]]` of a module namespace's binding `atom`: the descriptor may only
+    /// restate the binding's current value.
+    fn define_namespace_property(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        descriptor: PropertyDescriptorRecord,
+    ) -> Result<bool, JsError> {
+        let Some(current) = self.module_namespace_value(p, object, atom)? else {
+            return Ok(false);
+        };
+        Ok(descriptor.configurable != Some(true)
+            && descriptor.enumerable != Some(false)
+            && descriptor.writable != Some(false)
+            && !descriptor.has_accessor_fields()
+            && descriptor
+                .value
+                .is_none_or(|v| self.same_value(current, v)))
+    }
+
+    /// A watched member (one a binding stands for, or one its initializer redefines)
+    /// materializes before any definition, as before a write.
+    fn materialize_watched_member(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        property: PropertyKey,
+        descriptor: PropertyDescriptorRecord,
+    ) -> Result<(), JsError> {
         if self.watched_lazy_member(object, property)
             || (matches!(property, PropertyKey::Symbol(_)) && !descriptor.replaces_kind_fields())
         {
             self.materialize_lazy_data_property(p, object, property)?;
         }
-        self.define_ordinary_property_key(object, property, descriptor)
+        Ok(())
     }
 
     fn define_proxy_property_record(
@@ -252,50 +298,65 @@ impl Vm {
         }
         let target = self.heap.root(target);
         let handler = self.heap.root(handler);
-        let mut descriptor_root = None;
-        let outcome = (|| {
-            let atom = self.trap_atom(ProxyTrap::DefineProperty);
-            let object = self.heap.root_value(handler).unwrap();
-            let trap = self.get_property(p, object, atom)?;
-            if trap.is_undefined() || trap.is_null() {
-                let object = self.heap.root_value(target).unwrap();
-                let property = self.heap.root_value(key).unwrap();
-                return self.define_own_property_record(
-                    p,
-                    object,
-                    property,
-                    record.resolve(&self.heap),
-                );
-            }
-            if !self.is_function(trap) {
-                return Err(self.type_error(p, "proxy defineProperty trap is not callable".into()));
-            }
-            let trap = self.heap.root(trap);
-            let result = (|| {
-                let descriptor = self.from_property_descriptor(record.resolve(&self.heap))?;
-                let descriptor = self.heap.root(descriptor);
-                descriptor_root = Some(descriptor);
-                let callee = self.heap.root_value(trap).unwrap();
-                let receiver = self.heap.root_value(handler).unwrap();
-                let object = self.heap.root_value(target).unwrap();
-                let property = self.heap.root_value(key).unwrap();
-                let view = self.heap.root_value(descriptor).unwrap();
-                let result = self.call_value(p, callee, receiver, &[object, property, view])?;
-                if !self.truthy(result) {
-                    return Ok(false);
-                }
-                self.validate_proxy_define_property_record(p, target, key, record)?;
-                Ok(true)
-            })();
-            self.heap.release_root(trap);
-            result
-        })();
-        for root in [Some(target), Some(handler), descriptor_root]
-            .into_iter()
-            .flatten()
-        {
-            self.heap.release_root(root);
+        let outcome = self.call_proxy_define_trap(p, target, handler, key, record);
+        self.heap.release_root(target);
+        self.heap.release_root(handler);
+        outcome
+    }
+
+    /// `[[DefineOwnProperty]]` of a proxy's `target` through its handler's `defineProperty`
+    /// trap; without one, the definition goes to the target.
+    fn call_proxy_define_trap(
+        &mut self,
+        p: &ResidualProgram,
+        target: RootId,
+        handler: RootId,
+        key: RootId,
+        record: &RootedPropertyDescriptor,
+    ) -> Result<bool, JsError> {
+        let atom = self.trap_atom(ProxyTrap::DefineProperty);
+        let object = self.heap.root_value(handler).unwrap();
+        let trap = self.get_property(p, object, atom)?;
+        if trap.is_undefined() || trap.is_null() {
+            let object = self.heap.root_value(target).unwrap();
+            let property = self.heap.root_value(key).unwrap();
+            return self.define_own_property_record(p, object, property, record.resolve(&self.heap));
         }
+        if !self.is_function(trap) {
+            return Err(self.type_error(p, "proxy defineProperty trap is not callable".into()));
+        }
+        let trap = self.heap.root(trap);
+        let result = self.run_define_trap(p, trap, handler, target, key, record);
+        self.heap.release_root(trap);
+        result
+    }
+
+    /// The `defineProperty` trap call, with the descriptor object it receives rooted for the call.
+    fn run_define_trap(
+        &mut self,
+        p: &ResidualProgram,
+        trap: RootId,
+        handler: RootId,
+        target: RootId,
+        key: RootId,
+        record: &RootedPropertyDescriptor,
+    ) -> Result<bool, JsError> {
+        let descriptor = self.from_property_descriptor(record.resolve(&self.heap))?;
+        let descriptor = self.heap.root(descriptor);
+        let outcome = (|| {
+            let callee = self.heap.root_value(trap).unwrap();
+            let receiver = self.heap.root_value(handler).unwrap();
+            let object = self.heap.root_value(target).unwrap();
+            let property = self.heap.root_value(key).unwrap();
+            let view = self.heap.root_value(descriptor).unwrap();
+            let result = self.call_value(p, callee, receiver, &[object, property, view])?;
+            if !self.truthy(result) {
+                return Ok(false);
+            }
+            self.validate_proxy_define_property_record(p, target, key, record)?;
+            Ok(true)
+        })();
+        self.heap.release_root(descriptor);
         outcome
     }
 }

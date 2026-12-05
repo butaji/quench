@@ -86,12 +86,32 @@ impl ProgramStore {
     /// The tiers' totals so far; read once, at exit.
     pub(super) fn tier_census(&self) -> TierCensus {
         let mut census = TierCensus::default();
+        self.record_js_jit_units(&mut census);
+        self.record_lane_view_units(&mut census);
+        let (regions, instructions, entries) = crate::vm::engine_calls::census();
+        census.set(
+            Tier::BjitRegion,
+            Row {
+                units: regions,
+                entries,
+                instructions,
+            },
+        );
+        census
+    }
+
+    /// The functions and loops of the JS diagnostics: their lane, numeric and native entries.
+    fn record_js_jit_units(&self, census: &mut TierCensus) {
         for ((program, function), counters) in self.js_jit_diagnostics.iter().flatten() {
             let size = self.function_size(*program, *function);
             census.record(Tier::InterpreterLane, counters.lane_entries, size);
             census.record(Tier::NumericFunction, counters.numeric_entries, size);
             census.record(Tier::NativeFunction, counters.native_entries, size);
         }
+    }
+
+    /// The lane bodies and their loop sites, as each lane view reports them.
+    fn record_lane_view_units(&self, census: &mut TierCensus) {
         for (program, entry) in self
             .programs
             .iter()
@@ -118,16 +138,6 @@ impl ProgramStore {
                 }
             }
         }
-        let (regions, instructions, entries) = crate::vm::engine_calls::census();
-        census.set(
-            Tier::BjitRegion,
-            Row {
-                units: regions,
-                entries,
-                instructions,
-            },
-        );
-        census
     }
 }
 

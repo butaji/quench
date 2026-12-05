@@ -40,7 +40,6 @@ impl Vm {
         })
     }
 
-
     pub(in crate::vm) fn json_is_raw_json(&self, args: &[Value]) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let is_raw = self.object_data(value).is_some_and(Object::is_raw_json);
@@ -106,7 +105,6 @@ impl Vm {
         }
         result
     }
-
 
     /// The value of the JSON text that `text` starts with, which compilation checked
     /// (`json_literal_length`): what the array or object literal of that text evaluates to.
@@ -218,14 +216,8 @@ impl Vm {
             let array = self.heap.root_value(value_handle).unwrap();
             let child_key = self.index_key_atom(index);
             let child_source = source.and_then(|node| snapshot.array_child(node, index));
-            let child = self.json_internalize(
-                p,
-                array,
-                child_key,
-                child_source,
-                snapshot,
-                reviver_root,
-            )?;
+            let child =
+                self.json_internalize(p, array, child_key, child_source, snapshot, reviver_root)?;
             self.json_update_property(p, value_handle, child_key, child)?;
         }
         Ok(())
@@ -246,14 +238,8 @@ impl Vm {
         for key_atom in keys {
             let object = self.heap.root_value(value_handle).unwrap();
             let child_source = source.and_then(|node| snapshot.object_child(node, key_atom));
-            let child = self.json_internalize(
-                p,
-                object,
-                key_atom,
-                child_source,
-                snapshot,
-                reviver_root,
-            )?;
+            let child =
+                self.json_internalize(p, object, key_atom, child_source, snapshot, reviver_root)?;
             self.json_update_property(p, value_handle, key_atom, child)?;
         }
         Ok(())
@@ -300,7 +286,6 @@ impl Vm {
             ],
         )
     }
-
 
     pub(super) fn json_update_property(
         &mut self,

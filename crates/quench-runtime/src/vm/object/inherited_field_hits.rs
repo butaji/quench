@@ -191,8 +191,14 @@ impl Vm {
         {
             return None;
         }
-        // An absent name answers `undefined` while the proof holds, which the read tests above
-        // each time: its watch is one never retired.
+        let (watch, value) = Self::inherited_answer_operands(cache)?;
+        Some((u64::from(cache.proved_layout), watch, value.to_bits()))
+    }
+
+    /// The watch and the constant an inherited entry's read answers with. An absent name answers
+    /// `undefined` while the proof holds, which the read tests each time: its watch is one never
+    /// retired.
+    fn inherited_answer_operands(cache: &InheritedFieldCache) -> Option<(u64, Value)> {
         let (watch, value) = match cache.answer {
             InheritedFieldAnswer::Absent => (
                 super::super::holder_hints::never_retired(),
@@ -203,11 +209,7 @@ impl Vm {
                 cache.constant,
             ),
         };
-        Some((
-            u64::from(cache.proved_layout),
-            watch as u64,
-            value.to_bits(),
-        ))
+        Some((watch as u64, value))
     }
 
     /// The value inherited entry `index` answers for `object` while its proof holds: its
@@ -229,13 +231,7 @@ impl Vm {
         // at once; another layout compares them and, matching, becomes that layout.
         if layout != cache.proved_layout {
             let (shape, link) = (receiver.shape(), receiver.proto_link());
-            if cache.receiver != shape || cache.proved_prototype != link {
-                return None;
-            }
-            self.heap
-                .dependencies_mut()
-                .inherited_mut(index)
-                .proved_layout = layout;
+            self.adopt_proved_receiver_layout(index, layout, shape, link)?;
         }
         // SAFETY: as above.
         let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
@@ -256,6 +252,24 @@ impl Vm {
         };
         self.profile.field_cache_hit(0, depth);
         Some(value)
+    }
+
+    /// Adopts `layout` as the receiver layout inherited entry `index`'s proof answers for, where
+    /// the proof names the receiver's `shape` and prototype `link`; `None` where it does not.
+    #[inline]
+    fn adopt_proved_receiver_layout(
+        &mut self,
+        index: u32,
+        layout: u32,
+        shape: u32,
+        link: ProtoLink,
+    ) -> Option<()> {
+        let entry = self.heap.dependencies_mut().inherited_mut(index);
+        if entry.receiver != shape || entry.proved_prototype != link {
+            return None;
+        }
+        entry.proved_layout = layout;
+        Some(())
     }
 
     /// The value the proved holder's `slot` holds, which becomes inherited entry `index`'s constant

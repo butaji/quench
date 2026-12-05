@@ -93,38 +93,25 @@ impl ProgramStore {
 
 impl ProgramEntry {
     fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        if self.wasm_signatures.is_some()
+            || self.residual.kind == crate::bytecode::ProgramKind::Wasm
+        {
+            return Err(SnapshotError::unsupported("WebAssembly"));
+        }
+        self.write_code(writer);
+        self.write_bindings(writer)
+    }
+
+    /// The residual's source and encoding with the sizes a restored entry needs, then the
+    /// constant tables.
+    fn write_code(&self, writer: &mut Writer) {
         let Self {
             residual,
-            wasm_signatures,
             constants,
             const_arrays,
             function_sources,
-            regexp_literals: _,
-            regexp_receivers: _,
-            regexp_arguments: _,
-            module_environment,
-            import_meta,
-            module_imports,
-            root_slots: _,
-            root_bindings: _,
-            root_constants: _,
-            module,
-            views_in_lane: _,
-            raw_masks: _,
-            js_entry_facts: _,
-            lane_deferred: _,
-            compiled: _,
-            jit_tiers: _,
-            scope,
-            origin,
-            script_or_module,
-            reclaimable,
-            pass,
-            minor_root_traces: _,
+            ..
         } = self;
-        if wasm_signatures.is_some() || residual.kind == crate::bytecode::ProgramKind::Wasm {
-            return Err(SnapshotError::unsupported("WebAssembly"));
-        }
         writer.bool(residual.source.is_some());
         if let Some(source) = &residual.source {
             source.text.write_snapshot(writer);
@@ -155,6 +142,22 @@ impl ProgramEntry {
             writer.len(function as usize);
             writer.value(source);
         }
+    }
+
+    /// The module environment and imports, the origin and the reclaim state that follow the code.
+    fn write_bindings(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        let Self {
+            module_environment,
+            import_meta,
+            module_imports,
+            module,
+            scope,
+            origin,
+            script_or_module,
+            reclaimable,
+            pass,
+            ..
+        } = self;
         module_environment.snap(writer)?;
         import_meta.snap(writer)?;
         write_module_imports(writer, module_imports);
@@ -172,47 +175,10 @@ impl ProgramEntry {
         bytes: &crate::KeptBytes,
         atoms: &Rc<crate::bytecode::AtomSequence>,
     ) -> SnapshotResult<Self> {
-        let text = if reader.bool()? {
-            Some(crate::bytecode::SourceText::read_snapshot(reader)?)
-        } else {
-            None
-        };
-        let regexp_literal_sites = reader.len()?;
-        let functions = reader.len()?;
-        let sites = crate::bytecode::CacheSiteCounts {
-            fields: reader.u16()?,
-            methods: reader.len()?,
-            objects: reader.len()?,
-        };
-        let encoded_len = reader.len()?;
-        let encoded_start = reader.position();
-        reader.skip(encoded_len)?;
-        let window = crate::snapshot::Window::new(bytes.clone(), encoded_start, encoded_len)?;
-        ResidualProgram::verify_snapshot(window.as_ref())
-            .map_err(|error| SnapshotError(format!("snapshot program: {error}")))?;
-        let residual = Residual::encoded(
-            sites,
-            EncodedResidual {
-                bytes: Rc::new(window),
-                text,
-                atoms: atoms.clone(),
-            },
-        );
+        let (residual, regexp_literal_sites, functions) =
+            read_residual_snapshot(reader, bytes, atoms)?;
         let constants = reader.values()?;
-        let const_arrays = read_list(reader, |reader| {
-            let start = u32::try_from(reader.len()?)
-                .map_err(|_| SnapshotError("snapshot constant array start".into()))?;
-            Ok((start, crate::heap::ArrayElements::from(reader.values()?)))
-        })?
-        .into_iter()
-        .collect();
-        let function_sources = read_list(reader, |reader| {
-            let function = u32::try_from(reader.len()?)
-                .map_err(|_| SnapshotError("snapshot function source".into()))?;
-            Ok((function, reader.value()?))
-        })?
-        .into_iter()
-        .collect();
+        let (const_arrays, function_sources) = read_code_tables(reader)?;
         let module_environment = Snap::unsnap(reader)?;
         let import_meta = Snap::unsnap(reader)?;
         let module_imports = read_module_imports(reader)?;
@@ -222,35 +188,57 @@ impl ProgramEntry {
         let script_or_module = Snap::unsnap(reader)?;
         let reclaimable: Option<usize> = Snap::unsnap(reader)?;
         let pass = reader.u64()?;
-        Ok(Self {
-            regexp_literals: vec![None; regexp_literal_sites],
-            regexp_receivers: FxHashMap::default(),
-            regexp_arguments: FxHashMap::default(),
-            views_in_lane: super::LaneViews::default(),
-            raw_masks: Default::default(),
-            js_entry_facts: super::JsEntryFactsTable::default(),
-            lane_deferred: super::zeroed_counts(functions),
+        Ok(Self::restored(RestoredEntry {
             residual,
-            wasm_signatures: None,
-            constants: constants.into(),
+            regexp_literal_sites,
+            functions,
+            constants,
             const_arrays,
             function_sources,
             module_environment,
             import_meta,
             module_imports,
-            root_slots: std::cell::OnceCell::new(),
-            root_bindings: std::cell::OnceCell::new(),
-            root_constants: Default::default(),
             module,
-            compiled: None,
-            jit_tiers: JitTierManager::default(),
             scope,
             origin,
             script_or_module,
             reclaimable,
             pass,
+        }))
+    }
+
+    /// The entry a snapshot restores: its decoded record, with the views it derives on first use
+    /// left empty.
+    fn restored(entry: RestoredEntry) -> Self {
+        Self {
+            regexp_literals: vec![None; entry.regexp_literal_sites],
+            regexp_receivers: FxHashMap::default(),
+            regexp_arguments: FxHashMap::default(),
+            views_in_lane: super::LaneViews::default(),
+            raw_masks: Default::default(),
+            js_entry_facts: super::JsEntryFactsTable::default(),
+            lane_deferred: super::zeroed_counts(entry.functions),
+            residual: entry.residual,
+            wasm_signatures: None,
+            constants: entry.constants.into(),
+            const_arrays: entry.const_arrays,
+            function_sources: entry.function_sources,
+            module_environment: entry.module_environment,
+            import_meta: entry.import_meta,
+            module_imports: entry.module_imports,
+            root_slots: std::cell::OnceCell::new(),
+            root_bindings: std::cell::OnceCell::new(),
+            root_constants: Default::default(),
+            module: entry.module,
+            compiled: None,
+            jit_tiers: JitTierManager::default(),
+            scope: entry.scope,
+            origin: entry.origin,
+            script_or_module: entry.script_or_module,
+            reclaimable: entry.reclaimable,
+            pass: entry.pass,
             minor_root_traces: PromotionAge::OLDEST.minors(),
-        })
+        }
     }
 }
 
@@ -347,4 +335,84 @@ fn read_origin(reader: &mut Reader<'_>) -> SnapshotResult<CompilationOrigin> {
         },
         _ => return Err(SnapshotError("invalid snapshot program origin".into())),
     })
+}
+
+/// A program entry's snapshot record, decoded: what `ProgramEntry::restored` is built from.
+struct RestoredEntry {
+    residual: Residual,
+    regexp_literal_sites: usize,
+    functions: usize,
+    constants: Vec<Value>,
+    const_arrays: FxHashMap<u32, crate::heap::ArrayElements>,
+    function_sources: FxHashMap<u32, Value>,
+    module_environment: Option<Value>,
+    import_meta: Option<Value>,
+    module_imports: Vec<(u16, ModuleImport)>,
+    module: bool,
+    scope: ProgramScope,
+    origin: CompilationOrigin,
+    script_or_module: Option<Rc<str>>,
+    reclaimable: Option<usize>,
+    pass: u64,
+}
+
+/// The residual's source text, sizes and encoding, which decodes on first use. Returns the
+/// residual with the two sizes a restored entry needs.
+fn read_residual_snapshot(
+    reader: &mut Reader<'_>,
+    bytes: &crate::KeptBytes,
+    atoms: &Rc<crate::bytecode::AtomSequence>,
+) -> SnapshotResult<(Residual, usize, usize)> {
+    let text = if reader.bool()? {
+        Some(crate::bytecode::SourceText::read_snapshot(reader)?)
+    } else {
+        None
+    };
+    let regexp_literal_sites = reader.len()?;
+    let functions = reader.len()?;
+    let sites = crate::bytecode::CacheSiteCounts {
+        fields: reader.u16()?,
+        methods: reader.len()?,
+        objects: reader.len()?,
+    };
+    let encoded_len = reader.len()?;
+    let encoded_start = reader.position();
+    reader.skip(encoded_len)?;
+    let window = crate::snapshot::Window::new(bytes.clone(), encoded_start, encoded_len)?;
+    ResidualProgram::verify_snapshot(window.as_ref())
+        .map_err(|error| SnapshotError(format!("snapshot program: {error}")))?;
+    let residual = Residual::encoded(
+        sites,
+        EncodedResidual {
+            bytes: Rc::new(window),
+            text,
+            atoms: atoms.clone(),
+        },
+    );
+    Ok((residual, regexp_literal_sites, functions))
+}
+
+/// The constant arrays and the function sources a snapshot records, each sorted by its key on
+/// write.
+fn read_code_tables(
+    reader: &mut Reader<'_>,
+) -> SnapshotResult<(
+    FxHashMap<u32, crate::heap::ArrayElements>,
+    FxHashMap<u32, Value>,
+)> {
+    let const_arrays = read_list(reader, |reader| {
+        let start = u32::try_from(reader.len()?)
+            .map_err(|_| SnapshotError("snapshot constant array start".into()))?;
+        Ok((start, crate::heap::ArrayElements::from(reader.values()?)))
+    })?
+    .into_iter()
+    .collect();
+    let function_sources = read_list(reader, |reader| {
+        let function = u32::try_from(reader.len()?)
+            .map_err(|_| SnapshotError("snapshot function source".into()))?;
+        Ok((function, reader.value()?))
+    })?
+    .into_iter()
+    .collect();
+    Ok((const_arrays, function_sources))
 }

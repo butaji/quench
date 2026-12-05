@@ -185,7 +185,26 @@ impl Vm {
         }
         let prototype_shape = self.object_data(prototype)?.shape();
         let exec_slot = self.verify_regexp_builtin_layout(receiver, prototype)?;
-        // A changed prototype shape invalidates every proof this realm made against the old one.
+        self.remember_builtin_layout(
+            realm,
+            prototype,
+            (receiver_shape, prototype_shape),
+            exec_slot,
+        );
+        Some((prototype, exec_slot))
+    }
+
+    /// Records the proof of `regexp_builtin_layout_proof` for `realm`'s prototype and the receiver
+    /// and prototype shapes (receiver, prototype). A changed prototype shape invalidates every proof
+    /// this realm made against the old one.
+    fn remember_builtin_layout(
+        &mut self,
+        realm: Value,
+        prototype: Value,
+        shapes: (u32, u32),
+        exec_slot: usize,
+    ) {
+        let (receiver_shape, prototype_shape) = shapes;
         self.regexp_builtin_layouts
             .retain(|layout| layout.realm != realm || layout.prototype == prototype_shape);
         remember_shape_proof(
@@ -199,7 +218,6 @@ impl Vm {
                 exec_slot: exec_slot as u32,
             },
         );
-        Some((prototype, exec_slot))
     }
 
     /// Checks the shape-determined half of `regexp_builtin_receiver_matcher`'s proof and returns
@@ -230,20 +248,30 @@ impl Vm {
                 Native::RegExpFlags,
                 true,
             )
+            || !self.regexp_flag_accessors_builtin(receiver, prototype, regexp_flag_accessors)
         {
             return None;
         }
-        for ((_, native, _), atom) in REGEXP_FLAG_ACCESSORS.iter().zip(regexp_flag_accessors) {
-            if self
-                .property_attributes(receiver, PropertyKey::string(atom))
-                .is_some()
-                || !self.regexp_prototype_native_property(prototype, atom, *native, true)
-            {
-                return None;
-            }
-        }
         self.object_property_slot(prototype, PropertyKey::string(exec))
             .map(|(_, slot)| slot)
+    }
+
+    /// Whether no flag accessor name is an own property of `receiver` and each is the builtin
+    /// accessor of `prototype` (`REGEXP_FLAG_ACCESSORS`).
+    fn regexp_flag_accessors_builtin(
+        &mut self,
+        receiver: Value,
+        prototype: Value,
+        accessors: impl IntoIterator<Item = Atom>,
+    ) -> bool {
+        REGEXP_FLAG_ACCESSORS
+            .iter()
+            .zip(accessors)
+            .all(|((_, native, _), atom)| {
+                self.property_attributes(receiver, PropertyKey::string(atom))
+                    .is_none()
+                    && self.regexp_prototype_native_property(prototype, atom, *native, true)
+            })
     }
 
     /// `regexp_builtin_exec_matcher`'s lookups past its proof, recording where they found

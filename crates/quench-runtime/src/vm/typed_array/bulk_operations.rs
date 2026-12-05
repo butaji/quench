@@ -20,13 +20,15 @@ impl Vm {
             .filter(|value| !value.is_undefined())
             .map(|value| self.heap.root(*value));
         let outcome = self.fill_typed_array_outcome(p, source, value, start, end, length);
-        for root in [Some(source), Some(value), start, end]
-            .into_iter()
-            .flatten()
-        {
+        self.release_optional_roots([Some(source), Some(value), start, end]);
+        outcome
+    }
+
+    /// Releases each root of `roots` that is present (`Heap::release_root`).
+    fn release_optional_roots<const N: usize>(&mut self, roots: [Option<RootId>; N]) {
+        for root in roots.into_iter().flatten() {
             self.heap.release_root(root);
         }
-        outcome
     }
 
     /// The writes of `fill` once its arguments are rooted: converts the value, then fills the range.

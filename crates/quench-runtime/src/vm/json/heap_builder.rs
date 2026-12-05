@@ -387,3 +387,4 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
         stacks.clear();
         self.cache.stacks = stacks;
     }
+}

@@ -1,5 +1,5 @@
-//! The validity cells of prototype chains: a fact holds the cell of the chain it walked, and a change
-//! to any link of that chain retires it.
+//! The validity cells of prototype chains: a fact holds the cell of the chain it walked, and a
+//! change to any link of that chain retires it.
 
 use super::*;
 

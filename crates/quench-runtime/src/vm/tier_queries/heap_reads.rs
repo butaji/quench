@@ -1,0 +1,153 @@
+//! The shared, read-only heap view a tier reads through (`Vm::heap_reads`): every query is the heap's own,
+//! and no method writes.
+
+use super::*;
+use crate::heap::{ArrayElements, MemoryPolicy, WasmGcRecord};
+
+/// A shared, read-only view of the heap (`Vm::heap_reads`). Each query is the heap's own; there is no
+/// method that writes, so a tier holding one cannot change a cell behind an invalidation.
+#[derive(Clone, Copy)]
+pub struct HeapReads<'a>(&'a Heap);
+
+impl<'a> HeapReads<'a> {
+    /// The view of `heap`, for the runtime's own readers.
+    #[inline(always)]
+    pub(crate) fn of(heap: &'a Heap) -> Self {
+        Self(heap)
+    }
+}
+
+macro_rules! heap_reads {
+    ($($(#[$doc:meta])* fn $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
+        impl<'a> HeapReads<'a> {
+            $($(#[$doc])* #[inline(always)] pub fn $name(self, $($arg: $ty),*) -> $ret { self.0.$name($($arg),*) })*
+        }
+    };
+}
+
+heap_reads! {
+    /// Property `slot` of `object` (`Heap::property_get`).
+    fn property_get(object: &Object, slot: usize) -> Option<Value>;
+    /// The store-watch word compiled code compares (`Heap::store_watch_word`).
+    fn store_watch_word() -> usize;
+    /// The weight allocated since the last collection (`Heap::allocated_weight`).
+    fn allocated_weight() -> usize;
+    /// An object held as a record (`Heap::record_object_value`).
+    fn record_object_value(value: Value) -> Option<&'a Object>;
+    /// The array record arena's base (`Heap::array_record_base`).
+    fn array_record_base() -> Option<*const ArrayObject>;
+    /// The Map and Set record arena's base (`Heap::collection_record_base`).
+    fn collection_record_base() -> Option<*const u8>;
+    /// The function record arena's base (`Heap::function_record_base`).
+    fn function_record_base() -> Option<*const FunctionRecord>;
+    /// The string record arena's base (`Heap::string_record_base`).
+    fn string_record_base() -> Option<*const JsString>;
+    /// The one-unit ASCII strings' base (`Heap::ascii_unit_strings_base`).
+    fn ascii_unit_strings_base() -> Option<*const Value>;
+    /// The live array records (`Heap::live_array_records`).
+    fn live_array_records() -> *const ArrayObject;
+    /// The live string records (`Heap::live_string_records`).
+    fn live_string_records() -> *const JsString;
+    /// The native object allocation cursor (`Heap::native_object_cursor`).
+    fn native_object_cursor() -> usize;
+    /// The native array allocation cursor (`Heap::native_array_cursor`).
+    fn native_array_cursor() -> usize;
+    /// The native objects' mark blocks (`Heap::native_object_mark_blocks`).
+    fn native_object_mark_blocks() -> (*const u8, usize);
+    /// The native functions' mark blocks (`Heap::native_function_mark_blocks`).
+    fn native_function_mark_blocks() -> (*const u8, usize);
+    /// The native arrays' mark blocks (`Heap::native_array_mark_blocks`).
+    fn native_array_mark_blocks() -> (*const u8, usize);
+    /// The shapes of function objects (`Heap::function_shapes`).
+    fn function_shapes() -> crate::bitset::BitSet;
+    /// An iterator's record (`Heap::iterator`).
+    fn iterator(value: Value) -> Option<&'a crate::heap::IteratorRecord>;
+    /// An async function's await state (`Heap::await_state`).
+    fn await_state(value: Value) -> Option<&'a crate::heap::AwaitState>;
+    /// Whether `value` is a Set (`Heap::is_set`).
+    fn is_set(value: Value) -> bool;
+    /// A Set's entries (`Heap::set_entries`).
+    fn set_entries(value: Value) -> Option<&'a crate::heap::Entries<Value>>;
+    /// Whether `value` is a symbol (`Heap::is_symbol`).
+    fn is_symbol(value: Value) -> bool;
+    /// Whether `shape`'s `slot` holds raw doubles (`Heap::slot_holds_raw_doubles`).
+    fn slot_holds_raw_doubles(shape: u32, slot: usize) -> bool;
+    /// A v128 cell's bytes (`Heap::v128`).
+    fn v128(value: Value) -> Option<[u8; crate::wasm::V128_BYTES]>;
+    /// The object part of a function receiver (`Heap::function_receiver`).
+    fn function_receiver(value: Value) -> Option<&'a Object>;
+    /// The object part of an array, function or builtin receiver (`Heap::held_other_receiver`).
+    fn held_other_receiver(value: Value) -> Option<&'a Object>;
+    /// Whether storing `stored` into the array `base` in place needs no store log (`Heap::array_store_unlogged`).
+    fn array_store_unlogged(base: Value, stored: Value) -> bool;
+    /// Whether `value` is a function (`Heap::is_function_value`).
+    fn is_function_value(value: Value) -> bool;
+    /// An iterator's record (`Heap::iterator`) is listed above; a Map test (`Heap::is_map`).
+    fn is_map(value: Value) -> bool;
+    /// The cell of a heap value (`Heap::get`).
+    fn get(value: Value) -> Option<&'a Cell>;
+    /// An object's record (`Heap::object`).
+    fn object(value: Value) -> Option<&'a Object>;
+    /// An ordinary object's record (`Heap::ordinary_object`).
+    fn ordinary_object(value: Value) -> Option<&'a Object>;
+    /// An object held in the record arena (`Heap::object_record`).
+    fn object_record(value: Value) -> Option<&'a Object>;
+    /// The record of arena id `record_id` (`Heap::object_record_by_id`).
+    fn object_record_by_id(record_id: u32) -> &'a Object;
+    /// The record arena's base, for a tier that addresses records in place (`Heap::object_record_base`).
+    fn object_record_base() -> Option<*const Object>;
+    /// The live record arena (`Heap::live_object_records`).
+    fn live_object_records() -> *const Object;
+    /// The property value arena's base (`Heap::arena_values_base`).
+    fn arena_values_base() -> *const Value;
+    /// The native property values (`Heap::native_property_values`).
+    fn native_property_values() -> (*const Value, usize);
+    /// A string's contents (`Heap::string`).
+    fn string(value: Value) -> Option<&'a JsString>;
+    /// Whether `value` is a heap string (`Heap::is_string`).
+    fn is_string(value: Value) -> bool;
+    /// An environment's record (`Heap::environment`).
+    fn environment(value: Value) -> Option<&'a EnvironmentRecord>;
+    /// An environment reachable from a closure (`Heap::reachable_environment`).
+    fn reachable_environment(value: Value) -> Option<&'a EnvironmentRecord>;
+    /// An environment slot's value (`Heap::environment_slot`).
+    fn environment_slot(environment: Value, slot: usize) -> Option<Value>;
+    /// An array's record (`Heap::array`).
+    fn array(value: Value) -> Option<&'a ArrayObject>;
+    /// A record array (`Heap::record_array`).
+    fn record_array(value: Value) -> Option<&'a ArrayObject>;
+    /// An array's elements (`Heap::array_elements`).
+    fn array_elements(value: Value) -> Option<&'a ArrayElements>;
+    /// The memory policy (`Heap::memory_policy`).
+    fn memory_policy() -> MemoryPolicy;
+    /// The collection epoch (`Heap::collection_epoch`).
+    fn collection_epoch() -> u64;
+    /// The native layout epoch (`Heap::native_layout_epoch`).
+    fn native_layout_epoch() -> u64;
+    /// Whether slot representations are tracked (`Heap::tracks_slot_representations`).
+    fn tracks_slot_representations() -> bool;
+    /// The typed view directory (`Heap::typed_view_directory`).
+    fn typed_view_directory() -> (*const usize, usize);
+    /// The Wasm GC record arena's base (`Heap::wasm_gc_record_base`).
+    fn wasm_gc_record_base() -> Option<*const WasmGcRecord>;
+}
+
+impl<'a> HeapReads<'a> {
+    /// Property `slot` of `object` by its shape (`Heap::property_get_shaped`).
+    ///
+    /// # Safety
+    /// As `Heap::property_get_shaped`: `slot` lies within the object's shape.
+    #[inline(always)]
+    pub unsafe fn property_get_shaped(self, object: &Object, slot: usize) -> Option<Value> {
+        unsafe { self.0.property_get_shaped(object, slot) }
+    }
+
+    /// The string of record `record_id` (`Heap::string_record_by_id`).
+    ///
+    /// # Safety
+    /// As `Heap::string_record_by_id`: `record_id` names a live string record.
+    #[inline(always)]
+    pub unsafe fn string_record_by_id(self, record_id: u32) -> &'a JsString {
+        unsafe { self.0.string_record_by_id(record_id) }
+    }
+}

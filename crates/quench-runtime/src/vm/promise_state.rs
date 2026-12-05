@@ -175,19 +175,7 @@ impl Vm {
         };
         self.realm.promise.async_module_settled |= module_evaluation;
         if let Some(resource) = host_context.get() {
-            // The reactions have left the authoritative record but are not
-            // queued yet. Hooks may collect, so keep their entire payload live.
-            let roots = std::iter::once(promise)
-                .chain(std::iter::once(result))
-                .chain(reactions.iter().flat_map(|reaction| {
-                    [reaction.on_fulfilled, reaction.on_rejected, reaction.next]
-                }))
-                .collect::<Vec<_>>();
-            self.with_call_roots(roots, |vm| {
-                let mut context = crate::NativeContext::new(vm);
-                (context.host_statics().promise_settled)(&mut context, resource)
-                    .map_err(|error| context.finish_error(error))
-            })?;
+            self.run_promise_settled_hook(promise, result, &reactions, resource)?;
         }
         if notify_unhandled {
             self.queue_unhandled_rejection(promise);
@@ -195,6 +183,29 @@ impl Vm {
         for reaction in reactions {
             self.enqueue_promise_reaction(p, reaction, state, result);
         }
+        Ok(())
+    }
+
+    /// The host's settled hook for `promise`. The reactions have left the authoritative record
+    /// but are not queued yet; the hook may collect, so their whole payload stays live.
+    fn run_promise_settled_hook(
+        &mut self,
+        promise: Value,
+        result: Value,
+        reactions: &[super::promise::PromiseReaction],
+        resource: crate::HostExecutionContext,
+    ) -> Result<(), JsError> {
+        let roots = std::iter::once(promise)
+            .chain(std::iter::once(result))
+            .chain(reactions.iter().flat_map(|reaction| {
+                [reaction.on_fulfilled, reaction.on_rejected, reaction.next]
+            }))
+            .collect::<Vec<_>>();
+        self.with_call_roots(roots, |vm| {
+            let mut context = crate::NativeContext::new(vm);
+            (context.host_statics().promise_settled)(&mut context, resource)
+                .map_err(|error| context.finish_error(error))
+        })?;
         Ok(())
     }
 }

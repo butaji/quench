@@ -121,3 +121,25 @@ impl Vm {
         }
     }
 }
+
+impl Vm {
+    /// Releases the roots a sorted copy held: its target, its sorted elements, its comparator and its source.
+    pub(super) fn release_sorted_copy_roots(
+        &mut self,
+        source: RootId,
+        comparator: Option<RootId>,
+        target: Option<RootId>,
+        values: Vec<RootId>,
+    ) {
+        if let Some(target) = target {
+            self.heap.release_root(target);
+        }
+        for value in values {
+            self.heap.release_root(value);
+        }
+        if let Some(root) = comparator {
+            self.heap.release_root(root);
+        }
+        self.heap.release_root(source);
+    }
+}

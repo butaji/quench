@@ -79,7 +79,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
         chains: bool,
-        mut more: impl FnMut(&Self) -> bool,
+        more: impl FnMut(&Self) -> bool,
     ) -> Result<(), JsError> {
         let home = self.realm.globals;
         let home_program = self.active_program;

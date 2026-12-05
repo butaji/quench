@@ -138,8 +138,8 @@ impl Vm {
         None
     }
 
-    /// The refusal of assigning over the prototype property `attributes` of a primitive: a getter-only
-    /// accessor, or a read-only data property. `None` where the property accepts the write.
+    /// The refusal of assigning over the prototype property `attributes` of a primitive: a
+    /// getter-only accessor, or a read-only data property. `None` where the property accepts it.
     fn primitive_attribute_refusal(
         &mut self,
         p: &ResidualProgram,

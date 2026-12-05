@@ -11,6 +11,7 @@ struct WasmLinkedImports {
     memories: Vec<Option<Value>>,
     tables: Vec<Option<Value>>,
     tags: Vec<Option<Value>>,
+    functions: Vec<Value>,
 }
 
 impl Vm {
@@ -24,20 +25,7 @@ impl Vm {
             .program
             .validate_unless_proven()
             .map_err(JsError::validation)?;
-        if imports.len() != module.imports().len() {
-            return Err(JsError::wasm_link("Wasm import count mismatch"));
-        }
-        let tables = self.link_wasm_table_imports(module, imports)?;
-        let memories = self.link_wasm_memory_imports(module, imports)?;
-        let globals = self.link_wasm_global_imports(module, imports)?;
-        let functions = self.link_wasm_function_imports(module, imports)?;
-        let tags = self.link_wasm_tag_imports(module, imports)?;
-        let linked = WasmLinkedImports {
-            globals,
-            memories,
-            tables,
-            tags,
-        };
+        let linked = self.link_wasm_imports(module, imports)?;
         let id = self.register_wasm_program(module)?;
         // A host-driven sequence of instantiations need not enter dispatch.
         // Collect only before constructing the new, not-yet-rooted bindings.
@@ -52,7 +40,7 @@ impl Vm {
         for binding in module.layout().bindings() {
             values.push(self.wasm_binding_value(module, binding, &linked)?);
         }
-        values.extend(functions);
+        values.extend(linked.functions);
         let environment = self.alloc_wasm_instance_environment(id, values);
         let root = self.root(environment);
         let initialized = self.initialize_wasm_instance(module, environment, id);
@@ -63,6 +51,25 @@ impl Vm {
         Ok(crate::WasmInstance {
             module: module.clone(),
             environment: root,
+        })
+    }
+
+    /// Links each import of `module` to its value in `imports`, checking the value's external kind
+    /// and type against the module's declaration.
+    fn link_wasm_imports(
+        &self,
+        module: &crate::WasmModule,
+        imports: &[RootId],
+    ) -> Result<WasmLinkedImports, JsError> {
+        if imports.len() != module.imports().len() {
+            return Err(JsError::wasm_link("Wasm import count mismatch"));
+        }
+        Ok(WasmLinkedImports {
+            tables: self.link_wasm_table_imports(module, imports)?,
+            memories: self.link_wasm_memory_imports(module, imports)?,
+            globals: self.link_wasm_global_imports(module, imports)?,
+            functions: self.link_wasm_function_imports(module, imports)?,
+            tags: self.link_wasm_tag_imports(module, imports)?,
         })
     }
 

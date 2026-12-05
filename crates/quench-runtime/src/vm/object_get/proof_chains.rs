@@ -307,8 +307,8 @@ impl Vm {
         }
     }
 
-    /// The kind of the own slot `slot` of `link`: an accessor with its getter, or data. `None` where
-    /// the slot's attributes cannot be read.
+    /// The kind of the own slot `slot` of `link`: an accessor with its getter, or data. `None`
+    /// where the slot's attributes cannot be read.
     fn own_slot_kind(&self, link: &crate::heap::Object, slot: usize) -> Option<OwnSlot> {
         if !self.shape_may_have_accessors(link.shape()) {
             return Some(OwnSlot::Data);

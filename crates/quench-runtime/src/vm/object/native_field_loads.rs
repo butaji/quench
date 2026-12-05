@@ -114,34 +114,58 @@ impl Vm {
             let Some(holder) = self.heap.object_record(cache.proved_holder) else {
                 continue;
             };
-            let (slot, value) = match cache.answer {
-                InheritedFieldAnswer::Slot(slot) => {
-                    match self.heap.property_get(holder, usize::from(slot)) {
-                        Some(value) if !value.is_deleted() => (slot, value),
-                        _ => continue,
-                    }
-                }
-                InheritedFieldAnswer::Absent => (0, Value::UNDEFINED),
+            let Some((slot, value)) = self.inherited_load_answer(cache, holder) else {
+                continue;
             };
-            loads.push(crate::vm::engine_types::NativeFieldLoad {
-                shape: cache.receiver,
-                holder: Some(holder.exact_shape()),
-                slot,
-                storage_len: usize::from(slot) + 1,
-                storage: None,
-                ty: crate::typed_ir::Type::ANY,
-                inherited: crate::vm::engine_types::InheritedConstant::of([(
-                    cache.proved_prototype.bits(),
-                    value,
-                    cache.depth,
-                )]),
-                function_shape: false,
-                raw_double: false,
-                formed: None,
-                holder_id: None,
-            });
+            loads.push(Self::inherited_native_load(cache, holder, slot, value));
         }
         loads
+    }
+
+    /// The slot and value an inherited entry's native load reads from its proved `holder`: the
+    /// holder's slot, or `undefined` for an absent name. `None` where that slot holds a deleted
+    /// value, which the load leaves out.
+    fn inherited_load_answer(
+        &self,
+        cache: &InheritedFieldCache,
+        holder: &Object,
+    ) -> Option<(u16, Value)> {
+        match cache.answer {
+            InheritedFieldAnswer::Slot(slot) => {
+                match self.heap.property_get(holder, usize::from(slot)) {
+                    Some(value) if !value.is_deleted() => Some((slot, value)),
+                    _ => None,
+                }
+            }
+            InheritedFieldAnswer::Absent => Some((0, Value::UNDEFINED)),
+        }
+    }
+
+    /// The native load of inherited entry `cache` at `slot` of its proved `holder`, answering
+    /// `value`, with the holder's exact shape and the prototype value the proof read.
+    fn inherited_native_load(
+        cache: &InheritedFieldCache,
+        holder: &Object,
+        slot: u16,
+        value: Value,
+    ) -> crate::vm::engine_types::NativeFieldLoad {
+        crate::vm::engine_types::NativeFieldLoad {
+            shape: cache.receiver,
+            holder: Some(holder.exact_shape()),
+            slot,
+            storage_len: usize::from(slot) + 1,
+            storage: None,
+            ty: crate::typed_ir::Type::ANY,
+            inherited: crate::vm::engine_types::InheritedConstant::of([(
+                cache.proved_prototype.bits(),
+                value,
+                cache.depth,
+            )]),
+            function_shape: false,
+            raw_double: false,
+            formed: None,
+            holder_id: None,
+        }
     }
 
     fn native_field_descriptors(

@@ -290,7 +290,11 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     /// A literal, whose first unit the caller matched.
-    pub(super) fn literal(&mut self, expected: &[u8], value: JsonLiteral) -> Result<B::Value, JsonParseError> {
+    pub(super) fn literal(
+        &mut self,
+        expected: &[u8],
+        value: JsonLiteral,
+    ) -> Result<B::Value, JsonParseError> {
         if !T::starts_with_ascii(&self.units[self.index..], expected) {
             return Err(self.literal_mismatch(expected));
         }
@@ -389,7 +393,6 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         Ok(value)
     }
 
-
     /// The next unit past whitespace, which the parse moves past.
     #[inline(always)]
     pub(super) fn token(&mut self) -> Option<u16> {
@@ -423,7 +426,6 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         self.units.get(self.index).map(|unit| unit.unit())
     }
 }
-
 
 fn hex_digit(unit: u16) -> Option<u16> {
     match unit {
