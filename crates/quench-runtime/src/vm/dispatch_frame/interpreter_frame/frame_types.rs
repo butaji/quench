@@ -1,0 +1,56 @@
+//! The interpreter frame's types: the fact a register keeps, the control a row ends in, how a staged
+//! row ends in the general loop, and the frame the rows borrow.
+
+use super::*;
+
+/// The fact the interpreter keeps about a register: how its word becomes a `Value`. A staged
+/// numeric row defines a binary64 result as its raw bits, which the write boxes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::vm) enum InterpreterFact {
+    Value,
+    Double,
+}
+
+/// Where the interpreter frame's row goes beyond an edge: a return or a raise (the frame's
+/// completion), or a suspension of the running activation. The value a suspension carries is
+/// stashed in the frame.
+pub(in crate::vm) enum InterpreterControl {
+    Edge(Edge),
+    Return(Value),
+    Throw(Value),
+    Await,
+    Yield,
+}
+
+/// How a staged row ends in the general loop: the edge it takes, that the arm's own path runs the
+/// instruction, or the step result the VM's run stops with.
+pub(in crate::vm) enum RowRun {
+    Done(Edge),
+    Declined,
+    Stop(Result<StepResult, JsError>),
+}
+
+/// The running frame's register file and local slots, and the VM the row's calls answer through,
+/// borrowed for one staged row.
+pub(in crate::vm) struct InterpreterFrame<'a> {
+    /// The running VM (`InterpreterFrame::step_row`). The row runner holds no other reference into
+    /// the VM while the row runs, so the frame's calls are its only access to it.
+    pub(super) vm: *mut Vm,
+    pub(super) program: &'a ResidualProgram,
+    pub(super) site: CallSite,
+    pub(super) registers: *mut Value,
+    pub(super) locals: *mut Value,
+    pub(super) locals_len: usize,
+    /// The error a VM call raised. The row answers `None` after raising, and the runner throws
+    /// this rather than running the operation again on its miss path.
+    pub(super) raised: Option<JsError>,
+    /// The value an `Await` or `Yield` suspends the run on.
+    pub(super) stashed: Value,
+    /// The register an `Await` resumes into.
+    pub(super) resume: Option<Register>,
+    /// Whether a read's getter may run as an in-place activation (`Vm::load_field_step`): the caller's
+    /// `allow_inline_calls`, which `step` passes down.
+    pub(super) allow_inline_calls: bool,
+    /// The activation a read's getter pushed, which the row stops the run on (`step_row`).
+    pub(super) pushed: Option<StepResult>,
+}

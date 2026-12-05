@@ -15,39 +15,18 @@ use crate::vm::{ProgramId, StepResult, Suspended, Vm};
 use crate::{JsError, Value};
 
 mod allocation;
+mod call_frame;
+mod call_out_row;
 mod call_out_steps;
+mod frame_types;
 mod load_rows;
 mod numeric_rows;
+mod row_run;
 mod setup;
 use allocation::make_allocation;
-use call_out_steps::{answered_by_frame, read_call_out_operands, template_object_value};
-
-/// The fact the interpreter keeps about a register: how its word becomes a `Value`. A staged
-/// numeric row defines a binary64 result as its raw bits, which the write boxes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::vm) enum InterpreterFact {
-    Value,
-    Double,
-}
-
-/// Where the interpreter frame's row goes beyond an edge: a return or a raise (the frame's
-/// completion), or a suspension of the running activation. The value a suspension carries is
-/// stashed in the frame.
-pub(in crate::vm) enum InterpreterControl {
-    Edge(Edge),
-    Return(Value),
-    Throw(Value),
-    Await,
-    Yield,
-}
-
-/// How a staged row ends in the general loop: the edge it takes, that the arm's own path runs the
-/// instruction, or the step result the VM's run stops with.
-pub(in crate::vm) enum RowRun {
-    Done(Edge),
-    Declined,
-    Stop(Result<StepResult, JsError>),
-}
+pub(in crate::vm) use frame_types::{
+    InterpreterControl, InterpreterFact, InterpreterFrame, RowRun,
+};
 
 /// Whether the general loop may run `operation` as its staged row before its arms
 /// (`InterpreterFrame::step_row`): the register, local, constant, capture, Number, compare,
@@ -87,31 +66,6 @@ pub(in crate::vm) fn runs_row(operation: Operation<u64, ()>) -> bool {
     )
 }
 
-/// The running frame's register file and local slots, and the VM the row's calls answer through,
-/// borrowed for one staged row.
-pub(in crate::vm) struct InterpreterFrame<'a> {
-    /// The running VM (`InterpreterFrame::step_row`). The row runner holds no other reference into
-    /// the VM while the row runs, so the frame's calls are its only access to it.
-    vm: *mut Vm,
-    program: &'a ResidualProgram,
-    site: CallSite,
-    registers: *mut Value,
-    locals: *mut Value,
-    locals_len: usize,
-    /// The error a VM call raised. The row answers `None` after raising, and the runner throws
-    /// this rather than running the operation again on its miss path.
-    raised: Option<JsError>,
-    /// The value an `Await` or `Yield` suspends the run on.
-    stashed: Value,
-    /// The register an `Await` resumes into.
-    resume: Option<Register>,
-    /// Whether a read's getter may run as an in-place activation (`Vm::load_field_step`): the caller's
-    /// `allow_inline_calls`, which `step` passes down.
-    allow_inline_calls: bool,
-    /// The activation a read's getter pushed, which the row stops the run on (`step_row`).
-    pushed: Option<StepResult>,
-}
-
 impl<'a> InterpreterFrame<'a> {
     /// The general call `form` of the call-family record `instruction` at resume PC `pc` on frame `frame`, run
     /// after the record's staged row declined (`CallFrame::call_general`). Its completion is `Done` where the
@@ -138,85 +92,6 @@ impl<'a> InterpreterFrame<'a> {
             Some(_) => RowRun::Done(Edge::Following),
             None => RowRun::Declined,
         }
-    }
-
-    /// `operation` run on frame `frame`'s registers and locals and the VM's own answers, where it
-    /// decides it (`RowRun::Declined` where it does not). `pc` is the resume PC of `instruction`,
-    /// which a `Yield` takes its destination from.
-    #[inline(always)]
-    pub(in crate::vm) fn step_row(
-        vm: *mut Vm,
-        program: &'a ResidualProgram,
-        frame: usize,
-        pc: usize,
-        allow_inline_calls: bool,
-        instruction: WideInstruction,
-        operation: Operation<u64, ()>,
-    ) -> RowRun {
-        let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls);
-        let step = crate::staged::step(
-            &mut Concrete::new(std::ptr::null()),
-            &mut interpreted,
-            operation,
-        );
-        if let Some(error) = interpreted.raised.take() {
-            return RowRun::Stop(Err(error));
-        }
-        if let Some(pushed) = interpreted.pushed.take() {
-            return RowRun::Stop(Ok(pushed));
-        }
-        match step {
-            Step::Value(_) => RowRun::Done(Edge::Following),
-            Step::Unresolved => RowRun::Declined,
-            Step::Control(InterpreterControl::Edge(Edge::Leave | Edge::Transfer)) => {
-                unreachable!("the interpreter frame neither suspends the lane nor transfers it")
-            }
-            Step::Control(InterpreterControl::Edge(edge)) => RowRun::Done(edge),
-            Step::Control(InterpreterControl::Return(value)) => {
-                RowRun::Stop(Ok(StepResult::Return(value)))
-            }
-            Step::Control(InterpreterControl::Throw(value)) => {
-                RowRun::Stop(Err(Self::thrown(vm, value)))
-            }
-            Step::Control(InterpreterControl::Await) => {
-                RowRun::Stop(Ok(StepResult::Suspend(Suspended::Await {
-                    value: interpreted.stashed,
-                    destination: interpreted
-                        .resume
-                        .expect("an await resumes into its destination"),
-                })))
-            }
-            Step::Control(InterpreterControl::Yield) => {
-                RowRun::Stop(Ok(StepResult::Suspend(Suspended::Yield {
-                    value: interpreted.stashed,
-                    destination: instruction.result_register(),
-                    delegated_result: None,
-                })))
-            }
-        }
-    }
-
-    /// The error a `Throw` of `value` raises: the primitive's own, else the object's with its detail.
-    fn thrown(vm: *mut Vm, value: Value) -> JsError {
-        // SAFETY: the row has finished with the VM's calls; `vm` is live (`step_row`).
-        let vm = unsafe { &*vm };
-        vm.thrown_error(value)
-    }
-
-    /// The running VM, which the frame's calls answer through.
-    #[inline(always)]
-    fn vm<'v>(&self) -> &'v mut Vm {
-        // SAFETY: `vm` is the running VM, live for the row (`step_row`), and the row holds no other
-        // reference into it while its calls run.
-        unsafe { &mut *self.vm }
-    }
-
-    /// The register `register` of the file.
-    #[inline(always)]
-    fn slot(&self, register: Register) -> *mut Value {
-        // SAFETY: validated bytecode bounds every register by the frame's register count, which
-        // sized the file this frame borrows.
-        unsafe { self.registers.add(usize::from(register)) }
     }
 }
 
@@ -389,44 +264,10 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         operation: CallOut,
         result: Option<Register>,
     ) -> Option<(u64, InterpreterFact)> {
-        if let CallOut::LoadField { lookup } = operation {
-            return self.load_field_row(lookup, result);
-        }
-        if let CallOut::LoadElement { base, key } = operation {
-            return self.load_element_row(base, key, result);
-        }
-        if !answered_by_frame(&operation) {
-            return None;
-        }
-        let (program, site) = (self.program, self.site);
-        let vm = self.vm();
-        let (operands, failure) = read_call_out_operands(vm, program, site, &operation);
-        if let Some(error) = failure {
-            self.raised = Some(error);
-            return None;
-        }
-        // A template object is the cache entry of the frame the row runs in, so it is keyed by that frame
-        // rather than the VM's innermost one (`call_out` makes the step over its own frame).
-        if let CallOut::Protocol {
-            step:
-                crate::staged::Protocol::Literal(
-                    step @ (LiteralStep::CacheTemplate { .. } | LiteralStep::LoadTemplate { .. }),
-                ),
-            ..
-        } = operation
-        {
-            let VarOwner::Frame(frame) = site.owner else {
-                return None;
-            };
-            let value = template_object_value(vm, frame, step, operands.fixed[0]);
-            return Some((value.to_bits(), InterpreterFact::Value));
-        }
-        match vm.call_out(program, site, operation, operands) {
-            Ok(value) => Some((value.map_or(0, Value::to_bits), InterpreterFact::Value)),
-            Err(error) => {
-                self.raised = Some(error);
-                None
-            }
+        match operation {
+            CallOut::LoadField { lookup } => self.load_field_row(lookup, result),
+            CallOut::LoadElement { base, key } => self.load_element_row(base, key, result),
+            operation => self.call_out_row(operation),
         }
     }
 
@@ -641,50 +482,5 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
                 None
             }
         }
-    }
-}
-
-impl crate::staged::GlobalFrame<Concrete> for InterpreterFrame<'_> {}
-
-impl crate::staged::CallFrame<Concrete> for InterpreterFrame<'_> {
-    /// The call's general form, run by the VM on the running activation (`Vm::call_form_step`). Its
-    /// completion is a result the frame defines (`Step::Value`, the row's edge follows), or the step
-    /// the call ends in (`pushed`, the activation or tail call the run stops on, or a return); a raise
-    /// is stashed for the runner.
-    #[inline(always)]
-    fn call_general(
-        &mut self,
-        form: CallForm,
-        instruction: WideInstruction,
-        pc: usize,
-    ) -> Option<Step<u64, InterpreterControl>> {
-        let VarOwner::Frame(frame) = self.site.owner else {
-            return None;
-        };
-        let (program, allow) = (self.program, self.allow_inline_calls);
-        match self
-            .vm()
-            .call_form_step(program, frame, form, instruction, pc, allow)
-        {
-            Ok(StepResult::Continue) => Some(Step::Value(0)),
-            Ok(result) => {
-                self.pushed = Some(result);
-                Some(Step::Value(0))
-            }
-            Err(error) => {
-                self.raised = Some(error);
-                None
-            }
-        }
-    }
-}
-
-impl crate::staged::ElementFrame<Concrete> for InterpreterFrame<'_> {}
-
-impl crate::staged::PropertyFrame<Concrete> for InterpreterFrame<'_> {
-    type Plans = crate::staged::NoPlans;
-
-    fn plans(&self) -> crate::staged::NoPlans {
-        crate::staged::NoPlans
     }
 }

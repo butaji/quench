@@ -1807,9 +1807,17 @@ impl<'a> Compiler<'a> {
             .filter(|again| again.span.start == function.span.start)?;
         again.span.end = function.span.end;
         again.body.as_mut()?.span = body;
+        self.stream_body(function.span.start, body, strict);
+        let again = reparsed.function().expect("checked above");
+        Some(self.compile_plain_function(again, context.clone()))
+    }
+
+    /// Streams the body `body` of the function starting at `start`. Its run is the stream's one
+    /// run when the stream's own run is that function's whole body (`stream_run`).
+    fn stream_body(&mut self, start: u32, body: Span, strict: bool) {
         let one_run = self
             .stream_run
-            .is_some_and(|run| run.start == function.span.start && run.from.is_none());
+            .is_some_and(|run| run.start == start && run.from.is_none());
         if one_run && let Some(run) = self.stream_run {
             run.found.set(Some((
                 statement_stream::StreamedRun {
@@ -1826,8 +1834,6 @@ impl<'a> Compiler<'a> {
             strict,
             one_run,
         });
-        let again = reparsed.function().expect("checked above");
-        Some(self.compile_plain_function(again, context.clone()))
     }
 
     /// `compile_lazy_function`, with `text` (the function's source at `offset`, wrapped)
@@ -1840,12 +1846,7 @@ impl<'a> Compiler<'a> {
         function: &oxc_ast::ast::Function<'_>,
         context: replay::PlainFunctionContext,
     ) -> u32 {
-        let saved_names = self.body_type_names();
-        let nesting = if self.replay_target.is_some() {
-            lazy_bodies::Nesting::Recorded(&self.lazy_bodies)
-        } else {
-            lazy_bodies::Nesting::Parse(&mut self.first_call.free_names, self.first_call.direct)
-        };
+        let (saved_names, nesting) = self.reparse_nesting();
         let reparsed = lazy_bodies::reparse(
             allocator,
             text,
@@ -1855,18 +1856,19 @@ impl<'a> Compiler<'a> {
             nesting,
             saved_names,
         );
-        let reparsed = match reparsed {
-            Ok(reparsed) => Some(reparsed),
+        let Some(mut reparsed) = (match reparsed {
+            Ok(reparsed)
+                if reparsed
+                    .function()
+                    .is_some_and(|again| again.span == function.span) =>
+            {
+                Some(reparsed)
+            }
+            Ok(_) | Err(lazy_bodies::ReparseFailure::Diagnostics) => None,
             Err(lazy_bodies::ReparseFailure::StackExhausted) => {
                 self.errors.push(Diagnostic::stack_exhausted(self.source));
                 return self.compile_plain_function(function, context);
             }
-            Err(lazy_bodies::ReparseFailure::Diagnostics) => None,
-        };
-        let Some(mut reparsed) = reparsed.filter(|reparsed| {
-            reparsed
-                .function()
-                .is_some_and(|again| again.span == function.span)
         }) else {
             self.reject(function.span, LAZY_FUNCTION_BODY_NOT_ALONE);
             return self.compile_plain_function(function, context);
@@ -1880,6 +1882,23 @@ impl<'a> Compiler<'a> {
         REPARSED_BODIES.with(|count| count.set(count.get() + 1));
         let again = reparsed.function().expect("checked above");
         self.with_type_names(names, |this| this.compile_plain_function(again, context))
+    }
+
+    /// The type names a lazily parsed body is parsed again with, and the nesting it is parsed
+    /// under: a replay's recorded starts, or a load's free names.
+    fn reparse_nesting(
+        &mut self,
+    ) -> (
+        Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>>,
+        lazy_bodies::Nesting<'_>,
+    ) {
+        let saved_names = self.body_type_names();
+        let nesting = if self.replay_target.is_some() {
+            lazy_bodies::Nesting::Recorded(&self.lazy_bodies)
+        } else {
+            lazy_bodies::Nesting::Parse(&mut self.first_call.free_names, self.first_call.direct)
+        };
+        (saved_names, nesting)
     }
 
     /// Runs `compile` with `names` as the type names its annotations resolve against (`type_names`):

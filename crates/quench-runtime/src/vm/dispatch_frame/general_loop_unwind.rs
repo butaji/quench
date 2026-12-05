@@ -80,51 +80,63 @@ impl Vm {
     /// Out of line and cold, so the dispatch loop keeps registers for its hot paths.
     #[cold]
     #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn unwind_general_loop(
         &mut self,
         entry_program: &ResidualProgram,
-        mut frame: usize,
-        mut pc: usize,
-        mut throwing_pc: u32,
-        mut error: JsError,
+        frame: usize,
+        pc: usize,
+        throwing_pc: u32,
+        error: JsError,
         pending_calls: &mut Vec<PendingGeneralCall>,
         cursor: &mut GeneralCodeCursor,
         executing: &mut ExecutingProgram,
         fast_lane: bool,
     ) -> Result<(usize, usize), JsError> {
+        let mut state = (frame, pc, throwing_pc, error);
         loop {
-            // The clone keeps the residual alive for the whole iteration, past any switch of `executing`.
-            let retained = executing.retained.clone();
-            let p = retained.as_deref().unwrap_or(entry_program);
-            let unhandled = match self.exception_handler_target(
-                p,
-                frame,
-                self.frames[frame].function as usize,
-                throwing_pc,
-                error,
-            ) {
-                Ok(target) => return Ok((frame, target)),
-                Err(unhandled) => unhandled,
-            };
-            self.frames[frame].pc = pc;
-            self.frames[frame].pc_is_resume = true;
-            match self.unwind_unhandled_frame(
-                entry_program,
-                frame,
-                pending_calls,
-                unhandled,
-                executing,
-                cursor,
-                fast_lane,
-            )? {
+            match self.unwind_step(entry_program, pending_calls, cursor, executing, fast_lane, state)? {
                 ControlFlow::Break(resumed) => return Ok(resumed),
-                ControlFlow::Continue((next_frame, next_pc, next_throwing, next_error)) => {
-                    (frame, pc, throwing_pc, error) =
-                        (next_frame, next_pc, next_throwing, next_error);
-                }
+                ControlFlow::Continue(next) => state = next,
             }
         }
+    }
+
+    /// One step of `unwind_general_loop` for the error `error` thrown at `throwing_pc` in frame `frame`
+    /// (resuming at `pc`): the handler's frame and target, or the abandoned frame's unwinding
+    /// (`unwind_unhandled_frame`).
+    fn unwind_step(
+        &mut self,
+        entry_program: &ResidualProgram,
+        pending_calls: &mut Vec<PendingGeneralCall>,
+        cursor: &mut GeneralCodeCursor,
+        executing: &mut ExecutingProgram,
+        fast_lane: bool,
+        (frame, pc, throwing_pc, error): (usize, usize, u32, JsError),
+    ) -> Result<ControlFlow<(usize, usize), (usize, usize, u32, JsError)>, JsError> {
+        // The clone keeps the residual alive for the step, past any switch of `executing`.
+        let retained = executing.retained.clone();
+        let p = retained.as_deref().unwrap_or(entry_program);
+        let unhandled = match self.exception_handler_target(
+            p,
+            frame,
+            self.frames[frame].function as usize,
+            throwing_pc,
+            error,
+        ) {
+            Ok(target) => return Ok(ControlFlow::Break((frame, target))),
+            Err(unhandled) => unhandled,
+        };
+        self.frames[frame].pc = pc;
+        self.frames[frame].pc_is_resume = true;
+        self.unwind_unhandled_frame(
+            entry_program,
+            frame,
+            pending_calls,
+            unhandled,
+            executing,
+            cursor,
+            fast_lane,
+        )
     }
 
     /// Abandons the frame `frame` that `unhandled` escaped, with its pending call: its caller resumes as the

@@ -294,28 +294,14 @@ impl Vm {
         p: &ResidualProgram,
         helper: Value,
         roots: &ZipRoots,
-        mut state: ZipState,
+        state: ZipState,
     ) -> Result<Value, JsError> {
         let iterators = self.zip_collect_roots(&roots.iterators);
         let padding = self.zip_collect_roots(&roots.padding);
         let keys = roots.keys.as_ref().map(|keys| self.zip_collect_roots(keys));
         let helper = self.zip_helper_value(roots, helper);
         if state.opened.iter().all(|is_open| !is_open) {
-            self.mark_iterator_done(helper);
-            self.update_iterator_helper(
-                helper,
-                IteratorHelper::Zip {
-                    iterators,
-                    padding,
-                    mode: state.mode,
-                    keys,
-                    opened: state.opened,
-                    done: true,
-                },
-            );
-            let value_roots = std::mem::take(&mut state.value_roots);
-            self.zip_release_roots(value_roots);
-            return self.iterator_result(Value::UNDEFINED, true);
+            return self.zip_finish_done(helper, iterators, padding, keys, state);
         }
         if state.ended_count > 0
             && matches!(
@@ -326,6 +312,33 @@ impl Vm {
             return self.zip_close_ended(p, helper, roots, state);
         }
         self.zip_yield(p, helper, state, iterators, padding, keys)
+    }
+
+    /// The end of a zip whose inputs are all closed: the helper is done, its value roots are released, and it
+    /// yields undefined.
+    fn zip_finish_done(
+        &mut self,
+        helper: Value,
+        iterators: Vec<Value>,
+        padding: Vec<Value>,
+        keys: Option<Vec<Value>>,
+        mut state: ZipState,
+    ) -> Result<Value, JsError> {
+        self.mark_iterator_done(helper);
+        self.update_iterator_helper(
+            helper,
+            IteratorHelper::Zip {
+                iterators,
+                padding,
+                mode: state.mode,
+                keys,
+                opened: state.opened,
+                done: true,
+            },
+        );
+        let value_roots = std::mem::take(&mut state.value_roots);
+        self.zip_release_roots(value_roots);
+        self.iterator_result(Value::UNDEFINED, true)
     }
 
     /// The close of a shortest or strict zip with an ended input: its open inputs are closed,

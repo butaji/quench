@@ -65,7 +65,7 @@ pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) 
         entries.push((*function, [SPAN, sites.bytes, u32::from(sites.framed), 0]));
         function_entries(*function, sites, (&mut entries, &mut roots));
     }
-    let mut bytes = Vec::with_capacity(HEADER_BYTES + entries.len() * ENTRY_BYTES + roots.len() * 4);
+    let mut bytes = Vec::with_capacity(HEADER_BYTES + entries.len() * ENTRY_BYTES + roots.len() * size_of::<u32>());
     bytes.extend_from_slice(&(entries.len() as u64).to_ne_bytes());
     let mut addresses = Vec::with_capacity(entries.len());
     for (function, words) in entries {

@@ -225,7 +225,7 @@ impl Vm {
     }
 
     /// Removes the SameValueZero-equal value from a relation's result, by one probe; the list
-    /// is compacted once, by `finish_set_result`.
+    /// is compacted once, by `SetResultIndex::compact_into`.
     fn remove_set_result(&self, values: &[Value], index: &mut SetResultIndex, value: Value) {
         let hash = self.same_value_zero_hash(value);
         if let Some(slots) = index.slots.get_mut(&hash)

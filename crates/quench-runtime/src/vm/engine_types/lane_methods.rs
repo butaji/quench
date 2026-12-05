@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "lane_methods/leaves.rs"]
+mod leaves;
+pub use leaves::LaneLeaves;
+
 /// An array callback method's iteration a lane runs (`begin_array_iteration_in_lane`), one
 /// entry per `Completion::ArrayStep` activation, innermost last: the loop's state and what
 /// entering its callback's activation again for the next element reads.
@@ -251,13 +255,6 @@ pub struct LaneBodyStats {
     pub declined: std::cell::Cell<&'static str>,
 }
 
-/// Where a specialized body's leaves went: at few exits, each once named, or scattered.
-#[derive(Clone, Copy, PartialEq)]
-pub enum LaneLeaves {
-    Few([Option<LaneExit>; LANE_LEAVE_SITES]),
-    Scattered,
-}
-
 /// The frames a stack capture reads beside a lane's activations (`Vm::lane_stack_sites`).
 pub struct LaneSites {
     /// The source pc of the lane's root frame, the innermost VM frame: its call of the outermost
@@ -429,46 +426,6 @@ impl LaneBody {
             Self::Specialized { .. } => TierState::UJit,
             Self::Declined => TierState::Declined,
         }
-    }
-}
-
-impl LaneLeaves {
-    pub const NONE: Self = Self::Few([None; LANE_LEAVE_SITES]);
-
-    /// These and `other`'s exits together.
-    #[inline]
-    pub fn union(self, other: Self) -> Self {
-        other.exits().fold(self, Self::with)
-    }
-}
-
-impl LaneLeaves {
-    #[inline]
-
-    pub fn with(self, exit: LaneExit) -> Self {
-        let Self::Few(mut exits) = self else {
-            return self;
-        };
-        if exits.contains(&Some(exit)) {
-            return self;
-        }
-        match exits.iter_mut().find(|slot| slot.is_none()) {
-            Some(slot) => {
-                *slot = Some(exit);
-                Self::Few(exits)
-            }
-            None => Self::Scattered,
-        }
-    }
-
-    /// The exits these name: none where scattered.
-    #[inline]
-    pub fn exits(&self) -> impl Iterator<Item = LaneExit> + '_ {
-        let exits: &[_] = match self {
-            Self::Few(exits) => exits,
-            Self::Scattered => &[],
-        };
-        exits.iter().flatten().copied()
     }
 }
 

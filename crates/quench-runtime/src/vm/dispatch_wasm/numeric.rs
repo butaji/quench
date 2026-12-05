@@ -2,6 +2,7 @@
 //! their registers, computed on the interpreter's stage, then written or jumped on.
 
 use super::*;
+use crate::staged::wasm_float::Float;
 use crate::staged::wasm_operation::Form;
 
 impl Vm {
@@ -80,8 +81,7 @@ impl Vm {
         Ok(())
     }
 
-    /// The value a numeric operation computes from its left operand `left`, already read, and the
-    /// right operand its form names.
+    /// The value a numeric operation computes from the read `left` and the operand its form names.
     fn wasm_numeric_value(
         &mut self,
         f: usize,
@@ -94,8 +94,7 @@ impl Vm {
         let mut stage = ConcreteWasm;
         Ok(match operation {
             WasmOperation::FloatBinary { operator, float } => {
-                let right =
-                    self.wasm_word(self.read(f, i.register_c()), float.ty(), raw, nan_agnostic)?;
+                let right = self.wasm_float_right(f, i, float, raw, nan_agnostic)?;
                 float_binary(&mut stage, operator, float, left, right)
             }
             WasmOperation::FloatUnary { operator, float } => {
@@ -121,6 +120,19 @@ impl Vm {
             }
             WasmOperation::AddBranch => wasm_add_branch(&mut stage, i, left),
         })
+    }
+
+    /// The right operand of a float binary operation: the register its form names, as a word of
+    /// the operand's type.
+    fn wasm_float_right(
+        &self,
+        f: usize,
+        i: WideInstruction,
+        float: Float,
+        raw: bool,
+        nan_agnostic: bool,
+    ) -> Result<u64, JsError> {
+        self.wasm_word(self.read(f, i.register_c()), float.ty(), raw, nan_agnostic)
     }
 
     /// The right operand of an integer binary operation: the constant its form gives, or the

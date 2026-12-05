@@ -15,21 +15,49 @@ impl Vm {
                 root: receiver_root,
             });
         }
+        let size = self.set_like_size(p, value, receiver_root)?;
+        let has_root = self.set_like_has_root(p, value, receiver_root)?;
+        let keys_root = self.set_like_keys_root(p, value, receiver_root, has_root)?;
+        Ok(SetRecord::Like {
+            size,
+            receiver_root,
+            has_root,
+            keys_root,
+        })
+    }
+
+    /// The `size` of a Set-like `value`, read as a non-negative number; the receiver's root is
+    /// released on failure.
+    fn set_like_size(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        receiver_root: RootId,
+    ) -> Result<f64, JsError> {
         let size_atom = self.intern_atom("size");
-        let size = match self
+        match self
             .get_property(p, value, size_atom)
             .and_then(|value| self.to_number(p, value))
         {
-            Ok(size) if !size.is_nan() && size >= 0.0 => size,
+            Ok(size) if !size.is_nan() && size >= 0.0 => Ok(size),
             Ok(_) => {
                 self.heap.release_root(receiver_root);
-                return Err(self.type_error(p, "Set-like size is invalid".into()));
+                Err(self.type_error(p, "Set-like size is invalid".into()))
             }
             Err(error) => {
                 self.heap.release_root(receiver_root);
-                return Err(error);
+                Err(error)
             }
-        };
+        }
+    }
+
+    /// A root of the `has` method of a Set-like `value`, which must be callable.
+    fn set_like_has_root(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        receiver_root: RootId,
+    ) -> Result<RootId, JsError> {
         let receiver = self.heap.root_value(receiver_root).unwrap_or(value);
         let has_atom = self.intern_atom("has");
         let has = match self.get_property(p, receiver, has_atom) {
@@ -43,7 +71,17 @@ impl Vm {
             self.heap.release_root(receiver_root);
             return Err(self.type_error(p, "Set-like has is not callable".into()));
         }
-        let has_root = self.heap.root(has);
+        Ok(self.heap.root(has))
+    }
+
+    /// A root of the `keys` method of a Set-like `value`, which must be callable.
+    fn set_like_keys_root(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        receiver_root: RootId,
+        has_root: RootId,
+    ) -> Result<RootId, JsError> {
         let receiver = self.heap.root_value(receiver_root).unwrap_or(value);
         let keys_atom = self.intern_atom("keys");
         let keys = match self.get_property(p, receiver, keys_atom) {
@@ -61,12 +99,7 @@ impl Vm {
             self.heap.release_root(receiver_root);
             return Err(self.type_error(p, "Set-like keys is not callable".into()));
         }
-        Ok(SetRecord::Like {
-            size,
-            receiver_root,
-            has_root,
-            keys_root,
-        })
+        Ok(keys_root)
     }
 
     pub(super) fn set_record_has(
