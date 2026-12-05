@@ -197,30 +197,64 @@ pub(super) fn pull_into(
         element,
         minimum,
     )?;
+    settle_pull_into(c, controller, stream, descriptor, request)
+}
+
+/// Queues a pull-into behind the pending reads, or completes it from a closed stream or the queue.
+fn settle_pull_into(
+    c: &mut Context<'_>,
+    controller: RootId,
+    stream: RootId,
+    descriptor: RootId,
+    request: RootId,
+) -> Done {
     let pending = pending(c, controller)?;
     if list::len(c, pending)? > 0 {
         list::push(c, pending, descriptor)?;
         return add_request(c, stream, request);
     }
     if state(c, stream)? == State::Closed {
-        let empty = construct_view(c, constructor, transferred, parts.offset, 0)?;
-        return readable::close_steps(c, request, empty);
+        return close_pull_into(c, request, descriptor);
     }
-    if num(c, controller, QUEUE_SIZE)? > 0.0 {
-        if fill_from_queue(c, controller, descriptor)? {
-            let filled = convert(c, descriptor)?;
-            handle_queue_drain(c, controller)?;
-            return readable::chunk_steps(c, request, filled);
-        }
-        if flag(c, controller, CLOSE_REQUESTED)? {
-            let failure = create_error(c, WebError::InvalidState("ReadableStream closed"))?;
-            error(c, controller, failure)?;
-            return readable::error_steps(c, request, failure);
-        }
+    if num(c, controller, QUEUE_SIZE)? > 0.0 && fill_pull_into(c, controller, descriptor, request)?
+    {
+        return Ok(());
     }
     list::push(c, pending, descriptor)?;
     add_request(c, stream, request)?;
     call_pull_if_needed(c, controller)
+}
+
+/// A BYOB read of a closed stream completes with an empty view over the descriptor's buffer.
+fn close_pull_into(c: &mut Context<'_>, request: RootId, descriptor: RootId) -> Done {
+    let buffer = get(c, descriptor, desc::BUFFER)?;
+    let constructor = get(c, descriptor, desc::CTOR)?;
+    let offset = size(c, descriptor, desc::BYTE_OFFSET)?;
+    let empty = construct_view(c, constructor, buffer, offset, 0)?;
+    readable::close_steps(c, request, empty)
+}
+
+/// Completes a pull-into from the queue, or with the close error once the queue is drained;
+/// `true` when the read is completed.
+fn fill_pull_into(
+    c: &mut Context<'_>,
+    controller: RootId,
+    descriptor: RootId,
+    request: RootId,
+) -> Result<bool, RootedError> {
+    if fill_from_queue(c, controller, descriptor)? {
+        let filled = convert(c, descriptor)?;
+        handle_queue_drain(c, controller)?;
+        readable::chunk_steps(c, request, filled)?;
+        return Ok(true);
+    }
+    if flag(c, controller, CLOSE_REQUESTED)? {
+        let failure = create_error(c, WebError::InvalidState("ReadableStream closed"))?;
+        error(c, controller, failure)?;
+        readable::error_steps(c, request, failure)?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// The pull-into descriptor a BYOB read queues, over the transferred buffer.

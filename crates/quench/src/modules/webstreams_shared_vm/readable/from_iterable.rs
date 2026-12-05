@@ -82,7 +82,7 @@ fn iterator_next(c: &mut Context<'_>, iterator: RootId) -> Outcome {
     upon(c, value, Some(Member::FromSyncNext), None, &[done])
 }
 
-fn from_pull(c: &mut Context<'_>, iterator: RootId, stream_cell: RootId) -> Outcome {
+pub(super) fn from_pull(c: &mut Context<'_>, iterator: RootId, stream_cell: RootId) -> Outcome {
     let promise = deferred(c)?;
     match attempt(iterator_next(c, iterator))? {
         Ok(result) => {
@@ -95,7 +95,7 @@ fn from_pull(c: &mut Context<'_>, iterator: RootId, stream_cell: RootId) -> Outc
     Ok(promise)
 }
 
-fn from_pulled(c: &mut Context<'_>, stream_cell: RootId, result: RootId) -> Outcome {
+pub(super) fn from_pulled(c: &mut Context<'_>, stream_cell: RootId, result: RootId) -> Outcome {
     if !c.is_object_rooted(result)? || is_nullish(c, result) {
         return Err(throw(
             c,
@@ -116,7 +116,7 @@ fn from_pulled(c: &mut Context<'_>, stream_cell: RootId, result: RootId) -> Outc
     Ok(c.undefined())
 }
 
-fn from_cancel(c: &mut Context<'_>, iterator: RootId, reason: RootId) -> Outcome {
+pub(super) fn from_cancel(c: &mut Context<'_>, iterator: RootId, reason: RootId) -> Outcome {
     let promise = deferred(c)?;
     let target = get(c, iterator, iterator_record::ITERATOR)?;
     let outcome = attempt((|| {

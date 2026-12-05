@@ -1,7 +1,7 @@
 //! `ZlibBase.prototype` and `Zlib.prototype`: transform, flush, params, close, reset and the deprecated `bytesRead`.
 
 use crate::modules::js::{
-    arg, call_method, captures, closure, get, is_undefined, put, set_capture, Context, Outcome,
+    Context, Outcome, arg, call_method, captures, closure, get, is_undefined, put, set_capture,
 };
 use crate::modules::stream_shared_vm::{eos, next_tick, number};
 use crate::modules::zlib_constants as constants;

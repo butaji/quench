@@ -6,13 +6,12 @@ use super::*;
 pub(crate) fn state(c: &mut Context<'_>, stream: RootId) -> Result<State, RootedError> {
     Ok(State::from(num(c, stream, STATE)?))
 }
-
 fn set_state(c: &mut Context<'_>, stream: RootId, state: State) -> Done {
     put_num(c, stream, STATE, state as usize as f64)
 }
 
 /// `createReadableStreamState()` on `object`, which becomes a ReadableStream.
-fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome {
+pub(super) fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome {
     let closed = deferred(c)?;
     let state = record(c, &[SELF, CLOSED_PROMISE], &[object, closed])?;
     set_state(c, state, State::Readable)?;
@@ -25,7 +24,7 @@ fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome {
     Ok(state)
 }
 
-fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
+pub(super) fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
     let key = intrinsic(c, key::ERROR_FUNCTION)?;
     c.define_data_property_rooted(object, key, function, true, true, true)?;
     Ok(())
@@ -165,7 +164,7 @@ pub(crate) fn error(c: &mut Context<'_>, stream: RootId, error: RootId) -> Done 
     Ok(())
 }
 
-fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(super) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let source = dictionary(c, args, 0, "source", Dictionary::Objects)?;
     let strategy = dictionary(c, args, 1, "strategy", Dictionary::ObjectsAndNull)?;
     let stream = initialize_stream(c, this)?;
@@ -243,11 +242,11 @@ fn source_callback(c: &mut Context<'_>, source: RootId, member: &str, name: &str
     }
 }
 
-fn stream_of(c: &mut Context<'_>, this: RootId) -> Outcome {
+pub(super) fn stream_of(c: &mut Context<'_>, this: RootId) -> Outcome {
     this_state(c, this, Brand::ReadableStream)
 }
 
-fn get_reader(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(super) fn get_reader(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let stream = stream_of(c, this)?;
     let options = dictionary(c, args, 0, "options", Dictionary::ObjectsAndNull)?;
     let mode = optional(c, options, "mode")?;
@@ -260,7 +259,7 @@ fn get_reader(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     byob_reader(c, stream)
 }
 
-fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(super) fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let stream = stream_of(c, this)?;
     let locked = is_locked(c, stream)?;
     let locked = c.boolean(locked);

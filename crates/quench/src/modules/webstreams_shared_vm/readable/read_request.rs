@@ -143,7 +143,6 @@ pub(crate) fn error_steps(c: &mut Context<'_>, request: RootId, error: RootId) -
         ReadSteps::Hook => hook(c, request, request::ERROR, error),
     }
 }
-
 fn hook(c: &mut Context<'_>, request: RootId, member: &str, value: RootId) -> Done {
     let function = get(c, request, member)?;
     let undefined = c.undefined();

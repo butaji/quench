@@ -22,7 +22,10 @@ pub(crate) const DEFAULT_OPTIONS: [(&str, DefaultOption); 12] = [
         "maxArrayLength",
         DefaultOption::Number(DEFAULT_MAX_ARRAY_LENGTH as f64),
     ),
-    ("maxStringLength", DefaultOption::Number(DEFAULT_MAX_STRING_LENGTH)),
+    (
+        "maxStringLength",
+        DefaultOption::Number(DEFAULT_MAX_STRING_LENGTH),
+    ),
     ("breakLength", DefaultOption::Number(DEFAULT_BREAK_LENGTH)),
     ("compact", DefaultOption::Number(DEFAULT_COMPACT_LEVELS)),
     ("sorted", DefaultOption::Boolean(false)),

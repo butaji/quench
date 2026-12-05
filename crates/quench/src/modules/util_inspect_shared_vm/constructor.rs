@@ -1,9 +1,9 @@
 //! `getConstructorName` and `addPrototypeProperties`: the name a value's prototype chain gives
 //! it, and the non-method prototype properties `showHidden` shows with it.
 
-use super::*;
 use super::inspector::inspect_value;
 use super::tables::BUILT_IN_OBJECTS;
+use super::*;
 
 /// How many prototype layers above a value `addPrototypeProperties` reads.
 const PROTOTYPE_LAYERS: usize = 3;
@@ -25,10 +25,7 @@ impl Inspector {
         let mut first_prototype = None;
         loop {
             if let Some(name) = named_constructor(c, value, object, constructor_key)? {
-                let first_is_object = match first_prototype {
-                    Some(first) => c.strict_equal_rooted(first, object)?,
-                    None => false,
-                };
+                let first_is_object = is_first_prototype(c, first_prototype, object)?;
                 if let Some(output) = proto_props.as_mut() {
                     if !(first_is_object && BUILT_IN_OBJECTS.contains(&name.as_str())) {
                         let start = first_prototype.unwrap_or(value);
@@ -202,8 +199,25 @@ fn layer_above(
     Ok(Some(prototype))
 }
 
+/// Whether `object` is the value's first prototype (the constructor found there is built in
+/// by name only when reached through it).
+fn is_first_prototype(
+    c: &mut Context<'_>,
+    first_prototype: Option<RootId>,
+    object: RootId,
+) -> Result<bool, RootedError> {
+    match first_prototype {
+        Some(first) => c.strict_equal_rooted(first, object),
+        None => Ok(false),
+    }
+}
+
 /// Whether a nearer layer already lists `key`.
-fn is_shadowed(c: &mut Context<'_>, seen_keys: &[RootId], key: RootId) -> Result<bool, RootedError> {
+fn is_shadowed(
+    c: &mut Context<'_>,
+    seen_keys: &[RootId],
+    key: RootId,
+) -> Result<bool, RootedError> {
     for &seen in seen_keys {
         if c.strict_equal_rooted(seen, key)? {
             return Ok(true);

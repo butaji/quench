@@ -1,6 +1,6 @@
 //! Errors thrown by the zlib module and the argument validators that raise them.
 
-use crate::modules::js::{get, is_undefined, Context, Outcome};
+use crate::modules::js::{Context, Outcome, get, is_undefined};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 use super::tables::INTERNAL_ASSERTION_NOTE;
@@ -29,18 +29,31 @@ pub(super) fn plain_error(c: &mut Context<'_>, message: &str, code: &'static str
 }
 
 /// `ERR_OUT_OF_RANGE(name, range, value)`.
-pub(super) fn out_of_range(c: &mut Context<'_>, name: &str, range: &str, value: RootId) -> RootedError {
-    let built = crate::modules::util_shared_vm::range_error_received(c, value).and_then(|received| {
-        let message = format!(
-            "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
-        );
-        range_error(c, &message, crate::modules::codes::OUT_OF_RANGE)
-    });
+pub(super) fn out_of_range(
+    c: &mut Context<'_>,
+    name: &str,
+    range: &str,
+    value: RootId,
+) -> RootedError {
+    let built =
+        crate::modules::util_shared_vm::range_error_received(c, value).and_then(|received| {
+            let message = format!(
+                "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
+            );
+            range_error(c, &message, crate::modules::codes::OUT_OF_RANGE)
+        });
     thrown(c, built)
 }
 
-pub(super) fn invalid_type(c: &mut Context<'_>, value: RootId, name: &str, expected: &str) -> RootedError {
-    match crate::modules::util_shared_vm::argument_type_error_with_expected(c, value, name, expected) {
+pub(super) fn invalid_type(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+    expected: &str,
+) -> RootedError {
+    match crate::modules::util_shared_vm::argument_type_error_with_expected(
+        c, value, name, expected,
+    ) {
         Ok(error) | Err(error) => error,
     }
 }
@@ -111,7 +124,11 @@ pub(super) fn option_in_range(
     in_range_or(c, value, &format!("options.{member}"), bounds, default)
 }
 
-pub(super) fn require_function(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
+pub(super) fn require_function(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<(), RootedError> {
     if c.is_callable_rooted(value)? {
         Ok(())
     } else {
@@ -119,7 +136,11 @@ pub(super) fn require_function(c: &mut Context<'_>, value: RootId, name: &str) -
     }
 }
 
-pub(super) fn brand(c: &mut Context<'_>, value: RootId, brand: BuiltinBrand) -> Result<bool, RootedError> {
+pub(super) fn brand(
+    c: &mut Context<'_>,
+    value: RootId,
+    brand: BuiltinBrand,
+) -> Result<bool, RootedError> {
     c.has_builtin_brand_rooted(value, brand)
 }
 

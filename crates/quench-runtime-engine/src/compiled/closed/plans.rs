@@ -1,0 +1,257 @@
+//! The plans the caller reads off its layout facts for one instruction (`ClosedPlans`), and the planned places and facts
+//! they name: field, store, element, slot and environment plans, and the operand facts an operator reads by (`Absence`).
+use super::*;
+
+/// Where a field read of the running instruction is, by the closed program's layout facts: a sealed
+/// record's place, or a value the caller already holds (a method or prototype the build knows, `None`,
+/// or a host value it read at the edge) with its representation.
+#[derive(Debug, Clone, Copy)]
+pub enum FieldAt {
+    Sealed(staged::sealed::Place),
+    Known(Option<(ir::Value, Rep)>),
+}
+
+/// Where a field store of the running instruction goes: a sealed record's place, or nowhere (a store
+/// the build made, a prototype's method).
+#[derive(Debug, Clone, Copy)]
+pub enum StoreAt {
+    Sealed(staged::sealed::Place),
+    Folded,
+}
+
+/// Where an element read of a closed array literal is: its word in the sealed array at the fixed index, at
+/// the place past the word the key's int32 indexes (a key its fact bounds into the literal: `Indexed`, the
+/// place's offset from that word), or the value the caller already holds (an element it keeps in a
+/// variable, defined once and never written after).
+#[derive(Debug, Clone, Copy)]
+pub enum ElementAt {
+    Sealed(staged::sealed::Place),
+    Indexed(staged::sealed::Place),
+    /// The element at the index another register holds, at `element` past it: a key that is that register plus a
+    /// constant (`element`'s offset its words), whose read shares the register's scaled address.
+    Offset {
+        element: staged::sealed::Place,
+        key: Register,
+        /// A growing array's values' address (`Through`), else the literal's own words.
+        through: Option<ir::Value>,
+    },
+    /// The element at the index of a growing array, whose record holds its values' address at `values`: the
+    /// element at that index of those values, at `element`.
+    Through {
+        values: ir::Value,
+        element: staged::sealed::Place,
+    },
+    Known(ir::Value, Rep),
+    /// The element a covered access of a fast loop copy reads at its stepped address (`StepAt`), at `element`.
+    Stepped {
+        step: StepAt,
+        element: staged::sealed::Place,
+    },
+    /// The element at a key that is an int32 in the literal's bounds or absent (`undefined` or `null`, which name no
+    /// element, so the read is `undefined`): the word at `index` (the key's int32, 0 where it is absent, which every
+    /// literal of a word holds; a growing array's unclamped, read only where `present` holds), and `absent`, the word
+    /// the result holds for `undefined`, where `present` is false. A growing array's (`through`, its record's place
+    /// of its values' address) reads among those values.
+    Optional {
+        element: staged::sealed::Place,
+        index: ir::Value,
+        present: ir::Value,
+        absent: Absent,
+        through: Option<ir::Value>,
+    },
+}
+
+/// The word a planned read holds where its key is absent: `undefined`'s word of a pointer type, or a Number's NaN. The
+/// plan names it; the read builds it on the path the key is absent on, so the in-range path holds no constant.
+#[derive(Debug, Clone, Copy)]
+pub enum Absent {
+    Word(ir::Type, i64),
+    Nan,
+}
+
+impl Absent {
+    pub(super) fn ty(self) -> ir::Type {
+        match self {
+            Absent::Word(ty, _) => ty,
+            Absent::Nan => ir::types::F64,
+        }
+    }
+
+    pub(super) fn materialize(self, builder: &mut FunctionBuilder<'_>) -> ir::Value {
+        match self {
+            Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
+            Absent::Nan => closed_code::number(builder, f64::NAN),
+        }
+    }
+}
+
+/// A slot of an environment record (`ClosedPlans::slot`): the record `links` parent links out from `record` (each
+/// link the record's word 0) holds it at `place`, a stored int32 widening to the binary64 it holds where `widen`;
+/// `Known` where every value the slot holds is one the build holds whole, so nothing is read or written.
+#[derive(Debug, Clone, Copy)]
+pub enum SlotAt {
+    Sealed {
+        record: ir::Value,
+        links: u16,
+        place: staged::sealed::Place,
+        widen: bool,
+    },
+    Known,
+}
+
+/// An element definition of a closed array literal: its word in the sealed array, whether the value is an
+/// int32 the element holds as a binary64, and the variable the caller keeps the element in, if any.
+#[derive(Debug, Clone, Copy)]
+pub struct ElementWrite {
+    pub place: staged::sealed::Place,
+    pub widen: bool,
+    pub kept: Option<cranelift_frontend::Variable>,
+}
+
+/// An indexed store into a closed array literal (`SetIndex`) at a key its fact bounds into the literal: the
+/// element's place past the word the key's int32 indexes, and whether the value is an int32 the element holds
+/// as a binary64. The literal's elements are joined over every store, so no read keeps one in a variable.
+#[derive(Debug, Clone, Copy)]
+pub struct ElementStore {
+    pub place: staged::sealed::Place,
+    pub widen: bool,
+    /// A growing array's store: the element at the key among the values its header holds in `through`, read after the
+    /// value is computed and after any growth.
+    pub through: Option<Register>,
+    /// The growth a key past the array's length needs, checked at the store after its value is computed.
+    pub grow: Option<ElementGrow>,
+    /// A covered store the fast copy addresses from its counter (`StepAt`): no key, no growth, no `through`.
+    pub step: Option<StepAt>,
+}
+
+/// A covered access the fast copy addresses from its loop counter: `address` is the array's elements advanced by the
+/// key's entry offset (in bytes), and the key is `address` plus the counter register `index`'s int32 scaled by the element
+/// size, so the access needs no key register of its own.
+#[derive(Debug, Clone, Copy)]
+pub struct StepAt {
+    pub address: ir::Value,
+    pub index: Register,
+}
+
+/// The plans of the running instruction, which the caller reads off its layout facts: at most one
+/// field read and one store (`staged::PlanSource`), since a step is one instruction, and whether the
+/// caller realizes the call the instruction names (`call`: a closed function or a host edge it knows), and
+/// whether the operands' facts decide a generic step's domain (`generic`: a comparison of two numbers or two
+/// objects' addresses).
+#[derive(Clone, Copy, Default)]
+pub struct ClosedPlans {
+    pub field: Option<FieldAt>,
+    pub store: Option<StoreAt>,
+    pub call: bool,
+    pub generic: bool,
+    /// The Number operation a numeric operator is on its operands' facts (`NumericFrame::number_by_facts`).
+    pub number: Option<NumberOperation>,
+    /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
+    /// int32 operand reads decline, so the row takes its binary64 arm.
+    pub float: bool,
+    /// Every binary64 operand of the bitwise operator is within int32's range (a truncation is its ToInt32, NaN as 0): its
+    /// ToInt32 is the truncation alone (`staged::int32::truncated_int32`), with no range or exactness test.
+    pub truncated: bool,
+    /// The row's environment steps (`CallOut::LoadEnvLocal`, `StoreEnvLocal`) and frame-local rows are the
+    /// caller's frame slots (`Homes::local_load`, `local_store`): a closed function's environment is
+    /// scalar-replaced into its frame, as its own locals are.
+    pub environment: bool,
+    /// The definite-initialization fact of the running function (`bytecode::Initialized`), proven at the edge:
+    /// a checked local row on a slot it holds is the plain row (`Operation::initialized`), with no test.
+    pub initialized: Option<quench_runtime::bytecode::InitializedSlot>,
+    /// The Static truthiness of a conditional jump's register (a value the build holds whole, as `undefined` or
+    /// a closure): the jump is decided (`Operation::decided`), with no test.
+    pub truth: Option<bool>,
+    /// The environment slot an environment-local or capture row reads or writes (`SlotAt`): a function whose
+    /// closures share its locals keeps them in a record, as each closure's captures read them.
+    pub slot: Option<SlotAt>,
+    /// The row reads the closed function's `this`, an object the caller holds (`Homes::this`): `LoadThis`.
+    pub this: bool,
+    /// The address of the array literal the instruction allocates, where the caller placed it (an arena or a
+    /// stack slot, by the literal's lifetime): the row's allocation is that word (`Frame::allocate_value`).
+    pub allocated: Option<ir::Value>,
+    /// The element an indexed read reads (`ElementFrame::planned_element`).
+    pub element_read: Option<ElementAt>,
+    /// The element a literal's definition writes (`Frame::define_element`).
+    pub element_write: Option<ElementWrite>,
+    /// The element an indexed store writes (`ElementFrame::planned_element_store`).
+    pub element_store: Option<ElementStore>,
+    /// The value of the VM step a row leaves to its frame (`CallOut::Unary`, `Binary`, `LoadElement`), which
+    /// the caller computed at the program's edge (a host string's Number, a concatenation it holds as Static
+    /// pieces): the row's general arm takes it in place of a VM (`NumericFrame::general_operators`).
+    pub host: Option<(ir::Value, Rep)>,
+    /// The ReferenceError a read of a name no binding holds raises, which the caller built at the program's edge: the
+    /// name is unbound (`GlobalBinding::Unbound`), and the row raises the error.
+    pub unbound: Option<ir::Value>,
+    /// The row is a branch table whose selector the caller holds as an int32 (a dense `switch`'s, `IntCaseIndex`):
+    /// it ends in `Flow::Table`.
+    pub table: bool,
+    /// An `await` resumes at once with the value it awaits, which the caller proved settled with nothing else
+    /// pending (`Operation::resumed`): the row is the value's move.
+    pub resumes: bool,
+    /// The running loop's iterator closes on its own path, which the caller proved holds no abrupt exit: the cleanup
+    /// entry is the caller's Static fact, and `IteratorCleanupPush` and `IteratorCleanupPop` emit nothing.
+    pub cleanup: bool,
+    /// How the operator reads an operand that may be `undefined` or `null` (`Absence`), as the caller's facts name it.
+    pub absence: Absence,
+}
+
+/// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and
+/// `null` as `closed_code::NULL_NUMBER`, an int32-or-absent word as `ABSENT_INT32` and `NULL_INT32`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Absence {
+    /// As NaN, which no number equals: an operator with no absent operand, or an equality with one.
+    #[default]
+    Nan,
+    /// `null` as 0, `undefined` as NaN: a relation or arithmetic (`closed_code::null_as_zero`).
+    NullZero,
+    /// An equality of two operands that may both be absent (`staged::compare::PairFact::Absent`).
+    Equal,
+}
+
+impl staged::property::PlanSource for ClosedPlans {
+    fn field_plan(
+        &self,
+        _lookup: quench_runtime::bytecode::FieldLookup,
+    ) -> Option<staged::property::FieldPlan<'_>> {
+        Some(match self.field? {
+            FieldAt::Sealed(place) => staged::property::FieldPlan::Sealed(place),
+            FieldAt::Known(_) => staged::property::FieldPlan::Known,
+        })
+    }
+    fn store_plan(&self, _site: u16) -> Option<staged::property::StorePlan<'_>> {
+        Some(match self.store? {
+            StoreAt::Sealed(place) => staged::property::StorePlan::Sealed(place),
+            StoreAt::Folded => staged::property::StorePlan::Folded,
+        })
+    }
+}
+
+impl ClosedPlans {
+    /// The value and representation a field read defines, where this plan reads one (a step's word
+    /// that the row did not define itself).
+    pub(super) fn defined(&self, word: ir::Value) -> Option<(ir::Value, Rep)> {
+        // A Number row defines its destination itself, in the representation of its domain.
+        if self.number.is_some() {
+            return None;
+        }
+        match self.element_read {
+            Some(
+                ElementAt::Sealed(place)
+                | ElementAt::Indexed(place)
+                | ElementAt::Offset { element: place, .. }
+                | ElementAt::Through { element: place, .. }
+                | ElementAt::Stepped { element: place, .. }
+                | ElementAt::Optional { element: place, .. },
+            ) => {
+                return Some((word, held_rep(place.held)));
+            }
+            Some(ElementAt::Known(_, rep)) => return Some((word, rep)),
+            None => {}
+        }
+        match self.field? {
+            FieldAt::Sealed(place) => Some((word, held_rep(place.held))),
+            FieldAt::Known(held) => Some(held.unwrap_or((word, Rep::Static))),
+        }
+    }
+}

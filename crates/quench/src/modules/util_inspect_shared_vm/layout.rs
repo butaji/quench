@@ -2,9 +2,9 @@
 //! line, `isBelowBreakLength` measures, and `groupArrayElements` lines short array entries up
 //! in columns.
 
-use super::*;
 use super::options::Compact;
 use super::text::{js_length, pad};
+use super::*;
 use crate::modules::console_shared_vm::{SEPARATOR_SPACE, SINGLE_LINE_START};
 
 /// `reduceToSingleString`: arrays with more output entries than this are grouped.
@@ -41,8 +41,7 @@ impl Inspector {
                 if extras == Extras::Array && entries > GROUPING_MIN_ENTRIES {
                     output = self.group_array_elements(output, numeric);
                 }
-                if ((self.current_depth - recurse_times) as f64) < levels
-                    && entries == output.len()
+                if ((self.current_depth - recurse_times) as f64) < levels && entries == output.len()
                 {
                     if let Some(line) = self.joined_on_one_line(&output, base, braces) {
                         return line;
@@ -178,7 +177,10 @@ impl Inspector {
     /// when they stay one per line. `entries` is the whole output's length, which the average
     /// bias divides by.
     fn grouped_columns(&self, data_length: &[usize], entries: usize) -> Option<usize> {
-        let total_length: usize = data_length.iter().map(|length| length + SEPARATOR_SPACE).sum();
+        let total_length: usize = data_length
+            .iter()
+            .map(|length| length + SEPARATOR_SPACE)
+            .sum();
         let max_length = data_length.iter().copied().max().unwrap_or_default();
         let actual_max = max_length + SEPARATOR_SPACE;
         let fits = ((actual_max * MIN_GROUP_COLUMNS + self.indentation) as f64)
@@ -199,7 +201,9 @@ impl Inspector {
             .sqrt()
             / biased_max)
             .round()
-            .min(((self.options.break_length - self.indentation as f64) / actual_max as f64).floor())
+            .min(
+                ((self.options.break_length - self.indentation as f64) / actual_max as f64).floor(),
+            )
             .min(levels * COLUMNS_PER_COMPACT_LEVEL)
             .min(MAX_GROUP_COLUMNS);
         (columns > 1.0 && !columns.is_nan()).then_some(columns as usize)

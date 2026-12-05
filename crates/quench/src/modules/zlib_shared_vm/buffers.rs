@@ -1,6 +1,6 @@
 //! Buffer helpers of the zlib module: allocation, slicing, joining, the output size limit and the flush chunks.
 
-use crate::modules::js::{call_method, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method};
 use quench_runtime::{RootId, RootedError};
 
 use super::families::FLUSH_ORDER;

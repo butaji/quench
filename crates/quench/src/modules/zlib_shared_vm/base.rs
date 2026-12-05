@@ -1,6 +1,6 @@
 //! `ZlibBase` construction: the Transform over a handle and its chunk and output options.
 
-use crate::modules::js::{call_method, get, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, get, put};
 use crate::modules::stream_shared_vm::put_number;
 use crate::modules::zlib_constants as constants;
 use quench_runtime::{RootId, RootedError};
@@ -11,7 +11,7 @@ use super::validation::{finite_number, option_in_range, out_of_range};
 use super::{Internal, internal};
 
 /// `ZlibBase(opts, mode, handle, defaults)`: the Transform over a handle.
-fn initialize_base(
+pub(super) fn initialize_base(
     c: &mut Context<'_>,
     this: RootId,
     options: RootId,
@@ -48,7 +48,7 @@ fn initialize_base(
 }
 
 /// `options.chunkSize`: the default when unset, else at least `Z_MIN_CHUNK`.
-fn chunk_size_option(c: &mut Context<'_>, options: RootId) -> Result<f64, RootedError> {
+pub(super) fn chunk_size_option(c: &mut Context<'_>, options: RootId) -> Result<f64, RootedError> {
     let size = get(c, options, "chunkSize")?;
     match finite_number(c, size, "options.chunkSize")? {
         None => Ok(constants::Z_DEFAULT_CHUNK),
@@ -67,10 +67,14 @@ fn chunk_size_option(c: &mut Context<'_>, options: RootId) -> Result<f64, Rooted
 
 /// `options` as a copy with `encoding` null and the object modes off, when any of them is
 /// set: the decoded form the stream reads.
-fn redirect_stream_options(c: &mut Context<'_>, options: RootId) -> Result<RootId, RootedError> {
+pub(super) fn redirect_stream_options(
+    c: &mut Context<'_>,
+    options: RootId,
+) -> Result<RootId, RootedError> {
     let mut redirected = false;
     for member in ["encoding", "objectMode", "writableObjectMode"] {
-        redirected = redirected || crate::modules::stream_shared_vm::truthy_member(c, options, member)?;
+        redirected =
+            redirected || crate::modules::stream_shared_vm::truthy_member(c, options, member)?;
     }
     if !redirected {
         return Ok(options);
@@ -85,7 +89,11 @@ fn redirect_stream_options(c: &mut Context<'_>, options: RootId) -> Result<RootI
 }
 
 /// `Transform.call(this, { autoDestroy: true, ...options })`.
-fn init_transform(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(), RootedError> {
+pub(super) fn init_transform(
+    c: &mut Context<'_>,
+    this: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
     let defaults = c.object_rooted()?;
     crate::modules::stream_shared_vm::put_bool(c, defaults, "autoDestroy", true)?;
     let transform_options = assign(c, &[defaults, options])?;
@@ -96,7 +104,11 @@ fn init_transform(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<
 }
 
 /// The stream's error slot and `bytesWritten`, and the handle it owns with its `onerror`.
-fn attach_handle(c: &mut Context<'_>, this: RootId, handle: RootId) -> Result<(), RootedError> {
+pub(super) fn attach_handle(
+    c: &mut Context<'_>,
+    this: RootId,
+    handle: RootId,
+) -> Result<(), RootedError> {
     let error_key = internal(c, Internal::Error)?;
     let null = c.null();
     c.set_property_rooted(this, error_key, null, this)?;
@@ -109,7 +121,7 @@ fn attach_handle(c: &mut Context<'_>, this: RootId, handle: RootId) -> Result<()
 }
 
 /// The `info` and `rejectGarbageAfterEnd` options, and the output cap.
-fn store_options(
+pub(super) fn store_options(
     c: &mut Context<'_>,
     this: RootId,
     options: RootId,

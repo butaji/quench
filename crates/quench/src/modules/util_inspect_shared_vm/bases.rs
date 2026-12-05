@@ -1,9 +1,9 @@
 //! A value's header text: `getPrefix`, `getIteratorBraces`, `getFunctionBase`, `getClassBase`,
 //! `getBoxedBase`, and the constructor name a typed array's tag reports.
 
-use super::*;
 use super::entries::array_index;
 use super::options::Stylize;
+use super::*;
 use quench_runtime::{BuiltinBrand, BuiltinData};
 
 /// The typed array constructors `Symbol.toStringTag` names, by brand. Other brands are

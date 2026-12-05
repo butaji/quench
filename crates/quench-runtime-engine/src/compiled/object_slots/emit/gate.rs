@@ -28,4 +28,38 @@ impl Emit<'_, '_> {
         self.builder.switch_to_block(join);
         open
     }
+
+    /// The I8 gate of `held_store_gate`: the barrier test over a value the slot holds, with no
+    /// payload giving the closed answer.
+    pub(super) fn held_value_gate(
+        &mut self,
+        space: quench_runtime::staged::StagedRecordSpace,
+        record_id: ir::Value,
+        value: ir::Value,
+    ) -> ir::Value {
+        let Some(payload) = self.gate else {
+            return self.ult(record_id, record_id);
+        };
+        let (logged, join) = (self.builder.create_block(), self.builder.create_block());
+        self.builder.set_cold_block(logged);
+        let open = self.builder.append_block_param(join, types::I8);
+        let clear = self.counts_clear(payload);
+        emit_js_guard(self.builder, clear, logged);
+        quench_runtime::staged::barrier::value_unlogged(
+            self,
+            payload,
+            super::super::super::store_mark_list(space),
+            record_id,
+            value,
+            logged,
+        )
+        .expect("an Emit guard always continues");
+        let yes = self.raw_const(Lane::I8, 1);
+        self.goto(join, &[yes]);
+        self.builder.switch_to_block(logged);
+        let no = self.raw_const(Lane::I8, 0);
+        self.goto(join, &[no]);
+        self.builder.switch_to_block(join);
+        open
+    }
 }

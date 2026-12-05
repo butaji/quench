@@ -2,11 +2,11 @@
 //! specifiers over UTF-16 code units, `%s`'s built-in test, and the `stylize` a custom
 //! inspector receives.
 
-use super::*;
 use super::inspector::inspect_value;
 use super::options::{Compact, Options, Stylize};
 use super::primitives::{number_text, primitive_text, stylize_with_color};
 use super::tables::BUILT_IN_OBJECTS;
+use super::*;
 use crate::modules::querystring_shared_vm::PERCENT;
 
 /// `%s` inspects with `compact: 3`.
@@ -34,11 +34,7 @@ pub(crate) fn format_with_options(
     let mut output = Vec::new();
     let mut join: &[u16] = &[];
     let mut next = 0;
-    if let Some(first) = args
-        .first()
-        .copied()
-        .filter(|first| type_of(c, *first) == ValueType::String)
-    {
+    if let Some(first) = leading_string(c, args) {
         let units = c.string_code_units(first)?.unwrap_or_default();
         if args.len() == 1 {
             return Ok(units);
@@ -55,9 +51,7 @@ pub(crate) fn format_with_options(
         if last != 0 {
             next += 1;
             join = &[b' ' as u16];
-            if last < units.len() {
-                output.extend_from_slice(&units[last..]);
-            }
+            output.extend_from_slice(&units[last..]);
         }
     }
     for &argument in &args[next..] {
@@ -88,35 +82,49 @@ fn expand_template(
         }
         index += 1;
         let specifier = units[index];
-        if *next + 1 == args.len() {
-            if specifier == PERCENT {
-                output.extend_from_slice(&units[last..index]);
-                last = index + 1;
+        let expansion = if *next + 1 < args.len() {
+            expand_specifier(c, options, prepared, specifier, args, next)?
+        } else if specifier == PERCENT {
+            Expansion::Percent
+        } else {
+            Expansion::Unknown
+        };
+        match expansion {
+            Expansion::Text(text) => {
+                last = write_text(output, units, last, index, &text);
             }
-            index += 1;
-            continue;
-        }
-        let text = match expand_specifier(c, options, prepared, specifier, args, next)? {
-            Expansion::Text(text) => text,
             Expansion::Percent => {
                 output.extend_from_slice(&units[last..index]);
                 last = index + 1;
-                index += 1;
-                continue;
             }
-            Expansion::Unknown => {
-                index += 1;
-                continue;
-            }
-        };
-        if last != index - 1 {
-            output.extend_from_slice(&units[last..index - 1]);
+            Expansion::Unknown => {}
         }
-        output.extend(text.encode_utf16());
-        last = index + 1;
         index += 1;
     }
     Ok(last)
+}
+
+/// Writes the text a specifier at `index` expands to, after the copied text that ends before
+/// its `%`. Returns where copying resumes.
+fn write_text(
+    output: &mut Vec<u16>,
+    units: &[u16],
+    last: usize,
+    index: usize,
+    text: &str,
+) -> usize {
+    if last != index - 1 {
+        output.extend_from_slice(&units[last..index - 1]);
+    }
+    output.extend(text.encode_utf16());
+    index + 1
+}
+
+/// The first argument, when it is a string: the format string.
+fn leading_string(c: &Context<'_>, args: &[RootId]) -> Option<RootId> {
+    args.first()
+        .copied()
+        .filter(|first| type_of(c, *first) == ValueType::String)
 }
 
 /// One specifier after `%`: the argument it takes, moved past by `next`, expands to text.

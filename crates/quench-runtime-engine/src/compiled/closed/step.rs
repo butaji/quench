@@ -1,0 +1,143 @@
+//! The staged step of a closed instruction (`step`): which row families its plans admit, its decoded operation, and what
+//! its outcome defines in the caller's homes.
+use super::*;
+use quench_runtime::bytecode::Decoder;
+
+/// What a register or flow step did: defined its registers, ended in control the caller realizes, or
+/// decoded a call site the caller realizes (its callee is a closed function or host edge of its facts).
+#[derive(Debug, Clone, Copy)]
+pub enum Stepped {
+    Value,
+    Control(Flow),
+    Call(staged::Invocation),
+}
+
+/// `instruction` emitted into `builder` by its staged row (`staged::step`, decoded by `Operation::decode`
+/// over `context`) over the caller's `homes` and the instruction's property `plans`, where its row family
+/// is one this frame answers whole (`Decoder::Flow`: moves, constants, jumps, returns; `Decoder::Property`
+/// with a plan: sealed fields): `Ok(None)` for any other instruction (no code emitted), `Err(Residue)` where
+/// the row read a register no word holds, reached the miss, or left the step unresolved. A field read
+/// defines the instruction's result register with the word its plan names.
+pub fn step(
+    builder: &mut FunctionBuilder<'_>,
+    homes: &mut impl Homes,
+    plans: ClosedPlans,
+    instruction: WideInstruction,
+    context: DecodeContext<'_>,
+) -> Result<Option<Stepped>, Residue> {
+    if !admitted(plans, instruction.op().staged()) {
+        return Ok(None);
+    }
+    let miss = builder.create_block();
+    let Some(operation) = decoded_operation(plans, instruction, context) else {
+        return Ok(None);
+    };
+    let mut stage = Emit {
+        builder: &mut *builder,
+        property_values: None,
+        gate: None,
+        payload: None,
+    };
+    let mut frame = ClosedFrame {
+        homes,
+        miss,
+        residue: false,
+        plans,
+        called: None,
+        context,
+    };
+    let step = staged::step(&mut stage, &mut frame, operation);
+    if frame.residue || has_predecessor(builder, miss) {
+        return Err(Residue);
+    }
+    if let Some(site) = frame.called {
+        return Ok(Some(Stepped::Call(site)));
+    }
+    settle(builder, homes, plans, instruction, step)
+}
+
+/// Whether the plans admit an instruction of row family `decoder` (`None`: no staged row, so none).
+fn admitted(plans: ClosedPlans, decoder: Option<Decoder>) -> bool {
+    match decoder {
+        Some(Decoder::Flow) => true,
+        Some(Decoder::Value) => value_admitted(plans),
+        Some(Decoder::Names | Decoder::Local) => environment_admitted(plans),
+        Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
+        Some(Decoder::Element) => plans.element_read.is_some() || plans.element_store.is_some(),
+        Some(other) => access_admitted(plans, other),
+        None => false,
+    }
+}
+
+/// Whether the plans admit the value rows: a number, `this`, an environment slot, an edge's value or a generic comparison.
+fn value_admitted(plans: ClosedPlans) -> bool {
+    plans.number.is_some() || plans.this || plans.slot.is_some() || plans.host.is_some() || plans.generic
+}
+
+/// Whether the plans admit the environment and frame-local rows: the caller's frame slots, a store, a slot or a cleanup.
+fn environment_admitted(plans: ClosedPlans) -> bool {
+    plans.environment || plans.store.is_some() || plans.slot.is_some() || plans.cleanup
+}
+
+/// Whether the plans admit the access rows: properties, calls, generic operators, proved names and branch tables.
+fn access_admitted(plans: ClosedPlans, decoder: Decoder) -> bool {
+    match decoder {
+        Decoder::Property => plans.field.is_some() || plans.store.is_some(),
+        Decoder::Call => plans.call,
+        Decoder::Generic => plans.generic || plans.number.is_some(),
+        Decoder::Proved => plans.unbound.is_some(),
+        Decoder::WasmJump => plans.table,
+        _ => false,
+    }
+}
+
+/// The operation an admitted instruction decodes to under the plans' facts: a literal and a name read decode under
+/// their proofs (`EmitProof`), any other under the decode context.
+fn decoded_operation(
+    plans: ClosedPlans,
+    instruction: WideInstruction,
+    context: DecodeContext<'_>,
+) -> Option<staged::Operation<ir::Value, EmitProof>> {
+    let decoded = match instruction.op().staged() {
+        // A literal decodes under its allocation's proof, whose miss is the frame's.
+        Some(Decoder::Literal) => staged::Operation::<ir::Value, EmitProof>::decode_literal(
+            instruction,
+            EmitProof::Allocation,
+        ),
+        // A name read decodes under its binding's proof: a name the caller proved unbound (`ClosedPlans::unbound`).
+        Some(Decoder::Proved) => staged::Operation::<ir::Value, EmitProof>::decode_load_name(
+            instruction,
+            EmitProof::GlobalRead,
+        ),
+        _ => staged::Operation::<ir::Value, EmitProof>::decode(instruction, context),
+    };
+    decoded.map(|operation| {
+        operation
+            .initialized(plans.initialized)
+            .defined(&plans)
+            .decided(plans.truth)
+            .resumed(plans.resumes)
+    })
+}
+
+/// The outcome of an admitted step: its word defines the instruction's result register in the representation its plan
+/// names, a control transfer is the caller's to realize, and a step left unresolved is residue.
+fn settle(
+    builder: &mut FunctionBuilder<'_>,
+    homes: &mut impl Homes,
+    plans: ClosedPlans,
+    instruction: WideInstruction,
+    step: staged::Step<ir::Value, Flow>,
+) -> Result<Option<Stepped>, Residue> {
+    match step {
+        staged::Step::Value(word) => {
+            if let Some((word, rep)) = plans.defined(word) {
+                let word = byte_of(builder, word, rep);
+                homes.write(builder, instruction.result_register(), word, rep)
+            }
+            Ok(Some(Stepped::Value))
+        }
+        staged::Step::Control(flow) => Ok(Some(Stepped::Control(flow))),
+        _ => Err(Residue),
+    }
+}

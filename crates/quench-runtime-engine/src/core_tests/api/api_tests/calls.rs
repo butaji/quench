@@ -25,9 +25,7 @@ fn regression_captured_values_and_calls_preserve_runtime_binding_state() {
     );
 }
 
-#[test]
-fn regression_function_arguments_retain_original_values_after_residual_round_trip() {
-    let source = r#"function plain(a,b) {
+const FUNCTION_ARGUMENTS_RESIDUAL_SOURCE: &str = r#""function plain(a,b) {
   var first=plain.arguments, second=plain.arguments;
   print(first !== second); print(first.length === 4); print(first[0] === 7); print(first[1] === undefined); print(first[2] === 9); print(first[3] === 11);
   print(first.callee === plain); print(Object.prototype.toString.call(first) === '[object Arguments]'); print(Object.getPrototypeOf(first) === Object.prototype);
@@ -58,6 +56,10 @@ for(var f of functions) f(f);
 function shadow(arguments) { print(shadow.arguments[0] === 47); }
 shadow(47);
 "#;
+
+#[test]
+fn regression_function_arguments_retain_original_values_after_residual_round_trip() {
+    let source = FUNCTION_ARGUMENTS_RESIDUAL_SOURCE;
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
@@ -126,10 +128,7 @@ print(throwsThenCalls() === throwsThenCalls);
     );
 }
 
-#[test]
-fn regression_activation_retains_exact_callable_identity() {
-    assert_output_in_execution_modes(
-        r#"
+const ACTIVATION_CALLABLE_IDENTITY_SOURCE: &str = r#""
             var functions = [];
             for (var index = 0; index < 2; index++) {
               functions.push(function self() { return [self, arguments.callee]; });
@@ -166,7 +165,12 @@ fn regression_activation_retains_exact_callable_identity() {
                 $262.gc(); print((await iterator.next()).value === f);
               }
             })();
-            "#,
+            "#;
+
+#[test]
+fn regression_activation_retains_exact_callable_identity() {
+    assert_output_in_execution_modes(
+        ACTIVATION_CALLABLE_IDENTITY_SOURCE,
         &[
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
@@ -201,10 +205,7 @@ fn regression_captured_parameter_stores_preserve_argument_mapping() {
     );
 }
 
-#[test]
-fn regression_parameter_arguments_bindings_survive_body_shadowing() {
-    assert_output_in_execution_modes(
-        r#"
+const PARAMETER_ARGUMENTS_SHADOWING_SOURCE: &str = r#""
             function replace(h = () => arguments) {
                 var arguments = 0;
                 print(h().length); print(arguments); print(arguments === h());
@@ -242,7 +243,12 @@ fn regression_parameter_arguments_bindings_survive_body_shadowing() {
                 print(arguments.length); print(h()); print(arguments.length);
             }
             mutate();
-            "#,
+            "#;
+
+#[test]
+fn regression_parameter_arguments_bindings_survive_body_shadowing() {
+    assert_output_in_execution_modes(
+        PARAMETER_ARGUMENTS_SHADOWING_SOURCE,
         &[
             "0", "0", "false", "true", "false", "0", "41", "41", "43", "43", "43", "true", "44",
             "0", "0", "0", "45", "0",

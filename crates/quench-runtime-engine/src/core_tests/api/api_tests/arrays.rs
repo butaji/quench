@@ -2,10 +2,7 @@
 
 use super::*;
 
-#[test]
-fn regression_array_shift_guards_preserve_order_and_copy_on_write() {
-    assert_output_in_execution_modes(
-        r#"
+const ARRAY_SHIFT_GUARDS_SOURCE: &str = r#""
             var dense=[{value:1},undefined,3], first=dense[0];
             print(dense.shift()===first);print(dense.length);print(0 in dense);print(dense[1]);
             function make(){return [1,2,3];}var a=make(),b=make();a.shift();print(JSON.stringify(b));
@@ -18,7 +15,12 @@ fn regression_array_shift_guards_preserve_order_and_copy_on_write() {
             var frozen=Object.freeze([1,2]);try{frozen.shift()}catch(e){print(e instanceof TypeError);}print(JSON.stringify(frozen));
             print(Array.prototype.shift.call({0:'a',1:'b',length:2}));
             print((function(x,y){var result=Array.prototype.shift.call(arguments);return result+':'+x+':'+y+':'+arguments.length;})(1,2));
-        "#,
+        "#;
+
+#[test]
+fn regression_array_shift_guards_preserve_order_and_copy_on_write() {
+    assert_output_in_execution_modes(
+        ARRAY_SHIFT_GUARDS_SOURCE,
         &[
             "true",
             "2",
@@ -48,10 +50,7 @@ fn regression_array_shift_guards_preserve_order_and_copy_on_write() {
     );
 }
 
-#[test]
-fn regression_array_species_receives_large_lengths_before_array_limits() {
-    assert_output_in_execution_modes(
-        r#"
+const ARRAY_SPECIES_LARGE_LENGTHS_SOURCE: &str = r#""
                 var sentinel = {}, events = [];
                 function source(length, species) {
                     return new Proxy([], {
@@ -93,7 +92,12 @@ fn regression_array_species_receives_large_lengths_before_array_limits() {
                 try {Array.prototype.slice.call(source(Infinity, Stop), Number.MAX_SAFE_INTEGER - 3);}
                 catch (error) {print(error === sentinel);}
                 print(events.join(','));
-            "#,
+            "#;
+
+#[test]
+fn regression_array_species_receives_large_lengths_before_array_limits() {
+    assert_output_in_execution_modes(
+        ARRAY_SPECIES_LARGE_LENGTHS_SOURCE,
         &[
             "true",
             "length,convert,constructor,species,construct:9007199254740991",
@@ -117,10 +121,7 @@ fn regression_array_species_receives_large_lengths_before_array_limits() {
     );
 }
 
-#[test]
-fn regression_array_from_array_like_length_conversion_and_final_set() {
-    assert_output_in_execution_modes(
-        r#"
+const ARRAY_FROM_LENGTH_CONVERSION_SOURCE: &str = r#""
                 var events = [];
                 var source = {
                     get [Symbol.iterator]() {events.push('iterator'); return undefined;},
@@ -164,7 +165,12 @@ fn regression_array_from_array_like_length_conversion_and_final_set() {
                     return result;
                 }
                 var typed = Uint8Array.from.call(Typed, {length: 1.9, 0: 260}); print(typed[0]);
-            "#,
+            "#;
+
+#[test]
+fn regression_array_from_array_like_length_conversion_and_final_set() {
+    assert_output_in_execution_modes(
+        ARRAY_FROM_LENGTH_CONVERSION_SOURCE,
         &[
             "iterator,length,convert,construct:1:2,get:0,map:0,define:0:8,get:1,map:1,define:1:10,set:length:2",
             "2",
@@ -183,10 +189,7 @@ fn regression_array_from_array_like_length_conversion_and_final_set() {
     );
 }
 
-#[test]
-fn regression_array_slice_sets_species_result_length_after_copying() {
-    assert_output_in_execution_modes(
-        r#"
+const ARRAY_SLICE_SPECIES_LENGTH_SOURCE: &str = r#""
                 var events = [], retained;
                 function Species(length) {
                     events.push('construct:' + length);
@@ -222,7 +225,12 @@ fn regression_array_slice_sets_species_result_length_after_copying() {
                     return Object.defineProperty({}, 'length', {value: 3, writable: false});
                 }};
                 try {source.slice();} catch (error) {print(error instanceof TypeError);}
-            "#,
+            "#;
+
+#[test]
+fn regression_array_slice_sets_species_result_length_after_copying() {
+    assert_output_in_execution_modes(
+        ARRAY_SLICE_SPECIES_LENGTH_SOURCE,
         &[
             "construct:3,define:0:4,define:2:6,set:length:3",
             "true",

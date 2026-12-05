@@ -59,7 +59,12 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     }
 }
 
-fn constructor_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn constructor_member(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: Member,
+) -> Outcome {
     match member {
         Member::Construct => {
             require_new(c, Brand::ReadableStream.name())?;
@@ -96,7 +101,9 @@ fn stream_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Mem
         }
         Member::Values => values(c, this, args),
         Member::Inspect => inspect(c, this, args),
-        Member::IsDisturbed | Member::IsErrored | Member::IsReadable => stream_flag(c, this, member),
+        Member::IsDisturbed | Member::IsErrored | Member::IsReadable => {
+            stream_flag(c, this, member)
+        }
         _ => unreachable!("routed to the stream members"),
     }
 }
@@ -144,7 +151,12 @@ fn reader_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Mem
     }
 }
 
-fn controller_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn controller_member(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: Member,
+) -> Outcome {
     let controller = this_state(c, this, Brand::DefaultController)?;
     match member {
         Member::ControllerDesiredSize => desired_size_value(c, controller),

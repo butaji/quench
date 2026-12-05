@@ -1,0 +1,215 @@
+//! The heap answers of a closed frame: indexed element reads and stores (`ElementFrame`) and property reads (`PropertyFrame`).
+use super::*;
+
+/// The element of a planned read at an int32 key that is in its bounds or absent. A fixed literal's word is read at
+/// the clamped `index` (0 where absent, so the load stays in the array) and selected; a growing array's is read in
+/// the branch `present` takes, so its load runs only on the in-range path.
+fn optional_element(
+    stage: &mut Emit<'_, '_>,
+    array: ir::Value,
+    (element, index): (staged::sealed::Place, ir::Value),
+    (present, absent): (ir::Value, Absent),
+    through: Option<ir::Value>,
+) -> ir::Value {
+    let Some(values) = through else {
+        let address = staged::sealed::element(stage, array, index);
+        let word = staged::sealed::read_element(stage, address, element);
+        let absent = absent.materialize(stage.builder);
+        return stage.select(present, word, absent);
+    };
+    element_or_absent(stage, present, absent, |stage| {
+        let address = staged::sealed::element(stage, values, index);
+        staged::sealed::read_element(stage, address, element)
+    })
+}
+/// The word a planned read takes where `present` holds, else `absent`: one branch on `present`, the element loaded
+/// on its own block and the hole built on another, the two words meeting at a parameter of the join.
+fn element_or_absent(
+    stage: &mut Emit<'_, '_>,
+    present: ir::Value,
+    absent: Absent,
+    load: impl FnOnce(&mut Emit<'_, '_>) -> ir::Value,
+) -> ir::Value {
+    let (loaded, missing, join) = (
+        stage.builder.create_block(),
+        stage.builder.create_block(),
+        stage.builder.create_block(),
+    );
+    let word = stage.builder.append_block_param(join, absent.ty());
+    stage.branch_if(present, (loaded, &[]), (missing, &[]));
+    stage.builder.switch_to_block(loaded);
+    stage.builder.seal_block(loaded);
+    let element = load(stage);
+    stage.goto(join, &[element]);
+    stage.builder.switch_to_block(missing);
+    stage.builder.seal_block(missing);
+    let hole = absent.materialize(stage.builder);
+    stage.goto(join, &[hole]);
+    stage.builder.switch_to_block(join);
+    stage.builder.seal_block(join);
+    word
+}
+impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    /// An element of a closed array literal is where its plan says (`ClosedPlans::element_read`): no view, no guard.
+    fn planned_element(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        base: Register,
+        key: Operand,
+    ) -> Option<ir::Value> {
+        match self.plans.element_read? {
+            ElementAt::Known(word, _) => Some(word),
+            ElementAt::Sealed(place) => {
+                let array = self.word(stage, base);
+                Some(staged::sealed::read_element(stage, array, place))
+            }
+            ElementAt::Indexed(place) => {
+                let array = self.word(stage, base);
+                self.keyed_read(stage, array, key, place)
+            }
+            ElementAt::Offset {
+                element,
+                key: offset,
+                through,
+            } => self.offset_read(stage, base, element, offset, through),
+            ElementAt::Stepped { step, element } => self.stepped_read(stage, step, element),
+            ElementAt::Optional {
+                element,
+                index,
+                present,
+                absent,
+                through,
+            } => {
+                let array = self.word(stage, base);
+                Some(optional_element(stage, array, (element, index), (present, absent), through))
+            }
+            ElementAt::Through { values, element } => self.keyed_read(stage, values, key, element),
+        }
+    }
+    /// The element at the key register `key` plus a constant (`ElementAt::Offset`): among the growing array's values
+    /// `through` holds, else among the literal's own words at `base`.
+    fn offset_read(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        base: Register,
+        element: staged::sealed::Place,
+        key: Register,
+        through: Option<ir::Value>,
+    ) -> Option<ir::Value> {
+        let array = match through {
+            Some(values) => values,
+            None => self.word(stage, base),
+        };
+        self.keyed_read(stage, array, Operand::register(key), element)
+    }
+    /// The element a covered access of a fast loop copy reads (`ElementAt::Stepped`): at its stepped address, which the
+    /// counter register's int32 scales, `element` past it.
+    fn stepped_read(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        step: StepAt,
+        element: staged::sealed::Place,
+    ) -> Option<ir::Value> {
+        let (index, Rep::Int32) = self.operand(stage, Operand::register(step.index))? else {
+            return None;
+        };
+        let address = staged::sealed::element_signed(stage, step.address, index);
+        Some(staged::sealed::read_element(stage, address, element))
+    }
+    /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
+    /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts). A
+    /// growing array's store past its length makes room first (`store_past_length`).
+    fn planned_element_store(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        base: Register,
+        key: Register,
+        value: Register,
+    ) -> Option<ir::Value> {
+        let store = self.plans.element_store?;
+        let array = self.word(stage, base);
+        let (word, rep) = self.operand(stage, Operand::register(value))?;
+        let word = match (rep, store.place.held) {
+            // An int32-or-absent value in a binary64 element is the Number it reads as.
+            (Rep::Optional, staged::sealed::Held::Float64) => closed_code::optional_as_number(stage.builder, word),
+            _ if store.widen => widened(stage, word, store.place.held),
+            _ => word,
+        };
+        if let Some(step) = store.step {
+            return self.stepped_store(stage, step, store.place, word);
+        }
+        match store.grow {
+            Some(grow) => store_past_length(stage, self.homes, grow, store.place, word),
+            None => {
+                let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
+                    return None;
+                };
+                let elements = match store.through {
+                    Some(register) => self.homes.grown_values(stage.builder, register),
+                    None => array,
+                };
+                write_element(stage, elements, index, store.place, word);
+            }
+        }
+        Some(word)
+    }
+}
+
+impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    type Plans = ClosedPlans;
+    fn plans(&self) -> ClosedPlans {
+        self.plans
+    }
+    /// A closed function's `this` is bound by its Static fact: no test.
+    fn field_this(&mut self, stage: &mut Emit<'_, '_>, _miss: ir::Block) -> Option<ir::Value> {
+        self.homes.this(stage.builder)
+    }
+    /// A read whose value the caller already holds (`FieldAt::Known`) answers before the row reads its base,
+    /// which may hold no word (a host object the build knows).
+    fn hoisted(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        _lookup: quench_runtime::bytecode::FieldLookup,
+    ) -> Option<ir::Value> {
+        match self.plans.field? {
+            FieldAt::Known(_) => self.known_value(stage, staged::property::Owner::Temporary),
+            FieldAt::Sealed(_) => None,
+        }
+    }
+    fn known_value(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        _owner: staged::property::Owner,
+    ) -> Option<ir::Value> {
+        match self.plans.field? {
+            FieldAt::Known(Some((word, _))) => Some(word),
+            FieldAt::Known(None) => Some(stage.constant(0)),
+            FieldAt::Sealed(_) => None,
+        }
+    }
+    /// A local base (a local read fused into the lookup) is the address the caller's frame slot holds.
+    fn local_base(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        slot: u16,
+        _miss: ir::Block,
+    ) -> Option<ir::Value> {
+        match self.homes.local_load(stage.builder, slot)? {
+            (word, Rep::Word) => Some(word),
+            _ => None,
+        }
+    }
+    /// A binary64 place takes the Number word of an int32 or binary64 register.
+    fn stored_number(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        register: Register,
+        miss: ir::Block,
+    ) -> Option<ir::Value> {
+        use staged::NumericFrame as _;
+        Some(
+            self.number_operand(stage, Operand::register(register), miss)?
+                .word(),
+        )
+    }
+}

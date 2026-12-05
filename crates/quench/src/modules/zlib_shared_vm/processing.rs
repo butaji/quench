@@ -1,7 +1,7 @@
 //! Chunk processing: the synchronous and asynchronous handle writes and their completion callbacks.
 
 use crate::modules::js::{
-    arg, call_method, captures, closure, get, is_nullish, put, set_capture, Context, Outcome,
+    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, put, set_capture,
 };
 use crate::modules::stream_shared_vm::{next_tick, number, put_number};
 use quench_runtime::{RootId, RootedError};
@@ -127,8 +127,7 @@ impl SyncRun {
 
     /// Keeps the `have` bytes the handle wrote, failing with the buffer limit once they pass it.
     fn take_output(&mut self, c: &mut Context<'_>, have: f64) -> Result<(), RootedError> {
-        self.buffers
-            .push(slice(c, self.buffer, self.offset, have)?);
+        self.buffers.push(slice(c, self.buffer, self.offset, have)?);
         self.offset += have;
         self.read += have;
         let maximum = number(c, self.engine, "_maxOutputLength")?;
@@ -148,7 +147,10 @@ impl SyncRun {
 }
 
 /// Routes the handle's synchronous errors into a fresh `seen` slot, read by `reported_error`.
-fn listen_for_sync_errors(c: &mut Context<'_>, engine: RootId) -> Result<RootId, RootedError> {
+pub(super) fn listen_for_sync_errors(
+    c: &mut Context<'_>,
+    engine: RootId,
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let seen = c.array_rooted(&[undefined])?;
     let listener = c.host_function_named_with_data(
@@ -161,7 +163,7 @@ fn listen_for_sync_errors(c: &mut Context<'_>, engine: RootId) -> Result<RootId,
 }
 
 /// Fails with the error the handle reported to `seen`, or else to the engine's error slot.
-fn reported_error(
+pub(super) fn reported_error(
     c: &mut Context<'_>,
     seen: RootId,
     engine: RootId,
@@ -180,7 +182,7 @@ fn reported_error(
 
 /// `processChunkSync(self, chunk, flushFlag)`: run the handle until it leaves output room,
 /// collecting what it wrote.
-fn process_chunk_sync(
+pub(super) fn process_chunk_sync(
     c: &mut Context<'_>,
     engine: RootId,
     chunk: RootId,
@@ -234,7 +236,11 @@ pub(super) fn process_chunk(
 }
 
 /// `handle.write(...)` for the input the handle has left, into the stream's output window.
-pub(super) fn continue_write(c: &mut Context<'_>, handle: RootId, engine: RootId) -> Result<(), RootedError> {
+pub(super) fn continue_write(
+    c: &mut Context<'_>,
+    handle: RootId,
+    engine: RootId,
+) -> Result<(), RootedError> {
     let flush = get(c, handle, "flushFlag")?;
     let input = get(c, handle, "buffer")?;
     let in_offset = get(c, handle, "inOff")?;
@@ -259,7 +265,11 @@ pub(super) fn continue_write(c: &mut Context<'_>, handle: RootId, engine: RootId
     Ok(())
 }
 
-pub(super) fn finish_handle_callback(c: &mut Context<'_>, handle: RootId, args: &[RootId]) -> Outcome {
+pub(super) fn finish_handle_callback(
+    c: &mut Context<'_>,
+    handle: RootId,
+    args: &[RootId],
+) -> Outcome {
     call_method(c, handle, "cb", args)?;
     Ok(c.undefined())
 }
@@ -292,7 +302,11 @@ pub(crate) fn process_callback(c: &mut Context<'_>, handle: RootId, _: &[RootId]
 }
 
 /// Pushes the `have` bytes the handle wrote onto the readable side; `true` when it wants no more.
-fn push_output(c: &mut Context<'_>, engine: RootId, have: f64) -> Result<bool, RootedError> {
+pub(super) fn push_output(
+    c: &mut Context<'_>,
+    engine: RootId,
+    have: f64,
+) -> Result<bool, RootedError> {
     let buffer = get(c, engine, "_outBuffer")?;
     let offset = number(c, engine, "_outOffset")?;
     let out = slice(c, buffer, offset, have)?;
@@ -302,7 +316,7 @@ fn push_output(c: &mut Context<'_>, engine: RootId, have: f64) -> Result<bool, R
 }
 
 /// Starts a fresh output window when the handle left none or the current one is full.
-fn refill_output(
+pub(super) fn refill_output(
     c: &mut Context<'_>,
     handle: RootId,
     engine: RootId,
@@ -320,7 +334,7 @@ fn refill_output(
 
 /// The handle wrote everything it had room for: advance its input, then continue the write,
 /// or wait for the readable side when its window is full.
-fn resume_writes(
+pub(super) fn resume_writes(
     c: &mut Context<'_>,
     handle: RootId,
     engine: RootId,
@@ -348,7 +362,7 @@ fn resume_writes(
 
 /// The handle has no more input: report trailing junk when the stream rejects it, else end the
 /// readable side.
-fn end_of_input(
+pub(super) fn end_of_input(
     c: &mut Context<'_>,
     handle: RootId,
     engine: RootId,

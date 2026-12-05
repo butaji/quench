@@ -1,14 +1,16 @@
 //! The traversal state of one `inspect` call (`ctx`) and `formatValue`: proxies, custom
 //! inspectors, circular references, and the body every shape shares (`formatRaw`).
 
-use super::*;
 use super::bases::prefix;
 use super::constructor::is_prototype_object;
 use super::entries::all_numeric;
 use super::options::{Compact, Options, Sorted, Stylize};
 use super::primitives::stylize_with_color;
-use super::shape::{Body, ITERABLE_OPENS, Opened, PLAIN_OPENS, Probe, classify_iterable, classify_plain};
+use super::shape::{
+    Body, ITERABLE_OPENS, Opened, PLAIN_OPENS, Probe, classify_iterable, classify_plain,
+};
 use super::text::{js_length, remove_colors};
+use super::*;
 use crate::modules::console_shared_vm::ENTRY_INDENTATION;
 
 /// `formatRaw`: output past this many units at one indentation stops further recursion.
@@ -140,15 +142,28 @@ impl Inspector {
         recurse_times: usize,
     ) -> Result<ProxyView, RootedError> {
         if type_of(c, target) == ValueType::Null {
-            return Ok(ProxyView::Text(self.stylize(c, REVOKED_PROXY, "special")?));
+            return Ok(ProxyView::Text(self.stylize(
+                c,
+                REVOKED_PROXY,
+                "special",
+            )?));
         }
         if self.options.show_proxy {
-            return Ok(ProxyView::Text(self.format_proxy(c, target, handler, recurse_times)?));
+            return Ok(ProxyView::Text(self.format_proxy(
+                c,
+                target,
+                handler,
+                recurse_times,
+            )?));
         }
         let mut value = target;
         while let Some((inner, _)) = c.proxy_details_rooted(value)? {
             if type_of(c, inner) == ValueType::Null {
-                return Ok(ProxyView::Text(self.stylize(c, REVOKED_PROXY, "special")?));
+                return Ok(ProxyView::Text(self.stylize(
+                    c,
+                    REVOKED_PROXY,
+                    "special",
+                )?));
             }
             value = inner;
         }
@@ -185,7 +200,10 @@ impl Inspector {
         let Some(text) = c.string_text(result)? else {
             return self.format_value(c, result, recurse_times, false).map(Some);
         };
-        Ok(Some(text.replace('\n', &format!("\n{}", " ".repeat(self.indentation)))))
+        Ok(Some(text.replace(
+            '\n',
+            &format!("\n{}", " ".repeat(self.indentation)),
+        )))
     }
 
     /// A value already being formatted is `[Circular *n]`; anything else is `formatRaw`.
@@ -329,12 +347,7 @@ impl Inspector {
         self.mark_circular(c, value, &mut base, &mut braces)?;
         self.seen.pop();
         self.sort_properties(c, &mut output, extras, keys.len())?;
-        let numeric = match formatter {
-            Formatter::Array | Formatter::TypedArray { .. } => {
-                Some(all_numeric(c, value, output.len())?)
-            }
-            _ => None,
-        };
+        let numeric = array_numeric(c, &formatter, value, output.len())?;
         let result =
             self.reduce_to_single_string(output, &base, &braces, extras, recurse_times, numeric);
         self.charge_output(&result);
@@ -410,12 +423,30 @@ impl Inspector {
     }
 
     /// `getKeys`: own enumerable keys and symbols, or every own key with `showHidden`.
-    pub(super) fn keys(&self, c: &mut Context<'_>, value: RootId) -> Result<Vec<RootId>, RootedError> {
+    pub(super) fn keys(
+        &self,
+        c: &mut Context<'_>,
+        value: RootId,
+    ) -> Result<Vec<RootId>, RootedError> {
         if self.options.show_hidden {
             c.own_keys_rooted(value)
         } else {
             c.enumerable_own_keys_rooted(value, true, true)
         }
+    }
+}
+
+/// Whether an array-like formatter's first `count` elements are all numbers; `None` for other
+/// shapes.
+fn array_numeric(
+    c: &mut Context<'_>,
+    formatter: &Formatter,
+    value: RootId,
+    count: usize,
+) -> Result<Option<bool>, RootedError> {
+    match formatter {
+        Formatter::Array | Formatter::TypedArray { .. } => Ok(Some(all_numeric(c, value, count)?)),
+        _ => Ok(None),
     }
 }
 

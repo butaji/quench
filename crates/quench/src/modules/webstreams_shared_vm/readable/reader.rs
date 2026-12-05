@@ -1,10 +1,11 @@
-//! Readers: `readableStreamReaderGenericInitialize`, the default and BYOB readers, their release and reads, and their class members.
+//! Readers: `readableStreamReaderGenericInitialize`, the default and BYOB readers, their release
+//! and reads, and their class members.
 
 use super::*;
 
 /// `readableStreamReaderGenericInitialize(reader, stream)` for a new reader of `brand`,
 /// after the lock check.
-fn initialize_reader(
+pub(super) fn initialize_reader(
     c: &mut Context<'_>,
     object: RootId,
     brand: Brand,
@@ -15,25 +16,10 @@ fn initialize_reader(
         return Err(throw(c, WebError::InvalidState("ReadableStream is locked")));
     }
     if brand == Brand::ByobReader {
-        let controller = get(c, stream, CONTROLLER)?;
-        if !flag(c, controller, byte::field::BYTE)? {
-            return Err(throw(
-                c,
-                WebError::ArgValueBecause("stream", stream_object, "must be a byte stream"),
-            ));
-        }
+        require_byte_stream(c, stream, stream_object)?;
     }
     let requests = list::new(c)?;
-    let closed = match state(c, stream)? {
-        State::Readable => deferred(c)?,
-        State::Closed => resolved_undefined(c)?,
-        State::Errored => {
-            let error = get(c, stream, STORED_ERROR)?;
-            let promise = rejected(c, error)?;
-            mark_handled(c, promise)?;
-            promise
-        }
-    };
+    let closed = initial_closed(c, stream)?;
     let state = record(
         c,
         &[SELF, STREAM, CLOSED, REQUESTS],
@@ -44,6 +30,31 @@ fn initialize_reader(
     Ok(state)
 }
 
+/// A BYOB reader reads only a byte stream.
+fn require_byte_stream(c: &mut Context<'_>, stream: RootId, stream_object: RootId) -> Done {
+    let controller = get(c, stream, CONTROLLER)?;
+    if !flag(c, controller, byte::field::BYTE)? {
+        return Err(throw(
+            c,
+            WebError::ArgValueBecause("stream", stream_object, "must be a byte stream"),
+        ));
+    }
+    Ok(())
+}
+
+/// A new reader's `closed` promise: pending while the stream is readable, settled otherwise.
+fn initial_closed(c: &mut Context<'_>, stream: RootId) -> Outcome {
+    match state(c, stream)? {
+        State::Readable => deferred(c),
+        State::Closed => resolved_undefined(c),
+        State::Errored => {
+            let error = get(c, stream, STORED_ERROR)?;
+            let promise = rejected(c, error)?;
+            mark_handled(c, promise)?;
+            Ok(promise)
+        }
+    }
+}
 fn this_or_argument(c: &mut Context<'_>, stream: RootId) -> Outcome {
     match state_of(c, stream, Brand::ReadableStream)? {
         Some(state) => Ok(state),
@@ -56,25 +67,23 @@ fn this_or_argument(c: &mut Context<'_>, stream: RootId) -> Outcome {
 
 /// `new ReadableStreamDefaultReader(stream)` from the module.
 pub(crate) fn default_reader(c: &mut Context<'_>, stream: RootId) -> Outcome {
-    let prototype_holder = classes(c)?;
-    let class = get(c, prototype_holder, Brand::DefaultReader.name())?;
-    let prototype = get(c, class, "prototype")?;
-    let object = c.object_rooted()?;
-    c.set_prototype_rooted(object, prototype)?;
-    let stream_object = get(c, stream, SELF)?;
-    initialize_reader(c, object, Brand::DefaultReader, stream_object)?;
-    Ok(object)
+    new_reader(c, stream, Brand::DefaultReader)
 }
 
 /// `new ReadableStreamBYOBReader(stream)` from the module.
 pub(crate) fn byob_reader(c: &mut Context<'_>, stream: RootId) -> Outcome {
+    new_reader(c, stream, Brand::ByobReader)
+}
+
+/// A reader of `brand` over `stream`, its prototype taken from the module's classes.
+fn new_reader(c: &mut Context<'_>, stream: RootId, brand: Brand) -> Outcome {
     let prototype_holder = classes(c)?;
-    let class = get(c, prototype_holder, Brand::ByobReader.name())?;
+    let class = get(c, prototype_holder, brand.name())?;
     let prototype = get(c, class, "prototype")?;
     let object = c.object_rooted()?;
     c.set_prototype_rooted(object, prototype)?;
     let stream_object = get(c, stream, SELF)?;
-    initialize_reader(c, object, Brand::ByobReader, stream_object)?;
+    initialize_reader(c, object, brand, stream_object)?;
     Ok(object)
 }
 
@@ -138,6 +147,24 @@ pub(crate) fn default_reader_read(c: &mut Context<'_>, reader: RootId, request: 
             }
         }
     }
+}
+
+/// `ReadableStream.prototype.getReader().read()`: a default read queued on the reader's stream.
+pub(super) fn reader_read(c: &mut Context<'_>, this: RootId) -> Outcome {
+    let Some(reader) = state_of(c, this, Brand::DefaultReader)? else {
+        return rejected_with(c, WebError::InvalidThis(Brand::DefaultReader.name()));
+    };
+    let stream = get(c, reader, STREAM)?;
+    if is_undefined(c, stream) {
+        return rejected_with(
+            c,
+            WebError::InvalidState("The reader is not attached to a stream"),
+        );
+    }
+    let promise = deferred(c)?;
+    let request = new_request(c, ReadSteps::Default, &[PROMISE, KIND], &[promise])?;
+    default_reader_read(c, reader, request)?;
+    Ok(promise)
 }
 
 /// A host consumer's read on `reader` (a default reader's internal slots): `chunk`,

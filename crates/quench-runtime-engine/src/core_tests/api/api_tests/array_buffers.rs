@@ -54,10 +54,7 @@ fn regression_buffer_fallback_uses_foreign_intrinsics() {
     );
 }
 
-#[test]
-fn regression_array_buffer_intrinsics_and_backing_stores_are_realm_owned() {
-    assert_output_in_execution_modes(
-        r#"
+const REALM_OWNED_ARRAY_BUFFER_SOURCE: &str = r#""
 var g = $262.createRealm().global;
 var A = g.ArrayBuffer;
 var P = A.prototype;
@@ -104,7 +101,12 @@ print(Object.getPrototypeOf(resizable) === P);
 print(resizable.resizable);
 print(resizable.maxByteLength);
 print(Object.getPrototypeOf(new A(2).transferToFixedLength(3)) === P);
-"#,
+"#;
+
+#[test]
+fn regression_array_buffer_intrinsics_and_backing_stores_are_realm_owned() {
+    assert_output_in_execution_modes(
+        REALM_OWNED_ARRAY_BUFFER_SOURCE,
         &[
             "true",
             "true",
@@ -139,10 +141,7 @@ print(Object.getPrototypeOf(new A(2).transferToFixedLength(3)) === P);
     );
 }
 
-#[test]
-fn regression_array_buffer_slice_rechecks_source_after_guest_effects() {
-    assert_output_in_execution_modes(
-        r#"
+const ARRAY_BUFFER_SLICE_RECHECK_SOURCE: &str = r#""
             for (var position of [0, 1]) {
               var buffer = new ArrayBuffer(8);
               var order = [];
@@ -176,7 +175,12 @@ fn regression_array_buffer_slice_rechecks_source_after_guest_effects() {
             new Uint8Array(buffer).set([1, 2, 3, 4]);
             var start = { valueOf: function () { buffer.resize(2); return 0; } };
             print(new Uint8Array(buffer.slice(start)).join(','));
-            "#,
+            "#;
+
+#[test]
+fn regression_array_buffer_slice_rechecks_source_after_guest_effects() {
+    assert_output_in_execution_modes(
+        ARRAY_BUFFER_SLICE_RECHECK_SOURCE,
         &[
             "true",
             "start,end,species",

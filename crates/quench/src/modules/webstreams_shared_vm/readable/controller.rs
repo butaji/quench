@@ -4,7 +4,7 @@ use super::*;
 
 /// `setupReadableStreamDefaultController`: `start` runs the start algorithm on the
 /// controller.
-fn setup_default_controller(
+pub(super) fn setup_default_controller(
     c: &mut Context<'_>,
     stream: RootId,
     algorithms: &[(&str, RootId)],
@@ -109,7 +109,6 @@ pub(crate) fn desired_size_value(c: &mut Context<'_>, controller: RootId) -> Out
         None => c.null(),
     })
 }
-
 fn clear_algorithms(c: &mut Context<'_>, controller: RootId) -> Done {
     let undefined = c.undefined();
     for name in [PULL, CANCEL, SIZE] {
@@ -233,7 +232,6 @@ pub(crate) fn has_backpressure(
 ) -> Result<bool, RootedError> {
     Ok(!should_call_pull(c, controller)?)
 }
-
 fn should_call_pull(c: &mut Context<'_>, controller: RootId) -> Result<bool, RootedError> {
     if !can_close_or_enqueue(c, controller)? || !flag(c, controller, STARTED)? {
         return Ok(false);
@@ -245,7 +243,7 @@ fn should_call_pull(c: &mut Context<'_>, controller: RootId) -> Result<bool, Roo
     Ok(desired_size(c, controller)?.is_some_and(|size| size > 0.0))
 }
 
-fn call_pull_if_needed(c: &mut Context<'_>, controller: RootId) -> Done {
+pub(super) fn call_pull_if_needed(c: &mut Context<'_>, controller: RootId) -> Done {
     if !should_call_pull(c, controller)? {
         return Ok(());
     }
@@ -265,14 +263,18 @@ fn call_pull_if_needed(c: &mut Context<'_>, controller: RootId) -> Done {
     .map(drop)
 }
 
-fn default_cancel_steps(c: &mut Context<'_>, controller: RootId, reason: RootId) -> Outcome {
+pub(super) fn default_cancel_steps(
+    c: &mut Context<'_>,
+    controller: RootId,
+    reason: RootId,
+) -> Outcome {
     reset_queue(c, controller)?;
     let result = run_algorithm(c, controller, CANCEL, &[reason])?;
     clear_algorithms(c, controller)?;
     Ok(result)
 }
 
-fn default_pull_steps(c: &mut Context<'_>, controller: RootId, request: RootId) -> Done {
+pub(super) fn default_pull_steps(c: &mut Context<'_>, controller: RootId, request: RootId) -> Done {
     let stream = get(c, controller, STREAM)?;
     if queue_length(c, controller)? > 0 {
         let chunk = dequeue(c, controller)?;
@@ -286,4 +288,15 @@ fn default_pull_steps(c: &mut Context<'_>, controller: RootId, request: RootId) 
     }
     add_request(c, stream, request)?;
     call_pull_if_needed(c, controller)
+}
+
+/// Errors when the controller's stream can no longer close or enqueue.
+pub(super) fn ensure_open(c: &mut Context<'_>, controller: RootId) -> Done {
+    if !can_close_or_enqueue(c, controller)? {
+        return Err(throw(
+            c,
+            WebError::InvalidState("Controller is already closed"),
+        ));
+    }
+    Ok(())
 }

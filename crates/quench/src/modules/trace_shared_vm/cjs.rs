@@ -14,25 +14,35 @@ pub(crate) fn binding_cjs_lexer(
     Ok(binding)
 }
 
+/// The source a `cjsLexerParse` call analyses: absent or `null` is the empty source.
+fn cjs_source_text(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+) -> Result<String, RootedError> {
+    let absent = context.undefined();
+    let source = args.first().copied().unwrap_or(absent);
+    if is_undefined(context, source)
+        || context
+            .rooted_value(source)
+            .is_some_and(|value| value.is_null())
+    {
+        return Ok(String::new());
+    }
+    match context.string_text(source)? {
+        Some(source) => Ok(source),
+        None => {
+            let error = context.type_error_rooted("source must be a string")?;
+            Err(context.throw(error))
+        }
+    }
+}
+
 pub(crate) fn cjs_lexer_parse(
     context: &mut NativeContext<'_>,
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let absent = context.undefined();
-    let source = args.first().copied().unwrap_or(absent);
-    let source_text = if is_undefined(context, source)
-        || context
-            .rooted_value(source)
-            .is_some_and(|value| value.is_null())
-    {
-        String::new()
-    } else if let Some(source) = context.string_text(source)? {
-        source
-    } else {
-        let error = context.type_error_rooted("source must be a string")?;
-        return Err(context.throw(error));
-    };
+    let source_text = cjs_source_text(context, args)?;
     if quench_runtime::NATIVE_SUPPORT_IS_EXECUTION_ONLY {
         return Err(context.native_execution_unavailable(
             "native source analysis required: CJS lexer is unavailable",

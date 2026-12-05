@@ -37,10 +37,7 @@ fn regression_repeated_class_and_object_evaluations_own_their_home_bindings() {
     );
 }
 
-#[test]
-fn regression_super_constructor_resolution_precedes_argument_evaluation() {
-    assert_output_in_execution_modes(
-        r#"
+const SUPER_CONSTRUCTOR_ORDER_SOURCE: &str = r#""
                 var events = [];
                 function Base(value) { events.push('base'); this.value = value; this.target = new.target; }
                 class Direct extends Base {
@@ -99,7 +96,12 @@ fn regression_super_constructor_resolution_precedes_argument_evaluation() {
                 });
                 var constructed = Reflect.construct(Implicit, [17], target);
                 print(constructed.value); print(prototypeReads); print(constructed.target === target);
-                "#,
+                "#;
+
+#[test]
+fn regression_super_constructor_resolution_precedes_argument_evaluation() {
+    assert_output_in_execution_modes(
+        SUPER_CONSTRUCTOR_ORDER_SOURCE,
         &[
             "7",
             "argument,base",
@@ -201,10 +203,7 @@ fn regression_strict_eval_retains_method_and_private_syntax_context() {
     );
 }
 
-#[test]
-fn regression_class_and_eval_retain_original_source() {
-    assert_output_in_execution_modes(
-        r#"
+const CLASS_ORIGINAL_SOURCE_PROGRAM: &str = r#""
 print((class {}).toString());print(((class {})).toString());
 var Named=class /* before name */ Named /* before body */ { /* inside */ };
 print(Named.toString());
@@ -217,7 +216,27 @@ print((class { constructor /* explicit */ () {} }).toString());
 var Holder=class {static text=this.toString();};print(Holder.text);
 var First=(class {});var text=First.toString();var Second=(class {x=1;});print(First.toString()===text);print(Second.toString());
 var ctor=(class {});ctor.name='changed';print(ctor.toString());
-"#,
+"#;
+
+const EVAL_ORIGINAL_SOURCE_PROGRAM: &str = r#""
+print(eval('1 /* between */ + 2'));
+print((0,eval)('1 /* between */ + 2'));
+print(eval('/* leading */ (function f(){ /* body */ return 1;})').toString());
+print(eval('(() => /* arrow */ 2)').toString());
+function local(){let x=9;return eval('/* scope */ x');} print(local());
+try{eval("/* directive */ 'use strict'; with({}){}");}catch(e){print(e instanceof SyntaxError);}
+print(eval("'/* text */'"));print(eval("/[/][*]/.test('/*')"));
+print(eval('/* super( # arguments */ 1'));
+print(eval('/* line\n++ comment */ 1'));
+class C {x=eval('/* arguments super(\n++ */ 1');} print(new C().x);
+try{eval('return 1;');}catch(e){print(e instanceof SyntaxError);}
+try{eval('/* comment */ return 1;');}catch(e){print(e instanceof SyntaxError);}
+"#;
+
+#[test]
+fn regression_class_and_eval_retain_original_source() {
+    assert_output_in_execution_modes(
+        CLASS_ORIGINAL_SOURCE_PROGRAM,
         &[
             "class {}",
             "class {}",
@@ -234,20 +253,7 @@ var ctor=(class {});ctor.name='changed';print(ctor.toString());
         ],
     );
     assert_output_in_execution_modes(
-        r#"
-print(eval('1 /* between */ + 2'));
-print((0,eval)('1 /* between */ + 2'));
-print(eval('/* leading */ (function f(){ /* body */ return 1;})').toString());
-print(eval('(() => /* arrow */ 2)').toString());
-function local(){let x=9;return eval('/* scope */ x');} print(local());
-try{eval("/* directive */ 'use strict'; with({}){}");}catch(e){print(e instanceof SyntaxError);}
-print(eval("'/* text */'"));print(eval("/[/][*]/.test('/*')"));
-print(eval('/* super( # arguments */ 1'));
-print(eval('/* line\n++ comment */ 1'));
-class C {x=eval('/* arguments super(\n++ */ 1');} print(new C().x);
-try{eval('return 1;');}catch(e){print(e instanceof SyntaxError);}
-try{eval('/* comment */ return 1;');}catch(e){print(e instanceof SyntaxError);}
-"#,
+        EVAL_ORIGINAL_SOURCE_PROGRAM,
         &[
             "3",
             "3",
@@ -305,10 +311,7 @@ class Invalid extends Base {constructor(){
     );
 }
 
-#[test]
-fn regression_commented_eval_retains_super_home_and_arrow_source() {
-    assert_output_in_execution_modes(
-        r#"
+const COMMENTED_EVAL_SUPER_HOME_SOURCE: &str = r#""
     class B {get value(){return this.marker;}}
     class D extends B {
      constructor(){super();this.marker=42;}
@@ -331,7 +334,12 @@ fn regression_commented_eval_retains_super_home_and_arrow_source() {
     print(arrow());
     try{(0,eval)('/* context */ super.value');}catch(e){print(e instanceof SyntaxError);}
     try{eval('/* context */ super.value');}catch(e){print(e instanceof SyntaxError);}
-    "#,
+    "#;
+
+#[test]
+fn regression_commented_eval_retains_super_home_and_arrow_source() {
+    assert_output_in_execution_modes(
+        COMMENTED_EVAL_SUPER_HOME_SOURCE,
         &[
             "true",
             "42",

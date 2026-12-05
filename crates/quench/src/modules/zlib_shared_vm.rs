@@ -5,8 +5,7 @@
 //! output window in `_outBuffer`/`_outOffset`, and the handle's progress (`availInBefore`,
 //! `availOutBefore`, `inOff`, `flushFlag`) on the handle itself.
 
-
-use crate::modules::js::{call_method, closure, get, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, closure, get, put};
 use crate::modules::stream_shared_vm::inherit;
 use crate::modules::zlib_constants as constants;
 use quench_runtime::{DescriptorFields, RootId, RootedError};
@@ -15,26 +14,26 @@ use super::buffers::flush_buffers;
 use super::families::Family;
 use super::tables::{CODES, CONVENIENCE, FACTORIES, PUBLIC_CLASSES, UNEXPORTED_CONSTANTS};
 
-#[path = "zlib_shared_vm/families.rs"]
-mod families;
-#[path = "zlib_shared_vm/tables.rs"]
-mod tables;
-#[path = "zlib_shared_vm/validation.rs"]
-mod validation;
+#[path = "zlib_shared_vm/base.rs"]
+mod base;
 #[path = "zlib_shared_vm/buffers.rs"]
 mod buffers;
 #[path = "zlib_shared_vm/construct.rs"]
 mod construct;
 #[path = "zlib_shared_vm/construct_zlib.rs"]
 mod construct_zlib;
-#[path = "zlib_shared_vm/base.rs"]
-mod base;
+#[path = "zlib_shared_vm/families.rs"]
+mod families;
+#[path = "zlib_shared_vm/one_shot.rs"]
+mod one_shot;
 #[path = "zlib_shared_vm/processing.rs"]
 mod processing;
 #[path = "zlib_shared_vm/prototype.rs"]
 mod prototype;
-#[path = "zlib_shared_vm/one_shot.rs"]
-mod one_shot;
+#[path = "zlib_shared_vm/tables.rs"]
+mod tables;
+#[path = "zlib_shared_vm/validation.rs"]
+mod validation;
 
 pub(crate) use construct::{construct, construct_abstract};
 pub(crate) use one_shot::{
@@ -211,13 +210,25 @@ fn base_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedEr
 fn base_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     for (name, operation) in [
         ("reset", crate::host::shared_vm::operation!("zlibReset")),
-        ("_flush", crate::host::shared_vm::operation!("zlibFlushLast")),
+        (
+            "_flush",
+            crate::host::shared_vm::operation!("zlibFlushLast"),
+        ),
         ("_final", crate::host::shared_vm::operation!("zlibFinal")),
         ("flush", crate::host::shared_vm::operation!("zlibFlush")),
         ("close", crate::host::shared_vm::operation!("zlibClose")),
-        ("_destroy", crate::host::shared_vm::operation!("zlibDestroy")),
-        ("_transform", crate::host::shared_vm::operation!("zlibTransform")),
-        ("_processChunk", crate::host::shared_vm::operation!("zlibProcessChunk")),
+        (
+            "_destroy",
+            crate::host::shared_vm::operation!("zlibDestroy"),
+        ),
+        (
+            "_transform",
+            crate::host::shared_vm::operation!("zlibTransform"),
+        ),
+        (
+            "_processChunk",
+            crate::host::shared_vm::operation!("zlibProcessChunk"),
+        ),
     ] {
         method(c, prototype, name, operation, "")?;
     }
@@ -350,8 +361,8 @@ fn factory_methods(
     classes: &[(&str, RootId)],
 ) -> Result<(), RootedError> {
     for (name, class) in FACTORIES {
-        let class =
-            class_named(classes, class).ok_or_else(|| RootedError::host("zlib factory class missing"))?;
+        let class = class_named(classes, class)
+            .ok_or_else(|| RootedError::host("zlib factory class missing"))?;
         let function = c.host_function_named_with_data(
             crate::host::shared_vm::operation!("zlibFactory"),
             "value",

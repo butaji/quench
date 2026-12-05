@@ -2,10 +2,10 @@
 //! writes them from an options object, and `getUserOptions` reads them back for a custom
 //! inspector.
 
-use super::*;
 use super::tables::{
     DEFAULT_BREAK_LENGTH, DEFAULT_COMPACT_LEVELS, DEFAULT_MAX_STRING_LENGTH, DEFAULT_OPTIONS,
 };
+use super::*;
 use crate::modules::console_format_shared_vm::{DEFAULT_DEPTH, DEFAULT_MAX_ARRAY_LENGTH};
 
 /// `inspect(value, showHidden, depth, colors)`: the position of the legacy `depth` argument.
@@ -330,7 +330,10 @@ fn limit(number: Option<f64>, nullish: bool) -> f64 {
 /// `compact`: `true` is one line where it fits, a number is that many levels, anything else
 /// never shares a line.
 fn compact_of(c: &mut Context<'_>, value: RootId, number: Option<f64>) -> Compact {
-    match (c.rooted_value(value).and_then(|value| value.as_bool()), number) {
+    match (
+        c.rooted_value(value).and_then(|value| value.as_bool()),
+        number,
+    ) {
         (Some(true), _) => Compact::Single,
         (_, Some(levels)) => Compact::Lines(levels),
         _ => Compact::Never,
@@ -360,11 +363,7 @@ fn getters_of(c: &mut Context<'_>, value: RootId) -> Result<Getters, RootedError
 }
 
 /// `getUserOptions`' copy of the caller's own keys beyond Node's (`ctx.userOptions`).
-fn copy_user_options(
-    c: &mut Context<'_>,
-    object: RootId,
-    user: RootId,
-) -> Result<(), RootedError> {
+fn copy_user_options(c: &mut Context<'_>, object: RootId, user: RootId) -> Result<(), RootedError> {
     for key in c.enumerable_own_keys_rooted(user, true, true)? {
         let value = c.get_property_rooted(user, key)?;
         c.set_property_rooted(object, key, value, object)?;

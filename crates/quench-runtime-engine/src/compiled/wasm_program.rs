@@ -373,60 +373,36 @@ impl Vm {
         layout: CodeLayout,
         settled: WasmSettled,
     ) -> Option<CompiledProgram> {
-        let CodeLayout {
-            bytes,
-            offsets,
-            spans,
-            entries,
-            ..
-        } = layout;
-        let WasmSettled {
-            count,
-            plans,
-            memory_slot,
-            guarded,
-            fixed_base,
-            references,
-            entry_cells,
-            ..
-        } = settled;
-        let ReferenceSites {
-            call_sites,
-            cache_sites,
-            cache_count,
-            ..
-        } = references;
-        let code_memory = CodeMemory::new(&bytes)?;
+        let code_memory = CodeMemory::new(&layout.bytes)?;
         let base = code_memory.pointer() as usize;
-        write_perf_map("wasm-function", base, &bytes, &spans);
-        publish_entries(&entry_cells, &entries, base);
-        let table = body_table(&offsets, base);
-        let mut positions = vec![NOT_COMPILED; count].into_boxed_slice();
-        let functions = installed_functions(plans, entries, base, &mut positions);
+        write_perf_map("wasm-function", base, &layout.bytes, &layout.spans);
+        publish_entries(&settled.entry_cells, &layout.entries, base);
+        let mut positions = vec![NOT_COMPILED; settled.count].into_boxed_slice();
+        let functions = installed_functions(settled.plans, layout.entries, base, &mut positions);
         let diagnostics = diagnostics_enabled.then(|| {
             wasm_jit_diagnostics(
                 self,
                 program,
-                count,
+                settled.count,
                 functions.len(),
-                bytes.len(),
+                layout.bytes.len(),
                 code_memory.length(),
                 compile_started,
-                call_sites,
+                settled.references.call_sites,
             )
         });
         Some(CompiledProgram {
             _code: code_memory,
-            table,
-            _entry_cells: entry_cells,
+            table: body_table(&layout.offsets, base),
+            _entry_cells: settled.entry_cells,
             functions,
             positions,
-            memory_slot,
-            guarded,
-            fixed_base,
+            memory_slot: settled.memory_slot,
+            guarded: settled.guarded,
+            fixed_base: settled.fixed_base,
             diagnostics,
-            indirect_hits: indirect_profile::SiteHits::new(cache_count),
-            reference_cache_sites: cache_sites,
+            indirect_hits: indirect_profile::SiteHits::new(settled.references.cache_count),
+            reference_cache_sites: settled.references.cache_sites,
         })
     }
 }

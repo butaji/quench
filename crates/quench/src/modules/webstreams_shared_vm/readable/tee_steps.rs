@@ -34,7 +34,7 @@ pub(crate) fn is_disturbed(c: &mut Context<'_>, stream: RootId) -> Result<bool, 
 }
 
 /// `pullAlgorithm`, an async function.
-fn tee_pull(c: &mut Context<'_>, tee: RootId) -> Outcome {
+pub(super) fn tee_pull(c: &mut Context<'_>, tee: RootId) -> Outcome {
     if !flag(c, tee, tee::READING)? {
         put_flag(c, tee, tee::READING, true)?;
         let reader = get(c, tee, tee::READER)?;
@@ -44,7 +44,7 @@ fn tee_pull(c: &mut Context<'_>, tee: RootId) -> Outcome {
     resolved_undefined(c)
 }
 
-fn tee_cancel(c: &mut Context<'_>, tee: RootId, reason: RootId, first: bool) -> Outcome {
+pub(super) fn tee_cancel(c: &mut Context<'_>, tee: RootId, reason: RootId, first: bool) -> Outcome {
     let (canceled, reason_field, other) = if first {
         (tee::CANCELED1, tee::REASON1, tee::CANCELED2)
     } else {
@@ -63,7 +63,7 @@ fn tee_cancel(c: &mut Context<'_>, tee: RootId, reason: RootId, first: bool) -> 
     get(c, tee, tee::CANCEL_PROMISE)
 }
 
-fn tee_chunk(c: &mut Context<'_>, tee: RootId, chunk: RootId) -> Done {
+pub(super) fn tee_chunk(c: &mut Context<'_>, tee: RootId, chunk: RootId) -> Done {
     put_flag(c, tee, tee::READING, false)?;
     for (canceled, branch) in [
         (tee::CANCELED1, tee::BRANCH1),
@@ -77,7 +77,7 @@ fn tee_chunk(c: &mut Context<'_>, tee: RootId, chunk: RootId) -> Done {
     Ok(())
 }
 
-fn tee_close(c: &mut Context<'_>, tee: RootId) -> Done {
+pub(super) fn tee_close(c: &mut Context<'_>, tee: RootId) -> Done {
     put_flag(c, tee, tee::READING, false)?;
     let canceled1 = flag(c, tee, tee::CANCELED1)?;
     let canceled2 = flag(c, tee, tee::CANCELED2)?;
@@ -94,7 +94,7 @@ fn tee_close(c: &mut Context<'_>, tee: RootId) -> Done {
     Ok(())
 }
 
-fn tee_reader_error(c: &mut Context<'_>, tee: RootId, failure: RootId) -> Done {
+pub(super) fn tee_reader_error(c: &mut Context<'_>, tee: RootId, failure: RootId) -> Done {
     for branch in [tee::BRANCH1, tee::BRANCH2] {
         let controller = branch_controller(c, tee, branch)?;
         default_controller_error(c, controller, failure)?;

@@ -1,6 +1,6 @@
 //! One-shot forms: the buffer functions and their `*Sync` variants, the `create*` factories and `crc32`.
 
-use crate::modules::js::{arg, call_method, get, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_undefined, put};
 use crate::modules::stream_shared_vm::{number, put_number};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 

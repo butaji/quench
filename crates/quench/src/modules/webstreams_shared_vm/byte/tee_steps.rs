@@ -24,20 +24,16 @@ pub(crate) fn tee(c: &mut Context<'_>, stream: RootId) -> Outcome {
     ] {
         put_flag(c, tee, name, false)?;
     }
-    let undefined = c.undefined();
-    let mut branches = [undefined; 2];
-    for (index, (name, pull, cancel_member)) in [
+    let mut branches = Vec::new();
+    for (name, pull, cancel_member) in [
         (tee::BRANCH1, Member::TeePull1, Member::TeeCancel1),
         (tee::BRANCH2, Member::TeePull2, Member::TeeCancel2),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    ] {
         let pull = function(c, pull, "", &[tee])?;
         let cancel_algorithm = function(c, cancel_member, "", &[tee])?;
         let branch = create_byte_readable(c, pull, cancel_algorithm)?;
         put(c, tee, name, branch)?;
-        branches[index] = get(c, branch, SELF)?;
+        branches.push(get(c, branch, SELF)?);
     }
     forward_reader_error(c, tee, reader)?;
     c.array_rooted(&branches)
@@ -59,7 +55,11 @@ pub(super) fn branch_controller(c: &mut Context<'_>, tee: RootId, second: bool) 
     readable::branch_controller(c, tee, if second { tee::BRANCH2 } else { tee::BRANCH1 })
 }
 
-pub(super) fn canceled(c: &mut Context<'_>, tee: RootId, second: bool) -> Result<bool, RootedError> {
+pub(super) fn canceled(
+    c: &mut Context<'_>,
+    tee: RootId,
+    second: bool,
+) -> Result<bool, RootedError> {
     flag(
         c,
         tee,
@@ -139,7 +139,12 @@ pub(super) fn tee_pull(c: &mut Context<'_>, tee: RootId, second: bool) -> Outcom
     resolved_undefined(c)
 }
 
-pub(super) fn tee_cancel(c: &mut Context<'_>, tee: RootId, reason: RootId, second: bool) -> Outcome {
+pub(super) fn tee_cancel(
+    c: &mut Context<'_>,
+    tee: RootId,
+    reason: RootId,
+    second: bool,
+) -> Outcome {
     let (mine, reason_field, other) = if second {
         (tee::CANCELED2, tee::REASON2, tee::CANCELED1)
     } else {
@@ -183,7 +188,7 @@ pub(super) fn tee_chunk_task(c: &mut Context<'_>, request: RootId, chunk: RootId
     let own_canceled = canceled(c, tee, own)?;
     let other_canceled = canceled(c, tee, other)?;
     if into {
-        tee_byob_chunk(c, tee, chunk, [own, other], [own_canceled, other_canceled])?;
+        tee_byob_chunk(c, tee, chunk, (own, other), (own_canceled, other_canceled))?;
     } else {
         tee_default_chunk(c, tee, chunk)?;
     }
@@ -201,8 +206,8 @@ fn tee_byob_chunk(
     c: &mut Context<'_>,
     tee: RootId,
     chunk: RootId,
-    [own, other]: [bool; 2],
-    [own_canceled, other_canceled]: [bool; 2],
+    (own, other): (bool, bool),
+    (own_canceled, other_canceled): (bool, bool),
 ) -> Done {
     if other_canceled {
         if !own_canceled {
@@ -213,7 +218,7 @@ fn tee_byob_chunk(
     }
     let cloned = match super::super::attempt(clone_as_uint8(c, chunk))? {
         Ok(cloned) => cloned,
-        Err(failure) => return fail_both_branches(c, tee, [own, other], failure),
+        Err(failure) => return fail_both_branches(c, tee, (own, other), failure),
     };
     if !own_canceled {
         let controller = branch_controller(c, tee, own)?;
@@ -231,7 +236,7 @@ fn tee_default_chunk(c: &mut Context<'_>, tee: RootId, chunk: RootId) -> Done {
     if !canceled1 && !canceled2 {
         match super::super::attempt(clone_as_uint8(c, chunk))? {
             Ok(cloned) => second_chunk = cloned,
-            Err(failure) => return fail_both_branches(c, tee, [false, true], failure),
+            Err(failure) => return fail_both_branches(c, tee, (false, true), failure),
         }
     }
     for (branch, canceled, value) in [(false, canceled1, chunk), (true, canceled2, second_chunk)] {
@@ -247,10 +252,10 @@ fn tee_default_chunk(c: &mut Context<'_>, tee: RootId, chunk: RootId) -> Done {
 fn fail_both_branches(
     c: &mut Context<'_>,
     tee: RootId,
-    branches: [bool; 2],
+    branches: (bool, bool),
     failure: RootId,
 ) -> Done {
-    for branch in branches {
+    for branch in [branches.0, branches.1] {
         let controller = branch_controller(c, tee, branch)?;
         error(c, controller, failure)?;
     }
@@ -275,25 +280,44 @@ pub(crate) fn tee_close(c: &mut Context<'_>, request: RootId, chunk: RootId) -> 
         }
     }
     if into {
-        if !is_undefined(c, chunk) {
-            if !own_canceled {
-                let controller = branch_controller(c, tee, own)?;
-                respond_with_new_view(c, controller, chunk)?;
-            }
-            let controller = branch_controller(c, tee, other)?;
-            if !other_canceled {
-                respond_zero_to_pending(c, controller)?;
-            }
-        }
+        respond_byob_close(c, tee, chunk, (own, own_canceled), (other, other_canceled))?;
     } else {
-        for branch in [false, true] {
-            let controller = branch_controller(c, tee, branch)?;
-            respond_zero_to_pending(c, controller)?;
-        }
+        respond_default_close(c, tee)?;
     }
     if !own_canceled || !other_canceled {
         let undefined = c.undefined();
         readable::resolve_cancel(c, tee, undefined)?;
+    }
+    Ok(())
+}
+
+/// A BYOB tee read's close: the branch it filled gets the chunk, the other a zero-length response.
+fn respond_byob_close(
+    c: &mut Context<'_>,
+    tee: RootId,
+    chunk: RootId,
+    (own, own_canceled): (bool, bool),
+    (other, other_canceled): (bool, bool),
+) -> Done {
+    if is_undefined(c, chunk) {
+        return Ok(());
+    }
+    if !own_canceled {
+        let controller = branch_controller(c, tee, own)?;
+        respond_with_new_view(c, controller, chunk)?;
+    }
+    let controller = branch_controller(c, tee, other)?;
+    if !other_canceled {
+        respond_zero_to_pending(c, controller)?;
+    }
+    Ok(())
+}
+
+/// A default tee read's close: both branches respond zero to their pending pull-intos.
+fn respond_default_close(c: &mut Context<'_>, tee: RootId) -> Done {
+    for branch in [false, true] {
+        let controller = branch_controller(c, tee, branch)?;
+        respond_zero_to_pending(c, controller)?;
     }
     Ok(())
 }

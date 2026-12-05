@@ -1,9 +1,9 @@
 //! Property entries: `formatProperty` with its descriptor, value, getter and setter cases, and
 //! the key spelling `keyStrRegExp` decides.
 
-use super::*;
 use super::options::{Compact, Getters};
 use super::text::{escape_units, quote};
+use super::*;
 use crate::modules::console_shared_vm::ENTRY_INDENTATION;
 use quench_runtime::DescriptorFields;
 

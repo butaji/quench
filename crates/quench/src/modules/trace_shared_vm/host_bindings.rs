@@ -49,7 +49,7 @@ const TTY_METHODS: [(&str, MarkedOperation, f64); 2] = [
 ];
 
 /// The status libuv's tty calls report: success.
-const UV_OK: f64 = 0.0;
+pub(super) const UV_OK: f64 = 0.0;
 
 /// Node's `tty_wrap` binding: `isTTY(fd)` as the `tty` module answers it, and a `TTY` handle
 /// with no terminal of its own, whose window has no size and whose mode changes succeed.

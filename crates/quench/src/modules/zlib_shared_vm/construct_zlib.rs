@@ -1,6 +1,6 @@
 //! Construction of the zlib-family engine: the window, level, memory, strategy and dictionary options.
 
-use crate::modules::js::{call_method, get, is_nullish, is_undefined, put, Context};
+use crate::modules::js::{Context, call_method, get, is_nullish, is_undefined, put};
 use crate::modules::stream_shared_vm::put_number;
 use crate::modules::zlib_constants::{self as constants, Mode};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
@@ -13,7 +13,11 @@ use super::validation::{brand, in_range_or, invalid_type, option_in_range};
 use super::{Internal, internal};
 
 /// The `windowBits` option: an inflater's `0` or `undefined` reads the window from the stream.
-fn window_bits_option(c: &mut Context<'_>, options: RootId, mode: Mode) -> Result<f64, RootedError> {
+pub(super) fn window_bits_option(
+    c: &mut Context<'_>,
+    options: RootId,
+    mode: Mode,
+) -> Result<f64, RootedError> {
     let bits = get(c, options, "windowBits")?;
     let unset = is_nullish(c, bits)
         || c.rooted_value(bits).and_then(|value| value.as_number()) == Some(0.0);
@@ -31,7 +35,10 @@ fn window_bits_option(c: &mut Context<'_>, options: RootId, mode: Mode) -> Resul
 }
 
 /// The `dictionary` option as the view a handle reads: an ArrayBuffer becomes a Buffer over it.
-fn dictionary_option(c: &mut Context<'_>, options: RootId) -> Result<RootId, RootedError> {
+pub(super) fn dictionary_option(
+    c: &mut Context<'_>,
+    options: RootId,
+) -> Result<RootId, RootedError> {
     let dictionary = get(c, options, "dictionary")?;
     if is_undefined(c, dictionary) || brand(c, dictionary, BuiltinBrand::ArrayBufferView)? {
         Ok(dictionary)
@@ -48,7 +55,7 @@ fn dictionary_option(c: &mut Context<'_>, options: RootId) -> Result<RootId, Roo
 }
 
 /// The engine's `[windowBits, level, memLevel, strategy]` and dictionary, each option or its default.
-fn engine_options(
+pub(super) fn engine_options(
     c: &mut Context<'_>,
     options: RootId,
     mode: Mode,
@@ -89,7 +96,7 @@ fn engine_options(
 }
 
 /// `Zlib(opts, mode)`: the zlib-backed streams.
-fn initialize_zlib(
+pub(super) fn initialize_zlib(
     c: &mut Context<'_>,
     this: RootId,
     options: RootId,

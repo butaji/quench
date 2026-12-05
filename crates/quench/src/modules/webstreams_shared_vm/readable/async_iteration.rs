@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(super) fn values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let stream = stream_of(c, this)?;
     let options = dictionary(c, args, 0, "options", Dictionary::ObjectsAndNull)?;
     let prevent_cancel = optional(c, options, "preventCancel")?;
@@ -32,7 +32,12 @@ fn values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
 }
 
 /// The iterator's queued steps: `current = current ? then(current, steps, steps) : steps()`.
-fn chain_step(c: &mut Context<'_>, state: RootId, step: Member, value: RootId) -> Outcome {
+pub(super) fn chain_step(
+    c: &mut Context<'_>,
+    state: RootId,
+    step: Member,
+    value: RootId,
+) -> Outcome {
     let current = get(c, state, iteration::CURRENT)?;
     let next = if is_undefined(c, current) {
         run_iteration_step(c, state, step, value)?
@@ -42,7 +47,6 @@ fn chain_step(c: &mut Context<'_>, state: RootId, step: Member, value: RootId) -
     put(c, state, iteration::CURRENT, next)?;
     Ok(next)
 }
-
 fn run_iteration_step(c: &mut Context<'_>, state: RootId, step: Member, value: RootId) -> Outcome {
     match step {
         Member::IteratorNextSteps => next_steps(c, state),
@@ -50,7 +54,7 @@ fn run_iteration_step(c: &mut Context<'_>, state: RootId, step: Member, value: R
     }
 }
 
-fn next_steps(c: &mut Context<'_>, state: RootId) -> Outcome {
+pub(super) fn next_steps(c: &mut Context<'_>, state: RootId) -> Outcome {
     if flag(c, state, iteration::DONE)? {
         let undefined = c.undefined();
         let result = done_result(c, undefined)?;
@@ -76,7 +80,7 @@ fn next_steps(c: &mut Context<'_>, state: RootId) -> Outcome {
 }
 
 /// The iterator's `returnSteps(value)`, an async function.
-fn return_steps(c: &mut Context<'_>, state: RootId, value: RootId) -> Outcome {
+pub(super) fn return_steps(c: &mut Context<'_>, state: RootId, value: RootId) -> Outcome {
     let promise = deferred(c)?;
     let finished = done_result(c, value)?;
     if flag(c, state, iteration::DONE)? {
@@ -114,7 +118,7 @@ fn return_steps(c: &mut Context<'_>, state: RootId, value: RootId) -> Outcome {
 }
 
 /// An iterator read's close or error: the iteration is done and the reader released.
-fn finish_iteration(c: &mut Context<'_>, request: RootId) -> Done {
+pub(super) fn finish_iteration(c: &mut Context<'_>, request: RootId) -> Done {
     let state = get(c, request, request::ITERATION)?;
     let undefined = c.undefined();
     put(c, state, iteration::CURRENT, undefined)?;

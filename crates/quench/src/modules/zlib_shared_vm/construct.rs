@@ -1,6 +1,6 @@
 //! Construction of the zlib classes: the mode dispatch, binding handles, parameter arrays and the Brotli and Zstd engines.
 
-use crate::modules::js::{arg, call_method, captures, get, is_nullish, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, captures, get, is_nullish, put};
 use crate::modules::stream_shared_vm::put_number;
 use crate::modules::zlib_constants::{self as constants, Mode};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
@@ -69,7 +69,7 @@ pub(super) fn write_state(c: &mut Context<'_>) -> Outcome {
 }
 
 /// One `params` value as the slot it fills: a boolean is 0 or 1, a number is `ToUint32`.
-fn parameter_value(c: &mut Context<'_>, value: RootId) -> Result<u32, RootedError> {
+pub(super) fn parameter_value(c: &mut Context<'_>, value: RootId) -> Result<u32, RootedError> {
     match c.rooted_value(value) {
         Some(value) if value.as_bool().is_some() => Ok(u32::from(value.as_bool() == Some(true))),
         Some(value) if value.as_number().is_some() => Ok(quench_runtime::units::to_uint32(
@@ -86,7 +86,7 @@ fn parameter_value(c: &mut Context<'_>, value: RootId) -> Result<u32, RootedErro
 
 /// `opts.params` as the `Uint32Array` a Brotli or Zstd handle reads: each slot
 /// `ToUint32(value)`, unset slots all ones.
-fn parameters(
+pub(super) fn parameters(
     c: &mut Context<'_>,
     options: RootId,
     largest: f64,
@@ -148,7 +148,7 @@ pub(super) fn initialize_brotli(
 }
 
 /// The `pledgedSrcSize` option and the `dictionary` a zstd handle takes, `undefined` when absent.
-fn pledged_and_dictionary(
+pub(super) fn pledged_and_dictionary(
     c: &mut Context<'_>,
     options: RootId,
 ) -> Result<(RootId, RootId), RootedError> {
@@ -170,7 +170,7 @@ fn pledged_and_dictionary(
 
 /// `new Zstd(opts, mode, ...)`: `_writeState` is set after the base, as a class's
 /// `super()` must run first.
-fn initialize_zstd(
+pub(super) fn initialize_zstd(
     c: &mut Context<'_>,
     this: RootId,
     options: RootId,

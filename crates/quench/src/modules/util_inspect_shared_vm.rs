@@ -25,9 +25,11 @@ pub(crate) use errors::is_error;
 pub(crate) use formatting::{
     format, format_with_options, format_with_options_operation, inspect, stylize_operation,
 };
-pub(crate) use tables::{COLOR_ALIASES, COLORS, DEFAULT_OPTIONS, DefaultOption, PRIMORDIALS, STYLES};
-pub(crate) use text::{js_length, quote_units};
 pub(super) use properties::identifier_key;
+pub(crate) use tables::{
+    COLOR_ALIASES, COLORS, DEFAULT_OPTIONS, DefaultOption, PRIMORDIALS, STYLES,
+};
+pub(crate) use text::{js_length, quote_units};
 
 use bases::{function_base, iterator_braces, prefix, typed_array_name};
 use entries::array_length;

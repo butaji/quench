@@ -6,7 +6,8 @@ use super::stream::*;
 use super::writer_members::*;
 use super::*;
 
-/// Runs the host member `this` calls, `args` passed to it: each member belongs to one group.
+/// Runs the host member the current call names on `this`, with `args`; each member belongs
+/// to exactly one group.
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let member: Member = current(c)?;
     match member {

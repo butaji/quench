@@ -30,7 +30,6 @@ pub(crate) fn build(c: &mut Context<'_>, table: RootId) -> Done {
     build_reader_class(c, table)?;
     build_controller_class(c, table)
 }
-
 fn build_stream_class(c: &mut Context<'_>, table: RootId) -> Done {
     let stream = class(
         c,
@@ -74,7 +73,6 @@ fn install_stream_symbols(c: &mut Context<'_>, prototype: RootId) -> Done {
     }
     Ok(())
 }
-
 fn build_reader_class(c: &mut Context<'_>, table: RootId) -> Done {
     let reader = class(
         c,
@@ -87,7 +85,6 @@ fn build_reader_class(c: &mut Context<'_>, table: RootId) -> Done {
     install(c, prototype, &READER_MEMBERS)?;
     put(c, table, Brand::DefaultReader.name(), reader)
 }
-
 fn build_controller_class(c: &mut Context<'_>, table: RootId) -> Done {
     let controller = class(
         c,

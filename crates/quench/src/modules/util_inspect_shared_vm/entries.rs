@@ -2,10 +2,10 @@
 //! arrays, collections, array buffers, promises and weak collections, and the array index
 //! helpers they share.
 
-use super::*;
 use super::options::Sorted;
 use super::primitives::primitive_text;
 use super::text::{plural, push_remaining};
+use super::*;
 use crate::modules::console_shared_vm::ENTRY_INDENTATION;
 use quench_runtime::{BuiltinData, PromiseSnapshot};
 

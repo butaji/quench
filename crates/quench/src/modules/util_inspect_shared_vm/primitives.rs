@@ -1,9 +1,9 @@
 //! Primitive values' text and style (`formatPrimitive`, `formatNumber`, `formatBigInt`), the
 //! `numericSeparator` digit groups, and `stylizeWithColor`.
 
-use super::*;
 use super::options::Compact;
 use super::text::{plural, quote};
+use super::*;
 use crate::modules::console_shared_vm::{ENTRY_INDENTATION, STRING_LINE_RESERVE};
 
 /// `kMinLineWidth`: strings at most this long are never split into lines.
@@ -119,7 +119,10 @@ fn add_numeric_separator(integer: &str) -> String {
     let mut result = String::new();
     let mut index = integer.len();
     while index >= start + NUMERIC_SEPARATOR_GROUP + 1 {
-        result = format!("_{}{result}", &integer[index - NUMERIC_SEPARATOR_GROUP..index]);
+        result = format!(
+            "_{}{result}",
+            &integer[index - NUMERIC_SEPARATOR_GROUP..index]
+        );
         index -= NUMERIC_SEPARATOR_GROUP;
     }
     if index == integer.len() {
@@ -145,7 +148,11 @@ fn add_numeric_separator_end(fraction: &str) -> String {
 }
 
 /// `stylizeWithColor`: reads the current `inspect.styles` and `inspect.colors`.
-pub(super) fn stylize_with_color(c: &mut Context<'_>, text: &str, style: &str) -> Result<String, RootedError> {
+pub(super) fn stylize_with_color(
+    c: &mut Context<'_>,
+    text: &str,
+    style: &str,
+) -> Result<String, RootedError> {
     let styles = primordial(c, "styles")?;
     let style = get(c, styles, style)?;
     if type_of(c, style) == ValueType::Undefined {
