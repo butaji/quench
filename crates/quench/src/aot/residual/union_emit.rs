@@ -125,16 +125,14 @@ impl Emitter<'_, '_> {
         let held = if direct && throws.is_empty() {
             self.call_function(state, first, None, Some(object), window)?
         } else {
-            let word =
-                closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
+            let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
             self.throw_arms(pc, word, &throws)?;
             match direct {
                 true => self.call_function(state, first, None, Some(object), window)?,
                 false => self.table_call(state, table, (word, targets), (object, window))?,
             }
         };
-        self.conform(held, &self.returns_of(first), returns)
-            .map(Some)
+        self.conform(held, &self.returns_of(first), returns).map(Some)
     }
 
     /// One table call of a method call on a union (`table_dispatch`): the table's entries by the class word `word`.
@@ -151,13 +149,7 @@ impl Emitter<'_, '_> {
         let table = self.data.table(self.b, entries, self.module.pointer);
         let signature = self.b.import_signature(signature);
         let collects = self.targets_collect(targets);
-        let result = code::table_call(
-            self.b,
-            (table, lowest),
-            word,
-            (signature, collects),
-            &arguments,
-        );
+        let result = code::table_call(self.b, (table, lowest), word, (signature, collects), &arguments);
         self.reload_headers();
         self.call_held(first, &result)
     }
@@ -168,10 +160,7 @@ impl Emitter<'_, '_> {
         if classes.is_empty() {
             return Ok(());
         }
-        let arms: Vec<(u32, ir::Block)> = classes
-            .iter()
-            .map(|class| (*class, self.b.create_block()))
-            .collect();
+        let arms: Vec<(u32, ir::Block)> = classes.iter().map(|class| (*class, self.b.create_block())).collect();
         let rest = self.b.create_block();
         code::dispatch(self.b, word, &arms, rest);
         for (_, arm) in arms {
@@ -184,9 +173,7 @@ impl Emitter<'_, '_> {
 
     /// Whether a call of any of `targets` may collect (`collects`).
     fn targets_collect(&self, targets: &[Target]) -> bool {
-        targets
-            .iter()
-            .any(|target| matches!(target, Target::Call(_, function) if self.collects(*function)))
+        targets.iter().any(|target| matches!(target, Target::Call(_, function) if self.collects(*function)))
     }
 
     /// The first method, the table's module function indices (one per class from the lowest class on) and the lowest
@@ -207,28 +194,15 @@ impl Emitter<'_, '_> {
             return Ok(Some((first, vec![self.declaration_of(first)?.0], 0)));
         }
         // Every class must hold its class word: a class the union tells apart last needs none (`tag`).
-        let tagged = targets
-            .iter()
-            .all(|target| self.module.analysis.is_tagged(target.class()));
+        let tagged = targets.iter().all(|target| self.module.analysis.is_tagged(target.class()));
         if targets.len() <= POLYMORPHISM || !tagged {
             return Ok(None);
         }
-        if !calls
-            .iter()
-            .all(|(_, function)| self.alike(first, *function))
-        {
+        if !calls.iter().all(|(_, function)| self.alike(first, *function)) {
             return Ok(None);
         }
-        let lowest = calls
-            .iter()
-            .map(|(class, _)| *class)
-            .min()
-            .unwrap_or_default();
-        let highest = calls
-            .iter()
-            .map(|(class, _)| *class)
-            .max()
-            .unwrap_or_default();
+        let lowest = calls.iter().map(|(class, _)| *class).min().unwrap_or_default();
+        let highest = calls.iter().map(|(class, _)| *class).max().unwrap_or_default();
         if highest - lowest >= TABLE_SPAN || lowest >= TABLE_SPAN << 16 {
             return Ok(None);
         }
@@ -245,14 +219,9 @@ impl Emitter<'_, '_> {
         let (Ok(a), Ok(b)) = (self.callee(first), self.callee(function)) else {
             return false;
         };
-        let signatures = self.declaration_of(first).ok().map(|d| d.1)
-            == self.declaration_of(function).ok().map(|d| d.1);
+        let signatures = self.declaration_of(first).ok().map(|d| d.1) == self.declaration_of(function).ok().map(|d| d.1);
         let landing = b.throws != Val::Unset && self.handler(self.at).is_some();
-        let params = a.params.len() == b.params.len()
-            && a.params
-                .iter()
-                .zip(&b.params)
-                .all(|(x, y)| held_alike(x, y));
+        let params = a.params.len() == b.params.len() && a.params.iter().zip(&b.params).all(|(x, y)| held_alike(x, y));
         signatures
             && params
             && a.this.is_pointer() == b.this.is_pointer()

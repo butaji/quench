@@ -6,12 +6,7 @@ use super::kinds::{Analysis, FunctionKinds};
 use quench_runtime::ResidualProgram;
 
 /// The functions each function's calls may run, by function index; `None` where a call's callees are not known.
-fn callees(
-    program: &ResidualProgram,
-    analysis: &Analysis,
-    index: u32,
-    kinds: &FunctionKinds,
-) -> Option<Vec<u32>> {
+fn callees(program: &ResidualProgram, analysis: &Analysis, index: u32, kinds: &FunctionKinds) -> Option<Vec<u32>> {
     let cx = super::kinds::Context {
         program,
         bodies: &analysis.bodies,
@@ -32,11 +27,7 @@ fn callees(
 
 /// The order to emit `reached` (function indices) in: each function after the functions it calls, where no cycle
 /// joins them. Positions in `reached`.
-pub(super) fn order(
-    program: &ResidualProgram,
-    analysis: &Analysis,
-    reached: &[(u32, &FunctionKinds)],
-) -> Vec<usize> {
+pub(super) fn order(program: &ResidualProgram, analysis: &Analysis, reached: &[(u32, &FunctionKinds)]) -> Vec<usize> {
     let position = |function: u32| reached.iter().position(|(index, _)| *index == function);
     let edges: Vec<Vec<usize>> = reached
         .iter()
@@ -58,10 +49,7 @@ pub(super) fn order(
 
 /// Marks `node` seen in the bitset `seen`: whether it was not yet.
 fn first_visit(seen: &mut [u64], node: usize) -> bool {
-    let (word, bit) = (
-        node / u64::BITS as usize,
-        1u64 << (node % u64::BITS as usize),
-    );
+    let (word, bit) = (node / u64::BITS as usize, 1u64 << (node % u64::BITS as usize));
     let fresh = seen[word] & bit == 0;
     seen[word] |= bit;
     fresh

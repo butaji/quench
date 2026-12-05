@@ -40,12 +40,7 @@ pub(super) fn hull(left: &Val, right: &Val) -> Option<Val> {
         return None;
     }
     let ((a, b, z, n), (c, d, y, m)) = (interval(left)?, interval(right)?);
-    Some(Val::Real(
-        kinds::total_min(a, c),
-        kinds::total_max(b, d),
-        z || y,
-        n || m,
-    ))
+    Some(Val::Real(kinds::total_min(a, c), kinds::total_max(b, d), z || y, n || m))
 }
 
 /// `state` with each Number side of a comparison jump (`ops::bounded` decides it is one) narrowed to the interval its edge leaves it (`refine`). The
@@ -102,13 +97,11 @@ fn refine(
     }
     let zero = !matches!(kind, Val::Real(_, _, false, _));
     let nan = taken && nan;
-    Some(
-        if low == f64::NEG_INFINITY && high == f64::INFINITY && nan {
-            Val::Number
-        } else {
-            Val::Real(low, high, zero, nan)
-        },
-    )
+    Some(if low == f64::NEG_INFINITY && high == f64::INFINITY && nan {
+        Val::Number
+    } else {
+        Val::Real(low, high, zero, nan)
+    })
 }
 
 /// The interval an int32 range `+`, `-` or `*` a finite constant defines (`Val::Real`): each endpoint is the exact

@@ -1,7 +1,7 @@
 //! Which residual functions own the objects they allocate (`mark_regions`): a function whose objects none
 //! outlives its return marks the arena at entry and releases back to the mark at each return
 //! (`replay_support::arena`), or keeps an object it builds once in its frame (`Emitter::allocate`).
-use super::heap::{written_object, Facts};
+use super::heap::{Facts, written_object};
 use super::kinds::{FunctionKinds, Val};
 use quench_runtime::bytecode::{ImmediateRole, Traits, WideInstruction};
 
@@ -41,23 +41,12 @@ pub(super) fn mark_regions(
 /// Whether `instruction` makes arena memory that outlives the activation, which an arena release at the return
 /// would free under it: an error's text in a concatenation (`Emitter::error_text`), an object stored where it
 /// outlives the activation (`stored_outside`), or an object read from there (`reaches_outside`).
-fn outlives(
-    instruction: WideInstruction,
-    state: &[Val],
-    after: Option<&Option<Vec<Val>>>,
-    facts: &Facts,
-) -> bool {
+fn outlives(instruction: WideInstruction, state: &[Val], after: Option<&Option<Vec<Val>>>, facts: &Facts) -> bool {
     let failure_text = instruction.op().immediate_role() == ImmediateRole::BinaryOperator
-        && [instruction.operand_b(), instruction.operand_c()]
-            .iter()
-            .any(|operand| {
-                operand
-                    .register_index()
-                    .is_some_and(|register| state.get(usize::from(register)) == Some(&Val::Failure))
-            });
-    failure_text
-        || stored_outside(instruction, state, facts)
-        || reaches_outside(instruction, state, after, facts)
+        && [instruction.operand_b(), instruction.operand_c()].iter().any(|operand| {
+            operand.register_index().is_some_and(|register| state.get(usize::from(register)) == Some(&Val::Failure))
+        });
+    failure_text || stored_outside(instruction, state, facts) || reaches_outside(instruction, state, after, facts)
 }
 
 /// Whether `instruction` stores an object where it outlives the activation: an environment a capture writes, a

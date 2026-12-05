@@ -301,11 +301,7 @@ fn link(
 
 /// Writes each record's function addresses (a dispatch table's entries) and record addresses (the root table's
 /// starts and ends) at their offsets, as the system linker resolves them in an image file.
-fn write_addresses(
-    records: &[NativeData],
-    layout: &Layout,
-    mapping: &Mapping,
-) -> Result<(), String> {
+fn write_addresses(records: &[NativeData], layout: &Layout, mapping: &Mapping) -> Result<(), String> {
     for (record, at) in records.iter().zip(&layout.data) {
         for entry in &record.function_addresses {
             let address = layout
@@ -316,10 +312,7 @@ fn write_addresses(
             mapping.write(at + entry.offset as usize, &address.to_ne_bytes());
         }
         for entry in &record.data_addresses {
-            let target = layout
-                .data
-                .get(entry.data as usize)
-                .ok_or("a record's address of no record")?;
+            let target = layout.data.get(entry.data as usize).ok_or("a record's address of no record")?;
             let address = mapping.address(*target).wrapping_add_signed(entry.addend);
             mapping.write(at + entry.offset as usize, &address.to_ne_bytes());
         }

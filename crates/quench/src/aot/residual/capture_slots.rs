@@ -10,10 +10,7 @@ use quench_runtime::bytecode::{Traits, WideInstruction};
 impl Emitter<'_, '_> {
     /// The environment slot `instruction` reads or writes as (function, slot, links): a capture's target scope
     /// and slot, or a shared record's own local. `None` for any other row.
-    pub(super) fn env_slot(
-        &self,
-        instruction: WideInstruction,
-    ) -> Result<Option<(u32, usize, u16)>, String> {
+    pub(super) fn env_slot(&self, instruction: WideInstruction) -> Result<Option<(u32, usize, u16)>, String> {
         let traits = instruction.op().traits();
         let facts = &self.module.analysis.facts;
         if traits.has(Traits::CAPTURE_LOAD) || traits.has(Traits::CAPTURE_STORE) {
@@ -21,11 +18,7 @@ impl Emitter<'_, '_> {
             let Some(target) = scopes.last().copied() else {
                 return Err("a capture of no known environment".into());
             };
-            Ok(Some((
-                target,
-                usize::from(instruction.capture_slot()),
-                instruction.capture_depth(),
-            )))
+            Ok(Some((target, usize::from(instruction.capture_slot()), instruction.capture_depth())))
         } else if (traits.has(Traits::ENV_LOCAL_ACCESS) || traits.has(Traits::ENV_LOCAL_LOAD))
             && facts.boxed.get(self.index as usize) == Some(&true)
         {
@@ -82,10 +75,7 @@ impl Emitter<'_, '_> {
         let held = self.read(register, &value);
         match self.conform(held, &value, &slot_kind)? {
             Held::Pointer(word) => Ok(Some((register, word, Rep::Word))),
-            _ => Err(format!(
-                "a closure stored to a closure set of function {} held no word",
-                self.index
-            )),
+            _ => Err(format!("a closure stored to a closure set of function {} held no word", self.index)),
         }
     }
 }

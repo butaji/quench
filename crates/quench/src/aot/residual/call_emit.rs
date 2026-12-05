@@ -2,9 +2,9 @@
 //! arguments, as each parameter of the callee holds them, and its value, as its return holds it.
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
-use super::lower::{Edge, EDGES};
-use quench_layers::engine::closed_code::{self as code, ir};
+use super::lower::{EDGES, Edge};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
+use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::RegisterWindow;
 
 /// The values a call passes: the registers of its window, or the arguments its function was called with (a forwarding
@@ -135,12 +135,7 @@ impl Emitter<'_, '_> {
 
     /// Whether a call of `function` may collect (`collects`): it is then a safepoint.
     pub(super) fn collects(&self, function: u32) -> bool {
-        self.module
-            .collects
-            .borrow()
-            .get(function as usize)
-            .copied()
-            .unwrap_or(true)
+        self.module.collects.borrow().get(function as usize).copied().unwrap_or(true)
     }
 
     /// `function`'s index among the module's functions and its signature.
@@ -200,27 +195,14 @@ impl Emitter<'_, '_> {
     }
 
     /// The value `passed` holds at positional argument `at`, with its kind; `None` past its count (`undefined`).
-    fn passed(
-        &mut self,
-        state: &[Val],
-        passed: Passed,
-        at: usize,
-    ) -> Result<Option<(Held, Val)>, String> {
+    fn passed(&mut self, state: &[Val], passed: Passed, at: usize) -> Result<Option<(Held, Val)>, String> {
         match passed {
             Passed::Window(window) if window.count > at as u16 => {
                 let kind = kinds::register(state, window.base + at as u16)?;
-                Ok(Some((
-                    self.read(usize::from(window.base) + at, &kind),
-                    kind,
-                )))
+                Ok(Some((self.read(usize::from(window.base) + at, &kind), kind)))
             }
             Passed::Forwarded(count) if at < count => {
-                let kind = self
-                    .kinds
-                    .params
-                    .get(at)
-                    .cloned()
-                    .ok_or("an argument past the parameters")?;
+                let kind = self.kinds.params.get(at).cloned().ok_or("an argument past the parameters")?;
                 Ok(Some((self.argument_held(at)?, kind)))
             }
             _ => Ok(None),
@@ -228,22 +210,17 @@ impl Emitter<'_, '_> {
     }
 
     /// Appends the words `held` passes a parameter of kind `param` in.
-    fn push_argument(
-        &mut self,
-        arguments: &mut Vec<ir::Value>,
-        held: Held,
-        param: &Val,
-    ) -> Result<(), String> {
+    fn push_argument(&mut self, arguments: &mut Vec<ir::Value>, held: Held, param: &Val) -> Result<(), String> {
         match (held, param.held_rank()) {
-            (Held::Number(value, from), Some(rank)) => {
-                arguments.push(self.widen(value, from, rank))
-            }
+            (Held::Number(value, from), Some(rank)) => arguments.push(self.widen(value, from, rank)),
             (Held::Pointer(value) | Held::Boolean(value), None) => arguments.push(value),
             (Held::Bytes(bytes, length), None) => arguments.extend([bytes, length]),
             // `undefined` (a missing argument) is the absent word of an int32-or-absent parameter (`optional_word`).
-            (Held::Known, Some(kinds::RANK_OPTIONAL)) => {
-                arguments.push(code::constant(self.b, ir::types::I64, code::ABSENT_INT32))
-            }
+            (Held::Known, Some(kinds::RANK_OPTIONAL)) => arguments.push(code::constant(
+                self.b,
+                ir::types::I64,
+                code::ABSENT_INT32,
+            )),
             _ => return Err(format!("a parameter of {param:?} passed another kind")),
         }
         Ok(())

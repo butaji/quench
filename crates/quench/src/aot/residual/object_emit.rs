@@ -4,14 +4,14 @@
 //! index the build fixes (`ops::static_index`) with no bounds test.
 use super::emit::{Emitter, Held};
 use super::heap::{FIELD_BYTES, GROWN_CAPACITY, GROWN_VALUES, GROWN_WORDS, INLINE_VALUES};
-use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::{Edge, Key};
 use super::ops;
 use super::trails;
 use quench_layers::engine::closed::{self, ClosedPlans, ElementAt, ElementWrite, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Constant, RegisterWindow, WideInstruction};
-use quench_runtime::staged::{sealed, Allocation};
+use quench_runtime::staged::{Allocation, sealed};
 
 /// The alignment of an object in a frame slot as a power of two: a word, its fields' unit.
 const WORD_ALIGN_SHIFT: u8 = 3;
@@ -45,8 +45,7 @@ impl Emitter<'_, '_> {
                 bytes as u32,
                 WORD_ALIGN_SHIFT,
             ));
-            self.b
-                .declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
+            self.b.declare_slot_needs_stack_map(slot, bytes.div_ceil(FIELD_BYTES) as u32);
             return code::slot_address(self.b, self.module.pointer, slot);
         }
         self.arena_object(bytes, written)
@@ -74,22 +73,13 @@ impl Emitter<'_, '_> {
         let size = code::constant(self.b, pointer, cell as i64);
         let class = code::constant(self.b, pointer, class as i64);
         let bumped = self.edge_call(Edge::ArenaBump, &[size, class])[0];
-        let (have, grow, done) = (
-            self.b.create_block(),
-            self.b.create_block(),
-            self.b.create_block(),
-        );
+        let (have, grow, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
         let object = self.b.append_block_param(done, pointer);
         code::branch(self.b, bumped, have, grow);
         self.b.switch_to_block(have);
         let zero = code::constant(self.b, pointer, 0);
         for word in written..cell / FIELD_BYTES {
-            closed::field_write(
-                self.b,
-                bumped,
-                sealed::Place::word(word, sealed::Held::Word),
-                zero,
-            );
+            closed::field_write(self.b, bumped, sealed::Place::word(word, sealed::Held::Word), zero);
         }
         code::jump(self.b, done, &[bumped]);
         self.b.switch_to_block(grow);
@@ -151,16 +141,8 @@ impl Emitter<'_, '_> {
         let mut bytes = Vec::with_capacity(usize::from(count) * FIELD_BYTES);
         for index in 0..usize::from(count) {
             let element = facts.element(site, index)?;
-            let word: u64 = match (
-                self.module
-                    .program
-                    .constants
-                    .get(constant as usize + index)?,
-                element.held_rank(),
-            ) {
-                (Constant::Number(number), Some(RANK_INT32)) if kinds::is_int32(*number) => {
-                    *number as i32 as i64 as u64
-                }
+            let word: u64 = match (self.module.program.constants.get(constant as usize + index)?, element.held_rank()) {
+                (Constant::Number(number), Some(RANK_INT32)) if kinds::is_int32(*number) => *number as i32 as i64 as u64,
                 (Constant::Number(number), Some(RANK_NUMBER)) => number.to_bits(),
                 (Constant::Boolean(value), None) if *element == Val::Boolean => u64::from(*value),
                 (Constant::Null, None) if element.is_pointer() => 0,
@@ -220,12 +202,7 @@ impl Emitter<'_, '_> {
                 GROWN_CAPACITY => capacity,
                 _ => zero,
             };
-            closed::field_write(
-                self.b,
-                allocated,
-                sealed::Place::word(word, sealed::Held::Word),
-                value,
-            );
+            closed::field_write(self.b, allocated, sealed::Place::word(word, sealed::Held::Word), value);
         }
         allocated
     }
@@ -307,11 +284,7 @@ impl Emitter<'_, '_> {
             .bodies
             .literal_class(self.index, pc)
             .ok_or("an object literal at no site")?;
-        let allocated = self.allocate(
-            pc,
-            self.module.analysis.object_bytes(class),
-            self.tagged_words(class),
-        );
+        let allocated = self.allocate(pc, self.module.analysis.object_bytes(class), self.tagged_words(class));
         self.tag(allocated, class);
         Ok(allocated)
     }
@@ -350,11 +323,7 @@ impl Emitter<'_, '_> {
                     .bodies
                     .literal_class(self.index, pc)
                     .ok_or("an object literal at no site")?;
-                let allocated = self.allocate(
-                    pc,
-                    self.module.analysis.object_bytes(class),
-                    self.tagged_words(class),
-                );
+                let allocated = self.allocate(pc, self.module.analysis.object_bytes(class), self.tagged_words(class));
                 self.tag(allocated, class);
                 let (site, values) =
                     super::heap::object_literal(instruction).ok_or("no object literal")?;
@@ -494,15 +463,8 @@ impl Emitter<'_, '_> {
             return Self::at_key(element, through);
         };
         let words = i32::try_from(FIELD_BYTES).unwrap_or(i32::MAX);
-        match constant
-            .checked_mul(words)
-            .and_then(|bytes| element.offset.checked_add(bytes))
-        {
-            Some(offset) => ElementAt::Offset {
-                element: sealed::Place { offset, ..element },
-                key,
-                through,
-            },
+        match constant.checked_mul(words).and_then(|bytes| element.offset.checked_add(bytes)) {
+            Some(offset) => ElementAt::Offset { element: sealed::Place { offset, ..element }, key, through },
             None => Self::at_key(element, through),
         }
     }
@@ -517,11 +479,7 @@ impl Emitter<'_, '_> {
 
     /// The variable the element an indexed read of the literal at `site` names stays in (`element_key`), where the
     /// build fixes the index (`ops::static_index`); `None` where it does not, or the element has no variable.
-    fn held_element(
-        &mut self,
-        instruction: WideInstruction,
-        site: (u32, u32),
-    ) -> Result<Option<ElementAt>, String> {
+    fn held_element(&mut self, instruction: WideInstruction, site: (u32, u32)) -> Result<Option<ElementAt>, String> {
         let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
             return Ok(None);
         };
@@ -536,10 +494,7 @@ impl Emitter<'_, '_> {
             Some(rank) => Held::Number(self.b.use_var(var), rank),
             None => Held::Pointer(self.b.use_var(var)),
         });
-        Ok(Some(ElementAt::Known(
-            rep.0.ok_or("an element of no word")?,
-            rep.1,
-        )))
+        Ok(Some(ElementAt::Known(rep.0.ok_or("an element of no word")?, rep.1)))
     }
 
     /// Whether no path from the instruction at `pc` comes back to it.
@@ -576,19 +531,12 @@ impl Emitter<'_, '_> {
         }
         let (site, shared) = match kinds::operand(&self.context(), state, instruction.operand_b()) {
             Ok(Val::Array(function, pc)) => ((function, pc), false),
-            Ok(Val::Arrays(sites)) => (
-                super::union::union_site(&self.module.analysis.facts, &sites)?,
-                true,
-            ),
+            Ok(Val::Arrays(sites)) => (super::union::union_site(&self.module.analysis.facts, &sites)?, true),
             _ => return self.argument_plan(at, state, instruction),
         };
         let (function, pc) = site;
         if shared && !self.guarded(at) {
-            let key = kinds::index_kind(kinds::operand(
-                &self.context(),
-                state,
-                instruction.operand_c(),
-            )?);
+            let key = kinds::index_kind(kinds::operand(&self.context(), state, instruction.operand_c())?);
             return match key {
                 Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_) => {
                     self.unbounded_element_plan(at, instruction, site, &key)
@@ -600,15 +548,7 @@ impl Emitter<'_, '_> {
         let bounded = self.guarded(at)
             || instruction.operand_c().register_index().is_some_and(|key| {
                 let holder = super::ops::holder(&self.context(), at, instruction.register_b());
-                trails::in_bounds(
-                    state,
-                    &self.kinds.relations[at],
-                    key,
-                    kinds::Bound {
-                        site: (function, pc),
-                        holder,
-                    },
-                )
+                trails::in_bounds(state, &self.kinds.relations[at], key, kinds::Bound { site: (function, pc), holder })
             });
         // A key that is an int32 in the literal's bounds or absent reads its element or `undefined` (`Val::Optional`).
         if let Ok(key @ Val::Optional(range, _)) =
@@ -617,8 +557,7 @@ impl Emitter<'_, '_> {
             return self.optional_element_plan(at, instruction, (function, pc), (&key, range));
         }
         // A Number key, or a growing array's int32 key no comparison bounded, is tested (`ops::element`).
-        match kinds::operand(&self.context(), state, instruction.operand_c()).map(kinds::index_kind)
-        {
+        match kinds::operand(&self.context(), state, instruction.operand_c()).map(kinds::index_kind) {
             Ok(key @ (Val::Number | Val::Real(..) | Val::Integer(_))) => {
                 return self.unbounded_element_plan(at, instruction, (function, pc), &key);
             }
@@ -636,10 +575,7 @@ impl Emitter<'_, '_> {
         // A fixed literal's element at an index the build fixes stays in its variable, guarded or not.
         if self.module.analysis.facts.grown((function, pc)).is_none() {
             if let Some(at) = self.held_element(instruction, (function, pc))? {
-                return Ok(ClosedPlans {
-                    element_read: Some(at),
-                    ..ClosedPlans::default()
-                });
+                return Ok(ClosedPlans { element_read: Some(at), ..ClosedPlans::default() });
             }
         }
         // An index a comparison bounded below the array's length reads one of its values, with no test: a fixed
@@ -649,12 +585,7 @@ impl Emitter<'_, '_> {
             let element = place(0, &self.module.analysis.facts.values(site))?;
             let at = match self.module.analysis.facts.grown(site) {
                 Some(_) => {
-                    let array = usize::from(
-                        instruction
-                            .operand_b()
-                            .register_index()
-                            .ok_or("an array of no register")?,
-                    );
+                    let array = usize::from(instruction.operand_b().register_index().ok_or("an array of no register")?);
                     let values = self.grown_values(array);
                     self.indexed_at(at, instruction, element, Some(values))
                 }
@@ -732,10 +663,7 @@ impl Emitter<'_, '_> {
         let Held::Number(word, RANK_OPTIONAL) = self.read(slot, key) else {
             return Err("an absent key of no int32-or-absent word".into());
         };
-        let (index, present) = (
-            code::truncated(self.b, word),
-            code::optional_present(self.b, word),
-        );
+        let (index, present) = (code::truncated(self.b, word), code::optional_present(self.b, word));
         Ok(ClosedPlans {
             element_read: Some(ElementAt::Optional {
                 element: place(0, &element)?,
@@ -766,12 +694,7 @@ impl Emitter<'_, '_> {
         let absent = self.absent_hole(&element, &result)?.ok_or_else(|| {
             format!("an element of {element:?} read as {result:?} past the literal")
         })?;
-        let array = usize::from(
-            instruction
-                .operand_b()
-                .register_index()
-                .ok_or("an array of no register")?,
-        );
+        let array = usize::from(instruction.operand_b().register_index().ok_or("an array of no register")?);
         // A literal's length is its count, Static; a growing array's, its header's length word.
         let length = match (grown, fixed) {
             (false, Some(length)) => code::constant(self.b, ir::types::I32, length as i64),
@@ -807,9 +730,7 @@ impl Emitter<'_, '_> {
             )),
             // An int32-or-absent element's hole is its absent word, a binary64's NaN: the result holds it as the
             // element does.
-            Val::Optional(..) | Val::NumberOptional(_)
-                if element.held_rank() == result.held_rank() =>
-            {
+            Val::Optional(..) | Val::NumberOptional(_) if element.held_rank() == result.held_rank() => {
                 Some(absent_word(element)?)
             }
             _ => None,
@@ -828,9 +749,7 @@ impl Emitter<'_, '_> {
         length: ir::Value,
     ) -> Result<(ir::Value, ir::Value), String> {
         Ok(match (self.read(slot, key), grown) {
-            (Held::Number(number, super::kinds::RANK_NUMBER), _)
-                if matches!(key, Val::Integer(_)) =>
-            {
+            (Held::Number(number, super::kinds::RANK_NUMBER), _) if matches!(key, Val::Integer(_)) => {
                 code::integer_index(self.b, number, length)
             }
             (Held::Number(number, super::kinds::RANK_INT32), true) => {
@@ -860,10 +779,7 @@ impl Emitter<'_, '_> {
     ) -> Result<ClosedPlans, String> {
         let (site, shared) = match kinds::register(state, instruction.register_b())? {
             Val::Array(function, pc) => ((function, pc), false),
-            Val::Arrays(sites) => (
-                super::union::union_site(&self.module.analysis.facts, &sites)?,
-                true,
-            ),
+            Val::Arrays(sites) => (super::union::union_site(&self.module.analysis.facts, &sites)?, true),
             _ => return Err("an element store into no array literal".into()),
         };
         let element = self.module.analysis.facts.values(site);
@@ -914,19 +830,8 @@ impl Emitter<'_, '_> {
         (site, shared): ((u32, u32), bool),
         element: &Val,
     ) -> Result<Option<closed::ElementGrow>, String> {
-        let array = kinds::Bound {
-            site,
-            holder: super::ops::holder(&self.context(), at, instruction.register_b()),
-        };
-        if self.guarded(at)
-            || (!shared
-                && trails::in_bounds(
-                    state,
-                    &self.kinds.relations[at],
-                    instruction.register_c(),
-                    array,
-                ))
-        {
+        let array = kinds::Bound { site, holder: super::ops::holder(&self.context(), at, instruction.register_b()) };
+        if self.guarded(at) || (!shared && trails::in_bounds(state, &self.kinds.relations[at], instruction.register_c(), array)) {
             return Ok(None);
         }
         let array = kinds::register(state, instruction.register_b())?;
@@ -937,9 +842,7 @@ impl Emitter<'_, '_> {
         // The 64-bit key: an int32 sign-extended, an `Integer` (a binary64 integer) converted exactly.
         let key = match (self.read(usize::from(instruction.register_c()), &key), &key) {
             (Held::Number(key, RANK_INT32), _) => code::sign_extended(self.b, key),
-            (Held::Number(key, super::kinds::RANK_NUMBER), Val::Integer(_)) => {
-                code::integer_key(self.b, key)
-            }
+            (Held::Number(key, super::kinds::RANK_NUMBER), Val::Integer(_)) => code::integer_key(self.b, key),
             _ => return Err("an element store at no int32 or Integer key".into()),
         };
         let absent = self.hole_word(element)?;

@@ -3,12 +3,10 @@
 //! constructor and later stores write, in the order of their first store, each a word of the
 //! kind joined over every store to it. A function that hands no object to its caller owns the
 //! objects it allocates, which die when it returns (`mark_regions`).
-use super::kinds::{operand, register, Call, Context, Intrinsic, Val};
+use super::kinds::{Call, Context, Intrinsic, Val, operand, register};
 use super::trails::{self, LeTable};
 use oxc_ast::ast::BinaryOperator as B;
-use quench_runtime::bytecode::{
-    ConstructArguments, Operand, RegisterWindow, Traits, WideInstruction,
-};
+use quench_runtime::bytecode::{ConstructArguments, Operand, RegisterWindow, Traits, WideInstruction};
 use quench_runtime::typed_ir::IntRange;
 use std::borrow::Cow;
 
@@ -244,25 +242,16 @@ impl Facts {
     /// a literal, `C.prototype = { m: function () {} }`) holds its own fields first: a closure there is the method.
     pub(super) fn method(&self, class: u32, atom: u32) -> Option<&Val> {
         self.find_link(class, |at, object| {
-            let own = object
-                .then(|| self.field(at, atom))
-                .flatten()
-                .map(|(_, kind)| kind);
-            own.filter(|kind| matches!(kind, Val::Closure(_)))
-                .or_else(|| {
-                    self.methods
-                        .get(at as usize)?
-                        .iter()
-                        .find(|(method, _)| *method == atom)
-                        .map(|(_, kind)| kind)
-                })
+            let own = object.then(|| self.field(at, atom)).flatten().map(|(_, kind)| kind);
+            own.filter(|kind| matches!(kind, Val::Closure(_))).or_else(|| {
+                self.methods.get(at as usize)?.iter().find(|(method, _)| *method == atom).map(|(_, kind)| kind)
+            })
         })
     }
 
     /// Whether a link of `class`'s prototype chain holds field `atom` (`field`), which an object of `class` reads.
     pub(super) fn inherits_field(&self, class: u32, atom: u32) -> bool {
-        self.find_link(class, |at, _| self.field(at, atom))
-            .is_some()
+        self.find_link(class, |at, _| self.field(at, atom)).is_some()
     }
 
     /// The first link of `class`'s prototype chain `find` answers for: each link is a prototype (`prototype`), then the
@@ -540,9 +529,7 @@ pub(super) fn called_out(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts)
     // A call may pop any array a `pop` shrinks (`Facts::popped`): no bound of one holds past it.
     for kind in state.iter_mut() {
         let holder = match kind {
-            Val::Below(bound, _) | Val::Length(bound) if facts.popped.contains(&bound.site) => {
-                bound.holder
-            }
+            Val::Below(bound, _) | Val::Length(bound) if facts.popped.contains(&bound.site) => bound.holder,
             _ => continue,
         };
         super::kinds::unbind(std::slice::from_mut(kind), usize::from(holder));
@@ -741,9 +728,7 @@ pub(super) fn construct(
             }
             return Ok(Val::Array(site.0, site.1));
         }
-        Val::Constructor(intrinsic) if ERRORS.contains(&intrinsic) => {
-            return failure(state, window)
-        }
+        Val::Constructor(intrinsic) if ERRORS.contains(&intrinsic) => return failure(state, window),
         Val::Constructor(Intrinsic::Object) if window.count == 0 => {
             return cx
                 .bodies
@@ -766,11 +751,7 @@ pub(super) fn construct(
 }
 
 /// The error constructors whose record the residual builds (`Emitter::failure`).
-pub(super) const ERRORS: [Intrinsic; 3] = [
-    Intrinsic::Error,
-    Intrinsic::TypeError,
-    Intrinsic::RangeError,
-];
+pub(super) const ERRORS: [Intrinsic; 3] = [Intrinsic::Error, Intrinsic::TypeError, Intrinsic::RangeError];
 
 /// `new Error(message)`, and `Error(message)`, which constructs as `new` does (ECMA-262 §20.5.1.1): an error record
 /// whose message is the message's text (`Emitter::failure`).
@@ -984,10 +965,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         },
         // An array literal's length, and its `push`, a Static method of the array.
         Val::Array(function, pc) => match cx.program.atoms.get(atom as usize) {
-            Some("length") => Ok(Val::Length(super::kinds::Bound {
-                site: (*function, *pc),
-                holder: super::kinds::UNHELD,
-            })),
+            Some("length") => Ok(Val::Length(super::kinds::Bound { site: (*function, *pc), holder: super::kinds::UNHELD })),
             Some("push") => Ok(Val::Push((*function, *pc))),
             Some("pop") => Ok(Val::Pop((*function, *pc))),
             Some("join") => Ok(Val::Join((*function, *pc))),
@@ -1055,10 +1033,7 @@ pub(super) fn store_element(
         Val::Unset => return Ok(()),
         other => return Err(format!("an element store into {other:?}")),
     };
-    let array = super::kinds::Bound {
-        site,
-        holder: super::ops::holder(cx, pc, instruction.register_b()),
-    };
+    let array = super::kinds::Bound { site, holder: super::ops::holder(cx, pc, instruction.register_b()) };
     // A store into a growing array (or a literal of no elements, which a store grows as a push does) joins its value
     // into the array's values; at a key no comparison bounded below its length, it may land past the end, whose edge
     // grows the array with holes (`Edge::ArrayReserve`), each `undefined`.
@@ -1399,11 +1374,7 @@ fn null_narrowed<'s>(
                 );
             }
             (Val::Ref(class), _) => {
-                let kind = if not_null {
-                    Val::Object(*class)
-                } else {
-                    Val::Null
-                };
+                let kind = if not_null { Val::Object(*class) } else { Val::Null };
                 state = with_kind(state, usize::from(side.register_index()?), kind);
             }
             _ => {}
@@ -1421,3 +1392,4 @@ fn with_kind<'s>(state: Cow<'s, [Val]>, slot: usize, kind: Val) -> Cow<'s, [Val]
     owned[slot] = kind;
     Cow::Owned(owned)
 }
+

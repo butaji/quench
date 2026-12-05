@@ -3,10 +3,11 @@
 //! Moves, constants, jumps and returns are the staged rows run over these homes (`closed::step`); the
 //! residual keeps only where each register lives and realizes the control a row ends in.
 use super::emit::{Emitter, Held};
-use super::heap::{GROWN_LENGTH, GROWN_VALUES};
-use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
-use super::lower::{Key, Variables};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::ops;
+use super::heap::{GROWN_LENGTH, GROWN_VALUES};
+use super::lower::{Key, Variables};
+use quench_runtime::staged::{meaning, sealed};
 use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
 use quench_layers::engine::closed_code::{
     self as code,
@@ -15,7 +16,6 @@ use quench_layers::engine::closed_code::{
 };
 use quench_runtime::bytecode::{Constant, Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
-use quench_runtime::staged::{meaning, sealed};
 
 /// `undefined`'s word among objects (`Val::Nullish`, an array's hole); a loose read (`loosely`) takes it as `null`'s.
 pub(super) use code::UNDEFINED_WORD;
@@ -46,23 +46,12 @@ fn binary_operator_of(instruction: WideInstruction) -> Option<u32> {
 
 /// The value of a register a fast copy reads at its stepped value (`loop_step::StepRead`): the counter's int32 plus the
 /// register's offset from it at this read. An int kind only, so the value is the register's int32 whole.
-fn stepped_read(
-    b: &mut FunctionBuilder<'_>,
-    vars: &mut Variables,
-    slot: usize,
-    kind: &Val,
-) -> Option<Held> {
+fn stepped_read(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, kind: &Val) -> Option<Held> {
     if !matches!(kind, Val::Int(_)) {
         return None;
     }
-    let step = *vars
-        .steps
-        .iter()
-        .find(|step| usize::from(step.slot) == slot)?;
-    Some(Held::Number(
-        counter_offset(b, vars, step.counter, step.rel, step.adjust),
-        RANK_INT32,
-    ))
+    let step = *vars.steps.iter().find(|step| usize::from(step.slot) == slot)?;
+    Some(Held::Number(counter_offset(b, vars, step.counter, step.rel, step.adjust), RANK_INT32))
 }
 
 /// The int32 `counter` (read here) plus `rel` (an int64) plus `adjust`: the value of a stepped register (`loop_step`),
@@ -193,12 +182,7 @@ fn def(b: &mut FunctionBuilder<'_>, vars: &mut Variables, key: Key, value: ir::V
 }
 
 /// Defines the header of the growing array `record` held in frame slot `slot`: its length word and values pointer.
-fn define_header(
-    b: &mut FunctionBuilder<'_>,
-    vars: &mut Variables,
-    slot: usize,
-    record: ir::Value,
-) {
+fn define_header(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, record: ir::Value) {
     let length = closed::field_read(
         b,
         record,
@@ -416,21 +400,13 @@ impl Homes for Registers<'_> {
 }
 
 /// The length word of the growing array in frame slot `slot`, from its header.
-pub(super) fn grown_length_of(
-    b: &mut FunctionBuilder<'_>,
-    vars: &mut Variables,
-    slot: usize,
-) -> ir::Value {
+pub(super) fn grown_length_of(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize) -> ir::Value {
     let var = vars.get(b, Key::GrownLength(slot));
     b.use_var(var)
 }
 
 /// The values pointer of the growing array in frame slot `slot`, from its header.
-pub(super) fn grown_values_of(
-    b: &mut FunctionBuilder<'_>,
-    vars: &mut Variables,
-    slot: usize,
-) -> ir::Value {
+pub(super) fn grown_values_of(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize) -> ir::Value {
     let var = vars.get(b, Key::GrownValues(slot));
     b.use_var(var)
 }
@@ -479,10 +455,7 @@ impl Emitter<'_, '_> {
         // A capture store into a slot every store fills with a whole value (`SlotAt::Known`, `heap_emit::slot_plan`)
         // writes nothing at run time: its reads fold to that value, and the value is no word to hold.
         if matches!(plans.slot, Some(closed::SlotAt::Known))
-            && instruction
-                .op()
-                .traits()
-                .has(quench_runtime::bytecode::Traits::CAPTURE_STORE)
+            && instruction.op().traits().has(quench_runtime::bytecode::Traits::CAPTURE_STORE)
         {
             return self.jump(pc, pc + 1).map(|()| true);
         }
@@ -523,12 +496,7 @@ impl Emitter<'_, '_> {
                     let var = self.vars.get(self.b, Key::Field(atom));
                     self.b.def_var(var, word);
                 }
-                _ => {
-                    return Err(format!(
-                        "a field store of function {} pc {pc} with no pointer word",
-                        self.index
-                    ))
-                }
+                _ => return Err(format!("a field store of function {} pc {pc} with no pointer word", self.index)),
             }
         }
         match stepped {
@@ -536,9 +504,7 @@ impl Emitter<'_, '_> {
             Some(Stepped::Value) if returning => self
                 .returned(&after, instruction.result_register())
                 .map(|()| true),
-            Some(Stepped::Value) => self
-                .value_flow(pc, instruction.defined_register())
-                .map(|()| true),
+            Some(Stepped::Value) => self.value_flow(pc, instruction.defined_register()).map(|()| true),
             Some(Stepped::Control(flow)) => self.flow(pc, state, instruction, flow).map(|()| true),
             Some(Stepped::Call(site)) => {
                 let held = self.called(pc, state, instruction, site)?;
@@ -659,13 +625,9 @@ impl Emitter<'_, '_> {
         self.code.iter().enumerate().any(|(pc, instruction)| {
             let mut enters = false;
             if pc != from && self.kinds.states[pc].is_some() {
-                quench_runtime::bytecode::for_each_instruction_successor(
-                    pc,
-                    *instruction,
-                    |next| {
-                        enters |= next == to;
-                    },
-                );
+                quench_runtime::bytecode::for_each_instruction_successor(pc, *instruction, |next| {
+                    enters |= next == to;
+                });
             }
             enters
         })
