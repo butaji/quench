@@ -88,6 +88,16 @@ struct SharedUndefined {
     used: bool,
 }
 
+impl SharedUndefined {
+    /// The shared `undefined` register at `register`, not yet read by any call.
+    fn unused(register: Register) -> Self {
+        Self {
+            register,
+            used: false,
+        }
+    }
+}
+
 /// A for-in loop whose body is being compiled (`FunctionCompiler::enumerations`).
 pub(super) struct Enumeration {
     pub(super) object: String,
@@ -215,18 +225,19 @@ fn promoted_local_registers(
     local_registers
 }
 
-/// The local slot of each local name, its position in `locals`; a function past the slot limit is rejected.
-fn local_slot_map(owner: &mut Compiler<'_>, locals: &[Atom]) -> Rc<FxHashMap<Atom, u16>> {
+/// Rejects a function whose locals do not fit the local-slot limit.
+fn reject_past_slot_limit(owner: &mut Compiler<'_>, locals: &[Atom]) {
     if locals.len() > usize::from(u16::MAX) {
         owner.reject(Span::default(), "function exceeds the local-slot limit");
     }
-    Rc::new(
-        locals
-            .iter()
-            .enumerate()
-            .map(|(slot, atom)| (*atom, slot as u16))
-            .collect(),
-    )
+}
+
+/// The `(local, slot)` pairs of `locals`: each local's slot is its position.
+fn local_slot_entries(locals: &[Atom]) -> impl Iterator<Item = (Atom, u16)> + '_ {
+    locals
+        .iter()
+        .enumerate()
+        .map(|(slot, atom)| (*atom, slot as u16))
 }
 
 impl<'a, 'b> FunctionCompiler<'a, 'b> {
@@ -246,7 +257,8 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         promoted_local_slots: &[u16],
         clobbered_local_slots: &[u16],
     ) -> Self {
-        let local_slots = local_slot_map(owner, &locals);
+        reject_past_slot_limit(owner, &locals);
+        let local_slots = Rc::new(local_slot_entries(&locals).collect());
         let local_registers = promoted_local_registers(owner, locals.len(), promoted_local_slots);
         let mut clobbered_locals = vec![false; locals.len()];
         for &slot in clobbered_local_slots {
@@ -273,10 +285,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             enumerations: Vec::new(),
             last_operand: false,
             temporary_floor: local_register_count,
-            shared_undefined: SharedUndefined {
-                register: shared_undefined,
-                used: false,
-            },
+            shared_undefined: SharedUndefined::unused(shared_undefined),
             function_scope,
             annex_b_collisions,
             scopes,

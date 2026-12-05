@@ -8,9 +8,11 @@ mod tokens;
 mod usage;
 #[path = "util_parse_args_shared_vm/validation.rs"]
 mod validation;
+#[path = "util_parse_args_shared_vm/collect.rs"]
+mod collect;
 
+use collect::collect_tokens;
 use tokens::tokenize;
-use usage::{check_ambiguous, check_usage, store_option, unexpected_positional};
 use validation::{validate_array, validate_boolean, validate_object, validate_options};
 
 /// The characters of `--`, the prefix of a long option.
@@ -321,14 +323,8 @@ fn read_settings(
     } else {
         args
     };
-    let yes = c.boolean(true);
-    let strict = config_value(c, op, config, "strict", yes)?;
-    let strict_truthy = c.truthy_rooted(strict)?;
-    let default_positionals = c.boolean(!strict_truthy);
-    let allow_positionals = config_value(c, op, config, "allowPositionals", default_positionals)?;
-    let no = c.boolean(false);
-    let tokens_requested = config_value(c, op, config, "tokens", no)?;
-    let allow_negative = config_value(c, op, config, "allowNegative", no)?;
+    let (strict, allow_positionals, tokens_requested, allow_negative) =
+        read_flags(c, op, config)?;
     let options = op.named(c, config, "options")?;
     let options = if is_nullish(c, options) {
         c.null_object_rooted()?
@@ -339,23 +335,33 @@ fn read_settings(
     Ok(Settings {
         args,
         options,
-        strict: validate_boolean(c, strict, &"strict".encode_utf16().collect::<Vec<_>>())?,
-        allow_positionals: validate_boolean(
-            c,
-            allow_positionals,
-            &"allowPositionals".encode_utf16().collect::<Vec<_>>(),
-        )?,
-        tokens_requested: validate_boolean(
-            c,
-            tokens_requested,
-            &"tokens".encode_utf16().collect::<Vec<_>>(),
-        )?,
-        allow_negative: validate_boolean(
-            c,
-            allow_negative,
-            &"allowNegative".encode_utf16().collect::<Vec<_>>(),
-        )?,
+        strict: validated_flag(c, strict, "strict")?,
+        allow_positionals: validated_flag(c, allow_positionals, "allowPositionals")?,
+        tokens_requested: validated_flag(c, tokens_requested, "tokens")?,
+        allow_negative: validated_flag(c, allow_negative, "allowNegative")?,
     })
+}
+
+/// The config's flags, read in `parseArgs`' order; `allowPositionals` defaults to `!strict`.
+fn read_flags(
+    c: &mut Context<'_>,
+    op: Operations,
+    config: RootId,
+) -> Result<(RootId, RootId, RootId, RootId), RootedError> {
+    let yes = c.boolean(true);
+    let strict = config_value(c, op, config, "strict", yes)?;
+    let strict_truthy = c.truthy_rooted(strict)?;
+    let default_positionals = c.boolean(!strict_truthy);
+    let allow_positionals = config_value(c, op, config, "allowPositionals", default_positionals)?;
+    let no = c.boolean(false);
+    let tokens_requested = config_value(c, op, config, "tokens", no)?;
+    let allow_negative = config_value(c, op, config, "allowNegative", no)?;
+    Ok((strict, allow_positionals, tokens_requested, allow_negative))
+}
+
+/// A flag value that must be a boolean, named `name` in the error.
+fn validated_flag(c: &mut Context<'_>, value: RootId, name: &str) -> Result<bool, RootedError> {
+    validate_boolean(c, value, &name.encode_utf16().collect::<Vec<_>>())
 }
 
 pub(crate) fn parse(
@@ -383,55 +389,6 @@ pub(crate) fn parse(
     collect_tokens(c, op, &settings, tokens, values, positionals)?;
     apply_defaults(c, op, settings.options, values)?;
     Ok(result)
-}
-
-/// Each token in order: options are checked (when strict) and stored, positionals collected.
-fn collect_tokens(
-    c: &mut Context<'_>,
-    op: Operations,
-    settings: &Settings,
-    tokens: RootId,
-    values: RootId,
-    positionals: RootId,
-) -> Result<(), RootedError> {
-    let length = get(c, tokens, "length")?;
-    let length = c.to_number(length)? as usize;
-    for index in 0..length {
-        let key = c.string_rooted(&index.to_string());
-        if !c.has_property_rooted(tokens, key)? {
-            continue;
-        }
-        let token = c.get_property_rooted(tokens, key)?;
-        let kind = get(c, token, "kind")?;
-        if text_is(c, kind, "option")? {
-            if settings.strict {
-                check_usage(
-                    c,
-                    op,
-                    settings.options,
-                    token,
-                    settings.allow_negative,
-                    settings.allow_positionals,
-                )?;
-                check_ambiguous(c, op, token)?;
-            }
-            store_option(
-                c,
-                op,
-                token,
-                settings.options,
-                values,
-                settings.allow_negative,
-            )?;
-        } else if text_is(c, kind, "positional")? {
-            if !settings.allow_positionals {
-                return Err(unexpected_positional(c, token)?);
-            }
-            let value = get(c, token, "value")?;
-            op.push(c, positionals, value)?;
-        }
-    }
-    Ok(())
 }
 
 /// Each option's `default` for a name no argument gave a value (`__proto__` excepted).

@@ -22,22 +22,6 @@ pub(super) fn closure_reads_of(
     names_private_members: bool,
 ) -> Option<std::rc::Rc<crate::bytecode::ClosureReads>> {
     (facts.len() == functions.len()).then(|| {
-        let initializers: Vec<capture_layout::InstanceInitializer> = functions
-            .iter()
-            .enumerate()
-            .map(|(id, function)| match function {
-                Some(function) => {
-                    capture_layout::InstanceInitializer::Known(function.instance_initializer())
-                }
-                None if released
-                    .get(&id)
-                    .is_some_and(|released| released.header.is_class_constructor) =>
-                {
-                    capture_layout::InstanceInitializer::Unknown
-                }
-                None => capture_layout::InstanceInitializer::Known(None),
-            })
-            .collect();
         // A function without an entry reads as dynamic (`closure_reads`): an empty table marks
         // every scope.
         let dynamic_scopes: &[bool] = if names_private_members {
@@ -48,9 +32,34 @@ pub(super) fn closure_reads_of(
         std::rc::Rc::new(capture_layout::closure_reads(
             facts,
             dynamic_scopes,
-            &initializers,
+            &instance_initializers(functions, |id| {
+                released
+                    .get(&id)
+                    .is_some_and(|released| released.header.is_class_constructor)
+            }),
         ))
     })
+}
+
+/// Each function's instance initializer; a released class constructor's is unknown, its record
+/// not being at hand (`is_released_class_constructor`).
+fn instance_initializers(
+    functions: &[Option<BcFunction>],
+    is_released_class_constructor: impl Fn(usize) -> bool,
+) -> Vec<capture_layout::InstanceInitializer> {
+    functions
+        .iter()
+        .enumerate()
+        .map(|(id, function)| match function {
+            Some(function) => {
+                capture_layout::InstanceInitializer::Known(function.instance_initializer())
+            }
+            None if is_released_class_constructor(id) => {
+                capture_layout::InstanceInitializer::Unknown
+            }
+            None => capture_layout::InstanceInitializer::Known(None),
+        })
+        .collect()
 }
 
 /// Whether a dynamic function's or an eval's parsed tree has the shape its `expected_shape` requires.

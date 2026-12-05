@@ -25,13 +25,7 @@ pub(super) fn validate(suite: &Path, dir: &Path) -> BTreeMap<String, String> {
     checks
 }
 
-fn check_response(
-    suite: &Path,
-    dir: &Path,
-    name: &str,
-    path: &str,
-    expected: &str,
-) -> Result<()> {
+fn check_response(suite: &Path, dir: &Path, name: &str, path: &str, expected: &str) -> Result<()> {
     let headers = dir.join(format!("{name}.headers"));
     let body = dir.join(format!("{name}.body"));
     curl(suite, path, name == "body", &headers, &body)?;
@@ -75,7 +69,10 @@ fn check_video_body(suite: &Path, body: &Path) -> Result<()> {
     let size = fs::metadata(body)?.len();
     fs::remove_file(body)?;
     if actual != expected {
-        return Err(format!("streamed video mismatch: received {size} bytes, hash {actual}, expected {expected}").into());
+        return Err(format!(
+            "streamed video mismatch: received {size} bytes, hash {actual}, expected {expected}"
+        )
+        .into());
     }
     Ok(())
 }

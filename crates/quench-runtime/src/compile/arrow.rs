@@ -231,7 +231,6 @@ impl Compiler<'_> {
         }
         (names.len(), locals, parameter_atoms)
     }
-
 }
 
 /// Emits an arrow's body into `function`: its statements then an `undefined` return, or the

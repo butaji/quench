@@ -2,7 +2,7 @@
 //! composition once, and the record spaces and property arenas are read off the heap at the end.
 use super::*;
 use crate::heap::{
-    ArrayObject, EnvironmentRecord, FreeSlotBitmap, Object, SparseElements, Slot, WasmGcRecord,
+    ArrayObject, EnvironmentRecord, FreeSlotBitmap, Object, Slot, SparseElements, WasmGcRecord,
 };
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 use crate::vm::wtf16::JsString;
@@ -102,11 +102,15 @@ impl LiveCensus {
         let kind = heap.live_cell_kind(identity, cell);
         self.composition.cell_counts[kind] += 1;
         let variant_name = heap.live_cell_variant_name(identity, cell);
-        *self.cell_variant_counts.entry(variant_name).or_insert(0usize) += 1;
+        *self
+            .cell_variant_counts
+            .entry(variant_name)
+            .or_insert(0usize) += 1;
         if let Some(object) = object_record.or_else(|| heap.object(identity)) {
             self.count_object_header(heap, object);
         }
-        let payload = live_payload_bytes(heap, identity, &flags, object_record, array, cell, string);
+        let payload =
+            live_payload_bytes(heap, identity, &flags, object_record, array, cell, string);
         self.count_storage(payload, string, array, cell);
     }
 
@@ -122,14 +126,26 @@ impl LiveCensus {
         let width = heap.properties.len(object.properties());
         self.composition.object_headers += 1;
         self.composition.embedded_object_headers += 1;
-        add_at_width(&mut self.composition.object_property_counts_by_width, width, 1);
+        add_at_width(
+            &mut self.composition.object_property_counts_by_width,
+            width,
+            1,
+        );
         if !object.properties().has_inline_property_storage() {
             let (used, capacity) = heap.properties.vector_stats(object.properties());
             let composition = &mut self.composition;
             composition.live_property_used_values += used;
             composition.live_property_capacity_values += capacity;
-            add_at_width(&mut composition.live_property_used_values_by_width, width, used);
-            add_at_width(&mut composition.live_property_capacity_values_by_width, width, capacity);
+            add_at_width(
+                &mut composition.live_property_used_values_by_width,
+                width,
+                used,
+            );
+            add_at_width(
+                &mut composition.live_property_capacity_values_by_width,
+                width,
+                capacity,
+            );
         }
     }
 
@@ -203,9 +219,8 @@ impl LiveCensus {
             + composition.dense_array_elements_bytes
             + composition.dense_array_headers_bytes
             + composition.string_buffers_bytes;
-        composition.inline_property_attribution_bytes = composition.embedded_object_headers
-            * INLINE_PROPERTY_COUNT
-            * size_of::<Value>();
+        composition.inline_property_attribution_bytes =
+            composition.embedded_object_headers * INLINE_PROPERTY_COUNT * size_of::<Value>();
         composition.profile_instrumentation_bytes = profile_instrumentation_bytes(heap);
         set_record_spaces(heap, &mut composition);
         set_property_and_sidecar_bytes(heap, &mut composition);
@@ -262,7 +277,8 @@ fn live_payload_bytes(
         heap.promise(identity)
             .map_or(0, |promise| promise.object.allocated_extra_bytes())
     } else if flags.wasm_gc {
-        heap.wasm_gc(identity).map_or(0, WasmGcRecord::allocated_bytes)
+        heap.wasm_gc(identity)
+            .map_or(0, WasmGcRecord::allocated_bytes)
     } else if flags.symbol {
         heap.symbol_data(identity)
             .and_then(|symbol| symbol.description.as_ref())

@@ -139,14 +139,16 @@ impl Heap {
         young: &[usize],
         minor_marks: &[u64],
     ) -> Vec<Value> {
-        let mut young_slots = vec![false; self.slots.len()];
+        let mut young_slots = crate::bitset::BitSet::new(self.slots.len());
         for index in young.iter().copied() {
-            young_slots[index] = true;
+            young_slots.insert(index);
         }
         let mut work = roots.to_vec();
         work.extend(self.slots.iter().enumerate().filter_map(|(index, slot)| {
-            (slot.cell.is_some() && !young_slots[index] && Self::marked_words(minor_marks, index))
-                .then_some(Value::heap(index as u32))
+            (slot.cell.is_some()
+                && !young_slots.contains(index)
+                && Self::marked_words(minor_marks, index))
+            .then_some(Value::heap(index as u32))
         }));
         work.extend(old_records.iter().copied());
         work
