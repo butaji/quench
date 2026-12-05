@@ -1,14 +1,14 @@
 //! The call sites of compiled functions, as a residual image's site table holds them (`aot::residual::unwind`):
 //! for each function its span (its code's bytes, and whether it keeps a frame record), then each call site that
 //! catches or may collect: its return address's offset, its handler's, the stack pointer's distance below the frame
-//! pointer and the count of its roots, then one entry per root: its frame slot's offset from the stack pointer at the
-//! call (Cranelift's stack map), which the collector reads (`collector`).
+//! pointer and the count of its roots. Past the entries, each site's roots in the sites' order, a 32-bit word each:
+//! its frame slot's offset from the stack pointer at the call (Cranelift's stack map), which the collector reads
+//! (`collector`). A root is one word, not an entry: they are most of the table (richards, 2026-12-05: 984 roots of
+//! 59 sites, 23.6 of the table's 26 KB as entries).
 use cranelift_codegen::{CompiledCode, MachExceptionHandler};
 
 /// The first word of a span entry (`unwind::SPAN`), and a site's handler where it catches nothing.
 pub const SPAN: u32 = u32::MAX;
-/// The first word of a root entry (`unwind::ROOT`): its second is a frame slot's offset from the call's stack pointer.
-pub const ROOT: u32 = u32::MAX - 1;
 /// The bytes of the table's header (the entry count) and of one entry (a function's address and four words).
 pub const HEADER_BYTES: usize = 8;
 pub const ENTRY_BYTES: usize = 24;
@@ -64,28 +64,30 @@ impl CodeSites {
 /// The site table of `functions` (each a function's declaration index and its sites): its bytes, with each entry's
 /// function address 0, and where each address goes (the byte offset, the function's declaration index).
 pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) {
-    let mut entries: Vec<(Option<u32>, [u32; 4])> = Vec::new();
+    let (mut entries, mut roots): (Vec<(u32, [u32; 4])>, Vec<u32>) = (Vec::new(), Vec::new());
     for (function, sites) in functions {
-        entries.push((Some(*function), [SPAN, sites.bytes, u32::from(sites.framed), 0]));
-        function_entries(*function, sites, &mut entries);
+        entries.push((*function, [SPAN, sites.bytes, u32::from(sites.framed), 0]));
+        function_entries(*function, sites, (&mut entries, &mut roots));
     }
-    let mut bytes = Vec::with_capacity(HEADER_BYTES + entries.len() * ENTRY_BYTES);
+    let mut bytes = Vec::with_capacity(HEADER_BYTES + entries.len() * ENTRY_BYTES + roots.len() * 4);
     bytes.extend_from_slice(&(entries.len() as u64).to_ne_bytes());
     let mut addresses = Vec::with_capacity(entries.len());
     for (function, words) in entries {
-        if let Some(function) = function {
-            addresses.push((bytes.len() as u32, function));
-        }
+        addresses.push((bytes.len() as u32, function));
         bytes.extend_from_slice(&0u64.to_ne_bytes());
         for word in words {
             bytes.extend_from_slice(&word.to_ne_bytes());
         }
     }
+    for root in roots {
+        bytes.extend_from_slice(&root.to_ne_bytes());
+    }
     (bytes, addresses)
 }
 
-/// The call sites of `function` (`sites`), in order of their return addresses: each a site entry, then its roots.
-fn function_entries(function: u32, sites: &CodeSites, entries: &mut Vec<(Option<u32>, [u32; 4])>) {
+/// The call sites of `function` (`sites`), in order of their return addresses: each a site entry, its roots appended
+/// to `roots`.
+fn function_entries(function: u32, sites: &CodeSites, (entries, roots): (&mut Vec<(u32, [u32; 4])>, &mut Vec<u32>)) {
     let mut rets: Vec<u32> = sites.sites.iter().map(|site| site.0).chain(sites.roots.iter().map(|root| root.0)).collect();
     rets.sort_unstable();
     rets.dedup();
@@ -95,7 +97,7 @@ fn function_entries(function: u32, sites: &CodeSites, entries: &mut Vec<(Option<
         let root = sites.roots.iter().find(|root| root.0 == ret);
         let frame = root.map_or(frame, |root| root.1);
         let slots = root.map_or(&[][..], |root| &root.2[..]);
-        entries.push((Some(function), [ret, handler, frame, slots.len() as u32]));
-        entries.extend(slots.iter().map(|slot| (None, [ROOT, *slot, 0, 0])));
+        entries.push((function, [ret, handler, frame, slots.len() as u32]));
+        roots.extend_from_slice(slots);
     }
 }

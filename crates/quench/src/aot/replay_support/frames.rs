@@ -99,7 +99,7 @@ pub(super) unsafe fn each_root(entry: usize, mut root: impl FnMut(usize)) {
             if let Some((frame, slots)) = table.roots(pc) {
                 let sp = fp - frame;
                 for slot in slots {
-                    root(sp + slot.second as usize);
+                    root(sp + *slot as usize);
                 }
             }
             if fp == entry || fp == 0 {
