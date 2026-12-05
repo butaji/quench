@@ -75,7 +75,10 @@ pub(super) struct Specialized {
 pub(super) fn copies_of(sites: &[Specialized]) -> Vec<Specialized> {
     let mut copies: Vec<Specialized> = Vec::new();
     for site in sites {
-        if !copies.iter().any(|copy| (copy.callee, copy.group) == (site.callee, site.group)) {
+        if !copies
+            .iter()
+            .any(|copy| (copy.callee, copy.group) == (site.callee, site.group))
+        {
             copies.push(*site);
         }
     }
@@ -157,9 +160,11 @@ impl Bodies {
 
     /// The function a call at (`caller`, `pc`) of `callee` runs: the site's copy where it has one.
     pub(super) fn callee(&self, caller: u32, pc: usize, callee: u32) -> u32 {
-        let Some(site) = self.clones.iter().find(|clone| {
-            (clone.caller, clone.pc as usize, clone.callee) == (caller, pc, callee)
-        }) else {
+        let Some(site) = self
+            .clones
+            .iter()
+            .find(|clone| (clone.caller, clone.pc as usize, clone.callee) == (caller, pc, callee))
+        else {
             return callee;
         };
         self.copies
@@ -170,11 +175,17 @@ impl Bodies {
 
     /// Whether `function` may run as a copy of its own (`Specialized`): it catches nothing, and its captures are all
     /// static (`static_capture`), so a copy needs no environment of its own. A closure it makes is copied with it.
-    pub(super) fn specializable(&self, program: &ResidualProgram, function: u32, facts: &super::heap::Facts) -> bool {
+    pub(super) fn specializable(
+        &self,
+        program: &ResidualProgram,
+        function: u32,
+        facts: &super::heap::Facts,
+    ) -> bool {
         program.function(self.origin(function)).handlers.is_empty()
             && self.code(function).iter().all(|instruction| {
                 let traits = instruction.op().traits();
-                (!traits.has(Traits::CAPTURE_LOAD) || self.static_capture(function, *instruction, facts))
+                (!traits.has(Traits::CAPTURE_LOAD)
+                    || self.static_capture(function, *instruction, facts))
                     && !traits.has(Traits::CAPTURE_STORE)
                     && !traits.has(Traits::ENV_LOCAL_ACCESS)
             })
@@ -183,17 +194,27 @@ impl Bodies {
     /// Whether the capture `instruction` of `function` reads is static: its slot holds one closure, joined over every
     /// store the analysis made, and no capture store anywhere writes that slot (a store past the declaration). Its
     /// load is then that closure in every activation, so a copy reads it without the environment.
-    fn static_capture(&self, function: u32, instruction: WideInstruction, facts: &super::heap::Facts) -> bool {
+    fn static_capture(
+        &self,
+        function: u32,
+        instruction: WideInstruction,
+        facts: &super::heap::Facts,
+    ) -> bool {
         let slot = instruction.capture_slot();
-        let Some(&owner) = super::heap::scopes(facts, function, instruction.capture_depth()).last() else {
+        let Some(&owner) = super::heap::scopes(facts, function, instruction.capture_depth()).last()
+        else {
             return false;
         };
-        let closure = facts.env.get(owner as usize).and_then(|locals| locals.get(usize::from(slot)));
+        let closure = facts
+            .env
+            .get(owner as usize)
+            .and_then(|locals| locals.get(usize::from(slot)));
         let stored = (0..self.count() as u32).any(|other| {
             self.code(other).iter().any(|store| {
                 store.op().traits().has(Traits::CAPTURE_STORE)
                     && store.capture_slot() == slot
-                    && super::heap::scopes(facts, other, store.capture_depth()).last() == Some(&owner)
+                    && super::heap::scopes(facts, other, store.capture_depth()).last()
+                        == Some(&owner)
             })
         });
         matches!(closure, Some(super::kinds::Val::Closure(_))) && !stored
@@ -328,7 +349,10 @@ impl Bodies {
         super::unroll::Shape {
             registers: self.registers[function],
             argc: self.argc.get(function).copied().flatten(),
-            guarded: !program.function(self.origin[function] as usize).handlers.is_empty(),
+            guarded: !program
+                .function(self.origin[function] as usize)
+                .handlers
+                .is_empty(),
         }
     }
 
@@ -724,7 +748,8 @@ fn unfold_planned(
     };
     let mut done = unfold::unfold(body, planned.site).ok()?;
     if planned.returning {
-        done.code.push(meaning::return_instruction(planned.site.result));
+        done.code
+            .push(meaning::return_instruction(planned.site.result));
     }
     Some(done)
 }
@@ -743,7 +768,10 @@ fn starts_of(unfolded: &[Option<(Vec<WideInstruction>, Vec<ProgramPc>)>]) -> Vec
 }
 
 /// `instruction` with its jump target (its immediate, where it is a jump) moved by `target`.
-pub(super) fn retargeted(instruction: WideInstruction, target: &dyn Fn(u32) -> u32) -> WideInstruction {
+pub(super) fn retargeted(
+    instruction: WideInstruction,
+    target: &dyn Fn(u32) -> u32,
+) -> WideInstruction {
     match instruction.op().immediate_role() {
         ImmediateRole::JumpTarget => WideInstruction::new(
             instruction.op(),

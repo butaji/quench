@@ -8,10 +8,11 @@ use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_call_opcode, is_construct_opcode, is_forwarding_call_opcode,
-    is_define_array_element_opcode, is_jump_opcode, is_load_const_opcode, is_make_closure_opcode,
-    is_return_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_call_opcode, is_construct_opcode,
+    is_define_array_element_opcode, is_forwarding_call_opcode, is_jump_opcode,
+    is_load_const_opcode, is_make_closure_opcode, is_return_opcode,
 };
+use quench_runtime::staged::Operation;
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::ResidualProgram;
@@ -426,7 +427,9 @@ impl Val {
     pub(super) fn borrowed(&self) -> bool {
         match self {
             Self::LinePromise | Self::LineStep | Self::Line => true,
-            Self::Length(bound) | Self::Below(bound, _) => bound.site == super::stdin_lines::LINE_SITE,
+            Self::Length(bound) | Self::Below(bound, _) => {
+                bound.site == super::stdin_lines::LINE_SITE
+            }
             _ => false,
         }
     }
@@ -518,7 +521,7 @@ impl Val {
             | Self::Math
             | Self::Constructor(_)
             | Self::MathFunction(_)
-                | Self::Builtin(_)
+            | Self::Builtin(_)
             | Self::NumberMethod(_)
             | Self::CharCodeAt
             | Self::Date
@@ -720,17 +723,29 @@ fn integer_hull(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
     if !integral {
         return None;
     }
-    Some(widen(a, b).intersect(IntRange::EXACT).map_or(Val::Number, Val::Integer))
+    Some(
+        widen(a, b)
+            .intersect(IntRange::EXACT)
+            .map_or(Val::Number, Val::Integer),
+    )
 }
 
 /// The lesser of two binary64s in the total order, where `-0` is below `+0` (`f64::min` leaves the zeros' order open).
 pub(super) fn total_min(a: f64, b: f64) -> f64 {
-    if a.total_cmp(&b).is_gt() { b } else { a }
+    if a.total_cmp(&b).is_gt() {
+        b
+    } else {
+        a
+    }
 }
 
 /// The greater of two binary64s in the total order (`total_min`).
 pub(super) fn total_max(a: f64, b: f64) -> f64 {
-    if a.total_cmp(&b).is_lt() { b } else { a }
+    if a.total_cmp(&b).is_lt() {
+        b
+    } else {
+        a
+    }
 }
 
 /// The join of an int32 kind and `undefined` or `null` (or an `Optional`): an `Optional` of the widened range,
@@ -774,7 +789,8 @@ fn number_optional(left: &Val, right: &Val) -> Option<Val> {
         _ => None,
     };
     let ((a_absent, a_null), (b_absent, b_null)) = (part(left)?, part(right)?);
-    let numeric = |kind: &Val| kind.rank() == Some(RANK_NUMBER) || matches!(kind, Val::NumberOptional(_));
+    let numeric =
+        |kind: &Val| kind.rank() == Some(RANK_NUMBER) || matches!(kind, Val::NumberOptional(_));
     ((a_absent || b_absent) && (numeric(left) || numeric(right)))
         .then(|| Val::NumberOptional(a_null || b_null))
 }
@@ -972,9 +988,10 @@ pub(super) fn called(
         return Some(Vec::new());
     }
     match state.get(usize::from(instruction.register_b()))? {
-        Val::Closure(function) | Val::Bound(function) | Val::Invoke(function) | Val::Apply(function) => {
-            Some(vec![*function])
-        }
+        Val::Closure(function)
+        | Val::Bound(function)
+        | Val::Invoke(function)
+        | Val::Apply(function) => Some(vec![*function]),
         Val::Closures(functions, _) => Some(functions.to_vec()),
         Val::Method(atom) => super::union::targets(cx, state, pc, instruction, *atom)
             .ok()
@@ -1027,7 +1044,10 @@ fn closure_tags(
     facts: &super::heap::Facts,
 ) -> Result<Vec<(u32, u32)>, String> {
     let sets = closure_sets(functions, facts);
-    let mut members: Vec<u32> = sets.iter().flat_map(|(set, _)| set.iter().copied()).collect();
+    let mut members: Vec<u32> = sets
+        .iter()
+        .flat_map(|(set, _)| set.iter().copied())
+        .collect();
     members.sort_unstable();
     members.dedup();
     // A set that may be absent is never called (a call tests its absence first, `call_closures` reads only present
@@ -1136,10 +1156,13 @@ fn compared_constants(program: &ResidualProgram) -> Vec<i64> {
 
 /// Sets `THRESHOLDS` for a run over `program`: its int32 constants, and those it compares with.
 fn set_thresholds(program: &ResidualProgram) {
-    let all = program.constants.iter().filter_map(|constant| match constant {
-        Constant::Number(number) if is_int32(*number) => Some(*number as i64),
-        _ => None,
-    });
+    let all = program
+        .constants
+        .iter()
+        .filter_map(|constant| match constant {
+            Constant::Number(number) if is_int32(*number) => Some(*number as i64),
+            _ => None,
+        });
     let thresholds = [all.collect(), compared_constants(program)].map(|mut list: Vec<i64>| {
         list.sort_unstable();
         list.dedup();
@@ -1196,7 +1219,8 @@ pub(super) fn analyze(
             Ok(analysis) => break analysis,
             Err(reason) => {
                 splits.retain(|split| !clones.contains(split));
-                let copies = super::bodies::copies_of(&clones).len() + super::bodies::copies_of(&splits).len();
+                let copies = super::bodies::copies_of(&clones).len()
+                    + super::bodies::copies_of(&splits).len();
                 if splits.is_empty() || copies > MOST_COPIES {
                     return Err(reason);
                 }
@@ -1266,7 +1290,8 @@ fn reset_uncalled(functions: &mut [Option<FunctionKinds>], entry: u32, called: &
     for (index, slot) in functions.iter_mut().enumerate() {
         let uncalled = index != entry as usize && !called.contains(&(index as u32));
         if let (true, Some(known)) = (uncalled, slot.as_mut()) {
-            let unset = known.this == Val::Unset && known.params.iter().all(|param| *param == Val::Unset);
+            let unset =
+                known.this == Val::Unset && known.params.iter().all(|param| *param == Val::Unset);
             changed |= !unset;
             known.params = vec![Val::Unset; known.params.len()];
             known.this = Val::Unset;
@@ -1302,9 +1327,22 @@ fn analyze_bodies(
         for (copy, origin) in bodies.copy_origins() {
             out.facts.parents[copy] = facts.parents[origin];
         }
-        let solved = solve_round((program, &bodies), &mut functions, &facts, &mut out, &mut reuse, (splits, round < EXACT_ARGUMENT_ROUNDS))?;
+        let solved = solve_round(
+            (program, &bodies),
+            &mut functions,
+            &facts,
+            &mut out,
+            &mut reuse,
+            (splits, round < EXACT_ARGUMENT_ROUNDS),
+        )?;
         let calls = std::mem::take(&mut out.calls);
-        let entered = enter_calls((program, &bodies, entry, &out.facts), &mut functions, calls, (splits, round < EXACT_ARGUMENT_ROUNDS), &mut reuse)?;
+        let entered = enter_calls(
+            (program, &bodies, entry, &out.facts),
+            &mut functions,
+            calls,
+            (splits, round < EXACT_ARGUMENT_ROUNDS),
+            &mut reuse,
+        )?;
         let mut changed = solved || entered;
         super::union::link_arrays(&functions, &mut out.facts);
         changed |= out.facts != facts;
@@ -1338,8 +1376,11 @@ fn analyze_bodies(
 
 /// Every refusal of the settled `functions` at once (`FunctionKinds::refusals`), so one compile names each blocker.
 fn refused(functions: &[Option<FunctionKinds>]) -> Result<(), String> {
-    let refusals: Vec<&str> =
-        functions.iter().flatten().flat_map(|kinds| kinds.refusals.iter().map(String::as_str)).collect();
+    let refusals: Vec<&str> = functions
+        .iter()
+        .flatten()
+        .flat_map(|kinds| kinds.refusals.iter().map(String::as_str))
+        .collect();
     match refusals.is_empty() {
         true => Ok(()),
         false => Err(refusals.join("; ")),
@@ -1357,7 +1398,12 @@ struct Reach {
 /// Enters each of a round's `calls` (`enter`, with exact arguments where `exact`) and resets the functions none of
 /// them called (`reset_uncalled`), telling `reuse` of each signature that changed: whether a function's kinds changed.
 fn enter_calls(
-    (program, bodies, entry, facts): (&ResidualProgram, &super::bodies::Bodies, u32, &super::heap::Facts),
+    (program, bodies, entry, facts): (
+        &ResidualProgram,
+        &super::bodies::Bodies,
+        u32,
+        &super::heap::Facts,
+    ),
     functions: &mut [Option<FunctionKinds>],
     calls: Vec<Call>,
     (splits, exact): (&mut Vec<super::bodies::Specialized>, bool),
@@ -1372,7 +1418,12 @@ fn enter_calls(
     group_sites(functions, &calls, (program, bodies, facts), splits);
     changed |= reset_uncalled(functions, entry, &called);
     let after = super::reuse::signatures(functions);
-    for (at, _) in before.iter().zip(&after).enumerate().filter(|(_, (a, b))| a != b) {
+    for (at, _) in before
+        .iter()
+        .zip(&after)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+    {
         reuse.signature_changed(at);
     }
     Ok(changed)
@@ -1388,12 +1439,19 @@ fn solve_round(
     reuse: &mut super::reuse::Reuse,
     (splits, exact): (&mut Vec<super::bodies::Specialized>, bool),
 ) -> Result<bool, String> {
-    let mut pass: Vec<usize> = (0..functions.len()).filter(|at| functions[*at].is_some()).collect();
+    let mut pass: Vec<usize> = (0..functions.len())
+        .filter(|at| functions[*at].is_some())
+        .collect();
     let mut changed = false;
     while !pass.is_empty() {
         let first_call = out.calls.len();
         changed |= solve_pass((program, bodies), &pass, functions, facts, out, reuse)?;
-        pass = reach_callees(functions, &out.calls[first_call..], (program, bodies, facts), (splits, exact))?;
+        pass = reach_callees(
+            functions,
+            &out.calls[first_call..],
+            (program, bodies, facts),
+            (splits, exact),
+        )?;
         changed |= !pass.is_empty();
     }
     Ok(changed)
@@ -1421,7 +1479,10 @@ fn solve_pass(
         super::heap::take_class_reads();
         super::heap::take_array_reads();
         let mut solved = solve((program, bodies), index, current, functions, facts, out)?;
-        let (classes, arrays) = (super::heap::take_class_reads(), super::heap::take_array_reads());
+        let (classes, arrays) = (
+            super::heap::take_class_reads(),
+            super::heap::take_array_reads(),
+        );
         // A late round widens what a function answers against its last answer, as it widens its joins: a recursion
         // whose result grows a step a round (`1 + f(tail)`) would otherwise never settle.
         if LATE_WIDENING.with(std::cell::Cell::get) {
@@ -1430,7 +1491,12 @@ fn solve_pass(
         }
         // The solve read the signatures as they stood before its own: a change of its own is one it did not read.
         let signed = (&solved.returns, &solved.throws) != (&current.returns, &current.throws);
-        reuse.keep(index, (facts, bodies.captures(index as u32)), &solved, (out.calls[first..].to_vec(), classes, arrays));
+        reuse.keep(
+            index,
+            (facts, bodies.captures(index as u32)),
+            &solved,
+            (out.calls[first..].to_vec(), classes, arrays),
+        );
         if signed {
             reuse.signature_changed(index);
         }
@@ -1448,7 +1514,11 @@ fn solve_pass(
 fn reach_callees(
     functions: &mut [Option<FunctionKinds>],
     calls: &[Call],
-    (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
+    (program, bodies, facts): (
+        &ResidualProgram,
+        &super::bodies::Bodies,
+        &super::heap::Facts,
+    ),
     (splits, exact): (&mut Vec<super::bodies::Specialized>, bool),
 ) -> Result<Vec<usize>, String> {
     let fresh: Vec<usize> = calls
@@ -1456,8 +1526,17 @@ fn reach_callees(
         .map(|call| call.0 as usize)
         .filter(|callee| functions.get(*callee).is_some_and(Option::is_none))
         .collect();
-    for call in calls.iter().filter(|call| fresh.contains(&(call.0 as usize))) {
-        enter(functions, call.clone(), (program, bodies, facts), splits, exact)?;
+    for call in calls
+        .iter()
+        .filter(|call| fresh.contains(&(call.0 as usize)))
+    {
+        enter(
+            functions,
+            call.clone(),
+            (program, bodies, facts),
+            splits,
+            exact,
+        )?;
     }
     let mut reached = fresh;
     reached.sort_unstable();
@@ -1488,7 +1567,11 @@ pub(super) fn unhomed(function: &quench_runtime::bytecode::Function) -> Vec<u16>
 fn enter(
     functions: &mut [Option<FunctionKinds>],
     (callee, arguments, this, site): Call,
-    (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
+    (program, bodies, facts): (
+        &ResidualProgram,
+        &super::bodies::Bodies,
+        &super::heap::Facts,
+    ),
     splits: &mut Vec<super::bodies::Specialized>,
     exact: bool,
 ) -> Result<bool, String> {
@@ -1503,7 +1586,11 @@ fn enter(
                 known.params.get(at).unwrap_or(&Val::Unset),
                 &arguments.get(at).map_or(Val::Undefined, Val::as_word),
             );
-            if exact { param.hull(argument) } else { param.join(argument) }
+            if exact {
+                param.hull(argument)
+            } else {
+                param.join(argument)
+            }
         })
         .collect();
     // An argument that joins the parameter to no kind, where both are kinds, or a closure other than the one the
@@ -1521,7 +1608,13 @@ fn enter(
         .any(|(at, joined)| differs(joined, known.params.get(at), arguments.get(at)))
         || differs(&known.this.join(&this), Some(&known.this), Some(&this));
     if let (true, Some((caller, pc))) = (clashes, site) {
-        let split = super::bodies::Specialized { caller, pc, callee, group: (caller, pc), argc: None };
+        let split = super::bodies::Specialized {
+            caller,
+            pc,
+            callee,
+            group: (caller, pc),
+            argc: None,
+        };
         if copyable((program, bodies, facts), caller, callee) && !splits.contains(&split) {
             splits.push(split);
         }
@@ -1536,7 +1629,11 @@ fn enter(
 /// Whether a call of `callee` from `caller` may run as a copy of the callee (`Specialized`): a program function that is
 /// not the caller itself, and may be copied (`Bodies::specializable`).
 fn copyable(
-    (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
+    (program, bodies, facts): (
+        &ResidualProgram,
+        &super::bodies::Bodies,
+        &super::heap::Facts,
+    ),
     caller: u32,
     callee: u32,
 ) -> bool {
@@ -1580,18 +1677,23 @@ fn join_group(
         Some(*first)
     });
     joined.unwrap_or_else(|| {
-        let kinds = std::iter::once(this.clone()).chain(arguments.iter().cloned()).collect();
+        let kinds = std::iter::once(this.clone())
+            .chain(arguments.iter().cloned())
+            .collect();
         groups.push((callee, count, kinds, site));
         site
     })
 }
 
 /// Whether `callee` makes a closure whose prototype two replacements set to different objects (`Facts::clashed`).
-fn makes_clashed_class(bodies: &super::bodies::Bodies, facts: &super::heap::Facts, callee: u32) -> bool {
-    bodies
-        .code(callee)
-        .iter()
-        .any(|instruction| is_make_closure_opcode(*instruction) && facts.clashed.contains(&instruction.imm()))
+fn makes_clashed_class(
+    bodies: &super::bodies::Bodies,
+    facts: &super::heap::Facts,
+    callee: u32,
+) -> bool {
+    bodies.code(callee).iter().any(|instruction| {
+        is_make_closure_opcode(*instruction) && facts.clashed.contains(&instruction.imm())
+    })
 }
 
 /// Whether `callee`'s code reads its arguments (`ArgumentsLength`, `ArgumentGet`, a call that forwards them), so its
@@ -1611,17 +1713,33 @@ fn reads_arguments(bodies: &super::bodies::Bodies, callee: u32) -> bool {
 fn group_sites(
     functions: &[Option<FunctionKinds>],
     calls: &[Call],
-    (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
+    (program, bodies, facts): (
+        &ResidualProgram,
+        &super::bodies::Bodies,
+        &super::heap::Facts,
+    ),
     splits: &mut Vec<super::bodies::Specialized>,
 ) {
     let clashing = |callee: u32| {
-        functions.get(callee as usize).and_then(Option::as_ref).is_some_and(|known| {
-            known.params.iter().chain([&known.this]).any(|kind| *kind == Val::Top)
-        })
+        functions
+            .get(callee as usize)
+            .and_then(Option::as_ref)
+            .is_some_and(|known| {
+                known
+                    .params
+                    .iter()
+                    .chain([&known.this])
+                    .any(|kind| *kind == Val::Top)
+            })
     };
     let varies = |callee: u32| {
-        let mut counts = calls.iter().filter(|call| call.0 == callee).map(|call| call.1.len());
-        counts.next().is_some_and(|first| counts.any(|count| count != first))
+        let mut counts = calls
+            .iter()
+            .filter(|call| call.0 == callee)
+            .map(|call| call.1.len());
+        counts
+            .next()
+            .is_some_and(|first| counts.any(|count| count != first))
     };
     let mut groups: Vec<Group> = Vec::new();
     let mut grouped: Vec<super::bodies::Specialized> = Vec::new();
@@ -1635,9 +1753,19 @@ fn group_sites(
         }
         let count = if reads { arguments.len() } else { 0 };
         // A maker of a class whose prototype clashes runs as one copy per site: each makes a class of its own.
-        let group = if maker { (caller, pc) } else { join_group(&mut groups, (*callee, count, this, arguments, (caller, pc))) };
+        let group = if maker {
+            (caller, pc)
+        } else {
+            join_group(&mut groups, (*callee, count, this, arguments, (caller, pc)))
+        };
         let argc = reads.then(|| arguments.len() as u16);
-        grouped.push(super::bodies::Specialized { caller, pc, callee: *callee, group, argc });
+        grouped.push(super::bodies::Specialized {
+            caller,
+            pc,
+            callee: *callee,
+            group,
+            argc,
+        });
     }
     let regrouped: Vec<u32> = grouped.iter().map(|split| split.callee).collect();
     splits.retain(|split| !regrouped.contains(&split.callee));
@@ -1840,7 +1968,9 @@ fn solve(
                     }
                     let target = handler.target as usize;
                     let changed = join_into(
-                        states.get_mut(target).ok_or("a handler past the function")?,
+                        states
+                            .get_mut(target)
+                            .ok_or("a handler past the function")?,
                         &caught,
                         Val::join,
                     );
@@ -1876,7 +2006,10 @@ fn solve(
                     .name
                     .and_then(|atom| cx.program.atoms.get(atom as usize))
                     .map_or("<anonymous>", |name| name.as_ref());
-                refusals.push(format!("{reason} (function {index} {name} pc {pc} {:?})", code[pc].op()));
+                refusals.push(format!(
+                    "{reason} (function {index} {name} pc {pc} {:?})",
+                    code[pc].op()
+                ));
                 continue;
             }
         };
@@ -2102,6 +2235,9 @@ pub(super) fn transfer(
             other => Err(format!("a branch on {other:?}")),
         };
     }
+    // The staged operation the record performs, decoded once for the questions below (`meaning::performed`).
+    let performed = quench_runtime::staged::meaning::performed(instruction);
+    let compare_jump = matches!(performed, Some(Operation::CompareJump { .. }));
     // A constant array's elements are its program constants' kinds, joined as its definitions are (`heap::define_constants`).
     if let Some((_, quench_runtime::staged::Allocation::ConstArray { constant, count })) =
         quench_runtime::staged::Allocation::decode(instruction, &[])
@@ -2110,7 +2246,7 @@ pub(super) fn transfer(
     }
     // RequireObjectCoercible guards its operand and writes no result (its result register is a real register, 0):
     // an operand proved present folds away (`Emitter::decided`); any other may be `null` or `undefined`, which declines.
-    if quench_runtime::staged::meaning::is_require_object_coercible(instruction) {
+    if matches!(performed, Some(Operation::RequireObjectCoercible { .. })) {
         return match register(state, instruction.register_b())? {
             Val::Unset => Ok(None),
             kind if present(&kind) => Ok(None),
@@ -2118,7 +2254,7 @@ pub(super) fn transfer(
         };
     }
     // An iteration of standard input's lines (`stdin_lines::transfer`).
-    match super::stdin_lines::transfer(instruction, state)? {
+    match super::stdin_lines::transfer(performed.as_ref(), instruction, state)? {
         Some(Some(value)) => {
             *state
                 .get_mut(usize::from(instruction.result_register()))
@@ -2128,7 +2264,7 @@ pub(super) fn transfer(
         Some(None) => return Ok(None),
         None => {}
     }
-    super::heap::observe_identity(cx, state, instruction, &mut out.facts)?;
+    super::heap::observe_identity(cx, state, (instruction, compare_jump), &mut out.facts)?;
     let value = match instruction.op() {
         _ if is_return_opcode(instruction) => {
             return Ok(Some(register(state, instruction.register_a())?));
@@ -2148,7 +2284,7 @@ pub(super) fn transfer(
                 other => Err(format!("a branch table on {other:?}")),
             };
         }
-        _ if quench_runtime::staged::meaning::is_jump_binary_false(instruction) => {
+        _ if compare_jump => {
             let operator = instruction.binary_operator_field();
             let (left, right) = (
                 operand(cx, state, instruction.operand_b())?,
@@ -2341,4 +2477,3 @@ fn raised(
         }
     }
 }
-

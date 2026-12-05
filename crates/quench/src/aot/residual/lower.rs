@@ -7,12 +7,12 @@ use super::kinds::{Analysis, FunctionKinds, Val};
 use quench_layers::engine::closed_code::frontend::{
     FunctionBuilder, FunctionBuilderContext, Variable,
 };
-use quench_layers::engine::closed_code::ir::{self, AbiParam, TargetIsa, types};
+use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
 use quench_layers::engine::{
-    NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction, emit_native_module_with_sites,
+    emit_native_module_with_sites, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
 };
-use quench_runtime::ResidualProgram;
 use quench_runtime::vm::jit_backend::NativeTarget;
+use quench_runtime::ResidualProgram;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The ABI types an edge row takes: `P` a pointer.
@@ -61,7 +61,11 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 34] = [
     ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
     ("quench_input_line", &[], &[T::P, T::I64]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
-    ("quench_input_line_end", &[T::P, T::I64, T::I64, T::P, T::P], &[T::I32]),
+    (
+        "quench_input_line_end",
+        &[T::P, T::I64, T::I64, T::P, T::P],
+        &[T::I32],
+    ),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -118,7 +122,10 @@ impl Edge {
     /// safepoint. A row that only grows a buffer (an array's values, a message's text) allocates without collecting:
     /// what growth leaves behind is at most what the buffer holds, and the next new object collects it.
     pub(super) const fn collects(self) -> bool {
-        matches!(self, Edge::ArenaAllocate | Edge::NumberFixed | Edge::NumberPrecision | Edge::TextString)
+        matches!(
+            self,
+            Edge::ArenaAllocate | Edge::NumberFixed | Edge::NumberPrecision | Edge::TextString
+        )
     }
 }
 

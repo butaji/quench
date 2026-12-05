@@ -336,10 +336,15 @@ pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
 fn holed(part: &Val, whole: &Val) -> bool {
     match whole {
         Val::Optional(..) => {
-            part.rank() == Some(super::kinds::RANK_INT32) || matches!(part, Val::Undefined | Val::Optional(..))
+            part.rank() == Some(super::kinds::RANK_INT32)
+                || matches!(part, Val::Undefined | Val::Optional(..))
         }
         Val::NumberOptional(_) => {
-            part.rank().is_some() || matches!(part, Val::Undefined | Val::Optional(..) | Val::NumberOptional(_))
+            part.rank().is_some()
+                || matches!(
+                    part,
+                    Val::Undefined | Val::Optional(..) | Val::NumberOptional(_)
+                )
         }
         _ => false,
     }

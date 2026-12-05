@@ -2,20 +2,20 @@
 //! kinds, which the lowering emits by the same rules (`lower`).
 use super::builtins;
 use super::kinds::{
-    Argc, Bound, Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
+    constant, operand, register, Argc, Bound, Context, Intrinsic, Piece, Val, INT32, RANK_INT32,
 };
 use super::reals;
 use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
-use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Traits, WideInstruction};
 use quench_layers::engine::closed::Absence;
+use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::meaning_residual::{
     is_argument_get_opcode, is_arguments_length_opcode, is_binary_opcode, is_get_field_opcode,
     is_get_index_opcode, is_inc_dec_opcode, is_load_const_opcode, is_load_this_opcode,
     is_move_opcode, is_unary_opcode,
 };
 use quench_runtime::staged::{
-    Allocation, Domain, NegativeZero, NumberOperation, Overflow, numeric,
+    numeric, Allocation, Domain, NegativeZero, NumberOperation, Overflow,
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
@@ -180,7 +180,9 @@ fn exact_integer(
     constants: [Option<f64>; 2],
 ) -> Option<Val> {
     let range = integer_range(operation, kinds, constants, integer_operand)?;
-    IntRange::EXACT.contains(range).then_some(Val::Integer(range))
+    IntRange::EXACT
+        .contains(range)
+        .then_some(Val::Integer(range))
 }
 
 /// The integers an operand may be where an `Integer` counts: its constant where it is a whole one, else its kind's
@@ -266,8 +268,12 @@ pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Opti
     if !null_number {
         return None;
     }
-    let equal = [B::Equality, B::StrictEquality].iter().any(|op| *op as u32 == operator);
-    let unequal = [B::Inequality, B::StrictInequality].iter().any(|op| *op as u32 == operator);
+    let equal = [B::Equality, B::StrictEquality]
+        .iter()
+        .any(|op| *op as u32 == operator);
+    let unequal = [B::Inequality, B::StrictInequality]
+        .iter()
+        .any(|op| *op as u32 == operator);
     (equal || unequal).then_some(unequal)
 }
 
@@ -292,7 +298,12 @@ pub(super) fn null_relation(operator: u32, left: &Val, right: &Val) -> bool {
 }
 
 /// The equality operators, which tell `undefined` and `null` from a Number by identity.
-const EQUALITIES: [B; 4] = [B::StrictEquality, B::StrictInequality, B::Equality, B::Inequality];
+const EQUALITIES: [B; 4] = [
+    B::StrictEquality,
+    B::StrictInequality,
+    B::Equality,
+    B::Inequality,
+];
 
 /// Whether a numeric kind may hold `undefined` or `null` (`Val::Optional`, `Val::NumberOptional`).
 fn may_be_absent(kind: &Val) -> bool {
@@ -304,8 +315,12 @@ fn may_be_absent(kind: &Val) -> bool {
 /// absent as NaN.
 pub(super) fn absence(instruction: WideInstruction, operands: [&Val; 2]) -> Absence {
     let equality = instruction.op().immediate_role() == ImmediateRole::BinaryOperator
-        && EQUALITIES.iter().any(|op| *op as u32 == instruction.binary_operator());
-    let null = operands.iter().any(|kind| matches!(kind, Val::NumberOptional(true) | Val::Optional(_, true)));
+        && EQUALITIES
+            .iter()
+            .any(|op| *op as u32 == instruction.binary_operator());
+    let null = operands
+        .iter()
+        .any(|kind| matches!(kind, Val::NumberOptional(true) | Val::Optional(_, true)));
     match equality {
         true if operands.iter().all(|kind| may_be_absent(kind)) => Absence::Equal,
         false if null => Absence::NullZero,
@@ -535,9 +550,16 @@ pub(super) fn value(
 
 /// The argument count of the function `cx` is in (`Argc`): `None` where no call has reached it.
 fn argument_count(cx: &Context<'_>) -> Result<Option<usize>, String> {
-    match cx.functions.get(cx.function as usize).and_then(Option::as_ref).map(|kinds| kinds.argc) {
+    match cx
+        .functions
+        .get(cx.function as usize)
+        .and_then(Option::as_ref)
+        .map(|kinds| kinds.argc)
+    {
         Some(Argc::Count(count)) => Ok(Some(count)),
-        Some(Argc::Varies) => Err("an arguments read of a function its calls pass several counts to".into()),
+        Some(Argc::Varies) => {
+            Err("an arguments read of a function its calls pass several counts to".into())
+        }
         Some(Argc::Unset) | None => Ok(None),
     }
 }
@@ -559,16 +581,27 @@ pub(super) fn forwarding_call(
     let Some(count) = argument_count(cx)? else {
         return Ok(Val::Unset);
     };
-    let params = &cx.functions[cx.function as usize].as_ref().ok_or("a forwarding call of no function")?.params;
-    let arguments = params.get(..count).ok_or("an argument past the parameters")?.to_vec();
+    let params = &cx.functions[cx.function as usize]
+        .as_ref()
+        .ok_or("a forwarding call of no function")?
+        .params;
+    let arguments = params
+        .get(..count)
+        .ok_or("an argument past the parameters")?
+        .to_vec();
     let window = instruction.call_window();
     let this = match (reads_this(cx, function), window.count) {
         (false, _) => Val::Undefined,
         (true, 0) => return Err("a forwarding call with no receiver".into()),
         (true, _) => register(state, window.base)?,
     };
-    out.calls.push((function, arguments, this, Some((cx.function, pc as u32))));
-    Ok(cx.functions.get(function as usize).and_then(Option::as_ref).map_or(Val::Unset, |known| known.returns.clone()))
+    out.calls
+        .push((function, arguments, this, Some((cx.function, pc as u32))));
+    Ok(cx
+        .functions
+        .get(function as usize)
+        .and_then(Option::as_ref)
+        .map_or(Val::Unset, |known| known.returns.clone()))
 }
 
 /// `ArgumentsLength`: the count the function's calls pass, a constant of each copy (`group_by_count`).
@@ -581,7 +614,11 @@ fn arguments_length(cx: &Context<'_>) -> Result<Val, String> {
 
 /// `ArgumentGet` at an index the analysis bounds within the count: the join of the parameters it may read (each
 /// positional argument is one of the function's parameters).
-fn argument_get(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
+fn argument_get(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+) -> Result<Val, String> {
     let Some(count) = argument_count(cx)? else {
         return Ok(Val::Unset);
     };
@@ -593,9 +630,14 @@ fn argument_get(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -
     if index.min < 0 || index.max >= count as i64 {
         return Err("an argument index the analysis does not bound by the count".into());
     }
-    let params = &cx.functions[cx.function as usize].as_ref().ok_or("an argument read of no function")?.params;
+    let params = &cx.functions[cx.function as usize]
+        .as_ref()
+        .ok_or("an argument read of no function")?
+        .params;
     (index.min..=index.max).try_fold(Val::Unset, |joined, at| {
-        let param = params.get(at as usize).ok_or("an argument past the parameters")?;
+        let param = params
+            .get(at as usize)
+            .ok_or("an argument past the parameters")?;
         Ok(joined.join(param))
     })
 }
@@ -649,7 +691,9 @@ fn host_value(
 ) -> Result<Val, String> {
     match instruction.op() {
         _ if instruction.op().loads_name() => load_name(cx, instruction),
-        _ if is_get_field_opcode(instruction) => field(cx, instruction, state).map(|value| held(cx, pc, instruction, value)),
+        _ if is_get_field_opcode(instruction) => {
+            field(cx, instruction, state).map(|value| held(cx, pc, instruction, value))
+        }
         _ if is_get_index_opcode(instruction) => element(cx, pc, state, rels, instruction),
         _ if quench_runtime::staged::meaning::is_get_async_iterator(instruction) => {
             super::stdin_lines::async_iterator(&register(state, instruction.register_b())?)
@@ -787,7 +831,8 @@ fn intrinsic(name: &str) -> Option<Intrinsic> {
 }
 
 /// The Numbers the non-writable, non-configurable globals name (`Val::Frozen`).
-pub(super) const FROZEN_NUMBERS: [(&str, f64); 2] = [("Infinity", f64::INFINITY), ("NaN", f64::NAN)];
+pub(super) const FROZEN_NUMBERS: [(&str, f64); 2] =
+    [("Infinity", f64::INFINITY), ("NaN", f64::NAN)];
 
 /// The value a name the residual holds reads: an import binding's (`stdin_lines::import`), or a global host object's.
 pub(super) fn host_name(name: &str) -> Option<Val> {
@@ -850,7 +895,9 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         // A closure's prototype: its own, or the class's whose prototype replaced it (`heap::Facts::prototype`).
         (Val::Closure(class), Some("prototype")) => Val::Prototype(cx.facts.prototype(class)),
         // A text the build holds: its length in UTF-16 code units, Static.
-        (Val::Text(text), Some("length")) => Val::Int(IntRange::singleton(text.encode_utf16().count() as i64)),
+        (Val::Text(text), Some("length")) => {
+            Val::Int(IntRange::singleton(text.encode_utf16().count() as i64))
+        }
         // A closure's own field: the kind its stores joined (`heap::Facts::statics`); else `call` of
         // `Function.prototype`, which no program writes; else a method the program stored on `Object.prototype`
         // (the next link of `Function.prototype`'s chain); nothing before any store.
@@ -909,7 +956,10 @@ fn held(cx: &Context<'_>, pc: usize, instruction: WideInstruction, value: Val) -
         _ => None,
     };
     match (value, base) {
-        (Val::Length(bound), Some(base)) => Val::Length(super::kinds::Bound { holder: holder(cx, pc, base), ..bound }),
+        (Val::Length(bound), Some(base)) => Val::Length(super::kinds::Bound {
+            holder: holder(cx, pc, base),
+            ..bound
+        }),
         (value, _) => value,
     }
 }
@@ -921,7 +971,10 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
     let slot = loaded_local(cx, pc, register)
         .or_else(|| super::paths::first_read(cx, pc, register).map(usize::from))
         .unwrap_or(usize::from(register));
-    u16::try_from(slot).ok().filter(|slot| *slot != super::kinds::UNHELD).unwrap_or(super::kinds::UNHELD)
+    u16::try_from(slot)
+        .ok()
+        .filter(|slot| *slot != super::kinds::UNHELD)
+        .unwrap_or(super::kinds::UNHELD)
 }
 
 /// The element of `process.argv` a numeric index reads.
@@ -941,9 +994,15 @@ fn element(
     // An index the relations bound below the literal's length reads one of its values, as a `Below` index does.
     let array = instruction.register_b();
     let bounded = match (&base, instruction.operand_c().register_index()) {
-        (Val::Array(function, site_pc), Some(key)) => {
-            trails::in_bounds(state, rels, key, Bound { site: (*function, *site_pc), holder: holder(cx, pc, array) })
-        }
+        (Val::Array(function, site_pc), Some(key)) => trails::in_bounds(
+            state,
+            rels,
+            key,
+            Bound {
+                site: (*function, *site_pc),
+                holder: holder(cx, pc, array),
+            },
+        ),
         _ => false,
     };
     match (base, key) {
@@ -1241,7 +1300,8 @@ pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option
             return (!rewritten).then_some(home);
         }
         // A read of `this`'s field is kept in its home (`heap::this_home`) until a store of the field or a call.
-        if instruction.defined_register() == Some(register) && !traits.has(Traits::OWN_FIELD_WRITE) {
+        if instruction.defined_register() == Some(register) && !traits.has(Traits::OWN_FIELD_WRITE)
+        {
             if let Some(atom) = super::heap::this_atom(instruction) {
                 let home = super::heap::this_home(cx, atom)?;
                 let rewritten = code[at + 1..pc].iter().any(|later| {
@@ -1258,7 +1318,9 @@ pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option
             });
             return (!rewritten).then_some(cx.registers + slot);
         }
-        if instruction.written_registers().any(|written| written == register)
+        if instruction
+            .written_registers()
+            .any(|written| written == register)
             || instruction.op().control_flow_layout()
                 != quench_runtime::bytecode::ControlFlowLayout::Fallthrough
         {
@@ -1288,9 +1350,11 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
                 Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
                 stepped => integer_step(stepped),
             },
-            (Val::Integer(range), Some(decrement)) => {
-                integer_step(if decrement { range.subtract(one) } else { range.add(one) })
-            }
+            (Val::Integer(range), Some(decrement)) => integer_step(if decrement {
+                range.subtract(one)
+            } else {
+                range.add(one)
+            }),
             (Val::Number | Val::Real(..), Some(_)) => Val::Number,
             (Val::Unset, _) => Val::Unset,
             (other, _) => return Err(format!("an update of {other:?}")),
@@ -1609,7 +1673,11 @@ pub(super) fn call(
             }
             // A line's unit at an index a comparison proved below its length (`stdin_lines::LINE_SITE`).
             (Val::Line, Some(Val::Below(bound, _)))
-                if *bound == (Bound { site: super::stdin_lines::LINE_SITE, holder: holder(cx, pc, instruction.register_c()) }) =>
+                if *bound
+                    == (Bound {
+                        site: super::stdin_lines::LINE_SITE,
+                        holder: holder(cx, pc, instruction.register_c()),
+                    }) =>
             {
                 Ok(Val::Int(super::stdin_lines::UNITS))
             }

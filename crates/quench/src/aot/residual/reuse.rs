@@ -53,7 +53,11 @@ type Signature = Option<(Val, Val)>;
 pub(super) fn signatures(functions: &[Option<FunctionKinds>]) -> Vec<Signature> {
     functions
         .iter()
-        .map(|kinds| kinds.as_ref().map(|kinds| (kinds.returns.clone(), kinds.throws.clone())))
+        .map(|kinds| {
+            kinds
+                .as_ref()
+                .map(|kinds| (kinds.returns.clone(), kinds.throws.clone()))
+        })
         .collect()
 }
 
@@ -108,23 +112,43 @@ impl Reuse {
     /// The last solve of `function`, where nothing it read changed since: its kinds hold `current`.
     pub(super) fn hit(&self, function: usize, current: &FunctionKinds) -> Option<&[Call]> {
         let solved = self.solved.get(function)?.as_ref()?;
-        let fresh = solved.signatures.iter().all(|(at, epoch)| self.signature(*at) == *epoch)
+        let fresh = solved
+            .signatures
+            .iter()
+            .all(|(at, epoch)| self.signature(*at) == *epoch)
             && solved.shared == self.shared
-            && solved.env.iter().all(|(slot, epoch)| self.epoch(*slot) == *epoch)
-            && solved.classes.iter().all(|(class, epoch)| self.class_epoch(*class) == *epoch)
-            && solved.arrays.iter().all(|(site, epoch)| self.array_epoch(*site) == *epoch);
-        (fresh && (&solved.entry.0, &solved.entry.1, &solved.entry.2) == (&current.params, &current.this, &current.argc)).then_some(solved.calls.as_slice())
+            && solved
+                .env
+                .iter()
+                .all(|(slot, epoch)| self.epoch(*slot) == *epoch)
+            && solved
+                .classes
+                .iter()
+                .all(|(class, epoch)| self.class_epoch(*class) == *epoch)
+            && solved
+                .arrays
+                .iter()
+                .all(|(site, epoch)| self.array_epoch(*site) == *epoch);
+        (fresh
+            && (&solved.entry.0, &solved.entry.1, &solved.entry.2)
+                == (&current.params, &current.this, &current.argc))
+            .then_some(solved.calls.as_slice())
     }
 
     /// The epoch of the elements of the array literal at `site`.
     fn array_epoch(&self, site: (u32, u32)) -> u64 {
-        self.arrays.iter().find(|(at, _)| *at == site).map_or(0, |(_, epoch)| *epoch)
+        self.arrays
+            .iter()
+            .find(|(at, _)| *at == site)
+            .map_or(0, |(_, epoch)| *epoch)
     }
 
     /// Raises the epoch of each array literal whose elements differ between `old` and `new`, by site.
     fn bump_arrays(&mut self, old: &[((u32, u32), Vec<Val>)], new: &[((u32, u32), Vec<Val>)]) {
         fn elements(list: &[((u32, u32), Vec<Val>)], site: (u32, u32)) -> Option<&Vec<Val>> {
-            list.iter().find(|(at, _)| *at == site).map(|(_, values)| values)
+            list.iter()
+                .find(|(at, _)| *at == site)
+                .map(|(_, values)| values)
         }
         for (site, _) in old.iter().chain(new) {
             if elements(old, *site) != elements(new, *site) {
@@ -146,7 +170,12 @@ impl Reuse {
         let at = function as usize;
         match slot {
             None => self.env.get(at).copied().unwrap_or(0),
-            Some(slot) => self.slots.get(at).and_then(|slots| slots.get(usize::from(slot))).copied().unwrap_or(0),
+            Some(slot) => self
+                .slots
+                .get(at)
+                .and_then(|slots| slots.get(usize::from(slot)))
+                .copied()
+                .unwrap_or(0),
         }
     }
 
@@ -169,15 +198,24 @@ impl Reuse {
         let mut callees: Vec<u32> = calls.iter().map(|call| call.0).collect();
         callees.sort_unstable();
         callees.dedup();
-        let signatures = callees.into_iter().map(|at| (at, self.signature(at))).collect();
+        let signatures = callees
+            .into_iter()
+            .map(|at| (at, self.signature(at)))
+            .collect();
         self.solved[function] = Some(Solved {
             entry: (output.params.clone(), output.this.clone(), output.argc),
             calls,
             signatures,
             shared: self.shared,
             env,
-            classes: classes.into_iter().map(|class| (class, self.class_epoch(class))).collect(),
-            arrays: arrays.into_iter().map(|site| (site, self.array_epoch(site))).collect(),
+            classes: classes
+                .into_iter()
+                .map(|class| (class, self.class_epoch(class)))
+                .collect(),
+            arrays: arrays
+                .into_iter()
+                .map(|site| (site, self.array_epoch(site)))
+                .collect(),
         });
     }
 }

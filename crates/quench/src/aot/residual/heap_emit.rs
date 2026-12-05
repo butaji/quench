@@ -8,8 +8,8 @@ use super::lower::{Edge, Key};
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, SlotAt, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{
-    ControlFlowLayout, Decoder, FieldBase, FieldLookup, ImmediateRole, Register, RegisterWindow, Traits,
-    WideInstruction,
+    ControlFlowLayout, Decoder, FieldBase, FieldLookup, ImmediateRole, Register, RegisterWindow,
+    Traits, WideInstruction,
 };
 use quench_runtime::staged::sealed;
 
@@ -105,9 +105,15 @@ impl Emitter<'_, '_> {
             object => vec![object.class().ok_or("a field of no object")?],
         };
         // A decline names the field.
-        self.module.analysis.field_place(&classes, atom).map_err(|error| {
-            format!("{error} (`{}`)", self.module.program.atoms.get(atom as usize).unwrap_or("?"))
-        })
+        self.module
+            .analysis
+            .field_place(&classes, atom)
+            .map_err(|error| {
+                format!(
+                    "{error} (`{}`)",
+                    self.module.program.atoms.get(atom as usize).unwrap_or("?")
+                )
+            })
     }
 
     /// Where own field `atom` of closure `function` is in the closure's static record (`statics`): its place where
@@ -377,7 +383,11 @@ impl Emitter<'_, '_> {
             }
             // The async iterator of the interface's lines is the build's whole (`stdin_lines::async_iterator`).
             Some(Decoder::Names)
-                if instruction.defined_register().is_some() && self.after(pc)?.get(usize::from(instruction.result_register())) == Some(&Val::LineIterator) =>
+                if instruction.defined_register().is_some()
+                    && self
+                        .after(pc)?
+                        .get(usize::from(instruction.result_register()))
+                        == Some(&Val::LineIterator) =>
             {
                 return Ok(ClosedPlans::default());
             }
@@ -456,7 +466,10 @@ impl Emitter<'_, '_> {
         }
         let slot = super::stdin_lines::base_slot(instruction, self.registers);
         let kind = match slot {
-            Some(slot) => state.get(slot).cloned().ok_or("a field base past the frame")?,
+            Some(slot) => state
+                .get(slot)
+                .cloned()
+                .ok_or("a field base past the frame")?,
             None => self.kinds.this.clone(),
         };
         if let Some(at) = self.line_field(instruction, slot.unwrap_or_default(), &kind, &result)? {
@@ -610,7 +623,10 @@ impl Emitter<'_, '_> {
                     || (value.string() && field == Val::Str)
             }
             // `undefined` or `null` in an int32-or-absent field is its absent word (`converted_store`).
-            _ => super::emit::absent(&value) && matches!(field, Val::Optional(..) | Val::NumberOptional(_)),
+            _ => {
+                super::emit::absent(&value)
+                    && matches!(field, Val::Optional(..) | Val::NumberOptional(_))
+            }
         };
         if !holds {
             return Err(format!("a store of {value:?} to a field of {field:?}"));
@@ -701,8 +717,7 @@ impl Emitter<'_, '_> {
             Val::Closure(class) => (class, None),
             // A bound closure's construction passes its maker's record, as its call does (`Emitter::called`).
             Val::Bound(function) => {
-                let Held::Pointer(record) =
-                    self.read(usize::from(callee), &Val::Bound(function))
+                let Held::Pointer(record) = self.read(usize::from(callee), &Val::Bound(function))
                 else {
                     return Err("a bound construction of no record".into());
                 };
@@ -716,9 +731,17 @@ impl Emitter<'_, '_> {
             // `new Array(n)` of an n known only at run time: a growing array of n holes (`heap::construct`).
             Val::Constructor(Intrinsic::Array)
                 if window.count == 1
-                    && self.module.analysis.facts.grown((self.index, pc as u32)).is_some() =>
+                    && self
+                        .module
+                        .analysis
+                        .facts
+                        .grown((self.index, pc as u32))
+                        .is_some() =>
             {
-                let length = self.read(usize::from(window.base), &kinds::register(state, window.base)?);
+                let length = self.read(
+                    usize::from(window.base),
+                    &kinds::register(state, window.base)?,
+                );
                 return self.ranged_holes(pc, length).map(Held::Pointer);
             }
             // `new Array()` and `new Object()`: the literals `[]` and `{}` of this site (`heap::construct`).
@@ -732,7 +755,11 @@ impl Emitter<'_, '_> {
         // The object is the class of the copy that runs (`heap::construct`), whose origin's prototype holds its defaults.
         let bodies = &self.module.analysis.bodies;
         let body = bodies.callee(self.index, pc, class);
-        let object = self.allocate(pc, self.module.analysis.object_bytes(body), self.tagged_words(body));
+        let object = self.allocate(
+            pc,
+            self.module.analysis.object_bytes(body),
+            self.tagged_words(body),
+        );
         self.tag(object, body);
         // The fields its prototype holds `null` for start as `null` (`heap::Facts::defaults`).
         let facts = &self.module.analysis.facts;
@@ -742,12 +769,7 @@ impl Emitter<'_, '_> {
             .into_iter()
             .flatten()
             .filter_map(|atom| facts.field(body, *atom))
-            .map(|(index, kind)| {
-                (
-                    self.module.analysis.field_offset(body, index),
-                    kind.clone(),
-                )
-            })
+            .map(|(index, kind)| (self.module.analysis.field_offset(body, index), kind.clone()))
             .collect::<Vec<_>>();
         for (offset, kind) in defaults {
             let null = code::constant(self.b, self.module.pointer, 0);
@@ -867,9 +889,10 @@ fn slot_widen(stored: Option<u8>, slot: Option<u8>, kind: &Val) -> Result<bool, 
         (Some(from), Some(to)) if from == to => false,
         (Some(kinds::RANK_INT32), Some(_)) => true,
         (Some(kinds::RANK_OPTIONAL), Some(_)) => {
-            return Err(format!("an int32-or-absent value stored to a slot of {kind:?}"));
+            return Err(format!(
+                "an int32-or-absent value stored to a slot of {kind:?}"
+            ));
         }
         _ => false,
     })
 }
-

@@ -55,15 +55,25 @@ impl Table {
     /// A non-zero `address` must be a site table the build wrote, live for the run.
     pub(crate) unsafe fn at(address: usize) -> Self {
         if address == 0 {
-            return Self { entries: &[], roots: &[] };
+            return Self {
+                entries: &[],
+                roots: &[],
+            };
         }
         // SAFETY: the caller's contract: a count word, then that many entries, then their sites' roots.
         unsafe {
             let count = *(address as *const u64) as usize;
             let first = (address + HEADER_BYTES) as *const Entry;
             let entries = core::slice::from_raw_parts(first, count);
-            let roots = entries.iter().filter(|entry| entry.first != SPAN).map(|entry| entry.fourth as usize).sum();
-            Self { entries, roots: core::slice::from_raw_parts(first.add(count) as *const u32, roots) }
+            let roots = entries
+                .iter()
+                .filter(|entry| entry.first != SPAN)
+                .map(|entry| entry.fourth as usize)
+                .sum();
+            Self {
+                entries,
+                roots: core::slice::from_raw_parts(first.add(count) as *const u32, roots),
+            }
         }
     }
 

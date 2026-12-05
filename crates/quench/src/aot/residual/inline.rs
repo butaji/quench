@@ -133,17 +133,31 @@ fn unfolds(code: &[WideInstruction]) -> bool {
 /// `callee`'s code with each capture read at the depth `caller` reads the same binding by, for its unfolding into
 /// `caller`; `None` where a read names a scope other than the program's own. The program's scope is made once, so
 /// every function that reaches it reaches the one environment: the read is the same binding from either frame.
-pub(super) fn entry_captures(analysis: &Analysis, caller: u32, callee: u32) -> Option<Vec<WideInstruction>> {
+pub(super) fn entry_captures(
+    analysis: &Analysis,
+    caller: u32,
+    callee: u32,
+) -> Option<Vec<WideInstruction>> {
     let entry = analysis.entry;
     let depth_of = |function: u32| {
-        let mut frame = analysis.facts.parents.get(function as usize).copied().flatten();
+        let mut frame = analysis
+            .facts
+            .parents
+            .get(function as usize)
+            .copied()
+            .flatten();
         let mut depth = 0usize;
         while let Some(scope) = frame {
             if scope == entry {
                 return Some(depth);
             }
             depth += 1;
-            frame = analysis.facts.parents.get(scope as usize).copied().flatten();
+            frame = analysis
+                .facts
+                .parents
+                .get(scope as usize)
+                .copied()
+                .flatten();
         }
         None
     };
@@ -157,7 +171,13 @@ pub(super) fn entry_captures(analysis: &Analysis, caller: u32, callee: u32) -> O
         (depth_of(callee)? == depth).then_some(())?;
         let at = *caller_depth.get_or_insert(depth_of(caller)?);
         let imm = ImmediateLayout::capture_immediate(at, instruction.capture_slot());
-        *instruction = WideInstruction::new(instruction.op(), instruction.a(), instruction.b(), instruction.c(), imm);
+        *instruction = WideInstruction::new(
+            instruction.op(),
+            instruction.a(),
+            instruction.b(),
+            instruction.c(),
+            imm,
+        );
     }
     Some(code)
 }
