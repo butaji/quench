@@ -31,6 +31,14 @@ pub(in crate::dispatch_fast) fn enter_plain_window(
     this: Value,
     checked: bool,
 ) -> (Registers, Ip) {
+    // SAFETY: the running lane's context.
+    let program = unsafe { (*cx).program };
+    debug_assert!(depth == vm.lane_stack.plain.depth.get());
+    debug_assert!(vm.lane_stack.plain_program_holds(program));
+    debug_assert!(
+        callee_registers.0.addr() & HEAP_WINDOW == 0,
+        "a lane stack window"
+    );
     push_plain_activation(cx, vm, ip, r, target, callee_registers, depth, argc);
     enter_plain_context(cx, vm, callee_registers, target, this, checked);
     // A proved call skips the tier entry count (`enter_window_of_in_lane`'s `COUNTED`) unless the
@@ -59,12 +67,6 @@ fn push_plain_activation(
     let stack: &mut LaneStack = &mut vm.lane_stack;
     // SAFETY: the running lane's context.
     let (caller_base, program) = unsafe { ((*cx).base, (*cx).program) };
-    debug_assert!(depth == stack.plain.depth.get());
-    debug_assert!(stack.plain_program_holds(program));
-    debug_assert!(
-        callee_registers.0.addr() & HEAP_WINDOW == 0,
-        "a lane stack window"
-    );
     // The record `enter_window_of_in_lane` builds here keeps `argc` (`KeepingRecord::of_kept`
     // without kept values) and completes `Completion::of(false, false, false)`, `Plain`.
     let header = PlainHeader::new(

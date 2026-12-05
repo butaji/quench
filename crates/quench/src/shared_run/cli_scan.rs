@@ -4,6 +4,9 @@
 use super::cli_args::{cli_usage_error, read_cli_stdin, unescape_eval_option_source};
 use super::*;
 
+/// The arguments an option and the value it takes occupy together.
+const OPTION_AND_VALUE: usize = 2;
+
 /// What one command-line argument selects: how many arguments it consumes, the end of the
 /// scan, or the status the process exits with.
 enum Scanned {
@@ -113,7 +116,7 @@ impl CliScan {
                     return Ok(Some(Scanned::Exit(cli_usage_error(&message))));
                 };
                 self.exec_argv.extend([args[index].clone(), path.clone()]);
-                Ok(Some(Scanned::Next(2)))
+                Ok(Some(Scanned::Next(OPTION_AND_VALUE)))
             }
             option
                 if option.starts_with("--env-file=")
@@ -177,7 +180,7 @@ impl CliScan {
                 }
                 self.input_type_module = value == "module";
                 self.exec_argv.extend([args[index].clone(), value.clone()]);
-                Ok(Some(Scanned::Next(2)))
+                Ok(Some(Scanned::Next(OPTION_AND_VALUE)))
             }
             _ => Ok(None),
         }
@@ -191,11 +194,11 @@ impl CliScan {
             }
             option if crate::modules::cli_options::takes_string_value(option) => {
                 self.exec_argv.extend(option_with_value(args, index)?);
-                Ok(Some(Scanned::Next(2)))
+                Ok(Some(Scanned::Next(OPTION_AND_VALUE)))
             }
             "--trace-event-categories" | "--trace-event-file-pattern" | "-r" | "--require" => {
                 self.exec_argv.extend(option_with_value(args, index)?);
-                Ok(Some(Scanned::Next(2)))
+                Ok(Some(Scanned::Next(OPTION_AND_VALUE)))
             }
             _ => Ok(None),
         }
@@ -273,7 +276,7 @@ impl CliScan {
         }
         self.exec_argv.push(source.clone());
         self.eval_source = Some(unescape_eval_option_source(source));
-        Ok(Scanned::Next(2))
+        Ok(Scanned::Next(OPTION_AND_VALUE))
     }
 
     /// An option whose inline source comes after an equals sign (`--eval=CODE`).

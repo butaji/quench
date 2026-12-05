@@ -9,6 +9,9 @@ use super::cli_help::{print_bash_completion, print_cli_help};
 use super::cli_scan::CliScan;
 use super::*;
 
+/// The index of the first guest argument in argv: the executable and the entry's path precede it.
+const GUEST_ARGV_START: usize = 2;
+
 /// The status of the process that builds a startup snapshot or image, or dumps one, when its
 /// environment selects that.
 fn startup_build_mode() -> Option<Result<ExitCode, String>> {
@@ -124,7 +127,7 @@ fn residual_status(
         enable_loading_frontends();
         if let (true, Some(status)) = (
             exec_argv.is_empty(),
-            crate::aot::run_residual(path, argv.get(2..).unwrap_or_default()),
+            crate::aot::run_residual(path, argv.get(GUEST_ARGV_START..).unwrap_or_default()),
         ) {
             return Some(ExitCode::from(status as u8));
         }
@@ -169,6 +172,12 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     if let Some(status) = input_refusal(scan.print, scan.input_type_module, &input) {
         return Ok(status);
     }
+    run_selected(scan, input)
+}
+
+/// Runs the selected entry: its residual program when the analysis runs it in this process,
+/// else on an engine under the JIT mode the command line chose.
+fn run_selected(mut scan: CliScan, input: SharedInput) -> Result<ExitCode, String> {
     let executable = executable_path().map_err(|error| error.to_string())?;
     let mut argv = vec![executable.to_string_lossy().into_owned()];
     argv.append(&mut scan.guest_arguments);

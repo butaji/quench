@@ -152,6 +152,17 @@ fn compiled_wasm_hot_indirect_target_is_tiered_and_table_stays_dynamic() {
     });
 }
 
+/// Reads `table.size` and then traps. TableSize stays interpreter-only, preserving a target
+/// that exercises the diagnostic fallback path even when small unconditional traps compile natively.
+fn table_size_trap_operators() -> Vec<Operator<'static>> {
+    vec![
+        Operator::TableSize { table: 0 },
+        Operator::Drop,
+        Operator::Unreachable,
+        Operator::End,
+    ]
+}
+
 /// Function 0 returns 42, function 1 traps after reading `table.size`, and functions 2 and 3
 /// call table entries 0 and 1 indirectly; table 0 starts with functions 0 and 1.
 fn diagnostics_module() -> quench_runtime::WasmModule {
@@ -159,18 +170,7 @@ fn diagnostics_module() -> quench_runtime::WasmModule {
         "compiled-indirect-call-site-diagnostics",
         [
             embedded_body(i32_result_signature(), returns_operators(42)),
-            // TableSize stays interpreter-only, preserving a target
-            // that exercises the diagnostic fallback path even when
-            // small unconditional traps compile natively.
-            embedded_body(
-                i32_result_signature(),
-                vec![
-                    Operator::TableSize { table: 0 },
-                    Operator::Drop,
-                    Operator::Unreachable,
-                    Operator::End,
-                ],
-            ),
+            embedded_body(i32_result_signature(), table_size_trap_operators()),
             embedded_body(i32_result_signature(), call_table_entry_operators(0)),
             embedded_body(i32_result_signature(), call_table_entry_operators(1)),
         ],

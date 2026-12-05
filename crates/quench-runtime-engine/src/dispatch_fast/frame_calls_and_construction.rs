@@ -345,18 +345,7 @@ fn activate_resolved_target_in_lane(
     };
     let window = ImmediateLayout::call_window_base(i.imm());
     if target.entry == CallEntry::Gathers && target.forms & TARGET_GATHERS_KEEPING == 0 {
-        // SAFETY: the call's window of `r` holds its `argc` values.
-        let passed = unsafe { r.0.add(usize::from(window)).cast_const() };
-        return activate_gathering_in_lane(
-            cx,
-            r,
-            ip,
-            &target,
-            passed,
-            ImmediateLayout::argument_count(i.imm()),
-            this,
-        )
-        .map_err(Some);
+        return gather_window_in_lane(cx, r, ip, i, target, window, this).map_err(Some);
     }
     if target.entry == CallEntry::Keeps {
         return activate_keeping_window_in_lane::<false>(cx, r, ip, &target, window, this)
@@ -366,6 +355,31 @@ fn activate_resolved_target_in_lane(
     // This activation may allocate its rest array before it reads the target: a copy.
     activate_keeping_in_lane::<false>(cx, r, ip, &{ *target }, arguments, this, false, None)
         .map_err(Some)
+}
+
+/// The gathering activation of `target` over the call's window at `window` of `r`, whose
+/// `argc` values gather in its frame (`activate_gathering_in_lane`).
+#[inline]
+fn gather_window_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    target: &ScriptCallTarget,
+    window: u16,
+    this: Value,
+) -> Result<(Registers, Ip), Ip> {
+    // SAFETY: the call's window of `r` holds its `argc` values.
+    let passed = unsafe { r.0.add(usize::from(window)).cast_const() };
+    activate_gathering_in_lane(
+        cx,
+        r,
+        ip,
+        target,
+        passed,
+        ImmediateLayout::argument_count(i.imm()),
+        this,
+    )
 }
 
 /// The keeping activation of a target of the running program that keeps the values it was

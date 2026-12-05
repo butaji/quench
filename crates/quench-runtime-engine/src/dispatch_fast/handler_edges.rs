@@ -201,17 +201,31 @@ fn enter_covering(cx: *mut LaneContext, record: Ip, value: Value) -> Covered {
     vm.lane_completion.take_raised();
     vm.unwind_handler_scopes(home, handler);
     if let Some(slot) = handler.slot {
-        vm.bind_thrown_value(code, home, slot, value)
-            .expect("a handler's binding is valid");
-        note_allocation(vm);
-        if local && matches!(home, HandlerHome::Frame(_)) {
-            drop_environment_caches(cx);
-        }
+        bind_covering_slot(cx, vm, code, home, slot, local, value);
     }
     // SAFETY: the running lane's context; a handler's target is a record of the running view.
     unsafe {
         (*cx).resumed_acc = carried_at_in_lane(cx, view, (*cx).registers, handler.target).acc;
         Covered::By((*cx).base.add(handler.target as usize))
+    }
+}
+
+/// Stores the thrown `value` in the handler's `slot` of `home` (`Vm::bind_thrown_value`); a local
+/// binding of a frame's environment drops the lane's caches of that environment (`drop_environment_caches`).
+fn bind_covering_slot(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    home: HandlerHome,
+    slot: ThrownValueSlot,
+    local: bool,
+    value: Value,
+) {
+    vm.bind_thrown_value(code, home, slot, value)
+        .expect("a handler's binding is valid");
+    note_allocation(vm);
+    if local && matches!(home, HandlerHome::Frame(_)) {
+        drop_environment_caches(cx);
     }
 }
 

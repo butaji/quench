@@ -87,7 +87,8 @@ fn prove_counter_step(
     let Some((checked, proven)) = checked_step(records[head].handler) else {
         return;
     };
-    let Ok(target) = usize::try_from((head + 1) as isize + records[head + 1].jump() / record) else {
+    let Ok(target) = usize::try_from((head + 1) as isize + records[head + 1].jump() / record)
+    else {
         return;
     };
     if !decoded

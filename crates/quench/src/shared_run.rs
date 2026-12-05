@@ -43,7 +43,7 @@ pub const CHILD_RUNNER_ENV: &str = "QUENCH_CHILD_RUNNER";
 
 /// The options that name the inline source (`-e`, `-p` and their combined forms), each
 /// followed by the source; a print option followed by another option is a switch instead.
-/// The status a run exits with when its startup environment or its `NODE_OPTIONS` is refused.
+/// The status a run exits with when its command line, startup environment or `NODE_OPTIONS` is refused.
 const STARTUP_FAILURE_STATUS: u8 = 9;
 const INLINE_SOURCE_OPTIONS: &[&str] = &["-e", "--eval", "-pe", "-ep", "-p", "--print"];
 const PRINT_SWITCHES: &[&str] = &["-p", "--print"];

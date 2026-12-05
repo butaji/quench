@@ -169,8 +169,7 @@ fn pushed_frame_in_lane(
             completion,
             ..
         })) => {
-            // A callee of another program runs in its own, which the push made active
-            // and the loop's executing one sets aside as the loop's own push does.
+            // A callee of another program runs in its own, set aside as the loop's push does.
             let caller_program = (call.target.0 != unsafe { (*call.cx).program })
                 .then(|| enter_callee_program_in_lane(call.cx, vm, call.target.0));
             // SAFETY: the general loop's pending calls outlive the lane run.

@@ -116,13 +116,7 @@ impl LaneStack {
             return false;
         };
         match walked {
-            Walked::Record { index } => match self.records_mut()[index].kind_mut() {
-                ActivationKind::Script(script) if script.completion == from => {
-                    script.completion = to;
-                    true
-                }
-                _ => false,
-            },
+            Walked::Record { index } => self.recomplete_record(index, from, to),
             Walked::Header {
                 window,
                 program,
@@ -140,6 +134,18 @@ impl LaneStack {
                 self.store_side(window, side.is_some(), side_at, edited);
                 true
             }
+        }
+    }
+
+    /// Complete the record at `index` from `from` to `to`, where it is a script activation
+    /// completing `from`. False, changing nothing, otherwise.
+    fn recomplete_record(&mut self, index: usize, from: Completion, to: Completion) -> bool {
+        match self.records_mut()[index].kind_mut() {
+            ActivationKind::Script(script) if script.completion == from => {
+                script.completion = to;
+                true
+            }
+            _ => false,
         }
     }
 
@@ -295,12 +301,13 @@ mod tests {
     /// One-frame-one-call.md F4 (3): a record pushed over plain headers seals them where they
     /// are; the walk reads them below it, a header above it carries its payload in its side
     /// record, the record's pop unseals them, and only a spill makes them records.
-    #[test]
-    fn a_record_seals_the_headers_below_it_and_its_pop_unseals_them() {
-        let mut stack = LaneStack::default();
-        let base = stack.values.as_mut_ptr();
-        let windows = [16, 48, 80].map(|at| base.wrapping_add(at));
-        let mut heap = [Value::UNDEFINED; 8];
+    /// Push the three activations `windows` hold over `heap`: two plain scripts and a generator
+    /// whose window is the heap's.
+    fn push_generator_stack(
+        stack: &mut LaneStack,
+        windows: [*mut Value; 3],
+        heap: &mut [Value; 8],
+    ) {
         // SAFETY: the windows lie in the values' reservation, each past the context words; the
         // heap window outlives the stack's use of it.
         unsafe {
@@ -313,22 +320,22 @@ mod tests {
             generator.window = heap.as_mut_ptr().addr();
             stack.push_generator_activation(generator);
         }
-        assert_eq!(
-            (
-                stack.plain.depth.get(),
-                stack.record_count(),
-                stack.activation_count()
-            ),
-            (0, 1, 3)
-        );
-        // SAFETY: as above.
+    }
+
+    /// Push the settling activation over `window`, whose caller's registers are `heap`, and
+    /// attach its payload.
+    fn push_settling_activation(stack: &mut LaneStack, window: *mut Value, heap: *mut Value) {
+        // SAFETY: the window lies in the values' reservation past the context words; the heap
+        // window outlives the stack's use of it.
         unsafe {
-            stack.push_activation(
-                script(3, heap.as_mut_ptr(), Completion::SettlesPromise),
-                windows[2],
-            )
-        };
+            stack.push_activation(script(3, heap, Completion::SettlesPromise), window);
+        }
         stack.attach_payload(SidePayload::Settles(None));
+    }
+
+    /// The frames of `stack` are the four functions pushed, outermost first, with the
+    /// completions their pushes gave them.
+    fn assert_settling_frames(stack: &mut LaneStack) {
         let functions: Vec<u32> = stack.frames().map(|frame| frame.function()).collect();
         assert_eq!(functions, [0, 1, 2, 3]);
         let completions: Vec<Option<Completion>> = stack
@@ -344,6 +351,25 @@ mod tests {
                     Some(Completion::Plain)
                 ]
         );
+    }
+
+    #[test]
+    fn a_record_seals_the_headers_below_it_and_its_pop_unseals_them() {
+        let mut stack = LaneStack::default();
+        let base = stack.values.as_mut_ptr();
+        let windows = [16, 48, 80].map(|at| base.wrapping_add(at));
+        let mut heap = [Value::UNDEFINED; 8];
+        push_generator_stack(&mut stack, windows, &mut heap);
+        assert_eq!(
+            (
+                stack.plain.depth.get(),
+                stack.record_count(),
+                stack.activation_count()
+            ),
+            (0, 1, 3)
+        );
+        push_settling_activation(&mut stack, windows[2], heap.as_mut_ptr());
+        assert_settling_frames(&mut stack);
         let popped = stack.pop_activation().unwrap();
         assert!(matches!(popped.payload(), SidePayload::Settles(None)));
         let popped = stack.pop_activation().unwrap();

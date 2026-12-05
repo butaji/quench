@@ -256,7 +256,7 @@ pub(super) fn cli_usage_error(message: &str) -> ExitCode {
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "quench".to_owned());
     eprintln!("{executable}: {message}");
-    ExitCode::from(9)
+    ExitCode::from(STARTUP_FAILURE_STATUS)
 }
 
 pub(super) fn read_cli_stdin() -> Result<String, String> {

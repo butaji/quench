@@ -49,7 +49,7 @@ fn body_function(index: usize, memory: MemoryArguments, plan: &Plan) -> ir::Func
     )
 }
 
-/// Whether function `index` may grow the memory: one past the analysis's bound is taken to.
+/// Whether function `index` may grow the memory; a function past the analysis's bound is taken to.
 fn function_grows_memory(analysis: &Analysis<'_>, index: usize) -> bool {
     index >= analysis.grows_memory.len() || analysis.grows_memory.contains(index)
 }

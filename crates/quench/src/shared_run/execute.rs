@@ -5,17 +5,23 @@ use super::entry::{EntryPoint, entry_point};
 use super::*;
 use std::cell::RefCell;
 
+/// What the entry's input tells its host: whether it is an eval with source, whether it binds
+/// `crypto`, and where its inline source comes from.
+struct InputFlags {
+    eval_builtin_globals: bool,
+    eval_source_nonempty: bool,
+    eval_crypto: bool,
+    inline_source: crate::host::node_host::InlineSource,
+}
+
 /// What every runtime of one entry boots its host from: the process's arguments and
 /// capabilities, and the entry's flags and file.
 struct HostSeed {
     argv: Vec<String>,
     capabilities: crate::host::HostCapabilities,
     exec_argv: Vec<String>,
-    inline_source: crate::host::node_host::InlineSource,
-    eval_builtin_globals: bool,
-    eval_source_nonempty: bool,
+    flags: InputFlags,
     eval_print: Option<String>,
-    eval_crypto: bool,
     commonjs_entry: Option<PathBuf>,
     entry_goal: EntryGoal,
     entry_file: Option<PathBuf>,
@@ -93,29 +99,35 @@ pub(super) fn execute_shared_on_worker(
     finish_shared_execution(&mut runtime, &program, execution)
 }
 
+/// What the entry's input tells its host.
+fn input_flags(input: &SharedInput) -> InputFlags {
+    InputFlags {
+        eval_builtin_globals: matches!(input, SharedInput::Eval { .. }),
+        eval_source_nonempty: matches!(input, SharedInput::Eval { source, .. } if !source.is_empty()),
+        eval_crypto: matches!(
+            input,
+            SharedInput::Eval {
+                source,
+                goal: EntryGoal::Node | EntryGoal::CommonJs,
+                ..
+            } if crate::modules::eval_globals_shared_vm::binds_crypto(source)
+        ),
+        inline_source: match input {
+            SharedInput::Stdin { .. } => crate::host::node_host::InlineSource::Stdin,
+            _ => crate::host::node_host::InlineSource::Eval,
+        },
+    }
+}
+
 /// Reads the entry `input` names, and the flags its host takes from that entry.
 fn prepare_entry(
     input: SharedInput,
     argv: Vec<String>,
     capabilities: crate::host::HostCapabilities,
 ) -> Result<PreparedEntry, String> {
-    let eval_builtin_globals = matches!(&input, SharedInput::Eval { .. });
-    let eval_source_nonempty =
-        matches!(&input, SharedInput::Eval { source, .. } if !source.is_empty());
-    let eval_crypto = matches!(
-        &input,
-        SharedInput::Eval {
-            source,
-            goal: EntryGoal::Node | EntryGoal::CommonJs,
-            ..
-        } if crate::modules::eval_globals_shared_vm::binds_crypto(source)
-    );
-    let inline_source = match &input {
-        SharedInput::Stdin { .. } => crate::host::node_host::InlineSource::Stdin,
-        _ => crate::host::node_host::InlineSource::Eval,
-    };
+    let flags = input_flags(&input);
     enable_loading_frontends();
-    let (entry, eval_print) = entry_point(input, inline_source)?;
+    let (entry, eval_print) = entry_point(input, flags.inline_source)?;
     let EntryPoint {
         source,
         name,
@@ -129,11 +141,8 @@ fn prepare_entry(
         argv,
         capabilities,
         exec_argv,
-        inline_source,
-        eval_builtin_globals,
-        eval_source_nonempty,
+        flags,
         eval_print,
-        eval_crypto,
         commonjs_entry,
         entry_goal,
         entry_file,
@@ -153,11 +162,11 @@ fn entry_host(
 ) -> Result<NodeHost, String> {
     let mut host = NodeHost::with_capabilities(seed.argv.clone(), seed.capabilities)
         .with_exec_argv(seed.exec_argv.clone())?;
-    host.inline_source = seed.inline_source;
-    host.eval_builtin_globals = seed.eval_builtin_globals;
-    host.eval_source_nonempty = seed.eval_source_nonempty;
+    host.inline_source = seed.flags.inline_source;
+    host.eval_builtin_globals = seed.flags.eval_builtin_globals;
+    host.eval_source_nonempty = seed.flags.eval_source_nonempty;
     host.eval_print.clone_from(&seed.eval_print);
-    host.eval_crypto = seed.eval_crypto;
+    host.eval_crypto = seed.flags.eval_crypto;
     let host = match seed.commonjs_entry.clone() {
         Some(path) => host.with_commonjs_entry_goal(path, seed.entry_goal),
         None => host,
@@ -165,14 +174,7 @@ fn entry_host(
     let shared_state = host.shared_state();
     // Workers' modules are not hot-replaced: their edits restart nothing.
     if worker.is_none() && crate::host::hmr::requested(&seed.exec_argv) {
-        if let Some(entry) = &seed.entry_file {
-            let mut state = shared_state.borrow_mut();
-            state.hmr = Some(crate::host::hmr::HmrState::new(entry.clone()));
-            state.poll_on(
-                crate::host::node_host::PollSlot::Hmr,
-                |runtime, program, _| crate::host::hmr::poll(runtime, program),
-            );
-        }
+        enable_hot_replacement(&shared_state, seed);
     }
     if worker.is_some() {
         shared_state.borrow_mut().poll_on(
@@ -189,6 +191,18 @@ fn entry_host(
     Ok(host)
 }
 
+/// Installs the hot-replacement state and poll of the entry's file on its host.
+fn enable_hot_replacement(shared_state: &RefCell<crate::host::SharedNodeState>, seed: &HostSeed) {
+    if let Some(entry) = &seed.entry_file {
+        let mut state = shared_state.borrow_mut();
+        state.hmr = Some(crate::host::hmr::HmrState::new(entry.clone()));
+        state.poll_on(
+            crate::host::node_host::PollSlot::Hmr,
+            |runtime, program, _| crate::host::hmr::poll(runtime, program),
+        );
+    }
+}
+
 /// The startup state of a run, and the startup image its runtime maps when no snapshot serves it.
 fn startup_state(
     host: &NodeHost,
@@ -200,7 +214,7 @@ fn startup_state(
 ) -> (Startup, Option<Box<EntryRuntime>>) {
     let snapshot_entry = match &seed.entry_file {
         Some(path) => Some(crate::host::startup_snapshot::SnapshotEntry::File(path)),
-        None if seed.eval_builtin_globals => {
+        None if seed.flags.eval_builtin_globals => {
             Some(crate::host::startup_snapshot::SnapshotEntry::Inline(source))
         }
         None => None,
