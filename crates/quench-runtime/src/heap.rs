@@ -270,12 +270,25 @@ mod storage_tally;
 mod sweep_outputs;
 mod triggers;
 mod word_runs;
-/// The word and bit of slot `index` in a bit-per-slot vector (`Heap::marks`, `Heap::aged`,
-/// `Heap::remembered_marks`, `heap/weak.rs`, `heap/snapshot.rs`, `heap/access/remembered.rs`).
-pub(crate) use crate::bitset::slot_bit;
 pub use cell_kinds::CellKind;
 #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
 pub(crate) use gc_profile::GcProfile;
+pub use heap_state::Heap;
+pub use mark_state::GcTraceKind;
+use mark_state::{CollectionState, ENVIRONMENT_TRIM_GROWTH, MarkCtx, mark_word_if_new};
+pub(crate) use mark_state::{ParallelObjectRootTrace, PushedProtos};
+pub(crate) use sweep_outputs::Slot;
+use sweep_outputs::{
+    ParallelSweepResult, ParallelSweepSlab, StoppedStringSweep, StringSweepOutput, SweepOutput,
+};
+pub use word_runs::{
+    double_read_run, double_stores_present, double_word, double_write_run, word_read_run,
+    word_stores_present,
+};
+
+/// The word and bit of slot `index` in a bit-per-slot vector (`Heap::marks`, `Heap::aged`,
+/// `Heap::remembered_marks`, `heap/weak.rs`, `heap/snapshot.rs`, `heap/access/remembered.rs`).
+pub(crate) use crate::bitset::slot_bit;
 #[quench_macros::test_visible]
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use heap_limits::full_collection_allocation_bound;
@@ -286,11 +299,6 @@ use heap_limits::{
     PARALLEL_MARK_STACK_SIZE_BYTES, PARALLEL_SWEEP_SLAB_BATCH_SIZE, PAYLOAD_BYTES_PER_ALLOCATION,
     SPARSE_ENTRY_SLOTS, WITHHELD_PROTOTYPE_IDS, dense_storage_fits, payload_unit,
 };
-pub use heap_state::Heap;
-use heap_state::SparseElements;
-pub use mark_state::GcTraceKind;
-use mark_state::{CollectionState, ENVIRONMENT_TRIM_GROWTH, MarkCtx, mark_word_if_new};
-pub(crate) use mark_state::{ParallelObjectRootTrace, PushedProtos};
 #[quench_macros::test_visible]
 pub(crate) use pacing::PromotionAge;
 pub use pacing::{MemoryPolicy, memory_mix_has};
@@ -304,14 +312,64 @@ use storage_tally::{
     MAP_WORDS_PER_ENTRY, REASON_ELIGIBLE, REASON_SAME_CLASS, REASON_WIDE, StorageCensus,
     resident_set_kb,
 };
-pub(crate) use sweep_outputs::Slot;
-use sweep_outputs::{
-    ParallelSweepResult, ParallelSweepSlab, StoppedStringSweep, StringSweepOutput, SweepOutput,
-};
-pub use word_runs::{
-    double_read_run, double_stores_present, double_word, double_write_run, word_read_run,
-    word_stores_present,
-};
+#[derive(Default)]
+struct SparseElements {
+    values: FxHashMap<usize, Value>,
+    length: usize,
+}
+
+#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+impl Default for GcProfile {
+    fn default() -> Self {
+        Self {
+            #[cfg(feature = "profile-aggregate")]
+            allocated_kinds: [0; CellKind::COUNT],
+            #[cfg(feature = "profile-aggregate")]
+            allocated_payload_bytes: [0; CellKind::COUNT],
+            #[cfg(feature = "profile-aggregate")]
+            allocated_size_buckets: [[0; crate::profile::SIZE_BUCKETS]; CellKind::COUNT],
+            #[cfg(feature = "profile-aggregate")]
+            roots: 0,
+            #[cfg(feature = "profile-aggregate")]
+            work_items: 0,
+            #[cfg(feature = "profile-aggregate")]
+            max_worklist: 0,
+            #[cfg(feature = "profile-aggregate")]
+            marked: 0,
+            #[cfg(feature = "profile-aggregate")]
+            freed: 0,
+            #[cfg(feature = "profile-aggregate")]
+            sweep_slots: 0,
+            mark_nanos: 0,
+            full_mark_nanos: 0,
+            minor_mark_nanos: 0,
+            sweep_nanos: 0,
+            sweep_phase_nanos: [0; 3],
+            mark_clear_nanos: 0,
+            vm_phase_nanos: [0; 4],
+            full_collections: 0,
+            minor_collections: 0,
+            #[cfg(feature = "profile-aggregate")]
+            remembered_owner_scans: 0,
+            #[cfg(feature = "profile-aggregate")]
+            young_cells_swept: 0,
+            #[cfg(feature = "profile-aggregate")]
+            allocations_between_collections_total: 0,
+            #[cfg(feature = "profile-aggregate")]
+            allocations_between_collections_min: u64::MAX,
+            #[cfg(feature = "profile-aggregate")]
+            allocations_between_collections_max: 0,
+            #[cfg(feature = "profile-aggregate")]
+            survivors_total: 0,
+            #[cfg(feature = "profile-aggregate")]
+            survivors_min: u64::MAX,
+            #[cfg(feature = "profile-aggregate")]
+            survivors_max: 0,
+            #[cfg(feature = "profile-aggregate")]
+            marked_kinds: [0; CellKind::COUNT],
+        }
+    }
+}
 
 for_each_record_space!(record_space_ids,);
 
@@ -326,6 +384,29 @@ macro_rules! mark_bits {
 use mark_bits;
 
 impl Heap {
+    pub fn new() -> Self {
+        Self {
+            slots: SlotArena::with_small_capacity(),
+            marks: Vec::with_capacity(12),
+            remembered_marks: Vec::with_capacity(12),
+            remembered: Vec::with_capacity(384),
+            carried_owners: Vec::new(),
+            reclaimable_program_bytes_since_full: 0,
+            reclaimable_program_bytes_after_full: 0,
+            young: YoungSlots::default(),
+            weak_cells: Vec::new(),
+            free_by_slab: Vec::with_capacity(12),
+            free_slabs: Vec::with_capacity(12),
+            bump_bits: 0,
+            bump_base: 0,
+            free_slots: 0,
+            layout_id: Self::next_layout_id(),
+            collect_at: std::cell::Cell::new(MemoryPolicy::default().pacing().minimum_young),
+            max_threshold: MemoryPolicy::default().pacing().minimum_young,
+            external_collection_budget: MemoryPolicy::default().pacing().minimum_external_budget,
+            ..Self::default()
+        }
+    }
     for_each_record_space!(record_families_fns,);
     for_each_record_space!(reset_record_spaces,);
 }

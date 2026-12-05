@@ -321,16 +321,13 @@ mod vm_records;
 pub use vm_records::*;
 #[path = "vm/execution.rs"]
 mod execution;
-pub use execution::*;
 #[path = "vm/realm_switch.rs"]
 mod realm_switch;
-pub use realm_switch::*;
 #[path = "vm/program_cache.rs"]
 mod program_cache;
 pub use program_cache::*;
 #[path = "vm/call_dispatch.rs"]
 mod call_dispatch;
-pub use call_dispatch::*;
 
 #[quench_macros::test_visible]
 pub struct Vm {

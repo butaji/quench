@@ -17,12 +17,16 @@ fn hoist(function: &mut ir::Function, inst: ir::Inst, branch: ir::Inst) {
     };
     let (result, ty) = (*result, function.dfg.value_type(*result));
     let pool = &function.dfg.value_lists;
-    let same = function.layout.block_insts(block).take_while(|at| *at != branch).find(|at| {
-        let results = function.dfg.inst_results(*at);
-        function.dfg.insts[*at].eq(&function.dfg.insts[inst], pool)
-            && results.len() == 1
-            && function.dfg.value_type(results[0]) == ty
-    });
+    let same = function
+        .layout
+        .block_insts(block)
+        .take_while(|at| *at != branch)
+        .find(|at| {
+            let results = function.dfg.inst_results(*at);
+            function.dfg.insts[*at].eq(&function.dfg.insts[inst], pool)
+                && results.len() == 1
+                && function.dfg.value_type(results[0]) == ty
+        });
     match same {
         Some(at) => {
             let existing = function.dfg.first_result(at);
@@ -40,9 +44,19 @@ fn truth(cursor: &mut FuncCursor, (value, nonzero): (ir::Value, bool)) -> ir::Va
     if let ir::ValueDef::Result(inst, _) = cursor.func.dfg.value_def(value)
         && let ir::InstructionData::IntCompare { cond, args, .. } = cursor.func.dfg.insts[inst]
     {
-        return if nonzero { value } else { cursor.ins().icmp(ir::condcodes::CondCode::complement(cond), args[0], args[1]) };
+        return if nonzero {
+            value
+        } else {
+            cursor
+                .ins()
+                .icmp(ir::condcodes::CondCode::complement(cond), args[0], args[1])
+        };
     }
-    let cc = if nonzero { ir::condcodes::IntCC::NotEqual } else { ir::condcodes::IntCC::Equal };
+    let cc = if nonzero {
+        ir::condcodes::IntCC::NotEqual
+    } else {
+        ir::condcodes::IntCC::Equal
+    };
     cursor.ins().icmp_imm_u(cc, value, 0)
 }
 
@@ -66,7 +80,11 @@ fn merge(
     let either = cursor.ins().bor(first, second);
     let lists = &mut cursor.func.dfg.value_lists;
     let edges = edges.map(|edge| edge.deep_clone(lists));
-    cursor.func.dfg.insts[branch] = ir::InstructionData::Brif { opcode: ir::Opcode::Brif, arg: either, blocks: edges };
+    cursor.func.dfg.insts[branch] = ir::InstructionData::Brif {
+        opcode: ir::Opcode::Brif,
+        arg: either,
+        blocks: edges,
+    };
 }
 
 /// Merges a conditional branch with the short circuit one of its edges starts (`shortcut`): the head's test or the
@@ -81,9 +99,7 @@ pub(super) fn merge_link(
         return false;
     };
     let ir::InstructionData::Brif {
-        arg,
-        blocks: outer,
-        ..
+        arg, blocks: outer, ..
     } = function.dfg.insts[branch]
     else {
         return false;

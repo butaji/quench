@@ -3,29 +3,6 @@
 use super::*;
 
 impl Heap {
-    pub fn new() -> Self {
-        Self {
-            slots: SlotArena::with_small_capacity(),
-            marks: Vec::with_capacity(12),
-            remembered_marks: Vec::with_capacity(12),
-            remembered: Vec::with_capacity(384),
-            carried_owners: Vec::new(),
-            reclaimable_program_bytes_since_full: 0,
-            reclaimable_program_bytes_after_full: 0,
-            young: YoungSlots::default(),
-            weak_cells: Vec::new(),
-            free_by_slab: Vec::with_capacity(12),
-            free_slabs: Vec::with_capacity(12),
-            bump_bits: 0,
-            bump_base: 0,
-            free_slots: 0,
-            layout_id: Self::next_layout_id(),
-            collect_at: std::cell::Cell::new(MemoryPolicy::default().pacing().minimum_young),
-            max_threshold: MemoryPolicy::default().pacing().minimum_young,
-            external_collection_budget: MemoryPolicy::default().pacing().minimum_external_budget,
-            ..Self::default()
-        }
-    }
     /// Selects the memory policy at startup, before the first collection: the next
     /// collection runs after the policy's young minimum, and pacing follows its table.
     pub(crate) fn set_memory_policy(&mut self, policy: MemoryPolicy) {

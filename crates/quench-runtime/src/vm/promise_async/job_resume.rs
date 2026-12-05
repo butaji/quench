@@ -88,14 +88,7 @@ impl Vm {
             rejected,
         };
         let previous_global = self.switch_realm_global(realm);
-        let run = match run {
-            QueuedRun::Chains
-                if previous_global != realm || !matches!(role, AwaitRole::AsyncFunction) =>
-            {
-                QueuedRun::KeepsProgram
-            }
-            run => run,
-        };
+        let run = Self::resumption_run(run, previous_global != realm, role);
         // The caller roots `state` and `value` (the queue its job's values, `start_root_job` the
         // state) and has run any due collection; the run may detach the promise and the
         // generator from the state it spends or arms again.
@@ -111,6 +104,20 @@ impl Vm {
         );
         self.switch_realm_global(previous_global);
         settled.map(|()| Value::UNDEFINED)
+    }
+
+    /// The run an await resumption makes: an async function's activation keeps its chain only
+    /// when it resumes in the realm its job runs in (`in_other_realm` is false); other
+    /// resumptions keep the program alone.
+    fn resumption_run(run: QueuedRun, in_other_realm: bool, role: AwaitRole) -> QueuedRun {
+        match run {
+            QueuedRun::Chains
+                if in_other_realm || !matches!(role, AwaitRole::AsyncFunction) =>
+            {
+                QueuedRun::KeepsProgram
+            }
+            run => run,
+        }
     }
 
     /// The first run of the async function `state` holds unstarted (`Vm::start_async_call`), in

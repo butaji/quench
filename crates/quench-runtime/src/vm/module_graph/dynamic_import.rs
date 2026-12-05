@@ -166,13 +166,7 @@ impl Vm {
                 self.settle_evaluated_import(&req, namespace).map(|()| None)
             }
             ModuleOutcome::Deferred(namespace) => {
-                let namespace = if req.phase == crate::bytecode::ModuleRequestPhase::Defer {
-                    namespace
-                } else {
-                    self.evaluate_deferred_module_namespace(req.p, namespace)?
-                };
-                self.promise_resolve_value(req.p, req.promise, namespace)?;
-                Ok(None)
+                self.settle_deferred_record(&req, namespace).map(|()| None)
             }
             ModuleOutcome::Errored(reason) => {
                 self.settle_errored_import(&req, reason).map(|()| None)
@@ -207,6 +201,22 @@ impl Vm {
             .expect("module record found above")
             .add_waiter(promise);
         debug_assert!(joined);
+    }
+
+    /// An import of a module whose record holds a deferred namespace: a deferred request settles
+    /// with that namespace, any other request with the namespace it evaluates to.
+    fn settle_deferred_record(
+        &mut self,
+        req: &ImportRequest<'_>,
+        namespace: Value,
+    ) -> Result<(), JsError> {
+        let namespace = if req.phase == crate::bytecode::ModuleRequestPhase::Defer {
+            namespace
+        } else {
+            self.evaluate_deferred_module_namespace(req.p, namespace)?
+        };
+        self.promise_resolve_value(req.p, req.promise, namespace)?;
+        Ok(())
     }
 
     /// An import of a module that already evaluated: a deferred request gets its deferred namespace.

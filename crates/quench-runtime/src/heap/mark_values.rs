@@ -64,12 +64,8 @@ impl Heap {
     /// The visit of a direct array (`mark_value`): its children (or its aged ones), its sparse
     /// entries, then its ephemerons.
     #[inline]
-    pub(super) fn mark_direct_array<R>(
-        &mut self,
-        value: Value,
-        record_id: u32,
-        ctx: &mut MarkCtx<'_, '_, R>,
-    ) where
+    fn mark_direct_array<R>(&mut self, value: Value, record_id: u32, ctx: &mut MarkCtx<'_, '_, R>)
+    where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
         if !self.array_records.mark(record_id) {

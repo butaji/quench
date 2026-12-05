@@ -277,29 +277,42 @@ impl Vm {
             unsafe { &*arguments },
             destination,
         );
-        Some(match pushed {
+        self.settle_pushed_call(p, f, destination, root, pushed)
+    }
+
+    /// The outcome of `try_settling_call`'s push: a pushed frame completes the promise
+    /// `root` roots, a failed push rejects it, and no frame leaves the call to the general
+    /// path, which makes its own promise.
+    fn settle_pushed_call(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        destination: crate::bytecode::Register,
+        root: crate::heap::RootId,
+        pushed: Option<Result<StepResult, JsError>>,
+    ) -> Option<Result<StepResult, JsError>> {
+        match pushed {
             Some(Ok(StepResult::PushFrame {
                 destination,
                 call_guard,
                 ..
-            })) => Ok(StepResult::PushFrame {
+            })) => Some(Ok(StepResult::PushFrame {
                 destination,
                 call_guard,
                 completion: CallCompletion::Promise(root),
-            }),
+            })),
             Some(Err(error)) => {
                 let promise = self.release_settled_call_root(root);
-                self.reject_settled_call(p, promise, error).map(|()| {
+                Some(self.reject_settled_call(p, promise, error).map(|()| {
                     self.write(f, destination, promise);
                     StepResult::Continue
-                })
+                }))
             }
             _ => {
-                // No frame was pushed: the general call makes its own promise.
                 self.release_settled_call_root(root);
-                return None;
+                None
             }
-        })
+        }
     }
 
     /// Suspends the activation `kind` holds on `source`: one `AwaitState` cell holds it and

@@ -43,8 +43,14 @@ fn arm(
         for inst in function.layout.block_insts(block) {
             if let ir::InstructionData::Jump { destination, .. } = function.dfg.insts[inst] {
                 let next = destination.block(&function.dfg.value_lists);
-                if !single_predecessor(cfg, next) || destination.args(&function.dfg.value_lists).len() != 0 {
-                    return Some(Arm { blocks, instructions, exit: destination });
+                if !single_predecessor(cfg, next)
+                    || destination.args(&function.dfg.value_lists).len() != 0
+                {
+                    return Some(Arm {
+                        blocks,
+                        instructions,
+                        exit: destination,
+                    });
                 }
                 block = next;
                 break;
@@ -67,8 +73,18 @@ pub(super) struct Forward {
     pub(super) last: ir::BlockCall,
 }
 
-fn forward(function: &ir::Function, cfg: &ControlFlowGraph, used: &Uses, edge: ir::BlockCall) -> Option<Forward> {
-    let mut path = Forward { blocks: SmallVec::new(), instructions: SmallVec::new(), work: 0, last: edge };
+fn forward(
+    function: &ir::Function,
+    cfg: &ControlFlowGraph,
+    used: &Uses,
+    edge: ir::BlockCall,
+) -> Option<Forward> {
+    let mut path = Forward {
+        blocks: SmallVec::new(),
+        instructions: SmallVec::new(),
+        work: 0,
+        last: edge,
+    };
     loop {
         let lists = &function.dfg.value_lists;
         let block = path.last.block(lists);
@@ -80,7 +96,11 @@ fn forward(function: &ir::Function, cfg: &ControlFlowGraph, used: &Uses, edge: i
         if !single || path.blocks.len() >= INLINE_ARM_BLOCKS || destination.args(lists).len() != 0 {
             return Some(path);
         }
-        for inst in function.layout.block_insts(block).filter(|inst| *inst != last) {
+        for inst in function
+            .layout
+            .block_insts(block)
+            .filter(|inst| *inst != last)
+        {
             path.work += total_work(function, used, inst)?;
             path.instructions.push(inst);
         }
@@ -102,13 +122,18 @@ fn test_link(
     let lists = &function.dfg.value_lists;
     let link = path.last.block(lists);
     let single = single_predecessor(cfg, link) && path.last.args(lists).len() == 0;
-    let plain = function.dfg.block_params(link).is_empty() && Some(link) != function.layout.entry_block();
+    let plain =
+        function.dfg.block_params(link).is_empty() && Some(link) != function.layout.entry_block();
     (single && plain).then_some(())?;
     let last = function.layout.last_inst(link)?;
     let ir::InstructionData::Brif { arg, blocks, .. } = function.dfg.insts[last] else {
         return None;
     };
-    for inst in function.layout.block_insts(link).filter(|inst| *inst != last) {
+    for inst in function
+        .layout
+        .block_insts(link)
+        .filter(|inst| *inst != last)
+    {
         path.work += total_work(function, used, inst)?;
         path.instructions.push(inst);
     }
@@ -125,7 +150,9 @@ fn same_edge(function: &ir::Function, a: ir::BlockCall, b: ir::BlockCall) -> boo
     };
     a.block(lists) == b.block(lists)
         && a.args(lists).len() == b.args(lists).len()
-        && a.args(lists).zip(b.args(lists)).all(|(a, b)| value(a).is_some() && value(a) == value(b))
+        && a.args(lists)
+            .zip(b.args(lists))
+            .all(|(a, b)| value(a).is_some() && value(a) == value(b))
 }
 
 /// A short circuit a branch's edge starts (`shortcut`): the link's test path, the forwarding blocks `dropped` of the
@@ -152,22 +179,43 @@ pub(super) fn shortcut(
     let shared = outer[1 - side];
     let target = forward(function, cfg, used, shared)?;
     let (path, test, inner) = test_link(function, cfg, used, outer[side])?;
-    let reaches = |edge| forward(function, cfg, used, edge).filter(|end| same_edge(function, end.last, target.last));
+    let reaches = |edge| {
+        forward(function, cfg, used, edge).filter(|end| same_edge(function, end.last, target.last))
+    };
     let (inner_side, dropped) = (0..inner.len()).find_map(|at| Some((at, reaches(inner[at])?)))?;
     let exit = inner[1 - inner_side];
-    let ends = [head, exit.block(&function.dfg.value_lists), target.last.block(&function.dfg.value_lists)];
+    let ends = [
+        head,
+        exit.block(&function.dfg.value_lists),
+        target.last.block(&function.dfg.value_lists),
+    ];
     if !disjoint(ends, &path, &dropped, &target) {
         return None;
     }
-    Some(Shortcut { path, dropped, shared, test, inner_side, exit })
+    Some(Shortcut {
+        path,
+        dropped,
+        shared,
+        test,
+        inner_side,
+        exit,
+    })
 }
 
 /// Whether a short circuit's forwarding blocks stay clear of its ends: neither the head nor the exit is among them or
 /// the target's, the target's end is not among the link's, and the link's two paths never share a block.
-fn disjoint([head, exit, target_end]: [ir::Block; 3], path: &Forward, dropped: &Forward, target: &Forward) -> bool {
+fn disjoint(
+    [head, exit, target_end]: [ir::Block; 3],
+    path: &Forward,
+    dropped: &Forward,
+    target: &Forward,
+) -> bool {
     let links = || path.blocks.iter().chain(&dropped.blocks);
     let head_or_exit = |block: &ir::Block| *block == head || *block == exit;
     !(links().chain(&target.blocks).any(head_or_exit)
         || links().any(|block| *block == target_end || target.blocks.contains(block))
-        || path.blocks.iter().any(|block| dropped.blocks.contains(block)))
+        || path
+            .blocks
+            .iter()
+            .any(|block| dropped.blocks.contains(block)))
 }

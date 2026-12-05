@@ -315,15 +315,7 @@ impl Vm {
         let Some(PendingJob::Reaction(reaction)) = self.realm.jobs.front() else {
             return None;
         };
-        if self.host.observes_promise_lifecycle()
-            || !self.unobserved_jobs_entered
-            || self.check_execution_interrupt().is_err()
-            || self.heap.should_collect()
-            || self.static_module_jobs_pending()
-            || !self.chain_roots_hold(ended)
-            || !self.lane_stack.activation_count() == 0
-            || self.lane_deferred.is_some()
-        {
+        if self.chain_stopped_by_loop_checks(ended) {
             return None;
         }
         let realm = self.realm.globals;
@@ -334,6 +326,19 @@ impl Vm {
             return None;
         }
         self.chained_await_front(reaction, program)
+    }
+
+    /// Whether one of the queue loop's checks between two jobs would act, so the chain ends
+    /// and the loop takes the front job itself.
+    fn chain_stopped_by_loop_checks(&self, ended: AwaitResume) -> bool {
+        self.host.observes_promise_lifecycle()
+            || !self.unobserved_jobs_entered
+            || self.check_execution_interrupt().is_err()
+            || self.heap.should_collect()
+            || self.static_module_jobs_pending()
+            || !self.chain_roots_hold(ended)
+            || !self.lane_stack.activation_count() == 0
+            || self.lane_deferred.is_some()
     }
 
     /// `chained_front` of `reaction` by the one look at its await state, which awaited in the

@@ -87,6 +87,12 @@ pub(super) fn total_work(function: &ir::Function, used: &Uses, inst: ir::Inst) -
         index >= used.original_values || used.live.contains(index)
     });
     let opcode = function.dfg.insts[inst].opcode();
-    let folded = function.dfg.inst_args(inst).iter().all(|value| constant(function, *value));
-    Some(usize::from(live && opcode != ir::Opcode::Iconst && !representation && !folded))
+    let folded = function
+        .dfg
+        .inst_args(inst)
+        .iter()
+        .all(|value| constant(function, *value));
+    Some(usize::from(
+        live && opcode != ir::Opcode::Iconst && !representation && !folded,
+    ))
 }

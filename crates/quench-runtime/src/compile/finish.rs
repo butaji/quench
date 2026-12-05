@@ -30,8 +30,8 @@ struct SiteTables {
     method_arguments: AppendVec<Register>,
     field_sites: AppendVec<FieldSite>,
     object_sites: AppendVec<ObjectSite>,
-    regexp_literal_sites: AppendVec<RegExpLiteralSite>,
-    literal_templates: AppendVec<Box<[LiteralStep]>>,
+    regexp_literal_sites: AppendVec<crate::bytecode::RegExpLiteralSite>,
+    literal_templates: AppendVec<Box<[crate::bytecode::LiteralStep]>>,
     superinstructions: AppendVec<Superinstruction>,
     site_counts: crate::bytecode::SiteCount,
 }
@@ -338,7 +338,7 @@ impl Compiler<'_> {
     /// its replayable calls, and the tables the load left.
     fn program_replay(
         &mut self,
-        atoms: &AtomTable,
+        atoms: &crate::bytecode::AtomTable,
         replays: FxHashMap<u32, replay::FunctionReplay>,
         released: &ReleasedFunctions,
     ) -> Option<std::rc::Rc<replay::ProgramReplay>> {

@@ -22,19 +22,33 @@ struct Diamond {
 /// The block both arms exit to, unless that is `head` or the arms share a block or the entry block. A branch whose two
 /// edges reach one block gives that block one predecessor branch, so both arms name the same blocks; removing them twice
 /// would unlink the whole layout. The CFG counts no edge into the entry block either.
-fn arms_join(function: &ir::Function, head: ir::Block, left: &Arm, right: &Arm) -> Option<ir::Block> {
+fn arms_join(
+    function: &ir::Function,
+    head: ir::Block,
+    left: &Arm,
+    right: &Arm,
+) -> Option<ir::Block> {
     let join = left.exit.block(&function.dfg.value_lists);
     if join != right.exit.block(&function.dfg.value_lists) || join == head {
         return None;
     }
     let entry = function.layout.entry_block();
     let shared = left.blocks.iter().any(|block| right.blocks.contains(block));
-    let enters = left.blocks.iter().chain(&right.blocks).any(|block| Some(*block) == entry);
+    let enters = left
+        .blocks
+        .iter()
+        .chain(&right.blocks)
+        .any(|block| Some(*block) == entry);
     if shared || enters { None } else { Some(join) }
 }
 
 /// The diamond the conditional branch ending `head` heads, where both of its edges start an arm (`arm`).
-fn diamond_of(function: &ir::Function, cfg: &ControlFlowGraph, used: &Uses, head: ir::Block) -> Option<Diamond> {
+fn diamond_of(
+    function: &ir::Function,
+    cfg: &ControlFlowGraph,
+    used: &Uses,
+    head: ir::Block,
+) -> Option<Diamond> {
     if !function.layout.is_block_inserted(head) {
         return None;
     }
@@ -42,18 +56,40 @@ fn diamond_of(function: &ir::Function, cfg: &ControlFlowGraph, used: &Uses, head
     let ir::InstructionData::Brif { arg, blocks, .. } = function.dfg.insts[branch] else {
         return None;
     };
-    if blocks.iter().any(|edge| edge.args(&function.dfg.value_lists).len() != 0) {
+    if blocks
+        .iter()
+        .any(|edge| edge.args(&function.dfg.value_lists).len() != 0)
+    {
         return None;
     }
-    let left = arm(function, cfg, used, blocks[0].block(&function.dfg.value_lists))?;
-    let right = arm(function, cfg, used, blocks[1].block(&function.dfg.value_lists))?;
+    let left = arm(
+        function,
+        cfg,
+        used,
+        blocks[0].block(&function.dfg.value_lists),
+    )?;
+    let right = arm(
+        function,
+        cfg,
+        used,
+        blocks[1].block(&function.dfg.value_lists),
+    )?;
     let join = arms_join(function, head, &left, &right)?;
-    Some(Diamond { branch, test: arg, left, right, join })
+    Some(Diamond {
+        branch,
+        test: arg,
+        left,
+        right,
+        join,
+    })
 }
 
 /// The value pairs the two arms' exits pass to the join, one pair per join parameter; `None` where an exit passes a
 /// block argument that is not a value.
-fn joined_values(function: &ir::Function, diamond: &Diamond) -> Option<Vec<(ir::Value, ir::Value)>> {
+fn joined_values(
+    function: &ir::Function,
+    diamond: &Diamond,
+) -> Option<Vec<(ir::Value, ir::Value)>> {
     let lists = &function.dfg.value_lists;
     diamond
         .left
@@ -79,7 +115,13 @@ fn selects_within_budget(function: &ir::Function, pairs: &[(ir::Value, ir::Value
 /// Moves the arms' instructions before the branch, and turns the branch into a jump to the join, passing each pair's
 /// value, selected by the test where the pair differs.
 fn predicate(function: &mut ir::Function, diamond: Diamond, pairs: &[(ir::Value, ir::Value)]) {
-    let Diamond { branch, test, left, right, join } = diamond;
+    let Diamond {
+        branch,
+        test,
+        left,
+        right,
+        join,
+    } = diamond;
     for inst in left.instructions.iter().chain(&right.instructions) {
         function.layout.remove_inst(*inst);
         function.layout.insert_inst(*inst, branch);
@@ -91,7 +133,11 @@ fn predicate(function: &mut ir::Function, diamond: Diamond, pairs: &[(ir::Value,
         .map(|(a, b)| {
             let a = cursor.func.dfg.resolve_aliases(*a);
             let b = cursor.func.dfg.resolve_aliases(*b);
-            ir::BlockArg::Value(if a == b { a } else { cursor.ins().select(test, a, b) })
+            ir::BlockArg::Value(if a == b {
+                a
+            } else {
+                cursor.ins().select(test, a, b)
+            })
         })
         .collect();
     let destination = cursor.func.dfg.block_call(join, &values);

@@ -203,9 +203,3 @@ pub struct Heap {
     #[cfg(any(test, feature = "test-support"))]
     pub(super) promotion_age_for_test: Option<PromotionAge>,
 }
-
-#[derive(Default)]
-pub(super) struct SparseElements {
-    pub(super) values: FxHashMap<usize, Value>,
-    pub(super) length: usize,
-}
