@@ -745,6 +745,12 @@ impl IteratorKind {
         )
     }
 
+    /// An array iterator whose step yields the element itself: `values()` and the default.
+    #[inline]
+    pub(crate) fn is_array_values_iterator(self) -> bool {
+        matches!(self, Self::Array | Self::ArrayValues)
+    }
+
     #[inline]
     pub(crate) fn is_collection_iterator(self) -> bool {
         matches!(

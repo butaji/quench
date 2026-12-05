@@ -19,6 +19,7 @@
 pub mod execution_interrupt;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
+mod line_units;
 /// Numeric facts shared by the runtime and its hosts.
 pub mod units {
     pub use quench_temporal::units::*;
@@ -34,9 +35,8 @@ pub mod units {
     pub const HEXADECIMAL_RADIX: u32 = 16;
     /// A fraction's scale as a percentage.
     pub const PERCENT: f64 = 100.0;
-    /// The UTF-16 code units of the line terminators text readers split on.
-    pub const LINE_FEED: u16 = b'\n' as u16;
-    pub const CARRIAGE_RETURN: u16 = b'\r' as u16;
+    pub use crate::line_units::{CARRIAGE_RETURN, LINE_FEED};
+    pub use crate::number_format::HALF_DIGIT;
     /// English month and weekday abbreviations (`Date.prototype.toString`, `util.log`, Intl's
     /// fallback locale), January and Sunday first.
     pub const MONTH_ABBREVIATIONS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

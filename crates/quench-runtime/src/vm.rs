@@ -1849,13 +1849,7 @@ impl ShapeFacts {
                     }),
                     Self::ACCESSOR_PAIRS,
                 )
-                | introduced(
-                    matches!(
-                        transition,
-                        ShapeTransition::Delete { .. } | ShapeTransition::Vacant
-                    ),
-                    Self::DELETIONS,
-                )
+                | introduced(transition.is_deletion(), Self::DELETIONS)
                 | introduced(
                     matches!(transition, ShapeTransition::FunctionName { .. }),
                     Self::FUNCTION_NAMED,

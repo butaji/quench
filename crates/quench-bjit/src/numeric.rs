@@ -39,86 +39,106 @@ pub enum Place {
     MemInt,
 }
 
-/// The operation of a row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[repr(u8)]
-pub enum Kind {
-    Move = library::MOVE,
-    Const = library::COPY,
-    Add = library::ADD,
-    Sub = library::SUB,
-    Mul = library::MUL,
-    Div = library::DIV,
-    And = library::AND,
-    Or = library::OR,
-    Xor = library::XOR,
-    Shl = library::SHL,
-    Shr = library::SHR,
-    UShr = library::USHR,
+/// Declares `Kind` from its variants and their library codes, with `Kind::of_code`, the variant a
+/// code names.
+macro_rules! row_kinds {
+    ($($(#[$meta:meta])* $variant:ident = $code:ident,)+) => {
+        /// The operation of a row.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[repr(u8)]
+        pub enum Kind {
+            $($(#[$meta])* $variant = library::$code,)+
+        }
+
+        impl Kind {
+            /// The kind whose library code is `code`.
+            pub const fn of_code(code: u8) -> Option<Kind> {
+                match code {
+                    $(library::$code => Some(Kind::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+row_kinds! {
+    Move = MOVE,
+    Const = COPY,
+    Add = ADD,
+    Sub = SUB,
+    Mul = MUL,
+    Div = DIV,
+    And = AND,
+    Or = OR,
+    Xor = XOR,
+    Shl = SHL,
+    Shr = SHR,
+    UShr = USHR,
     /// Compare-and-jump: go to `taken` unless the relation holds.
-    Lt = library::LT,
-    Le = library::LE,
-    Gt = library::GT,
-    Ge = library::GE,
-    Eq = library::EQ,
-    Ne = library::NE,
+    Lt = LT,
+    Le = LE,
+    Gt = GT,
+    Ge = GE,
+    Eq = EQ,
+    Ne = NE,
     /// Go to `taken` (and poll the interrupt flag first, for `JumpPoll`, which also counts the
     /// edge in the loop entry record; for `JumpWatch`, which counts nothing, a function body
     /// having no such record).
-    Jump = library::JUMP,
-    JumpPoll = library::JUMP_POLL,
+    Jump = JUMP,
+    JumpPoll = JUMP_POLL,
     /// Go to `taken` unless the operand is a Number; into a pinned destination an int word, which
     /// it loads; for an int slot destination, an int word.
-    Guard = library::GUARD,
+    Guard = GUARD,
     /// `Guard` into a pinned destination with its tag test left out (`stencils/numeric.rs`'s `unbox_row`).
-    Unbox = library::UNBOX,
-    UnboxInt = library::UNBOX_INT,
+    Unbox = UNBOX,
+    UnboxInt = UNBOX_INT,
     /// Set the high half of the int slot named by hole 0 to the int tag.
-    TagInit = library::TAG_INIT,
+    TagInit = TAG_INIT,
     /// Write a pinned double (operand `a`) to the frame slot at hole 0 as a canonical Number word.
-    Spill = library::SPILL,
-    JumpWatch = library::JUMP_WATCH,
+    Spill = SPILL,
+    JumpWatch = JUMP_WATCH,
     /// Poll the interrupt flag, then continue at the next row: a conditional branch back is
     /// preceded by it, as an unconditional one is by its own poll.
-    Poll = library::POLL,
+    Poll = POLL,
     /// Go to `taken` when the operand is truthy (`JumpTrue`) or falsy (`JumpFalse`); a heap value
     /// whose cell decides its truthiness leaves.
-    JumpTrue = library::JUMP_TRUE,
-    JumpFalse = library::JUMP_FALSE,
+    JumpTrue = JUMP_TRUE,
+    JumpFalse = JUMP_FALSE,
     /// The destination takes the logical negation of the operand's truthiness (`Not`), or the
     /// Number negation of a Number operand (`Neg`).
-    Not = library::NOT,
-    Neg = library::NEG,
+    Not = NOT,
+    Neg = NEG,
     /// `%`, the staged Number remainder.
-    Rem = library::REM,
+    Rem = REM,
     /// `Math.sqrt`, `Math.floor`, `Math.ceil`, `Math.trunc`, `Math.abs` and `Math.round` of a Number
     /// (`codes::SQRT..=codes::ROUND`).
-    Sqrt = library::SQRT,
-    Floor = library::FLOOR,
-    Ceil = library::CEIL,
-    Trunc = library::TRUNC,
-    Abs = library::ABS,
-    Round = library::ROUND,
+    Sqrt = SQRT,
+    Floor = FLOOR,
+    Ceil = CEIL,
+    Trunc = TRUNC,
+    Abs = ABS,
+    Round = ROUND,
     /// `Math.fround` and `Math.sign` of one Number (`codes::FROUND`, `codes::SIGN`).
-    Fround = library::FROUND,
-    Sign = library::SIGN,
+    Fround = FROUND,
+    Sign = SIGN,
     /// `Math.min`, `Math.max` of two Numbers and `Math.imul` of two int32s (`codes::MIN..=codes::IMUL`).
-    Min = library::MIN,
-    Max = library::MAX,
-    Imul = library::IMUL,
+    Min = MIN,
+    Max = MAX,
+    Imul = IMUL,
     /// `Math.clz32` of one Number (`codes::CLZ32`).
-    Clz32 = library::CLZ32,
+    Clz32 = CLZ32,
     /// int32 `+` and `-` a tier proved exact (`staged::Overflow::Impossible`): no overflow test, int operands only.
-    AddNoOverflow = library::ADD_NO_OVERFLOW,
+    AddNoOverflow = ADD_NO_OVERFLOW,
     /// `switch`'s case slot over dense int labels (`stencils/numeric.rs` `int_case_row`).
-    IntCase = library::INT_CASE,
-    SubNoOverflow = library::SUB_NO_OVERFLOW,
+    IntCase = INT_CASE,
+    SubNoOverflow = SUB_NO_OVERFLOW,
     /// The jumps of the tests a staged compare names with no Number relation (`library::BIT_TEST` and the rest).
-    BitTest = library::BIT_TEST,
-    NullishEq = library::NULLISH_EQ,
-    NullishNe = library::NULLISH_NE,
-    BoolTrue = library::BOOL_TRUE,
-    BoolFalse = library::BOOL_FALSE,
+    BitTest = BIT_TEST,
+    NullishEq = NULLISH_EQ,
+    NullishNe = NULLISH_NE,
+    BoolTrue = BOOL_TRUE,
+    BoolFalse = BOOL_FALSE,
 }
 
 impl Kind {
@@ -204,6 +224,11 @@ impl Place {
             Place::Pin(i) => library::PIN + i,
             Place::PinF(i) => library::PINF + i,
         }
+    }
+
+    /// Whether this home holds a raw int32 word: an int32 pin or an int frame slot.
+    pub fn holds_int32(self) -> bool {
+        matches!(self, Place::Pin(_) | Place::MemInt)
     }
 }
 

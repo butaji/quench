@@ -39,10 +39,9 @@ pub(crate) enum Way {
 
 const WORD: usize = core::mem::size_of::<usize>();
 const FRAME_BYTES: usize = FRAME_WORDS * WORD;
-/// `native_class_ends`' results (`quench_regexp::backtrack::native`; the engine asserts them equal).
-pub const CLASS_NONE: usize = usize::MAX;
-pub const CLASS_OVERFLOW: usize = usize::MAX - 1;
-pub const CLASS_COUNT_SHIFT: u32 = u32::BITS;
+#[path = "../../quench-regexp/src/backtrack/class_results.rs"]
+mod class_results;
+pub use class_results::{CLASS_COUNT_SHIFT, CLASS_NONE, CLASS_OVERFLOW};
 /// The bit an ASCII letter and its other case differ by (`native::CASE_BIT`).
 pub const CASE_BIT: usize = 0x20;
 /// `Machine`'s unbounded count (`machine::UNBOUNDED`).

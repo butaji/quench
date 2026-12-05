@@ -176,8 +176,7 @@ fn fuse_bitwise(
     iotas: &mut Vec<(u16, u8)>,
     fused: &mut Vec<(u16, NumberBitwise, Arg, Arg)>,
 ) -> bool {
-    let leaf = |arg: Arg| matches!(arg, Arg::Scalar(_) | Arg::Col(_));
-    if !leaf(a) || !leaf(b) {
+    if !a.is_column_or_scalar() || !b.is_column_or_scalar() {
         return false;
     }
     for arg in [a, b] {

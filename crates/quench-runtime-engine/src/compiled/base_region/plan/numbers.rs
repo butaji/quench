@@ -104,7 +104,6 @@ pub(super) fn concat_run(
 /// int32 operand into an int32 home or a frame slot (which takes the int word) is the move of that operand. Only where
 /// the library has the folded row: otherwise the row as decoded.
 pub(super) fn folded(kind: Kind, [dst, a, b]: [(Place, u64); 3]) -> ((Kind, [Place; 3]), [u64; 3]) {
-    let int32 = |place: Place| matches!(place, Place::Pin(_) | Place::MemInt);
     let (a, b) = if kind.commutes() && a.0 == Place::Imm && b.0 != Place::Imm {
         (b, a)
     } else {
@@ -112,9 +111,9 @@ pub(super) fn folded(kind: Kind, [dst, a, b]: [(Place, u64); 3]) -> ((Kind, [Pla
     };
     let neutral = b.0 == Place::Imm && kind.neutral() == Some(b.1 as u32 as i32);
     let moved = (Kind::Move, [dst.0, a.0, Place::Mem]);
-    let home = int32(dst.0) || dst.0 == Place::Mem;
+    let home = dst.0.holds_int32() || dst.0 == Place::Mem;
     if neutral
-        && int32(a.0)
+        && a.0.holds_int32()
         && home
         && numeric::stencil(numeric::Row {
             kind: Kind::Move,

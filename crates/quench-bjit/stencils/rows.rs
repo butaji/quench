@@ -91,6 +91,19 @@ mod staged_rows;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 mod supernode_rows;
 mod wasm;
+/// The status of a Wasm call past the context's stack limit (its first word), which the entry
+/// returns before it touches the stack, as the u-jit's entry does.
+#[cfg(all(
+    fixed_rows,
+    any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", not(target_vendor = "apple"))
+    )
+))]
+pub(crate) const EXHAUSTED: u32 = match crate::WasmTrap::CallStackExhausted.compiled_status() {
+    Some(status) => status,
+    None => 0,
+};
 #[cfg(all(fixed_rows, target_arch = "x86_64"))]
 mod wasm_entry;
 #[cfg(all(fixed_rows, target_arch = "aarch64", not(target_vendor = "apple")))]

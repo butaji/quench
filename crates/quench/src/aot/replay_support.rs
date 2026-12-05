@@ -44,6 +44,8 @@ mod number_shortest;
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
+#[path = "../../../quench-runtime/src/line_units.rs"]
+mod line_units;
 #[path = "replay_support/input.rs"]
 mod input;
 #[cfg(all(
@@ -96,8 +98,9 @@ pub extern "C" fn quench_ignore_sigpipe() {
 const NULL_PAGE: usize = 4096;
 /// Where the faulting address lies in the kernel's `siginfo_t`: after three `i32`s and padding.
 const SIGINFO_ADDRESS: usize = 16;
-/// The status of a run an uncaught error ends.
-const UNCAUGHT_STATUS: i32 = 1;
+use unwind::UNCAUGHT_STATUS;
+/// The disposition that ignores a signal (`SIG_IGN`).
+const SIG_IGN: usize = 1;
 /// Standard error.
 const STDERR: i32 = 2;
 

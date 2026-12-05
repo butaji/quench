@@ -245,6 +245,12 @@ mod tests;
 const SHAPE_ATTRIBUTE_WALK_DISTANCE: usize = 4;
 
 impl ShapeTransition {
+    /// Whether this transition empties a slot: a property's delete, or a slot left vacant when
+    /// the chain was rebuilt (`ShapeFacts::DELETIONS`).
+    pub(super) fn is_deletion(self) -> bool {
+        matches!(self, Self::Delete { .. } | Self::Vacant)
+    }
+
     /// The attributes this transition gives `slot`, where it describes that slot.
     fn slot_attributes(self, slot: usize) -> Option<ShapeAttributes> {
         match self {

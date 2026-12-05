@@ -1571,7 +1571,7 @@ impl Heap {
 
     /// `cell` in a legacy slot; a typed array or a DataView also joins the table native code reads its views from.
     fn alloc_slotted(&mut self, cell: Cell, track_young: bool) -> Value {
-        let typed = matches!(cell, Cell::TypedArray { .. } | Cell::DataView { .. });
+        let typed = cell.is_buffer_view();
         let value = self.alloc_in_slot(cell, track_young);
         if typed {
             self.register_typed_view(value);

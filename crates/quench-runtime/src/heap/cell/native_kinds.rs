@@ -389,6 +389,7 @@ impl Native {
         )
     }
 
+    /// The natives `Vm::call_host` makes.
     pub(crate) fn is_host_control_native(self) -> bool {
         matches!(
             self,

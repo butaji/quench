@@ -349,11 +349,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
         for (slot, (have, want)) in after.iter().zip(&target).enumerate().take(frame) {
             // A closure, or `null`, joined into a closure set takes the set's word; `undefined` joined into an object kind its own.
             if (matches!(want, Val::Closures(..))
-                || matches!(
-                    (have, want),
-                    (Val::Undefined, Val::Nullish(_) | Val::Union(_, true))
-                )
-                || (matches!(want, Val::Optional(..) | Val::NumberOptional(_)) && absent(have))
+                || (*have == Val::Undefined && want.objects_or_undefined())
+                || (want.may_be_absent() && absent(have))
                 || matches!((have, want), (Val::Bool(_), Val::Boolean))
                 || (*want == Val::Str && have.string()))
                 && have != want
@@ -571,10 +568,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// (`register_emit::UNDEFINED_WORD`, `Val::Nullish`); one an int32 kind joins is its absent word (`Val::Optional`),
     /// a Number kind's NaN. `None` for any other value.
     fn conform_absent(&mut self, held: Held, have: &Val, want: &Val) -> Option<Held> {
-        if matches!(
-            (have, want),
-            (Val::Undefined, Val::Nullish(_) | Val::Union(_, true))
-        ) {
+        if *have == Val::Undefined && want.objects_or_undefined() {
             let word = super::register_emit::UNDEFINED_WORD;
             return Some(Held::Pointer(code::constant(
                 self.b,

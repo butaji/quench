@@ -76,10 +76,10 @@ fn dump_offset(image: &File, wait: usize) -> Option<u64> {
     image
         .read_exact_at(&mut tail, length.checked_sub(TRAILER_FOOTER_BYTES as u64)?)
         .ok()?;
-    if tail[WORD_BYTES..] != TRAILER_MAGIC {
+    if tail[DUMP_WORD_BYTES..] != TRAILER_MAGIC {
         return None;
     }
-    let trailer_length = u64::from_le_bytes(tail[..WORD_BYTES].try_into().ok()?);
+    let trailer_length = u64::from_le_bytes(tail[..DUMP_WORD_BYTES].try_into().ok()?);
     let mut trailer = vec![0u8; trailer_length.checked_sub(TRAILER_FOOTER_BYTES as u64)? as usize];
     image
         .read_exact_at(&mut trailer, length.checked_sub(trailer_length)?)

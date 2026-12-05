@@ -326,7 +326,7 @@ pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
             || (*part == Val::Boolean && *whole == Val::Boolean)
             || (part.whole() && part == whole)
             // A hole of `new Array(n)` among objects is their word 0 (`Emitter::holes`).
-            || (*part == Val::Undefined && matches!(whole, Val::Nullish(_) | Val::Union(_, true)))
+            || (*part == Val::Undefined && whole.objects_or_undefined())
             || holed(part, whole)
     })
 }

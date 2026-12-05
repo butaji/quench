@@ -28,7 +28,7 @@ impl Dump {
                 put(&mut header, *at);
                 put(&mut header, bytes.len() as u64);
                 header.extend_from_slice(bytes);
-                header.resize(header.len().next_multiple_of(WORD_BYTES), 0);
+                header.resize(header.len().next_multiple_of(DUMP_WORD_BYTES), 0);
             }
         }
         put(&mut header, self.foreign.len() as u64);
@@ -37,7 +37,7 @@ impl Dump {
             put(&mut header, *end);
             put(&mut header, name.len() as u64);
             header.extend_from_slice(name.as_bytes());
-            header.resize(header.len().next_multiple_of(WORD_BYTES), 0);
+            header.resize(header.len().next_multiple_of(DUMP_WORD_BYTES), 0);
         }
         header
     }
@@ -57,7 +57,7 @@ impl Dump {
         // pages, does not depend on that place.
         let count = cut_runs(&pages, UNPLACED_DATA).len();
         let data = at
-            + (header.len() + WORD_BYTES * (1 + WORDS_PER_RUN * count)).next_multiple_of(PAGE)
+            + (header.len() + DUMP_WORD_BYTES * (1 + WORDS_PER_RUN * count)).next_multiple_of(PAGE)
                 as u64;
         let runs = cut_runs(&pages, data);
         debug_assert_eq!(runs.len(), count);
@@ -230,7 +230,7 @@ fn take_patches(
             let place = take(bytes, at)?;
             let length = take(bytes, at)? as usize;
             list.push((place, *at..*at + length));
-            *at = (*at + length).next_multiple_of(WORD_BYTES);
+            *at = (*at + length).next_multiple_of(DUMP_WORD_BYTES);
         }
     }
     Ok(patches)
@@ -300,7 +300,7 @@ fn take_foreign(bytes: &[u8], at: &mut usize) -> Result<Vec<(u64, u64, String)>,
         let name =
             String::from_utf8_lossy(bytes.get(*at..*at + length).ok_or("truncated image dump")?)
                 .into_owned();
-        *at = (*at + length).next_multiple_of(WORD_BYTES);
+        *at = (*at + length).next_multiple_of(DUMP_WORD_BYTES);
         foreign.push((start, end, name));
     }
     Ok(foreign)

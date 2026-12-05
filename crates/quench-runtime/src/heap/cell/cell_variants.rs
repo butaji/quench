@@ -192,6 +192,11 @@ impl Cell {
         )
     }
 
+    /// Whether this cell is a view over an `ArrayBuffer`: a typed array or a DataView.
+    pub(crate) fn is_buffer_view(&self) -> bool {
+        matches!(self, Self::TypedArray { .. } | Self::DataView { .. })
+    }
+
     /// The built-in class this cell's object is, by its kind alone: the one table behind
     /// inspection, embedder diagnostics and the structured-clone error text. Map and Set
     /// live outside `Cell` (`Heap::is_map` / `is_set`); callers check them, and keep their

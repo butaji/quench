@@ -463,9 +463,7 @@ fn view_brand_matches(cell: Option<&Cell>, brand: crate::BuiltinBrand) -> bool {
     match brand {
         B::DataView => matches!(cell, Some(Cell::DataView { .. })),
         B::TypedArray => matches!(cell, Some(Cell::TypedArray { .. })),
-        B::ArrayBufferView => {
-            matches!(cell, Some(Cell::TypedArray { .. } | Cell::DataView { .. }))
-        }
+        B::ArrayBufferView => cell.is_some_and(Cell::is_buffer_view),
         _ => false,
     }
 }

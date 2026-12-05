@@ -25,8 +25,7 @@ use std::cell::UnsafeCell;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// Distinct headers the table holds: 32 MiB of address space, resident only where written.
-pub const LAYOUT_CAPACITY: usize = 1 << 22;
+pub use crate::staged::layout_offsets::LAYOUT_CAPACITY;
 
 /// On x86-64 Linux the table sits at a fixed low address, mapped before `main`
 /// (`map_fixed_table`), so a read of an entry is one instruction with the address as its

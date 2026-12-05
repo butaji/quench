@@ -176,8 +176,6 @@ const _: () = assert!(PLAIN_PROGRAM_AT == 16);
 /// asserts them against `size_of::<Activation>()` and `KIND_OFFSET`.
 pub const ACTIVATION_BYTES: usize = 128;
 pub const ACTIVATION_KIND_OFFSET: usize = 72;
-/// The tag of a native direct call's frame (`quench_bjit::shared_words::KIND_NATIVE`, asserted equal by the runtime).
-pub const KIND_NATIVE: u8 = 0;
 
 /// The Wasm stitched frame's header words, before its registers. The entry writes them and the
 /// rows read them: the result word is the pointer the call's result goes to, and the linear

@@ -50,7 +50,7 @@ const SURROGATE_PAIR_UNITS: usize = 2;
 /// The first byte of a UTF-8 multi-byte sequence, the first byte past ASCII.
 const FIRST_NON_ASCII_BYTE: u8 = 0x80;
 /// The radix of a JSON number's decimal digits.
-const DECIMAL_BASE: u64 = 10;
+const DECIMAL_BASE: u64 = crate::units::DECIMAL_RADIX as u64;
 const JSON_HEX_LETTER_VALUE_START: u16 = 10;
 const JSON_BACKSPACE: u16 = b'\x08' as u16;
 const JSON_FORM_FEED: u16 = b'\x0C' as u16;

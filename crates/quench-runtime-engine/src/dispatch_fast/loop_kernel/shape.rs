@@ -26,6 +26,14 @@ pub(crate) enum Arg {
     Affine(u8),
 }
 
+impl Arg {
+    /// Whether the operand is a column or a scalar: read from storage, not a recurrence or an
+    /// affine value.
+    pub(crate) fn is_column_or_scalar(self) -> bool {
+        matches!(self, Self::Col(_) | Self::Scalar(_))
+    }
+}
+
 /// `register + offset + step * k` at iteration `k`, `register` an induction (with its step)
 /// or an unwritten register (step 0); the register holds an int32 at entry.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,6 +77,14 @@ pub(crate) enum NodeOp {
     /// A relation of two Numbers as 1 (holds) or 0: a branch's condition in the body, which
     /// the body's predicated writes read (`Graph::pass`).
     Cmp(NumberRelation),
+}
+
+impl NodeOp {
+    /// Whether the node is an operator over its two operands (arithmetic, bitwise or a
+    /// relation), as opposed to a load or an affine column.
+    pub(crate) fn is_operator(self) -> bool {
+        matches!(self, Self::Arith(_) | Self::Bits(_) | Self::Cmp(_))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -255,15 +255,7 @@ fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val>
 /// (never `undefined`, nor an `Optional` that may hold it). Null equals only `null` and `undefined`, so `==` and `===`
 /// are false and their negations true; the relations convert `null` to 0 and are left to their own rows.
 pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Option<bool> {
-    let number = |kind: &Val| {
-        matches!(
-            kind,
-            Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_)
-        )
-    };
-    let null_number =
-        matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other));
-    if !null_number {
+    if !null_and_number(left, right) {
         return None;
     }
     let equal = [B::Equality, B::StrictEquality].iter().any(|op| *op as u32 == operator);
@@ -282,22 +274,22 @@ pub(super) fn null_relation(operator: u32, left: &Val, right: &Val) -> bool {
     ]
     .iter()
     .any(|op| *op as u32 == operator);
+    relational && null_and_number(left, right)
+}
+
+/// Whether one operand is `null` and the other a Number that is an int or a binary64.
+fn null_and_number(left: &Val, right: &Val) -> bool {
     let number = |kind: &Val| {
         matches!(
             kind,
             Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_)
         )
     };
-    relational && matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other))
+    matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other))
 }
 
 /// The equality operators, which tell `undefined` and `null` from a Number by identity.
 const EQUALITIES: [B; 4] = [B::StrictEquality, B::StrictInequality, B::Equality, B::Inequality];
-
-/// Whether a numeric kind may hold `undefined` or `null` (`Val::Optional`, `Val::NumberOptional`).
-fn may_be_absent(kind: &Val) -> bool {
-    matches!(kind, Val::Optional(..) | Val::NumberOptional(_))
-}
 
 /// How the operator of `instruction` reads its operands that may be absent (`closed::Absence`): an equality of two
 /// such operands by the absence-aware equality, any other operator `null` as 0 where an operand may hold it, else
@@ -307,7 +299,7 @@ pub(super) fn absence(instruction: WideInstruction, operands: [&Val; 2]) -> Abse
         && EQUALITIES.iter().any(|op| *op as u32 == instruction.binary_operator());
     let null = operands.iter().any(|kind| matches!(kind, Val::NumberOptional(true) | Val::Optional(_, true)));
     match equality {
-        true if operands.iter().all(|kind| may_be_absent(kind)) => Absence::Equal,
+        true if operands.iter().all(|kind| kind.may_be_absent()) => Absence::Equal,
         false if null => Absence::NullZero,
         _ => Absence::Nan,
     }
@@ -397,22 +389,16 @@ pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val)
         return (convert(left), convert(right));
     }
     let (left, right) = (numeric(operator, left), numeric(operator, right));
-    let equalities = [
-        B::StrictEquality,
-        B::StrictInequality,
-        B::Equality,
-        B::Inequality,
-    ];
     let adds = |kind: &Val, other: &Val| {
         operator == B::Addition as u32
-            && matches!(kind, Val::Optional(..) | Val::NumberOptional(_))
+            && kind.may_be_absent()
             && !matches!(other, Val::Date)
             && numeric(B::Subtraction as u32, other).rank().is_some()
     };
     let equals = |kind: &Val, other: &Val| {
-        equalities.iter().any(|op| *op as u32 == operator)
-            && matches!(kind, Val::Optional(..) | Val::NumberOptional(_))
-            && (other.rank().is_some() || may_be_absent(other))
+        EQUALITIES.iter().any(|op| *op as u32 == operator)
+            && kind.may_be_absent()
+            && other.numeric_or_undefined()
     };
     let as_number = |kind: Val, other: &Val| {
         if adds(&kind, other) || equals(&kind, other) {

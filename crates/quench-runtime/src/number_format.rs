@@ -40,9 +40,9 @@ const POW5_STEP: u32 = 1_220_703_125;
 /// Exponent of `POW5_STEP`.
 const POW5_STEP_EXP: u32 = 13;
 /// Stored fraction bits of a binary64.
-const FRACTION_BITS: u32 = 52;
+pub(crate) const FRACTION_BITS: u32 = 52;
 /// Mask selecting the stored fraction bits of a binary64.
-const FRACTION_MASK: u64 = (1 << FRACTION_BITS) - 1;
+pub(crate) const FRACTION_MASK: u64 = (1 << FRACTION_BITS) - 1;
 /// The implicit leading bit of a normal binary64 significand.
 pub(crate) const HIDDEN_BIT: u64 = 1 << FRACTION_BITS;
 /// The sign bit of a binary64.
@@ -52,7 +52,7 @@ pub(crate) const SUBNORMAL_EXPONENT: i64 = -1074;
 /// Offset from a nonzero biased exponent field to the binary exponent of its value.
 const BIAS_OFFSET: i64 = -1075;
 /// Smallest digit that rounds up (round half up).
-const HALF_DIGIT: u8 = 5;
+pub const HALF_DIGIT: u8 = 5;
 /// Largest decimal digit.
 const NINE: u8 = 9;
 /// `toPrecision` uses exponential form below this exponent.

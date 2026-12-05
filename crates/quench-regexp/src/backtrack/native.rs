@@ -62,12 +62,9 @@ fn case_partners(unicode: bool) -> [u64; CASE_MASK_WORDS] {
     mask
 }
 
-/// `native_class_ends`' result where no match of the class is at the position.
-pub const CLASS_NONE: usize = usize::MAX;
-/// `native_class_ends`' result where the stack has no room for the shorter matches.
-pub const CLASS_OVERFLOW: usize = usize::MAX - 1;
-/// A packed result's count of shorter matches is above this many bits.
-pub const CLASS_COUNT_SHIFT: u32 = u32::BITS;
+#[path = "class_results.rs"]
+mod class_results;
+pub use class_results::{CLASS_COUNT_SHIFT, CLASS_NONE, CLASS_OVERFLOW};
 
 /// `Inst::ClassWidths` for native code (`Machine::class_ends`): the matches of class
 /// `class` (`backward` in bit 0 of `class_and_backward`, the class above it) of the ASCII
@@ -342,7 +339,7 @@ impl Program {
         let mut building = self.native.building.borrow_mut();
         if building.is_none() {
             *building = Some((compiler.start)(self.native_plan()));
-        } else if runs % POLL_EVERY != 0 {
+        } else if !runs.is_multiple_of(POLL_EVERY) {
             return None;
         }
         let Some(Poll::Ready(code)) = building.as_mut().map(|build| build()) else {
@@ -372,7 +369,7 @@ impl Program {
         let mut building = self.native.building.borrow_mut();
         if building.is_none() {
             *building = Some(start(self.native_plan()));
-        } else if runs % POLL_EVERY != 0 {
+        } else if !runs.is_multiple_of(POLL_EVERY) {
             return code;
         }
         let Some(Poll::Ready(optimized)) = building.as_mut().map(|build| build()) else {

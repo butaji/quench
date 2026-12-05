@@ -639,7 +639,7 @@ fn general_binary(operation: &NumberOperation) -> Option<(super::CallOut, Option
             right,
             relation,
             ..
-        } if !matches!(relation, NumberRelation::Equal | NumberRelation::NotEqual) => {
+        } if !relation.is_equality() => {
             (destination, left, right, relation.binary_operator())
         }
         _ => return None,
@@ -1099,9 +1099,7 @@ fn relation_value<S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     // An equality of two direct objects or `null`s by their types is their words' identity.
     #[cfg(not(stencil_build))]
-    if matches!(relation, NumberRelation::Equal | NumberRelation::NotEqual)
-        && frame.identity_typed(stage, [left, right])
-    {
+    if relation.is_equality() && frame.identity_typed(stage, [left, right]) {
         return identical_value(stage, frame, destination, [left, right], relation);
     }
     let Some(holds) = relation_holds(stage, frame, left, right, relation, domain) else {

@@ -489,7 +489,7 @@ fn cycle(shape: &Shape) -> Option<Vec<u16>> {
         } else {
             node.a
         };
-        matches!(other, Arg::Col(_) | Arg::Scalar(_))
+        other.is_column_or_scalar()
     };
     (at == Arg::Phi(0) && cycle.len() <= MAX_LINKS && cycle.iter().all(column_or_scalar)).then(
         || {

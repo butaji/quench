@@ -4,12 +4,12 @@
 //! record (the saved frame pointer, then the return address), so the path that throws nothing pays nothing.
 //! Shared by the support object (`replay_support`) and the process's own residual run (`host`): one definition.
 
-/// The first word of a span entry: the function's code, not a call site.
-pub(crate) const SPAN: u32 = u32::MAX;
-/// The handler of a call site that catches nothing.
-pub(crate) const NO_HANDLER: u32 = u32::MAX;
-/// The words of the table before its entries: the entry count.
-pub(crate) const HEADER_BYTES: usize = 8;
+#[path = "../../../../quench-runtime/src/vm/jit_backend/site_table.rs"]
+#[allow(dead_code)]
+mod site_table;
+pub(crate) use site_table::{HEADER_BYTES, NO_HANDLER, SPAN};
+/// The status of a run an uncaught error ends.
+pub(crate) const UNCAUGHT_STATUS: i32 = 1;
 
 /// The names of the errors a residual program builds (`kinds::Val::Failure`), by the class word of the record.
 pub(crate) const ERROR_NAMES: [&str; 4] = ["Error", "TypeError", "RangeError", "ReferenceError"];

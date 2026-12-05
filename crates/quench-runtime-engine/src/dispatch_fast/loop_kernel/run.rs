@@ -339,7 +339,7 @@ impl LoopKernel {
     /// The operators that read no recurrence, in node order: each a column of its own (`columns`).
     fn operators(&self, state: &State, scratch: &mut [f64], len: usize) {
         for (id, node) in self.shape.nodes.iter().enumerate() {
-            if matches!(node.op, NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_))
+            if node.op.is_operator()
                 && !node.seq
                 && !node.hoisted
                 && !node.dead

@@ -4,7 +4,8 @@
 use super::lane_activations::LaneActivations;
 use super::*;
 use crate::Engine;
-use crate::dispatch_fast::{KIND_NATIVE, KIND_OFFSET};
+use crate::dispatch_fast::KIND_OFFSET;
+use quench_bjit::shared_words::KIND_NATIVE;
 use crate::staged::frame;
 use crate::test_host::TestHost;
 use crate::vm::engine_types::DirectCallee;

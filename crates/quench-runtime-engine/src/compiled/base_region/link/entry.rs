@@ -88,7 +88,7 @@ fn number_guard(
         Place::PinF(_) => Some(numeric::stencil(row(Kind::Unbox))?),
         _ => None,
     };
-    let int32 = matches!(dst, Place::Pin(_) | Place::MemInt);
+    let int32 = dst.holds_int32();
     let guarded = (kind == Kind::Guard).then_some(register);
     Ok(EntryRow {
         stencil: numeric::stencil(row(kind))?,

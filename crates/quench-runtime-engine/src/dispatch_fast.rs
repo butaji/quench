@@ -1178,12 +1178,8 @@ pub(crate) use quench_runtime::vm::engine_types::Activation;
 
 /// The tags of `ActivationKind`: the discriminants, which emitted code writes as the first
 /// word of the kind (`NATIVE_TAG`) and the lane reads to tell a native frame from an activation.
-pub(crate) use quench_bjit::shared_words::KIND_NATIVE;
 pub(crate) use quench_runtime::vm::engine_types::KIND_OFFSET;
-const _: () = assert!(
-    KIND_OFFSET == quench_runtime::staged::frame::ACTIVATION_KIND_OFFSET
-        && KIND_NATIVE == quench_runtime::staged::frame::KIND_NATIVE
-);
+const _: () = assert!(KIND_OFFSET == quench_runtime::staged::frame::ACTIVATION_KIND_OFFSET);
 const _: () =
     assert!(std::mem::size_of::<Activation>() == quench_runtime::staged::frame::ACTIVATION_BYTES);
 const _: () = {

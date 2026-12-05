@@ -1,6 +1,6 @@
 //! A lazily parsed function's text parsed again alone, where the function compiles.
 use super::{parse, stand_in};
-use crate::compile::first_call::{FreeNameCheck, FreeNames};
+use crate::compile::first_call::{FreeNameCheck, FreeNames, alone_function};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     ArrowFunctionBody, ArrowFunctionExpression, Expression, Function, Program, Statement,
@@ -20,7 +20,7 @@ pub(in crate::compile) struct Reparsed<'a> {
 impl<'a> Reparsed<'a> {
     /// The function parsed again.
     pub(in crate::compile) fn function(&self) -> Option<&Function<'a>> {
-        Self::function_of(&self.program)
+        alone_function(&self.program)
     }
 
     /// The arrow function parsed again, in its wrapper (`replay::arrow_wrapper`).
@@ -31,9 +31,7 @@ impl<'a> Reparsed<'a> {
     /// Where the body of the function, or of the arrow, parsed again starts.
     fn own_body_start(program: &Program<'a>) -> Option<u32> {
         use crate::compile::replay::{wrapped_arrow, wrapped_class_method, wrapped_object_method};
-        if let Some(function) =
-            Self::function_of(program).or_else(|| wrapped_object_method(program))
-        {
+        if let Some(function) = alone_function(program).or_else(|| wrapped_object_method(program)) {
             return function.body.as_ref().map(|body| body.span.start);
         }
         if let Some(method) = wrapped_class_method(program) {
@@ -59,19 +57,6 @@ impl<'a> Reparsed<'a> {
                 }
                 _ => None,
             },
-            _ => None,
-        }
-    }
-
-    fn function_of<'p>(program: &'p Program<'a>) -> Option<&'p Function<'a>> {
-        match program.body.first()? {
-            Statement::FunctionDeclaration(function) => Some(function),
-            Statement::ExpressionStatement(statement) => {
-                match statement.expression.without_parentheses() {
-                    Expression::FunctionExpression(function) => Some(function),
-                    _ => None,
-                }
-            }
             _ => None,
         }
     }

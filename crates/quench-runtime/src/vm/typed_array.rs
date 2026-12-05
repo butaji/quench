@@ -52,10 +52,7 @@ pub(super) struct TypedArrayGeometryProofs(
 impl Vm {
     /// `ArrayBuffer.isView(value)`: whether `value` is a typed array or a DataView.
     pub fn is_array_buffer_view(&self, value: Value) -> bool {
-        matches!(
-            self.heap.get(value),
-            Some(Cell::TypedArray { .. } | Cell::DataView { .. })
-        )
+        self.heap.get(value).is_some_and(Cell::is_buffer_view)
     }
 
     pub(super) fn maybe_call_typed_array_native(

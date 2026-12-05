@@ -398,7 +398,17 @@ impl Val {
     /// Whether it is a Number or `undefined` (an `Optional` or a `NumberOptional`, which a growing array's holes join):
     /// what an element of an array may hold, numeric as `rank` reads it.
     pub(super) fn numeric_or_undefined(&self) -> bool {
-        self.rank().is_some() || matches!(self, Self::Optional(..) | Self::NumberOptional(_))
+        self.rank().is_some() || self.may_be_absent()
+    }
+
+    /// Whether it is a numeric kind that may hold `undefined` or `null` (`Optional`, `NumberOptional`).
+    pub(super) fn may_be_absent(&self) -> bool {
+        matches!(self, Self::Optional(..) | Self::NumberOptional(_))
+    }
+
+    /// Whether it is an object kind that may also be `undefined` (`Nullish`, a nullable `Union`).
+    pub(super) fn objects_or_undefined(&self) -> bool {
+        matches!(self, Self::Nullish(_) | Self::Union(_, true))
     }
 
     /// The rank of the word a value of this kind is held in: a numeric kind's own, and a Date's time value's (a

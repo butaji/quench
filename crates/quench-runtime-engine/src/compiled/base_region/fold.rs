@@ -268,7 +268,7 @@ fn leaving_number(region: &LoopRegion, instruction: WideInstruction) -> Option<D
 
 /// The Number operation a native Math method computes (`math_call`'s row), if it is one: the row's
 /// `MathCall` read as the base tier's `Kind`. The libm and two-Number functions are no row.
-pub(crate) fn math_kind(native: quench_runtime::tier_surface::Native) -> Option<Kind> {
+fn math_kind(native: quench_runtime::tier_surface::Native) -> Option<Kind> {
     use quench_runtime::staged::call_native::MathCall;
     Some(match quench_runtime::vm::number::math_call(native)? {
         MathCall::Unary(unary) => unary_kind(unary),
@@ -308,6 +308,12 @@ fn row_of(native: quench_runtime::tier_surface::Native, shape: &CallShape) -> Op
             )
         });
     }
+    math_row(native, shape)
+}
+
+/// The row a call of the Math method `native` with `shape` runs: its Number operation on its arguments, if the call
+/// takes the arguments it computes.
+pub(crate) fn math_row(native: quench_runtime::tier_surface::Native, shape: &CallShape) -> Option<Decoded> {
     let kind = math_kind(native)?;
     let binary = matches!(kind, Kind::Min | Kind::Max | Kind::Imul);
     (u16::from(binary) + 1 == shape.argc).then_some(())?;

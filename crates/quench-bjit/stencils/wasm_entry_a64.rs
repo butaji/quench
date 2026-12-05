@@ -36,12 +36,8 @@ unsafe extern "C" {
     static HOLE_V3: u8;
 }
 
-/// The status of a call past the context's stack limit, which the entry returns before it touches
-/// the stack, as `wasm_entry.rs` does. `movz` takes 16 bits, so the status must fit them.
-const EXHAUSTED: u32 = match crate::WasmTrap::CallStackExhausted.compiled_status() {
-    Some(status) => status,
-    None => 0,
-};
+use super::EXHAUSTED;
+/// `movz` takes 16 bits, so the status must fit them.
 const _: () = assert!(EXHAUSTED <= 0xffff);
 
 /// Bytes the entry saves below its caller's `sp`: x29, x30 (the pre-indexed pair, at offset 0),

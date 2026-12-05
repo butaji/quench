@@ -200,7 +200,7 @@ impl Vm {
             {
                 // A keys or entries step makes its value (`Vm::step_array_entry`), as a
                 // collection's step does.
-                if matches!(kind, IteratorKind::Array | IteratorKind::ArrayValues) {
+                if kind.is_array_values_iterator() {
                     IterationStep::Array
                 } else {
                     IterationStep::Collection

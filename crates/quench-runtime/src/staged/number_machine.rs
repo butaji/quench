@@ -48,23 +48,25 @@ pub fn float_arithmetic<M: MachineScalar>(
     left: M::Word,
     right: M::Word,
 ) -> M::Word {
-    let row = match operation {
-        NumberArithmetic::Add => Binary::FloatAdd,
-        NumberArithmetic::Subtract => Binary::FloatSub,
-        NumberArithmetic::Multiply => Binary::FloatMul,
-        NumberArithmetic::Divide => Binary::FloatDiv,
-    };
-    machine.raw_binary(row, left, right)
+    machine.raw_binary(arithmetic_rows(operation).0, left, right)
+}
+
+/// Each arithmetic operation's machine rows, one row per operation: its binary64 row, and its integer
+/// row where its int32 result is an int32 (not a division).
+fn arithmetic_rows(operation: NumberArithmetic) -> (Binary, Option<Binary>) {
+    match operation {
+        NumberArithmetic::Add => (Binary::FloatAdd, Some(Binary::Add)),
+        NumberArithmetic::Subtract => (Binary::FloatSub, Some(Binary::Sub)),
+        NumberArithmetic::Multiply => (Binary::FloatMul, Some(Binary::Mul)),
+        NumberArithmetic::Divide => (Binary::FloatDiv, None),
+    }
 }
 
 /// The integer row of an operation whose int32 result is an int32: not a division.
 fn integer_row(operation: NumberArithmetic) -> Binary {
-    match operation {
-        NumberArithmetic::Add => Binary::Add,
-        NumberArithmetic::Subtract => Binary::Sub,
-        NumberArithmetic::Multiply => Binary::Mul,
-        NumberArithmetic::Divide => unreachable!("division has a Float64 result"),
-    }
+    arithmetic_rows(operation)
+        .1
+        .unwrap_or_else(|| unreachable!("division has a Float64 result"))
 }
 
 /// `operation` of two int32 words: its wrapping result and whether it overflowed.

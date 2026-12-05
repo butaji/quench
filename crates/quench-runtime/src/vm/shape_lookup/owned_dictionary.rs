@@ -235,10 +235,7 @@ impl Vm {
             if !entry.facts.deletions() {
                 break;
             }
-            count += usize::from(matches!(
-                entry.transition,
-                ShapeTransition::Delete { .. } | ShapeTransition::Vacant
-            ));
+            count += usize::from(entry.transition.is_deletion());
             cursor = entry.parent();
         }
         count

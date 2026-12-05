@@ -134,7 +134,6 @@ impl Program {
     /// The bounds of each match of a scan from `first`, in order, passed to `found`: each
     /// search starts where the one before ended, one unit on from an empty match. Every
     /// search runs in one workspace, taken once; a literal or class-run pattern needs none.
-
     pub(crate) fn find_all_bounds<T: Text + ?Sized>(
         &self,
         text: &T,

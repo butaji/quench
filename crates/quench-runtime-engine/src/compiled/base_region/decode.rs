@@ -14,49 +14,30 @@ pub(crate) use number_rows::{numeric_row, staged_binary, staged_unary};
 /// an arithmetic, bitwise or remainder operator's row. A relation as a value, or any other operator, has no Number row.
 pub(crate) fn kind_of(class: BinaryClass) -> Option<Kind> {
     match class {
-        BinaryClass::Arithmetic(op) => Some(arithmetic_kind(op)),
+        BinaryClass::Arithmetic(op) => Some(op.row_kind()),
         BinaryClass::Remainder => Some(Kind::Rem),
-        BinaryClass::Bitwise(op) => Some(bitwise_kind(op)),
+        BinaryClass::Bitwise(op) => Some(op.row_kind()),
         BinaryClass::Relation(_) | BinaryClass::Other => None,
     }
 }
 
-/// The row kind of a Number arithmetic operator.
-fn arithmetic_kind(op: quench_runtime::vm::operations::NumberArithmetic) -> Kind {
-    use quench_runtime::vm::operations::NumberArithmetic;
-    match op {
-        NumberArithmetic::Add => Kind::Add,
-        NumberArithmetic::Subtract => Kind::Sub,
-        NumberArithmetic::Multiply => Kind::Mul,
-        NumberArithmetic::Divide => Kind::Div,
-    }
+/// The row kind of a Number operation (`number_row_kinds!`): the compare-and-jump rows and the
+/// relational `kind_of` both take a relation's.
+pub(crate) trait RowKind {
+    fn row_kind(self) -> Kind;
 }
 
-/// The row kind of a Number bitwise operator.
-fn bitwise_kind(op: quench_runtime::vm::operations::NumberBitwise) -> Kind {
-    use quench_runtime::vm::operations::NumberBitwise;
-    match op {
-        NumberBitwise::And => Kind::And,
-        NumberBitwise::Or => Kind::Or,
-        NumberBitwise::Xor => Kind::Xor,
-        NumberBitwise::ShiftLeft => Kind::Shl,
-        NumberBitwise::ShiftRight => Kind::Shr,
-        NumberBitwise::ShiftRightUnsigned => Kind::UShr,
-    }
+macro_rules! row_kinds {
+    ($($operation:ident { $($variant:ident $code:ident),+ })+) => {
+        $(impl RowKind for quench_runtime::vm::operations::$operation {
+            fn row_kind(self) -> Kind {
+                let code = match self { $(Self::$variant => quench_bjit::numeric::library::$code),+ };
+                Kind::of_code(code).expect("a Number operation's row kind is a library kind")
+            }
+        })+
+    };
 }
-
-/// The row kind of a Number relation: the compare-and-jump rows and the relational `kind_of` both take it.
-pub(crate) fn relation_kind(relation: quench_runtime::vm::operations::NumberRelation) -> Kind {
-    use quench_runtime::vm::operations::NumberRelation;
-    match relation {
-        NumberRelation::LessThan => Kind::Lt,
-        NumberRelation::LessEqual => Kind::Le,
-        NumberRelation::GreaterThan => Kind::Gt,
-        NumberRelation::GreaterEqual => Kind::Ge,
-        NumberRelation::Equal => Kind::Eq,
-        NumberRelation::NotEqual => Kind::Ne,
-    }
-}
+quench_runtime::number_row_kinds!(row_kinds);
 
 pub(crate) mod decoded;
 pub(crate) use decoded::{Decoded, Folded, HolderArm, HolderArms, Source};
@@ -114,7 +95,7 @@ pub(crate) fn relation_jump(
 ) -> Result<Decoded, String> {
     use quench_runtime::staged::compare::Comparison;
     let kind = match comparison {
-        Comparison::Relation { relation, .. } => relation_kind(relation),
+        Comparison::Relation { relation, .. } => relation.row_kind(),
         Comparison::Equality { negated: false, .. } => Kind::Eq,
         Comparison::Equality { negated: true, .. } => Kind::Ne,
         _ => return Err("comparison: not a Number relation".to_string()),

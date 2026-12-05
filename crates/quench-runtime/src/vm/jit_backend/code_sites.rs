@@ -7,11 +7,7 @@
 //! 59 sites, 23.6 of the table's 26 KB as entries).
 use cranelift_codegen::{CompiledCode, MachExceptionHandler};
 
-/// The first word of a span entry (`unwind::SPAN`), and a site's handler where it catches nothing.
-pub const SPAN: u32 = u32::MAX;
-/// The bytes of the table's header (the entry count) and of one entry (a function's address and four words).
-pub const HEADER_BYTES: usize = 8;
-pub const ENTRY_BYTES: usize = 24;
+pub use super::site_table::{ENTRY_BYTES, HEADER_BYTES, NO_HANDLER, SPAN};
 
 /// What a function's compiled code says of its frames.
 #[derive(Clone, Debug, Default)]
@@ -93,7 +89,7 @@ fn function_entries(function: u32, sites: &CodeSites, (entries, roots): (&mut Ve
     rets.dedup();
     for ret in rets {
         let site = sites.sites.iter().find(|site| site.0 == ret);
-        let (handler, frame) = site.map_or((SPAN, 0), |site| (site.1, site.2));
+        let (handler, frame) = site.map_or((NO_HANDLER, 0), |site| (site.1, site.2));
         let root = sites.roots.iter().find(|root| root.0 == ret);
         let frame = root.map_or(frame, |root| root.1);
         let slots = root.map_or(&[][..], |root| &root.2[..]);

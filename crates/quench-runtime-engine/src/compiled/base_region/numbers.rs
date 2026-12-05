@@ -257,7 +257,7 @@ fn solve(
 fn int_entry_state(span: &Span, homes: &Homes, webs: &Webs, row: usize) -> Held {
     let mut held = Held::with_capacity(homes.orig.len().max(1));
     for web in webs.live_at(span, row as u32) {
-        if matches!(homes.place(web as Register), Place::MemInt | Place::Pin(_)) {
+        if homes.place(web as Register).holds_int32() {
             held.insert(usize::from(homes.orig[web]));
         }
     }
@@ -277,40 +277,41 @@ fn yields_int32(kind: Kind) -> bool {
 /// The int32 state after `row` from `held`. A copy or constant keeps its source's int32-ness; a row `yields_int32`
 /// writes an int32; anything else writes an unknown value.
 fn int_transfer(homes: &Homes, row: &Decoded, held: &Held) -> Held {
-    let slot = |web: Register| usize::from(homes.orig[usize::from(web)]);
-    let source = |source: Option<Source>| match source {
-        Some(Source::Register(web)) => held.contains(slot(web)),
-        Some(Source::Constant(word) | Source::Value(word)) => {
-            Value::from_bits(word).as_int().is_some()
-        }
-        None => false,
-    };
-    let value = if row.heap.is_some() || row.step.is_some() {
-        false
-    } else if matches!(row.kind, Kind::Move | Kind::Const) {
-        source(row.a)
-    } else {
-        yields_int32(row.kind)
-    };
-    let mut out = held.clone();
-    for written in [row.dst, row.also].into_iter().flatten() {
-        out.remove(slot(written));
-    }
-    if let (true, Some(dst)) = (value, row.dst) {
-        out.insert(slot(dst));
-    }
-    out
+    write_state(
+        homes,
+        row,
+        held,
+        |value| value.as_int().is_some(),
+        || yields_int32(row.kind),
+    )
 }
 
 /// The state after `row` from `held`. A copy keeps its source's Number-ness; a numeric row's result is a
 /// Number where the row leaves on any other operand; anything else writes an unknown value.
 fn transfer(homes: &Homes, row: &Decoded, kinds: Option<&OperandKinds>, held: &Held) -> Held {
+    write_state(
+        homes,
+        row,
+        held,
+        |value| value.as_number().is_some(),
+        || leaves_on_other(row.kind) && variant_of(row.kind, kinds) != Variant::Concat,
+    )
+}
+
+/// The state after `row` from `held`, for a fact a constant word holds where `constant` says and a computing
+/// row's result holds where `computed` says. A copy keeps its source's fact; a heap or step row writes an
+/// unknown value.
+fn write_state(
+    homes: &Homes,
+    row: &Decoded,
+    held: &Held,
+    constant: impl Fn(Value) -> bool,
+    computed: impl FnOnce() -> bool,
+) -> Held {
     let slot = |web: Register| usize::from(homes.orig[usize::from(web)]);
     let source = |source: Option<Source>| match source {
         Some(Source::Register(web)) => held.contains(slot(web)),
-        Some(Source::Constant(word) | Source::Value(word)) => {
-            Value::from_bits(word).as_number().is_some()
-        }
+        Some(Source::Constant(word) | Source::Value(word)) => constant(Value::from_bits(word)),
         None => false,
     };
     let value = if row.heap.is_some() || row.step.is_some() {
@@ -318,7 +319,7 @@ fn transfer(homes: &Homes, row: &Decoded, kinds: Option<&OperandKinds>, held: &H
     } else if matches!(row.kind, Kind::Move | Kind::Const) {
         source(row.a)
     } else {
-        leaves_on_other(row.kind) && variant_of(row.kind, kinds) != Variant::Concat
+        computed()
     };
     let mut out = held.clone();
     for written in [row.dst, row.also].into_iter().flatten() {

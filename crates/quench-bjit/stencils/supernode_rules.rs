@@ -40,7 +40,7 @@ use std::collections::BTreeSet;
 mod number_rows;
 use number_rows::{
     NumberArithmetic, NumberBitwise, NumberRelation, number_arithmetic_rows, number_bitwise_rows,
-    number_relation_rows,
+    number_relation_rows, number_row_kinds,
 };
 
 /// Rows a supernode fuses (a chain: each row feeds the next).
@@ -58,8 +58,8 @@ const DESTINATION_ROLE: u8 = 1 << 0;
 const FIRST_ROLE: u8 = 1 << 1;
 const SECOND_ROLE: u8 = 1 << 2;
 const ALL_ROLES: u8 = DESTINATION_ROLE | FIRST_ROLE | SECOND_ROLE;
-const LABEL_SEPARATOR: &str = " ; ";
-const LINKS_OPEN: &str = " [";
+pub(crate) const LABEL_SEPARATOR: &str = " ; ";
+pub(crate) const LINKS_OPEN: &str = " [";
 const LINKS_CLOSE: char = ']';
 const LINK_SEPARATOR: char = ',';
 const LINK_ARROW: char = '>';
@@ -88,20 +88,20 @@ impl Family {
 macro_rules! relation_operator_kinds {
     ($($relation:ident => [$($operator:ident $symbol:literal),+ $(,)?], $stage_method:ident;)+) => {{
         let mut kinds: Vec<(&'static str, u8)> = Vec::new();
-        $( kinds.extend([$($symbol),+].map(|symbol| (symbol, relation_kind(NumberRelation::$relation)))); )+
+        $( kinds.extend([$($symbol),+].map(|symbol| (symbol, NumberRelation::$relation.row_kind()))); )+
         kinds
     }};
 }
 
 macro_rules! arithmetic_operator_kinds {
     ($($operation:ident => $operator:ident, $stage_method:ident, $specialized_instruction:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
-        vec![$((stringify!($symbol), arithmetic_kind(NumberArithmetic::$operation))),+]
+        vec![$((stringify!($symbol), NumberArithmetic::$operation.row_kind())),+]
     };
 }
 
 macro_rules! bitwise_operator_kinds {
     ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:literal;)+) => {
-        vec![$(($symbol, bitwise_kind(NumberBitwise::$operation))),+]
+        vec![$(($symbol, NumberBitwise::$operation.row_kind())),+]
     };
 }
 
@@ -113,39 +113,21 @@ fn operator_kinds() -> Vec<(&'static str, u8)> {
     kinds
 }
 
-/// The kind a relation's Number row computes.
-fn relation_kind(relation: NumberRelation) -> u8 {
-    match relation {
-        NumberRelation::Equal => EQ,
-        NumberRelation::NotEqual => NE,
-        NumberRelation::LessThan => LT,
-        NumberRelation::LessEqual => LE,
-        NumberRelation::GreaterThan => GT,
-        NumberRelation::GreaterEqual => GE,
-    }
+/// The library code of the row a Number operation computes (`number_row_kinds!`).
+trait RowKind {
+    fn row_kind(self) -> u8;
 }
 
-/// The kind an arithmetic row computes.
-fn arithmetic_kind(operation: NumberArithmetic) -> u8 {
-    match operation {
-        NumberArithmetic::Add => ADD,
-        NumberArithmetic::Subtract => SUB,
-        NumberArithmetic::Multiply => MUL,
-        NumberArithmetic::Divide => DIV,
-    }
+macro_rules! row_kinds {
+    ($($operation:ident { $($variant:ident $code:ident),+ })+) => {
+        $(impl RowKind for $operation {
+            fn row_kind(self) -> u8 {
+                match self { $(Self::$variant => $code),+ }
+            }
+        })+
+    };
 }
-
-/// The kind a bitwise row computes.
-fn bitwise_kind(operation: NumberBitwise) -> u8 {
-    match operation {
-        NumberBitwise::And => AND,
-        NumberBitwise::Or => OR,
-        NumberBitwise::Xor => XOR,
-        NumberBitwise::ShiftLeft => SHL,
-        NumberBitwise::ShiftRight => SHR,
-        NumberBitwise::ShiftRightUnsigned => USHR,
-    }
-}
+number_row_kinds!(row_kinds);
 
 /// The kinds whose two operands may be exchanged without changing the result (`tile::oriented`).
 pub const fn commutative(kind: u8) -> bool {

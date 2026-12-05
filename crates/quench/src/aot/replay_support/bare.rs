@@ -218,9 +218,9 @@ pub(super) fn grow(end: usize) -> usize {
     unsafe { syscall(call::BRK, end, 0, 0, 0) as usize }
 }
 
-/// `SIGPIPE`, `SIG_IGN` and the size of the kernel's signal set.
+/// `SIGPIPE` and the size of the kernel's signal set.
 const SIGPIPE: usize = 13;
-const SIG_IGN: usize = 1;
+use super::SIG_IGN;
 const SIGNAL_SET_BYTES: usize = 8;
 
 /// The kernel's `struct sigaction`.

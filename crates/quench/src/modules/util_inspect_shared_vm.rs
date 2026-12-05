@@ -276,9 +276,8 @@ pub(crate) fn quote_units(units: &[u16]) -> Vec<u16> {
 pub(crate) fn escape_units(units: &[u16], escape_single_quote: bool) -> Vec<u16> {
     const BACKSPACE: u16 = 8;
     const TAB: u16 = 9;
-    const LINE_FEED: u16 = 10;
     const FORM_FEED: u16 = 12;
-    const CARRIAGE_RETURN: u16 = 13;
+    use quench_runtime::units::{CARRIAGE_RETURN, LINE_FEED};
     const C0_END: u16 = 31;
     const DELETE: u16 = 127;
     const C1_END: u16 = 159;

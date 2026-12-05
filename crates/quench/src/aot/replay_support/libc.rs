@@ -58,9 +58,8 @@ pub(super) fn grow(end: usize) -> usize {
     }
 }
 
-/// `SIGPIPE` and `SIG_IGN`.
 const SIGPIPE: i32 = 13;
-const SIG_IGN: usize = 1;
+use super::SIG_IGN;
 
 /// The longest variable name `variable` reads, with its NUL: every name the support reads is shorter.
 const LONGEST_NAME: usize = 32;

@@ -59,7 +59,7 @@ pub unsafe extern "C" fn quench_argument(
 }
 
 /// The standard input's descriptor.
-const STANDARD_INPUT: i32 = 0;
+pub(crate) const STANDARD_INPUT: i32 = 0;
 
 /// Reads up to `capacity` bytes of standard input into `buffer` with one `read` call: the byte count,
 /// 0 at end of input, negative on error. The program scans the bytes for line endings (`readline_rules`).

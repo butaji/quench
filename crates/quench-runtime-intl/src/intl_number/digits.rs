@@ -8,8 +8,7 @@ const DIGITS_PER_GROUP: usize = 3;
 const MIN2_GROUPING_DIGITS: usize = 5;
 /// The exponent step of engineering notation.
 const ENGINEERING_EXPONENT_STEP: i32 = 3;
-/// The digit a rounding decision compares its discarded head against.
-const HALF_DIGIT: u8 = 5;
+use quench_runtime::units::HALF_DIGIT;
 /// The divisor that tells an even digit from an odd one.
 const PARITY_DIVISOR: u8 = 2;
 /// The fraction a rounding decision treats as a tie.

@@ -30,7 +30,7 @@ impl Vm {
         let Some(record) = self.heap.iterator(iterator) else {
             return InPlaceStep::Call;
         };
-        if matches!(record.kind, IteratorKind::Array | IteratorKind::ArrayValues) {
+        if record.kind.is_array_values_iterator() {
             let (done, source, position) = (
                 record.done,
                 record.source,

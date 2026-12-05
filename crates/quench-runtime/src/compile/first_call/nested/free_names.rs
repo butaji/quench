@@ -69,17 +69,26 @@ impl FreeNames {
     }
 }
 
-/// Where the body of the function `program` holds alone (`alone_start`) ends.
-pub(in crate::compile) fn alone_body_end(program: &Program<'_>) -> Option<u32> {
-    let function = match program.body.first()? {
-        Statement::FunctionDeclaration(function) => function,
+/// The function `program` holds alone, declared or as its one expression.
+pub(in crate::compile) fn alone_function<'p, 'a>(
+    program: &'p Program<'a>,
+) -> Option<&'p oxc_ast::ast::Function<'a>> {
+    match program.body.first()? {
+        Statement::FunctionDeclaration(function) => Some(function),
         Statement::ExpressionStatement(statement) => {
             match statement.expression.without_parentheses() {
-                Expression::FunctionExpression(function) => function,
-                _ => return None,
+                Expression::FunctionExpression(function) => Some(function),
+                _ => None,
             }
         }
-        _ => return None,
-    };
-    function.body.as_ref().map(|body| body.span.end)
+        _ => None,
+    }
+}
+
+/// Where the body of the function `program` holds alone (`alone_start`) ends.
+pub(in crate::compile) fn alone_body_end(program: &Program<'_>) -> Option<u32> {
+    alone_function(program)?
+        .body
+        .as_ref()
+        .map(|body| body.span.end)
 }

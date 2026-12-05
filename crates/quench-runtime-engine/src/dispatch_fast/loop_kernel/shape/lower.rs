@@ -193,7 +193,7 @@ fn reads_recurrence(nodes: &[Node], lagged: &[Option<(u16, u8)>], id: usize) -> 
         _ => false,
     };
     !node.dead
-        && matches!(node.op, NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_))
+        && node.op.is_operator()
         && (reads(node.a) || reads(node.b))
 }
 

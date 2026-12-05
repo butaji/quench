@@ -1,3 +1,5 @@
+/// The words shared with the host, where the staged files name them (`super::shared_words`).
+pub(crate) use crate::layout::shared_words;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/stage.rs"]
 mod stage;

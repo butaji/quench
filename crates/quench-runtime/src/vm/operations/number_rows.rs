@@ -37,6 +37,11 @@ macro_rules! number_relations {
                 }
             }
 
+            /// Whether the relation is an equality (`==`, `===`) or its negation.
+            pub(crate) fn is_equality(self) -> bool {
+                matches!(self, Self::Equal | Self::NotEqual)
+            }
+
             /// A relational operator's answer for totally ordered operands; `None` for equality.
             pub(crate) fn of_ordering(self, ordering: std::cmp::Ordering) -> Option<bool> {
                 Some(match self {
@@ -68,6 +73,7 @@ macro_rules! number_relation_rows {
 }
 #[allow(unused_imports)] // the stencil build's supernode rules (`supernode_rules.rs`) name it
 pub(crate) use number_relation_rows;
+
 number_relation_rows!(number_relations);
 
 /// The four IEEE Number arithmetic operations have one operator-to-method
@@ -479,5 +485,9 @@ pub fn remainder(left: f64, right: f64) -> f64 {
 
 #[path = "number_rows/operator_codes.rs"]
 mod operator_codes;
+#[path = "number_rows/row_kinds.rs"]
+mod row_kinds;
+#[allow(unused_imports)] // the stencil build's supernode rules name it
+pub(crate) use row_kinds::number_row_kinds;
 pub(crate) use operator_codes::unary_operator;
 pub use operator_codes::{binary_operator, equality_binary_operator, equality_operator};

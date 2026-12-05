@@ -1,7 +1,7 @@
 //! Named classes of opcodes and control-flow layouts, each decided once and asked by every
 //! analysis that needs it.
 
-use super::{ControlFlowLayout, Decoder, FieldLayout, GenericStep, Op, Traits};
+use super::{ControlFlowLayout, Decoder, FieldLayout, GenericStep, ImmediateLayout, Op, Traits};
 
 impl Op {
     /// A leaf record that only moves or computes an immediate value.  // AUDIT(TOD-2539 #35) open work order (do it, then delete this comment; never delete it unfixed): Generate this family of predicates from the opcodes! trait columns in op_catalog.rs, not hand-written Traits bit reads.
@@ -214,6 +214,19 @@ impl ControlFlowLayout {
         matches!(
             self,
             ControlFlowLayout::Fallthrough | ControlFlowLayout::Call
+        )
+    }
+}
+
+impl ImmediateLayout {
+    /// Whether the immediate packs registers the op reads: a call window or a register pair.
+    pub(crate) const fn packs_registers(self) -> bool {
+        matches!(
+            self,
+            ImmediateLayout::CallWindow
+                | ImmediateLayout::CallWindowWithEvalFlags
+                | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags
+                | ImmediateLayout::RegisterPair
         )
     }
 }

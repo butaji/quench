@@ -610,7 +610,7 @@ impl Emitter<'_, '_> {
                     || (value.string() && field == Val::Str)
             }
             // `undefined` or `null` in an int32-or-absent field is its absent word (`converted_store`).
-            _ => super::emit::absent(&value) && matches!(field, Val::Optional(..) | Val::NumberOptional(_)),
+            _ => super::emit::absent(&value) && field.may_be_absent(),
         };
         if !holds {
             return Err(format!("a store of {value:?} to a field of {field:?}"));

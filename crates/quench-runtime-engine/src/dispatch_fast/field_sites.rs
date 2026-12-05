@@ -100,27 +100,7 @@ pub(crate) fn is_typed_element_row(handler: *const (), read: bool) -> bool {
 /// The opcode of the catalog's named field store of `receiver`, strict or not (`Op::field_store`),
 /// whose generated row (`generated_row`) a store record runs: its hint as a layout store.
 pub(super) const fn field_store_opcode(receiver: StoreReceiver, strict: bool) -> u16 {
-    let mut index = 0;
-    loop {
-        match Op::from_index(index) {
-            Some(op) => match op.field_store() {
-                Some(FieldStore {
-                    receiver: found,
-                    strict: s,
-                }) if s == strict
-                    && matches!(
-                        (found, receiver),
-                        (StoreReceiver::This, StoreReceiver::This)
-                            | (StoreReceiver::Register, StoreReceiver::Register)
-                    ) =>
-                {
-                    break index as u16;
-                }
-                _ => index += 1,
-            },
-            None => panic!("the catalog names every field store"),
-        }
-    }
+    Op::field_store_with(FieldStore { receiver, strict }) as u16
 }
 
 /// The generated own-field store (`generated_row` of the store opcode) of a store record whose

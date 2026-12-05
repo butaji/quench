@@ -119,17 +119,7 @@ pub fn is_heap<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
 /// The language bits of a declared parameter's mask (`quench_bjit::shared_words::language`, the
 /// order of `ValueType`'s discriminants; the runtime's `vm/compiled/base_region/declared.rs` asserts
 /// they are these types' bits).
-pub mod language {
-    pub const UNDEFINED: u16 = 1 << 0;
-    pub const NULL: u16 = 1 << 1;
-    pub const BOOLEAN: u16 = 1 << 2;
-    pub const NUMBER: u16 = 1 << 3;
-    pub const STRING: u16 = 1 << 4;
-    pub const OBJECT: u16 = 1 << 7;
-    pub const FUNCTION: u16 = 1 << 8;
-    pub const ARRAY: u16 = 1 << 9;
-    pub const OBJECT_PLAIN: u16 = 1 << 10;
-}
+pub use super::shared_words::language;
 
 /// The language bits (`language`) a word's tag alone sets: a Number (an int32 or a double), a Boolean,
 /// `null`, `undefined`, a direct object family record (`OBJECT`, and `OBJECT_PLAIN` for a plain one), a
