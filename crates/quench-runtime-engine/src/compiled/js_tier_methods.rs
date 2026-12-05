@@ -337,6 +337,7 @@ impl Vm {
 
     /// The entry of the frame `frame` at its first instruction, with its parameter registers and the
     /// facts of its function.
+    #[cfg(feature = "jit")]
     fn candidate_frame_entry(
         &self,
         program: &ResidualProgram,
@@ -360,6 +361,7 @@ impl Vm {
 
     /// Counts an entry of `function` that the interpreter runs, and starts the frame's interpreter
     /// timer where diagnostics are on.
+    #[cfg(feature = "jit")]
     fn record_frame_interpreter_entry(
         &mut self,
         program: &ResidualProgram,

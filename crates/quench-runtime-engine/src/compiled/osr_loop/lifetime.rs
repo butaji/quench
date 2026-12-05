@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "lifetime/parts.rs"]
 mod parts;
 use parts::*;
+#[path = "lifetime/renaming.rs"]
+mod renaming;
 
 /// The webs and analysis identities of a loop, and the instructions it is admitted on.
 struct Renaming {
@@ -44,11 +46,8 @@ pub(crate) fn admit_lifetime_roles(
     let flow = flow_region(instructions, registers, live, header);
     let mut values = webs(&flow);
     join_pinned(&mut values, &flow, &pinned);
-    let Some(canonical) = canonical_arrays(&flow, &values) else {
-        return declined(header, "an array read has no single entry root");
-    };
-    let renaming = match Renaming::of(flow, values, pinned) {
-        Ok(renaming) => renaming,
+    let (renaming, canonical) = match Renaming::of(flow, values, pinned) {
+        Ok(renamed) => renamed,
         Err(reason) => return declined(header, reason),
     };
     admit_renamed(
@@ -277,115 +276,6 @@ fn analysis_roots(values: &Webs, flow: &LoopRegion) -> Vec<Definition> {
                 || number_definition(flow.instructions[*definition - flow.entry_count()]).is_some()
         })
         .collect()
-}
-
-impl Renaming {
-    /// The renaming of `flow`'s webs, or the reason it declines when the identities overflow.
-    fn of(
-        flow: LoopRegion,
-        values: Webs,
-        pinned: BTreeSet<Register>,
-    ) -> Result<Self, &'static str> {
-        let roots = analysis_roots(&values, &flow);
-        let (identities, original) =
-            identities(&values, &flow, &roots, &pinned).ok_or("too many value identities")?;
-        Ok(Self {
-            flow,
-            values,
-            pinned,
-            identities,
-            original,
-        })
-    }
-
-    /// The loop's `canonical` instructions naming analysis registers; `None` (declined) where an
-    /// operand does not rename.
-    fn instructions(
-        &self,
-        header: u32,
-        canonical: &[WideInstruction],
-    ) -> Option<Vec<WideInstruction>> {
-        canonical
-            .iter()
-            .copied()
-            .enumerate()
-            .map(|(offset, instruction)| {
-                self.instruction(header + offset as u32, instruction)
-                    .or_else(|| {
-                        declined(
-                            header,
-                            &format!(
-                                "an operand of {:?} at offset {offset} does not rename",
-                                instruction.op()
-                            ),
-                        )
-                        .and(None)
-                    })
-            })
-            .collect()
-    }
-
-    /// `instruction` at `pc` naming analysis registers; `None` where an operand does not rename.
-    fn instruction(&self, pc: u32, instruction: WideInstruction) -> Option<WideInstruction> {
-        let a = self.field(pc, instruction, InstructionField::A, instruction.a())?;
-        let b = self.field(pc, instruction, InstructionField::B, instruction.b())?;
-        let c = self.field(pc, instruction, InstructionField::C, instruction.c())?;
-        Some(WideInstruction::new(
-            instruction.op(),
-            a,
-            b,
-            c,
-            instruction.imm(),
-        ))
-    }
-
-    fn read(&self, pc: u32, register: Register) -> Option<Register> {
-        self.identities
-            .get(&self.values.read(&self.flow, pc, register))
-            .copied()
-    }
-
-    /// The field `field` of `instruction`, whose raw value is `raw`, naming analysis registers.
-    fn field(
-        &self,
-        pc: u32,
-        instruction: WideInstruction,
-        field: InstructionField,
-        raw: u16,
-    ) -> Option<u16> {
-        Some(match instruction.op().field_layout(field) {
-            FieldLayout::ResultRegister => self.result(pc, instruction, raw)?,
-            FieldLayout::Register => self.read(pc, raw)?,
-            FieldLayout::Operand | FieldLayout::NumericIndexOperand => {
-                let operand = Operand(raw);
-                match operand.kind()? {
-                    OperandKind::Register => Operand::register(self.read(pc, operand.payload())?).0,
-                    OperandKind::Constant => raw,
-                    _ => return None,
-                }
-            }
-            // `this` and a nested lookup's site name no register here.
-            FieldLayout::FieldBase => match FieldBase(raw).register_index() {
-                Some(register) => FieldBase::register(self.read(pc, register)?).0,
-                None => raw,
-            },
-            _ => raw,
-        })
-    }
-
-    /// The analysis register of `instruction`'s result: its web's, or for a result no web tracks
-    /// (a call's) its pinned register.
-    fn result(&self, pc: u32, instruction: WideInstruction, raw: u16) -> Option<u16> {
-        if instruction.result_flags() != 0 {
-            return None;
-        }
-        if number_definition(instruction).is_none() {
-            return self.pinned.contains(&raw).then_some(raw);
-        }
-        self.identities
-            .get(&self.values.defined(&self.flow, pc))
-            .copied()
-    }
 }
 
 /// `region`, admitted on analysis registers, naming VM registers again (`original`): an entry

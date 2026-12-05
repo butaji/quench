@@ -197,12 +197,8 @@ fn construct_callee_in_lane(
             continue;
         };
         // SAFETY: as `Vm::script_call_entry`; both targets are copied before anything resolves one.
-        let (constructor, initializer) = unsafe {
-            (
-                *vm.script_call_entry(through)?,
-                *vm.script_call_entry(callee)?,
-            )
-        };
+        let constructor = unsafe { *vm.script_call_entry(through)? };
+        let initializer = unsafe { *vm.script_call_entry(callee)? };
         let method = *vm
             .lane_stack
             .forwarded_methods

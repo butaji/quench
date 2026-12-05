@@ -33,23 +33,12 @@ fn strict_inequality_program() -> quench_runtime::ResidualProgram {
     .unwrap()
 }
 
-/// The index of the function named `name` in `program`.
-
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {
     quench_runtime::vm::tier_policy::force_admission();
     let program = strict_inequality_program();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "count")
-        })
-        .expect("strict inequality loop function");
+    let function_id = function_named(&program, "count");
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
@@ -86,16 +75,7 @@ fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {
 fn shared_osr_compiles_typeof_switch_indices_and_falls_back_for_heap_values() {
     quench_runtime::vm::tier_policy::force_admission();
     let program = typeof_switch_program();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "classify")
-        })
-        .expect("typeof switch function");
+    let function_id = function_named(&program, "classify");
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
@@ -116,7 +96,13 @@ fn shared_osr_compiles_typeof_switch_indices_and_falls_back_for_heap_values() {
         interpreted_output.borrow().as_slice()
     );
 
-    let diagnostics = main_osr(&vm, function_id);
+    assert_typeof_switch_loop_native(&vm, function_id);
+}
+
+/// Requires the typeof switch loop to run natively and leave only at the heap-value cases.
+#[cfg(not(quench_profiled))]
+fn assert_typeof_switch_loop_native(vm: &Vm, function_id: usize) {
+    let diagnostics = main_osr(vm, function_id);
     assert_eq!(
         diagnostics.currently_compiled_sites, 1,
         "OSR diagnostics: {diagnostics:?}"
@@ -231,11 +217,9 @@ fn tagged_number_equality_program() -> quench_runtime::ResidualProgram {
     program
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_compiles_loose_nullish_equality_without_coercion() {
-    quench_runtime::vm::tier_policy::force_admission();
-    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
+/// The loose nullish program: `countNonNull` compares against `null` with `!=` and must not coerce.
+fn loose_nullish_equality_program() -> quench_runtime::ResidualProgram {
+    Engine::compile(quench_runtime::ExecutionRequest::script(
         r#"
           function seed() { return 0; }
           function countNonNull(value) {
@@ -260,18 +244,16 @@ fn shared_osr_compiles_loose_nullish_equality_without_coercion() {
         "#,
         "osr-loose-nullish-equality.js",
     ))
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_compiles_loose_nullish_equality_without_coercion() {
+    quench_runtime::vm::tier_policy::force_admission();
+    let program = loose_nullish_equality_program();
     let _disassembly = program.disassemble();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "countNonNull")
-        })
-        .expect("loose nullish loop function");
+    let function_id = function_named(&program, "countNonNull");
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
     interpreter.execute(&program).unwrap();

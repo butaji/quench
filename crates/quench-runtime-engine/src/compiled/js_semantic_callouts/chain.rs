@@ -229,6 +229,8 @@ fn checked_semantic_operation<'o>(
     Ok(selected)
 }
 
+/// Runs the chain from `start` (the instruction at its PC, and its next PC): each instruction's step
+/// while it continues at its fallthrough, and the step that stops the callout.
 fn run_chain<const SINGLE_OPERATION: bool>(
     site: &mut Site<'_>,
     operation: Option<&StaticJsOperation>,
@@ -285,6 +287,9 @@ fn advance_chain<const SINGLE_OPERATION: bool>(
     next_link(site, next)
 }
 
+/// The callout's step where the chain at `pc` may not go on to `next` in this activation: `next` is
+/// outside the function, or the frame changed hands. Otherwise the frame is moved on to `next`, and
+/// `None` is returned.
 fn leave_chain(
     site: &mut Site<'_>,
     pc: usize,

@@ -201,7 +201,11 @@ fn lane_parser_node_constructions_build_like_the_interpreter() {
     // nested constructions of a location and its positions, prototype methods and a helper
     // run through `Function.prototype.call`. Each of these handlers dispatches its successor
     // as a sibling jump (`become`), so a long run of them stays in one lane frame.
-    let run = assert_tier_agrees(PARSER_NODE_CONSTRUCTIONS_SOURCE, Tier::Full, Expect::ENGAGED);
+    let run = assert_tier_agrees(
+        PARSER_NODE_CONSTRUCTIONS_SOURCE,
+        Tier::Full,
+        Expect::ENGAGED,
+    );
     // Node's answer for the same program.
     assert_eq!(run.outcome.answer_number(), Some(1600989.0));
 }

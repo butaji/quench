@@ -169,8 +169,7 @@ fn target_row(region: &LoopRegion, starts: &[u32], leaves: &[u32], target: u32) 
     }
 }
 
-/// Lays one caller part into `stitched`: its row (with its jump targets mapped by `row_of`), its resume row, or its
-/// inlined site, which folds facts under `invalidation`.
+/// Lays one caller part into `stitched`: a row, a resume row, or an inlined site folding facts under `invalidation`.
 fn place_part(
     stitched: &mut Stitched,
     region: &LoopRegion,

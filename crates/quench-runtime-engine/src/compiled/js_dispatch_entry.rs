@@ -62,7 +62,12 @@ impl JsStepDispatch {
     #[inline]
     fn activation_dispatch(
         vm: &mut Vm,
-        (program_id, frame, body, program): (ProgramId, usize, *const Function, &Rc<ResidualProgram>),
+        (program_id, frame, body, program): (
+            ProgramId,
+            usize,
+            *const Function,
+            &Rc<ResidualProgram>,
+        ),
         (start_pc, allow_inline_calls): (usize, bool),
     ) -> JsStepDispatch {
         let vm_word = vm as *mut Vm as usize;
@@ -103,7 +108,7 @@ impl JsStepDispatch {
 }
 
 #[cfg(feature = "native-execution")]
-pub(super) pub(super) fn js_native_frame_storage_unchanged(frame: &Frame, dispatch: &JsStepDispatch) -> bool {
+pub(super) fn js_native_frame_storage_unchanged(frame: &Frame, dispatch: &JsStepDispatch) -> bool {
     frame.registers.len() == dispatch.register_count
         && frame.registers.as_ptr() == dispatch.native_registers
         && frame.locals.len() == dispatch.local_count

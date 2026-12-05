@@ -51,12 +51,12 @@ fn resolve_gate(vm: &mut Vm, program: &quench_runtime::ResidualProgram, values: 
 
 /// Allocates an await state that suspends a continuation over `live`, `held`, `original` and `scope`.
 fn suspended_await_state(vm: &mut Vm, live: Value) -> (Value, Value, Value, Value) {
-    let held = vm
-        .heap
-        .alloc(quench_runtime::heap::Cell::Error("suspended binding".into()));
-    let original = vm
-        .heap
-        .alloc(quench_runtime::heap::Cell::Error("suspended argument".into()));
+    let held = vm.heap.alloc(quench_runtime::heap::Cell::Error(
+        "suspended binding".into(),
+    ));
+    let original = vm.heap.alloc(quench_runtime::heap::Cell::Error(
+        "suspended argument".into(),
+    ));
     let scope = vm
         .heap
         .alloc(quench_runtime::heap::Cell::Error("suspended scope".into()));
@@ -75,13 +75,15 @@ fn suspended_await_state(vm: &mut Vm, live: Value) -> (Value, Value, Value, Valu
         None,
         Value::UNDEFINED,
     );
-    let state = vm.heap.alloc(quench_runtime::heap::Cell::AwaitState(Box::new(
-        quench_runtime::heap::AwaitState::arm(
-            quench_runtime::heap::AwaitKind::function(continuation),
-            Value::UNDEFINED,
-            Value::UNDEFINED,
-        ),
-    )));
+    let state = vm
+        .heap
+        .alloc(quench_runtime::heap::Cell::AwaitState(Box::new(
+            quench_runtime::heap::AwaitState::arm(
+                quench_runtime::heap::AwaitKind::function(continuation),
+                Value::UNDEFINED,
+                Value::UNDEFINED,
+            ),
+        )));
     (state, held, original, scope)
 }
 
@@ -124,13 +126,15 @@ fn empty_environment(vm: &mut Vm) -> Value {
             Value::NULL,
             u32::MAX,
             Vec::<Value>::new().into_boxed_slice().into(),
-            quench_runtime::heap::EnvironmentScopeRef::new(quench_runtime::heap::EnvironmentScope {
-                program: None,
-                root_eval_scope: false,
-                binding_site_pc: None,
-                dynamic_bindings: vec![].into(),
-                with_objects: Box::default(),
-            }),
+            quench_runtime::heap::EnvironmentScopeRef::new(
+                quench_runtime::heap::EnvironmentScope {
+                    program: None,
+                    root_eval_scope: false,
+                    binding_site_pc: None,
+                    dynamic_bindings: vec![].into(),
+                    with_objects: Box::default(),
+                },
+            ),
         )
         .0;
     live
@@ -232,7 +236,11 @@ fn owned_values(objects: &OwnerObjects, generator: bool) -> Vec<Value> {
     if generator {
         frame_values
             .into_iter()
-            .chain([objects.realm, objects.request_promise, objects.request_value])
+            .chain([
+                objects.realm,
+                objects.request_promise,
+                objects.request_value,
+            ])
             .collect()
     } else {
         frame_values.to_vec()
@@ -250,25 +258,26 @@ fn suspended_owner_value(
         AsyncGeneratorOperation, AsyncGeneratorRequest, GeneratorRecord,
     };
     if generator {
-        vm.heap.alloc_iterator(quench_runtime::heap::IteratorRecord {
-            object: Vm::empty_object(Value::NULL),
-            source: Value::NULL,
-            kind: super::super::IteratorKind::AsyncGenerator,
-            index: 0,
-            done: false,
-            ext: quench_runtime::heap::IteratorExt {
-                generator: Some(Box::new(GeneratorRecord {
-                    requests: [AsyncGeneratorRequest {
-                        operation: AsyncGeneratorOperation::Next,
-                        promise: objects.request_promise,
-                        value: objects.request_value,
-                    }]
-                    .into(),
-                    ..GeneratorRecord::new(continuation, objects.realm)
-                })),
-                ..Default::default()
-            },
-        })
+        vm.heap
+            .alloc_iterator(quench_runtime::heap::IteratorRecord {
+                object: Vm::empty_object(Value::NULL),
+                source: Value::NULL,
+                kind: super::super::IteratorKind::AsyncGenerator,
+                index: 0,
+                done: false,
+                ext: quench_runtime::heap::IteratorExt {
+                    generator: Some(Box::new(GeneratorRecord {
+                        requests: [AsyncGeneratorRequest {
+                            operation: AsyncGeneratorOperation::Next,
+                            promise: objects.request_promise,
+                            value: objects.request_value,
+                        }]
+                        .into(),
+                        ..GeneratorRecord::new(continuation, objects.realm)
+                    })),
+                    ..Default::default()
+                },
+            })
     } else {
         vm.heap.alloc(super::super::Cell::AwaitState(Box::new(
             quench_runtime::heap::AwaitState::arm(
@@ -375,7 +384,10 @@ fn check_suspended_owner_roots(completion: fn(Value) -> Completion, generator: b
 }
 
 /// The suspended frame of the owner test: its environment, receiver, locals, binding and registers.
-fn suspended_frame(atom: quench_runtime::bytecode::Atom, objects: &OwnerObjects) -> super::super::Frame {
+fn suspended_frame(
+    atom: quench_runtime::bytecode::Atom,
+    objects: &OwnerObjects,
+) -> super::super::Frame {
     super::super::Frame {
         context: CallContext::Internal,
         reflected_parameters: 0,

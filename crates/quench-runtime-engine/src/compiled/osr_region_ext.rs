@@ -70,6 +70,22 @@ struct LoopBinding<'a> {
     captures: Vec<quench_runtime::Value>,
 }
 
+impl<'a> LoopBinding<'a> {
+    /// The binding of `region` and its loop entry for a run of `osr`: the region's direct-call
+    /// policy, and the dense capture copy `osr` keeps.
+    fn of(osr: &CompiledOsrRegion, region: &'a LoopRegion, entry: &'a mut LoopEntry) -> Self {
+        let calls = *osr
+            .region_calls
+            .get_or_init(|| osr_lane::region_calls(region));
+        Self {
+            region,
+            entry,
+            calls,
+            captures: osr.dense.take(),
+        }
+    }
+}
+
 #[quench_macros::ext(CompiledOsrRegionOps1)]
 impl CompiledOsrRegion {
     /// Whether a run can begin at `pc`: the region's header, or a PC with a resume stub.
@@ -167,17 +183,8 @@ impl CompiledOsrRegion {
             // SAFETY: as above.
             return unsafe { stencil_run::run_bare(run.body, run.registers, entry, run.interrupt) };
         }
-        let calls = *self
-            .region_calls
-            .get_or_init(|| osr_lane::region_calls(region));
-        // The dense capture copy is the region's own, taken for this run and put back after it
-        // (`settle_run`), so an entry refills it in place.
-        let mut bind = LoopBinding {
-            region,
-            entry,
-            calls,
-            captures: self.dense.take(),
-        };
+        // The dense capture copy is taken for this run and put back by `settle_run`.
+        let mut bind = LoopBinding::of(self, region, entry);
         let parked = self
             .parked
             .take()

@@ -1,6 +1,8 @@
 //! VM regressions: iterator close roots.
 
 use super::*;
+use quench_runtime::ResidualProgram;
+use quench_runtime::heap::WeakHandle;
 
 #[test]
 fn for_of_iterator_cleanup_survives_body_temporaries() {
@@ -54,80 +56,104 @@ fn iterator_step_roots_receiver_through_result_accessors() {
         for cached in [false, true] {
             for wrapped in [false, true] {
                 for phase in ["value", "done", "done-throw", "value-throw", "invalid"] {
-                    let mut vm = Vm::new(TestHost::default().with_test262());
-                    let source = format!(
-                        r#"
+                    let source = iterator_step_source(phase, wrapped);
+                    let program = compile(&source, "iterator-step-roots.js").unwrap();
+                    run_iterator_step_case(&program, cached, phase);
+                }
+            }
+        }
+    }
+}
+
+fn iterator_step_source(phase: &str, wrapped: bool) -> String {
+    format!(
+        r#"
                     function step() {{if ('{phase}'==='invalid') return 42; return {{
                             get done() {{$262.gc(); if ('{phase}'==='done-throw') throw {{kind:'done-throw'}}; return '{phase}'==='done';}},
                             get value() {{$262.gc(); if ('{phase}'==='value-throw') throw {{kind:'value-throw'}}; return {{tag:42}};}}
                         }};}}
                     function operand() {{var iterator={{next() {{$262.gc();return step();}}}};return {wrapped}?Iterator.from(iterator):iterator;}}
                 "#
-                    );
-                    let program = compile(&source, "iterator-step-roots.js").unwrap();
-                    vm.execute(&program).unwrap();
-                    let atom = vm.intern_atom("operand");
-                    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-                    let iterator = vm
-                        .call_value(&program, factory, Value::UNDEFINED, &[])
-                        .unwrap();
-                    let handle = vm.heap.weak_handle(iterator).unwrap();
-                    let roots = vm.heap.root_count_for_test();
-                    let calls = vm.active_call_roots.len();
-                    let result = if cached {
-                        let iterator_root = vm.heap.root(iterator);
-                        let atom = vm.intern_atom("next");
-                        let method = vm.get_property(&program, iterator, atom).unwrap();
-                        let method_root = vm.heap.root(method);
-                        let result =
-                            vm.rooted_iterator_step_value(&program, iterator_root, method_root);
-                        vm.heap.release_root(method_root);
-                        vm.heap.release_root(iterator_root);
-                        result
-                    } else {
-                        vm.iterator_step_value(&program, iterator)
-                    };
-                    assert_eq!(vm.heap.root_count_for_test(), roots);
-                    assert_eq!(vm.active_call_roots.len(), calls);
-                    assert_eq!(
-                        vm.heap.weak_value(handle),
-                        Some(iterator),
-                        "cached={cached} {phase}"
-                    );
-                    let value_handle = match result {
-                        Ok(Some(value)) => {
-                            assert_eq!(phase, "value");
-                            let atom = vm.intern_atom("tag");
-                            assert_eq!(
-                                vm.own_property(value, atom).unwrap().as_number(),
-                                Some(42.0)
-                            );
-                            Some(vm.heap.weak_handle(value).unwrap())
-                        }
-                        Ok(None) => {
-                            assert_eq!(phase, "done");
-                            None
-                        }
-                        Err(error) => {
-                            if phase == "invalid" {
-                                assert!(error.to_string().contains("not an object"));
-                            } else {
-                                assert!(phase.ends_with("throw"));
-                                let atom = vm.intern_atom("kind");
-                                let kind = vm
-                                    .own_property(error.thrown_value().unwrap(), atom)
-                                    .unwrap();
-                                assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
-                            }
-                            None
-                        }
-                    };
-                    vm.collect_now(&program);
-                    for handle in std::iter::once(handle).chain(value_handle) {
-                        assert!(vm.heap.weak_value(handle).is_none());
-                    }
-                }
+    )
+}
+
+fn run_iterator_step_case(program: &ResidualProgram, cached: bool, phase: &str) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    vm.execute(program).unwrap();
+    let atom = vm.intern_atom("operand");
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let iterator = vm
+        .call_value(program, factory, Value::UNDEFINED, &[])
+        .unwrap();
+    let handle = vm.heap.weak_handle(iterator).unwrap();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let result = if cached {
+        step_cached_iterator(&mut vm, program, iterator)
+    } else {
+        vm.iterator_step_value(program, iterator)
+    };
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(
+        vm.heap.weak_value(handle),
+        Some(iterator),
+        "cached={cached} {phase}"
+    );
+    let value_handle = assert_step_result(&mut vm, program, result, phase);
+    vm.collect_now(program);
+    for handle in std::iter::once(handle).chain(value_handle) {
+        assert!(vm.heap.weak_value(handle).is_none());
+    }
+}
+
+fn step_cached_iterator(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    iterator: Value,
+) -> Result<Option<Value>, JsError> {
+    let iterator_root = vm.heap.root(iterator);
+    let atom = vm.intern_atom("next");
+    let method = vm.get_property(program, iterator, atom).unwrap();
+    let method_root = vm.heap.root(method);
+    let result = vm.rooted_iterator_step_value(program, iterator_root, method_root);
+    vm.heap.release_root(method_root);
+    vm.heap.release_root(iterator_root);
+    result
+}
+
+fn assert_step_result(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    result: Result<Option<Value>, JsError>,
+    phase: &str,
+) -> Option<WeakHandle> {
+    match result {
+        Ok(Some(value)) => {
+            assert_eq!(phase, "value");
+            let atom = vm.intern_atom("tag");
+            assert_eq!(
+                vm.own_property(value, atom).unwrap().as_number(),
+                Some(42.0)
+            );
+            Some(vm.heap.weak_handle(value).unwrap())
+        }
+        Ok(None) => {
+            assert_eq!(phase, "done");
+            None
+        }
+        Err(error) => {
+            if phase == "invalid" {
+                assert!(error.to_string().contains("not an object"));
+            } else {
+                assert!(phase.ends_with("throw"));
+                let atom = vm.intern_atom("kind");
+                let kind = vm
+                    .own_property(error.thrown_value().unwrap(), atom)
+                    .unwrap();
+                assert_eq!(vm.to_string(program, kind).unwrap(), phase);
             }
+            None
         }
     }
 }
@@ -148,9 +174,17 @@ fn iterator_close_retains_forwarded_wrappers_and_restores_scopes() {
                 "absent",
                 "null",
             ] {
-                let mut vm = Vm::new(TestHost::default().with_test262());
-                let source = format!(
-                    r#"
+                let source = iterator_close_source(phase);
+                let program = compile(&source, "iterator-close-ownership.js").unwrap();
+                run_iterator_close_case(&program, wrapper, phase);
+            }
+        }
+    }
+}
+
+fn iterator_close_source(phase: &str) -> String {
+    format!(
+        r#"
                     var log=[];function readLog() {{return log.join(',');}}
                     function close() {{log.push('call:'+this.tag);$262.gc();if ('{phase}'==='call') throw {{kind:'call'}};
                         return '{phase}'==='primitive'?42:{{tag:this.tag}};
@@ -160,102 +194,127 @@ fn iterator_close_retains_forwarded_wrappers_and_restores_scopes() {
                         return '{phase}'==='absent'?undefined:'{phase}'==='null'?null:'{phase}'==='method'?42:close;
                     }}}};}}
                 "#
-                );
-                let program = compile(&source, "iterator-close-ownership.js").unwrap();
-                vm.execute(&program).unwrap();
-                let atom = vm.intern_atom("source");
-                let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-                let source = vm
-                    .call_value(&program, factory, Value::UNDEFINED, &[])
-                    .unwrap();
-                let iterator = match wrapper {
-                    "raw" => source,
-                    "protocol" => vm.iterator_from(&program, &[source]).unwrap(),
-                    _ => vm.heap.alloc_iterator(quench_runtime::heap::IteratorRecord {
-                        object: Vm::empty_object(vm.async_from_sync_iterator_proto),
-                        source,
-                        kind: super::super::IteratorKind::AsyncFromSync,
-                        index: 0,
-                        done: false,
-                        ext: quench_runtime::heap::IteratorExt::default(),
-                    }),
-                };
-                let handles = [source, iterator].map(|v| vm.heap.weak_handle(v).unwrap());
-                let roots = vm.heap.root_count_for_test();
-                let calls = vm.active_call_roots.len();
-                let result = vm.iterator_close(&program, iterator);
+    )
+}
 
-                assert_eq!(
-                    result.is_ok(),
-                    matches!(phase, "success" | "absent" | "null")
-                );
-                assert_eq!(vm.heap.root_count_for_test(), roots);
-                assert_eq!(vm.active_call_roots.len(), calls);
-                for (handle, value) in handles.iter().zip([source, iterator]) {
-                    assert_eq!(
-                        vm.heap.weak_value(*handle),
-                        Some(value),
-                        "{wrapper} {phase}"
-                    );
-                }
-                let log = vm.with_call_roots(
-                    result
-                        .iter()
-                        .copied()
-                        .chain(result.as_ref().err().and_then(|error| error.thrown_value())),
-                    |vm| {
-                        let atom = vm.intern_atom("readLog");
-                        let reader = vm.own_property(vm.realm.globals, atom).unwrap();
-                        let log = vm
-                            .call_value(&program, reader, Value::UNDEFINED, &[])
-                            .unwrap();
-                        vm.to_string(&program, log).unwrap()
-                    },
-                );
-                assert_eq!(
-                    log,
-                    if matches!(phase, "success" | "call" | "primitive") {
-                        "get:42,call:42"
-                    } else {
-                        "get:42"
-                    },
-                    "{wrapper} {phase}"
-                );
-                let result_handle = match result {
-                    Ok(result) if phase == "success" => {
-                        let atom = vm.intern_atom("tag");
-                        assert_eq!(
-                            vm.own_property(result, atom).unwrap().as_number(),
-                            Some(42.0)
-                        );
-                        Some(vm.heap.weak_handle(result).unwrap())
-                    }
-                    Ok(result) => {
-                        assert!(result.is_undefined());
-                        None
-                    }
-                    Err(error) if matches!(phase, "getter" | "call") => {
-                        let atom = vm.intern_atom("kind");
-                        let kind = vm
-                            .own_property(error.thrown_value().unwrap(), atom)
-                            .unwrap();
-                        assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
-                        None
-                    }
-                    Err(error) => {
-                        assert!(error.to_string().contains(if phase == "method" {
-                            "not callable"
-                        } else {
-                            "not an object"
-                        }));
-                        None
-                    }
-                };
-                vm.collect_now(&program);
-                for handle in handles.into_iter().chain(result_handle) {
-                    assert!(vm.heap.weak_value(handle).is_none());
-                }
-            }
+fn run_iterator_close_case(program: &ResidualProgram, wrapper: &str, phase: &str) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    vm.execute(program).unwrap();
+    let atom = vm.intern_atom("source");
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let source = vm
+        .call_value(program, factory, Value::UNDEFINED, &[])
+        .unwrap();
+    let iterator = close_test_iterator(&mut vm, program, wrapper, source);
+    let handles = [source, iterator].map(|v| vm.heap.weak_handle(v).unwrap());
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let result = vm.iterator_close(program, iterator);
+    assert_eq!(
+        result.is_ok(),
+        matches!(phase, "success" | "absent" | "null")
+    );
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
+    for (handle, value) in handles.iter().zip([source, iterator]) {
+        assert_eq!(
+            vm.heap.weak_value(*handle),
+            Some(value),
+            "{wrapper} {phase}"
+        );
+    }
+    let log = read_close_log(&mut vm, program, &result);
+    assert_eq!(
+        log,
+        if matches!(phase, "success" | "call" | "primitive") {
+            "get:42,call:42"
+        } else {
+            "get:42"
+        },
+        "{wrapper} {phase}"
+    );
+    let result_handle = assert_close_result(&mut vm, program, result, phase);
+    vm.collect_now(program);
+    for handle in handles.into_iter().chain(result_handle) {
+        assert!(vm.heap.weak_value(handle).is_none());
+    }
+}
+
+fn close_test_iterator(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    wrapper: &str,
+    source: Value,
+) -> Value {
+    match wrapper {
+        "raw" => source,
+        "protocol" => vm.iterator_from(program, &[source]).unwrap(),
+        _ => vm
+            .heap
+            .alloc_iterator(quench_runtime::heap::IteratorRecord {
+                object: Vm::empty_object(vm.async_from_sync_iterator_proto),
+                source,
+                kind: super::super::IteratorKind::AsyncFromSync,
+                index: 0,
+                done: false,
+                ext: quench_runtime::heap::IteratorExt::default(),
+            }),
+    }
+}
+
+fn read_close_log(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    result: &Result<Value, JsError>,
+) -> String {
+    let roots = result
+        .iter()
+        .copied()
+        .chain(result.as_ref().err().and_then(|error| error.thrown_value()));
+    vm.with_call_roots(roots, |vm| {
+        let atom = vm.intern_atom("readLog");
+        let reader = vm.own_property(vm.realm.globals, atom).unwrap();
+        let log = vm
+            .call_value(program, reader, Value::UNDEFINED, &[])
+            .unwrap();
+        vm.to_string(program, log).unwrap()
+    })
+}
+
+fn assert_close_result(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    result: Result<Value, JsError>,
+    phase: &str,
+) -> Option<WeakHandle> {
+    match result {
+        Ok(result) if phase == "success" => {
+            let atom = vm.intern_atom("tag");
+            assert_eq!(
+                vm.own_property(result, atom).unwrap().as_number(),
+                Some(42.0)
+            );
+            Some(vm.heap.weak_handle(result).unwrap())
+        }
+        Ok(result) => {
+            assert!(result.is_undefined());
+            None
+        }
+        Err(error) if matches!(phase, "getter" | "call") => {
+            let atom = vm.intern_atom("kind");
+            let kind = vm
+                .own_property(error.thrown_value().unwrap(), atom)
+                .unwrap();
+            assert_eq!(vm.to_string(program, kind).unwrap(), phase);
+            None
+        }
+        Err(error) => {
+            assert!(error.to_string().contains(if phase == "method" {
+                "not callable"
+            } else {
+                "not an object"
+            }));
+            None
         }
     }
 }

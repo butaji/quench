@@ -217,14 +217,22 @@ fn learned_receivers_keep_construction_semantics() {
         }
         // Later Scripts of the same realm: `Vm::execute` installs a fresh realm for each program.
         // The other constructors run after the first's count is read: one could take its entry.
-        vm.eval_script_source(&program, LEARNED_RECEIVERS_OTHERS, "learned-receivers-others.js")
-            .unwrap();
+        vm.eval_script_source(
+            &program,
+            LEARNED_RECEIVERS_OTHERS,
+            "learned-receivers-others.js",
+        )
+        .unwrap();
         vm.collect_slow(&program, false);
         vm.collect_slow(&program, true);
         // After collections, which evacuate the reserved runs of the survivors and restart the
         // sampling, the survivors keep their values and take more adds.
-        vm.eval_script_source(&program, LEARNED_RECEIVERS_AFTER, "learned-receivers-after.js")
-            .unwrap();
+        vm.eval_script_source(
+            &program,
+            LEARNED_RECEIVERS_AFTER,
+            "learned-receivers-after.js",
+        )
+        .unwrap();
         assert_eq!(
             output.borrow().as_slice(),
             [LEARNED_RECEIVERS_EXPECTED, "true true abcdf 3001"]

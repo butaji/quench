@@ -364,8 +364,8 @@ fn row_exits(
         .collect()
 }
 
-/// Links a region's planned rows: its entry, its body's rows, and its leaves, placed behind the body in the order the
-/// leave rows, then each stub's rows and jump (`place_stubs`), then the proven entry's.
+/// Links a region's planned rows: its entry, its body's rows, and its leaves, placed behind the body in the order the leave rows,
+/// then each stub's rows and jump, then the proven entry's.
 pub(crate) fn link(
     layout: &Layout,
     planned: &[Planned],
@@ -391,8 +391,9 @@ pub(crate) fn link(
         &proven,
         (proven_at, failed_row),
     )?;
-    let (code, offsets, thunk, sites) = place_linked(
+    place_linked(
         layout,
+        (planned, &starts, labels),
         &entry,
         &body,
         (body_exits, routines),
@@ -402,15 +403,7 @@ pub(crate) fn link(
         &rows,
         &jumps,
         (failed_row, proven_row),
-    )?;
-    Ok(Linked {
-        code,
-        resumes: ResumeTable::of(thunk, &stubs, &jumps, &offsets)?,
-        entries: linked_entries(layout, planned, &starts, &offsets, g),
-        symbols: sites,
-        number_guards: proven.as_ref().map_or(u64::MAX, |_| guard_mask(&entry)),
-        rows: row_map(layout, planned, labels, (&offsets, g), &body),
-    })
+    )
 }
 
 /// Places the resume stubs' rows and jumps (`place_stubs`), then the proven entry's rows after them: the stubs' jumps,

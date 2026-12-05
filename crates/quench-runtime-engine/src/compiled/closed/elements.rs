@@ -59,14 +59,8 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<ir::Value> {
         match self.plans.element_read? {
             ElementAt::Known(word, _) => Some(word),
-            ElementAt::Sealed(place) => {
-                let array = self.word(stage, base);
-                Some(staged::sealed::read_element(stage, array, place))
-            }
-            ElementAt::Indexed(place) => {
-                let array = self.word(stage, base);
-                self.keyed_read(stage, array, key, place)
-            }
+            ElementAt::Sealed(place) => self.sealed_read(stage, base, place),
+            ElementAt::Indexed(place) => self.indexed_read(stage, base, key, place),
             ElementAt::Offset {
                 element,
                 key,
@@ -91,6 +85,27 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             }
             ElementAt::Through { values, element } => self.keyed_read(stage, values, key, element),
         }
+    }
+    /// The element of the literal at `base` that `place` names (`ElementAt::Sealed`).
+    fn sealed_read(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        base: Register,
+        place: staged::sealed::Place,
+    ) -> Option<ir::Value> {
+        let array = self.word(stage, base);
+        Some(staged::sealed::read_element(stage, array, place))
+    }
+    /// The element of the literal at `base` at the key `key` reads (`ElementAt::Indexed`).
+    fn indexed_read(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        base: Register,
+        key: Operand,
+        place: staged::sealed::Place,
+    ) -> Option<ir::Value> {
+        let array = self.word(stage, base);
+        self.keyed_read(stage, array, key, place)
     }
     /// The element at the key register `key` plus a constant (`ElementAt::Offset`): among the growing array's values
     /// `through` holds, else among the literal's own words at `base`.

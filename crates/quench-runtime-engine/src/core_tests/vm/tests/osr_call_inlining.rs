@@ -6,8 +6,6 @@ mod sources;
 use crate::core_tests::vm::tests::function_named;
 use sources::*;
 
-/// The index of the function named `name` in `program`.
-
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_captured_and_parameter_callees_preserve_gc_throw_and_coercion_once() {
@@ -17,12 +15,11 @@ fn shared_osr_captured_and_parameter_callees_preserve_gc_throw_and_coercion_once
     }
 }
 
-/// Checks captured and parameter callees once, for one scope mode.
-fn check_captured_callees(scoped: bool) {
-    for captured in [false, true] {
-        let call = if captured { "f()" } else { "g()" };
-        let source = format!(
-            r#"
+#[cfg(not(quench_profiled))]
+/// The captured-callee program: `run` makes `call` ten times per round, optionally in a scope.
+fn captured_callees_source(call: &str, scoped: bool) -> String {
+    let source = format!(
+        r#"
             let calls = 0, coercions = 0, caught = 0, seconds = 0;
             const marker = {{ identity: 'original' }};
             const operand = {{ valueOf() {{ coercions++; return 7; }} }};
@@ -45,12 +42,20 @@ fn check_captured_callees(scoped: bool) {
             const last = f();
             print(calls + ' ' + coercions + ' ' + caught + ' ' + last + ' ' + seconds);
         "#
-        );
-        let source = if scoped {
-            format!("(function scope() {{ {source} }})();")
-        } else {
-            source
-        };
+    );
+    if scoped {
+        format!("(function scope() {{ {source} }})();")
+    } else {
+        source
+    }
+}
+
+/// Checks captured and parameter callees once, for one scope mode.
+#[cfg(not(quench_profiled))]
+fn check_captured_callees(scoped: bool) {
+    for captured in [false, true] {
+        let call = if captured { "f()" } else { "g()" };
+        let source = captured_callees_source(call, scoped);
         let program = Engine::specialize(&source, "osr-captured-call-entry.js").unwrap();
         let function = function_named(&program, "run");
         let interpreted = Rc::new(RefCell::new(Vec::new()));
@@ -64,14 +69,7 @@ fn check_captured_callees(scoped: bool) {
         vm.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
-        let diagnostics = vm
-            .programs
-            .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-            .unwrap()
-            .get(function)
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .unwrap()
-            .osr_diagnostics();
+        let diagnostics = main_osr(&vm, function);
         assert!(
             diagnostics.compile_successes > 0
                 && diagnostics.native_region_runs > 0
@@ -88,6 +86,20 @@ fn check_captured_callees(scoped: bool) {
     }
 }
 
+#[cfg(not(quench_profiled))]
+/// The expected output of the plain captured callee program.
+const CAPTURED_CALLEE_IDENTITY_OUTPUT: [&str; 9] = [
+    "160000",
+    "21474836470",
+    "30",
+    "10",
+    "180",
+    "33",
+    "true",
+    "1",
+    "220",
+];
+
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
@@ -95,48 +107,19 @@ fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
         let source = SHARED_OSR_INLINES_PLAIN_CAPTURED_CALLEE_WITH_IDENTITY_GUARD_SOURCE;
         let source = source.replace("'use strict';", if strict { "'use strict';" } else { "" });
         let program = Engine::specialize(&source, "captured-inline-identity.js").unwrap();
-        let function = program
-            .functions
-            .iter()
-            .position(|function| {
-                function
-                    .header()
-                    .name
-                    .is_some_and(|name| &program.atoms[name as usize] == "callShape")
-            })
-            .unwrap();
+        let function = function_named(&program, "callShape");
         let expected = Rc::new(RefCell::new(Vec::new()));
         Vm::new(TestHost::writing_to(expected.clone()).with_test262())
             .execute(&program)
             .unwrap();
-        assert_eq!(
-            expected.borrow().as_slice(),
-            [
-                "160000",
-                "21474836470",
-                "30",
-                "10",
-                "180",
-                "33",
-                "true",
-                "1",
-                "220"
-            ]
-        );
+        assert_eq!(expected.borrow().as_slice(), CAPTURED_CALLEE_IDENTITY_OUTPUT);
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
         vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
         vm.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         assert_eq!(*output.borrow(), *expected.borrow());
-        let diagnostics = vm
-            .programs
-            .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-            .unwrap()
-            .get(function)
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .unwrap()
-            .osr_diagnostics();
+        let diagnostics = main_osr(&vm, function);
         assert!(
             diagnostics.native_region_runs > diagnostics.exits + 20,
             "captured callee must execute completed native bodies, not call-boundary exits: {diagnostics:?}"
@@ -144,19 +127,11 @@ fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
     }
 }
 
-#[test]
 #[cfg(not(quench_profiled))]
-fn shared_osr_call_result_is_not_an_incoming_number() {
-    quench_runtime::vm::tier_policy::force_admission();
-    for bypass in [false, true] {
-        let call = if bypass {
-            "let value = 1; if (i < 5) value = g();"
-        } else {
-            "const value = g();"
-        };
-        let rounds = if bypass { 400 } else { 200 };
-        let source = format!(
-            r#"
+/// The call-result program: `run` reads the result of `call`, `rounds` rounds of calls to `make`.
+fn call_result_source(call: &str, rounds: usize) -> String {
+    format!(
+        r#"
             let calls = 0, coercions = 0, caught = 0, checksum = 0;
             const marker = {{ identity: 'original' }};
             function make() {{
@@ -183,7 +158,21 @@ fn shared_osr_call_result_is_not_an_incoming_number() {
             }}
             print(calls + ' ' + coercions + ' ' + caught + ' ' + checksum);
         "#
-        );
+    )
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_call_result_is_not_an_incoming_number() {
+    quench_runtime::vm::tier_policy::force_admission();
+    for bypass in [false, true] {
+        let call = if bypass {
+            "let value = 1; if (i < 5) value = g();"
+        } else {
+            "const value = g();"
+        };
+        let rounds = if bypass { 400 } else { 200 };
+        let source = call_result_source(call, rounds);
         let program = Engine::specialize(&source, "osr-call-result-entry.js").unwrap();
         let function = function_named(&program, "run");
         let interpreted = Rc::new(RefCell::new(Vec::new()));
@@ -197,14 +186,7 @@ fn shared_osr_call_result_is_not_an_incoming_number() {
         vm.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
-        let diagnostics = vm
-            .programs
-            .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-            .unwrap()
-            .get(function)
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .unwrap()
-            .osr_diagnostics();
+        let diagnostics = main_osr(&vm, function);
         // The call is a step the region makes in place, so its result enters the region's
         // registers without a leave.
         assert!(
@@ -218,6 +200,44 @@ fn shared_osr_call_result_is_not_an_incoming_number() {
             "bypass={bypass}: {diagnostics:?}"
         );
     }
+}
+
+/// Runs `program` compiled under `policy` with JS JIT diagnostics on, returning the VM and its output.
+#[cfg(not(quench_profiled))]
+fn compiled_run_under_policy(
+    program: &quench_runtime::ResidualProgram,
+    policy: quench_runtime::MemoryPolicy,
+) -> (Vm, Rc<RefCell<Vec<String>>>) {
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
+    compiled.set_memory_policy(policy);
+    compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    compiled.programs.enable_js_jit_diagnostics();
+    compiled.execute(program).unwrap();
+    (compiled, output)
+}
+
+/// Requires that the loop of `function_id` keeps native code under `policy` exactly when the
+/// policy compiles loops, and returns its diagnostics.
+#[cfg(not(quench_profiled))]
+fn assert_inlining_loop_native_code(
+    vm: &Vm,
+    function_id: usize,
+    policy: quench_runtime::MemoryPolicy,
+) -> quench_runtime::vm::engine_types::OsrDiagnostics {
+    let osr = main_osr(vm, function_id);
+    let compiles = crate::compiled::loop_tier_compiles(policy);
+    assert_eq!(
+        osr.currently_compiled_sites,
+        usize::from(compiles),
+        "inlining loop native code under {policy:?}"
+    );
+    assert_eq!(
+        osr.native_region_runs > 0,
+        compiles,
+        "inlining loop native runs under {policy:?}"
+    );
+    osr
 }
 
 #[test]
@@ -234,30 +254,13 @@ fn shared_osr_inlines_method_calls_in_a_loop() {
         .execute(&program)
         .unwrap();
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
-        compiled.execute(&program).unwrap();
-
+        let (compiled, output) = compiled_run_under_policy(&program, policy);
         assert_eq!(
-            compiled_output.borrow().as_slice(),
+            output.borrow().as_slice(),
             interpreted_output.borrow().as_slice(),
             "{policy:?}"
         );
-        let osr = main_osr(&compiled, function_id);
-        let compiles = crate::compiled::loop_tier_compiles(policy);
-        assert_eq!(
-            osr.currently_compiled_sites,
-            usize::from(compiles),
-            "inlining loop native code under {policy:?}"
-        );
-        assert_eq!(
-            osr.native_region_runs > 0,
-            compiles,
-            "inlining loop native runs under {policy:?}"
-        );
+        assert_inlining_loop_native_code(&compiled, function_id, policy);
     }
 }
 
@@ -275,37 +278,44 @@ fn shared_osr_inlined_callee_leaves_through_its_activation() {
         .execute(&program)
         .unwrap();
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
-        compiled.execute(&program).unwrap();
-
+        let (compiled, output) = compiled_run_under_policy(&program, policy);
         assert_eq!(
-            compiled_output.borrow().as_slice(),
+            output.borrow().as_slice(),
             interpreted_output.borrow().as_slice(),
             "{policy:?}"
         );
-        let osr = main_osr(&compiled, function_id);
-        let compiles = crate::compiled::loop_tier_compiles(policy);
-        assert_eq!(
-            osr.currently_compiled_sites,
-            usize::from(compiles),
-            "inlining loop native code under {policy:?}"
-        );
-        assert_eq!(
-            osr.native_region_runs > 0,
-            compiles,
-            "inlining loop native runs under {policy:?}"
-        );
-        if compiles {
+        let osr = assert_inlining_loop_native_code(&compiled, function_id, policy);
+        if osr.native_region_runs > 0 {
             assert!(
                 osr.exits > 0,
                 "no exit left an inlined callee under {policy:?}"
             );
         }
     }
+}
+
+/// Requires that the `reduce` caller runs native code and that `am3` runs out of line rarely
+/// under `policy`.
+#[cfg(not(quench_profiled))]
+fn assert_receiver_callee_runs_in_place(
+    vm: &Vm,
+    am3: usize,
+    reduce: usize,
+    policy: quench_runtime::MemoryPolicy,
+) {
+    let (callee, caller) = (main_osr(vm, am3), main_osr(vm, reduce));
+    assert!(
+        caller.native_region_runs > 0,
+        "no native caller run under {policy:?}: {caller:?}"
+    );
+    // Out of line, am3's loop would run once per call, 2000 reductions of 30 calls; the
+    // caller enters native code at its first backward jump, so a reduction's first
+    // call still runs out of line.
+    let calls = 2000 * 30;
+    assert!(
+        callee.native_region_runs * 40 < calls,
+        "am3 ran out of line under {policy:?}: {callee:?} against {caller:?}"
+    );
 }
 
 #[test]
@@ -317,53 +327,25 @@ fn shared_osr_inlines_calls_on_a_receiver_a_field_read_gives() {
     // Wrapped in a function, as a CommonJS module is, so `DM` and `DV` are captures.
     let source = SHARED_OSR_INLINES_CALLS_ON_A_RECEIVER_A_FIELD_READ_GIVES_SOURCE;
     let program = Engine::specialize(source, "osr-inline-field-receiver.js").unwrap();
-    let function = |wanted: &str| {
-        program
-            .functions
-            .iter()
-            .position(|function| {
-                function
-                    .header()
-                    .name
-                    .is_some_and(|name| &program.atoms[name as usize] == wanted)
-            })
-            .unwrap()
-    };
-    let (am3, reduce) = (function("am3"), function("reduce"));
+    let (am3, reduce) = (
+        function_named(&program, "am3"),
+        function_named(&program, "reduce"),
+    );
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)
         .unwrap();
     assert_eq!(interpreted_output.borrow().as_slice(), ["-1925714172"]);
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
-        compiled.execute(&program).unwrap();
-
+        let (compiled, output) = compiled_run_under_policy(&program, policy);
         assert_eq!(
-            compiled_output.borrow().as_slice(),
+            output.borrow().as_slice(),
             interpreted_output.borrow().as_slice(),
             "{policy:?}"
         );
         if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }
-        let osr = |function: usize| main_osr(&compiled, function);
-        let (callee, caller) = (osr(am3), osr(reduce));
-        assert!(
-            caller.native_region_runs > 0,
-            "no native caller run under {policy:?}: {caller:?}"
-        );
-        // Out of line, am3's loop would run once per call, 2000 reductions of 30 calls; the
-        // caller enters native code at its first backward jump, so a reduction's first
-        // call still runs out of line.
-        let calls = 2000 * 30;
-        assert!(
-            callee.native_region_runs * 40 < calls,
-            "am3 ran out of line under {policy:?}: {callee:?} against {caller:?}"
-        );
+        assert_receiver_callee_runs_in_place(&compiled, am3, reduce, policy);
     }
 }

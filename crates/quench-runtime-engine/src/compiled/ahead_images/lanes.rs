@@ -195,8 +195,6 @@ impl Vm {
         // raw doubles (`fields`).
         let slots = guard_dependencies(&images.image, self, &lane.code);
         let holders = holder_dependencies(&images.image, self, &lane.code);
-        let exits = lane_exit_table(lane);
-        let closed = lane_is_closed(program, &unit, function, &images.image);
         lane_compile::LaneMethodFacts {
             unit,
             stable: region_facts::StableFacts {
@@ -207,12 +205,12 @@ impl Vm {
             },
             fields: Vec::new(),
             direct: Box::new([]),
-            closed,
+            closed: lane_is_closed(program, &unit, function, &images.image),
             function,
             invalidation: linked.invalidation.clone(),
             tiers: self.programs.tiers(),
             fault_poll: lane.fault_poll,
-            exits,
+            exits: lane_exit_table(lane),
             summary: None,
             // An image body dumps its linked code like a JIT body (`jit-dump`), for instruction-level profiles.
             clif: super::native_dump_directory().map(|_| String::new()),

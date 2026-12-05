@@ -264,15 +264,12 @@ fn row_labels(decoded: &[Decoded]) -> Vec<String> {
 }
 
 /// The body the placed rows make: its code and tables, and what its rows fold and hold (`Body`).
-fn body_of(
-    layout: &Layout,
-    placed: Placed,
-    mut rows: Rows,
-    sites: &Sites,
-    spec: &BodySpec,
-) -> Body {
+fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &BodySpec) -> Body {
     let region = layout.span.region;
-    let stable = rows.facts.into_iter().chain(held_stores(spec.known, region));
+    let stable = rows
+        .facts
+        .into_iter()
+        .chain(held_stores(spec.known, region));
     Body {
         code: placed.linked.code,
         rows: placed.linked.rows,
@@ -294,7 +291,10 @@ fn body_of(
         scratch: rows.scratch,
         names_shapes: rows.decoded.iter().any(|row| row.ic.is_some()),
         number_guards: placed.linked.number_guards,
-        uses_this: activation_reads_this(spec.known.program, sites.function),
+        uses_this: quench_runtime::bytecode::activation_reads_this(
+            spec.known.program,
+            sites.function,
+        ),
         symbols: placed.linked.symbols.into(),
         entries: placed.linked.entries.into(),
         generic: placed.generic,

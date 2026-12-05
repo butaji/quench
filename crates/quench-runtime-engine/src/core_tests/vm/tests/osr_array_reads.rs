@@ -17,8 +17,6 @@ const SHARED_OSR_READS_FIELDS_IN_A_LOOP_THAT_STORES_ELEMENTS_SOURCE: &str = r#"
       print(answer);
     "#;
 
-/// The index of the function named `name` in `program`.
-
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_reads_fields_in_a_loop_that_stores_elements() {
@@ -48,7 +46,8 @@ fn shared_osr_reads_fields_in_a_loop_that_stores_elements() {
 fn assert_field_store_loop_tiers(vm: &Vm, function: usize, policy: quench_runtime::MemoryPolicy) {
     let osr = main_osr(vm, function);
     // Loop sites are analyzed only where the JavaScript tiers run (`PolicyTiers::js_function_tiers`).
-    let analyzes = quench_runtime::vm::tier_policy::tier_may_run(policy, quench_runtime::jit_mode::Tier::ANY);
+    let analyzes =
+        quench_runtime::vm::tier_policy::tier_may_run(policy, quench_runtime::jit_mode::Tier::ANY);
     assert_eq!(
         osr.admitted_sites,
         usize::from(analyzes),
@@ -122,47 +121,42 @@ fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
     vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
-    let native_runs = |vm: &Vm| {
-        vm.programs
-            .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-            .unwrap()
-            .get(function_id)
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .unwrap()
-            .osr_diagnostics()
-            .native_region_runs
-    };
-    let before = native_runs(&vm);
+    let before = main_osr(&vm, function_id).native_region_runs;
     assert!(before > 0, "nested reads must execute in the native body");
-    let diagnostics = vm
-        .programs
-        .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-        .unwrap()
-        .get(function_id)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
-        .unwrap()
-        .osr_diagnostics();
+    let diagnostics = main_osr(&vm, function_id);
     assert!(
         diagnostics.native_region_runs > diagnostics.exits + 10,
         "nested probe must complete native bodies, not merely enter and exit: {diagnostics:?}"
     );
-    assert_eq!(
-        output.borrow().as_slice(),
-        [
-            "108737796",
-            "23",
-            "3",
-            "1",
-            "true",
-            "31",
-            "2",
-            "0",
-            "0",
-            "23",
-            "0"
-        ]
-    );
-    vm.collect_now(&program);
+    assert_eq!(output.borrow().as_slice(), NESTED_READS_OUTPUT);
+    assert_nested_receivers_survive_debt_exit(&mut vm, &program, function_id, before);
+}
+
+/// The output of `shared_osr_nested_array_reads_reload_receivers_and_preserve_effects`.
+#[cfg(not(quench_profiled))]
+const NESTED_READS_OUTPUT: [&str; 11] = [
+    "108737796",
+    "23",
+    "3",
+    "1",
+    "true",
+    "31",
+    "2",
+    "0",
+    "0",
+    "23",
+    "0",
+];
+
+/// Collects with the nested rows rooted, then calls `nestedGrow` past its growth debt: the native body still runs.
+#[cfg(not(quench_profiled))]
+fn assert_nested_receivers_survive_debt_exit(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    function_id: usize,
+    before: u64,
+) {
+    vm.collect_now(program);
     let function_atom = vm.intern_atom("nestedGrow");
     let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
     let rows_atom = vm.intern_atom("nestedRows");
@@ -173,7 +167,7 @@ fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
     vm.heap.make_collection_due_after_growth_for_test();
     let result = vm
         .call_value(
-            &program,
+            program,
             function,
             Value::UNDEFINED,
             &[rows, seed, Value::integer(6000), Value::integer(0)],
@@ -181,11 +175,33 @@ fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
         .unwrap();
     let expected_sum: i32 = (1..6000).map(|i| i + if i % 2 == 1 { 7 } else { 3 }).sum();
     assert_eq!(result, Value::integer(expected_sum));
-    assert!(native_runs(&vm) > before);
+    assert!(main_osr(vm, function_id).native_region_runs > before);
     assert!(
         vm.heap.collection_epoch() > epoch,
         "nested receivers survive rooted debt exit"
     );
+}
+
+/// Runs `program` interpreted and compiled under the throughput policy, checks both print the same
+/// `expected` output, and returns the compiled VM.
+#[cfg(not(quench_profiled))]
+fn run_tagged_callback_program(program: &quench_runtime::ResidualProgram, expected: &str) -> Vm {
+    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(program)
+        .unwrap();
+    let compiled_output = Rc::new(RefCell::new(Vec::new()));
+    let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
+    compiled.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
+    compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    compiled.programs.enable_js_jit_diagnostics();
+    compiled.execute(program).unwrap();
+    assert_eq!(
+        compiled_output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
+    assert_eq!(compiled_output.borrow().as_slice(), [expected]);
+    compiled
 }
 
 /// The program source of `shared_osr_moves_tagged_array_values_before_effectful_calls`.
@@ -216,32 +232,8 @@ fn shared_osr_moves_tagged_array_values_before_effectful_calls() {
     let source = SHARED_OSR_MOVES_TAGGED_ARRAY_VALUES_BEFORE_EFFECTFUL_CALLS_SOURCE;
     let program = Engine::specialize(source, "osr-tagged-array-move-call-boundary.js").unwrap();
     let function_id = function_named(&program, "run");
-
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone()))
-        .execute(&program)
-        .unwrap();
-
-    let compiled_output = Rc::new(RefCell::new(Vec::new()));
-    let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-    compiled.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
-    compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.programs.enable_js_jit_diagnostics();
-    compiled.execute(&program).unwrap();
-    assert_eq!(
-        compiled_output.borrow().as_slice(),
-        interpreted_output.borrow().as_slice()
-    );
-    assert_eq!(compiled_output.borrow().as_slice(), ["100 50000"]);
-
-    let view = compiled
-        .programs
-        .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-        .unwrap()
-        .get(function_id)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
-        .expect("hot tagged-Move callback loop lane view");
-    let osr = view.osr_diagnostics();
+    let compiled = run_tagged_callback_program(&program, "100 50000");
+    let osr = main_osr(&compiled, function_id);
     assert_eq!(
         osr.sites.len(),
         1,
@@ -292,32 +284,8 @@ fn shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes() {
     let program =
         Engine::specialize(source, "osr-tagged-array-read-hole-call-boundary.js").unwrap();
     let function_id = function_named(&program, "run");
-
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone()))
-        .execute(&program)
-        .unwrap();
-
-    let compiled_output = Rc::new(RefCell::new(Vec::new()));
-    let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-    compiled.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
-    compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.programs.enable_js_jit_diagnostics();
-    compiled.execute(&program).unwrap();
-    assert_eq!(
-        compiled_output.borrow().as_slice(),
-        interpreted_output.borrow().as_slice()
-    );
-    assert_eq!(compiled_output.borrow().as_slice(), ["true 50000"]);
-
-    let view = compiled
-        .programs
-        .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-        .unwrap()
-        .get(function_id)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
-        .expect("hot tagged-index callback loop lane view");
-    let osr = view.osr_diagnostics();
+    let compiled = run_tagged_callback_program(&program, "true 50000");
+    let osr = main_osr(&compiled, function_id);
     assert_eq!(
         osr.sites.len(),
         1,
@@ -383,6 +351,30 @@ fn replaced_array_receivers_program() -> quench_runtime::ResidualProgram {
     .unwrap()
 }
 
+/// The index of the function named `expected` in `program`.
+#[cfg(not(quench_profiled))]
+fn function_position(program: &quench_runtime::ResidualProgram, expected: &str) -> usize {
+    program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == expected)
+        })
+        .unwrap()
+}
+
+/// Checks each of `function_ids` ran native region bodies in `vm`'s main program.
+#[cfg(not(quench_profiled))]
+fn assert_native_region_runs(vm: &Vm, function_ids: &[usize]) {
+    for &function_id in function_ids {
+        let diagnostics = main_osr(vm, function_id);
+        assert!(diagnostics.native_region_runs > 0, "{diagnostics:?}");
+    }
+}
+
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_guards_replaced_nested_array_receivers() {
@@ -390,18 +382,7 @@ fn shared_osr_guards_replaced_nested_array_receivers() {
     let program = replaced_array_receivers_program();
     let function_ids: Vec<_> = ["fill", "sumRows"]
         .into_iter()
-        .map(|expected| {
-            program
-                .functions
-                .iter()
-                .position(|function| {
-                    function
-                        .header()
-                        .name
-                        .is_some_and(|name| &program.atoms[name as usize] == expected)
-                })
-                .unwrap()
-        })
+        .map(|name| function_position(&program, name))
         .collect();
     for mode in [
         quench_runtime::ExecutionMode::Interpreted,
@@ -417,18 +398,7 @@ fn shared_osr_guards_replaced_nested_array_receivers() {
             ["0", "1999000", "500,500,500,500", "1", "true"]
         );
         if mode == quench_runtime::ExecutionMode::Compiled {
-            let views = vm
-                .programs
-                .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-                .unwrap();
-            for &function_id in &function_ids {
-                let view = views
-                    .get(function_id)
-                    .and_then(quench_runtime::vm::program_store::derived_lane_view)
-                    .unwrap();
-                let diagnostics = view.osr_diagnostics();
-                assert!(diagnostics.native_region_runs > 0, "{diagnostics:?}");
-            }
+            assert_native_region_runs(&vm, &function_ids);
         }
     }
 }

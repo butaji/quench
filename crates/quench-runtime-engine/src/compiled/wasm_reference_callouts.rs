@@ -28,12 +28,7 @@ struct ResolvedReference {
     same_instance: Option<u32>,
 }
 
-fn note_reference_call_site(
-    context: &CallContext,
-    site: u64,
-    hits: &TargetHits,
-    target_function: Option<usize>,
-) {
+fn note_reference_call_site(context: &CallContext, site: u64, state: &CalloutState) {
     let Ok(site) = usize::try_from(site) else {
         return;
     };
@@ -44,6 +39,7 @@ fn note_reference_call_site(
     // program for the full native invocation, and generated ids are assigned
     // from that vector at compile time.
     let counts = unsafe { &*context.reference_call_sites.add(site) };
+    let hits = &state.hits;
     let mut updated = counts.counts.get();
     updated.total = updated.total.saturating_add(1);
     if hits.native {
@@ -55,7 +51,7 @@ fn note_reference_call_site(
         updated.same_artifact_direct = updated.same_artifact_direct.saturating_add(1);
     }
     counts.counts.set(updated);
-    if let Some(function) = target_function {
+    if let Some(function) = state.reference_target_function {
         note_reference_target(&counts.targets, function, hits);
     }
 }
@@ -196,22 +192,20 @@ fn call_reference_through_vm(
 #[inline(never)]
 unsafe fn reference_callout_fallback<const DIAGNOSTICS: bool>(
     vm: &mut Vm,
-    program: ProgramId,
-    caller: *const CompiledProgram,
-    callee: Value,
-    same_program_function: Option<(ProgramId, u32, Value)>,
-    params: &[quench_runtime::WasmType],
-    result_type: Option<quench_runtime::WasmType>,
+    context: &CallContext,
+    resolved: &ResolvedReference,
     reference_target_function: Option<usize>,
-    args: *const u64,
-    out: *mut u64,
+    (args, out): (*const u64, *mut u64),
     hits: &mut TargetHits,
 ) -> Result<(), JsError> {
+    let (program, caller) = (context.program, context.compiled);
     // SAFETY: `args` holds one word per parameter of `params`, as the generated call passes.
-    let values = unsafe { reference_arguments(vm, params, args) }?;
-    let compiled_result = same_program_function.and_then(|(target_program, function, env)| {
-        vm.run_compiled(target_program, env, function, &values)
-    });
+    let values = unsafe { reference_arguments(vm, &resolved.params, args) }?;
+    let compiled_result = resolved
+        .same_program_function
+        .and_then(|(target_program, function, env)| {
+            vm.run_compiled(target_program, env, function, &values)
+        });
     hits.native = compiled_result.is_some();
     if DIAGNOSTICS
         && hits.native
@@ -221,49 +215,79 @@ unsafe fn reference_callout_fallback<const DIAGNOSTICS: bool>(
     }
     let result = match compiled_result {
         Some(result) => result?,
-        None => call_reference_through_vm(vm, program, callee, &values)?,
+        None => call_reference_through_vm(vm, program, resolved.callee, &values)?,
     };
-    let bits = wasm_call_vm::result_bits(vm, program, result, result_type)?;
+    let bits = wasm_call_vm::result_bits(vm, program, result, resolved.result_type)?;
     // SAFETY: `out` points into the result word emitted for this helper.
     unsafe { *out = bits };
     Ok(())
 }
 
-/// Resolves the indirect target of a call: its table, its callee, and its signature shape.
-fn resolve_reference_target(
+/// The callee an indirect call of `table_slot` at `index` reaches, checked against its signature.
+fn indirect_callee(
     vm: &mut Vm,
     context: &CallContext,
-    (table_slot, index, signature_index): (u64, u64, u64),
-) -> Result<ResolvedReference, JsError> {
-    let program = context.program;
-    let table_slot =
-        u32::try_from(table_slot).map_err(|_| wasm_callout_error("invalid Wasm table binding"))?;
-    let signature_index = u32::try_from(signature_index)
-        .map_err(|_| wasm_callout_error("invalid Wasm signature index"))?;
+    table_slot: u32,
+    index: u64,
+    signature_index: u32,
+) -> Result<Value, JsError> {
     let table = vm
         .heap_reads()
         .environment_slot(context.env, table_slot as usize)
         .ok_or_else(|| wasm_callout_error("invalid Wasm table binding"))?;
-    let callee = vm.wasm_indirect_target(program, table, index, signature_index)?;
+    vm.wasm_indirect_target(context.program, table, index, signature_index)
+}
+
+/// The parameter and result types of the signature `signature_index` of `program`.
+fn signature_shape(
+    vm: &Vm,
+    program: ProgramId,
+    signature_index: u32,
+) -> Result<
+    (
+        smallvec::SmallVec<[quench_runtime::WasmType; 8]>,
+        Option<quench_runtime::WasmType>,
+    ),
+    JsError,
+> {
     let signature = vm
         .programs
         .wasm_signatures(program)
         .and_then(|signatures| signatures.type_signature(signature_index))
         .ok_or_else(|| wasm_callout_error("invalid Wasm signature index"))?;
-    let params = signature
-        .params
-        .iter()
-        .copied()
-        .collect::<smallvec::SmallVec<[quench_runtime::WasmType; 8]>>();
-    let result_type = signature.results.first().copied();
-    let same_program_function = match vm.function_record(callee) {
+    let params = signature.params.iter().copied().collect();
+    Ok((params, signature.results.first().copied()))
+}
+
+/// The program function `callee` is, when it is one of `program`'s own.
+fn program_function_of(
+    vm: &Vm,
+    program: ProgramId,
+    callee: Value,
+) -> Option<(ProgramId, u32, Value)> {
+    match vm.function_record(callee) {
         Some(FunctionRecord {
             kind: quench_runtime::tier_surface::FunctionKind::User(target_program, function),
             env,
             ..
         }) if *target_program == program => Some((*target_program, *function, *env)),
         _ => None,
-    };
+    }
+}
+
+/// Resolves the indirect target of a call, reading the VM's heap before any native code runs.
+fn resolve_reference_target(
+    vm: &mut Vm,
+    context: &CallContext,
+    (table_slot, index, signature_index): (u64, u64, u64),
+) -> Result<ResolvedReference, JsError> {
+    let table_slot = u32::try_from(table_slot)
+        .map_err(|_| wasm_callout_error("invalid Wasm table binding"))?;
+    let signature_index = u32::try_from(signature_index)
+        .map_err(|_| wasm_callout_error("invalid Wasm signature index"))?;
+    let callee = indirect_callee(vm, context, table_slot, index, signature_index)?;
+    let (params, result_type) = signature_shape(vm, context.program, signature_index)?;
+    let same_program_function = program_function_of(vm, context.program, callee);
     let same_instance = same_program_function
         .filter(|(_, _, target_env)| *target_env == context.env)
         .map(|(_, function, _)| function);
@@ -287,7 +311,7 @@ fn note_same_instance_target(context: &CallContext, site: u64, function: Option<
     }
 }
 
-/// Records a same-instance compiled target as the one a call enters: its root, and its counts.
+/// Records the same-instance compiled target a call enters: its root, and its counts.
 fn record_direct_target<const DIAGNOSTICS: bool>(
     vm: &mut Vm,
     context: &CallContext,
@@ -313,14 +337,39 @@ fn raised_callee_error(nested: &mut CallContext) -> JsError {
     }
 }
 
+/// Runs the compiled body `entry` of `compiled` (function `function`) in the nested context of
+/// its instance `record`, returning its status.
+unsafe fn run_native_entry(
+    context: &CallContext,
+    compiled: &Rc<CompiledProgram>,
+    (function, entry): (usize, WasmEntry),
+    (base, length): (u64, u64),
+    record: *const InstanceContext,
+    (args, out): (*const u64, *mut u64),
+) -> Result<u32, JsError> {
+    let native_entry_should_sample = compiled.note_direct_reference_entry(function);
+    let mut nested = context.nested_entry();
+    // SAFETY: the record belongs to the environment the target runs in.
+    nested.enter(unsafe { &*record });
+    let sample_started = native_entry_should_sample.then(std::time::Instant::now);
+    // SAFETY: as the direct path's call; the nested context outlives the call.
+    let status = unsafe { enter_wasm(&mut nested, base, length, args, out, entry) };
+    if let Some(started) = sample_started {
+        compiled.finish_native_entry_sample(function, started);
+    }
+    if status == RAISED_STATUS as u32 {
+        return Err(raised_callee_error(&mut nested));
+    }
+    Ok(status)
+}
+
 /// Enters the same-instance compiled body of the resolved target when it has one. `false` leaves
 /// the call to the VM.
 unsafe fn enter_same_instance_target<const DIAGNOSTICS: bool>(
     vm: &mut Vm,
     context: &CallContext,
     resolved: &ResolvedReference,
-    args: *const u64,
-    out: *mut u64,
+    (args, out): (*const u64, *mut u64),
     state: &mut CalloutState,
 ) -> Result<bool, JsError> {
     let Some(function) = resolved.same_instance else {
@@ -342,19 +391,16 @@ unsafe fn enter_same_instance_target<const DIAGNOSTICS: bool>(
         return Ok(false);
     };
     record_direct_target::<DIAGNOSTICS>(vm, context, state, (resolved.callee, &compiled, function));
-    let native_entry_should_sample = compiled.note_direct_reference_entry(function);
-    let mut nested = context.nested_entry();
-    // SAFETY: the record belongs to the environment the target runs in.
-    nested.enter(unsafe { &*record });
-    let sample_started = native_entry_should_sample.then(std::time::Instant::now);
-    // SAFETY: as the direct path's call; the nested context outlives the call.
-    let status = unsafe { enter_wasm(&mut nested, base, length, args, out, entry) };
-    if let Some(started) = sample_started {
-        compiled.finish_native_entry_sample(function, started);
-    }
-    if status == RAISED_STATUS as u32 {
-        return Err(raised_callee_error(&mut nested));
-    }
+    let status = unsafe {
+        run_native_entry(
+            context,
+            &compiled,
+            (function, entry),
+            (base, length),
+            record,
+            (args, out),
+        )
+    }?;
     state.direct_status = Some(status);
     Ok(true)
 }
@@ -364,8 +410,7 @@ unsafe fn enter_same_instance_target<const DIAGNOSTICS: bool>(
 unsafe fn run_reference_callout<const DIAGNOSTICS: bool>(
     context: &mut CallContext,
     (table_slot, index, signature_index, site): (u64, u64, u64, u64),
-    args: *const u64,
-    out: *mut u64,
+    (args, out): (*const u64, *mut u64),
     state: &mut CalloutState,
 ) -> Result<(), JsError> {
     let vm_pointer = context.vm.cast::<Vm>();
@@ -389,27 +434,20 @@ unsafe fn run_reference_callout<const DIAGNOSTICS: bool>(
             &mut *vm_pointer,
             context,
             &resolved,
-            args,
-            out,
+            (args, out),
             state,
         )
     }?;
     if entered {
         return Ok(());
     }
-    let vm = unsafe { &mut *vm_pointer };
     unsafe {
         reference_callout_fallback::<DIAGNOSTICS>(
-            vm,
-            context.program,
-            context.compiled,
-            resolved.callee,
-            resolved.same_program_function,
-            &resolved.params,
-            resolved.result_type,
+            &mut *vm_pointer,
+            context,
+            &resolved,
             state.reference_target_function,
-            args,
-            out,
+            (args, out),
             &mut state.hits,
         )
     }
@@ -437,8 +475,7 @@ unsafe fn reference_callout_inner<const DIAGNOSTICS: bool>(
         run_reference_callout::<DIAGNOSTICS>(
             context,
             (table_slot, index, signature_index, site),
-            args,
-            out,
+            (args, out),
             &mut state,
         )
     }));
@@ -448,7 +485,7 @@ unsafe fn reference_callout_inner<const DIAGNOSTICS: bool>(
         vm.drop_root(root);
     }
     if DIAGNOSTICS {
-        note_reference_call_site(context, site, &state.hits, state.reference_target_function);
+        note_reference_call_site(context, site, &state);
     }
     refresh_memory_length(context, vm);
     refresh_wasm_gc_records(context, vm);

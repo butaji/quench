@@ -251,14 +251,9 @@ mod tests {
         check_stubs(&region, &built.code, &built.resumes);
     }
 
-    /// The region built as a body of `program`'s function `id`, with the facts its loop proves at entry.
-    #[cfg(target_arch = "x86_64")]
-    fn built_body(
-        program: &quench_runtime::bytecode::ResidualProgram,
-        id: usize,
-        region: &LoopRegion,
-    ) -> function::Body {
-        let known = Known {
+    /// A `Known` that proves no program fact: the table of a region built with no recorded sites.
+    fn no_known_facts(program: &quench_runtime::bytecode::ResidualProgram) -> Known<'_> {
+        Known {
             program,
             stitch: &crate::compiled::tier_policy::STATIC_ROWS.stitch,
             stores: None,
@@ -274,7 +269,17 @@ mod tests {
             globals: None,
             classes: &[],
             shapes: &[],
-        };
+        }
+    }
+
+    /// The region built as a body of `program`'s function `id`, with the facts its loop proves at entry.
+    #[cfg(target_arch = "x86_64")]
+    fn built_body(
+        program: &quench_runtime::bytecode::ResidualProgram,
+        id: usize,
+        region: &LoopRegion,
+    ) -> function::Body {
+        let known = no_known_facts(program);
         let spec = function::BodySpec {
             function: id as u32,
             registers: program.function(id).registers,

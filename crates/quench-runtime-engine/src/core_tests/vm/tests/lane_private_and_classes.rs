@@ -388,7 +388,9 @@ fn count_constant_field_skips(program: &quench_runtime::ResidualProgram) -> usiz
         let tests = code
             .iter()
             .enumerate()
-            .filter(|(_, instruction)| instruction.op() == quench_runtime::bytecode::Op::ConstantFieldsHeld)
+            .filter(|(_, instruction)| {
+                instruction.op() == quench_runtime::bytecode::Op::ConstantFieldsHeld
+            })
             .map(|(pc, _)| pc)
             .collect::<Vec<_>>();
         if function.constant_fields.len() < 2 {
@@ -427,5 +429,8 @@ fn assert_constant_field_run(
             .len()
             .min(quench_runtime::bytecode::PRESHAPED_FIELDS)
     );
-    assert_eq!(code[end - 1].op(), quench_runtime::bytecode::Op::DefineField);
+    assert_eq!(
+        code[end - 1].op(),
+        quench_runtime::bytecode::Op::DefineField
+    );
 }
