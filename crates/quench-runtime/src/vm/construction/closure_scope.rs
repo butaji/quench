@@ -60,17 +60,13 @@ impl Vm {
             self.note_class_evaluation(id, function, parts.prototype);
         }
         self.record_top_level_closure(p, plan, id, function);
-        let Some(shapes) = recorded_shapes else {
-            self.define_closure_properties(function, plan, &parts)?;
-            return Ok(function);
-        };
-        self.complete_recorded_closure(
-            p,
-            function,
-            plan,
-            &parts,
-            (shapes, named_shape.filter(|_| plain_scope)),
-        );
+        match recorded_shapes {
+            Some(shapes) => {
+                let template_shape = named_shape.filter(|_| plain_scope);
+                self.complete_recorded_closure(p, function, plan, &parts, (shapes, template_shape));
+            }
+            None => self.define_closure_properties(function, plan, &parts)?,
+        }
         Ok(function)
     }
 
@@ -290,48 +286,64 @@ impl Vm {
             && parts.prototype.is_some() == constructor.is_some()
             && let Some(shape) = template_shape
         {
-            self.closure_templates[closure_template_index(self.active_program, parts.id)] =
-                Some(ClosureTemplate {
-                    program: self.active_program,
-                    function: parts.id,
-                    realm: parts.realm,
-                    function_prototype: parts.function_object_prototype,
-                    header: crate::heap::InlineObjectHeader::of(
-                        parts.function_object_prototype,
-                        shape,
-                    ),
-                    run_header: crate::heap::InlineObjectHeader::of_run(
-                        parts.function_object_prototype,
-                        shape,
-                    ),
-                    length: parts.length_value,
-                    name: parts.name_value,
-                    kind: FunctionKind::User(self.active_program, parts.id),
-                    prototype: constructor.map(|constructor| {
-                        crate::heap::InlineObjectHeader::of(
-                            self.realm_object_prototype(parts.realm),
-                            constructor,
-                        )
-                    }),
-                    // A call-only closure (`Value::known_closure`) names its maker's activation.
-                    maker_reads: if plan.prototype_unobservable {
-                        crate::bytecode::MakerReads::Maker
-                    } else {
-                        p.closure_reads.as_deref().map_or(
-                            crate::bytecode::MakerReads::Maker,
-                            |reads| {
-                                reads.maker_reads(parts.id, || {
-                                    crate::bytecode::arrow_chain_reads_implicit_bindings(
-                                        p, parts.id,
-                                    )
-                                })
-                            },
-                        )
-                    },
-                    call_only: plan.prototype_unobservable,
-                    outer_environment: None,
-                });
+            self.store_closure_template(p, plan, parts, constructor, shape);
         }
+    }
+
+    /// Stores the template the closures of a nested function's plain-scope closure are made from,
+    /// under the headers `shape` and the prototype's `constructor` give.
+    fn store_closure_template(
+        &mut self,
+        p: &ResidualProgram,
+        plan: &crate::bytecode::FunctionHeader,
+        parts: &ClosureParts,
+        constructor: Option<u32>,
+        shape: u32,
+    ) {
+        self.closure_templates[closure_template_index(self.active_program, parts.id)] =
+            Some(ClosureTemplate {
+                program: self.active_program,
+                function: parts.id,
+                realm: parts.realm,
+                function_prototype: parts.function_object_prototype,
+                header: crate::heap::InlineObjectHeader::of(parts.function_object_prototype, shape),
+                run_header: crate::heap::InlineObjectHeader::of_run(
+                    parts.function_object_prototype,
+                    shape,
+                ),
+                length: parts.length_value,
+                name: parts.name_value,
+                kind: FunctionKind::User(self.active_program, parts.id),
+                prototype: constructor.map(|constructor| {
+                    crate::heap::InlineObjectHeader::of(
+                        self.realm_object_prototype(parts.realm),
+                        constructor,
+                    )
+                }),
+                maker_reads: Self::closure_maker_reads(p, plan, parts.id),
+                call_only: plan.prototype_unobservable,
+                outer_environment: None,
+            });
+    }
+
+    /// What the closures of function `id` read of the activation making them (`MakerReads`). A
+    /// call-only closure (`Value::known_closure`) names its maker's activation.
+    fn closure_maker_reads(
+        p: &ResidualProgram,
+        plan: &crate::bytecode::FunctionHeader,
+        id: u32,
+    ) -> crate::bytecode::MakerReads {
+        if plan.prototype_unobservable {
+            return crate::bytecode::MakerReads::Maker;
+        }
+        p.closure_reads.as_deref().map_or(
+            crate::bytecode::MakerReads::Maker,
+            |reads| {
+                reads.maker_reads(id, || {
+                    crate::bytecode::arrow_chain_reads_implicit_bindings(p, id)
+                })
+            },
+        )
     }
 
     /// Defines `function`'s own `length`, `name` and `prototype` one by one, and records the

@@ -6,7 +6,7 @@ use super::super::{
 };
 use super::Owner;
 use super::read::get_field;
-use crate::typed_ir::Type;
+use crate::bytecode::Register;
 
 /// The property operations of `step`: the word each produces, or `Unresolved` where the
 /// frame holds no plan or callout for it.
@@ -26,7 +26,9 @@ pub(in crate::staged) fn property_step_of<const KIND: u16, S: NumericStage, F: N
         }
         Operation::SetField { .. } => set_step::<KIND, S, F>(stage, frame, operation, miss),
         Operation::StoreField { .. } => store_step::<KIND, S, F>(stage, frame, operation, miss),
-        Operation::FieldGetHost { .. } => host_get_step::<KIND, S, F>(stage, frame, operation, miss),
+        Operation::FieldGetHost { .. } => {
+            host_get_step::<KIND, S, F>(stage, frame, operation, miss)
+        }
         Operation::FieldAdd { .. } => add_step::<KIND, S, F>(stage, frame, operation, miss),
         Operation::IndexGetHost { .. } => index_step::<KIND, S, F>(stage, frame, operation, miss),
         _ => outside_step::<KIND, S>(),

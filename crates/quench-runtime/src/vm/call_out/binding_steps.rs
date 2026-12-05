@@ -1,0 +1,244 @@
+//! The binding steps of `call_out`: environment locals, arguments and global names, by the binding
+//! rules of the running activation.
+
+use super::*;
+
+impl Vm {
+    /// The name, environment and arguments steps of `call_out`, by the binding rules of the
+    /// running activation; `value` is the operand a store takes.
+    pub(super) fn name_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        operation: CallOut,
+        value: Option<Value>,
+    ) -> Result<Option<Value>, JsError> {
+        let value = value.unwrap_or(Value::UNDEFINED);
+        match operation {
+            CallOut::LoadEnvLocal { .. }
+            | CallOut::StoreEnvLocal { .. }
+            | CallOut::CloneEnv { .. } => self.env_name_step(p, site, operation, value),
+            CallOut::ArgumentsLength { .. } | CallOut::ArgumentGet { .. } => {
+                self.arguments_name_step(p, operation, value)
+            }
+            _ => self.global_name_step(p, site, operation, value),
+        }
+    }
+
+    /// The environment steps of `name_step`: a local's load or store, and an iteration's clone of
+    /// its environment. The frame's own clone, as the environment-clone row makes it and the lane's clone
+    /// did: the frame's environment becomes its iteration copy where a closure captured it. Defines no register.
+    fn env_name_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        operation: CallOut,
+        value: Value,
+    ) -> Result<Option<Value>, JsError> {
+        let owner = site.owner;
+        match operation {
+            CallOut::LoadEnvLocal { slot } => self
+                .load_local_binding(p, owner, usize::from(slot), None)
+                .map(Some),
+            CallOut::StoreEnvLocal {
+                slot, initialize, ..
+            } => Ok(self
+                .store_env_local(p, owner, usize::from(slot), value, initialize)?
+                .then_some(value)),
+            CallOut::CloneEnv { plan } => {
+                let frame = self.owner_frame(owner).expect("a clone names its frame");
+                let body = p.function(self.frames[frame].function as usize);
+                let clones = &body.environment_clones;
+                let clone = clones
+                    .get(plan as usize)
+                    .expect("a clone's plan belongs to the running function");
+                self.clone_frame_environment(frame, &clone.fresh, clones.resets(clone))?;
+                Ok(None)
+            }
+            _ => unreachable!("{operation:?} is no environment step"),
+        }
+    }
+
+    /// The arguments steps of `name_step`: the length of the running frame's `arguments`, and the
+    /// element at `value` (the index operand), as the argument-get row reads it.
+    fn arguments_name_step(
+        &mut self,
+        p: &ResidualProgram,
+        operation: CallOut,
+        value: Value,
+    ) -> Result<Option<Value>, JsError> {
+        match operation {
+            CallOut::ArgumentsLength { slot } => {
+                let frame = self.own_frame();
+                let binding =
+                    self.load_local_binding(p, VarOwner::Frame(frame), usize::from(slot), None)?;
+                self.read_arguments_binding(p, frame, binding, None)
+                    .map(Some)
+            }
+            CallOut::ArgumentGet { slot, .. } => {
+                let frame = self.own_frame();
+                let binding =
+                    self.load_local_binding(p, VarOwner::Frame(frame), usize::from(slot), None)?;
+                self.read_arguments_binding(p, frame, binding, Some(value))
+                    .map(Some)
+            }
+            _ => unreachable!("{operation:?} is no arguments step"),
+        }
+    }
+
+    /// The global name steps of `name_step`: a global write, a typeof, a lexical binding and a name read.
+    fn global_name_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        operation: CallOut,
+        value: Value,
+    ) -> Result<Option<Value>, JsError> {
+        let CallSite { owner, resume, .. } = site;
+        match operation {
+            CallOut::GlobalWrite {
+                atom,
+                site,
+                initialize,
+                ..
+            } => {
+                self.at_binding_site(owner, resume, |vm| {
+                    vm.store_name(p, owner, atom, value, site, initialize)
+                })?;
+                Ok(None)
+            }
+            CallOut::GlobalTypeof { atom, site } => self
+                .at_binding_site(owner, resume, |vm| {
+                    vm.load_name_typeof(p, owner, atom, site)
+                })
+                .map(Some),
+            CallOut::GlobalLexicalLoad { declaration, site } => self
+                .global_lexical_load(p, owner, (declaration, site), resume)
+                .map(Some),
+            CallOut::GlobalLexicalStore {
+                declaration,
+                site,
+                initialize,
+                ..
+            } => {
+                self.global_lexical_store(
+                    p,
+                    owner,
+                    (declaration, site, initialize),
+                    value,
+                    resume,
+                )?;
+                Ok(None)
+            }
+            CallOut::LoadName { atom, site } => self
+                .at_binding_site(owner, resume, |vm| vm.load_name(p, owner, atom, Some(site)))
+                .map(Some),
+            _ => unreachable!("{operation:?} is no global name step"),
+        }
+    }
+
+    /// The store of `value` to environment local `slot` of the activation `owner` names: a `with`
+    /// scope's binding first, then the initialization, constant and function-name rules, a global
+    /// `var`'s property, and at last the activation's binding. Whether the store
+    /// defines the instruction's result: a sloppy assignment to a function's own name does not.
+    pub(in crate::vm) fn store_env_local(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        slot: usize,
+        value: Value,
+        initialize: bool,
+    ) -> Result<bool, JsError> {
+        let (program, running) = (
+            self.owner_view(owner).program(),
+            self.owner_view(owner).function(),
+        );
+        let function = p.function(running as usize);
+        let atom = function.local_atoms.get(slot).copied();
+        if let Some(atom) = atom
+            && self.store_with_binding(p, owner, atom, value, function.strict)?
+        {
+            return Ok(true);
+        }
+        self.check_local_assignment_initialized(p, owner, slot, initialize)?;
+        if let Some(atom) = atom {
+            self.refuse_immutable_store(p, function, atom, initialize)?;
+        }
+        if function.is_self_binding_slot(slot) {
+            return self.store_self_binding(p, function);
+        }
+        if let Some(atom) = self.root_global_var_atom(p, program, running, slot) {
+            self.store_global_var(p, atom, value, function.strict)?;
+            return Ok(true);
+        }
+        *self
+            .owner_binding_mut(p, owner, slot)
+            .ok_or_else(|| JsError("invalid local environment".into()))? = value;
+        self.mapped_argument_store(p, owner, slot, value);
+        Ok(true)
+    }
+
+    /// The store to a function's own name binding: an error in strict code, else no store.
+    fn store_self_binding(
+        &mut self,
+        p: &ResidualProgram,
+        function: &crate::bytecode::Function,
+    ) -> Result<bool, JsError> {
+        if function.strict {
+            Err(self.type_error(p, "assignment to function name binding".into()))
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// The refusal of a store to a global immutable binding after its initialization.
+    fn refuse_immutable_store(
+        &mut self,
+        p: &ResidualProgram,
+        function: &crate::bytecode::Function,
+        atom: Atom,
+        initialize: bool,
+    ) -> Result<(), JsError> {
+        if function.declares_global_immutable(atom) && !initialize {
+            return Err(self.type_error(p, "Assignment to constant variable.".into()));
+        }
+        Ok(())
+    }
+
+    /// The store of `value` to the global `var` `atom`, which is the global object's property.
+    fn store_global_var(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
+        let globals = self.realm.globals;
+        let written = self.set_property_with_receiver(p, globals, atom, value, globals)?;
+        if !written && strict {
+            return Err(self.type_error(p, "cannot assign to read-only global binding".into()));
+        }
+        Ok(())
+    }
+
+    /// The running function's own frame, for the steps that read state only a frame has (its
+    /// `arguments` object). A step made beside frameless activations (`in_place_in_lane`) has the
+    /// caller's frame innermost: the activations become frames first, as guest code would make them.
+    pub(in crate::vm) fn own_frame(&mut self) -> usize {
+        self.materialize_deferred_lane();
+        self.frames.len() - 1
+    }
+
+    /// `action` with `resume` as the activation's binding-site PC, restored after.
+    pub(in crate::vm) fn at_binding_site<T>(
+        &mut self,
+        owner: VarOwner,
+        resume: usize,
+        action: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let previous = self.replace_binding_site(owner, Some(resume as u32));
+        let result = action(self);
+        self.replace_binding_site(owner, previous);
+        result
+    }
+}

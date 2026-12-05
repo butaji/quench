@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// The attributes of an arguments object's own data property: writable and configurable, not enumerable.
+fn hidden_data_attributes() -> PropertyAttributes {
+    PropertyAttributes {
+        writable: true,
+        enumerable: false,
+        configurable: true,
+        accessor: false,
+        getter: None,
+        setter: None,
+    }
+}
+
 /// The attributes of an arguments object's `callee`: a data property of the callable for a mapped object,
 /// else a strict accessor that throws.
 fn set_callee_attributes(vm: &mut Vm, arguments: Value, callee: Atom, expose_callee: bool) {
@@ -9,14 +21,7 @@ fn set_callee_attributes(vm: &mut Vm, arguments: Value, callee: Atom, expose_cal
         vm.set_property_attributes(
             arguments,
             property_key::PropertyKey::string(callee),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            hidden_data_attributes(),
         );
     } else {
         let thrower = vm.throw_type_error_for_current_realm();
@@ -69,14 +74,12 @@ impl Vm {
         }
         self.initialize_frame_invocation(p, frame, function, context, args);
         if forwards_arguments || function.rest && function.rest_view() {
-            // The frame keeps every argument for the object it may still materialize; legacy
-            // reflection reads the same values, since such a frame reflects no parameter.
-            debug_assert_eq!(frame.reflected_parameters, 0);
-            frame.original_arguments.clear();
-            frame.original_arguments.extend_from_slice(args);
+            keep_original_arguments(frame, args);
         }
         Ok(())
     }
+
+    /// Binds the rest parameter's local of an activation: its array of the values past the `fixed`
 
     /// Binds the rest parameter's local of an activation: its array of the values past the `fixed`
     /// parameters, unless it is a rest view, whose local stays `undefined` (its reads take those values from

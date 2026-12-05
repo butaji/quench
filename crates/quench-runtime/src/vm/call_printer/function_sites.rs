@@ -133,10 +133,20 @@ fn top_level_call_sites(
     source: &crate::bytecode::ProgramSource,
     offset: u32,
 ) -> Option<Vec<crate::bytecode::CallSiteDescription>> {
-    let text: &str = source.text.as_ref();
     if source.base != 0 {
         return None;
     }
+    let goal = SourceType::script().with_typescript(source.typescript);
+    top_level_run_call_sites(source.text.as_ref(), goal, offset)
+}
+
+/// The call sites of the statement run of `text` (parsed as `goal`) that holds `offset`, with the statements of every
+/// run read through `oxc_parser::StatementStream`.
+fn top_level_run_call_sites(
+    text: &str,
+    goal: SourceType,
+    offset: u32,
+) -> Option<Vec<crate::bytecode::CallSiteDescription>> {
     let allocator = oxc_allocator::Allocator::with_capacity(STREAM_ARENA);
     // Each body is recognized, not built: built then released, a 2.7 MB body took 33 MB.
     let mut accept = |_: oxc_parser::LazyBody<'_, '_>| true;
@@ -149,13 +159,9 @@ fn top_level_call_sites(
         lazy_body_check: Some(check),
         ..ParseOptions::default()
     };
-    let mut stream = Parser::new(
-        &allocator,
-        text,
-        SourceType::script().with_typescript(source.typescript),
-    )
-    .with_options(options)
-    .statement_stream();
+    let mut stream = Parser::new(&allocator, text, goal)
+        .with_options(options)
+        .statement_stream();
     let mut found = None;
     while found.is_none() {
         let step = stream.next(

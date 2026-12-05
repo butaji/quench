@@ -59,8 +59,8 @@ impl Vm {
         Ok(self.call_completion(f, i, value, TerminalCall::Function))
     }
 
-    /// Runs a prepared window call's callee, from the caller's frame or, where the caller's Wasm activation was
-    /// discarded, as a host call; then puts back the state the call set (`end_window_call`).
+    /// Runs a prepared window call's callee: from the caller's frame, or by `call_value` where the caller's Wasm
+    /// activation was discarded; then puts back the state the call set (`end_window_call`).
     fn run_window_callee(
         &mut self,
         p: &ResidualProgram,

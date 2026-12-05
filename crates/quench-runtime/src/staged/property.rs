@@ -22,15 +22,57 @@ mod slots;
 #[path = "property/step.rs"]
 mod step;
 
+use super::Stage;
+use read::{arms_at, callout_read, hold_arms, nested_read, proven_arm, record_read};
+
 pub use frame::PropertyFrame;
 pub(super) use owned::guard_receiver_shape;
 pub use plan::{
     Arm, EntryKind, FieldPlan, NoPlans, Owner, PlanSource, PrototypeProof, StoreArm, StoreJoin,
     StorePlan,
 };
-#[cfg(test)]
-pub(super) use read::read_with;
 pub use read::receiver;
 pub(super) use read::{base_word, get_field};
 pub(super) use slots::guard_receiver_layout;
 pub(super) use step::property_step_of;
+
+/// The value `plan` reads from `owner`'s `object`, or a leave at `miss`; `readable` where the
+/// plan admits a function's record as the receiver. Inlined, so a tier whose plan is static data
+/// (a stencil row's) folds the match to its one arm.
+#[inline(always)]
+pub(in crate::staged) fn read_with<S: Stage, F: PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (owner, readable): (Owner, bool),
+    object: S::Word,
+    plan: FieldPlan<'_>,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    match plan {
+        FieldPlan::Arms(list) => {
+            let at = frame.receiver_record(stage, owner, object, readable, miss)?;
+            hold_arms(stage, frame, list, miss)?;
+            let records = frame.object_records(stage);
+            let proven = frame.proven_shape(stage, owner);
+            let hit = proven.and_then(|(shape, fact)| {
+                list.iter()
+                    .find(|arm| arm.shapes.contains(&shape))
+                    .map(|arm| (arm, fact))
+            });
+            match hit {
+                Some((arm, fact)) => proven_arm(stage, arm, (at, fact), records, miss),
+                None => arms_at(stage, list, at, records, miss),
+            }
+        }
+        FieldPlan::Ops(_)
+        | FieldPlan::Own { .. }
+        | FieldPlan::Inherited { .. }
+        | FieldPlan::Hinted { .. } => {
+            record_read(stage, frame, (owner, readable), object, plan, miss)
+        }
+        FieldPlan::Readable(_) | FieldPlan::Probed { .. } | FieldPlan::Chain(_) => {
+            nested_read(stage, frame, (owner, readable), object, plan, miss)
+        }
+        _ => callout_read(stage, frame, owner, object, plan, miss),
+    }
+}

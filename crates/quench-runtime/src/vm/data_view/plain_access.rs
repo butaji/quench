@@ -116,15 +116,7 @@ impl Vm {
         args: &[Value],
     ) -> Option<Value> {
         let width = data_view_plain_width(native)?;
-        let Some(Cell::DataView {
-            buffer,
-            object,
-            length,
-        }) = self.heap.get(this)
-        else {
-            return None;
-        };
-        let (buffer, offset, length) = (*buffer, object.offset, length.get()?);
+        let (buffer, offset, length) = self.plain_view(this)?;
         let index = data_view_plain_index(args.first().copied().unwrap_or(Value::UNDEFINED))?;
         if index.checked_add(width)? > length {
             return None;
@@ -146,6 +138,20 @@ impl Vm {
         } else {
             self.plain_element_get(native, access)
         }
+    }
+
+    /// The receiver's view as a plain access reads it: its buffer, byte offset and fixed length.
+    #[inline]
+    fn plain_view(&self, this: Value) -> Option<(Value, usize, usize)> {
+        let Some(Cell::DataView {
+            buffer,
+            object,
+            length,
+        }) = self.heap.get(this)
+        else {
+            return None;
+        };
+        Some((*buffer, object.offset, length.get()?))
     }
 
     /// The plain get: the element read from an owned buffer that holds the view.

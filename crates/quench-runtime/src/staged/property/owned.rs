@@ -65,9 +65,15 @@ pub(super) fn run_owned<S: Stage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     match ops {
-        [IcOp::GuardShape(shape), rest @ ..] => {
-            shape_guarded_run(stage, frame, (owner, direct), at, (*shape, rest), records, miss)
-        }
+        [IcOp::GuardShape(shape), rest @ ..] => shape_guarded_run(
+            stage,
+            frame,
+            (owner, direct),
+            at,
+            (*shape, rest),
+            records,
+            miss,
+        ),
         _ => layout_guarded_run(stage, frame, (owner, direct), at, ops, records, miss),
     }
 }
@@ -165,14 +171,36 @@ fn shape_guarded_run<S: Stage, F: PropertyFrame<S>>(
     if let Some((slot, rep, storage_len)) =
         formable_arena_slot(stage, frame, (owner, direct, shape), rest)
     {
-        return formed_slot(stage, frame, (owner, direct, shape), &at, (slot, rep, storage_len), miss);
+        return formed_slot(
+            stage,
+            frame,
+            (owner, direct, shape),
+            &at,
+            (slot, rep, storage_len),
+            miss,
+        );
     }
     let shaped = guard_receiver_shape(stage, frame, (owner, direct), &at, shape, miss)?;
-    let at = Reached { shaped: Some(shaped), ..at };
+    let at = Reached {
+        shaped: Some(shaped),
+        ..at
+    };
     match rest {
-        [IcOp::LoadSlot { slot, form, storage_len, rep }] => {
-            kept_slot(stage, frame, (owner, shape), &at, (*slot, *form, *storage_len, *rep), miss)
-        }
+        [
+            IcOp::LoadSlot {
+                slot,
+                form,
+                storage_len,
+                rep,
+            },
+        ] => kept_slot(
+            stage,
+            frame,
+            (owner, shape),
+            &at,
+            (*slot, *form, *storage_len, *rep),
+            miss,
+        ),
         _ => ic::run_unrolled(stage, rest, at, records, miss),
     }
 }

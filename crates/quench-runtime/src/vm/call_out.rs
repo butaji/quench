@@ -367,8 +367,6 @@ impl Vm {
             })
     }
 
-    /// The name, environment and arguments steps of `call_out`, by the binding rules of the
-    /// running activation.
     /// The owner a call-out of `operation` made by a lane's helper runs for: the running
     /// activation where the step reads its names or locals (`CallOut::names_activation`), else
     /// the innermost frame.

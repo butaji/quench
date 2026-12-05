@@ -1,11 +1,11 @@
 //! The dispatch of `step`: each `step_of` link runs the arms of one group of operations and hands the
 //! rest to the next link, so each arm keeps its own `KIND` admission in a function of its own.
-use super::*;
 use super::calls::call_step_of;
 use super::guards::guard_step_of;
 use super::locals::inc_dec_local;
 use super::registers::{REGISTER_KINDS, register_step_of};
-use super::values::value_step_of;
+use super::values::{ROUTED_KINDS, value_step_of};
+use super::*;
 
 /// The kinds of the named property operations (`property::property_step_of`).
 const PROPERTY_KINDS: &[u16] = &[
@@ -64,71 +64,6 @@ const NAMES_KINDS: &[u16] = &[
 
 /// The kinds of the tier guards and the back edge (`guard_step_of`).
 pub(super) const GUARD_KINDS: &[u16] = &[
-    super::op_kind::GUARD_IDENTITY,
-    super::op_kind::GUARD_LIVE,
-    super::op_kind::GUARD_REALM,
-    super::op_kind::GUARD_DECLARED,
-    super::op_kind::GUARD_PROTOTYPE,
-    super::op_kind::GUARD_SHAPE,
-    super::op_kind::GUARD_STORES,
-    super::op_kind::BACK_EDGE,
-];
-
-/// Every kind `step_of` routes to a group above its value tail: the value tail runs only the others.
-const ROUTED_KINDS: &[u16] = &[
-    super::op_kind::JUMP,
-    super::op_kind::JUMP_IF,
-    super::op_kind::THROW,
-    super::op_kind::NUMBER,
-    super::op_kind::GET_FIELD,
-    super::op_kind::SET_FIELD,
-    super::op_kind::STORE_FIELD,
-    super::op_kind::FIELD_GET_HOST,
-    super::op_kind::FIELD_ADD,
-    super::op_kind::INDEX_GET_HOST,
-    super::op_kind::DELETE,
-    super::op_kind::ELEMENT_READ,
-    super::op_kind::ELEMENT_READ_OPERAND,
-    super::op_kind::ELEMENT_WRITE,
-    super::op_kind::INC_DEC_LOCAL,
-    super::op_kind::VOID,
-    super::op_kind::UNARY,
-    super::op_kind::PROPERTY_KEY,
-    super::op_kind::EQUALITY,
-    super::op_kind::BINARY,
-    super::op_kind::COMPARE_JUMP,
-    super::op_kind::CALL,
-    super::op_kind::RETURN,
-    super::op_kind::MOVE,
-    super::op_kind::LOAD_CONST,
-    super::op_kind::LOAD_LOCAL_PLAIN,
-    super::op_kind::STORE_LOCAL_PLAIN,
-    super::op_kind::LOAD_LOCAL_CHECKED,
-    super::op_kind::STORE_LOCAL_CHECKED,
-    super::op_kind::INITIALIZE_LOCAL,
-    super::op_kind::LOGICAL_NOT,
-    super::op_kind::SAFEPOINT,
-    super::op_kind::NOP,
-    super::op_kind::LOAD_ENV_LOCAL,
-    super::op_kind::STORE_ENV_LOCAL,
-    super::op_kind::ARGUMENTS_LENGTH,
-    super::op_kind::ARGUMENT_GET,
-    super::op_kind::GLOBAL_TYPEOF,
-    super::op_kind::GLOBAL_WRITE,
-    super::op_kind::GLOBAL_LEXICAL_LOAD,
-    super::op_kind::GLOBAL_LEXICAL_STORE,
-    super::op_kind::LOAD_NAME,
-    super::op_kind::PROTOCOL,
-    super::op_kind::FOR_IN_NEXT,
-    super::op_kind::ENUMERATED_GET,
-    super::op_kind::SPREAD_CALL,
-    super::op_kind::SUPER_CALL,
-    super::op_kind::LOAD_CAPTURE,
-    super::op_kind::STORE_CAPTURE,
-    super::op_kind::CLONE_ENV,
-    super::op_kind::ITERATOR_CLEANUP_PUSH,
-    super::op_kind::ITERATOR_CLEANUP_POP,
-    super::op_kind::SET_FUNCTION_NAME,
     super::op_kind::GUARD_IDENTITY,
     super::op_kind::GUARD_LIVE,
     super::op_kind::GUARD_REALM,
@@ -391,7 +326,8 @@ fn step_of_superinstructions<const KIND: u16, S: NumericStage, F: NumericFrame<S
     match operation {
         #[cfg(not(stencil_build))]
         Operation::SuperConstArrayObject2(pair) => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::SUPER_CONST_ARRAY_OBJECT2]) } {
+            if const { super::op_kind::admits(KIND, &[super::op_kind::SUPER_CONST_ARRAY_OBJECT2]) }
+            {
                 super::superinstructions::step(stage, frame, pair)
             } else {
                 unreachable!()
@@ -513,4 +449,3 @@ pub(super) fn raise_step<S: NumericStage, F: NumericFrame<S>>(
         None => Step::Unresolved,
     }
 }
-

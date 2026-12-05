@@ -153,8 +153,20 @@ impl Vm {
         if offset.saturating_add(length) > buffer_length {
             return Err(self.range_error(p, "DataView length is out of range".into()));
         }
+        Ok(self.alloc_data_view(buffer, offset, length, requested_length.is_none()))
+    }
+
+    /// Allocates a DataView over `buffer` from `offset` for `length` bytes. An automatic length
+    /// tracks a resizable buffer.
+    fn alloc_data_view(
+        &mut self,
+        buffer: Value,
+        offset: usize,
+        length: usize,
+        automatic_length: bool,
+    ) -> Value {
         let prototype = self.data_view_prototype();
-        Ok(self.heap.alloc(Cell::DataView {
+        self.heap.alloc(Cell::DataView {
             object: Box::new(crate::heap::BufferViewObject {
                 native: Default::default(),
                 object: Self::empty_object(prototype),
@@ -163,8 +175,8 @@ impl Vm {
             buffer,
             length: crate::heap::ViewLength::new(
                 length,
-                self.array_buffer_resizable(buffer) && requested_length.is_none(),
+                self.array_buffer_resizable(buffer) && automatic_length,
             ),
-        }))
+        })
     }
 }

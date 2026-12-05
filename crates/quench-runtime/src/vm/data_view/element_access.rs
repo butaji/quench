@@ -15,15 +15,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<ElementAccess, JsError> {
         let setter = data_view_setter(native);
-        if setter
-            && matches!(
-                self.heap.get(buffer),
-                Some(Cell::ArrayBuffer {
-                    immutable: true,
-                    ..
-                })
-            )
-        {
+        if setter && self.buffer_is_immutable(buffer) {
             return Err(self.type_error(p, "Cannot write to an immutable ArrayBuffer".into()));
         }
         let index = self.data_view_index(p, args.first().copied())?;
@@ -45,6 +37,17 @@ impl Vm {
             return Err(self.range_error(p, "Offset is outside the bounds of the DataView".into()));
         }
         Ok(access)
+    }
+
+    /// Whether `buffer` is an immutable ArrayBuffer, which no DataView may write.
+    fn buffer_is_immutable(&self, buffer: Value) -> bool {
+        matches!(
+            self.heap.get(buffer),
+            Some(Cell::ArrayBuffer {
+                immutable: true,
+                ..
+            })
+        )
     }
 
     /// A DataView get method's result: the element as a Number, or as a BigInt for the 64-bit
