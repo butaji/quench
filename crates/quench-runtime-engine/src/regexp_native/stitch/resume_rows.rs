@@ -1,8 +1,8 @@
 //! The resume rows of a stitched search: a row per choice point, then a row per repeat's
 //! continuation and per lookahead's failure, each keyed by its kind and pc (`RowPlan::ids`).
 
-use super::*;
 use super::rows::{Planned, Target, row, test_code};
+use super::*;
 use quench_regexp::backtrack::UnitTest;
 
 /// The resumes the program's instructions push, each with its row: a choice at every pc (a
@@ -53,13 +53,21 @@ fn repeat_resume(repeat: u32, inst: &Inst) -> Option<(u8, u32, Planned)> {
 
 /// A repeat's resume that gives back or takes one more unit, at the pc after the repeat.
 fn greedy_resume(kind: u8, after: u32) -> (u8, u32, Planned) {
-    (kind, after, resume(kind, 0, after, [0; ROW_HOLE_COUNT], after))
+    (
+        kind,
+        after,
+        resume(kind, 0, after, [0; ROW_HOLE_COUNT], after),
+    )
 }
 
 /// A lazy repeat's resume that takes one more unit matching `test`, at the pc after the repeat.
 fn lazy_resume(kind: u8, after: u32, test: UnitTest) -> (u8, u32, Planned) {
     let (test_kind, value) = test_code(test);
-    (kind, after, resume(kind, test_kind, after, [value, 0, 0], after))
+    (
+        kind,
+        after,
+        resume(kind, test_kind, after, [value, 0, 0], after),
+    )
 }
 
 /// A lookahead's failure resume, keyed by the lookahead's pc.
@@ -79,5 +87,10 @@ fn look_resume(look: u32, negative: bool, end: u32) -> (u8, u32, Planned) {
 
 /// A resume row of `kind` at `pc` that takes `taken`.
 fn resume(kind: u8, second: u8, pc: u32, holes: [u64; ROW_HOLE_COUNT], taken: u32) -> Planned {
-    row((codes::RESUME, kind, second), pc, holes, Some(Target::Pc(taken)))
+    row(
+        (codes::RESUME, kind, second),
+        pc,
+        holes,
+        Some(Target::Pc(taken)),
+    )
 }

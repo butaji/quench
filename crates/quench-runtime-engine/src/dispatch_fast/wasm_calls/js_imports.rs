@@ -1,0 +1,178 @@
+//! A JavaScript-backed import a Wasm call activates as a call of its callee (`LaneCall::activate_import`): the
+//! import's call facts (`JsImportPlan`, cached on the lane), its converted arguments, and the activation whose
+//! return gives the Wasm caller its result.
+use super::*;
+
+/// The arguments' scalar kind of a JavaScript import's plan (`JS_IMPORT_I32`, `_F32`, `_F64`) as
+/// the Wasm type it converts from.
+#[inline(always)]
+fn import_kind(kind: u8) -> quench_runtime::WasmType {
+    match kind {
+        JS_IMPORT_I32 => quench_runtime::WasmType::I32,
+        JS_IMPORT_F32 => quench_runtime::WasmType::F32,
+        _ => quench_runtime::WasmType::F64,
+    }
+}
+
+/// The JavaScript arguments of an activated import: each window word converted by its kind
+/// (`staged::wasm_activation::import_argument`). `None` where a word is of another
+/// representation, which leaves for the general path.
+#[inline(always)]
+fn import_arguments(
+    vm: &Vm,
+    window: &[Value],
+    kinds: &[u8; JS_IMPORT_ARGUMENTS],
+) -> Option<[Value; JS_IMPORT_ARGUMENTS]> {
+    let mut args = [Value::UNDEFINED; JS_IMPORT_ARGUMENTS];
+    for ((slot, &value), &kind) in args.iter_mut().zip(window).zip(kinds) {
+        let ty = import_kind(kind);
+        let word = match ty {
+            quench_runtime::WasmType::I32 | quench_runtime::WasmType::F32 => {
+                u64::from(value.as_int()? as u32)
+            }
+            _ => vm.decode_bits64(value)?,
+        };
+        *slot = Value::number(activation::import_argument(ty, word));
+    }
+    Some(args)
+}
+
+/// The memory binding a JavaScript import's return reads again: `Some(None)` for no memory, the
+/// binding of the run's resolved view, or `None` for a view of another binding, which leaves.
+#[inline(always)]
+fn import_memory(cx: *mut LaneContext, memory: MemoryView) -> Option<Option<Value>> {
+    let (binding, resolved) = unsafe { (*cx).resolved };
+    if memory.bytes.is_null() {
+        Some(None)
+    } else if memory.bytes == resolved.bytes {
+        Some(Some(binding))
+    } else {
+        None
+    }
+}
+
+/// The cross-program target an import's activation enters, where the lane may activate it with
+/// `argc` arguments: a JavaScript callee of another program that activates across.
+#[inline(always)]
+fn import_activation_target(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    callee: Value,
+    argc: u16,
+) -> Option<ScriptCallTarget> {
+    if constructing_in_lane(vm, callee) || vm.with_scope_entered {
+        return None;
+    }
+    let target = match vm.cross_call_entry(callee) {
+        // SAFETY: as `Vm::script_call_entry`; the entry is copied before anything resolves.
+        Some(entry) => unsafe { *entry },
+        None => vm.resolve_script_call_target(unsafe { &*(*cx).code }, callee)?,
+    };
+    if target.program() == unsafe { (*cx).program }
+        || !target.entry.activates_across()
+        || target.forwards()
+        || !(argc <= target.params || target.drops_extra_arguments())
+        || !activation_room_in_lane(vm, &target)
+    {
+        return None;
+    }
+    Some(target)
+}
+
+/// The activation of a JavaScript import's callee, whose return gives the Wasm caller the result
+/// (`Completion::ToWasm`): the callee's frame takes the converted arguments, its caller's
+/// instance, memory and result type are kept for the return.
+#[inline(always)]
+fn push_import_activation(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    args: &[Value; JS_IMPORT_ARGUMENTS],
+    argc: u16,
+    this: Value,
+    memory: Option<Value>,
+    result: Option<quench_runtime::WasmType>,
+) -> Resumed {
+    let instance = unsafe { (*cx).instance };
+    let (registers, start) = push_passed_in_lane::<true, false>(
+        cx,
+        r,
+        ip,
+        target,
+        args.as_ptr(),
+        argc.min(target.params),
+        this,
+        false,
+    );
+    let vm = unsafe { vm(cx) };
+    vm.lane_stack.recomplete_top(Completion::ToWasm);
+    vm.lane_stack
+        .attach_payload(SidePayload::ToWasm(ToWasmCall {
+            instance,
+            memory,
+            result,
+        }));
+    unsafe {
+        (*cx).inline_calls = false;
+        (*cx).script_calls = true;
+        (*cx).instance = Value::DELETED;
+    }
+    let view = Carried::script(cx);
+    unsafe { (*cx).memory = view.memory };
+    Resumed::At(registers, start, view)
+}
+
+/// The call facts of the import `wrapper`, from the lane's cache of its last import, else
+/// derived (`js_import_plan`) and cached.
+#[inline(always)]
+pub(super) fn js_import_of(vm: &mut Vm, wrapper: Value) -> Option<JsImportPlan> {
+    match vm.lane_stack.js_import {
+        Some(plan) if plan.wrapper == wrapper => Some(plan),
+        _ => {
+            let plan = js_import_plan(vm, wrapper)?;
+            vm.lane_stack.js_import = Some(plan);
+            Some(plan)
+        }
+    }
+}
+
+/// The call facts of the import `wrapper` (`JsImportPlan`): `None` for any other callee, a
+/// host-backed or memcpy import, or a signature past the scalars the activation converts.
+#[inline(never)]
+fn js_import_plan(vm: &Vm, wrapper: Value) -> Option<JsImportPlan> {
+    let record = vm.function_record(wrapper)?;
+    let (callee, capture, signature) = vm.host_import_js_target(wrapper)?;
+    if capture.is_some() {
+        return None;
+    }
+    let result = match signature.results.as_slice() {
+        [] => None,
+        [
+            ty @ (quench_runtime::WasmType::I32
+            | quench_runtime::WasmType::F32
+            | quench_runtime::WasmType::F64),
+        ] => Some(*ty),
+        _ => return None,
+    };
+    if signature.params.len() > JS_IMPORT_ARGUMENTS {
+        return None;
+    }
+    let mut kinds = [JS_IMPORT_I32; JS_IMPORT_ARGUMENTS];
+    for (kind, ty) in kinds.iter_mut().zip(&signature.params) {
+        *kind = match ty {
+            quench_runtime::WasmType::I32 => JS_IMPORT_I32,
+            quench_runtime::WasmType::F32 => JS_IMPORT_F32,
+            quench_runtime::WasmType::F64 => JS_IMPORT_F64,
+            _ => return None,
+        };
+    }
+    Some(JsImportPlan {
+        wrapper,
+        realm: vm.record_realm(record),
+        callee,
+        argc: signature.params.len() as u8,
+        kinds,
+        result,
+    })
+}

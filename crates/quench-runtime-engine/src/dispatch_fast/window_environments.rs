@@ -145,14 +145,25 @@ pub(super) unsafe fn window_slots_taken(
             captured.checked_shr(u32::from(window.locals)).unwrap_or(0),
             0
         );
-        let mut remaining = captured;
+        delete_captured_locals(locals, captured);
+        slots
+    }
+}
+
+/// Clears each captured local of the window's `locals`, one per bit of `captured`, to `DELETED`:
+/// the environment owns those values from then on.
+///
+/// # Safety
+/// `locals` holds the window's locals, and each bit of `captured` names one of them.
+unsafe fn delete_captured_locals(locals: *mut Value, mut remaining: u64) {
+    // SAFETY: as the caller guarantees.
+    unsafe {
         while remaining != 0 {
             locals
                 .add(remaining.trailing_zeros() as usize)
                 .write(Value::DELETED);
             remaining &= remaining - 1;
         }
-        slots
     }
 }
 

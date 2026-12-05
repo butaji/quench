@@ -336,7 +336,7 @@ fn leaf_entry_of(
     target: &ScriptCallTarget,
     form: LeafForm,
     argc: u16,
-) -> quench_runtime::staged::call_leaf::LeafEntry {
+) -> quench_runtime::staged::call_leaf::LeafEntry<u64> {
     quench_runtime::staged::call_leaf::LeafEntry {
         call: call.expose_provenance() as u64,
         caller_registers: caller.0.expose_provenance() as u64,
@@ -352,7 +352,7 @@ fn leaf_entry_of(
 fn leaf_context_of(
     this: Value,
     target: &ScriptCallTarget,
-) -> quench_runtime::staged::call_leaf::LeafContext {
+) -> quench_runtime::staged::call_leaf::LeafContext<u64> {
     quench_runtime::staged::call_leaf::LeafContext {
         this: this.to_bits(),
         env: target.env.to_bits(),

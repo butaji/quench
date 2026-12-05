@@ -10,7 +10,7 @@ use super::*;
 /// its pending call applies the derived return rules (`CallCompletion::DerivedConstructor`).
 /// Any other construction takes the general path.
 #[inline(never)]
-pub(super) fn frame_construct_in_lane(
+pub(in crate::dispatch_fast) fn frame_construct_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,

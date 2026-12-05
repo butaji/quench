@@ -12,7 +12,7 @@ pub(super) struct ReadArguments {
 
 impl ReadArguments {
     /// A call that passes nothing, as `[[Get]]` calls a getter: `get` reads no register.
-    const NONE: Self = Self {
+    pub(super) const NONE: Self = Self {
         registers: Registers(std::ptr::null_mut()),
         base: 0,
         passed: 0,

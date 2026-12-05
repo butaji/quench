@@ -286,6 +286,28 @@ fn capture_instruction(plan: &NativePlan, looks: &[u32], pc: u32) -> Planned {
     }
 }
 
+/// The row of a backreference at `pc`, forward (`back` 0) or backward (1): its case and Unicode
+/// flags, and the captures it repeats.
+fn backreference_row(
+    back: u8,
+    pc: u32,
+    first: u32,
+    count: u32,
+    ignore_case: bool,
+    unicode: bool,
+) -> Planned {
+    row(
+        (
+            codes::BACKREFERENCE,
+            u8::from(ignore_case) | u8::from(unicode) << 1,
+            back,
+        ),
+        pc,
+        [u64::from(first), u64::from(count), 0],
+        None,
+    )
+}
+
 /// The row of a backreference or class instruction at `pc` (`capture_instruction`).
 fn backreference_instruction(plan: &NativePlan, looks: &[u32], pc: u32) -> Planned {
     match plan.insts[pc as usize] {
@@ -294,34 +316,18 @@ fn backreference_instruction(plan: &NativePlan, looks: &[u32], pc: u32) -> Plann
             count,
             ignore_case,
             unicode,
-        } => row(
-            (
-                codes::BACKREFERENCE,
-                u8::from(ignore_case) | u8::from(unicode) << 1,
-                0,
-            ),
-            pc,
-            [u64::from(first), u64::from(count), 0],
-            None,
-        ),
+        } => backreference_row(0, pc, first, count, ignore_case, unicode),
         Inst::BackreferenceBack {
             first,
             count,
             ignore_case,
             unicode,
-        } => row(
-            (
-                codes::BACKREFERENCE,
-                u8::from(ignore_case) | u8::from(unicode) << 1,
-                1,
-            ),
+        } => backreference_row(1, pc, first, count, ignore_case, unicode),
+        Inst::ClassWidths { class, backward } => hole_row(
+            (codes::CLASS_WIDTHS, u8::from(backward), 0),
             pc,
-            [u64::from(first), u64::from(count), 0],
-            None,
+            u64::from(class),
         ),
-        Inst::ClassWidths { class, backward } => {
-            hole_row((codes::CLASS_WIDTHS, u8::from(backward), 0), pc, u64::from(class))
-        }
         _ => look_instruction(plan, looks, pc),
     }
 }

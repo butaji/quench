@@ -30,14 +30,22 @@ pub(crate) unsafe fn lane_allocation(
         Allocation::ArrayOf { elements } => {
             Some(literal_array_value_in_lane(unsafe { vm(cx) }, r, elements))
         }
-        Allocation::RegExp { site, callee: None } => regexp_literal_value_in_lane(cx, site),
-        Allocation::RegExp {
-            site,
-            callee: Some(callee),
-        } => lane_regexp_argument_value(cx, r.get(callee), site),
+        Allocation::RegExp { site, callee } => regexp_allocation(cx, r, site, callee),
         Allocation::ConstArray { constant, count } => {
             const_array_value_in_lane(cx, constant, count)
         }
+        _ => unsafe { lane_object_allocation(cx, r, allocation) },
+    }
+}
+
+/// The object, closure, template and concatenation allocations of `lane_allocation`'s other arms.
+#[inline]
+unsafe fn lane_object_allocation(
+    cx: *mut LaneContext,
+    r: Registers,
+    allocation: Allocation,
+) -> Option<Value> {
+    match allocation {
         Allocation::ObjectPair {
             site,
             first,
@@ -49,6 +57,22 @@ pub(crate) unsafe fn lane_allocation(
         Allocation::Closure { function } => closure_value_of_in_lane(cx, function),
         Allocation::Template { template } => template_value_in_lane(cx, template),
         Allocation::Concat { window } => concat_value_in_lane(cx, r, window),
+        _ => None,
+    }
+}
+
+/// A regexp literal of `site`: its fresh object, or, with a `callee` register, the argument form that
+/// `lane_regexp_argument_value` reads from the callee's value.
+#[inline]
+fn regexp_allocation(
+    cx: *mut LaneContext,
+    r: Registers,
+    site: u32,
+    callee: Option<Register>,
+) -> Option<Value> {
+    match callee {
+        None => regexp_literal_value_in_lane(cx, site),
+        Some(callee) => lane_regexp_argument_value(cx, r.get(callee), site),
     }
 }
 
@@ -58,7 +82,12 @@ pub(crate) unsafe fn lane_allocation(
 /// # Safety
 /// `cx` is the running lane's context. Called through `LaneHost::define`, a constant function pointer.
 #[inline(always)]
-pub(super) unsafe fn define_element_in_lane(cx: *mut (), array: u64, index: u32, value: u64) -> bool {
+pub(super) unsafe fn define_element_in_lane(
+    cx: *mut (),
+    array: u64,
+    index: u32,
+    value: u64,
+) -> bool {
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
     vm.define_literal_element(
         Value::from_bits(array),
@@ -159,7 +188,11 @@ pub(super) unsafe fn delete_value_in_lane(cx: *mut (), base: Value, key: Value) 
 /// The array of the `count` program constants from `constant` (`Vm::const_array_value`);
 /// `None` where the range is outside the program's constants.
 #[inline(never)]
-pub(super) fn const_array_value_in_lane(cx: *mut LaneContext, constant: u32, count: u16) -> Option<Value> {
+pub(super) fn const_array_value_in_lane(
+    cx: *mut LaneContext,
+    constant: u32,
+    count: u16,
+) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let value = vm.const_array_value(

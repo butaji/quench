@@ -417,8 +417,7 @@ unsafe fn activation_element_step(
     }
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let r = unsafe { (*cx).registers };
-    let ip = unsafe { (*cx).base.add(call_pc as usize) };
+    let (r, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc as usize)) };
     match Operation::<(), ()>::decode(instruction, DecodeContext::of(code))? {
         Operation::ElementRead {
             base,

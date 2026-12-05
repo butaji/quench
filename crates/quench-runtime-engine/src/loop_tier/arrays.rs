@@ -14,33 +14,13 @@ pub(crate) fn loop_arrays_in_lane(
     region: &LoopRegion,
     entry: &mut LoopEntry,
 ) -> Option<ElementViews> {
-    let value_of = |(register, field): (quench_runtime::bytecode::Register, Option<usize>),
-                    entry: &LoopEntry| match field {
-        None => r.get(register),
-        Some(index) => entry.field_value(region, index),
-    };
-    let doubles = !region.arrays.is_empty()
-        && region.arrays.iter().all(|array| {
-            vm.heap_reads()
-                .record_array(value_of((array.register, array.field), &*entry))
-                .is_some_and(|object| object.elements().packed_double_values().is_some())
-        });
-    // The view is per region: a `Dense` view reads and writes `Value`s, which a double
-    // backing's words are not. A region with one double array and one that is no double
-    // declines the entry rather than widen the double one for good (a `Dense` view widens
-    // its encoded arrays at entry); a region of double arrays alone takes `Double`.
-    if !doubles
-        && region.arrays.iter().any(|array| {
-            vm.heap_reads()
-                .record_array(value_of((array.register, array.field), &*entry))
-                .is_some_and(|object| object.elements().is_double())
-        })
-    {
+    let doubles = all_arrays_double(vm, r, region, &*entry);
+    if !doubles && mixes_double_arrays(vm, r, region, &*entry) {
         return None;
     }
     let mut views = None;
     for array in &region.arrays {
-        let value = value_of((array.register, array.field), &*entry);
+        let value = array_read_value(r, region, &*entry, (array.register, array.field));
         // A string the loop only reads is no array: its element reads take the string row
         // (`Lowering::string_or_row`), and its slot holds no view, so the others keep their places.
         if !array.written && vm.heap_reads().is_string(value) {
@@ -51,6 +31,52 @@ pub(crate) fn loop_arrays_in_lane(
         views = Some(views.map_or(Some(found), |seen: ElementViews| seen.common(found))?);
     }
     Some(views.unwrap_or_default())
+}
+
+/// The value an array of `region` is read from: a register, or the field of the entry's receiver
+/// the region names (`LoopEntry::field_value`).
+fn array_read_value(
+    r: Registers,
+    region: &LoopRegion,
+    entry: &LoopEntry,
+    (register, field): (quench_runtime::bytecode::Register, Option<usize>),
+) -> Value {
+    match field {
+        None => r.get(register),
+        Some(index) => entry.field_value(region, index),
+    }
+}
+
+/// Whether every array of `region` is a record array with a double backing.
+fn all_arrays_double(vm: &mut Vm, r: Registers, region: &LoopRegion, entry: &LoopEntry) -> bool {
+    !region.arrays.is_empty()
+        && region.arrays.iter().all(|array| {
+            vm.heap_reads()
+                .record_array(array_read_value(
+                    r,
+                    region,
+                    entry,
+                    (array.register, array.field),
+                ))
+                .is_some_and(|object| object.elements().packed_double_values().is_some())
+        })
+}
+
+/// Whether some array of `region` is a record array with a double backing while another is not:
+/// the view is per region, and a `Dense` view reads and writes `Value`s, which a double backing's
+/// words are not. Such a region declines the entry rather than widen the double one for good (a
+/// `Dense` view widens its encoded arrays at entry); a region of double arrays alone takes `Double`.
+fn mixes_double_arrays(vm: &mut Vm, r: Registers, region: &LoopRegion, entry: &LoopEntry) -> bool {
+    region.arrays.iter().any(|array| {
+        vm.heap_reads()
+            .record_array(array_read_value(
+                r,
+                region,
+                entry,
+                (array.register, array.field),
+            ))
+            .is_some_and(|object| object.elements().is_double())
+    })
 }
 
 /// Pushes the element view of the array `value` to `entry`, as a double backing, a dense record

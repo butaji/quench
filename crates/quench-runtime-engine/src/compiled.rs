@@ -309,10 +309,10 @@ mod vm_status;
 pub use vm_status::*;
 #[path = "compiled/osr_entry_points.rs"]
 mod osr_entry_points;
-pub use osr_entry_points::*;
+pub(crate) use osr_entry_points::*;
 #[path = "compiled/numeric_runs.rs"]
 mod numeric_runs;
-pub use numeric_runs::*;
+use numeric_runs::*;
 #[path = "compiled/js_entry_calls.rs"]
 mod js_entry_calls;
 pub use js_entry_calls::*;
@@ -322,18 +322,19 @@ pub use js_object_bases::*;
 #[path = "compiled/js_dispatch_entry.rs"]
 mod js_dispatch_entry;
 pub use js_dispatch_entry::*;
+pub use js_dispatch_entry::native_js_operation_entry_for;
 #[path = "compiled/lane_body_context.rs"]
 mod lane_body_context;
-pub use lane_body_context::*;
+pub(crate) use lane_body_context::*;
 #[path = "compiled/lane_method_facts.rs"]
 mod lane_method_facts;
 pub use lane_method_facts::*;
 #[path = "compiled/lane_statuses.rs"]
 mod lane_statuses;
-pub use lane_statuses::*;
+pub(crate) use lane_statuses::*;
 #[path = "compiled/pending_units.rs"]
 mod pending_units;
-pub use pending_units::*;
+pub(crate) use pending_units::*;
 
 pub use quench_runtime::vm::engine_types::ExecutionMode;
 

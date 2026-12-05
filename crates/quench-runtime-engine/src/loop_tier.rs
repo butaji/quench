@@ -15,6 +15,14 @@ pub(crate) use arrays::*;
 mod compile_policy;
 pub(crate) use compile_policy::*;
 
+#[path = "loop_tier/native_loads.rs"]
+mod native_loads;
+pub(crate) use native_loads::*;
+
+#[path = "loop_tier/region_inputs.rs"]
+mod region_inputs;
+pub(crate) use region_inputs::*;
+
 pub(crate) use quench_runtime::vm::engine_types::LoopTier;
 
 #[quench_macros::ext(LoopTierOps1)]
@@ -389,192 +397,9 @@ impl LoopTier {
     }
 }
 
-/// The calls of `function` that a BaseJIT region of it may inline: the callees its call sites
-/// reached, which the lane would activate in place (`direct_callees_in_lane`).
-fn region_calls(
-    cx: *mut LaneContext,
-    machine: &mut Vm,
-    program: &ResidualProgram,
-    function: u32,
-) -> crate::compiled::RegionCalls {
-    // SAFETY: the program's views outlive the lane run.
-    let own = unsafe { &*(*cx).views }
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view);
-    let (Some(own), Some(body)) = (own, program.function_get(function as usize)) else {
-        return Default::default();
-    };
-    let candidates = direct_callees_in_lane(machine, own, function, program, body);
-    machine.region_calls(program, function, own, &candidates)
-}
-
-/// The calls of `function` a Cranelift region of it calls by their entries: the callees its call
-/// sites reached, whose bodies are then in demand (`bind_callees`), as a lane body's are.
-fn unit_region_calls(
-    cx: *mut LaneContext,
-    machine: &mut Vm,
-    program: &ResidualProgram,
-    function: u32,
-) -> crate::compiled::RegionCalls {
-    // SAFETY: the program's views outlive the lane run.
-    let own = unsafe { &*(*cx).views }
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view);
-    let (Some(own), Some(body)) = (own, program.function_get(function as usize)) else {
-        return Default::default();
-    };
-    // A callee with no published body yet is called through its entry cell, which holds its body
-    // once that publishes: the region compiled before its callees still calls them natively.
-    let candidates = direct_callees_in_lane(machine, own, function, program, body);
-    for callees in &candidates {
-        crate::compiled::bind_region_callees(callees, own);
-    }
-    crate::compiled::RegionCalls::direct(candidates)
-}
-
 #[path = "loop_tier/field_reads.rs"]
 mod field_reads;
 use self::field_reads::*;
-
-/// The descriptors of the dynamic field reads of `region` native code makes itself.
-fn native_field_loads(
-    machine: &Vm,
-    own: Option<&super::LaneView>,
-    region: &crate::compiled::LoopRegion,
-) -> Vec<Vec<crate::compiled::NativeFieldLoad>> {
-    let (properties_base, properties_len) = machine.heap_reads().native_property_values();
-    let available = machine.heap_reads().object_record_base().is_some()
-        && !properties_base.is_null()
-        && properties_len > 0;
-    // Each read's lane record hint names the storage form its receivers had (`own_field_hint`),
-    // which code that embeds its shapes guards whole. Base regions read the live cache instead,
-    // whose entries name no form (the caller passes no view for one).
-    let reads = field_read_pcs(region);
-    region
-        .fields
-        .iter()
-        .enumerate()
-        .map(|(index, field)| {
-            if available && region.inlining.is_none() && region.is_dynamic_field(index) {
-                let hint = own
-                    .zip(reads.get(&index))
-                    .and_then(|(view, pc)| view.own_field_hint(*pc));
-                machine
-                    .native_field_load_descriptors(field.cache_site)
-                    .into_iter()
-                    .map(|load| crate::compiled::NativeFieldLoad {
-                        formed: hint,
-                        ..load
-                    })
-                    .collect()
-            } else {
-                Default::default()
-            }
-        })
-        .collect()
-}
-
-/// The descriptors of the stores of `region`, by cache site: native
-/// code stores in place through the arms they give (`site_store_plan`), as a read does.
-fn native_store_loads(
-    machine: &Vm,
-    region: &crate::compiled::LoopRegion,
-    r: Registers,
-) -> Vec<(u16, Vec<crate::compiled::NativeFieldLoad>)> {
-    let available =
-        machine.heap_reads().object_record_base().is_some() && region.inlining.is_none();
-    // A receiver the region keeps stores through the same arms: a store with no read of its
-    // field carries no projected slot (`Lowering::loop_stores`), and with no arm it would leave.
-    // A store through a receiver the region never writes takes the live receiver's own slot as its edge fact
-    // (`store_loads_or_entry`): with neither, its row runs the generic site path every iteration.
-    let invariant = region.instructions().iter().filter_map(|instruction| {
-        instruction
-            .field_store_register()
-            .map(|_| instruction.cache_site_index())
-    });
-    let mut sites: Vec<u16> = region
-        .dynamic_store_sites()
-        .chain(
-            region
-                .field_store_sites
-                .iter()
-                .map(|store| store.cache_site),
-        )
-        .chain(invariant)
-        .collect();
-    sites.sort_unstable();
-    sites.dedup();
-    sites
-        .into_iter()
-        .filter(|_| available)
-        .map(|site| (site, store_loads_or_entry(machine, region, site, r)))
-        .collect()
-}
-
-/// A store site's loads: what its cache entry holds, or, where it holds none, the edge fact of the live receiver
-/// the loop enters with (`Vm::native_field_load_of`). The latter needs a receiver register the loop never writes,
-/// so the one object the entry saw is the one every iteration stores to; the entry guards its shape
-/// (`osr_compile::loop_shapes`), and the store's row is planned from that shape, not from an observation.
-fn store_loads_or_entry(
-    machine: &Vm,
-    region: &crate::compiled::LoopRegion,
-    site: u16,
-    r: Registers,
-) -> Vec<crate::compiled::NativeFieldLoad> {
-    let cached = machine.native_field_load_descriptors(site);
-    if !cached.is_empty() {
-        return cached;
-    }
-    let code = region.instructions();
-    let Some(store) = code.iter().find(|instruction| {
-        instruction.field_store_register().is_some() && instruction.cache_site_index() == site
-    }) else {
-        return cached;
-    };
-    let Some(receiver) = store.field_store_register() else {
-        return cached;
-    };
-    if code.iter().any(|instruction| {
-        instruction
-            .written_registers()
-            .any(|written| written == receiver)
-    }) {
-        return cached;
-    }
-    machine
-        .native_field_load_of(r.get(receiver), store.atom_index())
-        .into_iter()
-        .collect()
-}
-
-/// The running activation's function in `code`, the context's program: its index, body and
-/// decoded code, and the program's constants, from which a loop site's region is analyzed.
-pub(crate) fn loop_function_in_lane(
-    cx: *mut LaneContext,
-    code: &ResidualProgram,
-) -> Option<(
-    u32,
-    &quench_runtime::bytecode::Function,
-    Vec<WideInstruction>,
-    Vec<Value>,
-)> {
-    let machine = unsafe { vm(cx) };
-    let function_index = machine.lane_stack.top_frame().map_or_else(
-        || machine.frames[unsafe { (*cx).frame() }].function,
-        |activation| activation.function(),
-    );
-    let function = code.function_get(function_index as usize)?;
-    let constants = machine
-        .programs
-        .constants(unsafe { (*cx).program })
-        .to_vec();
-    Some((
-        function_index,
-        function,
-        function.instructions().collect(),
-        constants,
-    ))
-}
 
 /// The plain region of `site`'s loop, which leaves at each method call the inliner declined
 /// (`MethodCalls::Exit`).
@@ -586,24 +411,9 @@ pub(crate) fn method_call_region_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let (function_index, function, decoded, constants) = loop_function_in_lane(cx, code)?;
-    // A native method the loop holds inline is run in place by the lane (`intrinsic_call`), so its call
-    // is no exit of the region (`native_method_call`). The lane run owns the VM here.
-    // A member of a Stable global read by name (`Math.abs`) is one too (`Vm::native_callees`).
+    // The lane run owns the VM here.
     let machine = unsafe { vm(cx) };
-    let members = machine.native_callees(code, function_index, &decoded);
-    let natives: Vec<bool> = (0..decoded.len())
-        .map(|pc| {
-            crate::compiled::native_method_call(machine, &decoded, pc)
-                || members[pc].is_some_and(|(_, native, _)| {
-                    crate::compiled::inlines_in_loop_call(
-                        native,
-                        quench_runtime::bytecode::ImmediateLayout::argument_count(
-                            decoded[pc].imm(),
-                        ),
-                    )
-                })
-        })
-        .collect();
+    let natives = inline_native_calls(machine, code, function_index, &decoded);
     crate::compiled::analyze_osr_region_detailed(
         function,
         &decoded,
@@ -616,6 +426,32 @@ pub(crate) fn method_call_region_in_lane(
         &|pc| natives.get(pc).copied().unwrap_or(false),
     )
     .ok()
+}
+
+/// The instructions a loop's region runs in place rather than leaving at: a native method the loop
+/// holds inline is run by the lane (`intrinsic_call`), so its call is no exit of the region
+/// (`native_method_call`), and so is a member of a Stable global read by name (`Math.abs`,
+/// `Vm::native_callees`).
+fn inline_native_calls(
+    machine: &mut Vm,
+    code: &ResidualProgram,
+    function_index: u32,
+    decoded: &[WideInstruction],
+) -> Vec<bool> {
+    let members = machine.native_callees(code, function_index, decoded);
+    (0..decoded.len())
+        .map(|pc| {
+            crate::compiled::native_method_call(machine, decoded, pc)
+                || members[pc].is_some_and(|(_, native, _)| {
+                    crate::compiled::inlines_in_loop_call(
+                        native,
+                        quench_runtime::bytecode::ImmediateLayout::argument_count(
+                            decoded[pc].imm(),
+                        ),
+                    )
+                })
+        })
+        .collect()
 }
 
 /// Whether `site`, inside an admitted loop (`LoopSite::inside_admitted_loop`), leaves the region to it: while

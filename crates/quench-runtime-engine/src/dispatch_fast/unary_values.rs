@@ -50,6 +50,23 @@ pub(crate) unsafe fn unary_values(
     if let Some(answer) = unary_query(vm, operator, operand) {
         return Some(answer);
     }
+    unsafe { unary_converted(cx, vm, operator, operand, pure) }
+}
+
+/// `unary_values` past its answers that run nothing: a Number's operator the VM converts by
+/// `Vm::unary`, and a pure conversion, which can allocate.
+///
+/// # Safety
+/// `cx` is the running lane's context, and `vm` is its VM.
+#[cold]
+#[inline(never)]
+unsafe fn unary_converted(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    operator: u32,
+    operand: Value,
+    pure: bool,
+) -> Option<Value> {
     if operand.as_number().is_some() && super::coercion::numeric_unary(operator) {
         // SAFETY: the context's program outlives the lane run.
         return vm.unary(unsafe { &*(*cx).code }, operator, operand).ok();

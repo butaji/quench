@@ -62,9 +62,13 @@ pub(crate) const fn name_row<const FLAG: u8>(load: quench_runtime::staged::NameL
 /// native's, which is resolved again) resolves the name (`load_name_resolve_miss`); a global's
 /// read takes its refresh (`global_name_refresh_miss`); an undefined or intrinsic read takes
 /// the general path, which the lane exits to.
-pub(super) const fn name_load_miss<const FLAG: u8>(load: quench_runtime::staged::NameLoad) -> Handler {
+pub(super) const fn name_load_miss<const FLAG: u8>(
+    load: quench_runtime::staged::NameLoad,
+) -> Handler {
     match load {
-        quench_runtime::staged::NameLoad::Read => name_miss_kind::<FLAG, { super::super::LOAD_NAME }>(),
+        quench_runtime::staged::NameLoad::Read => {
+            name_miss_kind::<FLAG, { super::super::LOAD_NAME }>()
+        }
         quench_runtime::staged::NameLoad::Call => {
             name_miss_kind::<FLAG, { super::super::LOAD_NAME_CALL }>()
         }
@@ -81,7 +85,9 @@ pub(super) const fn name_miss_kind<const FLAG: u8, const KIND: u8>() -> Handler 
             super::super::global_name_refresh_miss::<KIND, false> as Handler
         }
         FLAG_NAME_GLOBAL_SCOPED => super::super::global_name_refresh_miss::<KIND, true> as Handler,
-        FLAG_NAME_UNDEFINED | FLAG_NAME_INTRINSIC | FLAG_SCOPE => super::super::exit_lane as Handler,
+        FLAG_NAME_UNDEFINED | FLAG_NAME_INTRINSIC | FLAG_SCOPE => {
+            super::super::exit_lane as Handler
+        }
         FLAG_PROBE => super::super::probe_handler::<KIND>(),
         _ => super::super::load_name_resolve_miss::<KIND> as Handler,
     }
@@ -117,7 +123,7 @@ pub(crate) fn row_near<const OP: u16>(handler: *const ()) -> Option<Handler> {
 /// Whether both operand fields of record `i` are registers (their tags are the register tag, 0).
 #[inline(always)]
 pub(crate) fn register_operands(i: &LaneInstruction) -> bool {
-    (i.b | i.c) >> 14 == 0
+    (i.b | i.c) & !quench_runtime::bytecode::REGISTER_MASK == 0
 }
 
 /// Opcode `OP`'s row at `FLAG_REGISTERS` for `handler`, its plain row (`FLAG_UNREAD`) at any accumulator field.

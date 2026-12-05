@@ -76,13 +76,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
             return None;
         };
         let vm = unsafe { vm(cx) };
-        let view_in_lane = vm
-            .programs
-            .views_in_lane(program)?
-            .get(function as usize)
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
-        let shape = view_in_lane.activation?;
-        let base = view_in_lane.records();
+        let (shape, base) = export_shape(vm, program, function)?;
         let count = usize::from(shape.registers);
         let frame_storage_bytes = count.saturating_mul(std::mem::size_of::<Value>());
         if !export_activation_admitted(vm, count, frame_storage_bytes) {
@@ -98,7 +92,13 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
             pc: 0,
         };
         push_export_activation(vm, cx, r, ip, function, window, kind);
-        Some(enter_export_run(cx, program, instance, callee_registers, base))
+        Some(enter_export_run(
+            cx,
+            program,
+            instance,
+            callee_registers,
+            base,
+        ))
     }
     #[inline(never)]
     fn export_frame(&mut self, callee_code: LaneExport) -> Resumed {
@@ -181,6 +181,18 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         unsafe { vm(self.cx) }.write(call.caller, call.destination, value);
         enter_script_frame_in_lane(self.cx, call.caller)
     }
+}
+
+/// The activation shape of `function` of `program` in its lane view, with the record base the lane
+/// runs it from, where the view has an activation.
+#[inline]
+fn export_shape(vm: &Vm, program: ProgramId, function: u32) -> Option<(ActivationShape, Ip)> {
+    let view = vm
+        .programs
+        .views_in_lane(program)?
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
+    Some((view.activation?, view.records()))
 }
 
 /// Whether the lane admits an export's activation of `count` registers, which take

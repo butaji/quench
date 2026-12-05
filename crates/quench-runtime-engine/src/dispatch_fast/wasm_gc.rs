@@ -82,22 +82,37 @@ pub(crate) unsafe fn wasm_gc_in_lane<const OP: u16>(
         instruction.imm(),
     );
     let value = if const { matches!(Call::of(opcode(OP)), Some(Call::IndirectTarget)) } {
-        Some(indirect_target_in_lane(cx, vm, instruction, next, r)?)
+        indirect_target_in_lane(cx, vm, instruction, next, r)?
     } else {
-        // SAFETY: the context outlives the lane run.
-        let program = unsafe { (*cx).program };
-        let env = if const { wasm_gc_reads_instance(opcode(OP)) } {
-            instance_env_in_lane(cx)
-        } else {
-            Value::UNDEFINED
-        };
-        vm.wasm_gc_value_step(program, env, instruction, |_, register| r.get(register))
-            .ok()?
+        general_value_in_lane::<OP>(cx, vm, instruction, r)?
     };
     // An allocating step can make a collection due.
     if const { wasm_gc_allocates(opcode(OP)) } {
         note_allocation(vm);
     }
+    Some(value)
+}
+
+/// The value the interpreter's Wasm GC value step makes for `instruction` of the row `OP`, read
+/// from the registers `r`: `undefined` where the step defines none, and `None` on a trap. An
+/// instance read takes the running instance's environment (`instance_env_in_lane`).
+#[inline]
+fn general_value_in_lane<const OP: u16>(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    instruction: WideInstruction,
+    r: Registers,
+) -> Option<Value> {
+    // SAFETY: the context outlives the lane run.
+    let program = unsafe { (*cx).program };
+    let env = if const { wasm_gc_reads_instance(opcode(OP)) } {
+        instance_env_in_lane(cx)
+    } else {
+        Value::UNDEFINED
+    };
+    let value = vm
+        .wasm_gc_value_step(program, env, instruction, |_, register| r.get(register))
+        .ok()?;
     Some(value.unwrap_or(Value::UNDEFINED))
 }
 

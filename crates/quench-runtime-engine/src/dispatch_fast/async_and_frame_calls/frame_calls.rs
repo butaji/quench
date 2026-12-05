@@ -27,7 +27,7 @@ impl FrameCall<'_> {
 /// else pushed as the general loop's in-loop call pushes it.
 #[allow(clippy::too_many_arguments)]
 #[inline(never)]
-pub(super) fn push_frame_call_in_lane(
+pub(in crate::dispatch_fast) fn push_frame_call_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,

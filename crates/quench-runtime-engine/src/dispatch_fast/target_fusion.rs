@@ -195,47 +195,28 @@ pub(super) fn lone_target_forms() -> [TargetForm; 12] {
     target_forms!(lone_target_form)
 }
 
+/// The three `FUSED_TARGET` forms of a lone back jump's copy run whose prefix row is `PREFIX`, one
+/// per `FUSED_TARGET_ROWS` test (`lone_copy_target_form`, `LAST_TEST_ROW`).
+fn lone_copy_test_forms<const PREFIX: u16>() -> [TargetForm; 3] {
+    [
+        lone_copy_target_form::<PREFIX, { quench_runtime::staged::FUSED_TARGET_ROWS[0] }>(),
+        lone_copy_target_form::<PREFIX, { quench_runtime::staged::FUSED_TARGET_ROWS[1] }>(),
+        lone_copy_target_form::<PREFIX, { quench_runtime::staged::FUSED_TARGET_ROWS[LAST_TEST_ROW] }>(
+        ),
+    ]
+}
+
 /// The nine `FUSED_TARGET` forms of a lone back jump's copy run: each `FUSED_TARGET_PREFIX_ROWS` row, then
 /// the copy, then each `FUSED_TARGET_ROWS` test.
 pub(super) fn lone_copy_target_forms() -> [TargetForm; 9] {
-    [
-        lone_copy_target_form::<
-            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] },
-            { quench_runtime::staged::FUSED_TARGET_ROWS[0] },
-        >(),
-        lone_copy_target_form::<
-            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] },
-            { quench_runtime::staged::FUSED_TARGET_ROWS[1] },
-        >(),
-        lone_copy_target_form::<
-            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] },
-            { quench_runtime::staged::FUSED_TARGET_ROWS[LAST_TEST_ROW] },
-        >(),
-        lone_copy_target_form::<
-            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] },
-            { quench_runtime::staged::FUSED_TARGET_ROWS[0] },
-        >(),
-        lone_copy_target_form::<
-            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] },
-            { quench_runtime::staged::FUSED_TARGET_ROWS[1] },
-        >(),
-        lone_copy_target_form::<
-            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] },
-            { quench_runtime::staged::FUSED_TARGET_ROWS[LAST_TEST_ROW] },
-        >(),
-        lone_copy_target_form::<
-            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[LAST_PREFIX_ROW] },
-            { quench_runtime::staged::FUSED_TARGET_ROWS[0] },
-        >(),
-        lone_copy_target_form::<
-            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[LAST_PREFIX_ROW] },
-            { quench_runtime::staged::FUSED_TARGET_ROWS[1] },
-        >(),
-        lone_copy_target_form::<
-            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[LAST_PREFIX_ROW] },
-            { quench_runtime::staged::FUSED_TARGET_ROWS[LAST_TEST_ROW] },
-        >(),
-    ]
+    let [a, b, c] =
+        lone_copy_test_forms::<{ quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] }>();
+    let [d, e, f] =
+        lone_copy_test_forms::<{ quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] }>();
+    let [g, h, i] = lone_copy_test_forms::<
+        { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[LAST_PREFIX_ROW] },
+    >();
+    [a, b, c, d, e, f, g, h, i]
 }
 
 /// The handler of the first form of `forms` whose target run holds at `target` (`after` as `target_run_holds`).
@@ -453,24 +434,10 @@ pub(super) fn update_fusion(
         plain if plain == jump_row::<JUMP>(false) as *const () => false,
         _ => return None,
     };
-    if let (true, Some(target)) = (backward, target) {
-        let forms = pair_target_forms::<
-            { quench_runtime::staged::INC_DEC_ROW },
-            { quench_runtime::staged::JUMP_ROW },
-        >();
-        // SAFETY: a backward jump's target is a validated record of the running view.
-        let target_handler = unsafe { (*target).handler };
-        // A target run's rows fall through to the records after it, which validation makes records of the view
-        // (a copy is a value row, so the record after it is one too).
-        let after = |k: usize| unsafe { (*(0..k).fold(target, |at, _| following(at))).handler };
-        if let Some(handler) = target_run_handler(&forms, target_handler, &after) {
-            // SAFETY: as the read of `target_handler`.
-            let handler = fixed_comparison(handler, unsafe { &*target });
-            // SAFETY: as `after`: the run's rows fall through to records of the view.
-            let test =
-                target_test_word(|k| Some(unsafe { &*(0..k).fold(target, |at, _| following(at)) }));
-            return Some((handler, target_word(jump) | test));
-        }
+    if let (true, Some(target)) = (backward, target)
+        && let Some(fused) = target_run_fusion(jump, target)
+    {
+        return Some(fused);
     }
     let pair = lane_frame::fused_row::<
         { quench_runtime::staged::INC_DEC_ROW },
@@ -478,6 +445,27 @@ pub(super) fn update_fusion(
         { quench_runtime::staged::FUSED_PLAIN },
     >(backward);
     Some((pair, target_word(jump)))
+}
+
+/// The `FUSED_TARGET` record of the pair `jump` makes with the run at its backward `target` (`pair_target_forms`),
+/// with its test's comparison fixed (`fixed_comparison`), and the `mode` word that names the run's test and direction.
+/// `None` where the target run holds for none of the forms.
+fn target_run_fusion(jump: &LaneInstruction, target: Ip) -> Option<(Handler, u64)> {
+    let forms = pair_target_forms::<
+        { quench_runtime::staged::INC_DEC_ROW },
+        { quench_runtime::staged::JUMP_ROW },
+    >();
+    // SAFETY: a backward jump's target is a validated record of the running view.
+    let target_handler = unsafe { (*target).handler };
+    // A target run's rows fall through to the records after it, which validation makes records of the view
+    // (a copy is a value row, so the record after it is one too).
+    let after = |k: usize| unsafe { (*(0..k).fold(target, |at, _| following(at))).handler };
+    let handler = target_run_handler(&forms, target_handler, &after)?;
+    // SAFETY: as the read of `target_handler`.
+    let handler = fixed_comparison(handler, unsafe { &*target });
+    // SAFETY: as `after`: the run's rows fall through to records of the view.
+    let test = target_test_word(|k| Some(unsafe { &*(0..k).fold(target, |at, _| following(at)) }));
+    Some((handler, target_word(jump) | test))
 }
 
 /// The `mode` word of a `FUSED_ROWS` or `FUSED_TARGET` pair record whose second row is the jump `jump`:

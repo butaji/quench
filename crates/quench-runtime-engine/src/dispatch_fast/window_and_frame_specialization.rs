@@ -181,19 +181,36 @@ pub(super) fn specialize_returning_operator(
     constants: &[Value],
     record: &mut LaneInstruction,
 ) {
-    use quench_runtime::bytecode::OperandKind::{Constant, Register};
-    let (left, right) = (instruction.operand_b(), instruction.operand_c());
+    use quench_runtime::bytecode::OperandKind::Register;
+    let left = instruction.operand_b();
     if left.kind() != Some(Register) || instruction.numeric_local_target().is_some() {
         return;
     }
-    let constant = match right.kind() {
-        Some(Constant) => match constants.get(usize::from(right.payload())) {
-            Some(constant) => *constant,
-            None => return,
-        },
-        _ => return,
+    let Some(constant) = right_constant(instruction, constants) else {
+        return;
     };
-    let int32 = constant.as_int().is_some();
+    let Some(handler) = returning_operator_handler(instruction, constant.as_int().is_some()) else {
+        return;
+    };
+    record.handler = handler as *const ();
+    record.b = left.payload();
+    record.operand = LaneOperand { constant };
+}
+
+/// The constant that the right operand of `instruction` names in `constants`, where it is a
+/// constant operand.
+fn right_constant(instruction: WideInstruction, constants: &[Value]) -> Option<Value> {
+    use quench_runtime::bytecode::OperandKind::Constant;
+    let right = instruction.operand_c();
+    match right.kind() {
+        Some(Constant) => constants.get(usize::from(right.payload())).copied(),
+        _ => None,
+    }
+}
+
+/// The returning row of the arithmetic or relation operator of `instruction`, for a constant right
+/// operand that is an int32 (`int32`) or not.
+fn returning_operator_handler(instruction: WideInstruction, int32: bool) -> Option<Handler> {
     macro_rules! pick {
         ($op:expr) => {
             if int32 {
@@ -203,14 +220,8 @@ pub(super) fn specialize_returning_operator(
             }
         };
     }
-    let Some(handler) = arithmetic_operators!(instruction.binary_operator(), pick)
+    arithmetic_operators!(instruction.binary_operator(), pick)
         .or_else(|| relation_operators!(instruction.binary_operator(), pick))
-    else {
-        return;
-    };
-    record.handler = handler as *const ();
-    record.b = left.payload();
-    record.operand = LaneOperand { constant };
 }
 
 /// Whether some loop of `function`, from a backward jump's target through the jump, has no

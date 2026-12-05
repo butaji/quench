@@ -189,7 +189,8 @@ unsafe fn clone_window_environment(
         return false;
     };
     note_allocation(vm);
-    write_iteration_window(vm, entries, environment);
+    // SAFETY: `entries` is the window's first register (this function's contract).
+    unsafe { write_iteration_window(vm, entries, environment) };
     true
 }
 

@@ -317,7 +317,7 @@ pub(super) fn return_frame_in_lane(r: Registers, ip: Ip) -> Resumed {
 /// which the general path's [[Construct]] step owns; a call into another program returns to the
 /// caller's, as the loop's return restores it.
 fn plain_return_admitted(cx: *mut LaneContext, pending: &[PendingGeneralCall]) -> bool {
-    unsafe { (*cx).inline_calls }
+    (unsafe { (*cx).inline_calls })
     &&pending.last().is_some_and(|call| {
         matches!(call.completion, CallCompletion::Value) && call.caller_program.is_none()
     })

@@ -129,13 +129,17 @@ pub(super) unsafe fn owner_record_step(cx: *mut LaneContext, call_pc: u64) -> u6
     if unsafe { vm(cx) }.lane_stack.has_frames() {
         return unsafe { owner_step_in(cx, call_pc, record) };
     }
-    in_place_in_lane(cx, unsafe { (*cx).base.add(call_pc as usize) }, |vm, code| {
-        vm.owner_step(
-            code,
-            VarOwner::Frame(unsafe { (*cx).frame() }),
-            record.without_return(),
-            call_pc as usize + 1,
-        )
-    })
+    in_place_in_lane(
+        cx,
+        unsafe { (*cx).base.add(call_pc as usize) },
+        |vm, code| {
+            vm.owner_step(
+                code,
+                VarOwner::Frame(unsafe { (*cx).frame() }),
+                record.without_return(),
+                call_pc as usize + 1,
+            )
+        },
+    )
     .map_or(LANE_CALL_MISSED, |()| LANE_CALL_COMPLETED)
 }

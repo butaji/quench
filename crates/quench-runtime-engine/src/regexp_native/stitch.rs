@@ -12,10 +12,10 @@ use crate::compiled::wasm_stitch::{FRAME_ALIGN, RETURN_ADDRESS_BYTES};
 use crate::ext_traits::*;
 use quench_bjit::regexp::{self as codes, RegexpProgram};
 use quench_bjit::{HOLES, Row, Stencil, padded_holes};
+use quench_regexp::backtrack::Inst;
 use quench_regexp::backtrack::native::{
     NATIVE_FRAME_WORDS, NativeCode, NativeFn, NativePlan, NativeRestarts,
 };
-use quench_regexp::backtrack::Inst;
 
 #[path = "stitch/resume_rows.rs"]
 mod resume_rows;

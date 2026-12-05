@@ -44,28 +44,29 @@ pub(super) const fn generated_row_shard(op: u16, acc: u8, flag: u8) -> usize {
 /// Only constant evaluation may call this (`generated_row!`): a compiled call would name every shard's instance.
 pub(crate) const fn generated_row_handler<const OP: u16, const ACC: u8, const FLAG: u8>() -> Handler
 {
-    match generated_row_shard(OP, ACC, FLAG) {
-        0 => generated_rows_0::generated_row::<OP, ACC, FLAG>,
-        1 => generated_rows_1::generated_row::<OP, ACC, FLAG>,
-        2 => generated_rows_2::generated_row::<OP, ACC, FLAG>,
-        3 => generated_rows_3::generated_row::<OP, ACC, FLAG>,
-        4 => generated_rows_4::generated_row::<OP, ACC, FLAG>,
-        5 => generated_rows_5::generated_row::<OP, ACC, FLAG>,
-        6 => generated_rows_6::generated_row::<OP, ACC, FLAG>,
-        7 => generated_rows_7::generated_row::<OP, ACC, FLAG>,
-        8 => generated_rows_8::generated_row::<OP, ACC, FLAG>,
-        9 => generated_rows_9::generated_row::<OP, ACC, FLAG>,
-        10 => generated_rows_10::generated_row::<OP, ACC, FLAG>,
-        11 => generated_rows_11::generated_row::<OP, ACC, FLAG>,
-        12 => generated_rows_12::generated_row::<OP, ACC, FLAG>,
-        13 => generated_rows_13::generated_row::<OP, ACC, FLAG>,
-        14 => generated_rows_14::generated_row::<OP, ACC, FLAG>,
-        15 => generated_rows_15::generated_row::<OP, ACC, FLAG>,
-        16 => generated_rows_16::generated_row::<OP, ACC, FLAG>,
-        17 => generated_rows_17::generated_row::<OP, ACC, FLAG>,
-        18 => generated_rows_18::generated_row::<OP, ACC, FLAG>,
-        _ => generated_rows_19::generated_row::<OP, ACC, FLAG>,
-    }
+    let shard_rows: [Handler; GENERIC_SHARDS + NUMERIC_SHARDS] = [
+        generated_rows_0::generated_row::<OP, ACC, FLAG>,
+        generated_rows_1::generated_row::<OP, ACC, FLAG>,
+        generated_rows_2::generated_row::<OP, ACC, FLAG>,
+        generated_rows_3::generated_row::<OP, ACC, FLAG>,
+        generated_rows_4::generated_row::<OP, ACC, FLAG>,
+        generated_rows_5::generated_row::<OP, ACC, FLAG>,
+        generated_rows_6::generated_row::<OP, ACC, FLAG>,
+        generated_rows_7::generated_row::<OP, ACC, FLAG>,
+        generated_rows_8::generated_row::<OP, ACC, FLAG>,
+        generated_rows_9::generated_row::<OP, ACC, FLAG>,
+        generated_rows_10::generated_row::<OP, ACC, FLAG>,
+        generated_rows_11::generated_row::<OP, ACC, FLAG>,
+        generated_rows_12::generated_row::<OP, ACC, FLAG>,
+        generated_rows_13::generated_row::<OP, ACC, FLAG>,
+        generated_rows_14::generated_row::<OP, ACC, FLAG>,
+        generated_rows_15::generated_row::<OP, ACC, FLAG>,
+        generated_rows_16::generated_row::<OP, ACC, FLAG>,
+        generated_rows_17::generated_row::<OP, ACC, FLAG>,
+        generated_rows_18::generated_row::<OP, ACC, FLAG>,
+        generated_rows_19::generated_row::<OP, ACC, FLAG>,
+    ];
+    shard_rows[generated_row_shard(OP, ACC, FLAG)]
 }
 /// The generated rows of the `this` sites the lane trusts (`trusted_this_row`): the same body, whose frame
 /// trusts the activation's `this` as a direct object, which every lane binding of `this` checked once

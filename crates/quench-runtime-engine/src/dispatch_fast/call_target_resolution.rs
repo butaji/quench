@@ -2,6 +2,32 @@
 
 use super::*;
 
+#[path = "call_target_resolution/forms.rs"]
+mod forms;
+
+use forms::{call_forms, this_binding, window_room};
+
+/// The callee a call site resolves: its program, function and closure environment, whether its body
+/// is numeric, and whether it belongs to another program than the active one (`cross`).
+#[derive(Clone, Copy)]
+struct CallSite {
+    callee: Value,
+    program: ProgramId,
+    function: u32,
+    env: Value,
+    numeric: bool,
+    cross: bool,
+}
+
+/// The activation facts of a callee body, derived once when its target is resolved.
+#[derive(Clone, Copy)]
+struct ActivationFacts {
+    settles: bool,
+    settles_in_environment: bool,
+    environment: bool,
+    registers_only: bool,
+}
+
 #[quench_macros::ext(DispatchFastCallTargets)]
 impl Vm {
     /// `resolve_script_call_target`, deriving the callee's view at once where `now`: an
@@ -16,30 +42,24 @@ impl Vm {
     ) -> Option<ScriptCallTarget> {
         callee.heap_index()?;
         let (program, function, env) = self.user_target_in_lane(callee)?;
+        let site = CallSite {
+            callee,
+            program,
+            function,
+            env,
+            numeric: self.numeric_body(program, function),
+            cross: program != self.active_program,
+        };
         // Only plain closures' functions are known (`remember_target`): a hit needs no class or admission.
-        if program == self.active_program
+        if !site.cross
             && let Some(known) = self.lane_stack.function_target(program, function, false)
         {
-            let target = self.closure_target(code, program, callee, env, known)?;
-            self.lane_stack
-                .remember_script_target(target, self.heap_reads().memory_policy());
-            return Some(target);
+            return self.closure_target_of(code, site, known);
         }
-        let numeric = self.numeric_body(program, function);
         // A callee of another program runs its own residual, which the program store keeps
         // alive with the program for the lane run; a closure of a program the lane admits,
         // plain or numeric, activates across programs.
-        let cross = program != self.active_program;
-        let code: &ResidualProgram = if cross {
-            // SAFETY: as above; no program is installed or retired while a call resolves.
-            let callee_code = unsafe { &*std::ptr::from_ref(self.programs.residual(program)?) };
-            if !self.admits_in_lane(program, callee_code) {
-                return None;
-            }
-            callee_code
-        } else {
-            code
-        };
+        let code = self.callee_code(code, site)?;
         // The JavaScript tier enters a frameless activation at its prologue as it enters a
         // frame (`tier_prologue_in_lane`), so a function it may claim is cached like any other.
         if function == quench_runtime::vm::ROOT_FUNCTION_ID {
@@ -47,53 +67,125 @@ impl Vm {
         }
         // A numeric body's target differs from its plain closures' (below), so only plain
         // closures share their function's.
-        if !numeric && let Some(known) = self.lane_stack.function_target(program, function, cross) {
-            let target = self.closure_target(code, program, callee, env, known)?;
-            let policy = self.heap_reads().memory_policy();
-            if cross {
-                self.lane_stack.remember_cross_target(target, policy);
-            } else {
-                self.lane_stack.remember_script_target(target, policy);
-            }
-            return Some(target);
+        if !site.numeric
+            && let Some(known) = self
+                .lane_stack
+                .function_target(program, function, site.cross)
+        {
+            return self.closure_target_of(code, site, known);
         }
-        if !(if now {
+        if !self.call_admitted_in_lane(now, program, function) {
+            return None;
+        }
+        self.resolve_body_target(code, site)
+    }
+
+    /// Whether a call of `function` of `program` may (or, where `now`, must) derive its view.
+    fn call_admitted_in_lane(&self, now: bool, program: ProgramId, function: u32) -> bool {
+        if now {
             self.call_derives_in_lane(program, function, true)
         } else {
             self.call_may_derive_in_lane(program, function)
-        }) {
-            return None;
         }
-        let body = code.function_get(function as usize)?;
+    }
+
+    /// The callee's code: the active program's, or for a `cross` callee its own residual, which
+    /// the lane admits (`admits_in_lane`).
+    fn callee_code<'c>(
+        &self,
+        code: &'c ResidualProgram,
+        site: CallSite,
+    ) -> Option<&'c ResidualProgram> {
+        if !site.cross {
+            return Some(code);
+        }
+        // SAFETY: no program is installed or retired while a call resolves, so the residual lives
+        // through the lane run.
+        let callee_code = unsafe { &*std::ptr::from_ref(self.programs.residual(site.program)?) };
+        self.admits_in_lane(site.program, callee_code)
+            .then_some(callee_code)
+    }
+
+    /// Relink a `known` target of the callee's function to this closure's environment, and record
+    /// it in the set its program's calls read (`cross` or the active program's).
+    fn closure_target_of(
+        &mut self,
+        code: &ResidualProgram,
+        site: CallSite,
+        known: ScriptCallTarget,
+    ) -> Option<ScriptCallTarget> {
+        let target = self.closure_target(code, site.program, site.callee, site.env, known)?;
+        let policy = self.heap_reads().memory_policy();
+        if site.cross {
+            self.lane_stack.remember_cross_target(target, policy);
+        } else {
+            self.lane_stack.remember_script_target(target, policy);
+        }
+        Some(target)
+    }
+
+    /// Resolve the target of a callee body that the lane may run: a frame target when the body
+    /// needs one, else its activation with its view.
+    fn resolve_body_target(
+        &mut self,
+        code: &ResidualProgram,
+        site: CallSite,
+    ) -> Option<ScriptCallTarget> {
+        let body = code.function_get(site.function as usize)?;
         let plan = body.call_plan(code);
         // An arrow binds the `this` of its environment, found once here: one still
         // uninitialized (before `super()`) leaves its calls to the general path, uncached.
-        let lexical_this = if body.is_arrow {
-            let this = self.captured_lexical_this(env);
-            if this.is_some_and(Value::is_deleted) {
-                return None;
-            }
-            Some(this)
-        } else {
-            None
+        let lexical_this = self.lexical_this_of(body, site.env)?;
+        let facts = self.activation_facts(body, &plan, site);
+        let Some(view) = self.body_view(body, site, facts) else {
+            // The function needs a frame, which the target records so its calls take one
+            // without resolving it again.
+            return Some(self.frame_target(site));
         };
-        // A numeric body's own frame constructs nothing in place
-        // (`LaneContext::script_constructs`), which its activation would inherit from the
-        // caller, so only one that constructs nothing runs frameless; its other records are
-        // the lane's, with or without a frame.
-        // An environment body runs in an environment activation where every local and
-        // closure record of its view reads one (`LaneView::environment_window`).
-        // A settling call is a plain call of the running program, under a host that observes no
-        // promise lifecycle; an async body whose locals and closures ride a window settles from
-        // an environment activation (`settles_in_environment`).
+        let tier_may_claim = self.js_tier_may_claim(code, site.program, site.function);
+        let shape = self.target_body_shape(code, body, view, tier_may_claim, facts.environment);
+        self.claim_tier_prologue(view, body, &plan, site, shape, facts, tier_may_claim);
+        let target =
+            self.activated_target(code, body, &plan, site, view, shape, facts, lexical_this)?;
+        self.remember_target(target, site.numeric, site.cross);
+        Some(target)
+    }
+
+    /// The lexical `this` of an arrow body, read from its environment (`Some(None)` for a body that
+    /// binds its own); `None` when that `this` is still uninitialized (before `super()`).
+    fn lexical_this_of(
+        &self,
+        body: &quench_runtime::bytecode::Function,
+        env: Value,
+    ) -> Option<Option<Option<Value>>> {
+        if !body.is_arrow {
+            return Some(None);
+        }
+        let this = self.captured_lexical_this(env);
+        if this.is_some_and(Value::is_deleted) {
+            return None;
+        }
+        Some(Some(this))
+    }
+
+    /// The activation facts of `body` at `site`: whether its calls settle, and whether its
+    /// activation runs in an environment window (`LaneView::environment_window`).
+    ///
+    /// A numeric body's own frame constructs nothing in place (`LaneContext::script_constructs`),
+    /// which its activation would inherit from the caller, so only one that constructs nothing runs
+    /// frameless. An environment body runs in an environment activation where every local and closure
+    /// record of its view reads one. A settling call is a plain call of the running program, under a
+    /// host that observes no promise lifecycle; an async body whose locals and closures ride a window
+    /// settles from an environment activation (`settles_in_environment`).
+    fn activation_facts(
+        &self,
+        body: &quench_runtime::bytecode::Function,
+        plan: &quench_runtime::bytecode::CallPlan,
+        site: CallSite,
+    ) -> ActivationFacts {
         let (may_settle, settles_in_environment) =
-            self.settling_calls(body, &plan, cross || numeric);
-        let environment = !plan.registers_only
-            && (plan.environment_activation || settles_in_environment)
-            && !numeric
-            && self
-                .view_any_in_lane(program, function)
-                .is_some_and(|view| unsafe { &*view }.environment_window.is_some());
+            self.settling_calls(body, plan, site.cross || site.numeric);
+        let environment = self.environment_activation(plan, site, settles_in_environment);
         let settles_in_environment = settles_in_environment && environment;
         // A non-suspending async body of the running program activates for its plain calls,
         // whose promise its return settles (`CallEntry::Settles`); across programs, or under a
@@ -101,9 +193,40 @@ impl Vm {
         let settles = (plan.settles_in_loop || settles_in_environment) && may_settle;
         // A non-suspending async body runs in registers only as a settling activation.
         let registers_only = plan.registers_only && (settles || !plan.settles_in_loop);
-        // Across programs a construction leaves its calls a frame.
-        let view = if !(registers_only || environment)
-            || numeric
+        ActivationFacts {
+            settles,
+            settles_in_environment,
+            environment,
+            registers_only,
+        }
+    }
+
+    /// Whether a body of `site` activates in an environment window: its view has one, and it is not
+    /// numeric.
+    fn environment_activation(
+        &self,
+        plan: &quench_runtime::bytecode::CallPlan,
+        site: CallSite,
+        settles_in_environment: bool,
+    ) -> bool {
+        !plan.registers_only
+            && (plan.environment_activation || settles_in_environment)
+            && !site.numeric
+            && self
+                .view_any_in_lane(site.program, site.function)
+                .is_some_and(|view| unsafe { &*view }.environment_window.is_some())
+    }
+
+    /// The view a callee body activates with, where it takes one. Across programs a construction
+    /// leaves its calls a frame.
+    fn body_view(
+        &self,
+        body: &quench_runtime::bytecode::Function,
+        site: CallSite,
+        facts: ActivationFacts,
+    ) -> Option<*const LaneView> {
+        if !(facts.registers_only || facts.environment)
+            || site.numeric
                 && body
                     .code
                     .iter()
@@ -111,25 +234,35 @@ impl Vm {
         {
             None
         } else {
-            self.view_any_in_lane(program, function)
+            self.view_any_in_lane(site.program, site.function)
+        }
+    }
+
+    /// The frame target of a callee that needs a frame, recorded so its calls take one.
+    fn frame_target(&mut self, site: CallSite) -> ScriptCallTarget {
+        let target = ScriptCallTarget {
+            callee: site.callee,
+            admission: self.lane_stack.target_admission(site.program),
+            function: site.function,
+            env: site.env,
+            entry: CallEntry::Frame,
+            ..EMPTY_SCRIPT_CALL_TARGET
         };
-        let Some(view) = view else {
-            // The function needs a frame, which the target records so its calls take one
-            // without resolving it again.
-            let target = ScriptCallTarget {
-                callee,
-                admission: self.lane_stack.target_admission(program),
-                function,
-                env,
-                entry: CallEntry::Frame,
-                ..EMPTY_SCRIPT_CALL_TARGET
-            };
-            self.remember_target(target, numeric, cross);
-            return Some(target);
-        };
-        let tier_may_claim = self.js_tier_may_claim(code, program, function);
+        self.remember_target(target, site.numeric, site.cross);
+        target
+    }
+
+    /// The body shape of a view's target, derived once per view (`TargetBody`).
+    fn target_body_shape(
+        &self,
+        code: &ResidualProgram,
+        body: &quench_runtime::bytecode::Function,
+        view: *const LaneView,
+        tier_may_claim: bool,
+        environment: bool,
+    ) -> TargetBody {
         // SAFETY: the program store keeps a derived view alive with its program.
-        let shape = *unsafe { &*view }.target_body.get_or_init(|| {
+        *unsafe { &*view }.target_body.get_or_init(|| {
             let constructs = Self::inline_constructible(body);
             // A class constructor's calls throw on the general path, so they take a
             // frame; only its constructions activate frameless (`script_construct_miss`).
@@ -155,11 +288,23 @@ impl Vm {
                     // SAFETY: the program store keeps a derived view alive with its program.
                     .inspect(|&form| unsafe { &*view }.specialize_leaf_returns(form)),
             }
-        });
-        // An environment activation (`environment`, whose view has a window layout) claims as any other: its body
-        // reads its locals through the window (`window_bodies::body_locals`).
-        if !settles
-            && self.claims_across(cross)
+        })
+    }
+
+    /// Claim the view's body for the tier prologue where the tier may run it.
+    #[allow(clippy::too_many_arguments)]
+    fn claim_tier_prologue(
+        &self,
+        view: *const LaneView,
+        body: &quench_runtime::bytecode::Function,
+        plan: &quench_runtime::bytecode::CallPlan,
+        site: CallSite,
+        shape: TargetBody,
+        facts: ActivationFacts,
+        tier_may_claim: bool,
+    ) {
+        if !facts.settles
+            && self.claims_across(site.cross)
             && !body.rest
             // A `keeps_arguments` target activates in the keeping form, whose window no body
             // run reads yet: its rows lower (`ArgumentsLength`, `ArgumentGet`), the entry does
@@ -173,84 +318,79 @@ impl Vm {
             // SAFETY: the program store keeps a derived view alive with its program.
             unsafe { &*view }.claim_for_tier(
                 tier_prologue_row(),
-                function,
+                site.function,
                 body.params,
                 !body.is_arrow,
             );
         }
-        let capture = self.target_capture(code, program, env);
-        let target = ScriptCallTarget {
-            callee,
-            admission: self.lane_stack.target_admission(program),
-            function,
-            env,
+    }
+
+    /// The target of a callee body that activates with `view`: its calling shape, frame
+    /// requirements and capture slots.
+    #[allow(clippy::too_many_arguments)]
+    fn activated_target(
+        &mut self,
+        code: &ResidualProgram,
+        body: &quench_runtime::bytecode::Function,
+        plan: &quench_runtime::bytecode::CallPlan,
+        site: CallSite,
+        view: *const LaneView,
+        shape: TargetBody,
+        facts: ActivationFacts,
+        lexical_this: Option<Option<Value>>,
+    ) -> Option<ScriptCallTarget> {
+        let capture = self.target_capture(code, site.program, site.env);
+        Some(ScriptCallTarget {
+            callee: site.callee,
+            admission: self.lane_stack.target_admission(site.program),
+            function: site.function,
+            env: site.env,
             view,
             registers: body.registers,
-            // An environment activation's window also holds its environment, its locals and
-            // the values passed, at most one per parameter.
-            room: u16::try_from(fill_room::<SCRIPT_FILL_BLOCK>(
-                usize::from(body.registers)
-                    + if environment {
-                        usize::from(WINDOW_LOCALS)
-                            + usize::from(body.locals)
-                            + usize::from(body.params)
-                    } else {
-                        0
-                    },
-            ))
-            .ok()?,
+            room: window_room(body, facts.environment)?,
             params: body.params,
-            this_binding: match lexical_this {
-                Some(Some(_)) => ThisBinding::Lexical,
-                Some(None) => ThisBinding::CallerReceiver,
-                None if body.strict => ThisBinding::Strict,
-                None => ThisBinding::Sloppy,
-            },
-            lexical_this: match lexical_this {
-                Some(this) => this.unwrap_or(Value::UNDEFINED),
-                None if body.strict => Value::UNDEFINED,
-                None => self.realm.globals,
-            },
-            // A construction activates in place (`activate_in_lane`), which gathers no rest, and
-            // completes across programs as a call does (`Completion::CrossConstructs`); a
-            // forwarding one runs its program's keeping construction
-            // (`construct_keeping_activation_in_lane`), which another program's caller does not.
-            // An environment activation's window has no record to hold the `new.target` an arrow reads.
-            forms: u8::from(
-                shape.constructs
-                    && !(environment && body.activation_bindings_observable(code))
-                    && !settles
-                    && !body.rest
-                    && !(cross && plan.keeps_arguments),
-            ) * TARGET_CONSTRUCTS
-                | u8::from(shape.initializes && !environment && !settles && !cross && !body.rest)
-                    * TARGET_INITIALIZES
-                | u8::from(
-                    body.rest
-                        && (plan.keeps_arguments
-                            || plan.legacy_reflection
-                            || (lexical_this.is_none() && !body.strict)),
-                ) * TARGET_GATHERS_KEEPING
-                | u8::from(body.rest_view()) * TARGET_REST_VIEW
-                | u8::from(
-                    lexical_this.is_some() && body.arrow_reads_implicit_bindings(code, function),
-                ) * TARGET_READS_IMPLICIT
-                | u8::from(settles_in_environment) * TARGET_SETTLES_IN_ENVIRONMENT,
+            this_binding: this_binding(lexical_this, body.strict),
+            lexical_this: self.lexical_value(lexical_this, body.strict),
+            forms: call_forms(code, body, plan, site, shape, facts, lexical_this),
             fill: u8::try_from(code.entry_fill(body)).unwrap_or(u8::MAX),
             // A read target answers its call through the callee's own field sites, which
             // only its program's caches index.
-            entry: target_entry(body, &plan, &shape, (settles, environment, cross)),
+            entry: target_entry(
+                body,
+                plan,
+                &shape,
+                (facts.settles, facts.environment, site.cross),
+            ),
             capture,
-            forwarded_method: match (plan.forwards_arguments && shape.constructs)
-                .then(|| body.forwarded_this_method(&code.constants))
-                .flatten()
-            {
-                Some(method) => self.lane_stack.forwarded_method_index(method),
-                None => NO_FORWARDED_METHOD,
-            },
-        };
-        self.remember_target(target, numeric, cross);
-        Some(target)
+            forwarded_method: self.forwarded_method(code, body, plan, shape),
+        })
+    }
+
+    /// The `this` value a target's calls bind: the lexical one of an arrow, else undefined when
+    /// strict, else the realm's global object.
+    fn lexical_value(&self, lexical_this: Option<Option<Value>>, strict: bool) -> Value {
+        match lexical_this {
+            Some(this) => this.unwrap_or(Value::UNDEFINED),
+            None if strict => Value::UNDEFINED,
+            None => self.realm.globals,
+        }
+    }
+
+    /// The index of a body's forwarded `this` method, or `NO_FORWARDED_METHOD`.
+    fn forwarded_method(
+        &mut self,
+        code: &ResidualProgram,
+        body: &quench_runtime::bytecode::Function,
+        plan: &quench_runtime::bytecode::CallPlan,
+        shape: TargetBody,
+    ) -> u16 {
+        match (plan.forwards_arguments && shape.constructs)
+            .then(|| body.forwarded_this_method(&code.constants))
+            .flatten()
+        {
+            Some(method) => self.lane_stack.forwarded_method_index(method),
+            None => NO_FORWARDED_METHOD,
+        }
     }
 
     /// Whether a callee of another program (where `cross`) may take the tier prologue: a lane
@@ -286,9 +426,8 @@ impl Vm {
         program: ProgramId,
         env: Value,
     ) -> *const usize {
-        // A frameless activation's function has no environment of its own: its depth-0
-        // captures are the closure environment's dense slots (`Vm::environment_capture_slots`),
-        // read here with the facts the store tag needs from the same cell.
+        // A frameless activation's function has no environment of its own: its depth-0 captures
+        // are the closure environment's dense slots (`Vm::environment_capture_slots`).
         let Some(quench_runtime::tier_surface::EnvironmentRecord {
             function,
             slots,
@@ -299,8 +438,7 @@ impl Vm {
             return std::ptr::null();
         };
         // A root environment's slot may project a global var, a global lexical binding or an
-        // import, which reads go through; one whose every slot is the binding (a strict
-        // eval's) is read as any other.
+        // import, which reads go through; a strict eval's bindings are read as any other.
         if *function == u32::MAX
             || (*function == quench_runtime::vm::ROOT_FUNCTION_ID
                 && (scope.program() != Some(program.raw())
