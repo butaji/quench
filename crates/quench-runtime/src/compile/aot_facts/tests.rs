@@ -121,3 +121,10 @@ fn a_field_takes_the_type_of_the_argument_its_constructor_is_called_with() {
         .expect("the field name") as u32;
     assert_eq!(facts.field_type(v), crate::typed_ir::Type::INT32);
 }
+
+#[test]
+fn zz_probe_aot_world() {
+    let program = program("function f() { return 1; } function g() { return f(); } g();");
+    eprintln!("WORLD {:?}", super::world(&program));
+    eprintln!("{}", program.disassemble());
+}
