@@ -62,17 +62,26 @@ impl Vm {
             }
             return Some(attributes.writable);
         }
-        if self.symbol_write_proofs.proof_cell(proto, key).is_none() {
-            let guard = self.add_prototype_guard(object, symbol)?;
-            // Marking a link that was no prototype yet changes no layout, so the guard holds
-            // under the cell made after it.
-            if let Some(cell) = self.chain_cell(proto, guard.depth) {
-                self.symbol_write_proofs.record(proto, key, cell);
-            }
-        }
+        self.prove_symbol_add(object, proto, key)?;
         self.create_shape_data_property(object, symbol, value, DEFAULT_DATA_ATTRIBUTES)
             .ok()?;
         Some(true)
+    }
+
+    /// Proves that an add of the symbol `key` to `object`, whose prototype is `proto`, meets no
+    /// accessor or read-only property on the chain (`symbol_write_proofs`); `None` where the
+    /// prototype guard cannot be made.
+    fn prove_symbol_add(&mut self, object: Value, proto: Value, key: Value) -> Option<()> {
+        if self.symbol_write_proofs.proof_cell(proto, key).is_some() {
+            return Some(());
+        }
+        let guard = self.add_prototype_guard(object, PropertyKey::symbol(key))?;
+        // Marking a link that was no prototype yet changes no layout, so the guard holds
+        // under the cell made after it.
+        if let Some(cell) = self.chain_cell(proto, guard.depth) {
+            self.symbol_write_proofs.record(proto, key, cell);
+        }
+        Some(())
     }
 
     /// `object[key] = value` for a symbol `key` that `set_plain_symbol_property` completes as
@@ -155,50 +164,61 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> bool {
-        use super::super::symbol_write_proof::SymbolWriteStep;
         let before = self.heap.ordinary_object(object).map(Object::shape);
         if !self.try_plain_symbol_set(object, key, value) {
             return false;
         }
-        let (Some(before), Some(data)) = (before, self.heap.ordinary_object(object)) else {
-            return true;
-        };
+        if let Some(before) = before
+            && let Some((step, cell)) = self.symbol_write_step(object, before, key)
+        {
+            self.symbol_write_proofs
+                .record_site_step(site, before, key, cell, step);
+        }
+        true
+    }
+
+    /// The step `try_site_symbol_set` records for `key` written to `object`, which had shape
+    /// `before` and holds the write now: the store of a writable own data slot, or the add a
+    /// write proof admits. `None` where the receiver is not an extensible ordinary object of
+    /// non-dictionary shapes, or no step is proved.
+    fn symbol_write_step(
+        &mut self,
+        object: Value,
+        before: u32,
+        key: Value,
+    ) -> Option<(super::super::symbol_write_proof::SymbolWriteStep, crate::heap::ChainCell)> {
+        use super::super::symbol_write_proof::SymbolWriteStep;
+        let data = self.heap.ordinary_object(object)?;
         let (after, prototype) = (data.shape(), data.proto());
         if !data.is_extensible()
             || self.shape_is_dictionary(before)
             || self.shape_is_dictionary(after)
         {
-            return true;
+            return None;
         }
-        let (step, cell) = if after == before {
-            let Some(slot) = self.property_shape_slot(before, PropertyKey::symbol(key)) else {
-                return true;
-            };
-            let writable = self
-                .slot_attributes(data, slot)
-                .is_some_and(|attributes| !attributes.accessor && attributes.writable);
-            if !writable {
-                return true;
-            }
-            // An own slot reads no prototype: the cell of no chain.
-            let Some(cell) = self.chain_cell(prototype, 0) else {
-                return true;
-            };
-            (SymbolWriteStep::Replace(slot as u32), cell)
-        } else if let Some(cell) = self.symbol_write_proofs.proof_cell(prototype, key) {
-            (
+        if after != before {
+            let cell = self.symbol_write_proofs.proof_cell(prototype, key)?;
+            return Some((
                 SymbolWriteStep::Add {
                     prototype,
                     target: after,
                 },
                 cell,
-            )
-        } else {
-            return true;
-        };
-        self.symbol_write_proofs
-            .record_site_step(site, before, key, cell, step);
-        true
+            ));
+        }
+        let slot = self.property_shape_slot(before, PropertyKey::symbol(key))?;
+        if !self.writable_own_data_slot(data, slot) {
+            return None;
+        }
+        // An own slot reads no prototype: the cell of no chain.
+        let cell = self.chain_cell(prototype, 0)?;
+        Some((SymbolWriteStep::Replace(slot as u32), cell))
+    }
+
+    /// Whether `slot` of `data` is an own data property a store may overwrite.
+    fn writable_own_data_slot(&self, data: &Object, slot: usize) -> bool {
+        self.slot_attributes(data, slot)
+            .is_some_and(|attributes| !attributes.accessor && attributes.writable)
     }
 
     #[quench_macros::test_visible]
@@ -221,6 +241,19 @@ impl Vm {
         {
             return Ok(succeeded);
         }
+        self.set_symbol_rooted(p, target, key, value, receiver)
+    }
+
+    /// The chain and receiver steps of `set_symbol_property_with_receiver`, with its operands
+    /// rooted while the chain's setters and Proxy traps run.
+    fn set_symbol_rooted(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        key: Value,
+        value: Value,
+        receiver: Value,
+    ) -> Result<bool, JsError> {
         let target_root = self.heap.root(target);
         let key_root = self.heap.root(key);
         let value_root = self.heap.root(value);
@@ -313,12 +346,9 @@ impl Vm {
     ) -> Result<Option<bool>, JsError> {
         let mut current = target;
         loop {
-            if let Some((target, handler)) = self.proxy_parts(current) {
-                let receiver = self.heap.root_value(receiver_root).unwrap();
-                let key = PropertyKey::symbol(self.heap.root_value(key_root).unwrap());
-                let value = self.heap.root_value(value_root).unwrap();
+            if let Some(parts) = self.proxy_parts(current) {
                 return self
-                    .proxy_set(p, target, handler, receiver, key, value)
+                    .set_symbol_through_proxy(p, parts, key_root, value_root, receiver_root)
                     .map(Some);
             }
             // A symbol key on a non-Proxy object: the own property's value and
@@ -339,6 +369,22 @@ impl Vm {
                 return Ok(None);
             }
         }
+    }
+
+    /// `[[Set]]` of a symbol through a Proxy `(target, handler)`, with the rooted key, value and
+    /// receiver.
+    fn set_symbol_through_proxy(
+        &mut self,
+        p: &ResidualProgram,
+        (target, handler): (Value, Value),
+        key_root: crate::heap::RootId,
+        value_root: crate::heap::RootId,
+        receiver_root: crate::heap::RootId,
+    ) -> Result<bool, JsError> {
+        let receiver = self.heap.root_value(receiver_root).unwrap();
+        let key = PropertyKey::symbol(self.heap.root_value(key_root).unwrap());
+        let value = self.heap.root_value(value_root).unwrap();
+        self.proxy_set(p, target, handler, receiver, key, value)
     }
 
     /// Calls the setter of an accessor a symbol `[[Set]]` met, with the receiver and the value;

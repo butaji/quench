@@ -20,34 +20,7 @@ impl JitTierManager {
         let Some(state) = self.js_mut(function) else {
             return self.first_js_entry(function, numeric, first_entry_candidate, full, can_track);
         };
-        match state {
-            JsTierState::Hot {
-                observations,
-                numeric: numeric_entries,
-            } => {
-                let (next, step) = hot_js_entry(
-                    tiers,
-                    observations,
-                    numeric_entries,
-                    numeric,
-                    first_entry_candidate,
-                    full,
-                );
-                if let Some(next) = next {
-                    *state = next;
-                }
-                step
-            }
-            JsTierState::PromotionPending if full => {
-                *state = JsTierState::Unsupported;
-                JsEntryStep::Count
-            }
-            JsTierState::PromotionPending if numeric => JsEntryStep::Compile,
-            JsTierState::PromotionPending
-            | JsTierState::Rejected { .. }
-            | JsTierState::Unsupported
-            | JsTierState::Compiled(_) => JsEntryStep::Count,
-        }
+        step_js_entry(state, tiers, numeric, first_entry_candidate, full)
     }
 
     /// The step of a function's first entry, which makes its tier record (`can_track`): a
@@ -82,6 +55,46 @@ impl JitTierManager {
         let inserted = self.js_insert(function, initial);
         debug_assert!(inserted);
         step
+    }
+}
+
+/// The step of an entry into a function whose tier record is `state`, and the transition it
+/// takes: a `Hot` record observes the entry (`hot_js_entry`), a pending promotion is compiled or
+/// given up, and the other states only count the entry.
+fn step_js_entry(
+    state: &mut JsTierState,
+    tiers: &Tiers,
+    numeric: bool,
+    first_entry_candidate: bool,
+    full: bool,
+) -> JsEntryStep {
+    match state {
+        JsTierState::Hot {
+            observations,
+            numeric: numeric_entries,
+        } => {
+            let (next, step) = hot_js_entry(
+                tiers,
+                observations,
+                numeric_entries,
+                numeric,
+                first_entry_candidate,
+                full,
+            );
+            if let Some(next) = next {
+                *state = next;
+            }
+            step
+        }
+        JsTierState::PromotionPending if full => {
+            *state = JsTierState::Unsupported;
+            JsEntryStep::Count
+        }
+        JsTierState::PromotionPending if numeric => JsEntryStep::Compile,
+        JsTierState::PromotionPending
+        | JsTierState::Rejected { .. }
+        | JsTierState::Unsupported
+        | JsTierState::Compiled(_) => JsEntryStep::Count,
     }
 }
 

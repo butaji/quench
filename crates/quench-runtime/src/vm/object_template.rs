@@ -104,15 +104,7 @@ impl Vm {
         let mut nodes = Vec::new();
         let mut seen = Vec::new();
         self.template_node(template, witness, &slots, &mut nodes, &mut seen)?;
-        let mut layouts: Vec<TemplateLayout> = Vec::new();
-        for node in &nodes {
-            self.guard_template_chain(node.prototype, &mut layouts)?;
-        }
-        let captured = self.capture_template_probes(probes, &mut layouts)?;
-        // Watched prototypes retire their cells on any change to their layout.
-        for layout in &layouts {
-            self.heap.mark_prototype(layout.object);
-        }
+        let (layouts, captured) = self.guard_template_graph(&nodes, probes)?;
         let layouts_proved = self
             .template_layouts_cell(&layouts)
             .map(std::cell::Cell::new);
@@ -127,6 +119,26 @@ impl Vm {
             _roots: roots,
         });
         Some(id)
+    }
+
+    /// The layouts the graph's objects' chains and the probes' holders guard, with the probes'
+    /// captured reads. Each guarded prototype is marked, so a change to its layout retires the
+    /// template's cell.
+    fn guard_template_graph(
+        &mut self,
+        nodes: &[TemplateNode],
+        probes: &[(Value, Value)],
+    ) -> Option<(Vec<TemplateLayout>, Vec<TemplateProbe>)> {
+        let mut layouts: Vec<TemplateLayout> = Vec::new();
+        for node in nodes {
+            self.guard_template_chain(node.prototype, &mut layouts)?;
+        }
+        let captured = self.capture_template_probes(probes, &mut layouts)?;
+        // Watched prototypes retire their cells on any change to their layout.
+        for layout in &layouts {
+            self.heap.mark_prototype(layout.object);
+        }
+        Some((layouts, captured))
     }
 
     /// The slot of each own data property of `template` that `parameters` names, in order.
@@ -217,33 +229,50 @@ impl Vm {
         let mut copies: SmallVec<[Value; INLINE_COPIES]> = SmallVec::new();
         let mut values: SmallVec<[Value; INLINE_SLOTS]> = SmallVec::new();
         for index in 0..self.object_templates[id as usize].nodes.len() {
-            let node = &self.object_templates[id as usize].nodes[index];
-            let copy = if node.array {
-                let prototype = node.prototype;
-                self.new_array_with_prototype(Vec::new(), prototype)
-            } else {
-                // A captured object's shape is its own: its id is renumbered with the others.
-                let (prototype, shape) = (node.prototype, self.heap.object(node.source)?.shape());
-                values.clear();
-                values.extend_from_slice(&node.values);
-                for &(slot, child) in &node.fresh {
-                    values[slot as usize] = copies[child as usize];
-                }
-                if index == root {
-                    for (&slot, &argument) in self.object_templates[id as usize]
-                        .parameters
-                        .iter()
-                        .zip(arguments)
-                    {
-                        values[slot as usize] = argument;
-                    }
-                }
-                self.heap
-                    .alloc_object_with_properties(prototype, shape, &values)
-            };
+            let copy =
+                self.copy_template_node(id, index, root, arguments, &copies, &mut values)?;
             copies.push(copy);
         }
         copies.last().copied()
+    }
+
+    /// The copy of node `index` of template `id`: a new empty array, or the node's values with
+    /// its fresh children's copies (`copies`) in their slots and, for the `root`, `arguments` in
+    /// the parameters. `values` is the scratch buffer every node's copy reuses.
+    fn copy_template_node(
+        &mut self,
+        id: ObjectTemplateId,
+        index: usize,
+        root: usize,
+        arguments: &[Value],
+        copies: &[Value],
+        values: &mut SmallVec<[Value; INLINE_SLOTS]>,
+    ) -> Option<Value> {
+        let node = &self.object_templates[id as usize].nodes[index];
+        if node.array {
+            let prototype = node.prototype;
+            return Some(self.new_array_with_prototype(Vec::new(), prototype));
+        }
+        // A captured object's shape is its own: its id is renumbered with the others.
+        let (prototype, shape) = (node.prototype, self.heap.object(node.source)?.shape());
+        values.clear();
+        values.extend_from_slice(&node.values);
+        for &(slot, child) in &node.fresh {
+            values[slot as usize] = copies[child as usize];
+        }
+        if index == root {
+            for (&slot, &argument) in self.object_templates[id as usize]
+                .parameters
+                .iter()
+                .zip(arguments)
+            {
+                values[slot as usize] = argument;
+            }
+        }
+        Some(
+            self.heap
+                .alloc_object_with_properties(prototype, shape, values),
+        )
     }
 
     /// Renumbers the shapes templates guard as shape compaction renumbers every live one.

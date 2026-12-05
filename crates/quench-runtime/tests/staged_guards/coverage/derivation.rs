@@ -1,0 +1,167 @@
+//! The derivation debt of the tree: each place a tier decides an opcode's meaning outside its staged
+//! row, per (file, token), held by the shrink-only ledger `staged/derivation_debt.txt`.
+
+use super::debt_files::{debt_exempt, under_debt_file, undecoding_staged_files, DEBT_FILES};
+use super::decisions::count_decisions;
+use super::opcode_lists::count_staged_opcode_lists;
+use super::scan::{is_test_file, production_code, relative_name, src_root};
+use super::vocabulary::vocabulary;
+use super::*;
+use quench_runtime::bytecode::Op;
+use std::path::{Path, PathBuf};
+
+const DEBT_FILE: &str = include_str!("../../../src/staged/derivation_debt.txt");
+
+/// The derivation debt of the tree, per (file, token).
+fn derivation_debt() -> DebtMap {
+    let root = src_root();
+    let words = vocabulary();
+    let mut debt = BTreeMap::new();
+    for file in debt_source_files(&root) {
+        if !file.ends_with(".rs") || is_test_file(&file) {
+            continue;
+        }
+        let source = std::fs::read_to_string(root.join(&file)).unwrap();
+        count_decisions(production_code(&source), &file, &words, &mut debt);
+    }
+    count_staged_opcode_lists(&root, &words, &mut debt);
+    unstaged_opcode_debt(&mut debt);
+    debt
+}
+
+/// The source files the scan reads: the walk of each debt root, the debt files, and the staged
+/// files that name opcodes without decoding them.
+fn debt_source_files(root: &Path) -> BTreeSet<String> {
+    let mut pending: Vec<PathBuf> = crate::debt_scope::debt_roots(root)
+        .iter()
+        .map(|directory| root.join(directory))
+        .collect();
+    // Keyed by path relative to `src`, so a file both walked and listed in `DEBT_FILES` counts once.
+    let mut files: BTreeSet<String> = DEBT_FILES.iter().map(|file| file.to_string()).collect();
+    while let Some(directory) = pending.pop() {
+        // A crate's top-level source file (`build.rs`) is a root of its own.
+        if directory.is_file() {
+            files.insert(relative_name(root, &directory));
+            continue;
+        }
+        // A missing root is a moved tree: the scan must fail there, not read nothing.
+        let entries = std::fs::read_dir(&directory).unwrap_or_else(|error| {
+            panic!("derivation debt root {}: {error}", directory.display())
+        });
+        for entry in entries.map(Result::unwrap) {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            let file = relative_name(root, &path);
+            if !debt_exempt(&file) || under_debt_file(&file) {
+                files.insert(file);
+            }
+        }
+    }
+    files.extend(undecoding_staged_files(root));
+    files
+}
+
+/// Opcodes with no staged row: a JS opcode the catalog gives no staged decoder, a Wasm opcode no
+/// `wasm_step::Step` describes. An op the catalog marks `NO_STEP` has no meaning to derive: the wide
+/// prefix (`Wide`) is never dispatched, and `Nop` does nothing.
+fn unstaged_opcode_debt(debt: &mut DebtMap) {
+    for index in 0..Op::COUNT {
+        let op = Op::from_index(index).unwrap();
+        if !quench_runtime::staged::op_has_row(op) {
+            debt.insert(
+                ("<catalog>".to_owned(), format!("unstaged:{}", Op::NAMES[index])),
+                1,
+            );
+        }
+    }
+}
+
+/// The ledger text of `debt`: a header, the total, then one `file token count` line per entry.
+fn render_debt(debt: &DebtMap) -> String {
+    let total: usize = debt.values().sum();
+    let mut out = format!(
+        "# Derivation debt: each place a tier decides an opcode's meaning outside its staged row\n\
+        # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are\n\
+        # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.\n\
+        # total {total}\n"
+    );
+    for ((file, token), count) in debt {
+        out.push_str(&format!("{file} {token} {count}\n"));
+    }
+    out
+}
+
+/// Rewrites the ledger `staged/derivation_debt.txt` with `debt`.
+fn write_debt(debt: &DebtMap) {
+    std::fs::write(
+        src_root().join("staged/derivation_debt.txt"),
+        render_debt(debt),
+    )
+    .unwrap();
+}
+
+/// The entries of a ledger text: `file token count` lines, with `#` lines as comments.
+fn parse_debt(text: &str) -> DebtMap {
+    text.lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .map(|line| {
+            let mut fields = line.split(' ');
+            let (file, token, count) = (
+                fields.next().unwrap(),
+                fields.next().unwrap(),
+                fields.next().unwrap(),
+            );
+            ((file.to_owned(), token.to_owned()), count.parse().unwrap())
+        })
+        .collect()
+}
+
+/// The lines of `found` whose count exceeds its allowance in `allowed`, with both counts.
+fn grown_debt_lines(found: &DebtMap, allowed: &DebtMap) -> Vec<String> {
+    found
+        .iter()
+        .filter(|(key, count)| **count > allowed.get(*key).copied().unwrap_or(0))
+        .map(|((file, token), count)| {
+            format!(
+                "{file} {token}: {count} (allowed {})",
+                allowed
+                    .get(&(file.clone(), token.clone()))
+                    .copied()
+                    .unwrap_or(0)
+            )
+        })
+        .collect()
+}
+
+/// Futamura's projections, enforced: every tier's meaning of an opcode is its staged row,
+/// specialized. The debt of hand-written decisions only shrinks, and a new one fails here.
+#[test]
+fn tiers_derive_opcode_meaning_from_the_interpreter() {
+    // `QUENCH_DEBT_WRITE=init` records the debt as it stands (the first baseline only).
+    if std::env::var("QUENCH_DEBT_WRITE").as_deref() == Ok("init") {
+        write_debt(&derivation_debt());
+        return;
+    }
+    let allowed = parse_debt(DEBT_FILE);
+    let found = derivation_debt();
+    let grew = grown_debt_lines(&found, &allowed);
+    assert!(
+        grew.is_empty(),
+        "new hand-written opcode meaning; derive it from the opcode's staged row instead:\n{}",
+        grew.join("\n")
+    );
+    if found != allowed {
+        if std::env::var_os("QUENCH_DEBT_WRITE").is_some() {
+            write_debt(&found);
+        } else {
+            panic!(
+                "derivation debt shrank ({} -> {}): rerun with QUENCH_DEBT_WRITE=1 to lower staged/derivation_debt.txt",
+                allowed.values().sum::<usize>(),
+                found.values().sum::<usize>()
+            );
+        }
+    }
+}

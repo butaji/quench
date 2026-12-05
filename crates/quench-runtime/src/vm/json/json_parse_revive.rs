@@ -166,25 +166,23 @@ impl Vm {
         let result = (|| {
             let holder = self.heap.root_value(holder_root).unwrap();
             let value = self.get_property(p, holder, key_atom)?;
-            let value_root = self.heap.root(value);
-            value_held = Some(value_root);
+            let value_root = *value_held.insert(self.heap.root(value));
             let source_text = source.and_then(|node| self.json_source_text(snapshot, node, value));
             self.json_internalize_children(p, value, value_root, source, snapshot, reviver_root)?;
             let key_value = self.atom_string(key_atom);
-            let key_root = self.heap.root(key_value);
-            key_held = Some(key_root);
+            let key_root = *key_held.insert(self.heap.root(key_value));
             let context = self.json_object();
-            let context_root = self.heap.root(context);
-            context_held = Some(context_root);
+            let context_root = *context_held.insert(self.heap.root(context));
             if let Some(source) = source_text {
                 self.json_set_source_context(context_root, source)?;
             }
             let roots = [value_root, key_root, context_root];
             self.json_call_reviver(p, reviver_root, holder_root, roots)
         })();
-        for root in [Some(holder_root), value_held, key_held, context_held].into_iter().flatten() {
-            self.heap.release_root(root);
-        }
+        [Some(holder_root), value_held, key_held, context_held]
+            .into_iter()
+            .flatten()
+            .for_each(|root| self.heap.release_root(root));
         result
     }
 
