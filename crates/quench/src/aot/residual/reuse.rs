@@ -11,6 +11,7 @@
 //!   (`shared`);
 //! - the fields of each class it read (`heap::note_class_read`): a counter field climbing its widening steps changes one
 //!   class a round, which only the functions reading that class read;
+//! - the elements of each array literal it read (`heap::take_array_reads`), by site, for the same reason;
 //! - its own environment, which its locals read where its closures share it, and the slot of each environment out
 //!   from it that one of its captures reads (`heap::scopes`).
 //!
@@ -26,6 +27,7 @@ struct Solved {
     shared: u64,
     env: Vec<(Slot, u64)>,
     classes: Vec<(u32, u64)>,
+    arrays: Vec<((u32, u32), u64)>,
 }
 
 /// An environment a solve reads: a function's, whole (`None`), or one slot of it.
@@ -40,6 +42,7 @@ pub(super) struct Reuse {
     env: Vec<u64>,
     slots: Vec<Vec<u64>>,
     classes: Vec<u64>,
+    arrays: Vec<((u32, u32), u64)>,
     seen: Option<(Facts, bool)>,
 }
 
@@ -72,15 +75,19 @@ impl Reuse {
                 }
             }
             bump_classes(&mut self.classes, &seen.classes, &now.classes);
-            // Every fact but the environments and the classes: compared with both taken out, then the new ones put back.
+            self.bump_arrays(&seen.arrays, &now.arrays);
+            // Every fact but the environments, classes and arrays: compared with those taken out, then the new ones
+            // put back.
             seen.env.clear();
             seen.classes.clear();
+            seen.arrays.clear();
             let env = std::mem::take(&mut now.env);
             let classes = std::mem::take(&mut now.classes);
+            let arrays = std::mem::take(&mut now.arrays);
             if was_late != late || seen != now {
                 self.shared += 1;
             }
-            (now.env, now.classes) = (env, classes);
+            (now.env, now.classes, now.arrays) = (env, classes, arrays);
         }
         self.seen = Some((now, late));
     }
@@ -104,8 +111,29 @@ impl Reuse {
         let fresh = solved.signatures.iter().all(|(at, epoch)| self.signature(*at) == *epoch)
             && solved.shared == self.shared
             && solved.env.iter().all(|(slot, epoch)| self.epoch(*slot) == *epoch)
-            && solved.classes.iter().all(|(class, epoch)| self.class_epoch(*class) == *epoch);
+            && solved.classes.iter().all(|(class, epoch)| self.class_epoch(*class) == *epoch)
+            && solved.arrays.iter().all(|(site, epoch)| self.array_epoch(*site) == *epoch);
         (fresh && (&solved.entry.0, &solved.entry.1, &solved.entry.2) == (&current.params, &current.this, &current.argc)).then_some(solved.calls.as_slice())
+    }
+
+    /// The epoch of the elements of the array literal at `site`.
+    fn array_epoch(&self, site: (u32, u32)) -> u64 {
+        self.arrays.iter().find(|(at, _)| *at == site).map_or(0, |(_, epoch)| *epoch)
+    }
+
+    /// Raises the epoch of each array literal whose elements differ between `old` and `new`, by site.
+    fn bump_arrays(&mut self, old: &[((u32, u32), Vec<Val>)], new: &[((u32, u32), Vec<Val>)]) {
+        fn elements(list: &[((u32, u32), Vec<Val>)], site: (u32, u32)) -> Option<&Vec<Val>> {
+            list.iter().find(|(at, _)| *at == site).map(|(_, values)| values)
+        }
+        for (site, _) in old.iter().chain(new) {
+            if elements(old, *site) != elements(new, *site) {
+                match self.arrays.iter_mut().find(|(at, _)| at == site) {
+                    Some((_, epoch)) => *epoch += 1,
+                    None => self.arrays.push((*site, 1)),
+                }
+            }
+        }
     }
 
     /// The epoch of the fields of `class`.
@@ -129,7 +157,7 @@ impl Reuse {
         function: usize,
         (facts, captures): (&Facts, &[(u16, u16)]),
         output: &FunctionKinds,
-        (calls, classes): (Vec<Call>, Vec<u32>),
+        (calls, classes, arrays): (Vec<Call>, Vec<u32>, Vec<(u32, u32)>),
     ) {
         if self.solved.len() <= function {
             self.solved.resize_with(function + 1, || None);
@@ -149,6 +177,7 @@ impl Reuse {
             shared: self.shared,
             env,
             classes: classes.into_iter().map(|class| (class, self.class_epoch(class))).collect(),
+            arrays: arrays.into_iter().map(|site| (site, self.array_epoch(site))).collect(),
         });
     }
 }

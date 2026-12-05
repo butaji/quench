@@ -1415,8 +1415,9 @@ fn solve_pass(
         }
         let first = out.calls.len();
         super::heap::take_class_reads();
+        super::heap::take_array_reads();
         let mut solved = solve((program, bodies), index, current, functions, facts, out)?;
-        let classes = super::heap::take_class_reads();
+        let (classes, arrays) = (super::heap::take_class_reads(), super::heap::take_array_reads());
         // A late round widens what a function answers against its last answer, as it widens its joins: a recursion
         // whose result grows a step a round (`1 + f(tail)`) would otherwise never settle.
         if LATE_WIDENING.with(std::cell::Cell::get) {
@@ -1425,7 +1426,7 @@ fn solve_pass(
         }
         // The solve read the signatures as they stood before its own: a change of its own is one it did not read.
         let signed = (&solved.returns, &solved.throws) != (&current.returns, &current.throws);
-        reuse.keep(index, (facts, bodies.captures(index as u32)), &solved, (out.calls[first..].to_vec(), classes));
+        reuse.keep(index, (facts, bodies.captures(index as u32)), &solved, (out.calls[first..].to_vec(), classes, arrays));
         if signed {
             reuse.signature_changed(index);
         }

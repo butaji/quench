@@ -14,6 +14,23 @@ std::thread_local! {
     /// The classes whose fields the solve under way read (`Facts::field`, `Facts::size`): what its reuse depends on
     /// of the classes (`reuse::Reuse::keep`).
     static CLASS_READS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The array literals, by site, whose elements the solve under way read (`Facts::values`, `Facts::element`).
+    static ARRAY_READS: std::cell::RefCell<Vec<(u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Notes that the solve under way read the elements of the array literal at `site`.
+fn note_array_read(site: (u32, u32)) {
+    ARRAY_READS.with(|reads| {
+        let mut reads = reads.borrow_mut();
+        if !reads.contains(&site) {
+            reads.push(site);
+        }
+    });
+}
+
+/// The array literals read since the last call, which starts a new log.
+pub(super) fn take_array_reads() -> Vec<(u32, u32)> {
+    ARRAY_READS.with(|reads| std::mem::take(&mut *reads.borrow_mut()))
 }
 
 /// Notes that the solve under way read the fields of `class`.
@@ -341,6 +358,7 @@ impl Facts {
 
     /// The kind of every value of the array literal at `site`: those a push grows it by, or its elements joined.
     pub(super) fn values(&self, site: (u32, u32)) -> Val {
+        note_array_read(site);
         match self.grown(site) {
             Some(kind) => kind.clone(),
             None => self.arrays.iter().find(|(at, _)| *at == site).map_or(
@@ -357,6 +375,7 @@ impl Facts {
 
     /// The kind of element `index` of the array literal built at `site`.
     pub(super) fn element(&self, site: (u32, u32), index: usize) -> Option<&Val> {
+        note_array_read(site);
         self.arrays.iter().find(|(at, _)| *at == site)?.1.get(index)
     }
 
