@@ -340,6 +340,15 @@ fn marked_index<S: Stage>(stage: &mut S, found: S::Word, length: S::Word) -> S::
     stage.select(lone, index, length)
 }
 
+/// Whether the wide unit at `index` is a low surrogate (0xDC00..=0xDFFF).
+#[inline(always)]
+fn low_surrogate_at<S: Stage>(stage: &mut S, units: S::Word, index: S::Word) -> S::Cond {
+    let unit = super::code_units::code_unit(stage, true, units, index);
+    let from_low = stage.add_imm(unit, LOW_SURROGATES_START.wrapping_neg());
+    let quarter = stage.constant(SURROGATE_HALF_UNITS);
+    stage.ult(from_low, quarter)
+}
+
 /// The step `lone_surrogate_row` takes at the surrogate `index` (`past` is one past it): past the
 /// pair when `index` is a high surrogate that `past` completes with a low one, else `index` marked
 /// lone. Where the scan ends with no surrogate (`length`), it marks `length` lone.
@@ -365,10 +374,7 @@ fn lone_surrogate_step<S: Stage>(
                 pairable,
                 #[inline(always)]
                 |stage| {
-                    let low = super::code_units::code_unit(stage, true, units, past);
-                    let from_low = stage.add_imm(low, LOW_SURROGATES_START.wrapping_neg());
-                    let quarter = stage.constant(SURROGATE_HALF_UNITS);
-                    let is_low = stage.ult(from_low, quarter);
+                    let is_low = low_surrogate_at(stage, units, past);
                     let (one, none) = (stage.constant(1), stage.constant(0));
                     stage.select(is_low, one, none)
                 },

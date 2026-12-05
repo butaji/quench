@@ -73,22 +73,40 @@ impl Value {
             return None;
         }
         let index = self.0 as u32;
-        Some(match self.0 & HEAP_REFERENCE_BITS {
-            0 => HeapReference::LegacySlot(index),
-            DIRECT_OBJECT_HANDLE_BIT => HeapReference::ObjectRecord(index),
-            DIRECT_ARRAY_HANDLE_BIT => HeapReference::ArrayRecord(index),
-            DIRECT_FUNCTION_HANDLE_BITS => HeapReference::FunctionRecord(index),
-            DIRECT_PROMISE_HANDLE_BIT => HeapReference::PromiseRecord(index),
-            DIRECT_AWAIT_HANDLE_BITS => HeapReference::AwaitRecord(index),
-            DIRECT_ITERATOR_HANDLE_BITS => HeapReference::IteratorRecord(index),
-            DIRECT_STRING_HANDLE_BITS => HeapReference::StringRecord(index),
-            DIRECT_V128_HANDLE_BIT => HeapReference::V128Record(index),
-            DIRECT_ENVIRONMENT_HANDLE_BITS => HeapReference::EnvironmentRecord(index),
-            DIRECT_SYMBOL_HANDLE_BITS => HeapReference::SymbolRecord(index),
-            DIRECT_COLLECTION_HANDLE_BITS => HeapReference::CollectionRecord(index),
-            DIRECT_WASM_GC_HANDLE_BITS => HeapReference::WasmGcRecord(index),
-            _ => return None,
-        })
+        let bits = self.0 & HEAP_REFERENCE_BITS;
+        Self::core_heap_reference(bits, index)
+            .or_else(|| Self::auxiliary_heap_reference(bits, index))
+    }
+
+    /// The reference of a legacy slot or of a handle to a core record (object, array, function,
+    /// promise, await, iterator, string), selected by the handle bits `bits`.
+    #[inline]
+    fn core_heap_reference(bits: u64, index: u32) -> Option<HeapReference> {
+        match bits {
+            0 => Some(HeapReference::LegacySlot(index)),
+            DIRECT_OBJECT_HANDLE_BIT => Some(HeapReference::ObjectRecord(index)),
+            DIRECT_ARRAY_HANDLE_BIT => Some(HeapReference::ArrayRecord(index)),
+            DIRECT_FUNCTION_HANDLE_BITS => Some(HeapReference::FunctionRecord(index)),
+            DIRECT_PROMISE_HANDLE_BIT => Some(HeapReference::PromiseRecord(index)),
+            DIRECT_AWAIT_HANDLE_BITS => Some(HeapReference::AwaitRecord(index)),
+            DIRECT_ITERATOR_HANDLE_BITS => Some(HeapReference::IteratorRecord(index)),
+            DIRECT_STRING_HANDLE_BITS => Some(HeapReference::StringRecord(index)),
+            _ => None,
+        }
+    }
+
+    /// The reference of a handle to a record outside the core families (vector bytes,
+    /// environment, symbol, collection, Wasm GC), selected by the handle bits `bits`.
+    #[inline]
+    fn auxiliary_heap_reference(bits: u64, index: u32) -> Option<HeapReference> {
+        match bits {
+            DIRECT_V128_HANDLE_BIT => Some(HeapReference::V128Record(index)),
+            DIRECT_ENVIRONMENT_HANDLE_BITS => Some(HeapReference::EnvironmentRecord(index)),
+            DIRECT_SYMBOL_HANDLE_BITS => Some(HeapReference::SymbolRecord(index)),
+            DIRECT_COLLECTION_HANDLE_BITS => Some(HeapReference::CollectionRecord(index)),
+            DIRECT_WASM_GC_HANDLE_BITS => Some(HeapReference::WasmGcRecord(index)),
+            _ => None,
+        }
     }
 
     #[inline(always)]
@@ -209,5 +227,4 @@ impl Value {
             || self.direct_iterator_index().is_some()
             || self.direct_collection_index().is_some()
     }
-
 }

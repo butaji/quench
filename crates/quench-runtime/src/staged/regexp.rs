@@ -109,7 +109,16 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         parameters: [M::Word; PARAMETERS],
     ) -> Self {
         b.enter_open(entry);
-        let [bytes, length, position_in, registers, stack, stack_end, last, found] = parameters;
+        let [
+            bytes,
+            length,
+            position_in,
+            registers,
+            stack,
+            stack_end,
+            last,
+            found,
+        ] = parameters;
         let (position, top, start) = Self::declare_cursors(b, position_in, stack);
         let instructions: Vec<_> = plan.insts.iter().map(|_| b.new_block()).collect();
         let (backtrack, overflow) = (b.new_block(), b.new_block());
@@ -138,7 +147,11 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
 
     /// The cursors of a search, defined where it enters: the position, the stack top and the
     /// start of the run.
-    fn declare_cursors(b: &mut M, position_in: M::Word, stack: M::Word) -> (M::Variable, M::Variable, M::Variable) {
+    fn declare_cursors(
+        b: &mut M,
+        position_in: M::Word,
+        stack: M::Word,
+    ) -> (M::Variable, M::Variable, M::Variable) {
         let (position, top, start) = (
             b.declare_variable(Lane::I64),
             b.declare_variable(Lane::I64),
@@ -156,7 +169,8 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         let barrier = self.constant(BARRIER);
         let zero = self.constant(0);
         self.push_frame(barrier, zero, zero);
-        self.b.goto(self.instructions[self.plan.entry as usize], &[]);
+        self.b
+            .goto(self.instructions[self.plan.entry as usize], &[]);
     }
 
     fn constant(&mut self, value: i64) -> M::Word {

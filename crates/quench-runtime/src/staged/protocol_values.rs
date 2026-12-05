@@ -54,23 +54,15 @@ type Row = (ValueStep, Option<Register>, [Option<Register>; 2]);
 pub(super) fn decode(
     instruction: WideInstruction,
 ) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
-    let (step, destination, operands) = name_step(instruction)
+    let (step, destination, operands) = unresolved_name_step(instruction)
+        .or_else(|| resolved_reference_step(instruction))
         .or_else(|| environment_and_iteration_step(instruction))
         .or_else(|| string_step(instruction))?;
     Some((Protocol::Value(step), destination, operands))
 }
 
 #[cfg(not(stencil_build))]
-/// The by-name steps: resolving, deleting, loading and storing a name of a resolved reference.
-#[inline]
-fn name_step(instruction: WideInstruction) -> Option<Row> {
-    let (step, destination, operands) = unresolved_name_step(instruction)
-        .or_else(|| resolved_reference_step(instruction))?;
-    Some((step, destination, operands))
-}
-
-#[cfg(not(stencil_build))]
-/// The steps on a name of the running scope: resolving and deleting it.
+/// The by-name steps on a name of the running scope: resolving and deleting it.
 #[inline]
 fn unresolved_name_step(instruction: WideInstruction) -> Option<Row> {
     let (step, destination, operands) = match instruction.op() {

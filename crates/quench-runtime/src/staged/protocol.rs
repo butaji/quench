@@ -35,6 +35,7 @@ pub use super::native_frame::{
 
 #[path = "protocol/plain_frames.rs"]
 mod plain_frames;
+#[cfg(test)]
 pub(crate) use plain_frames::plain_packed;
 pub use plain_frames::{PlainCaller, PlainHeader, pop_plain, push_plain, push_plain_at};
 

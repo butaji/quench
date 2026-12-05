@@ -18,16 +18,12 @@
 //! `concrete_*`); the u-jit's lane frame emits them. `ret` completes an activation with a register.
 //! A native's entry is `native_call`.
 
-use super::plan::{CallEntry, CalleeKind, DirectPlan, Identity, NativeId, WordList};
-use super::property::get_field;
-use super::protocol::{bind_this_with, complete_call, fill_call, guard_received};
-use super::region::Region;
+use super::plan::{CallEntry, CalleeKind, DirectPlan, NativeId, WordList};
+use super::protocol::{complete_call, fill_call};
 use super::{
-    Arguments, CallFacts, CallOperation, Callee, Frame, Invocation, Operation, Passed,
-    PropertyFrame, Receiver, Register, RegisterList, Stage, Step, word_bytes, word_offset,
+    Arguments, CallFacts, CallOperation, Frame, Invocation, Operation, Passed, PropertyFrame,
+    Register, RegisterList, Stage, Step, word_bytes,
 };
-use crate::Value;
-use crate::bytecode::{FieldBase, FieldLookup};
 
 #[path = "invoke/call_form.rs"]
 mod call_form;

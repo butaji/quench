@@ -7,7 +7,7 @@ use super::*;
 /// every `IcOp`, so the compiler checks each group.
 macro_rules! other_kinds {
     (guards) => {
-        IcOp::Prototype
+        (IcOp::Prototype
             | IcOp::LoadSlot { .. }
             | IcOp::LoadPrototypeSlot(_)
             | IcOp::PrototypeConstants(_)
@@ -18,10 +18,10 @@ macro_rules! other_kinds {
             | IcOp::GetterOwn { .. }
             | IcOp::OwnConstant { .. }
             | IcOp::ArrayLength { .. }
-            | IcOp::StringLength { .. }
+            | IcOp::StringLength { .. })
     };
     (loads) => {
-        IcOp::GuardShape(_)
+        (IcOp::GuardShape(_)
             | IcOp::GuardLayout(_)
             | IcOp::GuardShapeFormed(_)
             | IcOp::GuardImageLayout(_)
@@ -33,10 +33,10 @@ macro_rules! other_kinds {
             | IcOp::GetterOwn { .. }
             | IcOp::OwnConstant { .. }
             | IcOp::ArrayLength { .. }
-            | IcOp::StringLength { .. }
+            | IcOp::StringLength { .. })
     };
     (held) => {
-        IcOp::GuardShape(_)
+        (IcOp::GuardShape(_)
             | IcOp::GuardLayout(_)
             | IcOp::GuardShapeFormed(_)
             | IcOp::GuardImageLayout(_)
@@ -48,10 +48,10 @@ macro_rules! other_kinds {
             | IcOp::HolderConstant(_)
             | IcOp::OwnConstant { .. }
             | IcOp::ArrayLength { .. }
-            | IcOp::StringLength { .. }
+            | IcOp::StringLength { .. })
     };
     (own) => {
-        IcOp::GuardShape(_)
+        (IcOp::GuardShape(_)
             | IcOp::GuardLayout(_)
             | IcOp::GuardShapeFormed(_)
             | IcOp::GuardImageLayout(_)
@@ -64,7 +64,7 @@ macro_rules! other_kinds {
             | IcOp::Held { .. }
             | IcOp::HeldString { .. }
             | IcOp::HeldNumber { .. }
-            | IcOp::GetterOwn { .. }
+            | IcOp::GetterOwn { .. })
     };
 }
 
@@ -239,11 +239,11 @@ fn run_own_op<S: Stage>(
         } => own_constant_read(stage, record, id, watch, value, miss),
         IcOp::ArrayLength { records } => {
             let records = site_word(stage, records);
-            super::elements::array_length(stage, records, record, miss)
+            super::super::elements::array_length(stage, records, record, miss)
         }
         IcOp::StringLength { records } => {
             let records = site_word(stage, records);
-            super::string_length::string_length(stage, records, record, miss)
+            super::super::string_length::string_length(stage, records, record, miss)
         }
         other_kinds!(own) => unreachable!("`run_op` routes only own reads here"),
     };

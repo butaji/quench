@@ -140,18 +140,6 @@ impl<W, P> Operation<W, P> {
         Some((plain, flags))
     }
 
-    /// The destination and constant index of an instruction `decode_flow` reads as `LoadConst`,
-    /// for a tier that holds its constants in a table of its own (the b-jit's Numbers): the
-    /// same decode, with the constant left for the tier to look up.
-    #[inline(always)]
-    // HAND-WRITTEN [list LoadConst; dispatches per opcode or row]
-    // Why: matches the LoadConst opcode by hand to read its register and constant index, deciding the row here.
-    // Delete by: decode the row with Operation decode from the instruction (staged/decode.rs), not an opcode test in this helper.
-    pub fn decode_constant_load(instruction: WideInstruction) -> Option<(Register, usize)> {
-        (instruction.op() == Op::LoadConst)
-            .then(|| (instruction.result_register(), instruction.constant_index()))
-    }
-
     /// The environment, global and iteration operations of `decode` (`Decoder::Names`), from a
     /// record's wide fields (`Fields::wide`).
     #[inline(always)]
@@ -239,32 +227,5 @@ impl<W, P> Operation<W, P> {
                 source: instruction.register_a(),
             },
         })
-    }
-
-    /// The call operations of `decode`: a call or construction through its forms (`Invocation`),
-    /// except `super(...)`, whose arguments the VM gathers (`spread`). Inlined: a call row decodes
-    /// its record on every run, which its constant opcode folds only once the decode is in place.
-    #[inline(always)]
-    // HAND-WRITTEN [list Construct]
-    // Why: matches Construct with super calls by hand to route them to the spread path before any call row is built.
-    // Delete by: a staged call row query (staged/call.rs) should own the super-call split, not this branch.
-    pub fn decode_call(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Self> {
-        if instruction.op() == Op::Construct && instruction.is_super_construct() {
-            return spread::decode(instruction);
-        }
-        Some(Self::Call(CallOperation::Site(Invocation::of(
-            instruction,
-            context,
-        )?)))
-    }
-
-    /// Whether an opcode index is the plain call `encode_call` writes: the stop the inliner takes
-    /// over once the call site is hot.
-    #[inline(always)]
-    // HAND-WRITTEN [list Call]
-    // Why: tests a raw opcode index against the plain Call opcode to choose the inliner stop point.
-    // Delete by: a row query on the staged call row (staged/call.rs) answers the hot stop, so this raw test goes.
-    pub const fn is_call_index(opcode: u16) -> bool {
-        opcode == Op::Call as u16
     }
 }

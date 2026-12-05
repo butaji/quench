@@ -69,7 +69,9 @@ impl<M: RegexpMachine> Emit<'_, M> {
     pub(super) fn resume(&mut self, resume: Resume) {
         let frame = self.top();
         let first = self.b.raw_load(Lane::I64, self.flags, frame, FIRST_OPERAND);
-        let second = self.b.raw_load(Lane::I64, self.flags, frame, SECOND_OPERAND);
+        let second = self
+            .b
+            .raw_load(Lane::I64, self.flags, frame, SECOND_OPERAND);
         // A repeat's frame names the repeat; the shared row resumes after it.
         let entry = match resume {
             Resume::Choice(pc) => Resumed::Choice {

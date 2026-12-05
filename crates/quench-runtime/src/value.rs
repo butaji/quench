@@ -4,6 +4,10 @@ use std::fmt;
 pub use crate::staged::value_encoding::*;
 
 mod distinct_heap;
+#[path = "value/heap_handles.rs"]
+mod heap_handles;
+#[path = "value/numbers.rs"]
+mod numbers;
 pub(crate) use distinct_heap::DistinctHeapPair;
 mod number_conversion;
 pub use crate::vm::operations::WORD32_SHIFT_MASK;

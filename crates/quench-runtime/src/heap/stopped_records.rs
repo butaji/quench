@@ -16,9 +16,9 @@ pub(super) struct SweepLists {
     pub(super) narrowable_arrays: Vec<RecordId>,
 }
 
-/// The record spaces and ledgers a stopped sweep borrows, apart from the string spaces it runs
-/// beside (`StoppedStringSweep`).
-pub(super) struct StoppedRecordSweep<'a> {
+/// The mode of a record sweep, and what the arena and the narrow pass carry into it.
+#[derive(Clone, Copy)]
+pub(super) struct SweepFlags {
     pub(super) full: bool,
     pub(super) age: PromotionAge,
     pub(super) compacts: bool,
@@ -28,6 +28,12 @@ pub(super) struct StoppedRecordSweep<'a> {
     pub(super) young_function_runs: bool,
     /// The young range of the property arena before any record is swept.
     pub(super) young_runs: crate::value_vec::YoungRuns,
+}
+
+/// The record spaces and ledgers a stopped sweep borrows, apart from the string spaces it runs
+/// beside (`StoppedStringSweep`).
+pub(super) struct StoppedRecordSweep<'a> {
+    pub(super) flags: SweepFlags,
     pub(super) object_records: &'a mut ObjectRecordSpace,
     pub(super) function_records: &'a mut FunctionRecordSpace,
     pub(super) promise_records: &'a mut PromiseRecordSpace,
@@ -50,13 +56,14 @@ impl StoppedRecordSweep<'_> {
     /// Sweeps every record family, in the order the sweep has always taken them. Returns the live
     /// and freed counts of all of them.
     pub(super) fn sweep_all(&mut self) -> (usize, usize) {
+        let SweepFlags { full, age, .. } = self.flags;
         let (object_live, object_freed) = self.sweep_objects();
         let (function_live, function_freed) = self.sweep_functions();
         let (promise_live, promise_freed) = self.sweep_promises();
         let (await_live, await_freed) =
             self.await_records
-                .sweep(self.full, self.age, false, |_| {});
-        let (v128_live, v128_freed) = self.v128_records.sweep(self.full, self.age, false, |_| {});
+                .sweep(full, age, false, |_| {});
+        let (v128_live, v128_freed) = self.v128_records.sweep(full, age, false, |_| {});
         let (iterator_live, iterator_freed) = self.sweep_iterators();
         let (collection_live, collection_freed) = self.sweep_collections();
         let (array_live, array_freed) = self.sweep_arrays();
@@ -83,8 +90,13 @@ impl StoppedRecordSweep<'_> {
     /// The object records. A dead object's storage is released in place; a survivor lists its
     /// property run's owner for a compaction, or for the evacuation of its young run.
     fn sweep_objects(&mut self) -> (usize, usize) {
-        let (full, age, compacts, young_runs) =
-            (self.full, self.age, self.compacts, self.young_runs);
+        let SweepFlags {
+            full,
+            age,
+            compacts,
+            young_runs,
+            ..
+        } = self.flags;
         let dispose = |_record_id: RecordId, object: &Object| {
             #[cfg(feature = "profile-memory")]
             self.memory_profile.freed_record_cell(
@@ -122,9 +134,14 @@ impl StoppedRecordSweep<'_> {
     /// The function records, which take a young run of their own properties
     /// (`Heap::finished_run_object`) as well: their survivors are listed when they do.
     fn sweep_functions(&mut self) -> (usize, usize) {
-        let (full, age, compacts, young_runs) =
-            (self.full, self.age, self.compacts, self.young_runs);
-        let young_function_runs = self.young_function_runs;
+        let SweepFlags {
+            full,
+            age,
+            compacts,
+            young_runs,
+            young_function_runs,
+            ..
+        } = self.flags;
         self.function_records.sweep(
             full,
             age,
@@ -158,7 +175,12 @@ impl StoppedRecordSweep<'_> {
 
     /// The promise records. A dead promise's continuation is abandoned before its storage goes.
     fn sweep_promises(&mut self) -> (usize, usize) {
-        let (full, age, compacts) = (self.full, self.age, self.compacts);
+        let SweepFlags {
+            full,
+            age,
+            compacts,
+            ..
+        } = self.flags;
         self.promise_records
             .sweep(full, age, full, |record| match record {
                 RecordSweep::Keep(record_id, promise) => {
@@ -183,7 +205,12 @@ impl StoppedRecordSweep<'_> {
 
     /// The iterator records, which list their compact property ranges for a compaction.
     fn sweep_iterators(&mut self) -> (usize, usize) {
-        let (full, age, compacts) = (self.full, self.age, self.compacts);
+        let SweepFlags {
+            full,
+            age,
+            compacts,
+            ..
+        } = self.flags;
         self.iterator_records
             .sweep(full, age, full, |record| match record {
                 RecordSweep::Keep(record_id, iterator) => {
@@ -208,7 +235,12 @@ impl StoppedRecordSweep<'_> {
     /// The collection records: a full sweep sums the payload of the survivors, and lists their
     /// compact property ranges for a compaction.
     fn sweep_collections(&mut self) -> (usize, usize) {
-        let (full, age, compacts) = (self.full, self.age, self.compacts);
+        let SweepFlags {
+            full,
+            age,
+            compacts,
+            ..
+        } = self.flags;
         self.collection_records
             .sweep(full, age, full, |record| match record {
                 RecordSweep::Keep(record_id, collection) => {
@@ -235,10 +267,9 @@ impl StoppedRecordSweep<'_> {
 
     /// The array records. A dead array is released in place, and one owning nothing its drop
     /// frees is forgotten, as a young array whose elements its young cycle takes back is. The
-    /// survivors list their young element runs, their narrowable elements and their compact
-    /// property ranges.
+    /// survivors are listed by `list_surviving_array`.
     fn sweep_arrays(&mut self) -> (usize, usize) {
-        let (full, age, compacts) = (self.full, self.age, self.compacts);
+        let flags = self.flags;
         let mut dead_arrays = Vec::new();
         let sparse = self.sparse_arrays.is_some();
         let dispose = |record_id: RecordId, array: &ArrayObject| {
@@ -261,27 +292,18 @@ impl StoppedRecordSweep<'_> {
         self.array_records
             .warm_before_drop(records::sweep_support::warm_array_elements);
         let swept = self.array_records.sweep_disposing(
-            full,
-            age,
+            flags.full,
+            flags.age,
             true,
             dispose,
             |record| match record {
-                RecordSweep::Keep(record_id, array) => {
-                    if full {
-                        *self.live_payload_bytes += array_payload_bytes(array);
-                    }
-                    if array.elements().is_young() {
-                        self.lists.young_arrays.push(record_id);
-                    } else if full && self.narrow_arrays && array.elements().may_narrow() {
-                        self.lists.narrowable_arrays.push(record_id);
-                    }
-                    if compacts && array.properties().has_compact_range() {
-                        self.lists.direct_property_owners.push((
-                            array.properties().start_offset(),
-                            Value::direct_array(record_id),
-                        ));
-                    }
-                }
+                RecordSweep::Keep(record_id, array) => list_surviving_array(
+                    &mut *self.lists,
+                    &mut *self.live_payload_bytes,
+                    flags,
+                    record_id,
+                    array,
+                ),
                 // Released in place: dropping it frees what it owns.
                 RecordSweep::Dead(..) => {}
             },
@@ -300,5 +322,30 @@ impl StoppedRecordSweep<'_> {
                 *self.sparse_arrays = None;
             }
         }
+    }
+}
+
+/// Lists a surviving array for the phases after the sweep: its young element run, its narrowable
+/// elements (a full sweep's), and its compact property range. A full sweep also sums its payload.
+fn list_surviving_array(
+    lists: &mut SweepLists,
+    live_payload_bytes: &mut usize,
+    flags: SweepFlags,
+    record_id: RecordId,
+    array: &ArrayObject,
+) {
+    if flags.full {
+        *live_payload_bytes += array_payload_bytes(array);
+    }
+    if array.elements().is_young() {
+        lists.young_arrays.push(record_id);
+    } else if flags.full && flags.narrow_arrays && array.elements().may_narrow() {
+        lists.narrowable_arrays.push(record_id);
+    }
+    if flags.compacts && array.properties().has_compact_range() {
+        lists.direct_property_owners.push((
+            array.properties().start_offset(),
+            Value::direct_array(record_id),
+        ));
     }
 }

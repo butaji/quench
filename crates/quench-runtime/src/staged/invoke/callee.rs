@@ -1,7 +1,14 @@
 //! The callee and `this` of a direct call: the receiver the site binds, the callee's identity as the
 //! plan proves it, and the `this` the callee runs with (`callee_this`).
 
-use super::*;
+use super::super::plan::{DirectPlan, Identity};
+use super::super::property::get_field;
+use super::super::protocol::{bind_this_with, guard_received};
+use super::super::region::Region;
+use super::super::{Callee, Invocation, PropertyFrame, Receiver, Stage, word_offset};
+use super::CallFrame;
+use crate::Value;
+use crate::bytecode::{FieldBase, FieldLookup};
 
 /// The receiver `site` binds, a word of the caller's file or the activation's; `None` where the
 /// frame cannot read it. A construction has none: its plan allocates it.

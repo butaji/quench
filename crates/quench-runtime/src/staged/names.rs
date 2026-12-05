@@ -101,6 +101,10 @@ const ROUTED_KINDS: &[u16] = &[
     op_kind::ITERATOR_CLEANUP_POP,
 ];
 
+/// The kinds of the spread and super calls, and of the captures, which `delegated_step_of` routes.
+const SPREAD_KINDS: &[u16] = &[op_kind::SPREAD_CALL, op_kind::SUPER_CALL];
+const CAPTURE_KINDS: &[u16] = &[op_kind::LOAD_CAPTURE, op_kind::STORE_CAPTURE];
+
 /// Runs `row` where a dispatcher instantiated for `KIND` admits the operation `OP`; elsewhere the
 /// arm is unreachable.
 #[inline(always)]
@@ -347,7 +351,8 @@ fn delegated_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             }
         }
         _ => {
-            if const { op_kind::outside(KIND, SPREAD_KINDS) && op_kind::outside(KIND, CAPTURE_KINDS) } {
+            if const { op_kind::outside(KIND, SPREAD_KINDS) && op_kind::outside(KIND, CAPTURE_KINDS) }
+            {
                 Step::Unresolved
             } else {
                 unreachable!()

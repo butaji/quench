@@ -3,7 +3,7 @@
 //! and pacing phases in `collect_finish`.
 
 use super::collect_mark::Cycle;
-use super::stopped_records::{StoppedRecordSweep, SweepLists};
+use super::stopped_records::{StoppedRecordSweep, SweepFlags, SweepLists};
 use super::*;
 
 /// The `sweep_phase_nanos` slot of the slot sweep.
@@ -181,38 +181,57 @@ impl Heap {
         lists: &mut SweepLists,
         live_payload_bytes: &mut usize,
     ) -> usize {
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile.sweep_slots += self
-                .record_families()
-                .iter()
-                .map(|(family, _)| family.high_water())
-                .sum::<usize>() as u64;
-        }
+        self.count_record_slots();
+        let flags = self.sweep_flags(full, age, compacts);
         let string_worker = self.string_sweep_worker(full);
-        let (mut string_out, (records_live, records_freed)) = self.sweep_beside_strings(
-            string_worker,
-            full,
-            age,
-            compacts,
-            lists,
-            live_payload_bytes,
-        );
+        let (mut string_out, (records_live, records_freed)) =
+            self.sweep_beside_strings(string_worker, flags, lists, live_payload_bytes);
         // The strings that share an `Rc` die on the collector thread.
         drop(std::mem::take(&mut string_out.rc_strings));
         drop(std::mem::take(&mut string_out.rc_small));
         self.payload_bytes = self.payload_bytes.saturating_sub(string_out.dead_bytes);
         *live_payload_bytes += string_out.live_bytes;
         let (side_live, side_freed) = self.sweep_side_records(full, age);
-        let (string_live, string_freed) = (string_out.live, string_out.freed);
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile.freed += (records_freed + side_freed + string_freed) as u64;
-        }
-        #[cfg(not(feature = "profile-aggregate"))]
-        let _ = (records_freed, side_freed, string_freed);
-        records_live + side_live + string_live
+        self.count_freed_records(records_freed + side_freed + string_out.freed);
+        records_live + side_live + string_out.live
     }
+
+    /// The flags a record sweep runs with. Taking the young function runs clears them.
+    fn sweep_flags(&mut self, full: bool, age: PromotionAge, compacts: bool) -> SweepFlags {
+        SweepFlags {
+            full,
+            age,
+            compacts,
+            narrow_arrays: self.narrow_runs,
+            young_function_runs: std::mem::take(&mut self.young_function_runs),
+            young_runs: self.properties.young_runs(),
+        }
+    }
+
+    /// The record families' slots, counted for the profile.
+    #[cfg(feature = "profile-aggregate")]
+    fn count_record_slots(&mut self) {
+        self.gc_profile.sweep_slots += self
+            .record_families()
+            .iter()
+            .map(|(family, _)| family.high_water())
+            .sum::<usize>() as u64;
+    }
+
+    /// The record families' slots, counted for the profile: none without the aggregate profile.
+    #[cfg(not(feature = "profile-aggregate"))]
+    fn count_record_slots(&mut self) {}
+
+    /// The cells the record and side sweeps freed, counted for the profile.
+    #[cfg(feature = "profile-aggregate")]
+    fn count_freed_records(&mut self, freed: usize) {
+        self.gc_profile.freed += freed as u64;
+    }
+
+    /// The cells the record and side sweeps freed, counted for the profile: none without the
+    /// aggregate profile.
+    #[cfg(not(feature = "profile-aggregate"))]
+    fn count_freed_records(&mut self, _freed: usize) {}
 
     /// The mark-pool worker that sweeps the strings beside the records: a full collection with
     /// enough strings to pay for the hand-off, or any worker a forced parallel mark names.
@@ -231,9 +250,7 @@ impl Heap {
     fn sweep_beside_strings(
         &mut self,
         string_worker: Option<&ThreadPool>,
-        full: bool,
-        age: PromotionAge,
-        compacts: bool,
+        flags: SweepFlags,
         lists: &mut SweepLists,
         live_payload_bytes: &mut usize,
     ) -> (StringSweepOutput, (usize, usize)) {
@@ -241,18 +258,12 @@ impl Heap {
             records: &mut self.string_records,
             small: &mut self.small_strings,
             atoms: &mut self.string_atoms,
-            full,
-            age,
+            full: flags.full,
+            age: flags.age,
         };
         let mut string_out = StringSweepOutput::default();
-        let young_runs = self.properties.young_runs();
         let mut records = StoppedRecordSweep {
-            full,
-            age,
-            compacts,
-            narrow_arrays: self.narrow_runs,
-            young_function_runs: std::mem::take(&mut self.young_function_runs),
-            young_runs,
+            flags,
             object_records: &mut self.object_records,
             function_records: &mut self.function_records,
             promise_records: &mut self.promise_records,

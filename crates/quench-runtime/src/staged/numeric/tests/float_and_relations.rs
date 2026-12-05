@@ -85,6 +85,11 @@ fn staged_number_relations_are_ieee_comparisons_in_both_domains() {
             "float {relation:?}"
         );
     }
+}
+
+#[test]
+fn staged_equal_operands_satisfy_the_reflexive_relations() {
+    use NumberRelation::{Equal, GreaterEqual, LessEqual};
     for relation in [Equal, LessEqual, GreaterEqual] {
         assert!(
             concrete_relation(
