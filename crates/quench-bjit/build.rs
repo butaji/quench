@@ -253,6 +253,8 @@ fn main() {
 /// cache variable.
 fn declare_build_cfg(manifest: &Path) {
     println!("cargo::rustc-check-cfg=cfg(stencil_build)");
+    // The runtime crate's own cfg, which `staged/value_encoding.rs` (mounted here too) reads.
+    println!("cargo::rustc-check-cfg=cfg(quench_runtime_core)");
     println!(
         "cargo::rustc-check-cfg=cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\", \"call\"))"
     );
@@ -545,6 +547,8 @@ fn base_args() -> Vec<String> {
             "cfg(fixed_rows)",
             "--check-cfg",
             "cfg(stencil_build)",
+            "--check-cfg",
+            "cfg(quench_runtime_core)",
             "--check-cfg",
             "cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\"))",
             "--cfg",
