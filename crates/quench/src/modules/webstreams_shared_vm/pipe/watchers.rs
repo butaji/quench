@@ -2,6 +2,7 @@
 //! that shut it down, and the close of a destination that is already closing.
 
 use super::*;
+use crate::modules::host_members::function;
 
 /// Follows `signal` when there is one: returns whether the pipe is still open, which an already
 /// aborted signal ends at once.

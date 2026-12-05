@@ -365,10 +365,7 @@ fn regression_internal_definitions_ignore_descriptor_prototype_fields() {
     );
 }
 
-#[test]
-fn regression_super_initializes_instance_elements_from_lexical_this_owner() {
-    assert_output_in_execution_modes(
-        r#"var count=0,events=[];
+const SUPER_INITIALIZER_SOURCE: &str = r#"var count=0,events=[];
 class Base {constructor(v){events.push('base');this.base=v;}}
 class Derived extends Base {
  field=(events.push('field'),++count); #private=(events.push('private'),7);
@@ -386,8 +383,9 @@ class Throwing extends Base {field=(()=>{attempts++;throw 9;})();constructor(){
  try{(()=>super(8))();}catch(e){print(e);}print(this.base);
  try{super(9);}catch(e){print(e instanceof ReferenceError);}print(this.base);print(attempts);}}
 new Throwing();
-"#,
-        &[
+"#;
+
+const SUPER_INITIALIZER_OUTPUT: &[&str] = &[
             "4",
             "1",
             "7",
@@ -412,6 +410,9 @@ new Throwing();
             "true",
             "8",
             "1",
-        ],
-    );
+];
+
+#[test]
+fn regression_super_initializes_instance_elements_from_lexical_this_owner() {
+    assert_output_in_execution_modes(SUPER_INITIALIZER_SOURCE, SUPER_INITIALIZER_OUTPUT);
 }

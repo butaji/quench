@@ -5,6 +5,9 @@ use super::*;
 #[path = "wasm_analysis/checks.rs"]
 mod checks;
 
+#[path = "wasm_analysis/facts.rs"]
+mod facts;
+
 impl Analysis<'_> {
     fn reject(&self, index: usize, reason: impl FnOnce() -> String) {
         let Some(rejections) = self.compile_rejections else {
@@ -205,30 +208,46 @@ impl Analysis<'_> {
             result,
             entry,
         )?;
-        let operands = Self::operand_facts(&states, &instructions, function, bound);
-        let seconds = Self::second_binding_facts(&states, &instructions, function);
-        let references = Self::reference_registers(&states);
-        let gc_reads = Self::gc_read_kinds(&states, &instructions, function);
-        if let Some(started) = plan_started {
+        let plan = Plan {
+            params,
+            result,
+            operands: Self::operand_facts(&states, &instructions, function, bound),
+            seconds: Self::second_binding_facts(&states, &instructions, function),
+            references: Self::reference_registers(&states),
+            gc_reads: Self::gc_read_kinds(&states, &instructions, function),
+            registers: function.registers,
+            catches,
+        };
+        Self::report_plan(
+            index,
+            plan_started,
+            memory_before,
+            &instructions,
+            function,
+            &states,
+        );
+        Some(plan)
+    }
+
+    /// Reports the cost of planning function `index` when planning was timed (`plan_report`).
+    fn report_plan(
+        index: usize,
+        started: Option<std::time::Instant>,
+        memory_before: Option<(u64, u64)>,
+        instructions: &[WideInstruction],
+        function: &Function,
+        states: &[Option<AnalysisState>],
+    ) {
+        if let Some(started) = started {
             plan_report::report(
                 index,
                 started,
                 memory_before,
                 instructions.len(),
                 usize::from(function.registers),
-                &states,
+                states,
             );
         }
-        Some(Plan {
-            params,
-            result,
-            operands,
-            seconds,
-            references,
-            gc_reads,
-            registers: function.registers,
-            catches,
-        })
     }
 
     /// The function's instructions, widened, in order.
@@ -385,92 +404,6 @@ impl Analysis<'_> {
         Some(())
     }
 
-    /// Per instruction, the operand fact of its reachable state (`Plan::operands`).
-    fn operand_facts(
-        states: &[Option<AnalysisState>],
-        instructions: &[WideInstruction],
-        function: &Function,
-        bound: u16,
-    ) -> Vec<Option<Slot>> {
-        states
-            .iter()
-            .zip(instructions)
-            .map(|(state, instruction)| {
-                let state = state.as_ref()?;
-                let operand = Step::of(instruction.op(), instruction.imm())
-                    .map_or(instruction.b(), |step| {
-                        step.operand(*instruction, function.registers)
-                    });
-                Some(state.get(operand, bound).unwrap_or(Slot::Conflict))
-            })
-            .collect()
-    }
-
-    /// Per instruction, the second binding fact of a table copy or segment init (`Plan::seconds`).
-    fn second_binding_facts(
-        states: &[Option<AnalysisState>],
-        instructions: &[WideInstruction],
-        function: &Function,
-    ) -> Vec<Option<Slot>> {
-        states
-            .iter()
-            .zip(instructions)
-            .map(|(state, instruction)| {
-                let state = state.as_ref()?;
-                let register =
-                    Step::of(instruction.op(), instruction.imm())?.second_binding(*instruction)?;
-                state.get(register, function.registers)
-            })
-            .collect()
-    }
-
-    /// Per instruction, the registers its state holds as references (`Plan::references`).
-    fn reference_registers(states: &[Option<AnalysisState>]) -> Vec<Vec<u16>> {
-        states
-            .iter()
-            .map(|state| {
-                state.as_ref().map_or_else(Vec::new, |state| {
-                    state
-                        .slots
-                        .iter()
-                        .filter(|(_, slot)| *slot == Slot::Value(Kind::Reference))
-                        .map(|(register, _)| *register)
-                        .collect()
-                })
-            })
-            .collect()
-    }
-
-    /// Per instruction, the kinds of the registers its allocating reads take (`Plan::gc_reads`).
-    fn gc_read_kinds(
-        states: &[Option<AnalysisState>],
-        instructions: &[WideInstruction],
-        function: &Function,
-    ) -> Vec<Vec<(u16, Kind)>> {
-        states
-            .iter()
-            .zip(instructions)
-            .map(|(state, instruction)| {
-                let (Some(state), Some(reads)) = (
-                    state.as_ref(),
-                    allocating_reads(*instruction)
-                        .or_else(|| wasm_exception_stage::reads(*instruction)),
-                ) else {
-                    return Vec::new();
-                };
-                // Every operand is checked as a value at analysis, so none is dropped here.
-                reads
-                    .into_iter()
-                    .map(|register| match state.get(register, function.registers)? {
-                        Slot::Value(kind) => Some((register, kind)),
-                        Slot::Memory32Address => Some((register, Kind::I64)),
-                        _ => None,
-                    })
-                    .collect::<Option<Vec<_>>>()
-                    .unwrap_or_default()
-            })
-            .collect()
-    }
     /// Check `instruction` has a compiled denotation in `state`, and apply its
     /// register writes. `memory` is the function's memory register and the slot it binds.
     fn transfer(
@@ -484,7 +417,6 @@ impl Analysis<'_> {
     ) -> Option<()> {
         let step = Step::of(instruction.op(), instruction.imm())?;
         admitted(function, instruction, step, memory.0)?;
-        let (memory_register, memory_slot) = memory;
         match step {
             Step::Numeric(operation) => {
                 let value = |state: &AnalysisState, register: u16| {
@@ -492,38 +424,20 @@ impl Analysis<'_> {
                 };
                 wasm_stage::transfer(state, function.registers, instruction, operation, &value)
             }
-            Step::Instance(step) => self.transfer_instance(
-                function,
-                instruction,
-                state,
-                step,
-                (memory_register, memory_slot),
-            ),
-            Step::Memory(step) => self.transfer_memory(
-                function,
-                instruction,
-                state,
-                step,
-                (memory_register, *memory_slot),
-            ),
-            Step::Table(op) => self.transfer_table(
-                function,
-                instruction,
-                state,
-                op,
-                (memory_register, *memory_slot),
-            ),
+            Step::Instance(step) => {
+                self.transfer_instance(function, instruction, state, step, memory)
+            }
+            Step::Memory(step) => {
+                self.transfer_memory(function, instruction, state, step, (memory.0, *memory.1))
+            }
+            Step::Table(op) => {
+                self.transfer_table(function, instruction, state, op, (memory.0, *memory.1))
+            }
             Step::Gc(op) => self.transfer_gc(function, instruction, state, op),
             Step::Exception(op) => self.transfer_exception(function, instruction, state, op),
             Step::Flow(flow) => self.transfer_flow(function, instruction, state, flow, result),
             Step::Call(call) => self.transfer_call(function, instruction, state, call, callable),
-            Step::Simd(step) => self.transfer_simd(
-                function,
-                instruction,
-                state,
-                step,
-                (memory_register, memory_slot),
-            ),
+            Step::Simd(step) => self.transfer_simd(function, instruction, state, step, memory),
             Step::Atomic(_) => None,
         }
     }

@@ -24,10 +24,7 @@ fn regression_binary_operand_coercion_preserves_order_and_hints() {
     );
 }
 
-#[test]
-fn regression_binary_coercion_keeps_fresh_first_primitive() {
-    assert_output_in_execution_modes(
-        r#"
+const BINARY_COERCION_FRESH_FIRST_SOURCE: &str = r#"
             function pair(bigint) {return [
                 {[Symbol.toPrimitive](hint) {return bigint?BigInt(42):String.fromCharCode(97,98);}},
                 {[Symbol.toPrimitive](hint) {$262.gc();return bigint?BigInt(7):String.fromCharCode(99);}}
@@ -50,8 +47,9 @@ fn regression_binary_coercion_keeps_fresh_first_primitive() {
             try {print(symbol()+right());}catch(error) {print(error instanceof TypeError);}
             print(left()+{[Symbol.toPrimitive]() {$262.gc();return String.fromCharCode(55);}});
             print(left()**right());
-            "#,
-        &[
+"#;
+
+const BINARY_COERCION_FRESH_FIRST_OUTPUT: &[&str] = &[
             "true",
             "true",
             "false",
@@ -77,6 +75,9 @@ fn regression_binary_coercion_keeps_fresh_first_primitive() {
             "true",
             "427",
             "230539333248",
-        ],
-    );
+];
+
+#[test]
+fn regression_binary_coercion_keeps_fresh_first_primitive() {
+    assert_output_in_execution_modes(BINARY_COERCION_FRESH_FIRST_SOURCE, BINARY_COERCION_FRESH_FIRST_OUTPUT);
 }
