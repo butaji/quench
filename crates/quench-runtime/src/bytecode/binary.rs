@@ -970,6 +970,8 @@ fn decode_program(
             deferred_rewrites,
         ),
         replay: None,
+        // A decoded program is a script or module: only a freshly compiled eval reads this.
+        template_sites: 0,
         first_call_scopes,
         encoded_records,
         validated: Default::default(),

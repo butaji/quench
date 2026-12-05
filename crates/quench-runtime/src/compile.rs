@@ -3204,6 +3204,7 @@ impl<'a> Compiler<'a> {
                 rewrites_pend,
                 std::mem::take(&mut self.kept_rewrites),
             ),
+            template_sites: self.template_sites,
             replay: replay_atoms.map(|atoms| {
                 std::rc::Rc::new(replay::ProgramReplay {
                     source_type: self.source_type,
@@ -3212,7 +3213,6 @@ impl<'a> Compiler<'a> {
                     lazy_bodies: lazy_bodies::sorted(std::mem::take(&mut self.lazy_compiled)),
                     checked_bodies: lazy_bodies::sorted(std::mem::take(&mut self.checked_bodies)),
                     specialized: self.mode == SpecializationMode::Enabled,
-                    template_sites: self.template_sites,
                     atoms,
                     exits: std::mem::take(&mut self.function_exits)
                         .into_vec()

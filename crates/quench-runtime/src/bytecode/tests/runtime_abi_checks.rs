@@ -85,6 +85,7 @@ fn decoder_rejects_runtime_abi_mismatch_before_tables() {
         superinstructions: vec![].into(),
         rewrite_ranges: Default::default(),
         replay: None,
+        template_sites: 0,
         first_call_scopes: Default::default(),
         encoded_records: None,
         validated: Default::default(),

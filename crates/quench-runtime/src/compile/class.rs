@@ -576,7 +576,10 @@ impl FunctionCompiler<'_, '_> {
             self.initialize_class_binding(binding, class_value);
         }
 
+        // A static element's key, value and call are dead once it is defined.
+        let temporaries = self.next_reg;
         for element in &class.body.body {
+            self.next_reg = temporaries;
             match element {
                 ClassElement::PropertyDefinition(_) | ClassElement::AccessorProperty(_) => {
                     let field = match element {
@@ -654,6 +657,7 @@ impl FunctionCompiler<'_, '_> {
                 _ => {}
             }
         }
+        self.next_reg = temporaries;
         if has_private_bindings {
             self.pop_lexical_scope();
         }

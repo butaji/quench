@@ -449,7 +449,7 @@ impl Test262RuntimeHost {
         self.native_module_sources.clear();
         self.module_input_access = ModuleInputAccess::Filesystem;
         self.missing_module_input = None;
-        let mut compiler = quench_runtime::NativeJsCompiler::new(false)
+        let mut compiler = quench_runtime::NativeJsCompiler::new(true)
             .with_function_source_discovery()
             .with_global_script_source_discovery("$262", "evalScript");
         let mut scripts = Vec::new();

@@ -93,6 +93,7 @@ fn one_function_program(
         superinstructions: vec![].into(),
         rewrite_ranges: Default::default(),
         replay: None,
+        template_sites: 0,
         first_call_scopes: Default::default(),
         encoded_records: None,
         validated: Default::default(),

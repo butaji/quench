@@ -4929,6 +4929,9 @@ pub struct ResidualProgram {
     pub(crate) rewrite_ranges: crate::compile::replay::RewriteRanges,
     /// How its functions can be compiled again from source, when they can.
     pub(crate) replay: Option<std::rc::Rc<crate::compile::replay::ProgramReplay>>,
+    /// The tagged template sites the load compiled: a global eval of a program with any (own
+    /// template objects, per evaluation) is never cached.
+    pub(crate) template_sites: u32,
     /// Each nested first-call stub's scopes, by stub id, which an encoding keeps with the stubs.
     pub(crate) first_call_scopes: crate::compile::first_call::FirstCallStubs,
     /// The records a decoded program keeps encoded until their functions' first read.

@@ -192,7 +192,7 @@ impl Vm {
             facts.key.as_mut(),
             cache_source.as_mut(),
         );
-        let cacheable = eval_source::is_cacheable(&residual, source);
+        let cacheable = eval_source::is_cacheable(&residual);
         let strict_code_key = facts
             .key
             .as_ref()

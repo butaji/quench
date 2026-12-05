@@ -865,53 +865,7 @@ impl Vm {
             }
             Native::IntlListFormat => Err(self.type_error(p, "constructor requires new".into())),
             Native::DateNow => Ok(self.date_now()),
-            Native::DateGetTime
-            | Native::DateValueOf
-            | Native::DateGetTimezoneOffset
-            | Native::DateGetFullYear
-            | Native::DateGetMonth
-            | Native::DateGetDate
-            | Native::DateGetDay
-            | Native::DateGetHours
-            | Native::DateGetMinutes
-            | Native::DateGetSeconds
-            | Native::DateGetMilliseconds
-            | Native::DateGetUTCFullYear
-            | Native::DateGetUTCMonth
-            | Native::DateGetUTCDate
-            | Native::DateGetUTCDay
-            | Native::DateGetUTCHours
-            | Native::DateGetUTCMinutes
-            | Native::DateGetUTCSeconds
-            | Native::DateGetUTCMilliseconds
-            | Native::DateGetYear
-            | Native::DateSetTime
-            | Native::DateSetFullYear
-            | Native::DateSetMonth
-            | Native::DateSetUTCMonth
-            | Native::DateSetDate
-            | Native::DateSetUTCDate
-            | Native::DateSetUTCFullYear
-            | Native::DateSetHours
-            | Native::DateSetMinutes
-            | Native::DateSetSeconds
-            | Native::DateSetMilliseconds
-            | Native::DateSetUTCHours
-            | Native::DateSetUTCMinutes
-            | Native::DateSetUTCSeconds
-            | Native::DateSetUTCMilliseconds
-            | Native::DateSetYear
-            | Native::DateToString
-            | Native::DateToDateString
-            | Native::DateToTimeString
-            | Native::DateToUTCString
-            | Native::DateToLocaleString
-            | Native::DateToLocaleDateString
-            | Native::DateToLocaleTimeString
-            | Native::DateToISOString
-            | Native::DateToJSON
-            | Native::DateToPrimitive
-            | Native::DateToTemporalInstant => self.date_native(p, native, this, args),
+            native if native.is_date_method() => self.date_native(p, native, this, args),
             Native::DateParse | Native::DateUTC => self.date_static_native(p, native, args),
             Native::RegExpCompile => self.regexp_compile_native(p, this, args),
             Native::RegExpExec => self.regexp_builtin_exec(p, this, args),
