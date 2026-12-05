@@ -158,6 +158,19 @@ fn compiled_wasm_indirect_call_propagates_native_oob_trap() {
     assert_eq!(compiled.direct_reference_entries(0), Some(0));
 }
 
+/// The operators of a body that calls the function in table `slot` through the one
+/// signature and returns its result.
+fn call_table_slot_operators(slot: i32) -> Vec<Operator<'static>> {
+    vec![
+        Operator::I32Const { value: slot },
+        Operator::CallIndirect {
+            type_index: 0,
+            table_index: 0,
+        },
+        Operator::End,
+    ]
+}
+
 /// A table-reached callee that loads past the end of its one-page memory.
 fn lower_oob_trap_module() -> quench_runtime::WasmModule {
     quench_runtime::Engine::lower_wasm_module_with_tables(
@@ -173,17 +186,7 @@ fn lower_oob_trap_module() -> quench_runtime::WasmModule {
                     Operator::End,
                 ],
             ),
-            module_body(
-                i32_result_signature(),
-                vec![
-                    Operator::I32Const { value: 0 },
-                    Operator::CallIndirect {
-                        type_index: 0,
-                        table_index: 0,
-                    },
-                    Operator::End,
-                ],
-            ),
+            module_body(i32_result_signature(), call_table_slot_operators(0)),
         ],
         &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(
             [],
@@ -223,30 +226,10 @@ fn lower_nested_callout_module() -> quench_runtime::WasmModule {
     quench_runtime::Engine::lower_wasm_module_with_tables(
         "compiled-indirect-nested-callout-error",
         [
-            module_body(
-                i32_result_signature(),
-                vec![
-                    // The direct native target raises through its own
-                    // reference-call helper on the uninitialized slot.
-                    Operator::I32Const { value: 1 },
-                    Operator::CallIndirect {
-                        type_index: 0,
-                        table_index: 0,
-                    },
-                    Operator::End,
-                ],
-            ),
-            module_body(
-                i32_result_signature(),
-                vec![
-                    Operator::I32Const { value: 0 },
-                    Operator::CallIndirect {
-                        type_index: 0,
-                        table_index: 0,
-                    },
-                    Operator::End,
-                ],
-            ),
+            // The direct native target raises through its own
+            // reference-call helper on the uninitialized slot.
+            module_body(i32_result_signature(), call_table_slot_operators(1)),
+            module_body(i32_result_signature(), call_table_slot_operators(0)),
         ],
         &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(
             [],

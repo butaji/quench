@@ -6,10 +6,15 @@ use crate::ext_traits::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_complete::{
     concrete_admits_returning_call, concrete_returning_this, concrete_returns_callee_completion,
-    concrete_settles_in_lane, concrete_settles_without_promise, concrete_side_completion,
-    concrete_write_call_result, frame_packed,
+    concrete_settles_in_lane, concrete_settles_without_promise, concrete_write_call_result,
 };
-use quench_runtime::staged::call_return::ChainCompletion;
+#[path = "completions/chain.rs"]
+mod chain;
+#[path = "completions/script_return.rs"]
+mod script_return;
+use chain::LaneChain;
+pub(crate) use chain::complete_returning_chain_in_lane;
+pub(crate) use script_return::LaneScriptReturn;
 
 /// The completion of the innermost activation with `value`, which the record at `ip`
 /// returns, past the common return (`complete_plain_activation_in_lane`), by what it yields to
@@ -37,25 +42,47 @@ pub(crate) fn complete_returning_in_lane(
     if completion == Some(Completion::ArrayStep) {
         return step_array_iteration_in_place_in_lane(cx, value);
     }
-    let common = match completion {
-        // A callback's record: one still a plain header returned through its trampoline.
-        Some(Completion::ReturnsToNative) => complete_native_callback_in_lane(cx, value),
-        // `complete_activation_in_lane` begins with the same chain.
-        Some(Completion::Plain) => None,
-        Some(Completion::Cross) => complete_cross_activation_in_lane(cx, value),
+    complete_by_kind_in_lane(cx, ip, value, completion)
+}
+
+/// `complete_returning_in_lane` past its array step, by the innermost's `completion`: the settling
+/// and constructing returns take their own form, the others their common one.
+#[inline]
+fn complete_by_kind_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    value: Value,
+    completion: Option<Completion>,
+) -> Option<Resumed> {
+    match completion {
         Some(Completion::SettlesPromise) => {
             return_from_in_lane::<false, false, false, true>(cx, value)
                 .map(|(r, next)| Resumed::At(r, next, Carried::script(cx)))
         }
         Some(Completion::Constructs) => return_from_in_lane::<false, false, true, false>(cx, value)
             .map(|(r, next)| Resumed::At(r, next, Carried::script(cx))),
-        Some(Completion::ReadsTrapped) => complete_trapped_read_in_lane(cx, ip, value),
-        _ => None,
-    };
-    if common.is_some() {
-        return common;
+        _ => common_completion_in_lane(cx, ip, value, completion)
+            .or_else(|| complete_activation_in_lane(cx, ip, value)),
     }
-    complete_activation_in_lane(cx, ip, value)
+}
+
+/// The common return of the innermost activation with `completion`, which
+/// `complete_activation_in_lane` completes where it yields `None`.
+#[inline]
+fn common_completion_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    value: Value,
+    completion: Option<Completion>,
+) -> Option<Resumed> {
+    match completion {
+        // A callback's record: one still a plain header returned through its trampoline.
+        Some(Completion::ReturnsToNative) => complete_native_callback_in_lane(cx, value),
+        Some(Completion::Cross) => complete_cross_activation_in_lane(cx, value),
+        Some(Completion::ReadsTrapped) => complete_trapped_read_in_lane(cx, ip, value),
+        // A plain activation's chain is `complete_activation_in_lane`'s own.
+        _ => None,
+    }
 }
 
 /// `complete_returning_in_lane` of a proxy `get` trap's activation (`Completion::ReadsTrapped`)
@@ -85,75 +112,6 @@ fn complete_trapped_read_in_lane(cx: *mut LaneContext, ip: Ip, value: Value) -> 
         enter_program_in_lane(cx, frame.caller_program());
     }
     Some(resume_after_call_in_lane(&frame, caller_memory, value))
-}
-
-/// The lane's primitives of a script activation's return (`call_return::ScriptReturn`), for a
-/// record of leaf form `LEAF`: `window` is the running plain frame's, which a returning run moves.
-pub(crate) struct LaneScriptReturn<const LEAF: u8> {
-    pub(crate) cx: *mut LaneContext,
-    pub(crate) window: Registers,
-}
-
-impl<const LEAF: u8> LaneScriptReturn<LEAF> {
-    /// The return of the running activation, from the lane stack's running plain window.
-    #[inline(always)]
-    pub(crate) fn running(cx: *mut LaneContext) -> Self {
-        Self {
-            cx,
-            window: Registers(unsafe { vm(cx) }.lane_stack.plain.registers.get()),
-        }
-    }
-}
-
-impl<const LEAF: u8> quench_runtime::staged::call_return::ScriptReturn for LaneScriptReturn<LEAF> {
-    type Value = Value;
-    type Returned = (Registers, Ip);
-    #[inline(always)]
-    fn leaf(&self) -> bool {
-        LEAF != NOT_LEAF
-    }
-    #[inline(always)]
-    fn leaf_header(&mut self, value: Value) -> Option<(Registers, Ip)> {
-        super::leaf_calls::lane_return_leaf_header(self.cx, value, LEAF)
-    }
-    #[inline(always)]
-    fn complete_leaf(&mut self, value: Value) -> Option<(Registers, Ip)> {
-        complete_leaf_in_lane(self.cx, value, LEAF)
-    }
-    #[inline(always)]
-    fn plain_header(&mut self, value: Value) -> Option<(Registers, Ip)> {
-        lane_return_header::<false>(self.cx, self.window, value)
-    }
-    #[inline(always)]
-    fn returning_run(&mut self) -> Option<usize> {
-        returning_plain_run(self.cx, self.window)
-    }
-    #[inline(always)]
-    fn pop_returning(&mut self, above: usize) {
-        // The run's frames were proved by `returning_plain_run`, which read their headers: the pops are one
-        // walk down the caller links and one write of the plain words, not a staged pop per frame.
-        if above == 0 {
-            return;
-        }
-        let stack: &mut LaneStack = &mut unsafe { vm(self.cx) }.lane_stack;
-        let (mut released, mut window, mut base) = (self.window, self.window, std::ptr::null());
-        for _ in 0..above {
-            released = window;
-            let (_, caller_registers, caller_base) = window.plain_caller();
-            (window, base) = (caller_registers, caller_base);
-        }
-        stack.plain.depth.set(stack.plain.depth.get() - above);
-        stack.plain.registers.set(window.0);
-        stack.frames_changed();
-        // SAFETY: plain windows are the lane stack's own, so the outermost one's release is the top's move.
-        unsafe { stack.values.set_top(released.0) };
-        self.window = window;
-        unsafe { ((*self.cx).registers, (*self.cx).base) = (window, base) };
-    }
-    #[inline(always)]
-    fn side_return(&mut self, value: Value) -> Option<(Registers, Ip)> {
-        return_from_in_lane::<false, false, false, false>(self.cx, value)
-    }
 }
 
 /// How many plain activations, innermost first from the one on `window`, return their callee's
@@ -205,11 +163,7 @@ pub(crate) fn lane_return_header<const INTO_BODY: bool>(
     value: Value,
 ) -> Option<(Registers, Ip)> {
     let stack: &mut LaneStack = &mut unsafe { vm(cx) }.lane_stack;
-    debug_assert!(
-        stack.plain.depth.get() == 0
-            || (stack.plain.registers.get() == window.0
-                && unsafe { (*cx).registers }.0 == window.0)
-    );
+    debug_check_running_window(cx, stack, window);
     let plain = (&raw const stack.plain).expose_provenance() as u64;
     let caller = quench_runtime::staged::call_complete::step_plain_return_of(
         &mut Concrete::new(std::ptr::null()),
@@ -236,6 +190,16 @@ pub(crate) fn lane_return_header<const INTO_BODY: bool>(
         registers,
         following(std::ptr::with_exposed_provenance(caller.call as usize)),
     ))
+}
+
+/// Debug check that `window` is the lane stack's running plain window whenever one runs.
+#[inline]
+fn debug_check_running_window(cx: *mut LaneContext, stack: &LaneStack, window: Registers) {
+    debug_assert!(
+        stack.plain.depth.get() == 0
+            || (stack.plain.registers.get() == window.0
+                && unsafe { (*cx).registers }.0 == window.0)
+    );
 }
 
 /// `complete_plain_activation_in_lane` of an activation of another program than its caller's
@@ -344,91 +308,6 @@ pub(crate) fn resumed_script(cx: *mut LaneContext, (registers, next): (Registers
 #[inline(always)]
 pub(crate) fn complete_plain_chain_in_lane(cx: *mut LaneContext, value: Value) -> Option<Resumed> {
     quench_runtime::staged::call_return::step_returning_chain_of(&mut LaneChain { cx }, value)
-}
-
-/// The lane's primitives of a returning chain and a crossing return (`call_return::ReturningChain`).
-struct LaneChain {
-    cx: *mut LaneContext,
-}
-
-impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
-    type Value = Value;
-    type Resume = Resumed;
-    type Frame = ActivationView;
-    #[inline(always)]
-    fn frames(&mut self) -> impl Iterator<Item = Option<ActivationView>> {
-        // The run walked where its frames are, headers with their side records, then records: no
-        // spill and no record built (one-frame-one-call.md F4).
-        unsafe { vm(self.cx) }
-            .lane_stack
-            .frames_innermost()
-            .map(|frame| frame.completion().map(|_| frame))
-    }
-    #[inline(always)]
-    fn completion(frame: &ActivationView) -> ChainCompletion {
-        match frame.completion() {
-            Some(Completion::Plain) => ChainCompletion::Plain,
-            Some(Completion::Cross) => ChainCompletion::Cross,
-            _ => ChainCompletion::Flagged,
-        }
-    }
-    // SAFETY: the call record belongs to the caller's live view.
-    #[inline(always)]
-    fn call_result(frame: &ActivationView) -> u64 {
-        u64::from(unsafe { (*frame.call()).a })
-    }
-    #[inline(always)]
-    fn discard(&mut self, above: usize, outermost: ActivationView) {
-        // The inner ones go where they are: script activations hold no Wasm storage
-        // (`LaneStack::pop_activation`), and their windows lie above the outermost's, which its
-        // return releases. What they owned goes with them.
-        let vm = unsafe { vm(self.cx) };
-        vm.lane_stack
-            .drop_owned_from(vm.lane_stack.activation_count() - above);
-        for _ in 0..above {
-            // SAFETY: an activation runs, a script one of the chain.
-            unsafe { vm.lane_stack.discard_top_frame() };
-        }
-        if above != 0 {
-            // The outermost runs now: its window is the running one its return pops.
-            unsafe { (*self.cx).registers = Registers(outermost.window_ptr()) };
-        }
-    }
-    #[inline(always)]
-    fn reenter_caller(&mut self, outermost: ActivationView) {
-        enter_program_in_lane(self.cx, outermost.caller_program());
-        unsafe { (*self.cx).memory = MemoryView::script(self.cx) };
-    }
-    #[inline(always)]
-    fn complete_plain(&mut self, value: Value) -> Option<Resumed> {
-        complete_plain_activation_in_lane::<NOT_LEAF>(self.cx, value)
-    }
-    #[inline(always)]
-    fn plain_header_crosses(&mut self) -> Option<bool> {
-        let stack = &unsafe { vm(self.cx) }.lane_stack;
-        (stack.plain.depth.get() != 0).then(|| {
-            concrete_side_completion(frame_packed(
-                &mut Concrete::new(std::ptr::null()),
-                stack.plain.registers.get().expose_provenance() as u64,
-            ))
-            .crosses
-        })
-    }
-    #[inline(always)]
-    fn return_crossing(&mut self, value: Value) -> Option<Resumed> {
-        let (registers, next) = return_from_in_lane::<true, false, false, false>(self.cx, value)?;
-        Some(Resumed::At(registers, next, Carried::script(self.cx)))
-    }
-}
-
-/// `complete_plain_chain_in_lane` out of line, for the returns past the common one
-/// (`return_general_in_lane`, `return_value_general_in_lane`), whose frames stay small.
-#[inline(never)]
-pub(crate) fn complete_returning_chain_in_lane(
-    cx: *mut LaneContext,
-    value: Value,
-) -> Option<Resumed> {
-    complete_plain_chain_in_lane(cx, value)
 }
 
 /// `complete_activation_in_lane` of a native's callback (`Completion::ReturnsToNative`): the

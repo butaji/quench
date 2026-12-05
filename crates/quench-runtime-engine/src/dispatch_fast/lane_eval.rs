@@ -63,24 +63,49 @@ fn promote_window(
     }
     // SAFETY: the running lane's context, which nothing else accesses.
     let (this, env) = unsafe { ((*cx).registers.this(), (*cx).registers.env()) };
-    let record = if scope.record.is_null() {
-        let depth = vm.lane_stack.activation_count() - 1;
-        let callee = vm
-            .lane_stack
-            .top_frame()
-            .and_then(|frame| frame.script())?
-            .callee;
-        vm.lane_stack.own_record(
-            depth,
-            FrameRecord::for_eval(scope.program, scope.function, callee, this, env),
-        )
-    } else {
-        scope.record
-    };
+    let record = eval_record(vm, &scope, this, env)?;
     // SAFETY: the window's entries follow the function's registers (`activate_environment_in_lane`).
     let entries = unsafe { r.0.add(usize::from(body.registers)) };
-    // SAFETY: the record is the activation's own, which nothing else accesses during the call;
-    // its held bindings pass to the environment, as a closure's creation passes them.
+    // SAFETY: the record is the activation's own, which nothing else accesses during the call.
+    unsafe {
+        adopt_window_environment(vm, code, entries, &scope, env, this, record);
+        pull_window_state(record, entries, usize::from(body.locals), scope);
+    }
+    Some(EvalWindow { record, entries })
+}
+
+/// The record a direct eval over the window runs with: the window's own, or, for an activation
+/// with none, a new one the lane stack owns until the activation pops.
+fn eval_record(vm: &mut Vm, scope: &WindowScope, this: Value, env: Value) -> Option<*mut FrameRecord> {
+    if !scope.record.is_null() {
+        return Some(scope.record);
+    }
+    let depth = vm.lane_stack.activation_count() - 1;
+    let callee = vm
+        .lane_stack
+        .top_frame()
+        .and_then(|frame| frame.script())?
+        .callee;
+    Some(vm.lane_stack.own_record(
+        depth,
+        FrameRecord::for_eval(scope.program, scope.function, callee, this, env),
+    ))
+}
+
+/// Makes the window's environment over `entries`, its held dynamic bindings passing to it as a
+/// closure's creation passes them.
+///
+/// # Safety
+/// `record` is the activation's own record, which nothing else accesses during the call.
+unsafe fn adopt_window_environment(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    entries: *mut Value,
+    scope: &WindowScope,
+    (env, this): (Value, Value),
+    record: *mut FrameRecord,
+) {
+    // SAFETY: the caller's contract.
     unsafe {
         let held = (*record).take_dynamic_bindings();
         window_environment(
@@ -93,14 +118,28 @@ fn promote_window(
             this,
             Some(held),
         );
-        (*record).pull_window(entries, usize::from(body.locals));
+    }
+}
+
+/// Pulls the window's locals, binding site and `with` chain into `record`.
+///
+/// # Safety
+/// `record` is the activation's own record, and `entries` the window's registers.
+unsafe fn pull_window_state(
+    record: *mut FrameRecord,
+    entries: *mut Value,
+    locals: usize,
+    scope: WindowScope,
+) {
+    // SAFETY: the caller's contract.
+    unsafe {
+        (*record).pull_window(entries, locals);
         (*record).replace_binding_site_pc(scope.site);
         let chain = scope.chain.into_vec();
         if !chain.is_empty() || !(*record).with_objects().is_empty() {
             *(*record).with_objects_mut() = chain;
         }
     }
-    Some(EvalWindow { record, entries })
 }
 
 /// Hands `record` back after a direct eval ran over it: the receiver the eval replaced, the binding

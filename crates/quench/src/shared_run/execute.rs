@@ -168,18 +168,17 @@ fn entry_host(
         if let Some(entry) = &seed.entry_file {
             let mut state = shared_state.borrow_mut();
             state.hmr = Some(crate::host::hmr::HmrState::new(entry.clone()));
-            state.poll_on(crate::host::node_host::PollSlot::Hmr, |runtime, program, _| {
-                crate::host::hmr::poll(runtime, program)
-            });
+            state.poll_on(
+                crate::host::node_host::PollSlot::Hmr,
+                |runtime, program, _| crate::host::hmr::poll(runtime, program),
+            );
         }
     }
     if worker.is_some() {
-        shared_state
-            .borrow_mut()
-            .poll_on(
-                crate::host::node_host::PollSlot::Worker,
-                crate::modules::worker_shared_vm::poll,
-            );
+        shared_state.borrow_mut().poll_on(
+            crate::host::node_host::PollSlot::Worker,
+            crate::modules::worker_shared_vm::poll,
+        );
     }
     shared_state.borrow_mut().messaging.context = worker;
     let mut state = shared_state.borrow_mut();

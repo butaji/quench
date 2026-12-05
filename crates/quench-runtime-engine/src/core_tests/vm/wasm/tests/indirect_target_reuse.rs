@@ -176,7 +176,7 @@ fn mutating_target_operators() -> Vec<Operator<'static>> {
 }
 
 /// Function 1 calls the import, function 2 is the replacement, and function 3 calls table entry 0.
-fn reentrant_mutation_module()-> quench_runtime::WasmModule {
+fn reentrant_mutation_module() -> quench_runtime::WasmModule {
     quench_runtime::Engine::lower_wasm_module_with_imports(
         "compiled-indirect-reentrant-mutation-gc",
         [

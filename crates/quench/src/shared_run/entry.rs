@@ -3,7 +3,6 @@
 
 use super::*;
 
-
 /// What a run executes: its source and the name and kind it compiles under, the CommonJS entry
 /// path, the execution arguments, the goal and the entry file.
 pub(super) struct EntryPoint {

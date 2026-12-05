@@ -216,19 +216,17 @@ fn wasm_module_without_functions_has_bindings_but_no_executable_entry() {
 
 /// Asserts that a signature set with different functions cannot be attached to the registered
 /// program `id`, which keeps the signatures of `function`.
-fn assert_rebinding_rejected(
-    vm: &mut Vm,
-    id: ProgramId,
-    function: &quench_runtime::WasmFunction,
-) {
+fn assert_rebinding_rejected(vm: &mut Vm, id: ProgramId, function: &quench_runtime::WasmFunction) {
     let conflicting = Rc::new(
         quench_runtime::wasm::WasmSignatures::with_imports(
             "conflicting",
             &[],
-            [quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
-                params: vec![],
-                results: vec![],
-            })],
+            [quench_runtime::WasmCallableType::Embedded(
+                quench_runtime::WasmSignature {
+                    params: vec![],
+                    results: vec![],
+                },
+            )],
             &quench_runtime::WasmTypes::default(),
         )
         .unwrap(),

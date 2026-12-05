@@ -44,7 +44,6 @@ pub(crate) fn prove_loop_steps(
     kinds: &int_kinds::IntKinds,
     speculating: &mut Vec<(u32, *const (), *const ())>,
 ) -> Vec<(u32, u16, bool)> {
-    let record = std::mem::size_of::<LaneInstruction>() as isize;
     let mut held = Vec::new();
     for head in 0..decoded.len().saturating_sub(1) {
         let Some((counter, speculative)) = int_counter(head, decoded[head], kinds) else {
@@ -60,30 +59,52 @@ pub(crate) fn prove_loop_steps(
             }
             held.push((head as u32, counter, speculative));
         }
-        let Some((checked, proven)) = checked_step(records[head].handler) else {
-            continue;
-        };
-        let Ok(target) = usize::try_from((head + 1) as isize + records[head + 1].jump() / record)
-        else {
-            continue;
-        };
-        if !decoded
-            .get(target)
-            .is_some_and(|&test| means(test, Meaning::CompareJump))
-            || Operand(records[target].b).register_index() != Some(counter)
-        {
-            continue;
-        }
-        let Some(word) = super::lane_frame::proven_step_word(&records[target], constants) else {
-            continue;
-        };
-        if speculative {
-            speculating.push((head as u32, proven as *const (), checked as *const ()));
-        }
-        records[head].mode |= word;
-        records[head].handler = proven as *const ();
+        prove_counter_step(
+            head,
+            counter,
+            speculative,
+            decoded,
+            records,
+            constants,
+            speculating,
+        );
     }
     held
+}
+
+/// Fuses the back edge at `head` into its proven step form where the jump's test at its target
+/// compares the same counter; a speculative counter joins `speculating` with its checked form.
+fn prove_counter_step(
+    head: usize,
+    counter: u16,
+    speculative: bool,
+    decoded: &[WideInstruction],
+    records: &mut [LaneInstruction],
+    constants: &[quench_runtime::value::Value],
+    speculating: &mut Vec<(u32, *const (), *const ())>,
+) {
+    let record = std::mem::size_of::<LaneInstruction>() as isize;
+    let Some((checked, proven)) = checked_step(records[head].handler) else {
+        return;
+    };
+    let Ok(target) = usize::try_from((head + 1) as isize + records[head + 1].jump() / record) else {
+        return;
+    };
+    if !decoded
+        .get(target)
+        .is_some_and(|&test| means(test, Meaning::CompareJump))
+        || Operand(records[target].b).register_index() != Some(counter)
+    {
+        return;
+    }
+    let Some(word) = super::lane_frame::proven_step_word(&records[target], constants) else {
+        return;
+    };
+    if speculative {
+        speculating.push((head as u32, proven as *const (), checked as *const ()));
+    }
+    records[head].mode |= word;
+    records[head].handler = proven as *const ();
 }
 
 /// The view of `site`'s function, where it has one.

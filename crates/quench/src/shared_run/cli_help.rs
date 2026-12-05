@@ -1,6 +1,5 @@
 //! The development CLI's help text and its bash completion script.
 
-
 pub(super) fn print_bash_completion() {
     // Match Node's completion protocol while advertising the options this
     // executable accepts through its CLI parser.
@@ -20,7 +19,6 @@ complete -o filenames -o nospace -o bashdefault -F _node_complete node node_g
 "#
     );
 }
-
 
 /// Print the supported command-line surface with Node's color conventions.
 /// Keep styling limited to tokens so stripping ANSI escapes preserves columns.

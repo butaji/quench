@@ -35,19 +35,12 @@ fn i32_signature(params: usize, result: bool) -> quench_runtime::WasmSignature {
     }
 }
 
-/// The one 32-bit memory of one page that these modules run over.
-fn one_page_memory() -> quench_runtime::WasmMemory {
-    quench_runtime::WasmMemory {
-        ty: wasmparser::MemoryType {
-            initial: 1,
-            maximum: Some(1),
-            memory64: false,
-            shared: false,
-            page_size_log2: None,
-        },
-        import: None,
-    }
-}
+/// Source words written before the SIMD function runs.
+const SIMD_WORDS: i32 = 16;
+/// Where the SIMD function's source vectors start.
+const SIMD_SOURCE: i32 = 64;
+/// Where the SIMD function stores its combination.
+const SIMD_TARGET: i32 = 128;
 
 /// The i32 arguments of `values`.
 fn i32_values(values: &[i32]) -> Vec<quench_runtime::WasmValue> {
@@ -68,34 +61,47 @@ fn lower_with_word_helpers(
         name,
         [
             embedded_body(i32_signature(entry_params, false), entry),
-            embedded_body(
-                i32_signature(2, false),
-                vec![
-                    Operator::LocalGet { local_index: 0 },
-                    Operator::LocalGet { local_index: 1 },
-                    Operator::I32Store {
-                        memarg: word_memarg(0),
-                    },
-                    Operator::End,
-                ],
-            ),
-            embedded_body(
-                i32_signature(1, true),
-                vec![
-                    Operator::LocalGet { local_index: 0 },
-                    Operator::I32Load {
-                        memarg: word_memarg(0),
-                    },
-                    Operator::End,
-                ],
-            ),
+            embedded_body(i32_signature(2, false), word_store_operators()),
+            embedded_body(i32_signature(1, true), word_load_operators()),
         ],
         &quench_runtime::WasmTypes::default(),
         &[],
-        &[one_page_memory()],
+        &[quench_runtime::WasmMemory {
+            ty: wasmparser::MemoryType {
+                initial: 1,
+                maximum: Some(1),
+                memory64: false,
+                shared: false,
+                page_size_log2: None,
+            },
+            import: None,
+        }],
         &[],
     )
     .unwrap()
+}
+
+/// Stores its second parameter as a word at its first.
+fn word_store_operators() -> Vec<Operator<'static>> {
+    vec![
+        Operator::LocalGet { local_index: 0 },
+        Operator::LocalGet { local_index: 1 },
+        Operator::I32Store {
+            memarg: word_memarg(0),
+        },
+        Operator::End,
+    ]
+}
+
+/// Loads the word at its parameter.
+fn word_load_operators() -> Vec<Operator<'static>> {
+    vec![
+        Operator::LocalGet { local_index: 0 },
+        Operator::I32Load {
+            memarg: word_memarg(0),
+        },
+        Operator::End,
+    ]
 }
 
 /// The shuffle lanes of the SIMD combination.
@@ -109,6 +115,13 @@ fn simd_shuffle_lanes() -> [u8; 16] {
 
 /// simd(source, target, shift): the combination stored at target, a lane after it.
 fn simd_combination_operators() -> Vec<Operator<'static>> {
+    let mut operators = simd_lane_operators();
+    operators.extend(simd_kernel_operators());
+    operators
+}
+
+/// The i64x2 lane arithmetic, the shuffle and the xor of the SIMD combination.
+fn simd_lane_operators() -> Vec<Operator<'static>> {
     vec![
         Operator::LocalGet { local_index: 1 },
         Operator::LocalGet { local_index: 0 },
@@ -134,6 +147,13 @@ fn simd_combination_operators() -> Vec<Operator<'static>> {
             lanes: simd_shuffle_lanes(),
         },
         Operator::V128Xor,
+    ]
+}
+
+/// The extending multiply, i32x4 multiply and popcount kernels, then the store and the
+/// extracted lane of the SIMD combination.
+fn simd_kernel_operators() -> Vec<Operator<'static>> {
+    vec![
         Operator::LocalGet { local_index: 0 },
         Operator::V128Load {
             memarg: vector_memarg(0),
@@ -163,20 +183,35 @@ fn simd_combination_operators() -> Vec<Operator<'static>> {
 
 /// Writes the source vectors that the SIMD function combines.
 fn write_simd_source(vm: &mut Vm, instance: &quench_runtime::WasmInstance) {
-    const WORDS: i32 = 16;
-    const SOURCE: i32 = 64;
-    for index in 0..WORDS {
+    for index in 0..SIMD_WORDS {
         let value = (index + 1).wrapping_mul(0x9E37_79B9_u32 as i32);
         vm.invoke_wasm(
             instance,
             1,
             &[
-                quench_runtime::WasmValue::I32(SOURCE + index * 4),
+                quench_runtime::WasmValue::I32(SIMD_SOURCE + index * 4),
                 quench_runtime::WasmValue::I32(value),
             ],
         )
         .unwrap();
     }
+}
+
+/// The five words the SIMD function left at its target.
+fn read_simd_target(
+    vm: &mut Vm,
+    instance: &quench_runtime::WasmInstance,
+) -> Vec<Option<quench_runtime::WasmValue>> {
+    (0..5)
+        .map(|index| {
+            vm.invoke_wasm(
+                instance,
+                2,
+                &[quench_runtime::WasmValue::I32(SIMD_TARGET + index * 4)],
+            )
+            .unwrap()
+        })
+        .collect()
 }
 
 /// Runs the SIMD function over the same memory in `mode` with `shift`. Returns the five
@@ -186,8 +221,6 @@ fn run_simd_module(
     mode: quench_runtime::ExecutionMode,
     shift: i32,
 ) -> (Vec<Option<quench_runtime::WasmValue>>, bool) {
-    const SOURCE: i32 = 64;
-    const TARGET: i32 = 128;
     let mut vm = Vm::new(quench_runtime::SystemHost);
     vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(mode);
@@ -197,22 +230,13 @@ fn run_simd_module(
         &instance,
         0,
         &[
-            quench_runtime::WasmValue::I32(SOURCE),
-            quench_runtime::WasmValue::I32(TARGET),
+            quench_runtime::WasmValue::I32(SIMD_SOURCE),
+            quench_runtime::WasmValue::I32(SIMD_TARGET),
             quench_runtime::WasmValue::I32(shift),
         ],
     )
     .unwrap();
-    let words = (0..5)
-        .map(|index| {
-            vm.invoke_wasm(
-                &instance,
-                2,
-                &[quench_runtime::WasmValue::I32(TARGET + index * 4)],
-            )
-            .unwrap()
-        })
-        .collect::<Vec<_>>();
+    let words = read_simd_target(&mut vm, &instance);
     let native = vm
         .programs
         .find_shared(&module.program)
@@ -223,7 +247,6 @@ fn run_simd_module(
 
 /// Asserts that a vector access past the end of memory traps in compiled code too.
 fn assert_simd_access_past_the_end_traps(module: &quench_runtime::WasmModule) {
-    const TARGET: i32 = 128;
     let mut vm = Vm::new(quench_runtime::SystemHost);
     vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
@@ -234,7 +257,7 @@ fn assert_simd_access_past_the_end_traps(module: &quench_runtime::WasmModule) {
             0,
             &[
                 quench_runtime::WasmValue::I32(65_536 - 24),
-                quench_runtime::WasmValue::I32(TARGET),
+                quench_runtime::WasmValue::I32(SIMD_TARGET),
                 quench_runtime::WasmValue::I32(1),
             ],
         )

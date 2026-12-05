@@ -13,12 +13,13 @@ use bench::validate_bench_cli_args;
 mod cli;
 mod cli_args;
 mod cli_help;
+mod cli_scan;
 mod entry;
 mod execute;
 pub use cli::run_shared_cli;
 use cli_args::{cli_executable_name, cli_option_value, cli_usage_error};
-pub(crate) use execute::finish_shared_execution;
 use execute::execute_shared_on_worker;
+pub(crate) use execute::finish_shared_execution;
 
 /// Observe startup before a VM exists, using the same opt-in allocator/code census
 /// as the runtime's later initialization boundaries.
@@ -380,7 +381,6 @@ pub(crate) fn execute_worker(
     )
 }
 
-
 /// The CLI compiles what it loads: the source and WebAssembly frontends, installed before
 /// anything reads source text, the entry's goal included (a `.ts` file's module syntax is
 /// the front end's answer, `commonjs::detect_source_kind_for_path`). A static image's support
@@ -393,7 +393,6 @@ fn enable_loading_frontends() {
         crate::host::enable_wasm();
     }
 }
-
 
 /// This process's executable (`std::env::current_exe`), read once: a P0 start had asked the
 /// kernel seven times (2026-11-29). Kept in this module, whose statics a dump never carries
@@ -434,4 +433,3 @@ pub fn executable_path() -> std::io::Result<PathBuf> {
         .filter(|path| path.is_file())
         .unwrap_or(executable))
 }
-

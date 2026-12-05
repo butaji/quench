@@ -3,12 +3,11 @@
 use super::*;
 use crate::compiled::CompiledProgramOps1 as _;
 
-#[test]
-fn counted_loop_steps_once_when_its_safepoint_leaves_the_lane() {
-    // loop: count += 1; n -= 1 (local.tee) ; br_if loop. The step and test
-    // lower to one fused counter-jump, whose safepoint may hand the jump to
-    // the general path; the step must still apply exactly once.
-    let function = quench_runtime::Engine::lower_wasm_i32_function(
+/// loop: count += 1; n -= 1 (local.tee) ; br_if loop. The step and test
+/// lower to one fused counter-jump, whose safepoint may hand the jump to
+/// the general path; the step must still apply exactly once.
+fn counted_loop_function() -> quench_runtime::WasmFunction {
+    quench_runtime::Engine::lower_wasm_i32_function(
         "counted-loop-safepoint",
         1,
         1,
@@ -33,7 +32,12 @@ fn counted_loop_steps_once_when_its_safepoint_leaves_the_lane() {
         .into_iter()
         .map(Ok),
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn counted_loop_steps_once_when_its_safepoint_leaves_the_lane() {
+    let function = counted_loop_function();
     assert!(
         function
             .residual()
@@ -67,6 +71,83 @@ impl quench_runtime::Host for StartHost {
     }
 }
 
+fn void_signature() -> quench_runtime::WasmSignature {
+    quench_runtime::WasmSignature {
+        params: vec![],
+        results: vec![],
+    }
+}
+
+/// Entry 0 calls the `started` import, and entry 1 loops on its backedge until interrupted.
+fn backedge_module() -> quench_runtime::WasmModule {
+    quench_runtime::Engine::lower_wasm_module_with_imports(
+        "compiled-wasm-interrupt-backedge",
+        [quench_runtime::WasmFunctionBody {
+            ty: quench_runtime::WasmCallableType::Embedded(void_signature()),
+            locals: vec![],
+            operators: [
+                Operator::Call { function_index: 0 },
+                Operator::Loop {
+                    blockty: wasmparser::BlockType::Empty,
+                },
+                Operator::Br { relative_depth: 0 },
+                Operator::End,
+                Operator::End,
+            ]
+            .into_iter()
+            .map(Ok),
+        }],
+        &quench_runtime::WasmTypes::default(),
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[quench_runtime::WasmFunctionImport {
+            exact: false,
+            ty: quench_runtime::WasmCallableType::Embedded(void_signature()),
+            name: quench_runtime::WasmImportName {
+                index: 0,
+                module: "interrupt-test".into(),
+                name: "started".into(),
+            },
+        }],
+    )
+    .unwrap()
+}
+
+/// Runs the backedge loop in `vm` until its interrupt stops it, then checks that the loop
+/// stayed compiled.
+fn assert_backedge_polls_interrupt(vm: &mut Vm) {
+    let module = backedge_module();
+    let host_function = vm
+        .create_wasm_host_function(
+            "started",
+            quench_runtime::heap::WasmHostTarget::Host(quench_runtime::WasmHostFunctionId(0)),
+            void_signature(),
+        )
+        .unwrap();
+    let host_root = vm.root(host_function);
+    let instance = vm
+        .instantiate_wasm_module_with_imports(&module, &[host_root])
+        .unwrap();
+    assert!(
+        vm.invoke_wasm(&instance, 1, &[])
+            .unwrap_err()
+            .is_execution_terminated()
+    );
+    let program = vm
+        .programs
+        .find_shared(&module.program)
+        .expect("registered interrupt-test module");
+    let compiled = vm
+        .programs
+        .compiled(program)
+        .flatten()
+        .expect("compiled loop remains installed");
+    assert_eq!(compiled.native_entries(0), Some(1));
+}
+
 #[test]
 fn compiled_wasm_loop_backedge_polls_execution_interrupt() {
     let (entered_tx, entered_rx) = std::sync::mpsc::channel();
@@ -79,70 +160,7 @@ fn compiled_wasm_loop_backedge_polls_execution_interrupt() {
             let mut vm = Vm::new_with_execution_interrupt(StartHost(entered_tx), worker_interrupt);
             vm.programs.compile_wasm_modules_at_first_entry();
             vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-            let signature = quench_runtime::WasmSignature {
-                params: vec![],
-                results: vec![],
-            };
-            let module = quench_runtime::Engine::lower_wasm_module_with_imports(
-                "compiled-wasm-interrupt-backedge",
-                [quench_runtime::WasmFunctionBody {
-                    ty: quench_runtime::WasmCallableType::Embedded(signature.clone()),
-                    locals: vec![],
-                    operators: [
-                        Operator::Call { function_index: 0 },
-                        Operator::Loop {
-                            blockty: wasmparser::BlockType::Empty,
-                        },
-                        Operator::Br { relative_depth: 0 },
-                        Operator::End,
-                        Operator::End,
-                    ]
-                    .into_iter()
-                    .map(Ok),
-                }],
-                &quench_runtime::WasmTypes::default(),
-                &[],
-                &[],
-                &[],
-                &[],
-                &[],
-                &[quench_runtime::WasmFunctionImport {
-                    exact: false,
-                    ty: quench_runtime::WasmCallableType::Embedded(signature.clone()),
-                    name: quench_runtime::WasmImportName {
-                        index: 0,
-                        module: "interrupt-test".into(),
-                        name: "started".into(),
-                    },
-                }],
-            )
-            .unwrap();
-            let host_function = vm
-                .create_wasm_host_function(
-                    "started",
-                    quench_runtime::heap::WasmHostTarget::Host(quench_runtime::WasmHostFunctionId(0)),
-                    signature,
-                )
-                .unwrap();
-            let host_root = vm.root(host_function);
-            let instance = vm
-                .instantiate_wasm_module_with_imports(&module, &[host_root])
-                .unwrap();
-            assert!(
-                vm.invoke_wasm(&instance, 1, &[])
-                    .unwrap_err()
-                    .is_execution_terminated()
-            );
-            let program = vm
-                .programs
-                .find_shared(&module.program)
-                .expect("registered interrupt-test module");
-            let compiled = vm
-                .programs
-                .compiled(program)
-                .flatten()
-                .expect("compiled loop remains installed");
-            assert_eq!(compiled.native_entries(0), Some(1));
+            assert_backedge_polls_interrupt(&mut vm);
             finished_tx.send(()).unwrap();
         })
         .unwrap();

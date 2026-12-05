@@ -2,6 +2,10 @@
 #![allow(unused_imports)]
 use super::*;
 
+#[path = "forwarded_calls/linked_calls.rs"]
+mod linked_calls;
+pub(crate) use linked_calls::{passed_linked_call_in_lane, spread_linked_call_in_lane};
+
 /// Notes the function a forwarded call calls as the site's callee, through its native `through`, for a body that
 /// inlines it (`lane_unit::Planner::through_call`).
 pub(super) fn note_forwarded_in_lane(
@@ -73,53 +77,10 @@ pub(super) fn bound_arguments_call_in_lane(
     let vm = unsafe { vm(cx) };
     // SAFETY: as in `function_call_miss`; the values are copied before anything runs.
     let window = unsafe { call_window_in_lane(r, i) };
-    // The bound function the lane last called (`LaneStack::bound_call`): its target, a user
-    // function, and its receiver as remembered, and the passed values filled once, the bound
-    // list's elements then the window, with no walk of its parts.
-    let remembered = match vm.lane_stack.bound_call {
-        Some((bound, target, this, list)) if bound == r.get(i.b) && !list.is_undefined() => {
-            vm.heap_reads().array_elements(list).map(|elements| {
-                let bound = elements.as_slice();
-                let mut args =
-                    smallvec::SmallVec::<[Value; FRAME_CALL_INLINE_ARGUMENTS]>::with_capacity(
-                        bound.len() + window.len(),
-                    );
-                args.extend_from_slice(&bound);
-                args.extend_from_slice(window);
-                (target, this, args)
-            })
-        }
-        _ => None,
-    };
-    let (callee, receiver, args) = match remembered {
-        Some(call) => call,
-        None => {
-            // The window is read in place by the walk and copied once, behind the bound
-            // prefix that leads it (`WindowArgs`).
-            let walked = vm.forwarded_call(
-                r.get(i.b),
-                r.get(i.c),
-                quench_runtime::vm::function::WindowArgs::<FRAME_CALL_INLINE_ARGUMENTS>::Window(
-                    window,
-                ),
-            );
-            let Some(quench_runtime::vm::function::Forwarded {
-                callee,
-                receiver,
-                args,
-                kind,
-                ..
-            }) = walked
-            else {
-                return Resumed::Exit(exit(ip));
-            };
-            if !matches!(kind, Some(FunctionKind::User(..))) {
-                return Resumed::Exit(exit(ip));
-            }
-            let args = args.into_owned();
-            remember_bound_call_in_lane(vm, r.get(i.b));
-            (callee, receiver, args)
-        }
+    let Some((callee, receiver, args)) = remembered_bound_call_in_lane(vm, r, i, window)
+        .or_else(|| walked_bound_call_in_lane(vm, r, i, window))
+    else {
+        return Resumed::Exit(exit(ip));
     };
     let Some(target) = passed_target_in_lane(cx, callee, args.len()) else {
         return passed_frame_call_in_lane(
@@ -139,6 +100,72 @@ pub(super) fn bound_arguments_call_in_lane(
         Ok((registers, base)) => Resumed::At(registers, base, Carried::script(cx)),
         Err(next) => Resumed::Exit(next),
     }
+}
+
+/// The callee, receiver and passed values of a bound call the lane last made (`LaneStack::bound_call`):
+/// its target, a user function, and its receiver as remembered, and the passed values filled once,
+/// the bound list's elements then the window, with no walk of its parts.
+fn remembered_bound_call_in_lane(
+    vm: &mut Vm,
+    r: Registers,
+    i: &LaneInstruction,
+    window: &[Value],
+) -> Option<(
+    Value,
+    Value,
+    smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>,
+)> {
+    match vm.lane_stack.bound_call {
+        Some((bound, target, this, list)) if bound == r.get(i.b) && !list.is_undefined() => {
+            vm.heap_reads().array_elements(list).map(|elements| {
+                let bound = elements.as_slice();
+                let mut args =
+                    smallvec::SmallVec::<[Value; FRAME_CALL_INLINE_ARGUMENTS]>::with_capacity(
+                        bound.len() + window.len(),
+                    );
+                args.extend_from_slice(&bound);
+                args.extend_from_slice(window);
+                (target, this, args)
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The callee, receiver and passed values of a bound call the lane has not remembered: the bound
+/// function's forwarded call with the window read in place by the walk and copied once, behind the
+/// bound prefix that leads it (`WindowArgs`). A user function's call is remembered for the next one.
+fn walked_bound_call_in_lane(
+    vm: &mut Vm,
+    r: Registers,
+    i: &LaneInstruction,
+    window: &[Value],
+) -> Option<(
+    Value,
+    Value,
+    smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>,
+)> {
+    let walked = vm.forwarded_call(
+        r.get(i.b),
+        r.get(i.c),
+        quench_runtime::vm::function::WindowArgs::<FRAME_CALL_INLINE_ARGUMENTS>::Window(window),
+    );
+    let Some(quench_runtime::vm::function::Forwarded {
+        callee,
+        receiver,
+        args,
+        kind,
+        ..
+    }) = walked
+    else {
+        return None;
+    };
+    if !matches!(kind, Some(FunctionKind::User(..))) {
+        return None;
+    }
+    let args = args.into_owned();
+    remember_bound_call_in_lane(vm, r.get(i.b));
+    Some((callee, receiver, args))
 }
 
 /// `function_call_miss`'s activation of the frameless `callee` with the forwarded `receiver`
@@ -247,29 +274,7 @@ pub(super) fn passed_target_in_lane(
     // Matched in turn rather than chained: the combinators moved the target through copies.
     let target = match script_target_in_lane(cx, callee) {
         Some(target) => target,
-        None => {
-            // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
-            let cross = (!constructing_in_lane(vm, callee))
-                .then(|| vm.cross_call_entry(callee))
-                .flatten()
-                .map(|entry| unsafe { &*entry })
-                .filter(|target| {
-                    target.entry.activates_across() || target.entry == CallEntry::Environment
-                });
-            // SAFETY: as above.
-            let own = || {
-                vm.script_call_entry(callee)
-                    .map(|entry| unsafe { &*entry })
-                    .filter(|target| {
-                        target.entry == CallEntry::Environment
-                            && target.program() == vm.active_program
-                    })
-            };
-            match cross {
-                Some(target) => *target,
-                None => *own()?,
-            }
-        }
+        None => cross_or_own_target_in_lane(cx, callee)?,
     };
     if target.entry == CallEntry::Environment
         && passed > usize::from(target.params)
@@ -282,6 +287,31 @@ pub(super) fn passed_target_in_lane(
         return None;
     }
     Some(target)
+}
+
+/// The target `passed_target_in_lane` takes when the running program has no plain target of
+/// `callee`: another program's activating or environment entry (`cross_call_entry`), else the
+/// running program's environment entry.
+fn cross_or_own_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<ScriptCallTarget> {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
+    let cross = (!constructing_in_lane(vm, callee))
+        .then(|| vm.cross_call_entry(callee))
+        .flatten()
+        .map(|entry| unsafe { &*entry })
+        .filter(|target| target.entry.activates_across() || target.entry == CallEntry::Environment);
+    // SAFETY: as above.
+    let own = || {
+        vm.script_call_entry(callee)
+            .map(|entry| unsafe { &*entry })
+            .filter(|target| {
+                target.entry == CallEntry::Environment && target.program() == vm.active_program
+            })
+    };
+    match cross {
+        Some(target) => Some(*target),
+        None => Some(*own()?),
+    }
 }
 
 /// The activation of a `passed_target_in_lane` with receiver `this` and the `passed` values:
@@ -393,7 +423,6 @@ pub(super) fn passed_frame_call_in_lane(
     push_frame_call_in_lane(cx, r, ip, i, target, callee, receiver, passed)
 }
 
-
 /// The native call `native_call_miss` makes in place (`native_value_in_lane`), completed in its
 /// result register or as its caller's return (`native_complete_in_lane`).
 #[inline(always)]
@@ -424,109 +453,4 @@ pub(super) fn native_call_value_in_lane(
     let args = unsafe { call_window_in_lane(r, i) };
     let value = native_value_in_lane(cx, ip, i, native, r.get(i.b), r.get(i.c), args);
     native_complete_in_lane(cx, ip, i, value)
-}
-
-/// `call_spread_miss` of a callee the site links: the elements of the intact `list`, `length`
-/// of them, passed as `passed_linked_call_in_lane` passes values, read in place from a wide
-/// backing, decoded from a narrow one. `None` for any other call, which the general spread
-/// path makes.
-#[inline(always)]
-pub(super) fn spread_linked_call_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-    list: Value,
-    length: usize,
-) -> Option<(Registers, Ip)> {
-    let argc = u16::try_from(length).ok()?;
-    let elements = unsafe { vm(cx) }.heap_reads().array_elements(list)?;
-    let mut decoded = [Value::UNDEFINED; FRAME_CALL_INLINE_ARGUMENTS];
-    let (passed, valid) = match elements.wide_values() {
-        Some(values) => (values.as_ptr(), argc),
-        None => {
-            let mut valid = 0;
-            for (slot, value) in decoded.iter_mut().zip(elements.iter().take(length)) {
-                *slot = value;
-                valid += 1;
-            }
-            (decoded.as_ptr(), valid)
-        }
-    };
-    passed_linked_call_in_lane(cx, r, ip, i, passed, argc, valid)
-}
-
-/// A spread call of a callee the site links (`Vm::linked_script_call_entry`, as a plain
-/// call's), passed the `argc` values at `passed`, of which the first `valid` may be read: a
-/// rest body that keeps nothing as `activate_gathering_in_lane` activates it, else a target
-/// keeping nothing (`ScriptCallTarget::forwards`) activated as a plain call is
-/// (`push_passed_in_lane`), taking the values as its parameters or dropping those past them.
-/// `passed` stays valid until the activation is made: no collection runs inside it. `None`
-/// for any other call.
-#[inline(always)]
-pub(super) fn passed_linked_call_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-    passed: *const Value,
-    argc: u16,
-    valid: u16,
-) -> Option<(Registers, Ip)> {
-    let vm = unsafe { vm(cx) };
-    let callee = r.get(i.b);
-    if constructing_in_lane(vm, callee) {
-        return None;
-    }
-    // SAFETY: as `Vm::script_call_entry`: read in place, not copied (64 bytes a call), since
-    // nothing before the activation is made resolves a target or collects; the gathering
-    // activation copies it before it allocates the rest array (`activate_gathering_in_lane`).
-    let target = vm
-        .linked_script_call_entry(callee, &i.call_link)
-        .map(|target| unsafe { &*target })?;
-    if target.entry == CallEntry::Gathers && target.forms & TARGET_GATHERS_KEEPING == 0 {
-        if !admits_activation_in_lane(&target) || valid < argc {
-            return None;
-        }
-        // Refused here, not by the activation: without room it makes the lane's activations
-        // frames (`script_call_frame_in_lane`), after which the caller may not go on in the lane.
-        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-        let room = usize::from(target.room)
-            + if target.forms & TARGET_REST_VIEW != 0 {
-                usize::from(argc)
-            } else {
-                0
-            };
-        if (returns && !returning_call_admitted(cx))
-            || vm.with_scope_entered
-            || !quench_runtime::staged::call_keeping::concrete_admits_keeping(
-                vm.lane_stack.activation_count(),
-                vm.lane_stack.activation_limit.get(),
-                vm.lane_stack.values.room(),
-                room,
-            )
-        {
-            return None;
-        }
-        let this = call_this_in_lane(vm, &target, r.get(i.c))?;
-        return activate_gathering_in_lane(cx, r, ip, &target, passed, argc, this).ok();
-    }
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if !admits_activation_in_lane(&target)
-        || target.forwards()
-        || (argc > target.params && !target.drops_extra_arguments())
-        || (returns && !returning_call_admitted(cx))
-        || vm.with_scope_entered
-        || !activation_room_in_lane(vm, &target)
-    {
-        return None;
-    }
-    let this = call_this_in_lane(vm, &target, r.get(i.c))?;
-    let argc = argc.min(target.params);
-    if valid < argc {
-        return None;
-    }
-    Some(push_passed_in_lane::<true, false>(
-        cx, r, ip, &target, passed, argc, this, false,
-    ))
 }

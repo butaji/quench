@@ -3,7 +3,6 @@
 
 use super::*;
 
-
 /// Checks a run's startup environment: its environment files, its `NODE_OPTIONS` and its
 /// `--watch-kill-signal`. Where a check ends the run, the status it exits with.
 pub(super) fn check_startup_environment(args: &[String]) -> Result<Option<ExitCode>, String> {

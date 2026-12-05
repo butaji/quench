@@ -151,42 +151,66 @@ pub(super) fn frame_state_in_lane(
         .and_then(quench_runtime::vm::program_store::derived_lane_view);
     let view_in_lane = match derived {
         Some(view) => view,
-        None => {
-            if !vm.runs_lane {
-                unreachable!("a host that runs no lane has no lane frame");
-            }
-            // The same derivation as every entry's (`ahead_runner::view_in_lane`).
-            let image = vm
-                .programs
-                .residual(program)
-                .is_some_and(|code| vm.programs.ahead_images(program, code).is_some());
-            let Some(view_in_lane) = vm.programs.view_in_lane(
-                program,
-                function,
-                |code, constants, kind, live, sites| {
-                    crate::ahead_runner::view_in_lane(
-                        vm, function, code, constants, kind, live, sites, image,
-                    )
-                },
-            ) else {
-                unreachable!("an inline Wasm frame runs a function of its program");
-            };
-            // SAFETY: views live as long as their program entry.
-            unsafe { &*view_in_lane }
-        }
+        None => derive_lane_view(vm, program, function),
     };
     let base = view_in_lane.records();
     let r = Registers(vm.frames[frame].registers.as_mut_ptr());
-    let view = frame_memory_view(cx, view_in_lane, r);
+    let view = install_running_frame(cx, vm, frame, view_in_lane, r);
     // SAFETY: the view has one record per instruction of the function, and
     // `pc` is the frame's validated resume point.
     let ip = unsafe { base.add(pc) };
+    let view = Carried {
+        memory: view,
+        integers: quench_runtime::value::IntegerEncoding::TAG,
+        acc: Slot::of(Value::UNDEFINED),
+    };
+    (r, ip, view)
+}
+
+/// The lane view of `function` when the program's table holds none yet: derived here, as every
+/// entry derives it (`ahead_runner::view_in_lane`), once per function.
+#[cold]
+#[inline(never)]
+fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a LaneView {
+    if !vm.runs_lane {
+        unreachable!("a host that runs no lane has no lane frame");
+    }
+    let image = vm
+        .programs
+        .residual(program)
+        .is_some_and(|code| vm.programs.ahead_images(program, code).is_some());
+    let Some(view_in_lane) = vm.programs.view_in_lane(
+        program,
+        function,
+        |code, constants, kind, live, sites| {
+            crate::ahead_runner::view_in_lane(
+                vm, function, code, constants, kind, live, sites, image,
+            )
+        },
+    ) else {
+        unreachable!("an inline Wasm frame runs a function of its program");
+    };
+    // SAFETY: views live as long as their program entry.
+    unsafe { &*view_in_lane }
+}
+
+/// Record `frame` as the lane's running frame over `view_in_lane`, with its registers `r`, and
+/// return the memory view of its records.
+#[inline]
+fn install_running_frame(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    frame: usize,
+    view_in_lane: &LaneView,
+    r: Registers,
+) -> MemoryView {
+    let view = frame_memory_view(cx, view_in_lane, r);
     // The general path's register access names the active frame's register file.
     vm.active_registers = r.0;
     unsafe {
         (*cx).root = LaneRoot::Frame(frame);
         (*cx).registers = r;
-        (*cx).base = base;
+        (*cx).base = view_in_lane.records();
         (*cx).memory = view;
         let this = vm.frame_lane_this(frame);
         note_lane_this(vm, this, || view_in_lane.this_rows);
@@ -196,12 +220,7 @@ pub(super) fn frame_state_in_lane(
         (*cx).outer = NO_OUTER_WALK;
         (*cx).root_walk = NO_OUTER_WALK;
     }
-    let view = Carried {
-        memory: view,
-        integers: quench_runtime::value::IntegerEncoding::TAG,
-        acc: Slot::of(Value::UNDEFINED),
-    };
-    (r, ip, view)
+    view
 }
 
 /// A function whose run-time address the lane plan prints (`LANEPLAN-ANCHOR`): less its

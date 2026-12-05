@@ -149,7 +149,12 @@ fn zero_spin_operators() -> Vec<Operator<'static>> {
 fn compiled_wasm_observes_termination_in_loops_and_loop_free_recursion() {
     for (name, params, operators, args) in [
         ("compiled-wasm-spin", 0, spin_operators(), vec![]),
-        ("compiled-wasm-table-spin", 0, table_spin_operators(), vec![]),
+        (
+            "compiled-wasm-table-spin",
+            0,
+            table_spin_operators(),
+            vec![],
+        ),
         ("compiled-wasm-zero-spin", 1, zero_spin_operators(), vec![0]),
         ("compiled-wasm-fib", 1, fib_operators(), vec![60]),
     ] {

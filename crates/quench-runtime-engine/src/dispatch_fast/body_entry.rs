@@ -20,17 +20,10 @@ pub(super) fn activate_in_lane(
     // SAFETY: `ip` is a record of the running view.
     let i = unsafe { &*ip };
     let argc = ImmediateLayout::argument_count(i.imm());
-    // A call that returns its callee's completion completes its caller too, which only an
-    // activation's return does in the lane. A host permitting proper tail calls
-    // sends strict terminal calls to the general dispatch path instead.
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if (returns && !returning_call_admitted(cx)) || vm.with_scope_entered {
+    if plain_activation_refused(cx, vm, ip) {
         return Err(exit(ip));
     }
-    // Values past the parameters stay observable (legacy `f.arguments`, a frame made of the
-    // activation): the keeping activation holds them after the registers. A callee no legacy
-    // reflection observes is passed its parameters alone, as its frame would keep them.
-    if argc > target.params && (!target.drops_extra_arguments() || target.forwards()) {
+    if keeps_passed_values(target, argc) {
         return activate_keeping_form_in_lane(cx, r, ip, target, arguments, this, constructs);
     }
     if !activation_room_in_lane(vm, target) {
@@ -48,6 +41,25 @@ pub(super) fn activate_in_lane(
         this,
         constructs,
     ))
+}
+
+/// Whether the lane refuses the plain activation of the call record `ip`: a call that returns its callee's
+/// completion completes its caller too, which only an activation's return does in the lane (a host permitting
+/// proper tail calls sends strict terminal calls to the general dispatch path), and no call runs under an open
+/// `with` scope.
+#[inline]
+fn plain_activation_refused(cx: *mut LaneContext, vm: &Vm, ip: Ip) -> bool {
+    // SAFETY: `ip` is a record of the running view.
+    let returns = unsafe { (*ip).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    (returns && !returning_call_admitted(cx)) || vm.with_scope_entered
+}
+
+/// Whether a call of `target` passed `argc` values keeps the values past its parameters: those stay observable
+/// (legacy `f.arguments`, a frame made of the activation), so the keeping activation holds them after the
+/// registers. A callee no legacy reflection observes is passed its parameters alone, as its frame would keep them.
+#[inline]
+fn keeps_passed_values(target: &ScriptCallTarget, argc: u16) -> bool {
+    argc > target.params && (!target.drops_extra_arguments() || target.forwards())
 }
 
 /// `activate_in_lane`'s keeping form, for a call passed more values than its target keeps as parameters: a call
