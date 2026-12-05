@@ -78,7 +78,11 @@ impl Vm {
     }
 
     /// `Function.prototype.toString`: a function's own source text, else its native-code text.
-    fn function_prototype_to_string(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
+    fn function_prototype_to_string(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
         if !self.is_function(this) {
             return Err(self.type_error(
                 p,
@@ -126,7 +130,12 @@ impl Vm {
     }
 
     /// The built-in constructors that construct from `new` and the `RegExp` and `throw` ones.
-    fn call_constructor_native(&mut self, p: &ResidualProgram, native: Native, args: &[Value]) -> Routed {
+    fn call_constructor_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+    ) -> Routed {
         match native {
             Native::Object
             | Native::Array
@@ -171,7 +180,12 @@ impl Vm {
     }
 
     /// The `CallSite` methods.
-    fn call_call_site_native(&mut self, p: &ResidualProgram, native: Native, this: Value) -> Routed {
+    fn call_call_site_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+    ) -> Routed {
         match native {
             Native::CallSiteGetFileName
             | Native::CallSiteGetThis

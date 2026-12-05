@@ -186,7 +186,10 @@ impl Vm {
         object: Value,
         before: u32,
         key: Value,
-    ) -> Option<(super::super::symbol_write_proof::SymbolWriteStep, crate::heap::ChainCell)> {
+    ) -> Option<(
+        super::super::symbol_write_proof::SymbolWriteStep,
+        crate::heap::ChainCell,
+    )> {
         use super::super::symbol_write_proof::SymbolWriteStep;
         let data = self.heap.ordinary_object(object)?;
         let (after, prototype) = (data.shape(), data.proto());

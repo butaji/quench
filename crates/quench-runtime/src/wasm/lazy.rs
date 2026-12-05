@@ -1,0 +1,152 @@
+//! Lazily lowered modules: the kept code section and the record each first call lowers.
+
+use super::*;
+
+/// The code section of a module whose functions lower on their first calls, kept so each
+/// body can be read again: one copy of its bytes and each body's range in them.
+pub struct WasmLazyCode {
+    bytes: Box<[u8]>,
+    /// The module offset of `bytes[0]`.
+    base: usize,
+    bodies: Box<[WasmLazyBody]>,
+}
+
+/// A defined function's declared type and its body's module range.
+#[derive(Clone, Copy)]
+pub struct WasmLazyBody {
+    pub ty: u32,
+    pub start: u32,
+    pub end: u32,
+}
+
+impl WasmLazyCode {
+    /// `bytes` are the module's from offset `base` on and hold every body in `bodies`.
+    pub fn new(bytes: Box<[u8]>, base: usize, bodies: Vec<WasmLazyBody>) -> Self {
+        Self {
+            bytes,
+            base,
+            bodies: bodies.into(),
+        }
+    }
+
+    fn body(&self, index: usize) -> Result<wasmparser::FunctionBody<'_>, Diagnostic> {
+        let body = self
+            .bodies
+            .get(index)
+            .ok_or_else(|| Diagnostic::unsupported("wasm", "unknown Wasm function body"))?;
+        let start = (body.start as usize).checked_sub(self.base);
+        let bytes = start.and_then(|start| self.bytes.get(start..body.end as usize - self.base));
+        let bytes = bytes.ok_or_else(|| {
+            Diagnostic::unsupported("wasm", "Wasm function body outside its code")
+        })?;
+        Ok(wasmparser::FunctionBody::new(
+            wasmparser::BinaryReader::new(bytes, body.start as usize),
+        ))
+    }
+}
+
+impl<'b> inline::SourceTable<'b, wasmparser::OperatorsReader<'b>> for &'b WasmLazyCode {
+    fn count(&self) -> usize {
+        self.bodies.len()
+    }
+
+    fn locals(&self, index: usize) -> Result<Vec<wasmparser::ValType>, Diagnostic> {
+        let error = |message: &str| Diagnostic::unsupported("wasm", message);
+        let mut locals = Vec::new();
+        let reader = self
+            .body(index)?
+            .get_locals_reader()
+            .map_err(|error| Diagnostic::unsupported("wasm", &error.to_string()))?;
+        for local in reader {
+            let (count, ty) =
+                local.map_err(|error| Diagnostic::unsupported("wasm", &error.to_string()))?;
+            let length = usize::try_from(count)
+                .ok()
+                .and_then(|count| locals.len().checked_add(count))
+                .filter(|length| *length <= usize::from(u16::MAX))
+                .ok_or_else(|| error("too many locals"))?;
+            locals.resize(length, ty);
+        }
+        Ok(locals)
+    }
+
+    fn operators(&self, index: usize) -> Result<wasmparser::OperatorsReader<'b>, Diagnostic> {
+        let this: &'b WasmLazyCode = self;
+        this.body(index)?
+            .get_operators_reader()
+            .map_err(|error| Diagnostic::unsupported("wasm", &error.to_string()))
+    }
+}
+
+/// What a module whose functions lower on their first calls keeps to lower them: its code,
+/// its inlining plan's decisions, and the constants and signatures its compile settled.
+pub(crate) struct WasmLazy {
+    name: Rc<str>,
+    code: Rc<WasmLazyCode>,
+    facts: inline::PlanFacts,
+    constants: std::cell::RefCell<ConstantPool>,
+    signatures: Rc<WasmSignatures>,
+    globals: Rc<[WasmGlobal]>,
+    memories: Rc<[WasmMemory]>,
+    data: Rc<[WasmData]>,
+    tables: Rc<[WasmTable]>,
+    elements: Rc<[WasmElement]>,
+    tags: Rc<[WasmTag]>,
+}
+
+impl std::fmt::Debug for WasmLazy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WasmLazy")
+            .field("name", &self.name)
+            .field("functions", &self.code.bodies.len())
+            .finish()
+    }
+}
+
+impl WasmLazy {
+    /// The record of function `index`, lowered as the module's compile lowered it, against
+    /// a program that holds `program_constants`.
+    pub(crate) fn lower(&self, index: usize, program_constants: &[Constant]) -> Function {
+        let sources: &WasmLazyCode = &self.code;
+        let plan = inline::LeafPlan::resume(
+            &self.name,
+            &sources,
+            inline::Bindings {
+                memories: &self.memories,
+                globals: self.globals.len(),
+            },
+            &self.facts,
+        );
+        let bindings = ModuleBindings {
+            name: &self.name,
+            globals: &self.globals,
+            memories: &self.memories,
+            data: &self.data,
+            tables: &self.tables,
+            elements: &self.elements,
+            tags: &self.tags,
+        };
+        let mut constants = self.constants.borrow_mut();
+        let function = bindings
+            .lower_defined(
+                index,
+                &plan,
+                SignaturePool::Finished(&self.signatures),
+                &mut constants,
+                program_constants,
+            )
+            .unwrap_or_else(|error| {
+                panic!(
+                    "Wasm function {index} of {} lowered at compile but not again: {error:?}",
+                    self.name
+                )
+            });
+        assert_eq!(
+            constants.len(),
+            program_constants.len(),
+            "Wasm function {index} of {} interned a constant its compile did not",
+            self.name
+        );
+        function
+    }
+}

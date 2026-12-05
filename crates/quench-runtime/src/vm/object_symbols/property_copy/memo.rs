@@ -4,15 +4,22 @@
 use super::*;
 
 impl Vm {
-    /// Records the shape a plain copy reached, for the next copy of the same source shape, in
-    /// `plain_copy_shapes`, and for a `Set` also in `plain_assign_shapes` under the chain's cell.
+    /// Records the shape a memoizing plain copy into `target` reached, for the next copy of the
+    /// same source shape, in `plain_copy_shapes`, and for a `Set` also in `plain_assign_shapes`
+    /// under the chain's cell.
     pub(super) fn record_plain_copy_memo(
         &mut self,
+        target: Value,
         shapes: PlainCopyShapes,
         kind: PropertyCopyKind,
-        shape: u32,
         slots: &EnumerableSlots,
     ) {
+        if !shapes.memoizes {
+            return;
+        }
+        let Some(shape) = self.object_data(target).map(Object::shape) else {
+            return;
+        };
         self.plain_copy_shapes
             .record(shapes.target_shape, shapes.source_shape, shape);
         // The target is no prototype, so its adds changed no layout of the chain the copy
@@ -21,8 +28,7 @@ impl Vm {
             && let Some(cell) = self.chain_cell_to_end(shapes.target_proto)
         {
             let words = self.plain_copy_words_epoch(shapes.source_shape, shape, slots);
-            let entry =
-                super::super::super::shape_memo::PlainAssignShape { shape, cell, words };
+            let entry = super::super::super::shape_memo::PlainAssignShape { shape, cell, words };
             self.plain_assign_shapes.record(
                 shapes.target_shape,
                 (shapes.source_shape, shapes.target_proto),

@@ -22,7 +22,14 @@
 //! makes, so only that pass reads it, and every read of a body or of a leaf
 //! it copies comes from the frontend's source again.
 
+mod copies;
+mod first_use;
 mod form_stream;
+mod operators;
+
+use copies::{Copies, Read};
+use first_use::{FirstUse, nesting_after};
+use operators::{calls, default_value, disqualifies, numeric, numeric_value_type, union};
 
 use wasmparser::{BinaryReaderError, BlockType, Operator, ValType};
 
@@ -143,59 +150,6 @@ impl From<Diagnostic> for Halt {
 /// A receiver inside the plan, which may stop its stream.
 type Receiver<'s, 'a> = dyn FnMut(Operator<'a>) -> Result<(), Halt> + 's;
 
-/// How `operator` changes the structured nesting it leaves for the operators after it.
-fn nesting_after(nesting: usize, operator: &Operator<'_>) -> usize {
-    match operator {
-        Operator::Block { .. }
-        | Operator::Loop { .. }
-        | Operator::If { .. }
-        | Operator::Try { .. }
-        | Operator::TryTable { .. } => nesting + 1,
-        Operator::End | Operator::Delegate { .. } => nesting.saturating_sub(1),
-        _ => nesting,
-    }
-}
-
-/// Declared locals whose first textual use is a `local.set`/`local.tee` at
-/// function-body nesting: straight-line body code runs in order, so every read
-/// of such a local follows that write. Observes a body's operators in order.
-pub(super) struct FirstUse {
-    params: u16,
-    assigned: Vec<bool>,
-    seen: Vec<bool>,
-    nesting: usize,
-}
-
-impl FirstUse {
-    pub(super) fn new(params: u16, declared: usize) -> Self {
-        Self {
-            params,
-            assigned: vec![false; declared],
-            seen: vec![false; declared],
-            nesting: 0,
-        }
-    }
-
-    pub(super) fn observe(&mut self, operator: &Operator<'_>) {
-        if let Operator::LocalGet { local_index }
-        | Operator::LocalSet { local_index }
-        | Operator::LocalTee { local_index } = operator
-            && let Some(index) = (*local_index as usize).checked_sub(usize::from(self.params))
-            && index < self.seen.len()
-            && !self.seen[index]
-        {
-            self.seen[index] = true;
-            self.assigned[index] =
-                self.nesting == 0 && !matches!(operator, Operator::LocalGet { .. });
-        }
-        self.nesting = nesting_after(self.nesting, operator);
-    }
-
-    pub(super) fn finish(self) -> Vec<bool> {
-        self.assigned
-    }
-}
-
 /// A body's form after some rounds, as lowering and the next round need it.
 pub(super) struct Form {
     /// The locals after the parameters.
@@ -243,74 +197,6 @@ impl Leaf {
             .count();
         self.params.len() + 2 * resets + 1 + self.form.length
     }
-}
-
-fn numeric_value_type(ty: &WasmType) -> Option<ValType> {
-    Some(match ty {
-        WasmType::I32 => ValType::I32,
-        WasmType::I64 => ValType::I64,
-        WasmType::F32 => ValType::F32,
-        WasmType::F64 => ValType::F64,
-        _ => return None,
-    })
-}
-
-fn numeric(ty: &ValType) -> bool {
-    matches!(
-        ty,
-        ValType::I32 | ValType::I64 | ValType::F32 | ValType::F64
-    )
-}
-
-/// Operators that keep a body from being copied: tail calls, which would
-/// replace the caller's activation, and exception handling, whose handler
-/// ranges stay per function.
-fn disqualifies(operator: &Operator<'_>) -> bool {
-    matches!(
-        operator,
-        Operator::ReturnCall { .. }
-            | Operator::ReturnCallIndirect { .. }
-            | Operator::ReturnCallRef { .. }
-            | Operator::Try { .. }
-            | Operator::Catch { .. }
-            | Operator::CatchAll
-            | Operator::Delegate { .. }
-            | Operator::Rethrow { .. }
-            | Operator::Throw { .. }
-            | Operator::ThrowRef
-            | Operator::TryTable { .. }
-    )
-}
-
-fn calls(operator: &Operator<'_>) -> bool {
-    matches!(
-        operator,
-        Operator::Call { .. } | Operator::CallIndirect { .. } | Operator::CallRef { .. }
-    )
-}
-
-fn default_value<'a>(ty: ValType) -> Operator<'a> {
-    match ty {
-        ValType::I32 => Operator::I32Const { value: 0 },
-        ValType::I64 => Operator::I64Const { value: 0 },
-        ValType::F32 => Operator::F32Const {
-            value: wasmparser::Ieee32::from(0.0),
-        },
-        ValType::F64 => Operator::F64Const {
-            value: wasmparser::Ieee64::from(0.0),
-        },
-        ValType::V128 | ValType::Ref(_) => unreachable!("leaf locals are numeric"),
-    }
-}
-
-/// Adds the ascending indices of `from` to the ascending `into`.
-fn union(into: &mut Vec<u32>, from: &[u32]) {
-    if from.iter().all(|index| into.binary_search(index).is_ok()) {
-        return;
-    }
-    into.extend_from_slice(from);
-    into.sort_unstable();
-    into.dedup();
 }
 
 /// The defined functions' signatures and where they start in the function index space. The
@@ -581,94 +467,5 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             Ok(()) | Err(Halt::Enough) => Ok(()),
             Err(Halt::Failed(diagnostic)) => Err(diagnostic),
         }
-    }
-}
-
-/// What the first pass over a body finds in it as declared.
-struct Read {
-    length: usize,
-    calls: bool,
-    disqualified: bool,
-    first_use: FirstUse,
-    memories: Vec<bool>,
-    globals: Vec<u32>,
-}
-
-impl Default for Read {
-    fn default() -> Self {
-        Self {
-            length: 0,
-            calls: false,
-            disqualified: false,
-            first_use: FirstUse::new(0, 0),
-            memories: Vec::new(),
-            globals: Vec::new(),
-        }
-    }
-}
-
-impl Read {
-    fn observe(&mut self, bindings: &Bindings<'_>, operator: &Operator<'_>) {
-        self.length += 1;
-        self.calls |= calls(operator);
-        self.disqualified |= disqualifies(operator);
-        self.first_use.observe(operator);
-        if let Some(memory) = super::memory::direct_access_memory(bindings.memories, operator) {
-            self.memories[memory] = true;
-        }
-        if let Operator::GlobalGet { global_index } | Operator::GlobalSet { global_index } =
-            operator
-            && (*global_index as usize) < bindings.globals
-            && let Err(position) = self.globals.binary_search(global_index)
-        {
-            self.globals.insert(position, *global_index);
-        }
-    }
-}
-
-/// What one round's pass over a body copies.
-#[derive(Default)]
-struct Copies {
-    /// The round copied a leaf, the body itself among them.
-    any: bool,
-    itself: bool,
-    /// Operators, locals (with their first writes) and accesses the copies add.
-    length: usize,
-    locals: Vec<ValType>,
-    assigned_first: Vec<bool>,
-    memories: Vec<bool>,
-    globals: Vec<u32>,
-    /// A call the round keeps, and whether a later round may copy into the body.
-    kept_calls: bool,
-    later: bool,
-}
-
-impl Copies {
-    /// A copy of `leaf` at a call site, at function-body nesting when `top`: the copy's
-    /// parameter stores and resets are the first uses of its locals, and a local the leaf
-    /// assigns first is first used inside the copy's block.
-    fn copy(&mut self, itself: bool, leaf: &Leaf, top: bool) {
-        self.any = true;
-        self.itself |= itself;
-        // Only a body's own copy brings calls along: a leaf copied elsewhere is call-free.
-        self.later |= itself;
-        self.length += leaf.copy_length() - 1;
-        self.locals
-            .extend(leaf.params.iter().chain(&leaf.form.locals).copied());
-        self.assigned_first
-            .extend(std::iter::repeat_n(top, leaf.params.len()));
-        self.assigned_first.extend(
-            leaf.form
-                .assigned_first
-                .iter()
-                .map(|assigned| !assigned && top),
-        );
-        if self.memories.len() < leaf.form.memories.len() {
-            self.memories.resize(leaf.form.memories.len(), false);
-        }
-        for (memory, accessed) in leaf.form.memories.iter().enumerate() {
-            self.memories[memory] |= *accessed;
-        }
-        union(&mut self.globals, &leaf.form.globals);
     }
 }

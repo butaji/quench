@@ -5,7 +5,7 @@ use super::*;
 use crate::bitset::{ConstBitSet, words_for};
 
 /// The natives `intl_temporal_call` serves.
-pub(super) const INTL_TEMPORAL_NATIVES: &[Native] = &[
+const INTL_TEMPORAL_NATIVES: &[Native] = &[
     Native::TemporalInitialize,
     Native::IntlNumberFormat,
     Native::IntlNumberFormatSupportedLocalesOf,

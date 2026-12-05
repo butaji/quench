@@ -5,7 +5,7 @@
 use super::scan::{ident_at, ident_char};
 use super::stencil_rows::{
     lane_handlers_staged, named_function_bodies, stencil_functions_staged,
-    staged_stencil_functions,
+    staged_stencil_functions, Reach,
 };
 use super::vocabulary::{vocabulary, Vocabulary};
 use super::*;
@@ -132,7 +132,7 @@ fn is_test_fn(code: &str, at: usize) -> bool {
 fn stencil_hand_tokens(code: &str) -> Vec<String> {
     stencil_functions_staged(code, staged_stencil_functions())
         .iter()
-        .filter(|runs| !**runs)
+        .filter(|reach| **reach == Reach::Hand)
         .map(|_| "fn:stencil_hand".to_owned())
         .collect()
 }

@@ -1,0 +1,203 @@
+//! Lowering one defined function of a module, from its streamed source into a function record.
+
+use super::*;
+
+impl ModuleBindings<'_> {
+    /// The layout of an instance's environment (`WasmLayout`): its one constructor, which
+    /// `WasmModule::layout` and each lowering read.
+    fn layout(&self) -> WasmLayout {
+        WasmLayout {
+            globals: self.globals.len(),
+            memories: self.memories.len(),
+            data: self.data.len(),
+            tables: self.tables.len(),
+            elements: self.elements.len(),
+            tags: self.tags.len(),
+        }
+    }
+
+    /// The record of defined function `position`, streamed, inlined, from its source as
+    /// `plan` inlines it, its constants interned into `constants`.
+    fn lower_defined<'s, I: inline::Operators<'s>>(
+        &self,
+        position: usize,
+        plan: &inline::LeafPlan<'_, 's, I>,
+        signatures: SignaturePool<'_>,
+        constants: &mut ConstantPool,
+        settled: &[Constant],
+    ) -> Result<Function, Diagnostic> {
+        let layout = self.layout();
+        let Self {
+            name,
+            globals,
+            memories,
+            data,
+            tables,
+            elements,
+            tags,
+        } = *self;
+        // The body is streamed, inlined, from its source.
+        let form = plan.lowered(position)?;
+        let index = u32::try_from(position)
+            .map_err(|_| Diagnostic::unsupported(name, "too many Wasm functions"))?;
+        let signature = signatures.defined_signature(index).unwrap().clone();
+        let params = u16::try_from(signature.params.len())
+            .map_err(|_| Diagnostic::unsupported(name, "too many Wasm parameters"))?;
+        let results = u16::try_from(signature.results.len())
+            .map_err(|_| Diagnostic::unsupported(name, "too many Wasm function results"))?;
+        let error = |message: &str| Diagnostic::unsupported(name, message);
+        let local_count = usize::from(params)
+            .checked_add(form.locals.len())
+            .and_then(|count| u16::try_from(count).ok())
+            .ok_or_else(|| error("too many Wasm locals"))?;
+        // Instance bindings the body uses get registers loaded once per call.
+        let mut reserved: Register = 0;
+        let mut reserve = |used: bool| {
+            let register = used.then_some(reserved);
+            reserved += Register::from(used);
+            register
+        };
+        let memory_registers: Vec<_> = form.memories.iter().copied().map(&mut reserve).collect();
+        // The accessed globals, ascending, with their registers, rather than a slot per global
+        // of the module: a module of many globals and functions paid globals x functions.
+        let global_registers: Vec<_> = form
+            .globals
+            .iter()
+            .map(|&global| (global, reserve(true).expect("a reserved register")))
+            .collect();
+        let local_base = (usize::from(reserved) + usize::from(local_count) <= MAX_REGISTER_LOCALS)
+            .then_some(reserved);
+        if local_base.is_some() {
+            reserved += local_count;
+        }
+        let mut lowering = Lowering {
+            fusion_floor: 0,
+            name,
+            locals: local_count,
+            temporary_base: if local_base.is_some() { 0 } else { local_count },
+            temporary_locals: 0,
+            memory_registers,
+            global_registers,
+            local_base,
+            aliases: Vec::new(),
+            producer: None,
+            previous: None,
+            code: Vec::new(),
+            wide: Vec::new(),
+            constants: std::mem::replace(constants, ConstantPool::with(std::iter::empty())),
+            settled_constants: settled,
+            signatures,
+            globals,
+            memories,
+            data,
+            tables,
+            elements,
+            tags,
+            layout,
+            handlers: vec![],
+            depth: reserved,
+            // The function base register always exists: it carries a void result.
+            registers: reserved + 1,
+            controls: vec![Control::function(reserved, results)],
+            path: Reachability::Live,
+        };
+        initialize_frame(&mut lowering, &form, local_base, params)?;
+        plan.lower(position, &form, &mut |operator| {
+            if lowering.controls.is_empty() {
+                return Err(error("operators after Wasm function end"));
+            }
+            lowering.operator(operator)
+        })?;
+        if !lowering.controls.is_empty() {
+            return Err(error("missing Wasm function end"));
+        }
+        let (mut function, lowering_constants) = wasm_function(lowering, params);
+        let returns_wide = matches!(
+            signature.results.as_slice(),
+            [WasmType::I64 | WasmType::F64]
+        );
+        solve_function(&mut function, &lowering_constants, settled, returns_wide);
+        *constants = lowering_constants;
+        Ok(function)
+    }
+}
+
+/// Loads a lowered body's frame: its defaultable locals get residual defaults (the frontend
+/// proves assignment before non-defaultable local reads), and each instance binding it uses
+/// gets its register loaded once per call.
+fn initialize_frame(
+    lowering: &mut Lowering<'_>,
+    form: &inline::Form,
+    local_base: Option<Register>,
+    params: u16,
+) -> Result<(), Diagnostic> {
+    // Defaultable locals get residual defaults; others remain uninitialized.
+    // The frontend proves assignment before non-defaultable local reads.
+    if let Some(base) = local_base {
+        lowering.fill_register_locals(base, params, &form.locals, &form.assigned_first)?;
+    } else {
+        for (index, ty) in form.locals.iter().copied().enumerate() {
+            if ty.is_defaultable() {
+                let slot = usize::from(params) + index;
+                lowering.load_default(0, ty)?;
+                lowering.emit_emission(wasm_emit::store_local(0, slot as u16))?;
+            }
+        }
+    }
+    let global_slots = lowering
+        .global_registers
+        .iter()
+        .map(|&(global, register)| (global as usize, register));
+    let memory_slots =
+        lowering
+            .memory_registers
+            .iter()
+            .enumerate()
+            .filter_map(|(memory, register)| {
+                Some((
+                    lowering.layout.slot(WasmBinding::Memory(memory)),
+                    (*register)?,
+                ))
+            });
+    let bindings: Vec<_> = global_slots.chain(memory_slots).collect();
+    for (slot, register) in bindings {
+        lowering.emit_emission(wasm_emit::instance_binding(register, slot as u32))?;
+    }
+    Ok(())
+}
+
+/// Solves a lowered function's live sets, builds its root masks from them, and records that
+/// every Wasm local is a plain frame slot.
+fn solve_function(
+    function: &mut Function,
+    constants: &ConstantPool,
+    settled: &[Constant],
+    returns_wide: bool,
+) {
+    // i64 values no boxed use reaches live in their registers as machine words: their ops
+    // then run as the C op plus dispatch and decode (`compile::liveness::raw_webs`).
+    let constant_neutral = |index: usize| matches!(constants.get(settled, index), Some(Constant::WasmBits64(bits)) if crate::Value::from_bits64(*bits).is_some());
+    // The raw switch solved the function's live sets; its root masks are built from them,
+    // so the function is solved once.
+    let solved = crate::compile::liveness::raw_webs::use_raw_forms(
+        &mut *function,
+        &constant_neutral,
+        returns_wide,
+    );
+    let no_method_sites: &[crate::compile::liveness::MethodSite] = &[];
+    function.register_roots = crate::compile::liveness::register_roots_from(
+        &*function,
+        no_method_sites,
+        &[],
+        &[],
+        solved,
+    );
+    // Every Wasm local is a frame slot by construction: no environment, dead zone or name
+    // binding can observe it (`ResidualProgram::validate`). The lowering records that set,
+    // as `compile::lower_settled` records a script function's proof, so the first query
+    // (`Function::plain_local`, the call plan's `reflects_live_parameters`) does not derive
+    // the script rule, which finds no binding atoms for these slots and proves none plain.
+    let plain = crate::bitset::BitSet::from_fn(usize::from(function.locals), |_| true);
+    let words: crate::heap::ThinBoxSlice<u64> = plain.words().to_vec().into();
+    function.plain_locals = std::cell::OnceCell::from(words);
+}

@@ -42,13 +42,21 @@ const STAGED_REGEXP_ROWS: &[&str] = &[
     "m::resume",
 ];
 
+/// Whether a stencil function reaches its opcode's staged step (`Staged`), or is a hand-written
+/// row that runs none (`Hand`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reach {
+    Staged,
+    Hand,
+}
+
 /// Whether each function of `bodies` runs a staged family step (`runs_staged_step`), itself or
 /// through one function of the same file that does (a lane handler's shared step wrapper).
 pub(super) fn lane_handlers_staged<'a>(bodies: &[(&'a str, &'a str)]) -> Vec<(&'a str, bool)> {
-    let direct: Vec<bool> = bodies
+    let direct = bodies
         .iter()
         .map(|(_, body)| runs_staged_step(body))
-        .collect();
+        .collect::<Vec<_>>();
     bodies
         .iter()
         .map(|(name, body)| {
@@ -69,10 +77,10 @@ fn lane_handlers_run_their_step_directly_or_through_one_own_wrapper() {
         fn lane_wrapped() { if wrap().is_none() { miss() } }\n\
         fn lane_hand() { r.set(a, b) }\n";
     let bodies = named_function_bodies(code);
-    let staged: Vec<bool> = lane_handlers_staged(&bodies)
+    let staged = lane_handlers_staged(&bodies)
         .into_iter()
         .map(|(_, staged)| staged)
-        .collect();
+        .collect::<Vec<_>>();
     assert_eq!(staged, [true, true, false]);
 }
 
@@ -157,7 +165,7 @@ pub(super) fn named_function_bodies(code: &str) -> Vec<(&str, &str)> {
 /// one staged route does not clear a router that also reaches a hand-written row.
 /// A call of a function another stencils file defines and stages (`staged_stencil_functions`) is that
 /// staged step too: a row that runs its step through a shared wrapper of another file is no shortcut.
-pub(super) fn stencil_functions_staged(code: &str, elsewhere: &BTreeSet<String>) -> Vec<bool> {
+pub(super) fn stencil_functions_staged(code: &str, elsewhere: &BTreeSet<String>) -> Vec<Reach> {
     let functions = named_function_bodies(code);
     let direct = direct_staged_functions(&functions, elsewhere);
     let callees = function_callees(&functions);
@@ -166,16 +174,17 @@ pub(super) fn stencil_functions_staged(code: &str, elsewhere: &BTreeSet<String>)
 
 /// Whether each function runs a staged step on its own: it names `staged::`, runs a family step, or
 /// calls a function of `elsewhere` that its own file does not define.
-fn direct_staged_functions(functions: &[(&str, &str)], elsewhere: &BTreeSet<String>) -> Vec<bool> {
+fn direct_staged_functions(functions: &[(&str, &str)], elsewhere: &BTreeSet<String>) -> Vec<Reach> {
     let own = |name: &str| functions.iter().any(|(function, _)| *function == name);
     functions
         .iter()
         .map(|(_, body)| {
-            body.contains("staged::")
+            let direct = body.contains("staged::")
                 || runs_staged_step(body)
                 || elsewhere
                     .iter()
-                    .any(|name| !own(name) && calls_function(body, name))
+                    .any(|name| !own(name) && calls_function(body, name));
+            if direct { Reach::Staged } else { Reach::Hand }
         })
         .collect()
 }
@@ -196,22 +205,25 @@ fn function_callees(functions: &[(&str, &str)]) -> Vec<Vec<usize>> {
 
 /// Grows `direct` until nothing grows: a function is staged once every function it calls is. A
 /// function that calls nothing keeps its direct verdict.
-fn settle_staged(direct: Vec<bool>, callees: &[Vec<usize>]) -> Vec<bool> {
+fn settle_staged(direct: Vec<Reach>, callees: &[Vec<usize>]) -> Vec<Reach> {
     let mut staged = direct;
     while grow_staged_once(&mut staged, callees) {}
     staged
 }
 
-/// One pass of `settle_staged`: marks each unstaged function whose callees are all staged, and
+/// One pass of `settle_staged`: marks each hand-written function whose callees are all staged, and
 /// reports whether it marked any.
-fn grow_staged_once(staged: &mut [bool], callees: &[Vec<usize>]) -> bool {
+fn grow_staged_once(staged: &mut [Reach], callees: &[Vec<usize>]) -> bool {
     let mut grew = false;
     for index in 0..staged.len() {
-        if staged[index] || callees[index].is_empty() {
+        if staged[index] == Reach::Staged || callees[index].is_empty() {
             continue;
         }
-        if callees[index].iter().all(|&callee| staged[callee]) {
-            staged[index] = true;
+        if callees[index]
+            .iter()
+            .all(|&callee| staged[callee] == Reach::Staged)
+        {
+            staged[index] = Reach::Staged;
             grew = true;
         }
     }
@@ -231,8 +243,8 @@ pub(super) fn staged_stencil_functions() -> &'static BTreeSet<String> {
                 continue;
             };
             let functions = named_function_bodies(&code);
-            for ((name, _), runs) in functions.iter().zip(stencil_functions_staged(&code, &none)) {
-                if runs {
+            for ((name, _), reach) in functions.iter().zip(stencil_functions_staged(&code, &none)) {
+                if reach == Reach::Staged {
                     staged.insert((*name).to_owned());
                 }
             }
@@ -250,7 +262,13 @@ fn stencil_rows_reach_their_step_through_own_helpers_only_when_every_route_is_st
         fn routed() { match k { 0 => row(), _ => helper() } }\n";
     assert_eq!(
         stencil_functions_staged(code, &Default::default()),
-        [true, true, false, false, true]
+        [
+            Reach::Staged,
+            Reach::Staged,
+            Reach::Hand,
+            Reach::Hand,
+            Reach::Staged
+        ]
     );
 }
 

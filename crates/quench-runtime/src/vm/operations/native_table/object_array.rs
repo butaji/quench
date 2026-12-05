@@ -35,8 +35,7 @@ impl Vm {
         args: &[Value],
     ) -> Routed {
         match native {
-            Native::ObjectPrototypeHasOwnProperty
-            | Native::ObjectPrototypePropertyIsEnumerable => {
+            Native::ObjectPrototypeHasOwnProperty | Native::ObjectPrototypePropertyIsEnumerable => {
                 Some(self.object_prototype_has_own(p, native, this, args))
             }
             Native::ObjectPrototypeLookupGetter | Native::ObjectPrototypeLookupSetter => {
@@ -71,9 +70,7 @@ impl Vm {
         args: &[Value],
     ) -> Routed {
         match native {
-            Native::ObjectPrototypeProtoGetter => {
-                Some(self.object_prototype_proto_getter(p, this))
-            }
+            Native::ObjectPrototypeProtoGetter => Some(self.object_prototype_proto_getter(p, this)),
             Native::ObjectPrototypeProtoSetter => {
                 Some(self.object_prototype_proto_setter(p, this, args))
             }
@@ -184,7 +181,12 @@ impl Vm {
     }
 
     /// The Reflect functions and the internal methods the object-literal and `super` natives run.
-    fn call_reflect_route(&mut self, p: &ResidualProgram, native: Native, args: &[Value]) -> Routed {
+    fn call_reflect_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+    ) -> Routed {
         match native {
             Native::ReflectGet
             | Native::ReflectHas
@@ -300,7 +302,11 @@ impl Vm {
     }
 
     /// `Array.isArray`: whether `args[0]` is an array.
-    fn array_is_array_native(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    fn array_is_array_native(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         Ok(if self.is_array(p, value)? {
             Value::TRUE
@@ -336,9 +342,7 @@ impl Vm {
             | Native::ArrayGroupToMap
             | Native::ArrayFlatMap
             | Native::ArrayReduce
-            | Native::ArrayReduceRight => {
-                Some(self.array_indexed_native(p, native, this, args))
-            }
+            | Native::ArrayReduceRight => Some(self.array_indexed_native(p, native, this, args)),
             _ => None,
         }
     }
@@ -443,11 +447,14 @@ impl Vm {
     }
 
     /// The TypedArray `@@toStringTag` and the buffer, length and offset getters.
-    fn call_typed_array_native(&mut self, p: &ResidualProgram, native: Native, this: Value) -> Routed {
+    fn call_typed_array_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+    ) -> Routed {
         match native {
-            Native::TypedArrayToStringTag => {
-                Some(Ok(self.typed_array_to_string_tag_native(this)))
-            }
+            Native::TypedArrayToStringTag => Some(Ok(self.typed_array_to_string_tag_native(this))),
             Native::TypedArrayBufferGetter
             | Native::TypedArrayByteLengthGetter
             | Native::TypedArrayByteOffsetGetter

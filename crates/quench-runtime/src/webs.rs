@@ -131,13 +131,7 @@ pub fn solve(
     successors: &dyn Fn(usize, &mut dyn FnMut(Next)),
     reseed: bool,
 ) -> Reaching {
-    let leaf_pcs = leaf_pcs_of(count, successors);
-    let mut flow = Reaching {
-        rows: BitRows::new(count, bits),
-        leaves: BitRows::new(leaf_pcs.len(), bits),
-        leaf_pcs,
-        reached: vec![false; count],
-    };
+    let mut flow = empty_reaching(count, bits, successors);
     if count == 0 {
         return flow;
     }
@@ -157,15 +151,35 @@ pub fn solve(
             successors,
         );
         first = false;
-        let Some(row) = reseed
-            .then(|| visited.iter().position(|seen| !seen))
-            .flatten()
-        else {
+        let Some(row) = unreached_seed_row(reseed, &visited) else {
             return flow;
         };
         flow.rows.join(row, seed);
         work.push(row);
     }
+}
+
+/// The reaching state before any row is reached: no rows joined, and the leaves the
+/// successors of `count` rows leave the function to.
+fn empty_reaching(
+    count: usize,
+    bits: usize,
+    successors: &dyn Fn(usize, &mut dyn FnMut(Next)),
+) -> Reaching {
+    let leaf_pcs = leaf_pcs_of(count, successors);
+    Reaching {
+        rows: BitRows::new(count, bits),
+        leaves: BitRows::new(leaf_pcs.len(), bits),
+        leaf_pcs,
+        reached: vec![false; count],
+    }
+}
+
+/// The first row no propagation has visited, when `reseed` takes such rows as entered.
+fn unreached_seed_row(reseed: bool, visited: &[bool]) -> Option<usize> {
+    reseed
+        .then(|| visited.iter().position(|seen| !seen))
+        .flatten()
 }
 
 /// The sorted, distinct PCs the rows' successors leave the function to (`Next::Leave`).

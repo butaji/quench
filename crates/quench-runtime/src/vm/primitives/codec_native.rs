@@ -1,6 +1,6 @@
 //! The global text codecs and character-code natives: URI encoding and decoding, `escape` and
 //! `unescape`, `String.fromCharCode`, `String.fromCodePoint` and `parseInt`.
-use super::super::string_extra;
+use super::super::{number, string_extra};
 use super::*;
 
 impl Vm {
@@ -52,7 +52,7 @@ impl Vm {
             | Native::MathImul
             | Native::MathSumPrecise
             | Native::MathRandom => self.math_native(p, native, args),
-            native if super::number::is_math_unary(native) => self.math_native(p, native, args),
+            native if number::is_math_unary(native) => self.math_native(p, native, args),
             _ => unreachable!("non-primitive native routed to primitive library"),
         }
     }

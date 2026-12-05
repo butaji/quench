@@ -121,9 +121,8 @@ impl Vm {
         Some(id)
     }
 
-    /// The layouts the graph's objects' chains and the probes' holders guard, with the probes'
-    /// captured reads. Each guarded prototype is marked, so a change to its layout retires the
-    /// template's cell.
+    /// The layouts the graph's chains and the probes' holders guard, with the probes' captured
+    /// reads; each guarded prototype is marked, so a layout change retires the template's cell.
     fn guard_template_graph(
         &mut self,
         nodes: &[TemplateNode],
@@ -229,16 +228,13 @@ impl Vm {
         let mut copies: SmallVec<[Value; INLINE_COPIES]> = SmallVec::new();
         let mut values: SmallVec<[Value; INLINE_SLOTS]> = SmallVec::new();
         for index in 0..self.object_templates[id as usize].nodes.len() {
-            let copy =
-                self.copy_template_node(id, index, root, arguments, &copies, &mut values)?;
+            let copy = self.copy_template_node(id, index, root, arguments, &copies, &mut values)?;
             copies.push(copy);
         }
         copies.last().copied()
     }
 
-    /// The copy of node `index` of template `id`: a new empty array, or the node's values with
-    /// its fresh children's copies (`copies`) in their slots and, for the `root`, `arguments` in
-    /// the parameters. `values` is the scratch buffer every node's copy reuses.
+    /// The copy of node `index` of template `id`, its values assembled in the scratch `values`.
     fn copy_template_node(
         &mut self,
         id: ObjectTemplateId,
@@ -269,10 +265,10 @@ impl Vm {
                 values[slot as usize] = argument;
             }
         }
-        Some(
-            self.heap
-                .alloc_object_with_properties(prototype, shape, values),
-        )
+        let copy = self
+            .heap
+            .alloc_object_with_properties(prototype, shape, values);
+        Some(copy)
     }
 
     /// Renumbers the shapes templates guard as shape compaction renumbers every live one.

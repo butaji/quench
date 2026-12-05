@@ -87,11 +87,7 @@ impl Vm {
     }
 
     /// The installers of the realm's `Proxy`, `WeakRef`, `FinalizationRegistry` and `DataView`.
-    fn call_constructor_installer_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-    ) -> Routed {
+    fn call_constructor_installer_native(&mut self, p: &ResidualProgram, native: Native) -> Routed {
         match native {
             Native::ProxyInitialize => Some(self.install_proxy(p).map(|()| Value::UNDEFINED)),
             Native::WeakRefInitialize => Some(self.install_weak_ref(p).map(|()| Value::UNDEFINED)),
@@ -169,19 +165,18 @@ impl Vm {
             Native::DataView => Some(Err(
                 self.type_error(p, "DataView constructor requires new".into())
             )),
-            Native::FinalizationRegistry => Some(Err(self.type_error(
-                p,
-                "Constructor FinalizationRegistry requires 'new'".into(),
-            ))),
+            Native::FinalizationRegistry => Some(Err(
+                self.type_error(p, "Constructor FinalizationRegistry requires 'new'".into())
+            )),
             Native::ArrayBuffer
             | Native::SharedArrayBuffer
             | Native::IntlPluralRules
             | Native::IntlSegmenter
             | Native::IntlDisplayNames
             | Native::IntlDurationFormat
-            | Native::IntlListFormat => Some(Err(
-                self.type_error(p, "constructor requires new".into())
-            )),
+            | Native::IntlListFormat => {
+                Some(Err(self.type_error(p, "constructor requires new".into())))
+            }
             _ => None,
         }
     }
@@ -202,33 +197,22 @@ impl Vm {
                 self.type_error(p, "WebAssembly is unavailable in this build".into())
             )),
             Native::HostFunction => Some(self.call_host_function(this, args)),
-            Native::Print => Some(self.console_write(
-                p,
-                args,
-                crate::host::CapabilityId::WriteLine,
-            )),
-            Native::PrintError => Some(self.console_write(
-                p,
-                args,
-                crate::host::CapabilityId::WriteErr,
-            )),
+            Native::Print => {
+                Some(self.console_write(p, args, crate::host::CapabilityId::WriteLine))
+            }
+            Native::PrintError => {
+                Some(self.console_write(p, args, crate::host::CapabilityId::WriteErr))
+            }
             _ => None,
         }
     }
 
     /// The `Date` constructor, `Date.now`, `Date.parse` and `Date.UTC`.
-    fn call_date_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        args: &[Value],
-    ) -> Routed {
+    fn call_date_native(&mut self, p: &ResidualProgram, native: Native, args: &[Value]) -> Routed {
         match native {
             Native::Date => Some(self.date_call()),
             Native::DateNow => Some(Ok(self.date_now())),
-            Native::DateParse | Native::DateUTC => {
-                Some(self.date_static_native(p, native, args))
-            }
+            Native::DateParse | Native::DateUTC => Some(self.date_static_native(p, native, args)),
             _ => None,
         }
     }

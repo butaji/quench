@@ -6,43 +6,24 @@ use crate::staged::wasm_gc::ArrayConstruction;
 
 /// The kind, whether it constructs, the array type and the segment of a segment initializer.
 fn segment_initializer(operator: &Operator<'_>) -> Option<(ArraySegmentKind, bool, u32, u32)> {
+    use ArraySegmentKind::{Data, Element};
     match *operator {
         Operator::ArrayNewData {
             array_type_index,
             array_data_index,
-        } => Some((
-            ArraySegmentKind::Data,
-            true,
-            array_type_index,
-            array_data_index,
-        )),
+        } => Some((Data, true, array_type_index, array_data_index)),
         Operator::ArrayNewElem {
             array_type_index,
             array_elem_index,
-        } => Some((
-            ArraySegmentKind::Element,
-            true,
-            array_type_index,
-            array_elem_index,
-        )),
+        } => Some((Element, true, array_type_index, array_elem_index)),
         Operator::ArrayInitData {
             array_type_index,
             array_data_index,
-        } => Some((
-            ArraySegmentKind::Data,
-            false,
-            array_type_index,
-            array_data_index,
-        )),
+        } => Some((Data, false, array_type_index, array_data_index)),
         Operator::ArrayInitElem {
             array_type_index,
             array_elem_index,
-        } => Some((
-            ArraySegmentKind::Element,
-            false,
-            array_type_index,
-            array_elem_index,
-        )),
+        } => Some((Element, false, array_type_index, array_elem_index)),
         _ => None,
     }
 }

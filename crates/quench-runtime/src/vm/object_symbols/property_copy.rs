@@ -17,7 +17,8 @@ struct PlainCopyShapes {
 }
 
 /// The writes of one plain copy, each with the value it reads, in source order.
-type PlainCopies = smallvec::SmallVec<[(Atom, Value, PlainCopyWrite); PLAIN_COPY_INLINE_PROPERTIES]>;
+type PlainCopies =
+    smallvec::SmallVec<[(Atom, Value, PlainCopyWrite); PLAIN_COPY_INLINE_PROPERTIES]>;
 
 impl Vm {
     pub(in crate::vm) fn copy_data_properties(
@@ -282,11 +283,7 @@ impl Vm {
         for (atom, value, write) in copies {
             self.write_plain_copy(target, atom, value, write);
         }
-        if shapes.memoizes
-            && let Some(shape) = self.object_data(target).map(Object::shape)
-        {
-            self.record_plain_copy_memo(shapes, kind, shape, slots);
-        }
+        self.record_plain_copy_memo(target, shapes, kind, slots);
         true
     }
 

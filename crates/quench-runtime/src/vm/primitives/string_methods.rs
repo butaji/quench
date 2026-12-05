@@ -4,6 +4,9 @@ use super::super::wtf16;
 use super::*;
 use crate::staged::string_text;
 
+/// The longest `repeat` result made by one copy of ASCII text (`Native::StringRepeat`).
+const REPEAT_COPY_MAX_UNITS: usize = 4096;
+
 /// The longest pad target, in units, that `padStart` and `padEnd` accept before a RangeError.
 const PAD_TARGET_LIMIT: f64 = 64.0 * 1024.0 * 1024.0;
 

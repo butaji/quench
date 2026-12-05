@@ -12,9 +12,6 @@ mod string_methods;
 mod string_text_units;
 mod value_native;
 
-/// The longest `repeat` result made by one copy of ASCII text (`Native::StringRepeat`).
-const REPEAT_COPY_MAX_UNITS: usize = 4096;
-
 impl Vm {
     /// Whether function `id` of `program` has a numeric body (`DispatchClass::Numeric`).
     #[inline(always)]

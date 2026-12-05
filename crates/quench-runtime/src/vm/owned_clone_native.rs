@@ -74,7 +74,7 @@ impl Vm {
                 object,
                 buffer,
                 length,
-            }) => Some(view_clone_metadata(
+            }) => Some(view_metadata(
                 format!("{:?}", object.native.kind()),
                 object,
                 *buffer,
@@ -84,12 +84,7 @@ impl Vm {
                 object,
                 buffer,
                 length,
-            }) => Some(view_clone_metadata(
-                "DataView".into(),
-                object,
-                *buffer,
-                length,
-            )),
+            }) => Some(view_metadata("DataView".into(), object, *buffer, length)),
             _ => None,
         }
     }
@@ -116,12 +111,10 @@ impl Vm {
         let p = self.embedding_program()?;
         match node {
             Node::SharedBuffer(backing) => Ok(self.embedding_clone_shared_buffer(backing)),
-            Node::Object(_) => Ok(self
-                .heap
-                .alloc_object(Self::empty_object(self.object_proto))),
             Node::Array(length, _) => self.embedding_clone_array(&p, *length),
-            Node::Map(_) => Ok(self.embedding_clone_map()),
-            Node::Set(_) => Ok(self.embedding_clone_set()),
+            Node::Object(_) | Node::Map(_) | Node::Set(_) => {
+                Ok(self.embedding_clone_collection(node))
+            }
             Node::Date(n) => Ok(self.embedding_clone_date(*n)),
             Node::Boxed(_) => self.embedding_clone_boxed(operands),
             Node::RegExp(source, flags) => self.embedding_clone_regexp(&p, source, flags),
@@ -199,16 +192,24 @@ impl Vm {
         Ok(v)
     }
 
-    fn embedding_clone_map(&mut self) -> Value {
-        let proto = self.intrinsic_builtin_prototype(Native::Map);
-        self.heap
-            .alloc_map(Self::empty_object(proto), Default::default())
-    }
-
-    fn embedding_clone_set(&mut self) -> Value {
-        let proto = self.intrinsic_builtin_prototype(Native::Set);
-        self.heap
-            .alloc_set(Self::empty_object(proto), Default::default())
+    /// The empty object, Map or Set that a container node allocates.
+    fn embedding_clone_collection(&mut self, node: &Node) -> Value {
+        match node {
+            Node::Object(_) => self
+                .heap
+                .alloc_object(Self::empty_object(self.object_proto)),
+            Node::Map(_) => {
+                let proto = self.intrinsic_builtin_prototype(Native::Map);
+                self.heap
+                    .alloc_map(Self::empty_object(proto), Default::default())
+            }
+            Node::Set(_) => {
+                let proto = self.intrinsic_builtin_prototype(Native::Set);
+                self.heap
+                    .alloc_set(Self::empty_object(proto), Default::default())
+            }
+            _ => unreachable!("non-container node routed to embedding_clone_collection"),
+        }
     }
 
     fn embedding_clone_date(&mut self, milliseconds: f64) -> Value {
@@ -428,7 +429,7 @@ fn regexp_clone_metadata(meta: &crate::heap::RegExpMeta) -> Metadata<Value> {
 }
 
 /// The view metadata of a typed array or DataView cell over `buffer`.
-fn view_clone_metadata(
+fn view_metadata(
     kind: String,
     object: &crate::heap::BufferViewObject,
     buffer: Value,

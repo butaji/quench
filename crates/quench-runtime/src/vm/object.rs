@@ -18,8 +18,8 @@ mod field_add_fills;
 mod field_add_hits;
 #[path = "object/field_cache_invalidation.rs"]
 mod field_cache_invalidation;
-#[path = "object/field_cache_set.rs"]
-mod field_cache_set;
+#[path = "object/field_census.rs"]
+mod field_census;
 #[path = "object/field_miss_records.rs"]
 mod field_miss_records;
 #[path = "object/field_store_hits.rs"]
@@ -50,6 +50,7 @@ mod property_set_entry;
 mod set_field_paths;
 mod shape_diagnostics;
 mod shape_edits;
+use field_census::{cached_holder_matches, declared_field_type, holder_layout_id, keyed_add_index};
 #[path = "object/shape_storage.rs"]
 mod shape_storage;
 #[path = "object/this_binding.rs"]
@@ -208,35 +209,147 @@ fn field_cache_key(receiver: u32, holder: u32) -> u64 {
     (u64::from(receiver) << u32::BITS) | u64::from(holder)
 }
 
-/// The `Vm::keyed_adds` entry of an add of `atom` to a receiver of `shape`: the high bits of
-/// their Fx hash.
-fn keyed_add_index(shape: u32, atom: Atom) -> usize {
-    use std::hash::Hasher;
-    let mut hasher = rustc_hash::FxHasher::default();
-    hasher.write_u64(u64::from(shape) << u32::BITS | u64::from(atom));
-    (hasher.finish() >> (u64::BITS - super::KEYED_ADD_INDEX_BITS)) as usize
-}
-
-/// Whether the prototype `holder` has the exact shape `shape` a field cache recorded for a
-/// holder. Caches never record a module namespace (`immediate_prototype_data_field`), whose
-/// shape no other object shares, so a match is never a namespace and needs no test of it.
-#[inline(always)]
-fn cached_holder_matches(holder: &crate::heap::Object, shape: u32) -> bool {
-    let matches = holder.exact_shape() == shape;
-    debug_assert!(
-        !matches || !holder.is_module_namespace(),
-        "a field cache names no module namespace"
-    );
-    matches
+impl FieldCacheSet {
+    pub(super) fn with_pair(first: FieldCache, second: FieldCache) -> Self {
+        let mut entries = [EMPTY_CACHE; crate::vm::tier_policy::POLYMORPHISM];
+        entries[0] = first;
+        entries[1] = second;
+        Self {
+            len: FIELD_SITE_PAIR as u8,
+            holds_own: first.holder == NO_FIELD_HOLDER || second.holder == NO_FIELD_HOLDER,
+            entries,
+            overflow: None,
+        }
+    }
+    /// The inline entries recorded so far. A walk of `len` entries without a slice bound,
+    /// which would add a panic call to every lane read that inlines it.
+    #[inline(always)]
+    pub(in crate::vm) fn recorded(&self) -> impl Iterator<Item = &FieldCache> {
+        self.entries.iter().take(usize::from(self.len))
+    }
+    #[quench_macros::test_visible]
+    #[inline(always)]
+    pub(in crate::vm) fn get(&self, receiver: u32, holder: u32) -> Option<FieldCache> {
+        let key = field_cache_key(receiver, holder);
+        if let Some(entries) = &self.overflow {
+            return entries.get(&key).copied();
+        }
+        self.recorded()
+            .find(|entry| entry.receiver == receiver && entry.holder == holder)
+            .copied()
+    }
+    pub(super) fn insert(&mut self, cache: FieldCache) {
+        self.holds_own |= cache.holder == NO_FIELD_HOLDER;
+        let key = field_cache_key(cache.receiver, cache.holder);
+        if let Some(entries) = &mut self.overflow {
+            let room = entries.len() < FIELD_MEGAMORPHIC_LIMIT;
+            match entries.entry(key) {
+                std::collections::hash_map::Entry::Occupied(mut slot) => {
+                    slot.insert(cache);
+                }
+                std::collections::hash_map::Entry::Vacant(slot) if room => {
+                    slot.insert(cache);
+                }
+                std::collections::hash_map::Entry::Vacant(_) => {}
+            }
+            return;
+        }
+        if let Some(entry) = self.entries[..usize::from(self.len)]
+            .iter_mut()
+            .find(|entry| entry.receiver == cache.receiver && entry.holder == cache.holder)
+        {
+            *entry = cache;
+        } else if usize::from(self.len) < crate::vm::tier_policy::POLYMORPHISM {
+            self.entries[usize::from(self.len)] = cache;
+            self.len += 1;
+        } else {
+            let mut entries = FxHashMap::default();
+            entries.extend(
+                self.entries
+                    .iter()
+                    .map(|entry| (field_cache_key(entry.receiver, entry.holder), *entry)),
+            );
+            entries.insert(key, cache);
+            self.overflow = Some(Box::new(entries));
+        }
+    }
+    #[cfg(any(feature = "profile-memory", test))]
+    pub(in crate::vm) fn len(&self) -> usize {
+        self.overflow
+            .as_ref()
+            .map_or_else(|| usize::from(self.len), |entries| entries.len())
+    }
 }
 
 impl Vm {
-    /// The shape table as the heap registers it (`Heap::track_slot_representations`).
-    #[quench_macros::test_visible]
-    pub(super) fn shape_layouts(&self) -> Vec<(usize, Option<(u32, usize)>)> {
-        super::shape_layouts(&self.shapes)
+    /// The own data field of a direct object that the site's primary entry names: the read
+    /// `cached_field_hit` answers first, without its other tiers.
+    #[inline(always)]
+    pub fn primary_own_field_hit(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        site: u16,
+    ) -> Option<Value> {
+        debug_assert!(self.specialized_operations_enabled(p));
+        debug_assert!(self.field_cache_index(site) < self.field_caches.len());
+        let (entries, records) = (
+            self.active_field_entries as u64,
+            self.heap.object_record_base()? as u64,
+        );
+        let offset =
+            usize::from(site) as u64 * super::super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
+        // SAFETY: `active_field_entries` is the running program's table (`field_cache_entry`), the
+        // site one of its sites, and the record table and arena the heap's own; the read ends here.
+        let value = unsafe {
+            crate::staged::concrete_site_own_read(
+                self.heap.arena_values_base(),
+                (entries, records),
+                object,
+                offset,
+            )
+        }?;
+        #[cfg(feature = "profile-field-primitives")]
+        self.profile
+            .field_primitives
+            .hit(crate::profile::field_primitives::Path::PrimaryOwnRead);
+        self.profile.field_cache_hit(0, 0);
+        Some(value)
     }
 
+    /// The two reads of a nested lookup, `base.first.second`, through the primary entries of both
+    /// sites: `primary_own_field_hit` of each, the tables proved once (`staged::entry::site_chain`).
+    #[inline(always)]
+    pub fn primary_own_chain_hit(
+        &mut self,
+        p: &ResidualProgram,
+        base: Value,
+        (first, second): (u16, u16),
+    ) -> Option<Value> {
+        debug_assert!(self.specialized_operations_enabled(p));
+        let (entries, records) = (
+            self.active_field_entries as u64,
+            self.heap.object_record_base()? as u64,
+        );
+        let offset =
+            |site: u16| u64::from(site) * super::super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
+        // SAFETY: as `primary_own_field_hit`, for both sites.
+        let value = unsafe {
+            crate::staged::concrete_site_own_chain(
+                self.heap.arena_values_base(),
+                (entries, records),
+                base,
+                (offset(first), offset(second)),
+            )
+        }?;
+        // One hit for each of the two reads.
+        self.profile.field_cache_hit(0, 0);
+        self.profile.field_cache_hit(0, 0);
+        Some(value)
+    }
+}
+
+impl Vm {
     /// The field sites' polymorphism, for a diagnostics run (`QUENCH_TRACE=js-jit`): the
     /// polymorphic sites by how many receiver shapes they recorded, how many name only own
     /// fields and of those how many find the field at one slot in every shape (a layout whose
@@ -261,39 +374,6 @@ impl Vm {
                 shapes_5_16,
                 shapes_17_plus,
             )
-    }
-
-    /// The polymorphic sites, bucketed by how many entries each recorded.
-    fn megamorphic_site_census(&self) -> FieldSiteCensus {
-        let mut census = FieldSiteCensus {
-            sizes: [0; FIELD_SITE_BUCKET_BOUNDS.len() + 1],
-            own: 0,
-            one_slot: 0,
-            holders: 0,
-            overflowed: 0,
-        };
-        for set in &self.megamorphic_fields {
-            let entries: Vec<FieldCache> = match &set.overflow {
-                Some(overflow) => {
-                    census.overflowed += 1;
-                    overflow.values().copied().collect()
-                }
-                None => set.recorded().copied().collect(),
-            };
-            census.sizes[field_site_bucket(entries.len())] += 1;
-            if entries.iter().all(|entry| entry.holder == NO_FIELD_HOLDER) {
-                census.own += 1;
-                if entries
-                    .windows(FIELD_SITE_PAIR)
-                    .all(|pair| pair[0].slot == pair[1].slot)
-                {
-                    census.one_slot += 1;
-                }
-            } else {
-                census.holders += 1;
-            }
-        }
-        census
     }
 
     /// The `QUENCH_FIELD_REPS` line: how many own field cache entries name a slot of each
@@ -359,40 +439,5 @@ impl Vm {
             }
         });
         classes
-    }
-}
-
-/// The slot type seed of `atom`, added to an instance of the class whose constructor is `function`
-/// of `p`, from its declared field type (`DeclaredTypes::declared_field`): the class's constructor
-/// carries the class's source span, whose start names the class. `None` where the declaration
-/// holds no fact: no declaration, an open set (`ANY_LANGUAGES`), an empty set, or a set whose
-/// slot class is `SlotType::Tagged` (exactly `Type::ANY`, which a seed would only widen to). // AUDIT(TOD-2540 #41) open work order (do it, then delete this comment; never delete it unfixed): Make this the one field-type function, keyed by the atom and slot recorded at compile time, and have preshaped_receiver call it.
-fn declared_field_type(
-    p: &ResidualProgram,
-    function: u32,
-    atom: Atom,
-) -> Option<crate::typed_ir::Type> {
-    let declared = p.declared_types.as_deref()?;
-    let class_start = p
-        .function_get(function as usize)
-        .and_then(|body| body.source_span)
-        .map(|span| span.start)?;
-    let bits = declared.declared_field(class_start, &p.atoms[atom as usize])?;
-    if bits == crate::typed_ir::ANY_LANGUAGES || bits == crate::typed_ir::Languages::EMPTY.bits() {
-        return None;
-    }
-    let ty = crate::typed_ir::Type::languages(bits);
-    (crate::typed_ir::SlotType::from_type(ty) != crate::typed_ir::SlotType::Tagged).then_some(ty)
-}
-
-/// The layout id of `holder` where it names exactly `shape`, else `NO_FIELD_HOLDER_LAYOUT`: the
-/// id a holder entry keeps (`FieldCache::holder_id`). Id 0 is the all-zero header and names no
-/// holder, so it stays unset; `layouts::auxiliary` of an id is its shape (`layout_shape`).
-fn holder_layout_id(holder: &Object, shape: u32) -> u32 {
-    let id = holder.layout_id();
-    if id != NO_FIELD_HOLDER_LAYOUT && crate::staged::ic::layout_shape(id) == shape {
-        id
-    } else {
-        NO_FIELD_HOLDER_LAYOUT
     }
 }
