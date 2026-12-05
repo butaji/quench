@@ -41,43 +41,62 @@ impl Vm {
         replacement: FastReplacement<'_>,
         matches: Vec<quench_regexp::Match>,
     ) -> Result<Value, JsError> {
-        let mut output = super::super::wtf16::JsStringBuilder::default();
         let callee = match replacement {
             FastReplacement::Template(_) => Value::UNDEFINED,
             FastReplacement::Function(function) => function,
         };
-        self.with_prepared_callback(
-            callee,
-            Value::UNDEFINED,
-            |vm, prepared| -> Result<(), JsError> {
-                string_replace::walk_matches(
-                    input.units().len(),
-                    matches,
-                    |found| found.range.clone(),
-                    |piece| -> Result<(), JsError> {
-                        let found = match piece {
-                            Piece::Gap(gap) => {
-                                output.append_slice(input, gap);
-                                return Ok(());
-                            }
-                            Piece::Match(found) => found,
-                        };
-                        let text = vm.fast_match_text(
-                            p,
-                            prepared,
-                            input,
-                            input_value,
-                            replacement,
-                            &found,
-                        )?;
-                        output.append(&text);
-                        Ok(())
-                    },
-                )
-            },
-        )?;
+        let output = self.with_prepared_callback(callee, Value::UNDEFINED, |vm, prepared| {
+            vm.fast_replacement_pieces(p, prepared, input, input_value, replacement, matches)
+        })?;
         let output = self.string_build_result(p, output.finish())?;
         Ok(self.heap.alloc_string(output))
+    }
+
+    /// The gaps of the input and the replacement text of each match, appended in order.
+    fn fast_replacement_pieces(
+        &mut self,
+        p: &ResidualProgram,
+        prepared: &mut PreparedCallback,
+        input: &JsString,
+        input_value: Value,
+        replacement: FastReplacement<'_>,
+        matches: Vec<quench_regexp::Match>,
+    ) -> Result<super::super::wtf16::JsStringBuilder, JsError> {
+        let mut output = super::super::wtf16::JsStringBuilder::default();
+        string_replace::walk_matches(
+            input.units().len(),
+            matches,
+            |found| found.range.clone(),
+            |piece| -> Result<(), JsError> {
+                let found = match piece {
+                    Piece::Gap(gap) => {
+                        output.append_slice(input, gap);
+                        return Ok(());
+                    }
+                    Piece::Match(found) => found,
+                };
+                let text =
+                    self.fast_match_text(p, prepared, input, input_value, replacement, &found)?;
+                output.append(&text);
+                Ok(())
+            },
+        )?;
+        Ok(output)
+    }
+
+    /// Records the last match of a fast replace as the legacy statics of `receiver`.
+    pub(super) fn record_fast_last_match(
+        &mut self,
+        receiver: Value,
+        input: &JsString,
+        matches: &[quench_regexp::Match],
+    ) -> Result<(), JsError> {
+        let Some(last) = matches.last() else {
+            return Ok(());
+        };
+        let owner = self.regexp_legacy_owner(receiver)?;
+        self.record_regexp_legacy_match(owner, input.clone(), last.clone());
+        Ok(())
     }
 
     /// The captured texts of a fast-replace match, `undefined` for a capture that did not match.

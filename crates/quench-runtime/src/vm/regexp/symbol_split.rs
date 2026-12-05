@@ -124,25 +124,34 @@ impl Vm {
                     .then(|| vm.regexp_unobservable_splitter(receiver, &input))
                     .flatten()
                 {
-                    let limit = vm.regexp_split_limit(p, limit_arg)?;
-                    let array = vm.new_array(Vec::new());
-                    if limit == 0 {
-                        return Ok(array);
-                    }
-                    return vm.with_call_roots([array], |vm| {
-                        vm.regexp_split_builtin(
-                            receiver,
-                            &matcher,
-                            &input,
-                            array,
-                            limit,
-                            flags.unicode_mode(),
-                        )
-                    });
+                    return vm.regexp_split_unobservable(
+                        p, receiver, &input, limit_arg, &matcher, flags,
+                    );
                 }
                 vm.regexp_split_constructed(p, receiver, args, input)
             },
         )
+    }
+
+    /// `RegExp.prototype[@@split]` by the builtin split of an unobservable splitter, its limit
+    /// read from `limit_arg`.
+    fn regexp_split_unobservable(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        input: &JsString,
+        limit_arg: Option<Value>,
+        matcher: &quench_regexp::Regex,
+        flags: RegExpFlags,
+    ) -> Result<Value, JsError> {
+        let limit = self.regexp_split_limit(p, limit_arg)?;
+        let array = self.new_array(Vec::new());
+        if limit == 0 {
+            return Ok(array);
+        }
+        self.with_call_roots([array], |vm| {
+            vm.regexp_split_builtin(receiver, matcher, input, array, limit, flags.unicode_mode())
+        })
     }
 
     /// `RegExp.prototype[@@split]` with a splitter constructed through the species constructor,

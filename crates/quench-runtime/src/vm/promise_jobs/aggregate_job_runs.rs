@@ -10,13 +10,7 @@ impl Vm {
         value: Value,
     ) -> Result<Value, JsError> {
         let (aggregate_job, aggregate) = self.active_aggregate_job()?;
-        let Some((mode, resolve, reject)) = self
-            .realm
-            .promise
-            .aggregates
-            .get(&aggregate)
-            .map(|record| (record.mode, record.resolve, record.reject))
-        else {
+        let Some((mode, resolve, reject)) = self.aggregate_settlers(aggregate) else {
             return Ok(Value::UNDEFINED);
         };
         match mode {
@@ -39,7 +33,7 @@ impl Vm {
             | AggregateMode::AllSettled
             | AggregateMode::AllSettledKeyed
             | AggregateMode::Any => {
-                self.settle_aggregate_job_element(
+                self.settle_job_element(
                     p,
                     aggregate,
                     aggregate_job,
@@ -50,6 +44,15 @@ impl Vm {
             }
         }
         Ok(Value::UNDEFINED)
+    }
+
+    /// The mode and settlers of `aggregate`, or `None` when it has no record.
+    fn aggregate_settlers(&self, aggregate: Value) -> Option<(AggregateMode, Value, Value)> {
+        self.realm
+            .promise
+            .aggregates
+            .get(&aggregate)
+            .map(|record| (record.mode, record.resolve, record.reject))
     }
 
     /// The aggregate job the active native function runs, with the aggregate it belongs to.
@@ -74,7 +77,7 @@ impl Vm {
     /// Settles element `aggregate_job` of `aggregate` with `value` the first time it is
     /// called; the aggregate's last settled element settles the aggregate itself, with an
     /// `AggregateError` for `any` and the results otherwise.
-    fn settle_aggregate_job_element(
+    fn settle_job_element(
         &mut self,
         p: &ResidualProgram,
         aggregate: Value,
@@ -130,11 +133,7 @@ impl Vm {
             .heap
             .alloc_object(Self::empty_object(self.object_proto));
         let status_atom = self.intern_atom("status");
-        let status = if rejected {
-            "rejected"
-        } else {
-            "fulfilled"
-        };
+        let status = if rejected { "rejected" } else { "fulfilled" };
         let status_value = self.heap.alloc_string(status.into());
         self.set_property(result, status_atom, status_value)?;
         let key_atom = self.intern_atom(if rejected { "reason" } else { "value" });

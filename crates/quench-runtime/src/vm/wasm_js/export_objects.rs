@@ -86,6 +86,17 @@ impl Vm {
                 call
             }
         };
+        let encoded = self.encode_wasm_export_arguments(call, args)?;
+        Some((call.program, call.index, call.env, encoded, call.result))
+    }
+
+    /// The Numbers of `args` encoded at the parameter types of `call`; `None` when an argument the
+    /// call reads is not a Number.
+    fn encode_wasm_export_arguments(
+        &mut self,
+        call: WasmExportCall,
+        args: &[Value],
+    ) -> Option<smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>> {
         let mut encoded = smallvec::SmallVec::new();
         for position in 0..usize::from(call.params) {
             let number = args
@@ -101,7 +112,7 @@ impl Vm {
                 }),
             );
         }
-        Some((call.program, call.index, call.env, encoded, call.result))
+        Some(encoded)
     }
 
     /// What `wasm_export_frame_call` reads of `callee` before encoding its arguments: the

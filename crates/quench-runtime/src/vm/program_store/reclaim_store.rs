@@ -259,7 +259,7 @@ impl ProgramStore {
         // Sized by the sites the program has: a chunk's sites, appended later, grow it.
         let regexp_literals = vec![None; program.regexp_literal_sites.len()];
         let lane_deferred = zeroed_counts(program.functions.capacity());
-        let origin = shared_origin(&program);
+        let origin = Self::shared_origin(&program);
         Box::new(ProgramEntry {
             residual: Residual::decoded(program),
             wasm_signatures: None,

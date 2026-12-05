@@ -183,6 +183,39 @@ impl Vm {
             .ok_or_else(|| JsError::validation("invalid Wasm i32 operand".into()))
     }
 
+    /// Copies between two linear memories through their own storage, or gives `None` when `source`
+    /// is not a linear memory.
+    fn copy_between_wasm_memories(
+        &self,
+        destination: Value,
+        source: Value,
+        output: u64,
+        input: u64,
+        length: u64,
+    ) -> Option<Result<(), JsError>> {
+        let (
+            Some(Cell::WasmMemory {
+                bytes: destination_bytes,
+                ..
+            }),
+            Some(Cell::WasmMemory {
+                bytes: source_bytes,
+                ..
+            }),
+        ) = (self.heap.get(destination), self.heap.get(source))
+        else {
+            return None;
+        };
+        let mut stage = crate::staged::wasm_machine::ConcretePair {
+            destination: destination_bytes,
+            source: source_bytes,
+        };
+        Some(
+            crate::staged::wasm_memory::copy_across(&mut stage, output, input, length)
+                .map_err(JsError::wasm_trap_error),
+        )
+    }
+
     /// Copy memory or immutable data bytes; None is the dropped segment state.
     /// Check both ranges before mutation, including zero-length boundary cases.
     pub fn wasm_copy_bytes(
@@ -194,23 +227,10 @@ impl Vm {
         length: u64,
     ) -> Result<(), JsError> {
         if let Some(source) = source
-            && let (
-                Some(Cell::WasmMemory {
-                    bytes: destination_bytes,
-                    ..
-                }),
-                Some(Cell::WasmMemory {
-                    bytes: source_bytes,
-                    ..
-                }),
-            ) = (self.heap.get(destination), self.heap.get(source))
+            && let Some(copied) =
+                self.copy_between_wasm_memories(destination, source, output, input, length)
         {
-            let mut stage = crate::staged::wasm_machine::ConcretePair {
-                destination: destination_bytes,
-                source: source_bytes,
-            };
-            return crate::staged::wasm_memory::copy_across(&mut stage, output, input, length)
-                .map_err(JsError::wasm_trap_error);
+            return copied;
         }
         let length = usize::try_from(length)
             .map_err(|_| JsError::wasm_trap_error(crate::WasmTrap::OutOfBoundsMemory))?;

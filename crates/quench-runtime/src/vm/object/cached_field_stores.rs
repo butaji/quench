@@ -57,16 +57,7 @@ impl Vm {
             return false;
         }
         let index = self.field_cache_index(site);
-        let shape = data.shape();
-        // SAFETY: the active program's layout reserves every compiler-emitted site.
-        let cache = unsafe { self.field_caches.get_unchecked(index) };
-        let slot = if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
-            Some(cache.slot)
-        } else {
-            self.inline_megamorphic_field_slot(index, shape)
-                .or_else(|| self.hashed_megamorphic_own_field_slot(index, shape))
-        };
-        let Some(slot) = slot else {
+        let Some(slot) = self.own_store_slot(index, data.shape()) else {
             return false;
         };
         // SAFETY: a matching immutable shape proves the cached slot layout.
@@ -80,6 +71,19 @@ impl Vm {
             .hit(crate::profile::field_primitives::Path::CachedStore);
         self.profile.field_cache_hit(0, 0);
         true
+    }
+
+    /// The slot an own store of site index `index` writes for a receiver of `shape`: the site's
+    /// primary entry when it names the shape, else the megamorphic own slot, inline or hashed.
+    fn own_store_slot(&self, index: usize, shape: u32) -> Option<u16> {
+        // SAFETY: the active program's layout reserves every compiler-emitted site.
+        let cache = unsafe { self.field_caches.get_unchecked(index) };
+        if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
+            Some(cache.slot)
+        } else {
+            self.inline_megamorphic_field_slot(index, shape)
+                .or_else(|| self.hashed_megamorphic_own_field_slot(index, shape))
+        }
     }
 
     #[quench_macros::test_visible]

@@ -5,9 +5,7 @@
 
 use super::emscripten_memcpy::EMSCRIPTEN_MEMCPY_ARITY;
 use super::*;
-use crate::bytecode::{
-    Atom, FieldBase, Operand, OperandKind, RETURN_REGISTER, Register,
-};
+use crate::bytecode::{Atom, FieldBase, Operand, OperandKind, RETURN_REGISTER, Register};
 use crate::staged::meaning_facts::{ValueStep, value_step};
 use crate::staged::{Arguments, Callee, DecodeContext, Invocation, Operation, Receiver};
 
@@ -107,15 +105,30 @@ impl CopyWithinBody<'_> {
     fn data(&mut self, step: ValueStep) -> bool {
         match step {
             ValueStep::Nop => true,
-            ValueStep::Move { destination, source } => {
+            ValueStep::Move {
+                destination,
+                source,
+            } => {
                 let value = self.value(source);
                 self.define(destination, value);
                 true
             }
             ValueStep::LoadLocal { destination, slot } => self.load_local(destination, slot),
-            ValueStep::LoadCapture { destination, depth, slot } => self.load_capture(destination, depth, slot),
-            ValueStep::FieldRead { destination, atom, base } => self.read_method(destination, atom, base),
-            ValueStep::Add { destination, left, right } => self.sum(destination, left, right),
+            ValueStep::LoadCapture {
+                destination,
+                depth,
+                slot,
+            } => self.load_capture(destination, depth, slot),
+            ValueStep::FieldRead {
+                destination,
+                atom,
+                base,
+            } => self.read_method(destination, atom, base),
+            ValueStep::Add {
+                destination,
+                left,
+                right,
+            } => self.sum(destination, left, right),
             _ => false,
         }
     }
@@ -241,6 +254,15 @@ fn copy_within_capture(
             body.define(register, BodyValue::Parameter(index));
         }
     }
+    step_copy_within_body(&mut body, function)?;
+    body.capture.filter(|_| body.returned)
+}
+
+/// Runs each instruction of `function` through `body`; `None` at the first one the body does not admit.
+fn step_copy_within_body(
+    body: &mut CopyWithinBody<'_>,
+    function: &crate::bytecode::Function,
+) -> Option<()> {
     for instruction in function.instructions() {
         let (operation, flags) =
             Operation::<(), ()>::decode_completed(instruction, DecodeContext::EMPTY)?;
@@ -248,7 +270,7 @@ fn copy_within_capture(
             return None;
         }
     }
-    body.capture.filter(|_| body.returned)
+    Some(())
 }
 
 impl Vm {

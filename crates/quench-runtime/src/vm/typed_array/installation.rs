@@ -12,18 +12,7 @@ impl Vm {
         self.link_typed_array_prototypes(program, typed_array)?;
         self.hide_typed_array_constructor_properties(typed_array);
         self.install_uint8_array_constructor(program, uint8_array, typed_array)?;
-        self.set_named_constant(
-            program,
-            uint8_array,
-            "BYTES_PER_ELEMENT",
-            Value::number(1.0),
-        )?;
-        self.set_named_constant(
-            program,
-            self.typed_array_protos[TypedArrayKind::Uint8 as usize],
-            "BYTES_PER_ELEMENT",
-            Value::number(1.0),
-        )?;
+        self.set_uint8_bytes_per_element(program, uint8_array)?;
         self.install_native_rows(
             program,
             self.typed_array_proto,
@@ -45,6 +34,29 @@ impl Vm {
             (self.realm.globals, Native::Uint8Array),
             self.typed_array_protos[TypedArrayKind::Uint8 as usize],
         );
+        self.install_non_uint8_typed_array_kinds(program)
+    }
+
+    /// `BYTES_PER_ELEMENT` (1) on the Uint8Array constructor and on its prototype.
+    fn set_uint8_bytes_per_element(
+        &mut self,
+        program: &ResidualProgram,
+        uint8_array: Value,
+    ) -> Result<(), JsError> {
+        self.set_named_constant(program, uint8_array, "BYTES_PER_ELEMENT", Value::number(1.0))?;
+        self.set_named_constant(
+            program,
+            self.typed_array_protos[TypedArrayKind::Uint8 as usize],
+            "BYTES_PER_ELEMENT",
+            Value::number(1.0),
+        )
+    }
+
+    /// Installs every typed array kind but Uint8Array, in `TYPED_ARRAYS` order.
+    fn install_non_uint8_typed_array_kinds(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         for &crate::heap::TypedArrayRow {
             kind, native, name, ..
         } in &crate::heap::TYPED_ARRAYS

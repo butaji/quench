@@ -111,9 +111,7 @@ impl Vm {
     /// resumptions keep the program alone.
     fn resumption_run(run: QueuedRun, in_other_realm: bool, role: AwaitRole) -> QueuedRun {
         match run {
-            QueuedRun::Chains
-                if in_other_realm || !matches!(role, AwaitRole::AsyncFunction) =>
-            {
+            QueuedRun::Chains if in_other_realm || !matches!(role, AwaitRole::AsyncFunction) => {
                 QueuedRun::KeepsProgram
             }
             run => run,

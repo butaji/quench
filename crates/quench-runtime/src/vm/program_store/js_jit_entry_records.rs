@@ -378,9 +378,8 @@ fn function_census(residual: &ResidualProgram, function: u32) -> JsJitFunctionCe
     JsJitFunctionCensus {
         source_name: residual.source_name.clone(),
         function_name,
-        instruction_count: function_code.map_or(0, |function| {
-            u32::try_from(function.code.len()).unwrap_or(u32::MAX)
-        }),
+        instruction_count: function_code
+            .map_or(0, |code| u32::try_from(code.code.len()).unwrap_or(u32::MAX)),
         opcode_counts: opcode_census(function_code),
         guard_census: guard_census(function_code),
     }

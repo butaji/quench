@@ -309,11 +309,9 @@ impl Vm {
             return None;
         };
         // A RegExp's `lastIndex`, made first, usually lies in its inline storage.
-        let inline = if slot < crate::value_vec::INLINE_PROPERTY_COUNT {
-            object.inline_property(slot)
-        } else {
-            None
-        };
+        let inline = (slot < crate::value_vec::INLINE_PROPERTY_COUNT)
+            .then(|| object.inline_property(slot))
+            .flatten();
         let last_index = inline.or_else(|| self.regexp_last_index_out_of_line(object, slot))?;
         // A deleted slot is no Number either.
         let index = last_index.as_number()?;

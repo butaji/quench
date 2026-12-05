@@ -195,12 +195,13 @@ impl Vm {
         reactions: &[super::promise::PromiseReaction],
         resource: crate::HostExecutionContext,
     ) -> Result<(), JsError> {
-        let roots = std::iter::once(promise)
-            .chain(std::iter::once(result))
-            .chain(reactions.iter().flat_map(|reaction| {
-                [reaction.on_fulfilled, reaction.on_rejected, reaction.next]
-            }))
-            .collect::<Vec<_>>();
+        let roots =
+            std::iter::once(promise)
+                .chain(std::iter::once(result))
+                .chain(reactions.iter().flat_map(|reaction| {
+                    [reaction.on_fulfilled, reaction.on_rejected, reaction.next]
+                }))
+                .collect::<Vec<_>>();
         self.with_call_roots(roots, |vm| {
             let mut context = crate::NativeContext::new(vm);
             (context.host_statics().promise_settled)(&mut context, resource)

@@ -2,7 +2,21 @@
 
 use super::*;
 
+use super::super::symbol_load_proof::{KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT};
+
+/// The accessor fact kind of a slot's accessor, indexed by `SlotAccessor` (`Getter`, `Pair`,
+/// `Attributes`).
+const SLOT_ACCESSOR_KINDS: [u64; 3] = [KIND_GETTER_SLOT, KIND_GETTER_PAIR, KIND_GETTER];
+
 impl Vm {
+    /// Whether `receiver`'s own slot `slot` holds the accessor (`debug`'s `enabled` on each logger
+    /// function): every receiver of the shape then holds its own getter there, read at each hit.
+    fn own_accessor_holds(&self, receiver: &Object, slot: usize, stores: bool) -> bool {
+        slot < FIELD_CACHE_SLOT_CAPACITY
+            && !receiver.has_side_descriptors()
+            && self.slot_holds_accessor_part(receiver, slot, stores)
+    }
+
     /// Records the accessor a field read (a store, with `stores`) at `site` meets on `object` or a prototype of it,
     /// when shapes answer every lookup from `object` to the holder. An own accessor's entry
     /// names no holder (`OWN_ACCESSOR`): a receiver of its shape holds its own accessor in
@@ -26,12 +40,7 @@ impl Vm {
         let (receiver_shape, prototype, receiver_layout) =
             (receiver.shape(), receiver.proto(), receiver.layout_id());
         if let Some(slot) = self.shape_slot(receiver_shape, atom) {
-            // An own accessor, as `debug`'s `enabled` on each logger function: every receiver
-            // of the shape holds its own getter in the slot, read from it at each hit.
-            let own_getter = slot < FIELD_CACHE_SLOT_CAPACITY
-                && !receiver.has_side_descriptors()
-                && self.slot_holds_accessor_part(receiver, slot, stores);
-            if own_getter {
+            if self.own_accessor_holds(receiver, slot, stores) {
                 self.record_own_accessor(
                     site,
                     object,
@@ -178,31 +187,13 @@ impl Vm {
         slot: usize,
         holder: Value,
     ) {
-        use super::super::symbol_load_proof::{KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT};
         let key = PropertyKey::string(atom);
-        let Some(receiver) = self.proved_read_receiver(object, key) else {
-            return;
-        };
-        let holder_object = if hops == 0 {
-            Some(receiver)
-        } else {
-            self.heap.object_record(holder)
-        };
-        let (Some(key32), Some(holder_object), Ok(slot32)) =
-            (key.key32(), holder_object, u32::try_from(slot))
+        let Some((receiver, holder_object, key32, slot32)) =
+            self.accessor_fact_objects(object, key, hops, slot, holder)
         else {
             return;
         };
-        if self.shape_is_dictionary(receiver.shape())
-            || self.shape_is_dictionary(holder_object.shape())
-        {
-            return;
-        }
-        let kind = match self.slot_accessor(holder_object.shape(), slot) {
-            super::super::SlotAccessor::Getter => KIND_GETTER_SLOT,
-            super::super::SlotAccessor::Pair => KIND_GETTER_PAIR,
-            super::super::SlotAccessor::Attributes => KIND_GETTER,
-        };
+        let kind = SLOT_ACCESSOR_KINDS[self.slot_accessor(holder_object.shape(), slot) as usize];
         let holder_id = if hops == 0 {
             0
         } else {
@@ -218,6 +209,32 @@ impl Vm {
         {
             self.hold_fact(entry, &subjects);
         }
+    }
+
+    /// The receiver and holder objects a proved accessor fact of `key` reads, with the key and
+    /// slot words its table entry stores; `None` where the read is not proved, or a shape is a
+    /// dictionary, whose layout does not fix where the name is.
+    fn accessor_fact_objects(
+        &self,
+        object: Value,
+        key: PropertyKey,
+        hops: u8,
+        slot: usize,
+        holder: Value,
+    ) -> Option<(&Object, &Object, u32, u32)> {
+        let receiver = self.proved_read_receiver(object, key)?;
+        let holder_object = if hops == 0 {
+            receiver
+        } else {
+            self.heap.object_record(holder)?
+        };
+        let (key32, slot32) = (key.key32()?, u32::try_from(slot).ok()?);
+        if self.shape_is_dictionary(receiver.shape())
+            || self.shape_is_dictionary(holder_object.shape())
+        {
+            return None;
+        }
+        Some((receiver, holder_object, key32, slot32))
     }
 
     /// The getter (`setter` false) or setter the fact table gives `key` on the record

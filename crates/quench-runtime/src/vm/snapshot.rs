@@ -92,9 +92,7 @@ impl Vm {
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("snapshot_atoms");
         quench_alloc::align_dump_phase();
-        self.heap = Heap::read_snapshot(&mut reader, self.heap.memory_policy())?;
-        self.forget_learned_receivers();
-        self.intern_typeof_names();
+        self.read_heap(&mut reader)?;
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("snapshot_heap");
         quench_alloc::align_dump_phase();
@@ -117,6 +115,14 @@ impl Vm {
         self.read_host_state(&mut reader, read_host)?;
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("snapshot_host");
+        Ok(())
+    }
+
+    /// Reads the heap, then the typeof names and learned receivers it leaves to derive again.
+    fn read_heap(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
+        self.heap = Heap::read_snapshot(reader, self.heap.memory_policy())?;
+        self.forget_learned_receivers();
+        self.intern_typeof_names();
         Ok(())
     }
 
@@ -283,32 +289,7 @@ impl Vm {
         native: Option<&AtomTable>,
     ) -> SnapshotResult<()> {
         let base = reader.len()?;
-        self.atom_text = if let Some(atoms) = native {
-            if atoms.len() != base {
-                return Err(SnapshotError(
-                    "native script atom IDs do not match runtime namespace".into(),
-                ));
-            }
-            for name in atoms.iter() {
-                if reader.str()? != name {
-                    return Err(SnapshotError(
-                        "native script atom IDs do not match runtime namespace".into(),
-                    ));
-                }
-            }
-            atoms.clone()
-        } else {
-            let mut text = String::new();
-            let mut ends = Vec::with_capacity(base);
-            for _ in 0..base {
-                text.push_str(reader.str()?);
-                ends.push(
-                    u32::try_from(text.len())
-                        .map_err(|_| SnapshotError("snapshot atom text exceeds u32".into()))?,
-                );
-            }
-            AtomTable::new(text, ends)
-        };
+        self.atom_text = read_base_atoms(reader, base, native)?;
         let appended = reader.len()?;
         self.atom_sequence = Rc::new(crate::bytecode::AtomSequence::new(self.atom_text.clone()));
         // Sized for every atom at once: growing would hash every name again.
@@ -432,4 +413,40 @@ impl Vm {
         }
         self.programs.bump_context_epoch();
     }
+}
+
+/// The base atom table a snapshot restores: a native program's own names, which the snapshot
+/// must name exactly, or else the table the snapshot holds.
+fn read_base_atoms(
+    reader: &mut Reader<'_>,
+    base: usize,
+    native: Option<&AtomTable>,
+) -> SnapshotResult<AtomTable> {
+    let Some(atoms) = native else {
+        return read_snapshot_atom_text(reader, base);
+    };
+    let mismatch = || SnapshotError("native script atom IDs do not match runtime namespace".into());
+    if atoms.len() != base {
+        return Err(mismatch());
+    }
+    for name in atoms.iter() {
+        if reader.str()? != name {
+            return Err(mismatch());
+        }
+    }
+    Ok(atoms.clone())
+}
+
+/// The `base` atom names a snapshot holds, in id order, as one text with its end offsets.
+fn read_snapshot_atom_text(reader: &mut Reader<'_>, base: usize) -> SnapshotResult<AtomTable> {
+    let mut text = String::new();
+    let mut ends = Vec::with_capacity(base);
+    for _ in 0..base {
+        text.push_str(reader.str()?);
+        ends.push(
+            u32::try_from(text.len())
+                .map_err(|_| SnapshotError("snapshot atom text exceeds u32".into()))?,
+        );
+    }
+    Ok(AtomTable::new(text, ends))
 }

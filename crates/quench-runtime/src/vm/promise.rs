@@ -192,7 +192,7 @@ pub struct PromiseRuntime {
     pub(super) finally_continuation_callbacks: FxHashMap<Value, FinallyContinuationCallback>,
     pub(super) aggregates: FxHashMap<Value, AggregateRecord>,
     pub(super) aggregate_jobs: FxHashMap<Value, AggregateJob>,
-    pub(super) reaction_capabilities: FxHashMap<Value, (Value, Value)>,  // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): replace this Value-keyed map with a record slab addressed by index, as the promise record does.
+    pub(super) reaction_capabilities: FxHashMap<Value, (Value, Value)>, // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): replace this Value-keyed map with a record slab addressed by index, as the promise record does.
     pub(super) modules: FxHashMap<String, ModuleRecord>,
     /// Evaluated records a host holds back while it replaces them (`begin_module_replacement`).
     pub(super) module_replacements: FxHashMap<String, ModuleRecord>,
@@ -248,54 +248,49 @@ impl PromiseRuntime {
         &self,
         writer: &mut crate::snapshot::Writer,
     ) -> crate::snapshot::SnapshotResult<()> {
-        let Self {
-            rejection_notifications,
-            last_rejection_id,
-            finally_handler_callbacks,
-            finally_continuation_callbacks,
-            aggregates,
-            aggregate_jobs,
-            reaction_capabilities,
-            modules,
-            module_replacements,
-            dynamic_import_jobs,
-            async_module_order,
-            module_sources,
-            waiting_static_modules,
-            active_native,
-            async_module_settled,
-        } = self;
+        if let Some(what) = self.unsettled_work() {
+            return Err(crate::snapshot::SnapshotError::unsupported(what));
+        }
+        writer.u64(self.last_rejection_id);
+        crate::snapshot::Snap::snap(&self.modules, writer)?;
+        crate::snapshot::Snap::snap(&self.module_sources, writer)
+    }
+
+    /// The first kind of work still in flight, which a snapshot cannot carry.
+    fn unsettled_work(&self) -> Option<&'static str> {
         let pending = [
             (
                 "a rejection notification",
-                rejection_notifications.is_empty(),
+                self.rejection_notifications.is_empty(),
             ),
             (
                 "a finally callback",
-                finally_handler_callbacks.is_empty() && finally_continuation_callbacks.is_empty(),
+                self.finally_handler_callbacks.is_empty()
+                    && self.finally_continuation_callbacks.is_empty(),
             ),
             (
                 "a promise combinator",
-                aggregates.is_empty() && aggregate_jobs.is_empty(),
+                self.aggregates.is_empty() && self.aggregate_jobs.is_empty(),
             ),
-            ("a reaction capability", reaction_capabilities.is_empty()),
+            (
+                "a reaction capability",
+                self.reaction_capabilities.is_empty(),
+            ),
             (
                 "a module being replaced",
-                module_replacements.is_empty() && async_module_order.is_empty(),
+                self.module_replacements.is_empty() && self.async_module_order.is_empty(),
             ),
             (
                 "a module load",
-                dynamic_import_jobs.is_empty() && waiting_static_modules.is_empty(),
+                self.dynamic_import_jobs.is_empty() && self.waiting_static_modules.is_empty(),
             ),
-            ("a settled async module", !async_module_settled),
-            ("a native activation", active_native.is_empty()),
+            ("a settled async module", !self.async_module_settled),
+            ("a native activation", self.active_native.is_empty()),
         ];
-        if let Some((what, _)) = pending.iter().find(|(_, empty)| !empty) {
-            return Err(crate::snapshot::SnapshotError::unsupported(what));
-        }
-        writer.u64(*last_rejection_id);
-        crate::snapshot::Snap::snap(modules, writer)?;
-        crate::snapshot::Snap::snap(module_sources, writer)
+        pending
+            .iter()
+            .find(|(_, empty)| !empty)
+            .map(|&(what, _)| what)
     }
 
     pub(super) fn read_snapshot(

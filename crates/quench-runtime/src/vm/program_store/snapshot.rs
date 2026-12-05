@@ -105,13 +105,7 @@ impl ProgramEntry {
     /// The residual's source and encoding with the sizes a restored entry needs, then the
     /// constant tables.
     fn write_code(&self, writer: &mut Writer) {
-        let Self {
-            residual,
-            constants,
-            const_arrays,
-            function_sources,
-            ..
-        } = self;
+        let residual = &self.residual;
         writer.bool(residual.source.is_some());
         if let Some(source) = &residual.source {
             source.text.write_snapshot(writer);
@@ -124,15 +118,16 @@ impl ProgramEntry {
         writer.len(sites.methods);
         writer.len(sites.objects);
         writer.bytes(&residual.encode_snapshot());
-        writer.values(constants);
-        let mut arrays: Vec<_> = const_arrays.iter().collect();
+        writer.values(&self.constants);
+        let mut arrays: Vec<_> = self.const_arrays.iter().collect();
         arrays.sort_unstable_by_key(|(start, _)| **start);
         writer.len(arrays.len());
         for (start, array) in arrays {
             writer.len(*start as usize);
             writer.values(&array.values_cow());
         }
-        let mut sources: Vec<(u32, crate::value::Value)> = function_sources
+        let mut sources: Vec<(u32, crate::value::Value)> = self
+            .function_sources
             .iter()
             .map(|(function, source)| (*function, *source))
             .collect();
@@ -221,8 +216,8 @@ impl ProgramEntry {
             residual: entry.residual,
             wasm_signatures: None,
             constants: entry.constants.into(),
-            const_arrays: entry.const_arrays,
-            function_sources: entry.function_sources,
+            const_arrays: entry.const_arrays.into_iter().collect(),
+            function_sources: entry.function_sources.into_iter().collect(),
             module_environment: entry.module_environment,
             import_meta: entry.import_meta,
             module_imports: entry.module_imports,
@@ -343,8 +338,8 @@ struct RestoredEntry {
     regexp_literal_sites: usize,
     functions: usize,
     constants: Vec<Value>,
-    const_arrays: FxHashMap<u32, crate::heap::ArrayElements>,
-    function_sources: FxHashMap<u32, Value>,
+    const_arrays: Vec<(u32, crate::heap::ArrayElements)>,
+    function_sources: Vec<(u32, Value)>,
     module_environment: Option<Value>,
     import_meta: Option<Value>,
     module_imports: Vec<(u16, ModuleImport)>,
@@ -396,23 +391,16 @@ fn read_residual_snapshot(
 /// write.
 fn read_code_tables(
     reader: &mut Reader<'_>,
-) -> SnapshotResult<(
-    FxHashMap<u32, crate::heap::ArrayElements>,
-    FxHashMap<u32, Value>,
-)> {
+) -> SnapshotResult<(Vec<(u32, crate::heap::ArrayElements)>, Vec<(u32, Value)>)> {
     let const_arrays = read_list(reader, |reader| {
         let start = u32::try_from(reader.len()?)
             .map_err(|_| SnapshotError("snapshot constant array start".into()))?;
         Ok((start, crate::heap::ArrayElements::from(reader.values()?)))
-    })?
-    .into_iter()
-    .collect();
+    })?;
     let function_sources = read_list(reader, |reader| {
         let function = u32::try_from(reader.len()?)
             .map_err(|_| SnapshotError("snapshot function source".into()))?;
         Ok((function, reader.value()?))
-    })?
-    .into_iter()
-    .collect();
+    })?;
     Ok((const_arrays, function_sources))
 }

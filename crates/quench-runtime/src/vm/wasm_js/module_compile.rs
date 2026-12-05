@@ -87,23 +87,8 @@ impl Vm {
         consumer: Native,
         f: impl FnOnce(&mut dyn Host, &[u8]) -> T,
     ) -> Result<T, JsError> {
-        let range = match self.heap.get(source) {
-            Some(Cell::ArrayBuffer { shared: false, .. } | Cell::TypedArray { .. }) => {
-                self.embedding_buffer_range(source)
-            }
-            _ => None,
-        };
-        let Some((buffer, range)) = range else {
-            let name = wasm_source_consumer_name(consumer);
-            let required = if consumer == Native::WebAssemblyInstantiate {
-                "a buffer source or a WebAssembly.Module object"
-            } else {
-                "a buffer source"
-            };
-            return Err(self.type_error(
-                p,
-                format!("WebAssembly.{name}(): Argument 0 must be {required}"),
-            ));
+        let Some((buffer, range)) = self.wasm_source_range(source) else {
+            return Err(self.wasm_source_argument_error(p, consumer));
         };
         let Some(Cell::ArrayBuffer {
             bytes, detached, ..
@@ -120,6 +105,30 @@ impl Vm {
                 read.get(range).unwrap_or_default()
             },
         ))
+    }
+
+    /// The buffer and byte range a buffer source covers; `None` for any other value.
+    fn wasm_source_range(&self, source: Value) -> Option<(Value, std::ops::Range<usize>)> {
+        match self.heap.get(source) {
+            Some(Cell::ArrayBuffer { shared: false, .. } | Cell::TypedArray { .. }) => {
+                self.embedding_buffer_range(source)
+            }
+            _ => None,
+        }
+    }
+
+    /// The TypeError of a `consumer` whose source is not a buffer source.
+    fn wasm_source_argument_error(&mut self, p: &ResidualProgram, consumer: Native) -> JsError {
+        let name = wasm_source_consumer_name(consumer);
+        let required = if consumer == Native::WebAssemblyInstantiate {
+            "a buffer source or a WebAssembly.Module object"
+        } else {
+            "a buffer source"
+        };
+        self.type_error(
+            p,
+            format!("WebAssembly.{name}(): Argument 0 must be {required}"),
+        )
     }
 
     pub(super) fn wasm_compile_module(

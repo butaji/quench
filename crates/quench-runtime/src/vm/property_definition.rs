@@ -220,12 +220,7 @@ impl Vm {
         {
             return self.define_array_length(p, object, descriptor).map(Some);
         }
-        self.evaluate_deferred_namespace_for_key(p, object, Some(property))?;
-        // A lazy data property is configurable with the attributes its data property
-        // will have, so only a descriptor that keeps more of it needs its value.
-        if !descriptor.replaces_kind_fields() {
-            self.materialize_lazy_data_property(p, object, property)?;
-        }
+        self.settle_string_key_lazy_state(p, object, property, descriptor)?;
         if self.heap.array(object).is_some()
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
         {
@@ -244,6 +239,24 @@ impl Vm {
         Ok(None)
     }
 
+    /// The deferred namespace and the lazy data property a string key's definition settles
+    /// first.
+    fn settle_string_key_lazy_state(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        property: PropertyKey,
+        descriptor: PropertyDescriptorRecord,
+    ) -> Result<(), JsError> {
+        self.evaluate_deferred_namespace_for_key(p, object, Some(property))?;
+        // A lazy data property is configurable with the attributes its data property
+        // will have, so only a descriptor that keeps more of it needs its value.
+        if !descriptor.replaces_kind_fields() {
+            self.materialize_lazy_data_property(p, object, property)?;
+        }
+        Ok(())
+    }
+
     /// `[[DefineOwnProperty]]` of a module namespace's binding `atom`: the descriptor may only
     /// restate the binding's current value.
     fn define_namespace_property(
@@ -260,9 +273,7 @@ impl Vm {
             && descriptor.enumerable != Some(false)
             && descriptor.writable != Some(false)
             && !descriptor.has_accessor_fields()
-            && descriptor
-                .value
-                .is_none_or(|v| self.same_value(current, v)))
+            && descriptor.value.is_none_or(|v| self.same_value(current, v)))
     }
 
     /// A watched member (one a binding stands for, or one its initializer redefines)
@@ -320,7 +331,12 @@ impl Vm {
         if trap.is_undefined() || trap.is_null() {
             let object = self.heap.root_value(target).unwrap();
             let property = self.heap.root_value(key).unwrap();
-            return self.define_own_property_record(p, object, property, record.resolve(&self.heap));
+            return self.define_own_property_record(
+                p,
+                object,
+                property,
+                record.resolve(&self.heap),
+            );
         }
         if !self.is_function(trap) {
             return Err(self.type_error(p, "proxy defineProperty trap is not callable".into()));

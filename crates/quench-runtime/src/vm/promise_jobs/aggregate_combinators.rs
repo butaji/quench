@@ -21,9 +21,8 @@ impl Vm {
         mode: AggregateMode,
     ) -> Result<Value, JsError> {
         let constructor_root = self.heap.root(constructor);
-        let source_root = self
-            .heap
-            .root(args.first().copied().unwrap_or(Value::UNDEFINED));
+        let source = args.first().copied().unwrap_or(Value::UNDEFINED);
+        let source_root = self.heap.root(source);
         let mut capability = None;
         let mut promise_resolve_root = None;
         let outcome = (|| {
@@ -49,7 +48,7 @@ impl Vm {
                 mode,
             )
         })();
-        self.release_combinator_roots(
+        self.unroot_aggregate(
             constructor_root,
             source_root,
             capability,
@@ -73,9 +72,7 @@ impl Vm {
             completion => {
                 let error = match completion {
                     Err(error) => error,
-                    Ok(_) => {
-                        self.type_error(p, "Promise resolve method is not callable".into())
-                    }
+                    Ok(_) => self.type_error(p, "Promise resolve method is not callable".into()),
                 };
                 let reject = self.heap.root_value(capability.reject).unwrap();
                 self.reject_aggregate_completion(p, reject, error)?;
@@ -85,7 +82,7 @@ impl Vm {
     }
 
     /// Releases the roots `promise_aggregate` took, once its run is over.
-    fn release_combinator_roots(
+    fn unroot_aggregate(
         &mut self,
         constructor_root: RootId,
         source_root: RootId,
@@ -145,7 +142,11 @@ impl Vm {
     }
 
     /// Registers the aggregate `capability` names, before any of its elements is read.
-    fn insert_aggregate_record(&mut self, capability: &AggregateCapabilityRoots, mode: AggregateMode) {
+    fn insert_aggregate_record(
+        &mut self,
+        capability: &AggregateCapabilityRoots,
+        mode: AggregateMode,
+    ) {
         self.realm.promise.aggregates.insert(
             self.heap.root_value(capability.output).unwrap(),
             AggregateRecord {

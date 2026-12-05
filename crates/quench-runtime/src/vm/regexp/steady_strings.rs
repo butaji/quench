@@ -330,24 +330,24 @@ impl Vm {
                 build.unchanged(this, self.heap.string(this)?.units().len())
             ));
         };
-        let start = last.start;
         let input = self.heap.string(this)?.clone();
-        let owner = match self.regexp_legacy_owner(receiver) {
-            Ok(owner) => owner,
-            Err(error) => return Some(Err(error)),
-        };
-        self.record_regexp_legacy_pending(owner, input, Rc::clone(matcher), start);
-        Some(self.ascii_replace_value(p, build, plan))
+        Some(self.ascii_replace_value(p, (receiver, input, matcher), last.start, build, plan))
     }
 
     /// The value of an ASCII replace planned as `plan` (`AsciiReplace::plan`), built as `build`
-    /// says: the invalid-length error where the result is too long to be a string.
+    /// says, whose last match starts at `start` in `input`: the legacy statics of `receiver`
+    /// hold that match, and the invalid-length error is raised where the result is too long to
+    /// be a string.
     fn ascii_replace_value(
         &mut self,
         p: &ResidualProgram,
+        (receiver, input, matcher): (Value, JsString, &Rc<quench_regexp::Regex>),
+        start: usize,
         build: ReplaceResult,
         plan: AsciiReplace,
     ) -> Result<Value, JsError> {
+        let owner = self.regexp_legacy_owner(receiver)?;
+        self.record_regexp_legacy_pending(owner, input, Rc::clone(matcher), start);
         match plan.length {
             None => Err(self.range_error(p, "Invalid string length".into())),
             Some(length) => Ok(match plan.output {

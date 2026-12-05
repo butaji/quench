@@ -155,40 +155,34 @@ impl Vm {
         mut writer: &mut Writer,
         write_host: impl FnOnce(&dyn Host, &mut crate::SnapshotWriter<'_>) -> Result<(), String>,
     ) -> SnapshotResult<()> {
+        self.write_function_values(writer)?;
+        self.write_module_functions(writer)?;
+        self.write_private_and_wasm_state(writer)?;
+        let Self { heap, host, .. } = self;
+        write_host(
+            &**host,
+            &mut crate::SnapshotWriter {
+                writer: &mut writer,
+                heap,
+            },
+        )
+        .map_err(SnapshotError)?;
+        Ok(())
+    }
+
+    /// Writes the private names and classes, the WebAssembly intrinsics and the instanceof holder.
+    fn write_private_and_wasm_state(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let Self {
-            function_values,
-            module_functions,
-            heap,
             private_homes,
             private_classes,
             wasm_js,
             instanceof_has_instance_holder,
-            host,
             ..
         } = self;
-        writer.len(function_values.len());
-        for (key, handles) in function_values.iter() {
-            key.snap(&mut writer)?;
-            let live = handles
-                .iter()
-                .filter_map(|handle| heap.weak_value(*handle))
-                .collect::<Vec<_>>();
-            writer.values(&live);
-        }
-        let live_module_functions = module_functions
-            .iter()
-            .filter_map(|(program, id, handle)| Some((program, id, heap.weak_value(handle)?)))
-            .collect::<Vec<_>>();
-        writer.len(live_module_functions.len());
-        for (program, id, function) in live_module_functions {
-            program.snap(&mut writer)?;
-            writer.u32(id);
-            writer.value(function);
-        }
-        private_homes.snap(&mut writer)?;
+        private_homes.snap(writer)?;
         // The heap keeps the closures and homes of the classes evaluated so far, so a restored
         // VM must know them: a second evaluation of one shares its private names.
-        private_classes.snap(&mut writer)?;
+        private_classes.snap(writer)?;
         let wasm_js::WasmJsIntrinsics {
             module,
             instance,
@@ -198,16 +192,38 @@ impl Vm {
             tag,
             js_tag,
         } = wasm_js;
-        [*module, *instance, *memory, *table, *global, *tag, *js_tag].snap(&mut writer)?;
+        [*module, *instance, *memory, *table, *global, *tag, *js_tag].snap(writer)?;
         writer.value(*instanceof_has_instance_holder);
-        write_host(
-            &**host,
-            &mut crate::SnapshotWriter {
-                writer: &mut writer,
-                heap,
-            },
-        )
-        .map_err(SnapshotError)?;
+        Ok(())
+    }
+
+    /// Writes each function-cache key with its live functions, held weakly by the heap.
+    fn write_function_values(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        writer.len(self.function_values.len());
+        for (key, handles) in self.function_values.iter() {
+            key.snap(writer)?;
+            let live = handles
+                .iter()
+                .filter_map(|handle| self.heap.weak_value(*handle))
+                .collect::<Vec<_>>();
+            writer.values(&live);
+        }
+        Ok(())
+    }
+
+    /// Writes each module instance's hoisted declarations that the heap still holds.
+    fn write_module_functions(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        let live_module_functions = self
+            .module_functions
+            .iter()
+            .filter_map(|(program, id, handle)| Some((program, id, self.heap.weak_value(handle)?)))
+            .collect::<Vec<_>>();
+        writer.len(live_module_functions.len());
+        for (program, id, function) in live_module_functions {
+            program.snap(writer)?;
+            writer.u32(id);
+            writer.value(function);
+        }
         Ok(())
     }
 
