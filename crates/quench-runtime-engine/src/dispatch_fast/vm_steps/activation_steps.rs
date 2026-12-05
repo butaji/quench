@@ -102,13 +102,40 @@ unsafe fn owner_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruct
 ///
 /// # Safety
 /// As `body_general_step`.
-unsafe fn activation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
+pub(super) unsafe fn activation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     let body = running_body_in_lane(cx);
     let record = body.widened(body.code[call_pc as usize]);
     if record.without_return().op().steps_on_owner() {
         unsafe { owner_step_in(cx, call_pc, record) }
     } else {
-        unsafe { super::value_steps::activation_value_step(cx, call_pc, record) }
+        unsafe { super::super::value_steps::activation_value_step(cx, call_pc, record) }
             .unwrap_or_else(|| unsafe { frames_step_in(cx, call_pc, record) })
     }
+}
+
+/// The owner step of the record at `call_pc` of the running lane's body, the step `owner_step` makes:
+/// over the activation's window where the activations have frames (`owner_step_in`), else the frame's
+/// (`Vm::owner_step`).
+///
+/// # Safety
+/// As `body_general_step`.
+pub(super) unsafe fn owner_record_step(cx: *mut LaneContext, call_pc: u64) -> u64 {
+    use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_MISSED};
+    let body = running_body_in_lane(cx);
+    let record = body.widened(body.code[call_pc as usize]);
+    if !record.without_return().op().steps_on_owner() {
+        return LANE_CALL_MISSED;
+    }
+    if unsafe { vm(cx) }.lane_stack.has_frames() {
+        return unsafe { owner_step_in(cx, call_pc, record) };
+    }
+    in_place_in_lane(cx, unsafe { (*cx).base.add(call_pc as usize) }, |vm, code| {
+        vm.owner_step(
+            code,
+            VarOwner::Frame(unsafe { (*cx).frame() }),
+            record.without_return(),
+            call_pc as usize + 1,
+        )
+    })
+    .map_or(LANE_CALL_MISSED, |()| LANE_CALL_COMPLETED)
 }

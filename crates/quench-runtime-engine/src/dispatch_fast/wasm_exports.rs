@@ -83,77 +83,22 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
             .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
         let shape = view_in_lane.activation?;
         let base = view_in_lane.records();
-        let stack: &mut LaneStack = &mut vm.lane_stack;
         let count = usize::from(shape.registers);
         let frame_storage_bytes = count.saturating_mul(std::mem::size_of::<Value>());
-        if frame_storage_bytes
-            > quench_runtime::stack::GuestCallGuard::remaining_storage_bytes()
-                .saturating_sub(stack.wasm_storage_bytes)
-            || !stack.admits_activations(1)
-            || vm.frames.len() + stack.activation_count()
-                >= quench_runtime::vm::dispatch_frame::WASM_ACTIVATION_LIMIT
-            || stack.values.room() < fill_room::<ACTIVATION_FILL_BLOCK>(count)
-        {
+        if !export_activation_admitted(vm, count, frame_storage_bytes) {
             return None;
         }
-        let window = stack.values.len();
-        let passed = encoded.len().min(usize::from(shape.params));
-        // SAFETY: capacity holds the window; each slot is written before the length covers it,
-        // and no activation's window moves.
-        let callee_registers = unsafe {
-            let registers = stack.values.as_mut_ptr().add(window);
-            fill_window(registers, usize::from(shape.fill), shape.initial);
-            for (offset, &value) in encoded.as_slice()[..passed].iter().enumerate() {
-                registers
-                    .add(usize::from(shape.parameters) + offset)
-                    .write(value);
-            }
-            stack.values.set_len(window + count + lane_values::CONTEXT);
-            // A Wasm activation runs with its caller's receiver and environment (`ActivationState::of`).
-            Registers(registers).set_this(r.this());
-            Registers(registers).set_env(r.env());
-            Registers(registers).set_capture(r.capture());
-            Registers(registers)
+        let window = vm.lane_stack.values.len();
+        let callee_registers = export_registers(vm, shape, encoded, r, window);
+        let kind = ActivationKind::WasmEntry {
+            instance,
+            result,
+            frame_storage_bytes,
+            program,
+            pc: 0,
         };
-        let (caller_program, caller_base) = unsafe { ((*cx).program, (*cx).base) };
-        // SAFETY: capacity holds the activation.
-        unsafe {
-            let at = stack.values.as_mut_ptr().wrapping_add(window);
-            stack.push_activation(
-                Activation::of_parts(
-                    function,
-                    ip,
-                    caller_base,
-                    r,
-                    caller_program,
-                    ActivationKind::WasmEntry {
-                        instance,
-                        result,
-                        frame_storage_bytes,
-                        program,
-                        pc: 0,
-                    },
-                ),
-                at,
-            );
-        }
-        enter_program_in_lane(cx, program);
-        // A fresh activation's memory register holds no memory until the function's instance
-        // binding loads it.
-        unsafe {
-            (*cx).registers = callee_registers;
-            (*cx).base = base;
-            (*cx).memory = MemoryView::NONE;
-            (*cx).instance = instance;
-            (*cx).inline_calls = true;
-            set_script_calls_in_lane(cx, false);
-        }
-        let view = Carried {
-            memory: MemoryView::NONE,
-            integers: quench_runtime::value::IntegerEncoding::TAG,
-            acc: Slot::of(Value::UNDEFINED),
-        };
-        Some(Resumed::At(callee_registers, base, view))
+        push_export_activation(vm, cx, r, ip, function, window, kind);
+        Some(enter_export_run(cx, program, instance, callee_registers, base))
     }
     #[inline(never)]
     fn export_frame(&mut self, callee_code: LaneExport) -> Resumed {
@@ -164,41 +109,16 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
             unreachable!("the call resolved its export")
         };
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-        vm.materialize_lane_activations(cx);
-        let caller = unsafe { (*cx).frame() };
-        // SAFETY: the call record lies in the running view.
-        let call_pc = unsafe { record_pc(cx, ip) } as usize;
-        vm.frames[caller].pc = call_pc + 1;
-        vm.frames[caller].pc_is_resume = true;
+        let (caller, call_pc) = note_export_call_site(vm, cx, ip);
         // The callee runs in its own program, which its frame belongs to and the loop's executing
         // one sets aside as a frame call into another program does (`push_frame_call_in_lane`).
         let caller_program = unsafe { (*cx).program };
         enter_program_in_lane(cx, program);
         let call_guard = match vm.push_wasm_frame_over(&callee_code, function, env, encoded) {
             Ok(guard) => guard,
-            Err(error) => {
-                // An exhausted guest stack traps, which reaches the caller as a `RuntimeError`.
-                enter_program_in_lane(cx, caller_program);
-                // SAFETY: the context's program, the caller's again, outlives the lane run.
-                let error = vm.trap_raised_in_javascript(unsafe { &*(*cx).code }, error);
-                vm.lane_completion.raise(error);
-                return Resumed::Exit(exit(ip));
-            }
+            Err(error) => return trap_export_frame(vm, cx, ip, caller_program, error),
         };
-        // SAFETY: the general loop's executing program outlives the lane run.
-        let executing = unsafe { &mut *(*cx).executing };
-        let saved = quench_runtime::vm::dispatch_frame::SavedProgram {
-            id: executing.id,
-            retained: std::mem::replace(&mut executing.retained, Some(callee_code)),
-        };
-        executing.id = program;
-        // The run goes on as a Wasm run (`LaneContext::inline_calls`) until the frame returns,
-        // which completes on the general path, as it completes any call into another program
-        // (`return_frame_in_lane`); the caller's lane run starts afresh there.
-        unsafe {
-            (*cx).inline_calls = true;
-            set_script_calls_in_lane(cx, false);
-        }
+        let saved = enter_export_program(cx, program, callee_code);
         // SAFETY: the general loop's pending calls outlive the lane run.
         unsafe { &mut *(*cx).pending }.push(PendingGeneralCall {
             caller,
@@ -261,4 +181,153 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         unsafe { vm(self.cx) }.write(call.caller, call.destination, value);
         enter_script_frame_in_lane(self.cx, call.caller)
     }
+}
+
+/// Whether the lane admits an export's activation of `count` registers, which take
+/// `frame_storage_bytes` of the guest stack: the guest stack's room, a free activation, the
+/// activation limit and the window's room, in that order.
+#[inline]
+fn export_activation_admitted(vm: &Vm, count: usize, frame_storage_bytes: usize) -> bool {
+    let stack = &vm.lane_stack;
+    frame_storage_bytes
+        <= quench_runtime::stack::GuestCallGuard::remaining_storage_bytes()
+            .saturating_sub(stack.wasm_storage_bytes)
+        && stack.admits_activations(1)
+        && vm.frames.len() + stack.activation_count()
+            < quench_runtime::vm::dispatch_frame::WASM_ACTIVATION_LIMIT
+        && stack.values.room() >= fill_room::<ACTIVATION_FILL_BLOCK>(count)
+}
+
+/// Writes the callee's registers over `window` of the lane's values: its fill and the encoded
+/// arguments it passes as parameters, then its context words, and the caller's receiver,
+/// environment and capture (`ActivationState::of`). Returns the callee's registers.
+fn export_registers(
+    vm: &mut Vm,
+    shape: ActivationShape,
+    encoded: &[Value],
+    r: Registers,
+    window: usize,
+) -> Registers {
+    let stack: &mut LaneStack = &mut vm.lane_stack;
+    let count = usize::from(shape.registers);
+    let passed = encoded.len().min(usize::from(shape.params));
+    // SAFETY: capacity holds the window; each slot is written before the length covers it,
+    // and no activation's window moves.
+    unsafe {
+        let registers = stack.values.as_mut_ptr().add(window);
+        fill_window(registers, usize::from(shape.fill), shape.initial);
+        for (offset, &value) in encoded[..passed].iter().enumerate() {
+            registers
+                .add(usize::from(shape.parameters) + offset)
+                .write(value);
+        }
+        stack.values.set_len(window + count + lane_values::CONTEXT);
+        Registers(registers).set_this(r.this());
+        Registers(registers).set_env(r.env());
+        Registers(registers).set_capture(r.capture());
+        Registers(registers)
+    }
+}
+
+/// Pushes the export's activation `kind` for `function` over `window`, called from the caller's
+/// registers `r` at the call record `ip`.
+fn push_export_activation(
+    vm: &mut Vm,
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    function: u32,
+    window: usize,
+    kind: ActivationKind,
+) {
+    let (caller_program, caller_base) = unsafe { ((*cx).program, (*cx).base) };
+    // SAFETY: capacity holds the activation.
+    unsafe {
+        let at = vm.lane_stack.values.as_mut_ptr().wrapping_add(window);
+        vm.lane_stack.push_activation(
+            Activation::of_parts(function, ip, caller_base, r, caller_program, kind),
+            at,
+        );
+    }
+}
+
+/// Enters the export's activation on the lane context `cx`: the program runs in its registers
+/// from `base`, with a fresh memory register, which holds no memory until the function's
+/// instance binding loads it, and the Wasm run (`LaneContext::inline_calls`).
+fn enter_export_run(
+    cx: *mut LaneContext,
+    program: ProgramId,
+    instance: Value,
+    registers: Registers,
+    base: Ip,
+) -> Resumed {
+    enter_program_in_lane(cx, program);
+    unsafe {
+        (*cx).registers = registers;
+        (*cx).base = base;
+        (*cx).memory = MemoryView::NONE;
+        (*cx).instance = instance;
+        (*cx).inline_calls = true;
+        set_script_calls_in_lane(cx, false);
+    }
+    let view = Carried {
+        memory: MemoryView::NONE,
+        integers: quench_runtime::value::IntegerEncoding::TAG,
+        acc: Slot::of(Value::UNDEFINED),
+    };
+    Resumed::At(registers, base, view)
+}
+
+/// Records the call's site in the caller's frame, so the export's return resumes the caller after
+/// the call record (`pc_is_resume`), once the lane's activations are materialized. Returns the
+/// caller's frame and the call record's PC.
+fn note_export_call_site(vm: &mut Vm, cx: *mut LaneContext, ip: Ip) -> (usize, usize) {
+    vm.materialize_lane_activations(cx);
+    let caller = unsafe { (*cx).frame() };
+    // SAFETY: the call record lies in the running view.
+    let call_pc = unsafe { record_pc(cx, ip) } as usize;
+    vm.frames[caller].pc = call_pc + 1;
+    vm.frames[caller].pc_is_resume = true;
+    (caller, call_pc)
+}
+
+/// Makes `program` the executing program of the lane run, with `code` retained by it. The run goes
+/// on as a Wasm run (`LaneContext::inline_calls`) until the frame returns, which completes on the
+/// general path, as it completes any call into another program (`return_frame_in_lane`); the
+/// caller's lane run starts afresh there. Returns the program the general loop sets aside.
+fn enter_export_program(
+    cx: *mut LaneContext,
+    program: ProgramId,
+    code: LaneExport,
+) -> quench_runtime::vm::dispatch_frame::SavedProgram {
+    // SAFETY: the general loop's executing program outlives the lane run.
+    let executing = unsafe { &mut *(*cx).executing };
+    let saved = quench_runtime::vm::dispatch_frame::SavedProgram {
+        id: executing.id,
+        retained: std::mem::replace(&mut executing.retained, Some(code)),
+    };
+    executing.id = program;
+    unsafe {
+        (*cx).inline_calls = true;
+        set_script_calls_in_lane(cx, false);
+    }
+    saved
+}
+
+/// Traps an export whose frame the exhausted guest stack refused: the trap reaches the caller as a
+/// `RuntimeError`, and the lane leaves at the call record.
+#[cold]
+#[inline(never)]
+fn trap_export_frame(
+    vm: &mut Vm,
+    cx: *mut LaneContext,
+    ip: Ip,
+    caller_program: ProgramId,
+    error: JsError,
+) -> Resumed {
+    enter_program_in_lane(cx, caller_program);
+    // SAFETY: the context's program, the caller's again, outlives the lane run.
+    let error = vm.trap_raised_in_javascript(unsafe { &*(*cx).code }, error);
+    vm.lane_completion.raise(error);
+    Resumed::Exit(exit(ip))
 }

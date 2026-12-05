@@ -8,6 +8,14 @@ use super::body_calls::left_at;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
+#[path = "vm_steps/activation_steps.rs"]
+mod activation_steps;
+#[path = "vm_steps/comparisons.rs"]
+mod comparisons;
+pub(crate) use activation_steps::raised_step_status;
+use activation_steps::{activation_step_in, owner_record_step};
+pub(crate) use comparisons::comparison_decision;
+
 /// The call-out of the record at `call_pc`, its operands read from the running registers:
 /// `LANE_CALL_COMPLETED` with the result written to its register, `LANE_CALL_MISSED` where it
 /// raised (the error stashed for the general path, which re-runs the record and raises it), or
@@ -48,19 +56,13 @@ unsafe fn stepped(context: u64, step: impl FnOnce(*mut LaneContext) -> u64) -> u
 /// # Safety
 /// As `vm_operation_step`.
 unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
-    use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_HOLDS};
     let (r, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc as usize)) };
     let function = running_function_in_lane(cx);
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let body = code.function(function as usize);
     let instruction = body.widened(body.code[call_pc as usize]);
-    let (operation, result) = quench_runtime::staged::Operation::<(), ()>::decode(
-        instruction,
-        quench_runtime::staged::DecodeContext::of(code),
-    )
-    .and_then(|row| row.call_out())
-    .expect("a call-out record decodes");
+    let (operation, result) = decode_call_out(code, instruction);
     let operands = operation
         .operands()
         .read(&code.method_arguments, |operand| {
@@ -81,23 +83,57 @@ unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     if let (Some(value), Some(register)) = (value, result) {
         after.set(register, value);
     }
-    if after.0 == r.0 {
-        let holds = matches!(operation, quench_runtime::staged::CallOut::Decide { .. })
-            && value == Some(Value::TRUE);
-        return if holds {
-            LANE_CALL_HOLDS
-        } else {
-            LANE_CALL_COMPLETED
-        };
+    if after.0 != r.0 {
+        let resume = unsafe { call_out_resume((*cx).base, ip, instruction, operation, value) };
+        return left_at(cx, resume, result.and(value).unwrap_or(Value::UNDEFINED));
     }
-    // A decision that failed took its jump (`JumpBinaryFalse`), which the activations resume at.
-    let resume = match operation {
+    call_out_status(operation, value)
+}
+
+/// The call-out `instruction` decodes to, and the register its result is written to.
+fn decode_call_out(
+    code: &quench_runtime::bytecode::ResidualProgram,
+    instruction: WideInstruction,
+) -> (quench_runtime::staged::CallOut, Option<quench_runtime::bytecode::Register>) {
+    quench_runtime::staged::Operation::<(), ()>::decode(
+        instruction,
+        quench_runtime::staged::DecodeContext::of(code),
+    )
+    .and_then(|row| row.call_out())
+    .expect("a call-out record decodes")
+}
+
+/// The status of a call-out that completed over the body's own registers: `LANE_CALL_HOLDS` where it
+/// decided a comparison that held, else `LANE_CALL_COMPLETED`.
+fn call_out_status(operation: quench_runtime::staged::CallOut, value: Option<Value>) -> u64 {
+    use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_HOLDS};
+    let holds = matches!(operation, quench_runtime::staged::CallOut::Decide { .. })
+        && value == Some(Value::TRUE);
+    if holds {
+        LANE_CALL_HOLDS
+    } else {
+        LANE_CALL_COMPLETED
+    }
+}
+
+/// The instruction a call-out that left the body resumes at: a decision that failed took its jump
+/// (`JumpBinaryFalse`), every other call-out the record after `ip`.
+///
+/// # Safety
+/// `base` is the running body's first record, and the jump target is a record of it.
+unsafe fn call_out_resume(
+    base: Ip,
+    ip: Ip,
+    instruction: WideInstruction,
+    operation: quench_runtime::staged::CallOut,
+    value: Option<Value>,
+) -> Ip {
+    match operation {
         quench_runtime::staged::CallOut::Decide { .. } if value != Some(Value::TRUE) => unsafe {
-            (*cx).base.add(instruction.jump_target() as usize)
+            base.add(instruction.jump_target() as usize)
         },
         _ => following(ip),
-    };
-    left_at(cx, resume, result.and(value).unwrap_or(Value::UNDEFINED))
+    }
 }
 
 /// `+` of the record at `call_pc` whose operands are registers holding strings (or Numbers, one a
@@ -174,7 +210,19 @@ pub(crate) unsafe extern "C" fn body_general_step(
         return status;
     }
     // SAFETY: the caller's contract.
-    let traced = quench_runtime::trace::Channel::BodyLeave.on().then(|| {
+    let traced = unsafe { body_leave_trace(context, call_pc) };
+    let status = unsafe { stepped(context, |cx| body_general_step_in(cx, call_pc)) };
+    report_body_leave(traced, call_pc, status);
+    status
+}
+
+/// The function, opcode and activation state the `BodyLeave` trace reports for the record at `call_pc`,
+/// read before the step runs; `None` while that channel is off.
+///
+/// # Safety
+/// As `body_general_step`.
+unsafe fn body_leave_trace(context: u64, call_pc: u64) -> Option<(u32, impl std::fmt::Debug, bool)> {
+    quench_runtime::trace::Channel::BodyLeave.on().then(|| {
         let cx = context as usize as *mut LaneContext;
         let function = running_function_in_lane(cx);
         let op = unsafe { &*(*cx).code }
@@ -182,13 +230,12 @@ pub(crate) unsafe extern "C" fn body_general_step(
             .code
             .get(call_pc as usize)
             .map(|word| word.op());
-        (
-            function,
-            op,
-            unsafe { self::vm(cx) }.lane_stack.has_frames(),
-        )
-    });
-    let status = unsafe { stepped(context, |cx| body_general_step_in(cx, call_pc)) };
+        (function, op, unsafe { vm(cx) }.lane_stack.has_frames())
+    })
+}
+
+/// Prints the `BodyLeave` trace line of a step that did not complete (`LANE_CALL_COMPLETED`).
+fn report_body_leave<O: std::fmt::Debug>(traced: Option<(u32, O, bool)>, call_pc: u64, status: u64) {
     if let Some((function, op, activations)) = traced
         && status != crate::compiled::LANE_CALL_COMPLETED
     {
@@ -196,7 +243,6 @@ pub(crate) unsafe extern "C" fn body_general_step(
             "QUENCH_CALL_STATUS helper=step function={function} pc={call_pc} op={op:?} activations={activations} status={status}"
         );
     }
-    status
 }
 
 /// The owner step of the record at `call_pc` (`Op::steps_on_owner`), which a b-jit row makes in place of the general step
@@ -216,29 +262,7 @@ pub(crate) unsafe extern "C" fn owner_step(
     if context == 0 {
         return crate::compiled::LANE_CALL_MISSED;
     }
-    unsafe {
-        stepped(context, |cx| {
-            let body = running_body_in_lane(cx);
-            let record = body.widened(body.code[call_pc as usize]);
-            if !record.without_return().op().steps_on_owner() {
-                return crate::compiled::LANE_CALL_MISSED;
-            }
-            if vm(cx).lane_stack.has_frames() {
-                return owner_step_in(cx, call_pc, record);
-            }
-            in_place_in_lane(cx, (*cx).base.add(call_pc as usize), |vm, code| {
-                vm.owner_step(
-                    code,
-                    VarOwner::Frame((*cx).frame()),
-                    record.without_return(),
-                    call_pc as usize + 1,
-                )
-            })
-            .map_or(crate::compiled::LANE_CALL_MISSED, |()| {
-                crate::compiled::LANE_CALL_COMPLETED
-            })
-        })
-    }
+    unsafe { stepped(context, |cx| owner_record_step(cx, call_pc)) }
 }
 
 /// `lane_body_step` for a row the planner packed (`LaneHelper::StepPacked`, `CallRow::HelperPacked`): its family
@@ -289,7 +313,7 @@ fn publish_bound_this(vm: &mut Vm, frame: usize) {
 /// # Safety
 /// As `body_general_step`.
 unsafe fn body_general_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
-    use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_MISSED};
+    use crate::compiled::LANE_CALL_MISSED;
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run, and `call_pc` is a record of the running frame's function.
     if vm.lane_stack.has_frames() {
@@ -313,7 +337,23 @@ unsafe fn body_general_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     if !(instruction.op().steps_in_body() || instruction.op().makes_script_call() || value_step) {
         return LANE_CALL_MISSED;
     }
-    let following = call_pc as usize + 1;
+    unsafe { in_frame_step_status(cx, frame, ip, instruction, call_pc as usize + 1) }
+}
+
+/// The status of the record `instruction` at `ip`, made in place on frame `frame` as `body_general_step_in`
+/// makes it: `LANE_CALL_BRANCHED` where the step took the jump it made, else `LANE_CALL_COMPLETED`, or
+/// `LANE_CALL_MISSED` where it raised.
+///
+/// # Safety
+/// As `body_general_step`; `frame` is the running frame and `ip` its record.
+unsafe fn in_frame_step_status(
+    cx: *mut LaneContext,
+    frame: usize,
+    ip: Ip,
+    instruction: WideInstruction,
+    following: usize,
+) -> u64 {
+    use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_MISSED};
     let branched = in_place_in_lane(cx, ip, |vm, code| {
         let mut next = following;
         vm.step(code, frame, instruction, &mut next, false)
@@ -326,7 +366,7 @@ unsafe fn body_general_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
             })
     });
     if branched.is_some() && (instruction.op().binds_this() || instruction.writes_current_this()) {
-        publish_bound_this(vm, frame);
+        publish_bound_this(unsafe { vm(cx) }, frame);
     }
     // The dropped caches are derived again where the lane next needs them.
     handler_edges::drop_environment_caches(cx);

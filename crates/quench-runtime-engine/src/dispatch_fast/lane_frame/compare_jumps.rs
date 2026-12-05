@@ -99,7 +99,7 @@ pub(super) fn proven_compare_of<const BACKWARD: bool>(
         _ => return None,
     };
     let formed = compare_jump_row::<BACKWARD>(operator, left, right)?;
-    let proven_handler = proven_compare_row::<BACKWARD>(2 * entry + form)?;
+    let proven_handler = proven_compare_row::<BACKWARD>(OPERAND_FORMS_INDEX * entry + form)?;
     if form == 1 {
         record.mode = mode;
     }
@@ -107,7 +107,8 @@ pub(super) fn proven_compare_of<const BACKWARD: bool>(
 }
 
 /// The guarded instances of a register-register comparison jump, by `FORMED_COMPARISONS` entry (`compare_guarded_row`).
-pub(super) fn compare_guarded_instances<const BACKWARD: bool>() -> [Handler; FORMED_COMPARISONS.len()] {
+pub(super) fn compare_guarded_instances<const BACKWARD: bool>()
+-> [Handler; FORMED_COMPARISONS.len()] {
     macro_rules! guarded { ($($n:literal)+) => { [$(compare_guarded_row::<BACKWARD, $n> as Handler),+] } }
     guarded!(0 1 2 3 4 5 6 7)
 }
@@ -180,6 +181,17 @@ pub(super) fn compare_operands_of<const BACKWARD: bool>(handler: Handler) -> Opt
     )
 }
 
+/// The operand form of a comparison jump over `left` and `right`: register and register (`0`), or register and
+/// constant (`1`); `None` for any other operand kinds.
+fn comparison_form(left: Operand, right: Operand) -> Option<usize> {
+    use quench_runtime::bytecode::OperandKind::{Constant, Register};
+    match (left.kind(), right.kind()) {
+        (Some(Register), Some(Register)) => Some(0),
+        (Some(Register), Some(Constant)) => Some(1),
+        _ => None,
+    }
+}
+
 /// The instance of the comparison jump row whose comparison is `operator`'s, and whose operand kinds are
 /// `left` and `right`'s where the operator is a `FORMED_COMPARISONS` one and those are a register and a
 /// register or a constant; `None` past the codes.
@@ -188,7 +200,6 @@ pub(super) fn compare_jump_row<const BACKWARD: bool>(
     left: Operand,
     right: Operand,
 ) -> Option<Handler> {
-    use quench_runtime::bytecode::OperandKind::{Constant, Register};
     macro_rules! row {
         ($flag:expr) => {
             row_jump!(
@@ -202,20 +213,15 @@ pub(super) fn compare_jump_row<const BACKWARD: bool>(
         };
     }
     macro_rules! formed { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_FORMED + $n)),+] } }
-    let form = match (left.kind(), right.kind()) {
-        (Some(Register), Some(Register)) => Some(0),
-        (Some(Register), Some(Constant)) => Some(1),
-        _ => None,
-    };
     if let (Some(entry), Some(form)) = (
         FORMED_COMPARISONS
             .iter()
             .position(|&formed| formed == operator),
-        form,
+        comparison_form(left, right),
     ) {
         let table: [Handler; 2 * FORMED_COMPARISONS.len()] =
             formed!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15);
-        return Some(table[2 * entry + form]);
+        return Some(table[OPERAND_FORMS_INDEX * entry + form]);
     }
     macro_rules! rows { ($($n:literal)+) => { [$(row!(FLAG_COMPARE + $n)),+] } }
     let table: [Handler; COMPARE_OPERATORS as usize] = rows!(0 1 2 3 4 5 6 7 8 9);
@@ -226,64 +232,53 @@ pub(super) fn compare_jump_row<const BACKWARD: bool>(
 /// (`compare_jump_row`, or a `compare_guarded_row` either direction); `None` for any other handler. A record moved back to its plain row
 /// takes its instance again at its next run, so the move undoes only what the run learned.
 pub(crate) fn unformed_compare_jump(handler: *const ()) -> Option<Handler> {
-    fn instances<const BACKWARD: bool>() -> [Handler;
-        COMPARE_OPERATORS as usize
-            + 4 * FORMED_COMPARISONS.len()
-            + NULLISH_TESTS.len()
-            + BOOLEAN_TESTS.len()] {
-        macro_rules! row {
-            ($flag:expr) => {
-                row_jump!(
-                    { quench_runtime::staged::COMPARE_JUMP_ROW },
-                    BACKWARD,
-                    { $flag },
-                    { quench_runtime::staged::NO_LINK },
-                    { quench_runtime::staged::NO_LINK },
-                    { quench_runtime::staged::NO_LINK }
-                ) as Handler
-            };
-        }
-        macro_rules! rows { ($($n:literal)+) => { [$(row!(FLAG_COMPARE + $n)),+] } }
-        rows!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51)
-    }
-    const _: () = assert!(
-        COMPARE_OPERATORS as usize
-            + 4 * FORMED_COMPARISONS.len()
-            + NULLISH_TESTS.len()
-            + BOOLEAN_TESTS.len()
-            == 52
-    );
-    if instances::<false>()
-        .iter()
-        .any(|row| *row as *const () == handler)
-    {
-        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
-            false,
-        ));
-    }
-    if instances::<true>()
-        .iter()
-        .any(|row| *row as *const () == handler)
-    {
-        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
-            true,
-        ));
-    }
-    if compare_guarded_instances::<false>()
-        .iter()
-        .any(|row| *row as *const () == handler)
-    {
-        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
-            false,
-        ));
-    }
-    if compare_guarded_instances::<true>()
-        .iter()
-        .any(|row| *row as *const () == handler)
-    {
-        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
-            true,
-        ));
-    }
-    None
+    let backward = if holds_handler(&compare_jump_instances::<false>(), handler) {
+        false
+    } else if holds_handler(&compare_jump_instances::<true>(), handler) {
+        true
+    } else if holds_handler(&compare_guarded_instances::<false>(), handler) {
+        false
+    } else if holds_handler(&compare_guarded_instances::<true>(), handler) {
+        true
+    } else {
+        return None;
+    };
+    Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
+        backward,
+    ))
 }
+
+/// Whether `table` holds `handler`.
+fn holds_handler(table: &[Handler], handler: *const ()) -> bool {
+    table.iter().any(|row| *row as *const () == handler)
+}
+
+/// Every plain comparison jump instance of one direction: the operator rows, the formed rows, the nullish
+/// and the boolean tests.
+fn compare_jump_instances<const BACKWARD: bool>() -> [Handler;
+    COMPARE_OPERATORS as usize
+        + 4 * FORMED_COMPARISONS.len()
+        + NULLISH_TESTS.len()
+        + BOOLEAN_TESTS.len()] {
+    macro_rules! row {
+        ($flag:expr) => {
+            row_jump!(
+                { quench_runtime::staged::COMPARE_JUMP_ROW },
+                BACKWARD,
+                { $flag },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK }
+            ) as Handler
+        };
+    }
+    macro_rules! rows { ($($n:literal)+) => { [$(row!(FLAG_COMPARE + $n)),+] } }
+    rows!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51)
+}
+const _: () = assert!(
+    COMPARE_OPERATORS as usize
+        + 4 * FORMED_COMPARISONS.len()
+        + NULLISH_TESTS.len()
+        + BOOLEAN_TESTS.len()
+        == 52
+);

@@ -18,11 +18,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
             operands: [_, Some(receiver)],
         } = operation
         {
-            let host = self.host?;
-            let receiver = self.read_value(receiver);
-            // SAFETY: the host's context is the running lane's.
-            let held = unsafe { (host.constant_fields)(host.cx, receiver, site) };
-            return Some((Value::boolean(held).to_bits(), Boxing::Value));
+            return self.frame_constant_field_held(receiver, site);
         }
         if let Some((context, binary)) = self.binary
             && let Some((left, right, operator)) = binary_call(operation)
@@ -45,6 +41,20 @@ impl<const ACC: u8> LaneFrame<ACC> {
                 .map(|value| (value.to_bits(), Boxing::Value));
         }
         self.frame_operation(stage, operation)
+    }
+
+    /// Whether a receiver holds the constant fields its site caches, read in place.
+    #[inline]
+    fn frame_constant_field_held(
+        &mut self,
+        receiver: Register,
+        site: u16,
+    ) -> Option<(u64, Boxing)> {
+        let host = self.host?;
+        let receiver = self.read_value(receiver);
+        // SAFETY: the host's context is the running lane's.
+        let held = unsafe { (host.constant_fields)(host.cx, receiver, site) };
+        Some((Value::boolean(held).to_bits(), Boxing::Value))
     }
 
     /// The decision, Wasm GC and protocol call-outs, and the environment slots and clones the rest of
@@ -91,7 +101,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// A protocol, for-in or property-key step: its operands are read element by element and handed to
     /// the step with the call-out.
     #[inline]
-    fn frame_named_step(&mut self, stage: &mut Concrete, operation: CallOut) -> Option<(u64, Boxing)> {
+    fn frame_named_step(
+        &mut self,
+        stage: &mut Concrete,
+        operation: CallOut,
+    ) -> Option<(u64, Boxing)> {
         let (context, step) = self.names?;
         let operands = operation.operands().fixed;
         // Element by element, not `<[_; 2]>::map`, whose closure left out of line takes the
@@ -136,18 +150,22 @@ impl<const ACC: u8> LaneFrame<ACC> {
                 unsafe { slot_write(context, slot, value) }
                     .then_some((value.to_bits(), Boxing::Value))
             }
-            // The clone defines no register; its word is a placeholder the row does not write.
-            CallOut::CloneEnv { plan } => {
-                let EnvironmentClones {
-                    context,
-                    window,
-                    run,
-                } = self.clones?;
-                // SAFETY: the running lane's context and register file, live for the row's step.
-                unsafe { run(context, self.registers, window, plan) }
-                    .then_some((Value::UNDEFINED.to_bits(), Boxing::Value))
-            }
+            CallOut::CloneEnv { plan } => self.frame_environment_clone(plan),
             _ => None,
         }
+    }
+
+    /// The clone of the environment the row's plan names. It defines no register; its word is a
+    /// placeholder the row does not write.
+    #[inline]
+    fn frame_environment_clone(&mut self, plan: u32) -> Option<(u64, Boxing)> {
+        let EnvironmentClones {
+            context,
+            window,
+            run,
+        } = self.clones?;
+        // SAFETY: the running lane's context and register file, live for the row's step.
+        unsafe { run(context, self.registers, window, plan) }
+            .then_some((Value::UNDEFINED.to_bits(), Boxing::Value))
     }
 }

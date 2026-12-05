@@ -23,10 +23,8 @@ pub(super) unsafe fn set_script_calls_in_lane(cx: *mut LaneContext, allowed: boo
 }
 
 /// The activation of `target`, a plain entry the leaf prove miss (`script_call_leaf_prove_miss`) found
-/// for the call record `i` at `ip` of argument count `ARGC`, as an unproven call makes it: an entry
-/// cell's body runs first where it pays its entry (`enter_cell_body_in_lane`), else the window is
-/// filled and the activation pushed (`enter_window_of_in_lane`). `None`, before any write, where the
-/// call takes the full form: a receiver whose binding reads the heap, or values past the window.
+/// for the call record `i` at `ip` of argument count `ARGC`, as an unproven call makes it. `None`, before any write,
+/// where the call takes the full form: a receiver whose binding reads the heap, or values past the window.
 #[inline(always)]
 pub(super) fn activate_unproven_in_lane<const ARGC: u16>(
     cx: *mut LaneContext,
@@ -47,28 +45,34 @@ pub(super) fn activate_unproven_in_lane<const ARGC: u16>(
     if returns && !returning_call_admitted(cx) {
         return Some(Resumed::Exit(exit(ip)));
     }
+    Some(enter_admitted_in_lane(
+        cx, vm, r, ip, i, target, this, argc, returns,
+    ))
+}
+
+/// The activation an admitted unproven call makes (`activate_unproven_in_lane`): an entry cell's body's where it
+/// runs, else the window filled and the activation pushed (`enter_window_of_in_lane`).
+#[inline]
+fn enter_admitted_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    target: &ScriptCallTarget,
+    this: Value,
+    argc: u16,
+    returns: bool,
+) -> Resumed {
     // SAFETY: the record's window of `r` holds its values.
     let passed = unsafe {
         r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())))
             .cast_const()
     };
-    // A callee whose entry cell holds a body that pays its entry runs it before any activation exists.
-    if let Some(method) = (!returns)
-        .then(|| unsafe { (*target.view).entered_cell_body() })
-        .flatten()
+    if let Some(resumed) =
+        enter_entry_body_in_lane(cx, vm, r, ip, target, passed, argc, this, returns)
     {
-        if let Some(resumed) =
-            enter_cell_body_in_lane(cx, r, ip, target, method, passed, argc, this)
-        {
-            return Some(resumed);
-        }
-        // A declined body may have made the plain activations records (entering emitted code spills them):
-        // the push writes over the depth it left, and a first plain activation names the records' count
-        // to the ones above (`PlainFrames::bound`).
-        if vm.lane_stack.plain.depth.get() == 0 {
-            vm.lane_stack
-                .refresh_plain_bound(vm.lane_stack.values.top().addr());
-        }
+        return resumed;
     }
     let callee_registers = fill_window_in_lane(vm, target, passed, argc);
     let (registers, base) = enter_window_of_in_lane::<false, false, true>(
@@ -84,7 +88,37 @@ pub(super) fn activate_unproven_in_lane<const ARGC: u16>(
         None,
         None,
     );
-    Some(Resumed::At(registers, base, Carried::script(cx)))
+    Resumed::At(registers, base, Carried::script(cx))
+}
+
+/// The entry cell's body of `target`, which runs first where it pays its entry for a call that keeps its result
+/// (`enter_cell_body_in_lane`). `None` where no such body runs, or it declines.
+#[inline]
+fn enter_entry_body_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    passed: *const Value,
+    argc: u16,
+    this: Value,
+    returns: bool,
+) -> Option<Resumed> {
+    let method = (!returns)
+        .then(|| unsafe { (*target.view).entered_cell_body() })
+        .flatten()?;
+    if let Some(resumed) = enter_cell_body_in_lane(cx, r, ip, target, method, passed, argc, this) {
+        return Some(resumed);
+    }
+    // A declined body may have made the plain activations records (entering emitted code spills them):
+    // the push writes over the depth it left, and a first plain activation names the records' count
+    // to the ones above (`PlainFrames::bound`).
+    if vm.lane_stack.plain.depth.get() == 0 {
+        vm.lane_stack
+            .refresh_plain_bound(vm.lane_stack.values.top().addr());
+    }
+    None
 }
 
 /// Refuses the direct calls of a lane body or region about to run in `registers` where the running leaf owns them: a
@@ -116,9 +150,8 @@ pub(crate) fn refuse_direct_calls_in_leaf(lane_context: *mut (), registers: *mut
 
 /// Make the running leaf (`LaneContext::leaf`) the activation its call would have pushed
 /// (`enter_window_in_lane`), before anything observes activations: their materialization
-/// (`Vm::materialize_lane_exit`) at the lane's exit, a getter's
-/// activation. Its registers, records and PC stay where they are, so a handler may make it
-/// anywhere in its record.
+/// (`Vm::materialize_lane_exit`) at the lane's exit, a getter's activation. Its registers, records and PC stay where
+/// they are, so a handler may make it anywhere in its record.
 #[cold]
 #[inline(never)]
 pub(super) fn materialize_leaf_in_lane(cx: *mut LaneContext) {
@@ -138,6 +171,28 @@ pub(super) fn materialize_leaf_in_lane(cx: *mut LaneContext) {
             .values
             .set_top(window.add(usize::from(target.registers) + lane_values::CONTEXT))
     };
+    push_leaf_activation(cx, stack, &leaf, target, window);
+    let this = bind_leaf_receiver(vm, target, call, form, leaf.caller_registers);
+    // The context words the form left to its caller, by the staged row on machine words.
+    quench_runtime::staged::call_leaf::materialize_leaf_context(
+        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        window.expose_provenance() as u64,
+        form,
+        this,
+        target.env.to_bits(),
+        target.capture.expose_provenance() as u64,
+    );
+}
+
+/// Pushes the activation the leaf's call makes over `window` (`LaneStack::push_activation`): its target's function
+/// and callee, the leaf's call record, argument count and caller, and the completion its caller program implies.
+fn push_leaf_activation(
+    cx: *mut LaneContext,
+    stack: &mut LaneStack,
+    leaf: &LeafCall,
+    target: &ScriptCallTarget,
+    window: *mut Value,
+) {
     let activation = Activation::of_parts(
         target.function,
         leaf.call,
@@ -160,27 +215,28 @@ pub(super) fn materialize_leaf_in_lane(cx: *mut LaneContext) {
     );
     // SAFETY: the call proved room for the activation (`activation_room_in_lane`).
     unsafe { stack.push_activation(activation, window) };
+}
+
+/// The receiver the leaf's call binds directly where its form binds none yet (`direct_call_this_in_lane`), noted for
+/// the lane's `this` rows. `None` where the form binds it.
+fn bind_leaf_receiver(
+    vm: &mut Vm,
+    target: &ScriptCallTarget,
+    call: &LaneInstruction,
+    form: LeafForm,
+    caller_registers: Registers,
+) -> Option<u64> {
     // The receiver the call proved it binds directly (`script_call_leaf_prove_miss`), from the
     // caller's registers, which the leaf does not write, for a form that binds none yet.
     let this = (!leaf_binds_this(form)).then(|| {
-        direct_call_this_in_lane(vm, target, leaf.caller_registers.get(call.c))
+        direct_call_this_in_lane(vm, target, caller_registers.get(call.c))
             .expect("the leaf's call proved its receiver's binding")
             .to_bits()
+    })?;
+    note_lane_this(vm, Value::from_bits(this), || unsafe {
+        (*target.view).this_rows
     });
-    if let Some(this) = this {
-        note_lane_this(vm, Value::from_bits(this), || unsafe {
-            (*target.view).this_rows
-        });
-    }
-    // The context words the form left to its caller, by the staged row on machine words.
-    quench_runtime::staged::call_leaf::materialize_leaf_context(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-        window.expose_provenance() as u64,
-        form,
-        this,
-        target.env.to_bits(),
-        target.capture.expose_provenance() as u64,
-    );
+    Some(this)
 }
 
 /// The argument count of the call record `i`: `ARGC`, unless that is `ANY_ARGC`.
@@ -410,7 +466,9 @@ pub(crate) fn running_function_in_lane(cx: *mut LaneContext) -> u32 {
 
 /// The body of the function the lane runs, in the run's program.
 // AUDIT(TOD-2538 #71a) open work order (do it, then delete this comment; never delete it unfixed): the handlers share this one derivation; carrying the body in LaneContext waits on one frame meaning (C4), so every native frame push and pop, the b-jit stencils' included, keeps it.
-pub(crate) fn running_body_in_lane<'a>(cx: *mut LaneContext) -> &'a quench_runtime::bytecode::Function {
+pub(crate) fn running_body_in_lane<'a>(
+    cx: *mut LaneContext,
+) -> &'a quench_runtime::bytecode::Function {
     // SAFETY: the context's program outlives the lane run.
     unsafe { &*(*cx).code }.function(running_function_in_lane(cx) as usize)
 }
