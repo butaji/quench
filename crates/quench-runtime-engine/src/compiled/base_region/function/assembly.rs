@@ -1,0 +1,330 @@
+//! The placement of a body's proved rows: the layout the linker reads (`Layout`), the rows planned and linked behind it
+//! (`place_rows`), and the body they make (`body_of`).
+
+use super::*;
+
+/// The proved rows a body places: the decoded rows with their kinds and reprs, the rows its span reaches, the kernel
+/// heads, and the scratch register the rows write past the function's own.
+struct Rows {
+    decoded: Vec<Decoded>,
+    kinds: Vec<Option<OperandKinds>>,
+    reprs: Reprs,
+    reached: Bits,
+    heads: Vec<u32>,
+    scratch: usize,
+}
+
+/// What a body's layout takes from its proofs and sites, owned, so that the layout borrows the rest.
+struct Inputs<'a> {
+    homes: Homes,
+    webs: Webs,
+    stores: bool,
+    facts: EntryFacts,
+    prototypes: Vec<ClassProto>,
+    shapes: Vec<ShapeProto>,
+    proven_args: super::super::call_args::ProvenArgs<'a>,
+    identities: Vec<(u16, u64)>,
+    builtins: Vec<Option<super::super::call_plan::builtin::BuiltinCall>>,
+    chain_holders: std::cell::RefCell<Vec<u32>>,
+}
+
+/// A body's rows planned and linked, with what the body reports of them.
+struct Placed {
+    linked: Linked,
+    generic: Box<[u32]>,
+    exits: usize,
+    loops: bool,
+    covered: usize,
+    records: Vec<Box<CallRecord>>,
+}
+
+/// The body of a stitched region or function: its rows proved and placed, and the body they make.
+pub(super) fn assemble(
+    region: &LoopRegion,
+    spec: &BodySpec,
+    mut sites: Sites,
+    helpers: LaneHelpers,
+) -> Result<Body, String> {
+    let (stitched, rows, inputs) = prepare(region, spec, &mut sites, helpers)?;
+    let layout = Layout {
+        id: spec.function,
+        span: Span::of(region, rows.decoded.len(), &stitched.live),
+        homes: inputs.homes,
+        webs: inputs.webs,
+        ending: sites.ending,
+        callees: sites.targets,
+        origins: &stitched.origins,
+        copies: &stitched.copies,
+        entries: &stitched.entries,
+        invalidation: inputs.facts.invalidation,
+        realm: inputs.facts.realm,
+        relies: &inputs.facts.relies,
+        number_held: &inputs.facts.number_held,
+        entry_reads: &inputs.facts.entry_reads,
+        proven_args: &inputs.proven_args,
+        guards: inputs.facts.guards,
+        numbers: inputs.facts.numbers,
+        prototypes: inputs.prototypes,
+        shapes: inputs.shapes,
+        stores: inputs.stores,
+        identities: inputs.identities,
+        reads: sites.known.reads,
+        holders: &inputs.chain_holders,
+        builtins: &inputs.builtins,
+    };
+    let placed = place_rows(&layout, spec, &rows, helpers)?;
+    Ok(body_of(&layout, placed, &rows, (stitched.frames, stitched.facts), &sites, spec))
+}
+
+/// The body's stitched program, its rows proved over their span, and the inputs its layout takes.
+fn prepare<'a, 'b: 'a>(
+    region: &LoopRegion,
+    spec: &BodySpec<'a>,
+    sites: &mut Sites<'b>,
+    helpers: LaneHelpers,
+) -> Result<(Stitched, Rows, Inputs<'a>), String> {
+    let (mut stitched, heads) = stitch_sites(region, spec, sites, helpers);
+    let scratch = scratch(&stitched.rows, spec.registers);
+    let span = Span::of(region, stitched.rows.len(), &stitched.live);
+    let (rows, reached) = reached_rows(&mut stitched.rows, &span, sites.ending, helpers)?;
+    let (prototypes, shapes) = (sites.known.classes.to_vec(), sites.known.shapes.to_vec());
+    let proofs = proofs_of(region, spec, sites, &stitched, &span, &reached);
+    let proof = analyse(&proofs, rows, (&prototypes, &shapes))?;
+    let proven_args = argument_proofs(sites, spec, &proof, &span);
+    let rows = Rows {
+        decoded: proof.decoded,
+        kinds: proof.kinds,
+        reprs: proof.reprs,
+        reached,
+        heads,
+        scratch,
+    };
+    let inputs = Inputs {
+        homes: proof.homes,
+        webs: proof.webs,
+        stores: proof.stores,
+        facts: proof.facts,
+        prototypes,
+        shapes,
+        proven_args,
+        identities: captured_identities(sites, region),
+        builtins: sites.callees.builtins(),
+        chain_holders: std::cell::RefCell::new(Vec::new()),
+    };
+    Ok((stitched, rows, inputs))
+}
+
+/// The stitched program of the body's parts, with the kernel heads its loops enter at (`kernel_heads`).
+fn stitch_sites(
+    region: &LoopRegion,
+    spec: &BodySpec,
+    sites: &mut Sites,
+    helpers: LaneHelpers,
+) -> (Stitched, Vec<u32>) {
+    let ending = sites.ending;
+    let mut stitched = stitch(
+        region,
+        parts(region, sites, helpers),
+        spec.registers,
+        spec.known.invalidation,
+        ending,
+    );
+    let heads = kernel_heads(
+        ending,
+        sites.function,
+        spec.known.constants,
+        spec.known.program.register_root_masks(spec.function),
+        &mut stitched.entries,
+    );
+    (stitched, heads)
+}
+
+/// The proof context of the body's rows over the span and the rows it reaches.
+fn proofs_of<'a>(
+    region: &'a LoopRegion,
+    spec: &'a BodySpec<'a>,
+    sites: &Sites<'a>,
+    stitched: &'a Stitched,
+    span: &'a Span<'a>,
+    reached: &'a Bits,
+) -> Proofs<'a> {
+    Proofs {
+        region,
+        spec,
+        function: sites.function,
+        ending: sites.ending,
+        stitched,
+        span,
+        reached,
+    }
+}
+
+/// The argument proofs of the body's direct calls (`ProvenArgs`), seeded by its declared Numbers and the pinned double webs
+/// its entry guards hold, and its pinned int32 webs.
+fn argument_proofs<'a>(
+    sites: &Sites<'a>,
+    spec: &BodySpec<'a>,
+    proof: &Analysed,
+    span: &Span,
+) -> super::super::call_args::ProvenArgs<'a> {
+    // The entry guards hold the pinned int32 and double webs live at the header (`entry_rows`, which every entry runs), so
+    // the argument proof starts from them as well as from the declared Numbers.
+    let (pinned_ints, pinned_doubles) =
+        super::super::call_args::entry_pins(&proof.homes, &proof.webs, span);
+    let seeded: Vec<Register> = proof.facts.numbers.iter().copied().chain(pinned_doubles).collect();
+    super::super::call_args::ProvenArgs::new(
+        sites.function,
+        &spec.known.program.constants,
+        seeded,
+        pinned_ints,
+    )
+}
+
+/// Plans, links and counts the body's rows (`plan_row`, `kernel_entries`, `tile`, `link`).
+fn place_rows(
+    layout: &Layout,
+    spec: &BodySpec,
+    rows: &Rows,
+    helpers: LaneHelpers,
+) -> Result<Placed, String> {
+    let decoded = &rows.decoded[..];
+    let mut singles = plan_singles(layout, (decoded, &rows.reprs, &rows.kinds[..]), &rows.reached, helpers)?;
+    kernel_entries(layout, &rows.heads, decoded, &rows.reached, &mut singles, helpers)?;
+    if helpers == LaneHelpers::Ahead && quench_runtime::trace::Channel::AotLanes.on() {
+        report_steps(layout, spec.known.program, &singles);
+    }
+    let mut planned = tile::tiled(layout, decoded, singles);
+    // An image body names the process statics its rows take by symbol: their addresses are this process's.
+    if helpers == LaneHelpers::Ahead {
+        planned.iter_mut().try_for_each(name_process_statics)?;
+    }
+    let labels = row_labels(decoded);
+    let linked = link(layout, &planned, &labels)?;
+    residuals::report_rows(layout, layout.span.region.header, decoded, &planned, linked.code.len());
+    let generic = generic_records(layout, decoded, &rows.reached);
+    let (exits, loops, covered) = row_counts(layout, decoded, &rows.reached);
+    let records = planned.iter_mut().flat_map(|row| std::mem::take(&mut row.owned)).collect();
+    Ok(Placed { linked, generic, exits, loops, covered, records })
+}
+
+/// The label each decoded row carries in a dumped body's row table (`link::row_map`); none unless dumping.
+fn row_labels(decoded: &[Decoded]) -> Vec<String> {
+    if super::super::super::diagnostics::native_dump_directory().is_some() {
+        decoded
+            .iter()
+            .map(|row| format!("{:?} {:?} {:?}", row.kind, row.heap, row.step))
+            .collect()
+    } else {
+        Vec::new()
+    }
+}
+
+/// The body the placed rows make: its code and tables, and what its rows fold and hold (`Body`).
+fn body_of(
+    layout: &Layout,
+    placed: Placed,
+    rows: &Rows,
+    (frames, facts): (Vec<InlinedCall>, Vec<GlobalFact>),
+    sites: &Sites,
+    spec: &BodySpec,
+) -> Body {
+    let region = layout.span.region;
+    Body {
+        code: placed.linked.code,
+        rows: placed.linked.rows,
+        covered: placed.covered,
+        exits: placed.exits,
+        loops: placed.loops,
+        records: placed.records,
+        frames,
+        stable: distinct(
+            facts
+                .into_iter()
+                .chain(held_stores(spec.known, region))
+                .chain(sites.callees.held_facts()),
+        ),
+        atoms: held_atoms(&rows.decoded),
+        holders: body_holders(layout, &rows.decoded),
+        chains: held_chains(&rows.decoded),
+        instanceofs: held_instanceofs(&rows.decoded),
+        constructors: held_constructors(&rows.decoded),
+        bare: bare_run(layout, region, &rows.decoded),
+        layouts: held_layouts(&rows.decoded),
+        slot_types: held_slot_types(&rows.decoded),
+        resumes: placed.linked.resumes,
+        scratch: rows.scratch,
+        names_shapes: rows.decoded.iter().any(|row| row.ic.is_some()),
+        number_guards: placed.linked.number_guards,
+        uses_this: quench_runtime::bytecode::activation_reads_this(
+            spec.known.program,
+            sites.function,
+        ),
+        symbols: placed.linked.symbols.into(),
+        entries: placed.linked.entries.into(),
+        generic: placed.generic,
+    }
+}
+
+/// Each row planned on its own, in order, over its reached flag and its reprs and kinds.
+pub(super) fn plan_singles(
+    layout: &Layout,
+    (decoded, reprs, kinds): (&[Decoded], &Reprs, &[Option<OperandKinds>]),
+    reached: &Bits,
+    helpers: LaneHelpers,
+) -> Result<Vec<Planned>, String> {
+    decoded
+        .iter()
+        .enumerate()
+        .map(|(k, row)| {
+            plan_row(
+                layout,
+                (reprs, kinds[k].as_ref()),
+                decoded,
+                reached.contains(k),
+                k as u32,
+                row,
+                helpers,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()
+}
+
+/// The body's counts: its reached rows that leave, whether it loops, and its reached rows that do not.
+pub(super) fn row_counts(layout: &Layout, decoded: &[Decoded], reached: &Bits) -> (usize, bool, usize) {
+    let exits = decoded
+        .iter()
+        .enumerate()
+        .filter(|(k, row)| reached.contains(*k) && leaves(layout, row))
+        .count();
+    let loops = decoded
+        .iter()
+        .enumerate()
+        .any(|(k, row)| row.target.is_some_and(|target| target <= k as u32));
+    (exits, loops, reached.count() - exits)
+}
+
+/// Whether the body is bare: it binds no window header (`stencil_run::run_bare`), so a body that reads the captures word
+/// (`CONTEXT_BODY`: a capture read of any row, or an entry identity test of a captured callee) is no bare one.
+pub(super) fn bare_run(layout: &Layout, region: &LoopRegion, decoded: &[Decoded]) -> bool {
+    let reads_captures = !layout.identities.is_empty()
+        || !region.captures.is_empty()
+        || !region.stored_captures.is_empty();
+    layout.realm.is_none()
+        && !reads_captures
+        && decoded.iter().all(|row| {
+            row.heap.is_none() && !row.makes_calls() && !row.step.is_some_and(Step::reads_payload)
+        })
+}
+
+/// The holders the body subscribes to: its rows', its chains', and each class-typed parameter's prototype holder (a value
+/// change there retires it).
+pub(super) fn body_holders(layout: &Layout, decoded: &[Decoded]) -> Box<[u32]> {
+    held_holders(decoded)
+        .iter()
+        .copied()
+        .chain(layout.prototypes.iter().map(|proto| proto.holder))
+        .chain(layout.holders.borrow().iter().copied())
+        .collect::<std::collections::BTreeSet<u32>>()
+        .into_iter()
+        .collect()
+}

@@ -65,10 +65,25 @@ fn loop_constants(
 
 /// Builds BaseJIT's `Known` facts over `facts` and runs `fast_pending` on them.
 fn known_pending(mut input: LoopCompile<'_, '_>, facts: LoopFacts) -> Option<PendingOsrRegion> {
-    let LoopFacts { invalidation, globals, fields, shapes, constants } = facts;
-    let reads = |site: u16| fields.get(usize::from(site)).cloned().flatten().unwrap_or_default();
+    let LoopFacts {
+        invalidation,
+        globals,
+        fields,
+        shapes,
+        constants,
+    } = facts;
+    let reads = |site: u16| {
+        fields
+            .get(usize::from(site))
+            .cloned()
+            .flatten()
+            .unwrap_or_default()
+    };
     let filled = |site: u16| !reads(site).is_empty();
-    let filled = input.stores.is_some().then_some(&filled as &dyn Fn(u16) -> bool);
+    let filled = input
+        .stores
+        .is_some()
+        .then_some(&filled as &dyn Fn(u16) -> bool);
     let reads = input
         .stores
         .is_some()
@@ -231,7 +246,10 @@ fn base_facts(observation: &Observation<'_>, body: &mut Body, calls: &CallCode) 
 }
 
 /// The lowering of a BaseJIT body, which is ready at once: its row table and its code.
-fn ready_lowered(rows: String, code: Vec<u8>) -> quench_runtime::vm::jit_backend::OffThread<Option<LoopLowered>> {
+fn ready_lowered(
+    rows: String,
+    code: Vec<u8>,
+) -> quench_runtime::vm::jit_backend::OffThread<Option<LoopLowered>> {
     quench_runtime::vm::jit_backend::OffThread::ready(Some(LoopLowered {
         plan: 0,
         stable: StableFacts::default(),

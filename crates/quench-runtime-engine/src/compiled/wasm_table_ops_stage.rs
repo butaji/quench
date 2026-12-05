@@ -129,21 +129,35 @@ impl Vm {
                 self.wasm_table_fill(table, first, value, second)?;
                 0
             }
-            TableOp::Copy => {
-                self.wasm_table_copy(table, source, first, second, third)?;
-                0
-            }
-            TableOp::Init => {
-                self.wasm_table_init(table, source, first, second, third)?;
-                0
-            }
-            TableOp::MemoryInit => {
-                let source = (source != super::Value::UNDEFINED).then_some(source);
-                self.wasm_copy_bytes(table, source, first, second, third)?;
+            TableOp::Copy | TableOp::Init | TableOp::MemoryInit => {
+                self.wasm_bulk_op(op, [table, source], [first, second, third])?;
                 0
             }
             TableOp::SegmentDrop => 0,
         })
+    }
+
+    /// Runs the copy, `init` or `memory.init` operation `op` over its tables, or its memory and
+    /// segment, with the operands `wasm_table_op` decoded.
+    fn wasm_bulk_op(
+        &mut self,
+        op: TableOp,
+        [table, source]: [super::Value; 2],
+        [first, second, third]: [u64; 3],
+    ) -> Result<(), super::JsError> {
+        match op {
+            TableOp::Copy => {
+                self.wasm_table_copy(table, source, first, second, third)?;
+            }
+            TableOp::Init => {
+                self.wasm_table_init(table, source, first, second, third)?;
+            }
+            _ => {
+                let source = (source != super::Value::UNDEFINED).then_some(source);
+                self.wasm_copy_bytes(table, source, first, second, third)?;
+            }
+        }
+        Ok(())
     }
 
     /// Drops the segment bound at environment slot `slot` of `environment`: the binding holds the
@@ -305,6 +319,35 @@ impl Vm {
     }
 }
 
+/// A binding register's environment slot, which a callout can name.
+fn binding_slot(state: &AnalysisState, register: Option<u16>, registers: u16) -> Option<u32> {
+    match state.get(register?, registers)? {
+        Slot::Binding(slot) if slot <= u32::from(u16::MAX) => Some(slot),
+        _ => None,
+    }
+}
+
+/// A table operand: a binding of a 32-bit table.
+fn table_operand(
+    analysis: &Analysis<'_>,
+    state: &AnalysisState,
+    register: Option<u16>,
+    registers: u16,
+) -> Option<()> {
+    let slot = binding_slot(state, register, registers)?;
+    analysis.binds_table32(slot).then_some(())
+}
+
+/// A word operand: an `I32` value.
+fn word_operand(state: &AnalysisState, register: Option<u16>, registers: u16) -> Option<()> {
+    (value_kind(state.get(register?, registers)?)? == Kind::I32).then_some(())
+}
+
+/// A reference operand: a `Reference` value.
+fn reference_operand(state: &AnalysisState, register: Option<u16>, registers: u16) -> Option<()> {
+    (value_kind(state.get(register?, registers)?)? == Kind::Reference).then_some(())
+}
+
 impl Analysis<'_> {
     /// Checks a table or segment step: its table is a 32-bit table binding and its segment a
     /// binding, its words are `I32`, its reference an `I64` word, and `memory.init`'s memory is
@@ -321,75 +364,90 @@ impl Analysis<'_> {
         self.callouts.then_some(())?;
         let registers = function.registers;
         let (_, memory_slot) = memory;
-        // A binding register's environment slot, which a callout can name.
-        let binding = |state: &AnalysisState, register: Option<u16>| -> Option<u32> {
-            match state.get(register?, registers)? {
-                Slot::Binding(slot) if slot <= u32::from(u16::MAX) => Some(slot),
-                _ => None,
-            }
-        };
-        let table = |state: &AnalysisState, register: Option<u16>| -> Option<()> {
-            let slot = binding(state, register)?;
-            self.binds_table32(slot).then_some(())
-        };
-        let word = |state: &AnalysisState, register: Option<u16>| -> Option<()> {
-            (value_kind(state.get(register?, registers)?)? == Kind::I32).then_some(())
-        };
-        let reference = |state: &AnalysisState, register: Option<u16>| -> Option<()> {
-            (value_kind(state.get(register?, registers)?)? == Kind::Reference).then_some(())
-        };
         let (first, second) = op.bindings(instruction);
         let words = op.words(instruction);
         match op {
-            TableOp::Size => {
-                table(state, first)?;
-                state.set(instruction.a(), registers, Slot::Value(Kind::I32))
-            }
+            TableOp::SegmentDrop => Some(()),
+            TableOp::Copy | TableOp::Init | TableOp::MemoryInit => self.transfer_segment_op(
+                state,
+                (instruction, op),
+                (first, second, words),
+                (registers, memory_slot),
+            ),
+            _ => self.transfer_element_op(state, (instruction, op), first, words, registers),
+        }
+    }
+
+    /// Checks the element operations: a table, then the words and the reference each one reads
+    /// and the result it writes.
+    fn transfer_element_op(
+        &self,
+        state: &mut AnalysisState,
+        (instruction, op): (WideInstruction, TableOp),
+        first: Option<u16>,
+        words: [Option<u16>; 3],
+        registers: u16,
+    ) -> Option<()> {
+        table_operand(self, state, first, registers)?;
+        match op {
+            TableOp::Size => state.set(instruction.a(), registers, Slot::Value(Kind::I32)),
             TableOp::Get => {
-                table(state, first)?;
-                word(state, words[0])?;
+                word_operand(state, words[0], registers)?;
                 state.set(instruction.a(), registers, Slot::Value(Kind::Reference))
             }
             TableOp::Set => {
-                table(state, first)?;
-                word(state, words[0])?;
-                reference(state, op.value(instruction))
+                word_operand(state, words[0], registers)?;
+                reference_operand(state, op.value(instruction), registers)
             }
             TableOp::Grow => {
-                table(state, first)?;
-                word(state, words[0])?;
-                reference(state, op.value(instruction))?;
+                word_operand(state, words[0], registers)?;
+                reference_operand(state, op.value(instruction), registers)?;
                 state.set(instruction.a(), registers, Slot::Value(Kind::I32))
             }
             TableOp::Fill => {
-                table(state, first)?;
-                reference(state, op.value(instruction))?;
-                word(state, words[0])?;
-                word(state, words[1])
+                reference_operand(state, op.value(instruction), registers)?;
+                word_operand(state, words[0], registers)?;
+                word_operand(state, words[1], registers)
             }
+            TableOp::Copy | TableOp::Init | TableOp::MemoryInit | TableOp::SegmentDrop => {
+                unreachable!("segment operations are checked by `transfer_segment_op`")
+            }
+        }
+    }
+
+    /// Checks the segment and table-to-table operations: their tables or bindings, and their
+    /// words; `memory.init` also reads its memory register.
+    fn transfer_segment_op(
+        &self,
+        state: &mut AnalysisState,
+        (instruction, op): (WideInstruction, TableOp),
+        (first, second, words): (Option<u16>, Option<u16>, [Option<u16>; 3]),
+        (registers, memory_slot): (u16, Option<u32>),
+    ) -> Option<()> {
+        match op {
             TableOp::Copy => {
-                table(state, first)?;
-                table(state, second)?;
+                table_operand(self, state, first, registers)?;
+                table_operand(self, state, second, registers)?;
                 words
                     .into_iter()
-                    .try_for_each(|register| word(state, register))
+                    .try_for_each(|register| word_operand(state, register, registers))
             }
             TableOp::Init => {
-                table(state, first)?;
-                binding(state, second)?;
+                table_operand(self, state, first, registers)?;
+                binding_slot(state, second, registers)?;
                 words
                     .into_iter()
-                    .try_for_each(|register| word(state, register))
+                    .try_for_each(|register| word_operand(state, register, registers))
             }
             TableOp::MemoryInit => {
                 (state.get(instruction.a(), registers) == Some(Slot::Memory)).then_some(())?;
                 memory_slot?;
-                binding(state, first)?;
+                binding_slot(state, first, registers)?;
                 words
                     .into_iter()
-                    .try_for_each(|register| word(state, register))
+                    .try_for_each(|register| word_operand(state, register, registers))
             }
-            TableOp::SegmentDrop => Some(()),
+            _ => unreachable!("only segment operations are checked by `transfer_segment_op`"),
         }
     }
 }
@@ -410,18 +468,7 @@ impl Emitter<'_, '_> {
     /// propagates. The step's result (a get's reference, a size or a grow) is read back from the
     /// callout's out word.
     pub(crate) fn table_op(&mut self, pc: usize, instruction: WideInstruction, op: TableOp) {
-        let first = match op {
-            TableOp::SegmentDrop => instruction.imm() as u64,
-            _ => match self.plan.operand(pc) {
-                Slot::Binding(slot) => u64::from(slot),
-                _ => unreachable!("planned table operations name a binding"),
-            },
-        };
-        let second = match self.plan.seconds[pc] {
-            Some(Slot::Binding(slot)) => u64::from(slot),
-            _ => 0,
-        };
-        let request = op.tag() | (first << REQUEST_IMM_SHIFT) | (second << REQUEST_SECOND_SHIFT);
+        let request = self.table_request(pc, instruction, op);
         let [w0, w1, w2] = op.words(instruction);
         let a = self.table_word(w0);
         let b = self.table_word(w1);
@@ -450,6 +497,29 @@ impl Emitter<'_, '_> {
         self.unroot(roots);
         self.propagate(status);
         let result = self.load_word(Width::I64, MemFlagsData::trusted(), out, 0);
+        self.write_callout_result(instruction, op, result);
+    }
+
+    /// The request word of table operation `op` at `pc`: its tag, and the environment slots of
+    /// its bindings.
+    fn table_request(&self, pc: usize, instruction: WideInstruction, op: TableOp) -> u64 {
+        let first = match op {
+            TableOp::SegmentDrop => instruction.imm() as u64,
+            _ => match self.plan.operand(pc) {
+                Slot::Binding(slot) => u64::from(slot),
+                _ => unreachable!("planned table operations name a binding"),
+            },
+        };
+        let second = match self.plan.seconds[pc] {
+            Some(Slot::Binding(slot)) => u64::from(slot),
+            _ => 0,
+        };
+        op.tag() | (first << REQUEST_IMM_SHIFT) | (second << REQUEST_SECOND_SHIFT)
+    }
+
+    /// Writes the callout's result word `result` of `op` to instruction `instruction`'s result: a
+    /// get's reference, or a size or grow as an `I32`.
+    fn write_callout_result(&mut self, instruction: WideInstruction, op: TableOp, result: ir::Value) {
         match op {
             TableOp::Get => self.write(instruction.a(), Kind::Reference, result),
             TableOp::Size | TableOp::Grow => {

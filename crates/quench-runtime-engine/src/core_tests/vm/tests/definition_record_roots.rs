@@ -1,11 +1,87 @@
 //! VM regressions: definition record roots.
 
+use super::super::object_descriptors::PropertyDescriptorRecord;
 use super::*;
+use quench_runtime::{Diagnostic, ResidualProgram};
+
+type CompileFn = fn(&str, &str) -> Result<ResidualProgram, Vec<Diagnostic>>;
+
+/// The values of the named globals of `vm`, in the order given.
+fn global_values<const N: usize>(vm: &mut Vm, names: [&str; N]) -> [Value; N] {
+    names.map(|name| {
+        let atom = vm.intern_atom(name);
+        vm.own_property(vm.realm.globals, atom).unwrap()
+    })
+}
+
+fn legacy_accessor_source(phase: &str) -> String {
+    format!(
+        r#"
+                    var marker = {{kind:'{phase}'}};
+                    var target = '{phase}' === 'boxed' ? 1 : {{}};
+                    if ('{phase}'.startsWith('proxy-')) target = new Proxy(target, {{defineProperty() {{
+                        $262.gc(); if ('{phase}' === 'proxy-throw') throw marker; return false;
+                    }}}});
+                    var key = {{toString() {{$262.gc(); if ('{phase}' === 'key-throw') throw marker; return 'entry';}}}};
+                    var makeAccessor = function() {{return function() {{return 42;}};}};
+                "#
+    )
+}
+
+fn assert_legacy_accessor_outcome(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    phase: &str,
+    result: Result<Value, JsError>,
+    marker: Value,
+) {
+    match phase {
+        "success" | "boxed" => assert_eq!(result.unwrap(), Value::UNDEFINED),
+        "invalid" | "proxy-reject" => {
+            let error = result.unwrap_err();
+            assert!(vm.format_error(program, &error).contains("TypeError"));
+        }
+        _ => assert_eq!(result.unwrap_err().thrown_value(), Some(marker)),
+    }
+}
+
+fn check_legacy_accessor_phase(compile: CompileFn, native: Native, phase: &str) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let program = compile(
+        &legacy_accessor_source(phase),
+        "legacy-accessor-record-roots.js",
+    )
+    .unwrap();
+    vm.execute(&program).unwrap();
+    let values = global_values(&mut vm, ["target", "key", "marker", "makeAccessor"]);
+    let accessor = vm
+        .call_value(&program, values[3], Value::UNDEFINED, &[])
+        .unwrap();
+    let weak = vm.heap.weak_handle(accessor).unwrap();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let argument = if phase == "invalid" {
+        Value::UNDEFINED
+    } else {
+        accessor
+    };
+    let result =
+        vm.object_prototype_define_accessor(&program, native, values[0], &[values[1], argument]);
+    assert_legacy_accessor_outcome(&mut vm, &program, phase, result, values[2]);
+    assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
+    assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
+    vm.collect_now(&program);
+    assert_eq!(
+        vm.heap.weak_value(weak).is_some(),
+        phase == "success",
+        "{phase}"
+    );
+}
 
 #[test]
 fn legacy_accessor_record_roots_release_after_each_completion() {
     for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
+        Engine::specialize as CompileFn,
         Engine::specialize_unspecialized,
     ] {
         for native in [
@@ -20,67 +96,82 @@ fn legacy_accessor_record_roots_release_after_each_completion() {
                 "proxy-reject",
                 "proxy-throw",
             ] {
-                let mut vm = Vm::new(TestHost::default().with_test262());
-                let source = format!(
-                    r#"
-                    var marker = {{kind:'{phase}'}};
-                    var target = '{phase}' === 'boxed' ? 1 : {{}};
-                    if ('{phase}'.startsWith('proxy-')) target = new Proxy(target, {{defineProperty() {{
-                        $262.gc(); if ('{phase}' === 'proxy-throw') throw marker; return false;
-                    }}}});
-                    var key = {{toString() {{$262.gc(); if ('{phase}' === 'key-throw') throw marker; return 'entry';}}}};
-                    var makeAccessor = function() {{return function() {{return 42;}};}};
-                "#
-                );
-                let program = compile(&source, "legacy-accessor-record-roots.js").unwrap();
-                vm.execute(&program).unwrap();
-                let values = ["target", "key", "marker", "makeAccessor"].map(|name| {
-                    let atom = vm.intern_atom(name);
-                    vm.own_property(vm.realm.globals, atom).unwrap()
-                });
-                let accessor = vm
-                    .call_value(&program, values[3], Value::UNDEFINED, &[])
-                    .unwrap();
-                let weak = vm.heap.weak_handle(accessor).unwrap();
-                let roots = vm.heap.root_count_for_test();
-                let calls = vm.active_call_roots.len();
-                let argument = if phase == "invalid" {
-                    Value::UNDEFINED
-                } else {
-                    accessor
-                };
-                let result = vm.object_prototype_define_accessor(
-                    &program,
-                    native,
-                    values[0],
-                    &[values[1], argument],
-                );
-                match phase {
-                    "success" | "boxed" => assert_eq!(result.unwrap(), Value::UNDEFINED),
-                    "invalid" | "proxy-reject" => {
-                        let error = result.unwrap_err();
-                        assert!(vm.format_error(&program, &error).contains("TypeError"));
-                    }
-                    _ => assert_eq!(result.unwrap_err().thrown_value(), Some(values[2])),
-                }
-                assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
-                assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
-                vm.collect_now(&program);
-                assert_eq!(
-                    vm.heap.weak_value(weak).is_some(),
-                    phase == "success",
-                    "{phase}"
-                );
+                check_legacy_accessor_phase(compile, native, phase);
             }
         }
     }
 }
 
+fn class_field_source(phase: &str) -> String {
+    format!(
+        r#"
+                var target = {{}}, marker = {{kind:'{phase}'}}, symbol = Symbol('entry');
+                if ('{phase}' === 'reject') Object.preventExtensions(target);
+                if ('{phase}'.startsWith('proxy-')) target = new Proxy(target, {{defineProperty() {{
+                    $262.gc(); if ('{phase}' === 'proxy-throw') throw marker; return false;
+                }}}});
+                var makeValue = function() {{return {{rank:42}};}};
+            "#
+    )
+}
+
+fn assert_class_field_outcome(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    phase: &str,
+    result: Result<(), JsError>,
+    marker: Value,
+) {
+    match phase {
+        "ordinary" | "symbol" => result.unwrap(),
+        "proxy-throw" => assert_eq!(result.unwrap_err().thrown_value(), Some(marker)),
+        "private" => assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("private names are not public class-field keys")
+        ),
+        _ => {
+            let error = result.unwrap_err();
+            assert!(vm.format_error(program, &error).contains("TypeError"));
+        }
+    }
+}
+
+fn check_class_field_phase(compile: CompileFn, phase: &str) {
+    use super::super::property_key::PropertyKey;
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let program = compile(&class_field_source(phase), "class-field-record-roots.js").unwrap();
+    vm.execute(&program).unwrap();
+    let values = global_values(&mut vm, ["target", "marker", "symbol", "makeValue"]);
+    let atom = vm.intern_atom("entry");
+    let key = match phase {
+        "symbol" => PropertyKey::symbol(values[2]),
+        "private" => PropertyKey::private(values[1], atom),
+        _ => PropertyKey::string(atom),
+    };
+    let value = vm
+        .call_value(&program, values[3], Value::UNDEFINED, &[])
+        .unwrap();
+    let weak = vm.heap.weak_handle(value).unwrap();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let result = vm.define_class_field(&program, values[0], key, value);
+    assert_class_field_outcome(&mut vm, &program, phase, result, values[1]);
+    assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
+    assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
+    vm.collect_now(&program);
+    assert_eq!(
+        vm.heap.weak_value(weak).is_some(),
+        matches!(phase, "ordinary" | "symbol"),
+        "{phase}"
+    );
+}
+
 #[test]
 fn class_field_record_roots_release_after_each_completion() {
-    use super::super::property_key::PropertyKey;
     for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
+        Engine::specialize as CompileFn,
         Engine::specialize_unspecialized,
     ] {
         for phase in [
@@ -91,81 +182,14 @@ fn class_field_record_roots_release_after_each_completion() {
             "proxy-reject",
             "proxy-throw",
         ] {
-            let mut vm = Vm::new(TestHost::default().with_test262());
-            let source = format!(
-                r#"
-                var target = {{}}, marker = {{kind:'{phase}'}}, symbol = Symbol('entry');
-                if ('{phase}' === 'reject') Object.preventExtensions(target);
-                if ('{phase}'.startsWith('proxy-')) target = new Proxy(target, {{defineProperty() {{
-                    $262.gc(); if ('{phase}' === 'proxy-throw') throw marker; return false;
-                }}}});
-                var makeValue = function() {{return {{rank:42}};}};
-            "#
-            );
-            let program = compile(&source, "class-field-record-roots.js").unwrap();
-            vm.execute(&program).unwrap();
-            let values = ["target", "marker", "symbol", "makeValue"].map(|name| {
-                let atom = vm.intern_atom(name);
-                vm.own_property(vm.realm.globals, atom).unwrap()
-            });
-            let atom = vm.intern_atom("entry");
-            let key = match phase {
-                "symbol" => PropertyKey::symbol(values[2]),
-                "private" => PropertyKey::private(values[1], atom),
-                _ => PropertyKey::string(atom),
-            };
-            let value = vm
-                .call_value(&program, values[3], Value::UNDEFINED, &[])
-                .unwrap();
-            let weak = vm.heap.weak_handle(value).unwrap();
-            let roots = vm.heap.root_count_for_test();
-            let calls = vm.active_call_roots.len();
-            let result = vm.define_class_field(&program, values[0], key, value);
-            match phase {
-                "ordinary" | "symbol" => result.unwrap(),
-                "proxy-throw" => assert_eq!(result.unwrap_err().thrown_value(), Some(values[1])),
-                "private" => assert!(
-                    result
-                        .unwrap_err()
-                        .to_string()
-                        .contains("private names are not public class-field keys")
-                ),
-                _ => {
-                    let error = result.unwrap_err();
-                    assert!(vm.format_error(&program, &error).contains("TypeError"));
-                }
-            }
-            assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
-            assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
-            vm.collect_now(&program);
-            assert_eq!(
-                vm.heap.weak_value(weak).is_some(),
-                matches!(phase, "ordinary" | "symbol"),
-                "{phase}"
-            );
+            check_class_field_phase(compile, phase);
         }
     }
 }
 
-#[test]
-fn descriptor_record_roots_release_after_field_completion() {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        for phase in [
-            "data-success",
-            "accessor-success",
-            "writable-throw",
-            "get-throw",
-            "set-throw",
-            "invalid-get",
-            "invalid-set",
-            "mixed",
-        ] {
-            let mut vm = Vm::new(TestHost::default().with_test262());
-            let source = format!(
-                r#"
+fn descriptor_source(phase: &str) -> String {
+    format!(
+        r#"
                 var descriptor = '{phase}' === 'data-success' || '{phase}' === 'writable-throw' || '{phase}' === 'mixed'
                     ? {{get value() {{$262.gc(); return {{rank:42}};}},
                         get writable() {{$262.gc(); if ('{phase}' === 'writable-throw') throw {{kind:'{phase}'}}; return true;}}}}
@@ -183,50 +207,85 @@ fn descriptor_record_roots_release_after_field_completion() {
                     }}}});
                 }}
             "#
-            );
-            let program = compile(&source, "descriptor-record-roots.js").unwrap();
-            vm.execute(&program).unwrap();
-            let atom = vm.intern_atom("descriptor");
-            let descriptor = vm.own_property(vm.realm.globals, atom).unwrap();
-            let roots = vm.heap.root_count_for_test();
-            let calls = vm.active_call_roots.len();
-            let result = vm.to_property_descriptor(&program, descriptor);
-            assert_eq!(result.is_ok(), phase.ends_with("success"), "{phase}");
-            assert_eq!(vm.heap.root_count_for_test(), roots);
-            assert_eq!(vm.active_call_roots.len(), calls);
-            if let Err(error) = &result {
-                if phase.ends_with("-throw") {
-                    let thrown = error.thrown_value().unwrap();
-                    let atom = vm.intern_atom("kind");
-                    let kind = vm.own_property(thrown, atom).unwrap();
-                    assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
-                } else {
-                    assert!(vm.format_error(&program, error).contains("TypeError"));
-                }
-            }
-            if let Ok(record) = result {
-                let value = if phase == "data-success" {
-                    let value = record.value.unwrap();
-                    let atom = vm.intern_atom("rank");
-                    assert_eq!(vm.own_property(value, atom), Some(Value::number(42.0)));
-                    value
-                } else {
-                    let getter = record.getter.unwrap();
-                    assert_eq!(
-                        vm.call_value(&program, getter, Value::UNDEFINED, &[])
-                            .unwrap(),
-                        Value::number(42.0)
-                    );
-                    getter
-                };
-                let weak = vm.heap.weak_handle(value).unwrap();
-                let projection = vm.from_property_descriptor(record).unwrap();
-                assert_eq!(vm.heap.root_count_for_test(), roots);
-                let projection = vm.heap.weak_handle(projection).unwrap();
-                vm.collect_now(&program);
-                assert!(vm.heap.weak_value(weak).is_none());
-                assert!(vm.heap.weak_value(projection).is_none());
-            }
+    )
+}
+
+fn assert_descriptor_error(vm: &mut Vm, program: &ResidualProgram, phase: &str, error: &JsError) {
+    if phase.ends_with("-throw") {
+        let thrown = error.thrown_value().unwrap();
+        let atom = vm.intern_atom("kind");
+        let kind = vm.own_property(thrown, atom).unwrap();
+        assert_eq!(vm.to_string(program, kind).unwrap(), phase);
+    } else {
+        assert!(vm.format_error(program, error).contains("TypeError"));
+    }
+}
+
+fn assert_descriptor_record(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    phase: &str,
+    record: PropertyDescriptorRecord,
+    roots: usize,
+) {
+    let value = if phase == "data-success" {
+        let value = record.value.unwrap();
+        let atom = vm.intern_atom("rank");
+        assert_eq!(vm.own_property(value, atom), Some(Value::number(42.0)));
+        value
+    } else {
+        let getter = record.getter.unwrap();
+        assert_eq!(
+            vm.call_value(program, getter, Value::UNDEFINED, &[])
+                .unwrap(),
+            Value::number(42.0)
+        );
+        getter
+    };
+    let weak = vm.heap.weak_handle(value).unwrap();
+    let projection = vm.from_property_descriptor(record).unwrap();
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    let projection = vm.heap.weak_handle(projection).unwrap();
+    vm.collect_now(program);
+    assert!(vm.heap.weak_value(weak).is_none());
+    assert!(vm.heap.weak_value(projection).is_none());
+}
+
+fn check_descriptor_phase(compile: CompileFn, phase: &str) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let program = compile(&descriptor_source(phase), "descriptor-record-roots.js").unwrap();
+    vm.execute(&program).unwrap();
+    let atom = vm.intern_atom("descriptor");
+    let descriptor = vm.own_property(vm.realm.globals, atom).unwrap();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let result = vm.to_property_descriptor(&program, descriptor);
+    assert_eq!(result.is_ok(), phase.ends_with("success"), "{phase}");
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
+    match result {
+        Err(error) => assert_descriptor_error(&mut vm, &program, phase, &error),
+        Ok(record) => assert_descriptor_record(&mut vm, &program, phase, record, roots),
+    }
+}
+
+#[test]
+fn descriptor_record_roots_release_after_field_completion() {
+    for compile in [
+        Engine::specialize as CompileFn,
+        Engine::specialize_unspecialized,
+    ] {
+        for phase in [
+            "data-success",
+            "accessor-success",
+            "writable-throw",
+            "get-throw",
+            "set-throw",
+            "invalid-get",
+            "invalid-set",
+            "mixed",
+        ] {
+            check_descriptor_phase(compile, phase);
         }
     }
 }

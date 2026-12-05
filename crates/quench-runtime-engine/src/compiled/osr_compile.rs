@@ -7,8 +7,7 @@ use super::region_facts::StableFacts;
 use super::tier_policy::Tiers;
 use super::{
     CompiledOsrRegion, DumpSite, LaneHelpers, LoopRegion, NativeCompileRejection, NativeFieldLoad,
-    Observation, dump_native_code, lane_unit, native_dump_directory,
-    publish_body,
+    Observation, dump_native_code, lane_unit, native_dump_directory, publish_body,
 };
 #[allow(unused_imports)]
 use crate::ext_traits::*;

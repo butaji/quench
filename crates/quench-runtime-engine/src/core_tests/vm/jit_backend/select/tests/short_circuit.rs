@@ -12,7 +12,17 @@ fn a_short_circuit_over_total_tests_becomes_one_select() {
     #[cfg(not(feature = "jit"))]
     let publication = super::super::super::CodePublication::RelocatableObject;
     let isa = super::super::super::target_isa_for("speed", publication).unwrap();
-    let mut function = typed_fixture_function(&*isa, &[ir::types::I32, ir::types::I32], ir::types::I32);
+    let mut function = short_circuit_function(&*isa);
+    assert!(after_branches(&mut function));
+    cranelift_codegen::verify_function(&function, &*isa).unwrap();
+    let branches = function.layout.blocks().filter_map(|block| function.layout.last_inst(block));
+    assert!(branches.into_iter().all(|inst| function.dfg.insts[inst].opcode() != ir::Opcode::Brif));
+}
+
+/// A short circuit over two total tests: `x & 5` and then `x == 2` both branch to the `add` arm,
+/// and the other path to `skip`, which passes `r` on. `join` merges the two arms.
+fn short_circuit_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Function {
+    let mut function = typed_fixture_function(isa, &[ir::types::I32, ir::types::I32], ir::types::I32);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut function, &mut context);
     let [entry, forward, second, add, skip, join] = [(); 6].map(|()| builder.create_block());
@@ -37,10 +47,7 @@ fn a_short_circuit_over_total_tests_becomes_one_select() {
     builder.ins().return_(&[result]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
-    assert!(after_branches(&mut function));
-    cranelift_codegen::verify_function(&function, &*isa).unwrap();
-    let branches = function.layout.blocks().filter_map(|block| function.layout.last_inst(block));
-    assert!(branches.into_iter().all(|inst| function.dfg.insts[inst].opcode() != ir::Opcode::Brif));
+    function
 }
 
 /// A link that stores keeps its own branch: only total work is speculated.

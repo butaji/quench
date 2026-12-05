@@ -88,44 +88,36 @@ pub(crate) fn rebind_closure(
     else {
         return false;
     };
+    rebind_sites(sites, word, || {
+        crate::dispatch_fast::direct_callee_in_lane(
+            vm,
+            caller,
+            function,
+            pc as usize,
+            argc,
+            *target,
+        )
+    })
+}
+
+/// Rebinds the sites of `sites` that call the way the fresh callee `fresh_at` makes does (`same_way`) to `word`, the
+/// closure they now call, and reports whether any site is or was rebound. `fresh_at` makes the callee once, on the first
+/// site that needs it.
+fn rebind_sites<'a>(
+    sites: impl Iterator<Item = &'a DirectCallee>,
+    word: u64,
+    mut fresh_at: impl FnMut() -> Option<DirectCallee>,
+) -> bool {
     let (mut fresh, mut planned) = (None, false);
     for direct in sites {
         if direct.bound.callee.get() == word {
             planned = true;
             continue;
         }
-        let Some(fresh) = fresh
-            .get_or_insert_with(|| {
-                crate::dispatch_fast::direct_callee_in_lane(
-                    vm,
-                    caller,
-                    function,
-                    pc as usize,
-                    argc,
-                    *target,
-                )
-            })
-            .as_ref()
-        else {
+        let Some(fresh) = fresh.get_or_insert_with(&mut fresh_at).as_ref() else {
             return planned;
         };
-        if fresh.call != call
-            || (
-                fresh.cell,
-                fresh.sloppy,
-                fresh.lexical,
-                fresh.registers,
-                fresh.capture_len,
-                fresh.capture_stores,
-            ) != (
-                direct.cell,
-                direct.sloppy,
-                direct.lexical,
-                direct.registers,
-                direct.capture_len,
-                direct.capture_stores,
-            )
-        {
+        if !same_way(fresh, direct) {
             continue;
         }
         direct.bound.callee.set(word);
@@ -133,6 +125,27 @@ pub(crate) fn rebind_closure(
         planned = true;
     }
     planned
+}
+
+/// Whether the fresh callee `fresh` calls the way the site `direct` does: the same call, cell, receiver binding, window
+/// and capture slots.
+fn same_way(fresh: &DirectCallee, direct: &DirectCallee) -> bool {
+    fresh.call == direct.call
+        && (
+            fresh.cell,
+            fresh.sloppy,
+            fresh.lexical,
+            fresh.registers,
+            fresh.capture_len,
+            fresh.capture_stores,
+        ) == (
+            direct.cell,
+            direct.sloppy,
+            direct.lexical,
+            direct.registers,
+            direct.capture_len,
+            direct.capture_stores,
+        )
 }
 
 /// The callees a call site reached that a body may call by their entries, the latest first.
@@ -197,42 +210,59 @@ pub(crate) fn direct_callees_in_lane(
         .enumerate()
         .map(|(pc, packed)| {
             let instruction = body.widened(*packed);
-            let direct = quench_runtime::staged::calls(instruction.op())
-                && !instruction.direct_eval()
-                && !instruction.parameter_eval()
-                && !(tail_calls && instruction.returns_from_frame());
-            let mut callees = crate::compiled::DirectCandidates::new();
-            if quench_runtime::staged::construction_family(instruction.op()) {
-                callees.extend(construct_callee_in_lane(
-                    vm,
-                    view,
-                    function,
-                    pc,
-                    ImmediateLayout::argument_count(instruction.imm()),
-                ));
-                return callees;
-            }
-            let Some(argc) = direct_argc(program, instruction) else {
-                return callees;
-            };
-            callees.extend(
-                body_tier_in_lane::site_targets(vm, view, pc)
-                    .filter(|_| direct)
-                    .filter_map(|target| {
-                        direct_callee_in_lane(vm, view, function, pc, argc, target)
-                    }),
-            );
-            // A site that made a closure of one function per run calls the latest, and rebinds to the next (`BoundClosure`).
-            if callees.len() == crate::compiled::tier_policy::POLYMORPHISM
-                && callees
-                    .iter()
-                    .all(|callee| callee.target.function == callees[0].target.function)
-            {
-                callees.truncate(1);
-            }
-            callees
+            callees_at(vm, view, function, program, pc, instruction, tail_calls)
         })
         .collect()
+}
+
+/// The callees the call instruction `instruction` at `pc` of `view` reaches, as `direct_callees_in_lane` lists them.
+fn callees_at(
+    vm: &Vm,
+    view: &LaneView,
+    function: u32,
+    program: &quench_runtime::bytecode::ResidualProgram,
+    pc: usize,
+    instruction: WideInstruction,
+    tail_calls: bool,
+) -> crate::compiled::DirectCandidates {
+    let direct = direct_call_row(instruction, tail_calls);
+    let mut callees = crate::compiled::DirectCandidates::new();
+    if quench_runtime::staged::construction_family(instruction.op()) {
+        callees.extend(construct_callee_in_lane(
+            vm,
+            view,
+            function,
+            pc,
+            ImmediateLayout::argument_count(instruction.imm()),
+        ));
+        return callees;
+    }
+    let Some(argc) = direct_argc(program, instruction) else {
+        return callees;
+    };
+    callees.extend(
+        body_tier_in_lane::site_targets(vm, view, pc)
+            .filter(|_| direct)
+            .filter_map(|target| direct_callee_in_lane(vm, view, function, pc, argc, target)),
+    );
+    // A site that made a closure of one function per run calls the latest, and rebinds to the next (`BoundClosure`).
+    if callees.len() == crate::compiled::tier_policy::POLYMORPHISM
+        && callees
+            .iter()
+            .all(|callee| callee.target.function == callees[0].target.function)
+    {
+        callees.truncate(1);
+    }
+    callees
+}
+
+/// Whether `instruction` is a call the direct row may bind: a call that is no direct or parameter `eval`, and, under
+/// proper tail calls, no tail call that returns from its frame.
+fn direct_call_row(instruction: WideInstruction, tail_calls: bool) -> bool {
+    quench_runtime::staged::calls(instruction.op())
+        && !instruction.direct_eval()
+        && !instruction.parameter_eval()
+        && !(tail_calls && instruction.returns_from_frame())
 }
 
 /// The arguments a call instruction passes its direct row: a method call's are its method site's count, which only the
@@ -275,10 +305,7 @@ fn construct_callee_in_lane(
             .lane_stack
             .forwarded_methods
             .get(constructor.forwarded_method as usize)?;
-        if !constructor.forwards()
-            || !constructor.constructs()
-            || holding_construct_plan(vm, through).is_none_or(|plan| plan.forwarded.is_none())
-        {
+        if !forwards_construction(vm, through, constructor) {
             return None;
         }
         let mut direct = direct_callee_in_lane(vm, view, function, pc, argc, initializer)?;
@@ -298,28 +325,43 @@ fn construct_callee_in_lane(
     None
 }
 
-/// The `compiled::DirectCallee` of `target`, the callee the call at `pc` of `view` passes
-/// `argc` arguments, where the lane would activate it in place.
-pub(crate) fn direct_callee_in_lane(
-    vm: &Vm,
+/// Whether the constructor `constructor`, which the target `through` names, forwards a construction: it forwards and
+/// constructs, and the plan `through` holds forwards too.
+fn forwards_construction(vm: &Vm, through: Value, constructor: ScriptCallTarget) -> bool {
+    constructor.forwards()
+        && constructor.constructs()
+        && !holding_construct_plan(vm, through).is_none_or(|plan| plan.forwarded.is_none())
+}
+
+/// The receiver binding a call of `target` passes, `(sloppy, lexical)`: a sloppy function binds the global object, a
+/// strict one none, and an arrow its lexical `this`. Only BaseJIT's direct row binds an arrow's `this`; any other
+/// binding is `None`, so an arrow that never reads it calls as strict.
+fn this_binding_of(vm: &Vm, target: ScriptCallTarget) -> Option<(Option<Value>, bool)> {
+    match target.this_binding {
+        ThisBinding::Sloppy => Some((Some(vm.realm.globals), false)),
+        ThisBinding::Strict => Some((None, false)),
+        ThisBinding::Lexical => Some((None, true)),
+        _ => None,
+    }
+}
+
+/// Whether the lane activates `target` in place for a call of `argc` arguments.
+fn activates_in_lane(vm: &Vm, target: ScriptCallTarget, argc: u16) -> bool {
+    target.admission.current(vm.lane_stack.admission)
+        && target.entry.activates()
+        && !target.view.is_null()
+        && argc <= target.params
+}
+
+/// The `compiled::DirectCallee` of `target` at `pc` of `view`, once the lane activates it: its pinned method and body,
+/// its captures' storage and its bound closure words, with the receiver binding `(sloppy, lexical)`.
+fn admitted_callee(
     view: &LaneView,
     function: u32,
     pc: usize,
-    argc: u16,
     target: ScriptCallTarget,
-) -> Option<crate::compiled::DirectCallee> {
-    // Only BaseJIT's direct row binds an arrow's `this`; an arrow that never reads it calls as strict.
-    let (sloppy, lexical) = match target.this_binding {
-        ThisBinding::Sloppy => (Some(vm.realm.globals), false),
-        ThisBinding::Strict => (None, false),
-        ThisBinding::Lexical => (None, true),
-        _ => return None,
-    };
-    (target.admission.current(vm.lane_stack.admission)
-        && target.entry.activates()
-        && !target.view.is_null()
-        && argc <= target.params)
-        .then_some(())?;
+    (sloppy, lexical): (Option<Value>, bool),
+) -> crate::compiled::DirectCallee {
     // SAFETY: a resolved target's view outlives its program.
     let view_of = unsafe { &*target.view };
     let (method, body) = view_of.pinned_callee(target.function == function);
@@ -330,7 +372,8 @@ pub(crate) fn direct_callee_in_lane(
         ))
     }
     .unwrap_or((std::ptr::null(), 0));
-    Some(crate::compiled::DirectCallee {
+    let stores = capture_stores(target.capture).is_some();
+    crate::compiled::DirectCallee {
         target,
         method,
         body,
@@ -343,17 +386,28 @@ pub(crate) fn direct_callee_in_lane(
         lexical,
         capture_values,
         capture_len,
-        capture_stores: capture_stores(target.capture).is_some(),
+        capture_stores: stores,
         forwarder: None,
         bound: quench_runtime::vm::engine_types::BoundClosure::new(
             target.callee.to_bits(),
-            crate::compiled::entry_cell::capture_word(
-                capture_values,
-                capture_len,
-                capture_stores(target.capture).is_some(),
-            ),
+            crate::compiled::entry_cell::capture_word(capture_values, capture_len, stores),
         ),
-    })
+    }
+}
+
+/// The `compiled::DirectCallee` of `target`, the callee the call at `pc` of `view` passes
+/// `argc` arguments, where the lane would activate it in place.
+pub(crate) fn direct_callee_in_lane(
+    vm: &Vm,
+    view: &LaneView,
+    function: u32,
+    pc: usize,
+    argc: u16,
+    target: ScriptCallTarget,
+) -> Option<crate::compiled::DirectCallee> {
+    let binding = this_binding_of(vm, target)?;
+    activates_in_lane(vm, target, argc)
+        .then(|| admitted_callee(view, function, pc, target, binding))
 }
 
 /// The most closures one region's records rebind to (`rebind_region_call`): past it the site's calls keep the
@@ -381,50 +435,79 @@ pub(crate) unsafe fn rebind_region_call(
         return;
     };
     let site = ip.addr() as u64;
-    let Some(record) = calls
-        .records
-        .iter()
-        .find(|record| record.call == site && record.callee != 0)
-    else {
+    let Some(record) = rebindable_record(calls, site, target) else {
         return;
     };
-    if record.callee == target.callee.to_bits()
-        || record.packed & u64::from(u32::MAX) != u64::from(target.function)
-    {
-        return;
-    }
     let mut rebound = calls.rebound.borrow_mut();
     if rebound.len() >= REGION_REBINDS {
         return;
     }
-    // SAFETY: the context's decoded site is the call being made.
-    let Some((_, function, pc, _)) = (unsafe { (*cx).body_site }) else {
+    let Some(direct) = fresh_region_callee(cx, vm, argc, target, site, record.cell) else {
         return;
     };
-    let Some(view) = (unsafe { &*(*cx).views })
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
-    else {
-        return;
-    };
-    let Some(mut direct) = direct_callee_in_lane(vm, view, function, pc as usize, argc, *target)
-    else {
-        return;
-    };
-    if direct.call as u64 != site || direct.cell as u64 != record.cell {
-        return;
-    }
-    (direct.method, direct.body) = (None, None);
     rebound.push(Box::new(direct));
     let Some(direct) = rebound.last() else { return };
+    // SAFETY: `direct` is boxed in the region's `rebound`, and `record` is the region's, named by its code.
+    unsafe { point_record_at(record, direct) };
+}
+
+/// The region's record of the call at `site` that rebinds to `target`: one that names another closure of the function
+/// the record was planned for.
+fn rebindable_record<'a>(
+    calls: &'a quench_runtime::vm::engine_types::CallCode,
+    site: u64,
+    target: &ScriptCallTarget,
+) -> Option<&'a quench_bjit::call_record::CallRecord> {
+    let record = calls
+        .records
+        .iter()
+        .map(Box::as_ref)
+        .find(|record| record.call == site && record.callee != 0)?;
+    (record.callee != target.callee.to_bits()
+        && record.packed & u64::from(u32::MAX) == u64::from(target.function))
+    .then_some(record)
+}
+
+/// The callee the running call (`cx`'s decoded site) makes to `target`, boxed for the region's `rebound` where it calls
+/// the way the record at `site` of `cell` does: the same call site and cell.
+fn fresh_region_callee(
+    cx: *mut quench_runtime::vm::engine_types::LaneContext,
+    vm: &Vm,
+    argc: u16,
+    target: &ScriptCallTarget,
+    site: u64,
+    cell: u64,
+) -> Option<crate::compiled::DirectCallee> {
+    // SAFETY: the context's decoded site is the call being made.
+    let (_, function, pc, _) = unsafe { (*cx).body_site }?;
+    let view = (unsafe { &*(*cx).views })
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
+    let mut direct = direct_callee_in_lane(vm, view, function, pc as usize, argc, *target)?;
+    if direct.call as u64 != site || direct.cell as u64 != cell {
+        return None;
+    }
+    (direct.method, direct.body) = (None, None);
+    Some(direct)
+}
+
+/// Points the region's `record` at the rebound callee `direct`: its run-time words become the callee's identity,
+/// captures, receiver binding, context words and descriptor, which its code reads from now on.
+///
+/// # Safety
+/// `record` is the running region's, read in place by its code on this thread, none of which runs while this helper
+/// does; `direct` is boxed in the region's `rebound`, which keeps its descriptor for the code's life.
+unsafe fn point_record_at(
+    record: &quench_bjit::call_record::CallRecord,
+    direct: &crate::compiled::DirectCallee,
+) {
     let (env, capture) = direct.target.context_words();
-    let words = std::ptr::from_ref(&**record).cast_mut();
-    // SAFETY: the record is the region's, read in place by its code on this thread, none of which runs while
-    // its helper does; the descriptor is boxed in `rebound`, which keeps it for the code's life.
+    let words = std::ptr::from_ref(record).cast_mut();
+    // SAFETY: the contract above: the record's words are written in place, and no other code reads them meanwhile.
     unsafe {
         (*words).captures = direct.capture_word();
         (*words).global_this = direct.sloppy.map_or(0, Value::to_bits);
-        (*words).descriptor = std::ptr::from_ref(&**direct) as u64;
+        (*words).descriptor = std::ptr::from_ref(direct) as u64;
         (*words).env = env;
         (*words).capture = capture;
         (*words).callee = direct.callee.to_bits();

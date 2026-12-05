@@ -59,9 +59,18 @@ impl PendingOsrRegion {
             std::task::Poll::Ready(Some(Some(lowered))) => lowered,
             std::task::Poll::Ready(_) => return Ok(OsrCompile::Failed),
         };
-        let LoopLowered { plan, stable, roots, clif, rows, code } = lowered;
+        let LoopLowered {
+            plan,
+            stable,
+            roots,
+            clif,
+            rows,
+            code,
+        } = lowered;
         let (mut facts, programs) = vm.fact_watch();
-        let Ok(code) = code else { return Ok(OsrCompile::Failed) };
+        let Ok(code) = code else {
+            return Ok(OsrCompile::Failed);
+        };
         let Some(calls) = plan_calls(&mut self, plan, (stable, roots), &mut facts, programs) else {
             return Ok(OsrCompile::Stale);
         };
@@ -98,7 +107,10 @@ fn plan_calls(
     pending.facts.calls = LaneDependencies::of(std::iter::empty(), &calls.direct);
     facts.hold_roots(&pending.watch, pending.facts.roots.clone());
     let watch: Rc<dyn quench_runtime::code_dependencies::DependentCode> = pending.watch.clone();
-    (pending.facts.calls.subscribe(&pending.facts.stable, &watch, facts)
+    (pending
+        .facts
+        .calls
+        .subscribe(&pending.facts.stable, &watch, facts)
         && programs.subscribe_root_constants(&pending.facts.root_programs(), &watch))
     .then_some(calls)
 }

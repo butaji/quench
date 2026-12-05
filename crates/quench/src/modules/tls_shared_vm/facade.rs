@@ -76,29 +76,35 @@ fn install_context_methods(
             crate::host::shared_vm::marked_operation!("tlsContextGetMaxProto"),
         ),
     ];
+    for (name, operation) in native {
+        let function = context.host_function(operation.id())?;
+        install_context_method(context, prototype, name, function)?;
+    }
     let engine_methods = ["setClientCertEngine", "setEngineKey"];
     let configured = super::configuration::METHODS.iter().filter(|name| {
         super::super::crypto_engine_shared_vm::SUPPORTED || !engine_methods.contains(*name)
     });
-    let methods = native
-        .into_iter()
-        .map(|(name, operation)| (name, Some(operation)))
-        .chain(configured.map(|name| (*name, None)));
-    for (name, operation) in methods {
-        let function = match operation {
-            Some(operation) => context.host_function(operation.id())?,
-            None => {
-                let action = context.string_rooted(name);
-                context.host_function_with_data(
-                    crate::host::shared_vm::operation!("tlsContextConfigure"),
-                    action,
-                )?
-            }
-        };
-        name_function(context, function, name)?;
-        let key = context.string_rooted(name);
-        context.define_data_property_rooted(prototype, key, function, true, true, true)?;
+    for name in configured {
+        let action = context.string_rooted(name);
+        let function = context.host_function_with_data(
+            crate::host::shared_vm::operation!("tlsContextConfigure"),
+            action,
+        )?;
+        install_context_method(context, prototype, name, function)?;
     }
+    Ok(())
+}
+
+/// Names `function` after `name` and defines it as a writable, configurable method on `prototype`.
+fn install_context_method(
+    context: &mut NativeContext<'_>,
+    prototype: RootId,
+    name: &str,
+    function: RootId,
+) -> Result<(), RootedError> {
+    name_function(context, function, name)?;
+    let key = context.string_rooted(name);
+    context.define_data_property_rooted(prototype, key, function, true, true, true)?;
     Ok(())
 }
 fn protocol_json(context: &mut NativeContext<'_>, value: RootId) -> Result<String, RootedError> {
