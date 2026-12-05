@@ -848,7 +848,7 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         // A closure's prototype: its own, or the class's whose prototype replaced it (`heap::Facts::prototype`).
         (Val::Closure(class), Some("prototype")) => Val::Prototype(cx.facts.prototype(class)),
         // A text the build holds: its length in UTF-16 code units, Static.
-        (Val::Text(text), Some("length")) => Val::Int(IntRange::singleton(text.encode_utf16().count() as i64)),
+        (Val::Text(text), Some("length")) => Val::Int(IntRange::singleton(text.get().encode_utf16().count() as i64)),
         // A closure's own field: the kind its stores joined (`heap::Facts::statics`); else `call` of
         // `Function.prototype`, which no program writes; else a method the program stored on `Object.prototype`
         // (the next link of `Function.prototype`'s chain); nothing before any store.
@@ -934,7 +934,7 @@ fn element(
     // A `Below` index proves the read in bounds only of its own array (`bounded`); of any other it is the int32 it is.
     let key = super::kinds::index_kind(operand(cx, state, instruction.operand_c())?);
     if let Val::Arrays(sites) = &base {
-        return union_element(cx, sites, key);
+        return union_element(cx, &sites.get(), key);
     }
     // An index the relations bound below the literal's length reads one of its values, as a `Below` index does.
     let array = instruction.register_b();
@@ -1439,8 +1439,8 @@ fn binary(
 /// The parts `value`, the `+` at `pc`'s operand `side` (0 left, 1 right), adds to its string.
 fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
     Ok(match value {
-        Val::Text(text) => vec![Piece::Text(text)],
-        Val::Concat(pieces) => pieces.to_vec(),
+        Val::Text(text) => vec![Piece::Text(text.get())],
+        Val::Concat(pieces) => pieces.get().to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
         Val::Int(_)
         | Val::Number
@@ -1515,7 +1515,7 @@ pub(super) fn call(
         // One of a closure set: each function's call, the join of what they return.
         Val::Closures(functions, false) => {
             let mut returns = Val::Unset;
-            for function in functions.iter().copied() {
+            for function in functions.get().iter().copied() {
                 let this = if reads_this(cx, function) {
                     register(state, instruction.register_c())?
                 } else {
@@ -1601,7 +1601,7 @@ pub(super) fn call(
                     _ => None,
                 };
                 let unit = index
-                    .and_then(|index| text.encode_utf16().nth(index))
+                    .and_then(|index| text.get().encode_utf16().nth(index))
                     .ok_or_else(|| format!("charCodeAt of {text:?} at {:?}", arguments.first()))?;
                 Ok(Val::Int(IntRange::singleton(i32::from(unit))))
             }

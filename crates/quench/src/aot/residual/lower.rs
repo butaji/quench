@@ -393,7 +393,7 @@ impl Variables {
     pub(super) fn header(&self, kind: &Val) -> bool {
         match kind {
             Val::Array(function, pc) => self.grown.contains(&(*function, *pc)),
-            Val::Arrays(sites) => sites.iter().all(|site| self.grown.contains(site)),
+            Val::Arrays(sites) => sites.get().iter().all(|site| self.grown.contains(site)),
             _ => false,
         }
     }

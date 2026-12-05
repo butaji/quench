@@ -3,6 +3,7 @@
 //! dynamic edge value (an argument's bytes). Solved forward per function, then across
 //! functions until call sites and returns agree. An instruction outside the forms below
 //! makes the program not residual, and the compile keeps its engine image.
+use super::held::{Held, Ids};
 use super::trails::{self, LeTable};
 use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
@@ -55,7 +56,7 @@ pub(super) fn index_kind(kind: Val) -> Val {
 }
 
 /// A register's value at one instruction, ordered by `join`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Val {
     /// No path has defined it yet.
     Unset,
@@ -76,7 +77,7 @@ pub(super) enum Val {
     /// Integral already, its element read tests the key by one conversion and the length's unsigned compare
     /// (`closed_code::integer_index`), with no integrality test.
     Integer(IntRange),
-    Text(Rc<str>),
+    Text(Held<str>),
     Closure(u32),
     Process,
     /// The intrinsic `Math` the global `Math` names: a binding the closed program never writes (a global write is
@@ -109,7 +110,7 @@ pub(super) enum Val {
     /// prototype): its call of a text the build holds at an index it holds is the code unit, Static (`ops::call`).
     CharCodeAt,
     /// A string built of texts and values captured where it was built.
-    Concat(Rc<[Piece]>),
+    Concat(Held<[Piece]>),
     Null,
     /// An error a `new Error(message)` (or `TypeError`, `RangeError`) built, or the TypeError a null object's field
     /// read raises: a pointer to its record, its class word and its message's bytes and length (`unwind::ERROR_WORDS`).
@@ -145,7 +146,7 @@ pub(super) enum Val {
     /// Growing arrays of two or more sites (sorted) that reach one place: a pointer to one of their records. Their
     /// records share one layout (`heap::GROWN_WORDS`), and their values are one join, which `union::link_arrays` keeps
     /// the same at every member, so an element read or store through the union is one place of one representation.
-    Arrays(Rc<[(u32, u32)]>),
+    Arrays(Held<[(u32, u32)]>),
     /// The int32 residue (modulo 2^32) of an integer in this range (within `IntRange::EXACT`, so its
     /// binary64 is exact): an integer operation whose every use applies ToInt32 (`aot_facts::truncated`),
     /// computed wrapping. No other instruction reads it.
@@ -154,7 +155,7 @@ pub(super) enum Val {
     /// (`union::tagged`). Where the flag says so it may also be `null` or `undefined`, the words 0 and
     /// `register_emit::UNDEFINED_WORD` on the first page: only what reads them alike reads it (a field or a method,
     /// whose fault is the TypeError; truthiness; a loose test against `null`; a copy), as for `Nullish`.
-    Union(Rc<[u32]>, bool),
+    Union(Held<[u32]>, bool),
     /// Method `atom` read from a `Union`: the closure is the receiver's class's, which the call
     /// picks by the class word (`union::targets`).
     Method(u32),
@@ -186,7 +187,7 @@ pub(super) enum Val {
     /// One of two or more closures (sorted functions), or of one closure or `null` where the flag says it may be
     /// `null`: a word holding the closure's record address (0 for one with none) tagged in its low bits with the
     /// function's tag (`Analysis::closure_tag`), or 0 for `null`. A call picks its function by the tag.
-    Closures(Rc<[u32]>, bool),
+    Closures(Held<[u32]>, bool),
     /// A boolean the build knows: a test its operand's kind decides (`typeof` of a value the build holds whole).
     Bool(bool),
     /// A string the build does not hold whole (paths that disagree on which text it is): a pointer to its length word,
@@ -529,7 +530,7 @@ impl Val {
             | Self::Log
             | Self::Argv
             | Self::Closures(_, false) => Some(true),
-            Self::Text(text) => Some(!text.is_empty()),
+            Self::Text(text) => Some(!text.get().is_empty()),
             Self::Int(range) if range.min == 0 && range.max == 0 => Some(false),
             Self::Int(range) if range.min > 0 || range.max < 0 => Some(true),
             _ => None,
@@ -568,42 +569,38 @@ impl Val {
     pub(super) fn array_sites(&self) -> Option<Vec<(u32, u32)>> {
         match self {
             Self::Array(function, pc) => Some(vec![(*function, *pc)]),
-            Self::Arrays(sites) => Some(sites.to_vec()),
+            Self::Arrays(sites) => Some(sites.get().to_vec()),
             _ => None,
         }
     }
 
-    pub(super) fn objects(&self) -> Option<&[u32]> {
+    pub(super) fn objects(&self) -> Option<Ids> {
         match self {
-            Self::Object(class) => Some(std::slice::from_ref(class)),
-            Self::Union(classes, false) => Some(classes),
+            Self::Object(class) => Some(Ids::One([*class])),
+            Self::Union(classes, false) => Some(Ids::Held(classes.get())),
             _ => None,
         }
     }
 
     /// The classes an object kind may be of, and whether it may also be `null` or `undefined`: `null`, `undefined`
     /// and a maybe-absent object's absence are of none.
-    pub(super) fn nullable_objects(&self) -> Option<(&[u32], bool)> {
+    pub(super) fn nullable_objects(&self) -> Option<(Ids, bool)> {
         match self {
-            Self::Object(class) => Some((std::slice::from_ref(class), false)),
-            Self::Ref(class) | Self::Nullish(Some(class)) => {
-                Some((std::slice::from_ref(class), true))
-            }
-            Self::Union(classes, nullable) => Some((classes, *nullable)),
-            Self::Null | Self::Undefined | Self::Nullish(None) => Some((&[], true)),
+            Self::Object(class) => Some((Ids::One([*class]), false)),
+            Self::Ref(class) | Self::Nullish(Some(class)) => Some((Ids::One([*class]), true)),
+            Self::Union(classes, nullable) => Some((Ids::Held(classes.get()), *nullable)),
+            Self::Null | Self::Undefined | Self::Nullish(None) => Some((Ids::Empty, true)),
             _ => None,
         }
     }
 
     /// The functions a closure kind may be, and whether it may be absent: `null` or `undefined` itself is none, and
     /// is absent (a closure set's word 0 holds either, as `nullable_objects` reads both alike).
-    pub(super) fn closures(&self) -> Option<(&[u32], bool)> {
+    pub(super) fn closures(&self) -> Option<(Ids, bool)> {
         match self {
-            Self::Closure(function) | Self::Bound(function) => {
-                Some((std::slice::from_ref(function), false))
-            }
-            Self::Closures(functions, absent) => Some((functions, *absent)),
-            Self::Null | Self::Undefined | Self::Nullish(None) => Some((&[], true)),
+            Self::Closure(function) | Self::Bound(function) => Some((Ids::One([*function]), false)),
+            Self::Closures(functions, absent) => Some((Ids::Held(functions.get()), *absent)),
+            Self::Null | Self::Undefined | Self::Nullish(None) => Some((Ids::Empty, true)),
             _ => None,
         }
     }
@@ -665,13 +662,13 @@ impl Val {
                 sites.dedup();
                 match sites.as_slice() {
                     [site] => Self::Array(site.0, site.1),
-                    _ => Self::Arrays(Rc::from(sites)),
+                    _ => Self::Arrays(sites.into()),
                 }
             }
             // Concatenations of one shape stay one, their captures joined; strings that differ otherwise, or one the
             // build does not hold whole, are one word, its pointer.
             (left, right) if left.string() && right.string() => match (left, right) {
-                (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => match concat(a, b) {
+                (Self::Concat(a), Self::Concat(b)) if a.get().len() == b.get().len() => match concat(&a.get(), &b.get()) {
                     Self::Top => Self::Str,
                     joined => joined,
                 },
@@ -693,12 +690,12 @@ impl Val {
             // Intervals join as their hull: a Number bounded by both (an int32 bounds as its own value).
             (left, right) if let Some(joined) = super::reals::hull(left, right) => joined,
             (left, right) => match (left.objects(), right.objects(), left.rank(), right.rank()) {
-                (Some(a), Some(b), ..) => super::union::union(a, b),
+                (Some(a), Some(b), ..) => super::union::union(&a, &b),
                 (_, _, Some(a), Some(b)) => Self::of_rank(a.max(b)),
                 // Objects of classes that differ, where either may be absent: a union that may be `null` or `undefined`.
                 _ => match (left.nullable_objects(), right.nullable_objects()) {
                     (Some((a, x)), Some((b, y))) if !a.is_empty() || !b.is_empty() => {
-                        super::union::nullable(a, b, x || y)
+                        super::union::nullable(&a, &b, x || y)
                     }
                     _ => Self::Top,
                 },
@@ -782,10 +779,10 @@ const MOST_CLOSURES: usize = 7;
 /// either may be; `Top` past `MOST_CLOSURES`.
 fn closures(left: &Val, right: &Val) -> Val {
     let ((a, a_null), (b, b_null)) = (
-        left.closures().unwrap_or((&[], false)),
-        right.closures().unwrap_or((&[], false)),
+        left.closures().unwrap_or((Ids::Empty, false)),
+        right.closures().unwrap_or((Ids::Empty, false)),
     );
-    let mut functions: Vec<u32> = a.iter().chain(b).copied().collect();
+    let mut functions: Vec<u32> = a.iter().chain(b.iter()).copied().collect();
     functions.sort_unstable();
     functions.dedup();
     if functions.len() > MOST_CLOSURES {
@@ -971,7 +968,7 @@ pub(super) fn called(
         Val::Closure(function) | Val::Bound(function) | Val::Invoke(function) | Val::Apply(function) => {
             Some(vec![*function])
         }
-        Val::Closures(functions, _) => Some(functions.to_vec()),
+        Val::Closures(functions, _) => Some(functions.get().to_vec()),
         Val::Method(atom) => super::union::targets(cx, state, pc, instruction, *atom)
             .ok()
             .map(|targets| super::union::callees(&targets)),
@@ -1003,7 +1000,7 @@ fn closure_sets(
     let mut sets: Vec<(Vec<u32>, bool)> = Vec::new();
     let mut add = |kind: &Val| {
         if let Val::Closures(members, absent) = kind {
-            sets.push((members.to_vec(), *absent));
+            sets.push((members.get().to_vec(), *absent));
         }
     };
     for known in functions.iter().flatten() {
@@ -1932,7 +1929,7 @@ fn solve(
         .flatten()
         .flatten()
         .filter_map(|kind| match kind {
-            Val::Arrays(sites) => Some(Rc::clone(sites)),
+            Val::Arrays(sites) => Some(sites.get()),
             _ => None,
         })
         .collect();
@@ -2051,7 +2048,7 @@ pub(super) fn constant(program: &ResidualProgram, index: usize) -> Val {
             *number,
             *number == 0.0 && number.is_sign_negative(),
         ),
-        Some(Constant::String(text)) => Val::Text(text.clone()),
+        Some(Constant::String(text)) => Val::Text(text.clone().into()),
         Some(Constant::Undefined) => Val::Undefined,
         Some(Constant::Null) => Val::Null,
         Some(Constant::Boolean(value)) => Val::Bool(*value),

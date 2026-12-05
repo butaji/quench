@@ -91,7 +91,7 @@ fn length_known(module: &Module<'_>, kind: &Val) -> bool {
             facts.grown(site).is_some()
                 || heap::literal_length(&module.analysis.bodies, facts, site).is_some()
         }
-        Val::Arrays(sites) => sites.iter().all(|site| facts.grown(*site).is_some()),
+        Val::Arrays(sites) => sites.get().iter().all(|site| facts.grown(*site).is_some()),
         _ => false,
     }
 }
