@@ -282,7 +282,13 @@ impl Vm {
         let function_links = self.function_links_answer(atom);
         let cache = Self::inherited_field_entry(object.shape(), atom, function_links);
         let absence_cacheable = self.inherited_absence_cacheable(object, shape_holds_own, atom);
-        self.walk_inherited_field(object.proto(), cache, absence_cacheable, atom, function_links)
+        self.walk_inherited_field(
+            object.proto(),
+            cache,
+            absence_cacheable,
+            atom,
+            function_links,
+        )
     }
 
     /// The walk of `inherited_field` from `first` up the receiver's prototype chain, recording

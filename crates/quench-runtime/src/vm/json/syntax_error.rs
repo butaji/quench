@@ -34,7 +34,10 @@ pub(super) enum JsonSyntax {
 /// The message of each syntax error V8 reports with its position, which follows the message.
 /// `Unexpected` has none: its message follows from the unit (`json_syntax_message`).
 const POSITIONED_MESSAGES: [(JsonSyntax, &str); 13] = [
-    (JsonSyntax::UnterminatedString, "Unterminated string in JSON"),
+    (
+        JsonSyntax::UnterminatedString,
+        "Unterminated string in JSON",
+    ),
     (
         JsonSyntax::ExpectedPropertyNameOrBrace,
         "Expected property name or '}' in JSON",
@@ -51,7 +54,10 @@ const POSITIONED_MESSAGES: [(JsonSyntax, &str); 13] = [
         JsonSyntax::ExpectedDoubleQuotedPropertyName,
         "Expected double-quoted property name in JSON",
     ),
-    (JsonSyntax::ExpectedColon, "Expected ':' after property name in JSON"),
+    (
+        JsonSyntax::ExpectedColon,
+        "Expected ':' after property name in JSON",
+    ),
     (
         JsonSyntax::ExponentMissingNumber,
         "Exponent part is missing a number in JSON",

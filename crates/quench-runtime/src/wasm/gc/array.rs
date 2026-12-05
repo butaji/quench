@@ -4,6 +4,49 @@
 use super::*;
 use crate::staged::wasm_gc::ArrayConstruction;
 
+/// The kind, whether it constructs, the array type and the segment of a segment initializer.
+fn segment_initializer(operator: &Operator<'_>) -> Option<(ArraySegmentKind, bool, u32, u32)> {
+    match *operator {
+        Operator::ArrayNewData {
+            array_type_index,
+            array_data_index,
+        } => Some((
+            ArraySegmentKind::Data,
+            true,
+            array_type_index,
+            array_data_index,
+        )),
+        Operator::ArrayNewElem {
+            array_type_index,
+            array_elem_index,
+        } => Some((
+            ArraySegmentKind::Element,
+            true,
+            array_type_index,
+            array_elem_index,
+        )),
+        Operator::ArrayInitData {
+            array_type_index,
+            array_data_index,
+        } => Some((
+            ArraySegmentKind::Data,
+            false,
+            array_type_index,
+            array_data_index,
+        )),
+        Operator::ArrayInitElem {
+            array_type_index,
+            array_elem_index,
+        } => Some((
+            ArraySegmentKind::Element,
+            false,
+            array_type_index,
+            array_elem_index,
+        )),
+        _ => None,
+    }
+}
+
 impl Lowering<'_> {
     /// `array.get`, `array.get_s`, `array.get_u` and `array.set`.
     pub(super) fn array_element(
@@ -59,9 +102,7 @@ impl Lowering<'_> {
             a,
             b,
             c,
-            GcField::new(0, element_type)
-                .expect("index 0 fits")
-                .tag(),
+            GcField::new(0, element_type).expect("index 0 fits").tag(),
         )
     }
 
@@ -70,24 +111,8 @@ impl Lowering<'_> {
         &mut self,
         operator: &Operator<'_>,
     ) -> Result<bool, Diagnostic> {
-        let (kind, construct, index, segment) = match *operator {
-            Operator::ArrayNewData {
-                array_type_index,
-                array_data_index,
-            } => (ArraySegmentKind::Data, true, array_type_index, array_data_index),
-            Operator::ArrayNewElem {
-                array_type_index,
-                array_elem_index,
-            } => (ArraySegmentKind::Element, true, array_type_index, array_elem_index),
-            Operator::ArrayInitData {
-                array_type_index,
-                array_data_index,
-            } => (ArraySegmentKind::Data, false, array_type_index, array_data_index),
-            Operator::ArrayInitElem {
-                array_type_index,
-                array_elem_index,
-            } => (ArraySegmentKind::Element, false, array_type_index, array_elem_index),
-            _ => return Ok(false),
+        let Some((kind, construct, index, segment)) = segment_initializer(operator) else {
+            return Ok(false);
         };
         self.array_segment(kind, construct, index, segment)?;
         Ok(true)
@@ -113,11 +138,9 @@ impl Lowering<'_> {
             Operator::ArrayNewFixed {
                 array_type_index,
                 array_size,
-            } => self.array_constructor(
-                ArrayConstruction::Fixed,
-                array_type_index,
-                Some(array_size),
-            ),
+            } => {
+                self.array_constructor(ArrayConstruction::Fixed, array_type_index, Some(array_size))
+            }
             Operator::ArrayLen => self.array_len(),
             _ => return Ok(false),
         };
@@ -285,33 +308,56 @@ impl Lowering<'_> {
         let count = self.pop()?;
         let input = self.pop()?;
         if construct {
-            // Offset/count are existing contiguous stack slots; append the rooted segment binding.
-            self.depth = count + 1;
-            self.instance_binding(usize::from(slot))?;
-            self.depth = input;
-            let result = self.push()?;
-            self.emit(
-                GcStep::ArraySegment { kind, init: false }.op(),
-                result,
-                input,
-                ArraySegmentInput::COUNT,
-                index,
-            )?;
+            self.emit_array_new_segment(kind, index, slot, count, input)
         } else {
-            let output = self.pop()?;
-            let array = self.pop()?;
-            let depth = self.depth;
-            self.depth = count + 1;
-            let segment = self.instance_binding(usize::from(slot))?;
-            self.emit(
-                GcStep::ArraySegment { kind, init: true }.op(),
-                array,
-                segment,
-                count,
-                crate::bytecode::ImmediateLayout::register_pair_immediate(output, input),
-            )?;
-            self.depth = depth;
+            self.emit_array_init_segment(kind, slot, count, input)
         }
+    }
+
+    /// `array.new_data` and `array.new_elem`: the offset and count are the stack slots below the
+    /// result, and the segment binding is appended after them.
+    fn emit_array_new_segment(
+        &mut self,
+        kind: ArraySegmentKind,
+        index: u32,
+        slot: u16,
+        count: Register,
+        input: Register,
+    ) -> Result<(), Diagnostic> {
+        self.depth = count + 1;
+        self.instance_binding(usize::from(slot))?;
+        self.depth = input;
+        let result = self.push()?;
+        self.emit(
+            GcStep::ArraySegment { kind, init: false }.op(),
+            result,
+            input,
+            ArraySegmentInput::COUNT,
+            index,
+        )
+    }
+
+    /// `array.init_data` and `array.init_elem`: the segment is copied into the array below it.
+    fn emit_array_init_segment(
+        &mut self,
+        kind: ArraySegmentKind,
+        slot: u16,
+        count: Register,
+        input: Register,
+    ) -> Result<(), Diagnostic> {
+        let output = self.pop()?;
+        let array = self.pop()?;
+        let depth = self.depth;
+        self.depth = count + 1;
+        let segment = self.instance_binding(usize::from(slot))?;
+        self.emit(
+            GcStep::ArraySegment { kind, init: true }.op(),
+            array,
+            segment,
+            count,
+            crate::bytecode::ImmediateLayout::register_pair_immediate(output, input),
+        )?;
+        self.depth = depth;
         Ok(())
     }
 

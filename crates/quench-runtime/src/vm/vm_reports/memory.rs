@@ -129,8 +129,15 @@ impl Vm {
 
     /// The first piece of the memory line: the heap's slots, properties and elements.
     fn write_heap_memory(&self, phase: &str, cell_counts: &[usize; CellKind::COUNT]) {
-        let (slots, slot_bytes, free_bytes, cell_bytes, property_values, property_capacity, property_free) =
-            self.heap.memory_stats();
+        let (
+            slots,
+            slot_bytes,
+            free_bytes,
+            cell_bytes,
+            property_values,
+            property_capacity,
+            property_free,
+        ) = self.heap.memory_stats();
         let (live_property_values, live_property_capacity) = self.heap.live_property_stats();
         let (
             inline_property_values,

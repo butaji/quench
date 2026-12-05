@@ -19,7 +19,6 @@ impl Vm {
         target_kind: TypedArrayKind,
         length: usize,
     ) -> bool {
-        let target_width = target_kind.width();
         let Some(source) =
             self.copy_source_run(source_buffer, source_offset, length, source_kind.width())
         else {
@@ -34,7 +33,7 @@ impl Vm {
             return false;
         };
         let target_end = length
-            .checked_mul(target_width)
+            .checked_mul(target_kind.width())
             .and_then(|bytes| bytes.checked_add(target_offset));
         let Some(target_end) = target_end.filter(|end| *end <= bytes.len()) else {
             return false;

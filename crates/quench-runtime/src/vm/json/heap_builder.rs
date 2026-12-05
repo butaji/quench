@@ -214,7 +214,7 @@ impl<'v> JsonHeapBuilder<'v> {
         let text = self.vm.atom_name(atom);
         if text
             .bytes()
-            .all(|byte| byte.is_ascii() && !STRING_RUN_ENDS[usize::from(byte)])
+            .all(|byte| byte.is_ascii() && !STRING_RUN_ENDS.contains(usize::from(byte)))
         {
             let start = self.cache.key_bytes.len() as u32;
             self.cache.key_bytes.extend_from_slice(text.as_bytes());

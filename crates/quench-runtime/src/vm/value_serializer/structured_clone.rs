@@ -93,7 +93,11 @@ impl Vm {
 
     /// `#<Name>` for an object still using `Object.prototype.toString`, when its constructor
     /// has a name.
-    fn constructor_description(&mut self, value: Value, to_string: Option<Value>) -> Option<String> {
+    fn constructor_description(
+        &mut self,
+        value: Value,
+        to_string: Option<Value>,
+    ) -> Option<String> {
         if !native_function_is(self, to_string, Native::ObjectPrototypeToString) {
             return None;
         }

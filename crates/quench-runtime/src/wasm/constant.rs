@@ -247,15 +247,11 @@ where
     let fields = owner.struct_fields(index).ok_or_else(|| {
         Diagnostic::unsupported(name, "invalid Wasm struct initializer declaration")
     })?;
-    let descriptor = if mode.described() {
-        Some(
-            stack
-                .pop()
-                .expect("validated: descriptor initializer operand"),
-        )
-    } else {
-        None
-    };
+    let descriptor = mode.described().then(|| {
+        stack
+            .pop()
+            .expect("validated: descriptor initializer operand")
+    });
     let base = stack
         .len()
         .checked_sub(if mode.defaulted() { 0 } else { fields.len() })

@@ -179,7 +179,14 @@ impl Vm {
             if let Some(source) = source_text {
                 self.json_set_source_context(context_root, source)?;
             }
-            self.json_call_reviver(p, reviver_root, holder_root, value_root, key_root, context_root)
+            self.json_call_reviver(
+                p,
+                reviver_root,
+                holder_root,
+                value_root,
+                key_root,
+                context_root,
+            )
         })();
         let held = [Some(holder_root), value_held, key_held, context_held];
         for root in held.into_iter().flatten() {

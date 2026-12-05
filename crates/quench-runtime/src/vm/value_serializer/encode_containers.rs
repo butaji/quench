@@ -436,7 +436,8 @@ impl Vm {
         for index in 0..length {
             // Writing earlier elements can run getters that change this array.
             let array = self.heap.root_value(array_root).unwrap();
-            result = self.wire_dense_element(program, serializer, hooks, output, array, index, doubles);
+            result =
+                self.wire_dense_element(program, serializer, hooks, output, array, index, doubles);
             if result.is_err() {
                 break;
             }

@@ -207,21 +207,32 @@ impl Lowering<'_> {
                 Diagnostic::unsupported(self.name, "unsupported Wasm struct declaration")
             })?;
         for field in fields {
-            if let wasmparser::StorageType::Val(ty) = field.element_type
-                && (self
-                    .signatures
-                    .declarations
-                    .callable_value_type(ty)
-                    .is_none()
-                    || mode.defaulted() && !ty.is_defaultable())
-            {
-                return Err(Diagnostic::unsupported(
-                    self.name,
-                    "unsupported Wasm struct field",
-                ));
-            }
+            self.check_constructed_field(field, mode.defaulted())?;
         }
         Ok(fields.len())
+    }
+
+    /// A field a constructor stores must have a value type the lowering can hold, and a
+    /// defaulted constructor needs a defaultable one.
+    fn check_constructed_field(
+        &self,
+        field: &FieldType,
+        defaulted: bool,
+    ) -> Result<(), Diagnostic> {
+        if let wasmparser::StorageType::Val(ty) = field.element_type
+            && (self
+                .signatures
+                .declarations
+                .callable_value_type(ty)
+                .is_none()
+                || defaulted && !ty.is_defaultable())
+        {
+            return Err(Diagnostic::unsupported(
+                self.name,
+                "unsupported Wasm struct field",
+            ));
+        }
+        Ok(())
     }
 
     fn struct_constructor(
@@ -236,14 +247,13 @@ impl Lowering<'_> {
         Ok(())
     }
 
-    /// Emits a live `struct.new`: a defaulted constructor takes no fields from the stack.
-    fn emit_struct_new(
-        &mut self,
-        index: u32,
+    /// The operand count of a live `struct.new`: its fields unless defaulted, plus the descriptor.
+    fn struct_inputs(
+        &self,
         mode: StructConstruction,
         field_count: usize,
-    ) -> Result<(), Diagnostic> {
-        let inputs = if mode.defaulted() {
+    ) -> Result<u16, Diagnostic> {
+        let fields = if mode.defaulted() {
             0
         } else {
             u16::try_from(field_count).map_err(|_| {
@@ -253,14 +263,24 @@ impl Lowering<'_> {
                 )
             })?
         };
-        let inputs = inputs
+        fields
             .checked_add(u16::from(mode.described()))
             .ok_or_else(|| {
                 Diagnostic::unsupported(
                     self.name,
                     "Wasm struct input window exceeds register layout",
                 )
-            })?;
+            })
+    }
+
+    /// Emits a live `struct.new` whose operands are the top `inputs` registers.
+    fn emit_struct_new(
+        &mut self,
+        index: u32,
+        mode: StructConstruction,
+        field_count: usize,
+    ) -> Result<(), Diagnostic> {
+        let inputs = self.struct_inputs(mode, field_count)?;
         let base = self
             .depth
             .checked_sub(inputs)

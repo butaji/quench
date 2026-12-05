@@ -12,7 +12,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Routed {
-        self.call_object_prototype_native(p, native, this, args)
+        self.call_object_prototype_route(p, native, this, args)
             .or_else(|| self.call_object_proto_accessor_native(p, native, this, args))
             .or_else(|| self.call_reflect_route(p, native, args))
             .or_else(|| self.call_json_global_native(p, native, args))
@@ -27,7 +27,7 @@ impl Vm {
     }
 
     /// The `Object.prototype` methods.
-    fn call_object_prototype_native(
+    fn call_object_prototype_route(
         &mut self,
         p: &ResidualProgram,
         native: Native,

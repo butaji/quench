@@ -93,15 +93,7 @@ impl Vm {
         target_start: usize,
         length: usize,
     ) -> Result<(), JsError> {
-        let Some(src) = self.copy_side(source) else {
-            unreachable!("typed copy source was validated");
-        };
-        let Some(dst) = self.copy_side(target) else {
-            unreachable!("typed copy target was validated");
-        };
-        if src.kind.is_bigint() != dst.kind.is_bigint() {
-            return Err(self.type_error(p, super::super::operations::MIXED_BIGINT_TYPES.into()));
-        }
+        let (src, dst) = self.copy_sides(p, source, target)?;
         let dst_start = dst.offset + target_start * dst.kind.width();
         if src.kind == dst.kind {
             let byte_length = length * src.kind.width();
@@ -125,6 +117,26 @@ impl Vm {
             src.buffer,
             dst.buffer,
         )
+    }
+
+    /// The two sides of a copy from the typed arrays `source` and `target`, which the caller validated;
+    /// a copy between BigInt and Number kinds is a TypeError.
+    fn copy_sides(
+        &mut self,
+        p: &ResidualProgram,
+        source: Value,
+        target: Value,
+    ) -> Result<(CopySide, CopySide), JsError> {
+        let Some(src) = self.copy_side(source) else {
+            unreachable!("typed copy source was validated");
+        };
+        let Some(dst) = self.copy_side(target) else {
+            unreachable!("typed copy target was validated");
+        };
+        if src.kind.is_bigint() != dst.kind.is_bigint() {
+            return Err(self.type_error(p, super::super::operations::MIXED_BIGINT_TYPES.into()));
+        }
+        Ok((src, dst))
     }
 
     /// The element kind, backing buffer and byte offset of the typed array `view`, `None` for any other value.

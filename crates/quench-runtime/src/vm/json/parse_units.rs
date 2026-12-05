@@ -69,7 +69,7 @@ impl JsonUnit for u8 {
     }
     #[inline(always)]
     fn ends_string_run(self) -> bool {
-        STRING_RUN_ENDS[usize::from(self)]
+        STRING_RUN_ENDS.contains(usize::from(self))
     }
     /// Sixteen bytes at a time where SSE2 is the baseline (`sse2_run_blocks`), with the tail
     /// as one padded block (`sse2_run_tail`); elsewhere a word at a time (`word_run_length`).
@@ -194,7 +194,7 @@ impl JsonUnit for Utf8Byte {
     }
     #[inline(always)]
     fn ends_string_run(self) -> bool {
-        STRING_RUN_ENDS[usize::from(self.0)]
+        STRING_RUN_ENDS.contains(usize::from(self.0))
     }
     #[inline(always)]
     fn string_run_length(units: &[Self]) -> Option<usize> {
@@ -255,7 +255,7 @@ impl JsonUnit for Latin1 {
     }
     #[inline(always)]
     fn ends_string_run(self) -> bool {
-        STRING_RUN_ENDS[usize::from(self.0)]
+        STRING_RUN_ENDS.contains(usize::from(self.0))
     }
     #[inline(always)]
     fn string_run_length(units: &[Self]) -> Option<usize> {
