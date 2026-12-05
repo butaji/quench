@@ -34,25 +34,7 @@ impl Vm {
         let frames_end = records.top_ptr().wrapping_add(frames).addr();
         // SAFETY: the values' capacity bounds the vector's own allocation.
         let values_end = unsafe { stack.values.as_mut_ptr().add(stack.values.capacity()) }.addr();
-        // Emitted pushes keep body_top at the total count between bindings. A record the general
-        // loop stepped may push an ordinary frame, which the lane's counter does not see (an image
-        // body steps records it cannot run), so the counter may trail the total; it never runs ahead of it.
-        debug_assert!(
-            stack.body_top.get() <= stack.activation_count(),
-            "body_top names at most the total frame count at binding"
-        );
-        stack.body_top.set(stack.activation_count());
-        stack.frames_below.set(stack.frames_below_plain());
-        // A binding that admits no direct-call frames admits no native headers either: a run with a
-        // pending activation (a cell body entered as the context's leaf, `enter_cell_body_in_lane`)
-        // has its caller still unmaterialized, and a header pushed over it would end above the
-        // activation the leaf becomes, with a stale caller (earley-boyer under --u-jit). Its calls
-        // take the helper row, which materializes the leaf first (`native_frames::in_innermost_frame`).
-        stack.plain_depth_limit.set(if frames != 0 {
-            stack.activation_limit.get().min(LANE_STACK_ACTIVATIONS)
-        } else {
-            0
-        });
+        bind_entry_counts(stack, frames);
         LaneStackEntry {
             frames_end,
             values_end,
@@ -76,4 +58,28 @@ impl Vm {
             native_table: stack.native_table.as_ptr().addr(),
         }
     }
+}
+
+/// Bind the frame counts a run's emitted pushes check, at entry: `body_top` at the total count, the
+/// plain frames below, and the plain depth limit the run admits (`frames`).
+fn bind_entry_counts(stack: &LaneStack, frames: usize) {
+    // Emitted pushes keep body_top at the total count between bindings. A record the general
+    // loop stepped may push an ordinary frame, which the lane's counter does not see (an image
+    // body steps records it cannot run), so the counter may trail the total; it never runs ahead of it.
+    debug_assert!(
+        stack.body_top.get() <= stack.activation_count(),
+        "body_top names at most the total frame count at binding"
+    );
+    stack.body_top.set(stack.activation_count());
+    stack.frames_below.set(stack.frames_below_plain());
+    // A binding that admits no direct-call frames admits no native headers either: a run with a
+    // pending activation (a cell body entered as the context's leaf, `enter_cell_body_in_lane`)
+    // has its caller still unmaterialized, and a header pushed over it would end above the
+    // activation the leaf becomes, with a stale caller (earley-boyer under --u-jit). Its calls
+    // take the helper row, which materializes the leaf first (`native_frames::in_innermost_frame`).
+    stack.plain_depth_limit.set(if frames != 0 {
+        stack.activation_limit.get().min(LANE_STACK_ACTIVATIONS)
+    } else {
+        0
+    });
 }

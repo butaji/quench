@@ -12,6 +12,13 @@ impl PreparedShape {
         if target.entry == CallEntry::Gathers || argc > usize::from(u16::MAX) {
             return None;
         }
+        Some(Self::admitted(caller, call, target, argc))
+    }
+
+    /// The shape of an activation `target` admits for `argc` values: the activation it makes, and
+    /// the header of a callback that keeps nothing.
+    #[inline]
+    fn admitted(caller: &LaneContext, call: Ip, target: &ScriptCallTarget, argc: usize) -> Self {
         let (params, registers) = (usize::from(target.params), usize::from(target.registers));
         let keeps = target.forwards() || argc > params && !target.drops_extra_arguments();
         let size = if keeps { registers + argc } else { registers };
@@ -32,9 +39,29 @@ impl PreparedShape {
             }),
         );
         let room = usize::from(target.room).max(fill_room::<ACTIVATION_FILL_BLOCK>(size));
-        // A callback that keeps nothing is pushed as a plain activation returning through the
-        // trampoline; one that keeps its values needs the record's `kept`.
-        let header = (!keeps).then(|| {
+        Self {
+            argc,
+            activation,
+            header: Self::header_of(caller, call, target, argc, keeps),
+            registers,
+            passed: argc.min(params),
+            keeps,
+            size,
+            room,
+        }
+    }
+
+    /// The header of a callback that keeps nothing: it is pushed as a plain activation returning
+    /// through the trampoline; one that keeps its values needs the record's `kept`.
+    fn header_of(
+        caller: &LaneContext,
+        call: Ip,
+        target: &ScriptCallTarget,
+        argc: usize,
+        keeps: bool,
+    ) -> Option<CallbackHeader> {
+        let params = usize::from(target.params);
+        (!keeps).then(|| {
             // SAFETY: the lane's VM, which outlives its context; the trampoline is the lane stack's.
             let (trampoline, result) = unsafe { (*caller.vm).lane_stack.callback_return.bind() };
             CallbackHeader {
@@ -51,16 +78,6 @@ impl PreparedShape {
                 call,
                 caller_registers: caller.registers,
             }
-        });
-        Some(Self {
-            argc,
-            activation,
-            header,
-            registers,
-            passed: argc.min(params),
-            keeps,
-            size,
-            room,
         })
     }
 }

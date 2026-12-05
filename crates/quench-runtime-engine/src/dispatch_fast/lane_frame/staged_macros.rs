@@ -1,7 +1,5 @@
 //! The staged row macros: `row_step`, the target run macros and `row_decode`.
 
-use super::*;
-
 /// `staged::step` of opcode `$op`'s row, compiled as only the part the row reaches
 /// (`staged::row_step`): each family is an `if const` branch, which rustc compiles only when taken.  // AUDIT(TOD-2539 #22) open work order (do it, then delete this comment; never delete it unfixed): Merge row_step and row_decode into one staged-row macro that reads Decoder once; delete the duplicate Decoder matches.
 macro_rules! row_step {

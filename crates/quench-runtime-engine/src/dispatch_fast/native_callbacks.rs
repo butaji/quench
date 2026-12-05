@@ -139,15 +139,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // SAFETY: handlers only return records of the active view.
         let pc = unsafe { record_pc(cx, exit) } as usize;
-        // The callback's frame runs in its own program, which the general loop
-        // finishes it in.
-        let code = if crosses {
-            self.programs
-                .residual(target.program())
-                .map_or(run.saved.code, std::ptr::from_ref)
-        } else {
-            run.saved.code
-        };
+        let code = self.callback_code(run, target, crosses);
         self.materialize_lane_exit(cx);
         let frame = unsafe { (*cx).frame() };
         debug_assert!(
@@ -160,13 +152,7 @@ impl Vm {
         unsafe { restore_context_in_lane(cx, std::ptr::read(&run.saved)) };
         // SAFETY: the lane's program outlives its run.
         let code = unsafe { &*code };
-        // The run is over, so the executing program it left is the one the general loop resumes.
-        let executing = quench_runtime::vm::dispatch_frame::ExecutingProgram {
-            id: run.executing.id,
-            retained: run.executing.retained.take(),
-        };
-        let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
-        let result = self.run_frames_after_lane_exit(code, frame, &mut run.pending, exited);
+        let result = self.resume_exited_callback(code, frame, run, raised);
         debug_assert_eq!(
             self.frames.len(),
             site.frames + 1,
@@ -174,5 +160,40 @@ impl Vm {
         );
         self.complete_user_frame(result, false)
             .and_then(FrameOutcome::into_value)
+    }
+
+    /// The residual a native callback's frame runs in: its target's program when the callback
+    /// crosses programs, the program the run saved otherwise.
+    fn callback_code(
+        &self,
+        run: &CallbackRun,
+        target: &ScriptCallTarget,
+        crosses: bool,
+    ) -> *const ResidualProgram {
+        if crosses {
+            self.programs
+                .residual(target.program())
+                .map_or(run.saved.code, std::ptr::from_ref)
+        } else {
+            run.saved.code
+        }
+    }
+
+    /// Resume the general loop at the callback's `frame`, which the lane exited with `raised`, under
+    /// the executing program the run left (`run_frames_after_lane_exit`).
+    fn resume_exited_callback(
+        &mut self,
+        code: &ResidualProgram,
+        frame: usize,
+        run: &mut CallbackRun,
+        raised: Option<JsError>,
+    ) -> Result<FrameOutcome, JsError> {
+        // The run is over, so the executing program it left is the one the general loop resumes.
+        let executing = quench_runtime::vm::dispatch_frame::ExecutingProgram {
+            id: run.executing.id,
+            retained: run.executing.retained.take(),
+        };
+        let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
+        self.run_frames_after_lane_exit(code, frame, &mut run.pending, exited)
     }
 }

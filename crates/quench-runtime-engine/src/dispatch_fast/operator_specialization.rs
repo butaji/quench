@@ -4,7 +4,7 @@ use super::*;
 
 #[path = "operator_specialization/proved_arrays.rs"]
 mod proved_arrays;
-pub(super) use proved_arrays::{proof_span, proved_row, specialize_proved_arrays};
+pub(super) use proved_arrays::{proved_row, specialize_proved_arrays};
 
 /// Gives each `Binary` record that a `Return` consumes its returning form
 /// (`specialize_returning_operator`, the calls thread's). Every other record keeps the handler

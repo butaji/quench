@@ -23,6 +23,21 @@ impl Vm {
             Native::ArrayPop => self.array_pop_dense(receiver),
             Native::StringCharCodeAt => self.string_char_code_at_core(receiver, first?),
             Native::StringCharAt => self.string_char_at_core(receiver, first?),
+            _ => self.steady_native_rest(native, receiver, args, first),
+        }
+    }
+
+    /// `steady_native_value` of the natives its hot cases do not name: collection lookups and
+    /// stores, then the rest (`steady_native_other`).
+    #[inline]
+    fn steady_native_rest(
+        &mut self,
+        native: Native,
+        receiver: Value,
+        args: &[Value],
+        first: Option<Value>,
+    ) -> Option<Value> {
+        match native {
             Native::MapGet | Native::MapHas => {
                 let found = self.pure_collection_lookup(
                     native,
@@ -35,6 +50,19 @@ impl Vm {
                 self.pure_collection_lookup(native, receiver, first.unwrap_or(Value::UNDEFINED))
             }
             Native::MapSet if self.map_set(receiver, args) => Some(receiver),
+            _ => self.steady_native_other(native, args, first),
+        }
+    }
+
+    /// `steady_native_value` of `Array.isArray`, `JSON.stringify`, `Date.now` and the `BigInt` functions.
+    #[inline]
+    fn steady_native_other(
+        &mut self,
+        native: Native,
+        args: &[Value],
+        first: Option<Value>,
+    ) -> Option<Value> {
+        match native {
             Native::ArrayIsArray => self
                 .steady_is_array(first.unwrap_or(Value::UNDEFINED))
                 .map(Value::boolean),

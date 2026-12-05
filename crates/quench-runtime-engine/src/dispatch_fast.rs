@@ -411,15 +411,21 @@ mod site_ids;
 mod stack_access;
 mod store_and_loop_rows;
 pub use {
-    activations::*, call_misses::*, call_target_resolution::*, callback_runs::*,
-    cross_call_misses::*, deferred_callbacks::*, field_define_rows::*, field_read_rows::*,
-    frame_pushes::*, handler_table::*, instruction_words::*, iterator_misses::*, keeping_calls::*,
-    lane_entry::*, lane_plan_report::*, lane_records::*, lane_returns::*, lane_runs::*,
-    lane_stack_frames::*, lane_stack_storage::*, lane_thread_state::*, lane_views::*,
-    leaf_reads::*, loop_continuation::*, materialization::*, memo_leaves::*, miss_handlers::*,
-    name_resolution_misses::*, native_call_misses::*, native_callbacks::*, prepared_callbacks::*,
-    read_memo_rows::*, registers::*, resumption::*, script_call_entries::*, script_call_misses::*,
-    script_call_target_tables::*, site_ids::*, stack_access::*, store_and_loop_rows::*,
+    activations::*, call_target_resolution::*, callback_runs::*, deferred_callbacks::*,
+    frame_pushes::*, handler_table::*, keeping_calls::*, lane_entry::*, lane_plan_report::*,
+    lane_records::*, lane_runs::*, lane_stack_frames::*, lane_stack_storage::*, lane_views::*,
+    loop_continuation::*, materialization::*, memo_leaves::*, native_call_misses::*,
+    native_callbacks::*, prepared_callbacks::*, registers::*, script_call_entries::*,
+    script_call_target_tables::*, stack_access::*,
+};
+use {
+    call_misses::*, cross_call_misses::*, field_define_rows::*, field_read_rows::*,
+    instruction_words::*, iterator_misses::*, leaf_reads::*, name_resolution_misses::*,
+    store_and_loop_rows::*,
+};
+pub(crate) use {
+    lane_returns::*, lane_thread_state::*, miss_handlers::*, read_memo_rows::*, resumption::*,
+    script_call_misses::*, site_ids::*,
 };
 
 /// The read a `CallEntry::reads` body answers with, by the state its records quickened to.

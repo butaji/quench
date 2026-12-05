@@ -64,17 +64,15 @@ pub(crate) enum NameBinding {
     Read(NameRead),
 }
 
-
 #[macro_use]
 #[path = "lane_frame/staged_macros.rs"]
 mod staged_macros;
-pub(crate) use staged_macros::*;
 #[path = "lane_frame/hosts.rs"]
 mod hosts;
-pub(crate) use hosts::*;
+use hosts::*;
 #[path = "lane_frame/host_reads.rs"]
 mod host_reads;
-pub(crate) use host_reads::*;
+use host_reads::*;
 #[path = "lane_frame/record_plan.rs"]
 mod record_plan;
 pub(crate) use record_plan::*;
@@ -84,27 +82,24 @@ pub(crate) use lane_plans::*;
 #[path = "lane_frame/frame_state.rs"]
 mod frame_state;
 pub(crate) use frame_state::*;
-#[path = "lane_frame/frame_trait.rs"]
-mod frame_trait;
-pub(crate) use frame_trait::*;
 #[path = "lane_frame/env_frames.rs"]
 mod env_frames;
-pub(crate) use env_frames::*;
-#[path = "lane_frame/property_frame.rs"]
-mod property_frame;
-pub(crate) use property_frame::*;
-#[path = "lane_frame/numeric_frame.rs"]
-mod numeric_frame;
-pub(crate) use numeric_frame::*;
+#[path = "lane_frame/frame_trait.rs"]
+mod frame_trait;
+use env_frames::*;
 #[path = "lane_frame/fields.rs"]
 mod fields;
+#[path = "lane_frame/numeric_frame.rs"]
+mod numeric_frame;
+#[path = "lane_frame/property_frame.rs"]
+mod property_frame;
 pub(crate) use fields::*;
 #[path = "lane_frame/row_frames.rs"]
 mod row_frames;
-pub(crate) use row_frames::*;
+use row_frames::*;
 #[path = "lane_frame/row_families.rs"]
 mod row_families;
-pub(crate) use row_families::*;
+use row_families::*;
 #[path = "lane_frame/row_handlers.rs"]
 mod row_handlers;
 pub(crate) use row_handlers::*;
@@ -116,7 +111,7 @@ mod target_runs;
 pub(crate) use target_runs::*;
 #[path = "lane_frame/compare_flags.rs"]
 mod compare_flags;
-pub(crate) use compare_flags::*;
+use compare_flags::*;
 #[path = "lane_frame/compare_jumps.rs"]
 mod compare_jumps;
 pub(crate) use compare_jumps::*;
@@ -137,11 +132,10 @@ mod lane_values;
 pub(crate) use lane_values::*;
 #[path = "lane_frame/names_step.rs"]
 mod names_step;
-pub(crate) use names_step::*;
+use names_step::*;
 #[path = "lane_frame/string_types.rs"]
 mod string_types;
-pub(crate) use string_types::*;
-
+use string_types::*;
 
 /// The hand-off of a call the lane frame admitted (`LaneCall::activate`): over the lane context
 /// (erased), the caller's registers, the call record and where it is, the admitted entry, the plain

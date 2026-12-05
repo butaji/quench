@@ -162,27 +162,12 @@ impl Vm {
         let pending = unsafe { &mut *below.map_or((*cx).pending, |boundary| boundary.pending) };
         let executing_program =
             below.map_or(unsafe { (*cx).executing }, |boundary| boundary.executing);
-        let program = state.program;
-        let code = self.activation_code(program);
+        let code = self.activation_code(state.program);
         let caller_program =
-            self.activation_caller_program(executing_program, &activation, program);
-        // SAFETY: a call record lies in its caller's view.
-        let call_pc = unsafe { pc_in_view(activation.caller_base(), activation.call()) };
-        let (result, resume_pc) = activation.caller_resume(call_pc);
-        self.resume_caller_frame(run.root, depth, run.caller, resume_pc);
-        let count = usize::from(code.function(activation.function() as usize).registers);
-        // SAFETY: the activation's window holds its registers, which nothing writes until
-        // its frame takes them.
-        let window = unsafe { activation.window(count) };
+            self.activation_caller_program(executing_program, &activation, state.program);
+        let mut ret = self.resume_materialized_caller(run, depth, &activation);
+        let (count, window) = activation_registers(code, &activation);
         let completion = self.activation_completion(&mut run.steps, &activation, payload, state);
-        // Native callbacks and job roots are entered as frames of the general loop that finishes
-        // them; a body's callee is not.
-        let to_native = activation.script().is_some_and(|script| {
-            matches!(
-                script.completion,
-                Completion::ReturnsToNative | Completion::ResumesJob
-            )
-        });
         let frame = ActivationFrame {
             depth,
             code,
@@ -192,25 +177,32 @@ impl Vm {
             count,
             window,
         };
-        let mut ret = ReturnRecord {
+        let call_guard = self.push_activation_frame(run, &frame, pending, &mut ret);
+        // Native callbacks and job roots are entered as frames of the general loop that finishes
+        // them; a body's callee is not.
+        if !returns_to_native(&activation) {
+            pend_materialized_call(pending, &ret, completion, call_guard, caller_program);
+        }
+        run.caller = ret.caller.wrapping_add(1);
+    }
+
+    /// Resumes the caller frame of the activation at `depth` at the PC its call resumes, and returns
+    /// the call record the activation's return goes to.
+    fn resume_materialized_caller(
+        &mut self,
+        run: &MaterializeRun,
+        depth: usize,
+        activation: &Activation,
+    ) -> ReturnRecord {
+        // SAFETY: a call record lies in its caller's view.
+        let call_pc = unsafe { pc_in_view(activation.caller_base(), activation.call()) };
+        let (result, resume_pc) = activation.caller_resume(call_pc);
+        self.resume_caller_frame(run.root, depth, run.caller, resume_pc);
+        ReturnRecord {
             caller: run.caller,
             call_pc,
             result,
-        };
-        let call_guard = self.push_activation_frame(run, &frame, pending, &mut ret);
-        if !to_native {
-            pending.push(PendingGeneralCall {
-                caller: ret.caller,
-                caller_cursor: None,
-                call_pc: ret.call_pc as u32,
-                destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
-                completion,
-                returns: ret.result & quench_runtime::bytecode::RETURN_REGISTER != 0,
-                call_guard,
-                caller_program,
-            });
         }
-        run.caller = ret.caller.wrapping_add(1);
     }
 
     /// Notes a boundary activation's frame: the frames materialized from the boundary's activation up are
@@ -222,4 +214,47 @@ impl Vm {
             self.lane_stack.boundary_frames = Some(self.frames.len() - run.before);
         }
     }
+}
+
+/// The registers of `activation`'s function, and the window that holds them, which nothing writes
+/// until its frame takes them.
+fn activation_registers<'a>(
+    code: &ResidualProgram,
+    activation: &'a Activation,
+) -> (usize, &'a [Value]) {
+    let count = usize::from(code.function(activation.function() as usize).registers);
+    // SAFETY: the activation's window holds its registers, which nothing writes until its frame
+    // takes them.
+    (count, unsafe { activation.window(count) })
+}
+
+/// Whether an activation returns to a native: a native callback or a job root, entered as a frame of
+/// the general loop that finishes it.
+fn returns_to_native(activation: &Activation) -> bool {
+    activation.script().is_some_and(|script| {
+        matches!(
+            script.completion,
+            Completion::ReturnsToNative | Completion::ResumesJob
+        )
+    })
+}
+
+/// Pend the call a materialized activation's frame returns to, at its caller record `ret`.
+fn pend_materialized_call(
+    pending: &mut Vec<PendingGeneralCall>,
+    ret: &ReturnRecord,
+    completion: CallCompletion,
+    call_guard: Option<quench_runtime::stack::GuestCallGuard>,
+    caller_program: Option<quench_runtime::vm::dispatch_frame::SavedProgram>,
+) {
+    pending.push(PendingGeneralCall {
+        caller: ret.caller,
+        caller_cursor: None,
+        call_pc: ret.call_pc as u32,
+        destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
+        completion,
+        returns: ret.result & quench_runtime::bytecode::RETURN_REGISTER != 0,
+        call_guard,
+        caller_program,
+    });
 }

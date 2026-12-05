@@ -33,7 +33,7 @@ pub(crate) const fn call_form(miss: u16) -> Option<CallForm> {
 
 /// The form of a plain script call's argument codes `parameters` (`script_call_prove_miss`), if its count is
 /// one the arms instantiate or any count.
-const fn script_call_form(parameters: u16) -> Option<CallForm> {
+const fn script_call_form(parameters: u8) -> Option<CallForm> {
     use super::super::protocol_misses::script_call as code;
     if parameters & !(code::PLAIN | code::RETURNS) > code::ARGC_ANY {
         return None;
@@ -54,7 +54,7 @@ const fn script_call_form(parameters: u16) -> Option<CallForm> {
 
 /// The form of a leaf call's parameters `parameters` (`leaf_call::leaf_of`), for the leaves the arms
 /// instantiate and the fixed argument counts.
-const fn leaf_call_form(parameters: u16) -> Option<CallForm> {
+const fn leaf_call_form(parameters: u8) -> Option<CallForm> {
     match super::super::protocol_misses::leaf_call::leaf_of(parameters) {
         Some((leaf, argc))
             if leaf >= PLAIN_LEAF && leaf <= THIS_LEAF && argc <= FIXED_ARGUMENT_COPIES =>

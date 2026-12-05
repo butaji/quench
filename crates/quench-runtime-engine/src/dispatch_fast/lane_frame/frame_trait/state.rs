@@ -4,7 +4,13 @@ use super::*;
 
 impl<const ACC: u8> LaneFrame<ACC> {
     #[inline]
-    pub(super) fn frame_rest_view(&mut self, _stage: &mut Concrete, get: bool, fixed: usize, key: Option<Register>) -> Option<(u64, Boxing)> {
+    pub(super) fn frame_rest_view(
+        &mut self,
+        _stage: &mut Concrete,
+        get: bool,
+        fixed: usize,
+        key: Option<Register>,
+    ) -> Option<(u64, Boxing)> {
         let host = self.host?;
         // SAFETY: the reader was made for the lane context this frame runs in.
         let (argc, first) = unsafe { (host.kept_values)(host.cx) }?;
@@ -29,7 +35,13 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_write(&mut self, _stage: &mut Concrete, register: Register, value: u64, fact: Boxing)  {
+    pub(super) fn frame_write(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+        value: u64,
+        fact: Boxing,
+    ) {
         let value = match fact {
             Boxing::Value => Value::from_bits(value),
             // A raw result stores its double bits as they are: the next Number row of its raw pair
@@ -55,7 +67,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_truthiness(&mut self, _stage: &mut Concrete, register: Register) -> Option<bool> {
+    pub(super) fn frame_truthiness(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+    ) -> Option<bool> {
         let value = self.read_value(register);
         match value.truthiness() {
             Some(truthy) => Some(truthy),
@@ -78,7 +94,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_branch_table(&mut self, _stage: &mut Concrete, index: u64, entries: u32) -> Option<LaneControl> {
+    pub(super) fn frame_branch_table(
+        &mut self,
+        _stage: &mut Concrete,
+        index: u64,
+        entries: u32,
+    ) -> Option<LaneControl> {
         // The selector is an int32 word, zero-extended; any selector past the cases takes the default.
         Some(LaneControl::Edge(Edge::Entry(
             (index as u32).min(entries - 1),
@@ -86,12 +107,17 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_load_local(&mut self, _stage: &mut Concrete, slot: u16, _miss: Option<()>) -> Option<(u64, Boxing)> {
+    pub(super) fn frame_load_local(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+        _miss: Option<()>,
+    ) -> Option<(u64, Boxing)> {
         let value = match self.window {
             // SAFETY: a window record's slot is one of its function's locals, which the window holds
             // after its environment and slots words (`activate_environment_in_lane`).
             Some(window) => unsafe {
-                *window.add(usize::from(super::super::WINDOW_LOCALS) + usize::from(slot))
+                *window.add(usize::from(crate::dispatch_fast::WINDOW_LOCALS) + usize::from(slot))
             },
             None => {
                 let (locals, len) = self.locals?;
@@ -106,7 +132,13 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_allocate_value(&mut self, _stage: &mut Concrete, destination: Register, allocation: Allocation, _proof: ()) -> Option<u64> {
+    pub(super) fn frame_allocate_value(
+        &mut self,
+        _stage: &mut Concrete,
+        destination: Register,
+        allocation: Allocation,
+        _proof: (),
+    ) -> Option<u64> {
         let host = self.host?;
         // SAFETY: the maker was made for the lane context this frame runs in; a window's closure is
         // made over the window's scope, at the record's ip (`ScopeReads::closure`).
@@ -127,7 +159,13 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_case_index(&mut self, _stage: &mut Concrete, source: Register, start: u32, count: u16) -> Option<(u64, Boxing)> {
+    pub(super) fn frame_case_index(
+        &mut self,
+        _stage: &mut Concrete,
+        source: Register,
+        start: u32,
+        count: u16,
+    ) -> Option<(u64, Boxing)> {
         let cases = self.string_cases?;
         let value = self.read_value(source);
         // SAFETY: the running lane's context, and the filter the record's operand names (null where none).
@@ -144,7 +182,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_iterator_push(&mut self, _stage: &mut Concrete, iterator: Register, done: Register) -> Option<()> {
+    pub(super) fn frame_iterator_push(
+        &mut self,
+        _stage: &mut Concrete,
+        iterator: Register,
+        done: Register,
+    ) -> Option<()> {
         let cleanups = self.cleanups?;
         // SAFETY: the context the cleanup stack was made for is the running lane's.
         unsafe { (cleanups.push)(cleanups.context, iterator, done) };
@@ -152,11 +195,17 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_store_local(&mut self, _stage: &mut Concrete, slot: u16, value: u64, _miss: Option<()>) -> bool {
+    pub(super) fn frame_store_local(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+        value: u64,
+        _miss: Option<()>,
+    ) -> bool {
         match self.window {
             // SAFETY: as `load_local`'s read of the window's local.
             Some(window) => unsafe {
-                *window.add(usize::from(super::super::WINDOW_LOCALS) + usize::from(slot)) =
+                *window.add(usize::from(crate::dispatch_fast::WINDOW_LOCALS) + usize::from(slot)) =
                     Value::from_bits(value)
             },
             None => {
@@ -185,7 +234,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_argument(&mut self, _stage: &mut Concrete, slot: u16, index: u64) -> Option<(u64, Boxing)> {
+    pub(super) fn frame_argument(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+        index: u64,
+    ) -> Option<(u64, Boxing)> {
         let (context, count) = self.arguments?;
         // SAFETY: the running lane's context, live for the row's step.
         let count = unsafe { count(context, slot) }?.as_int()?;
@@ -202,7 +256,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_arguments_binding(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, Boxing)> {
+    pub(super) fn frame_arguments_binding(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+    ) -> Option<(u64, Boxing)> {
         let (context, binding) = self.kept_binding?;
         // SAFETY: the running lane's context and register file, live for the row's step.
         Some((
@@ -212,7 +270,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_instance_of(&mut self, _stage: &mut Concrete, value: u64, constructor: u64) -> Option<bool> {
+    pub(super) fn frame_instance_of(
+        &mut self,
+        _stage: &mut Concrete,
+        value: u64,
+        constructor: u64,
+    ) -> Option<bool> {
         let Decisions {
             context, instance, ..
         } = self.decisions?;

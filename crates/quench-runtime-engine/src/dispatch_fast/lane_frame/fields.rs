@@ -74,82 +74,6 @@ impl<const OP: u16, const FLAG: u8> quench_runtime::staged::Fields for LaneField
         let (b, c) = self.wide_operands();
         WideInstruction::new(self.op(), a, b, c, self.wide_imm())
     }
-
-    /// The `a` field of the decode: a flagged record's register, its flags stripped where its row reads the
-    /// register alone.
-    #[inline]
-    fn wide_a(self) -> u16 {
-        if const {
-            FLAG == super::super::SINK_SITE
-                || FLAG == FLAG_COMPLETING
-                || local_result_site(OP, FLAG)
-                || (OP == super::super::FIELD_LEAF_READ && super::super::returning_field_site(FLAG))
-        } {
-            self.0.a & quench_runtime::bytecode::REGISTER_MASK
-        } else {
-            self.0.a
-        }
-    }
-
-    /// Tells the optimizer the register fields fit (`fields_fit_in_lane`): flagged records are stripped here
-    /// or missed first.
-    #[inline]
-    fn assert_fields_fit(self, a: u16) {
-        // SAFETY: registers fit (`fields_fit_in_lane`); flagged records are stripped here or missed first.
-        unsafe {
-            // Past the flags its layout allows, a result is a register (a call's row decodes its return).
-            if Self::RESULT_A {
-                std::hint::assert_unchecked(
-                    a & !Self::OPCODE.result_layout().allowed_flags()
-                        <= quench_runtime::bytecode::REGISTER_MASK,
-                )
-            } else if Self::REGISTER_A {
-                std::hint::assert_unchecked(a <= quench_runtime::bytecode::REGISTER_MASK)
-            }
-            if Self::REGISTER_B {
-                std::hint::assert_unchecked(self.0.b <= quench_runtime::bytecode::REGISTER_MASK)
-            }
-            if Self::REGISTER_C {
-                std::hint::assert_unchecked(self.0.c <= quench_runtime::bytecode::REGISTER_MASK)
-            }
-        }
-    }
-
-    /// The immediate of the decode, by the flag's role and the site fact.
-    #[inline]
-    fn wide_imm(self) -> u32 {
-        // A flag the compiler writes is 0 or 1; any other word reads as set, so the flag's decode
-        // is the one test.
-        match (Self::FLAG_ROLE, FLAG) {
-            (true, FLAG_CLEAR) => 0,
-            (true, FLAG_SET) => 1,
-            (true, _) => self.0.imm().min(1),
-            // The view proved the immediate's high half zero (`row_near`): a capture of the running
-            // function's own scope, whose depth then folds.
-            (false, FLAG_SET) => self.0.imm() & u32::from(u16::MAX),
-            // A lane call's result marks are no eval flags: the decode reads the window alone.
-            (false, _) if Self::CALL_MARKS => {
-                self.0.imm()
-                    & !(quench_runtime::bytecode::ImmediateLayout::LANE_CALL_RESULT_UNUSED_FLAG
-                        | quench_runtime::bytecode::ImmediateLayout::LANE_CALL_RESULT_AWAITED_FLAG)
-            }
-            (false, _) => self.0.imm(),
-        }
-    }
-
-    /// The `b` and `c` fields of the decode. Both operands of a two-operand arithmetic row the view proved
-    /// registers (`FLAG_REGISTERS`) keep only their payloads, so the decode's operand kind tests fold.
-    #[inline]
-    fn wide_operands(self) -> (u16, u16) {
-        if FLAG == FLAG_REGISTERS {
-            (
-                self.0.b & quench_runtime::bytecode::Operand::PAYLOAD_MASK,
-                self.0.c & quench_runtime::bytecode::Operand::PAYLOAD_MASK,
-            )
-        } else {
-            (self.0.b, self.0.c)
-        }
-    }
 }
 
 /// `generated_row`'s `FLAG`: a row whose immediate is a boolean flag (`ImmediateRole::BooleanFlag`) reads it
@@ -264,4 +188,82 @@ pub(crate) const fn returns_raw_row(op: Op) -> bool {
         op.control_flow_layout(),
         quench_runtime::bytecode::ControlFlowLayout::Terminal
     ) && quench_runtime::staged::raw_representation(op)
+}
+
+impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
+    /// The `a` field of the decode: a flagged record's register, its flags stripped where its row reads the
+    /// register alone.
+    #[inline]
+    fn wide_a(self) -> u16 {
+        if const {
+            FLAG == super::super::SINK_SITE
+                || FLAG == FLAG_COMPLETING
+                || local_result_site(OP, FLAG)
+                || (OP == super::super::FIELD_LEAF_READ && super::super::returning_field_site(FLAG))
+        } {
+            self.0.a & quench_runtime::bytecode::REGISTER_MASK
+        } else {
+            self.0.a
+        }
+    }
+
+    /// Tells the optimizer the register fields fit (`fields_fit_in_lane`): flagged records are stripped here
+    /// or missed first.
+    #[inline]
+    fn assert_fields_fit(self, a: u16) {
+        // SAFETY: registers fit (`fields_fit_in_lane`); flagged records are stripped here or missed first.
+        unsafe {
+            // Past the flags its layout allows, a result is a register (a call's row decodes its return).
+            if Self::RESULT_A {
+                std::hint::assert_unchecked(
+                    a & !Self::OPCODE.result_layout().allowed_flags()
+                        <= quench_runtime::bytecode::REGISTER_MASK,
+                )
+            } else if Self::REGISTER_A {
+                std::hint::assert_unchecked(a <= quench_runtime::bytecode::REGISTER_MASK)
+            }
+            if Self::REGISTER_B {
+                std::hint::assert_unchecked(self.0.b <= quench_runtime::bytecode::REGISTER_MASK)
+            }
+            if Self::REGISTER_C {
+                std::hint::assert_unchecked(self.0.c <= quench_runtime::bytecode::REGISTER_MASK)
+            }
+        }
+    }
+
+    /// The immediate of the decode, by the flag's role and the site fact.
+    #[inline]
+    fn wide_imm(self) -> u32 {
+        // A flag the compiler writes is 0 or 1; any other word reads as set, so the flag's decode
+        // is the one test.
+        match (Self::FLAG_ROLE, FLAG) {
+            (true, FLAG_CLEAR) => 0,
+            (true, FLAG_SET) => 1,
+            (true, _) => self.0.imm().min(1),
+            // The view proved the immediate's high half zero (`row_near`): a capture of the running
+            // function's own scope, whose depth then folds.
+            (false, FLAG_SET) => self.0.imm() & u32::from(u16::MAX),
+            // A lane call's result marks are no eval flags: the decode reads the window alone.
+            (false, _) if Self::CALL_MARKS => {
+                self.0.imm()
+                    & !(quench_runtime::bytecode::ImmediateLayout::LANE_CALL_RESULT_UNUSED_FLAG
+                        | quench_runtime::bytecode::ImmediateLayout::LANE_CALL_RESULT_AWAITED_FLAG)
+            }
+            (false, _) => self.0.imm(),
+        }
+    }
+
+    /// The `b` and `c` fields of the decode. Both operands of a two-operand arithmetic row the view proved
+    /// registers (`FLAG_REGISTERS`) keep only their payloads, so the decode's operand kind tests fold.
+    #[inline]
+    fn wide_operands(self) -> (u16, u16) {
+        if FLAG == FLAG_REGISTERS {
+            (
+                self.0.b & quench_runtime::bytecode::Operand::PAYLOAD_MASK,
+                self.0.c & quench_runtime::bytecode::Operand::PAYLOAD_MASK,
+            )
+        } else {
+            (self.0.b, self.0.c)
+        }
+    }
 }

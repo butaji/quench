@@ -10,7 +10,7 @@ use forms::{call_forms, this_binding, window_room};
 /// The callee a call site resolves: its program, function and closure environment, whether its body
 /// is numeric, and whether it belongs to another program than the active one (`cross`).
 #[derive(Clone, Copy)]
-struct CallSite {
+pub(super) struct CallSite {
     callee: Value,
     program: ProgramId,
     function: u32,
@@ -21,7 +21,7 @@ struct CallSite {
 
 /// The activation facts of a callee body, derived once when its target is resolved.
 #[derive(Clone, Copy)]
-struct ActivationFacts {
+pub(super) struct ActivationFacts {
     settles: bool,
     settles_in_environment: bool,
     environment: bool,
