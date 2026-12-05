@@ -14,6 +14,8 @@ mod emit;
 mod field_cache;
 #[path = "residual/heap.rs"]
 mod heap;
+/// The shared contents analysis values hold, in a per-thread arena.
+mod held;
 #[path = "residual/call_emit.rs"]
 mod call_emit;
 #[path = "residual/heap_emit.rs"]

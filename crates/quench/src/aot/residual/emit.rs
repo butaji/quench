@@ -1161,7 +1161,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 let function = self.module.analysis.bodies.callee(self.index, pc, function);
                 self.call_method(state, function, Some(record), receiver, window)
             }
-            Val::Closures(functions, false) => self.call_closures(state, instruction, &functions),
+            Val::Closures(functions, false) => self.call_closures(state, instruction, &functions.get()),
             // `f.call(receiver, ...)`: `f`'s call, its first argument `this` and the rest its arguments.
             Val::Invoke(function) if window.count > 0 => {
                 let function = self.module.analysis.bodies.callee(self.index, pc, function);

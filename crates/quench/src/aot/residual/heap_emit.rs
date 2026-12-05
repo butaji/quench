@@ -101,7 +101,7 @@ impl Emitter<'_, '_> {
     /// keep it at one place).
     pub(super) fn field_of(&self, object: &Val, atom: u32) -> Result<(usize, Val), String> {
         let classes: Vec<u32> = match object {
-            Val::Union(classes, _) => classes.to_vec(),
+            Val::Union(classes, _) => classes.get().to_vec(),
             object => vec![object.class().ok_or("a field of no object")?],
         };
         // A decline names the field.
