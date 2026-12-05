@@ -42,6 +42,25 @@ pub(super) fn grow_allocate(bytes: usize, scanned: bool) -> *mut u8 {
     allocate_in(bytes, false, scanned)
 }
 
+/// `bytes` of memory to grow a buffer of pointers into, not zeroed (`grow_allocate`'s): the memory and the bytes of
+/// it the caller writes before anything reads it (the region arena's `bytes`, rounded; a heap cell's own,
+/// `collector::allocate_unzeroed`).
+fn grow_unzeroed(bytes: usize) -> (*mut u8, usize) {
+    let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
+    // SAFETY: the run's one thread owns the arena.
+    unsafe {
+        if !super::system::CONTIGUOUS || OPEN == 0 {
+            return super::collector::allocate_unzeroed(size, false, true);
+        }
+        if TOP + size > END {
+            refill(size);
+        }
+        let object = TOP;
+        TOP += size;
+        (object as *mut u8, size)
+    }
+}
+
 /// `bytes` of memory, aligned, the collected heap's collecting first where `collects` and its budget is spent.
 #[inline(always)]
 fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
@@ -80,10 +99,11 @@ pub extern "C" fn quench_region_allocate(size: usize) -> *mut u8 {
     }
 }
 
-/// `bytes` of memory for a new object of the collected heap's class `class` (`collector::small_class`, which the
-/// site's compile read off its static size), where neither arena must grow: the region arena's next bytes inside an
-/// open region, else the class's next free cell. Null where the arena or the class's run is spent: the site then
-/// calls `quench_arena_allocate`, which may collect. This row never collects, so its call is no safepoint.
+/// `bytes` of memory, the cell bytes of the collected heap's class `class` (`collector::small_class`, which the site's
+/// compile read off its static size), where neither arena must grow: the region arena's next bytes inside an open
+/// region, else the class's next free cell. Neither is zeroed: the site writes each of the cell's words, which its
+/// compile knows. Null where the arena or the class's run is spent: the site then calls `quench_arena_allocate`, which
+/// may collect. This row never collects, so its call is no safepoint.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_arena_bump(bytes: usize, class: usize) -> *mut u8 {
     // SAFETY: the run's one thread owns the arena.
@@ -150,13 +170,15 @@ const FIRST_CAPACITY: usize = 4;
 unsafe fn move_values(array: *mut usize, room: usize) -> *mut u64 {
     unsafe {
         let (length, values) = (*array, *array.add(1) as *mut u64);
-        let moved = grow_allocate(room * 8, true) as *mut u64;
+        let (moved, unwritten) = grow_unzeroed(room * 8);
+        let moved = moved as *mut u64;
         // Word by word: the support object links no `memcpy`.
         for at in 0..length {
             *moved.add(at) = *values.add(at);
         }
-        // The words past the values: the marking reads them, so none may keep an earlier object's address.
-        for at in length..room {
+        // The words past the values, to the end of the memory: the marking reads them, so none may keep an earlier
+        // object's address. Memory that starts zeroed (a large span) leaves none unwritten past the values.
+        for at in length..unwritten / 8 {
             *moved.add(at) = 0;
         }
         *array.add(1) = moved as usize;

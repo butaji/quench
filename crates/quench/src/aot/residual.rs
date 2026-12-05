@@ -41,6 +41,8 @@ mod offset_key;
 mod builtins;
 #[path = "residual/ops.rs"]
 mod ops;
+/// Access-path identity of field reads: the holder a bound keeps across reads of one path.
+mod paths;
 mod reals;
 mod regions;
 mod reuse;

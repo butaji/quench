@@ -37,6 +37,8 @@ use rows::*;
 /// A function's code: bytes entered at the lane body ABI, and what its rows are.
 pub(crate) struct Body {
     pub(crate) code: Vec<u8>,
+    /// The row table of the code for `jit-dump` (`link::row_map`): empty unless dumping.
+    pub(crate) rows: String,
     /// Instructions that run as rows (a `Return` included), and those that leave the body.
     pub(crate) covered: usize,
     pub(crate) exits: usize,
@@ -656,6 +658,7 @@ fn assemble(
     let names_shapes = proof.decoded.iter().any(|row| row.ic.is_some());
     Ok(Body {
         code: linked.code,
+        rows: linked.rows,
         covered,
         exits,
         loops,
@@ -733,7 +736,15 @@ fn place_rows(
     if helpers == LaneHelpers::Ahead {
         planned.iter_mut().try_for_each(name_process_statics)?;
     }
-    let linked = link(layout, &planned)?;
+    let labels: Vec<String> = if super::super::diagnostics::native_dump_directory().is_some() {
+        decoded
+            .iter()
+            .map(|row| format!("{:?} {:?} {:?}", row.kind, row.heap, row.step))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let linked = link(layout, &planned, &labels)?;
     residuals::report_rows(layout, region.header, decoded, &planned, linked.code.len());
     let generic = generic_records(layout, decoded, reached);
     let (exits, loops, covered) = row_counts(layout, decoded, reached);

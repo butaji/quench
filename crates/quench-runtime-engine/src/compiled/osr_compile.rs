@@ -472,7 +472,7 @@ impl PendingOsrRegion {
         };
         super::entry_cell::reserve_lane_scratch(calls.window());
         if let (Some(directory), Some(clif)) = (native_dump_directory(), clif) {
-            dump_native_code(directory, DumpSite::Loop { header }, &memory, &clif);
+            dump_native_code(directory, DumpSite::Loop { header }, &memory, &clif, "");
         }
         Ok(OsrCompile::Done(CompiledOsrRegion {
             code: memory,
@@ -537,6 +537,7 @@ fn fast_pending(
     let built = unsafe { build_region(region, &spec, views, &calls.callees, helpers) };
     let Ok(Body {
         code,
+        rows,
         bare,
         frames,
         records,
@@ -562,6 +563,7 @@ fn fast_pending(
             &code,
             None,
             "",
+            &rows,
         );
     }
     let held = calls

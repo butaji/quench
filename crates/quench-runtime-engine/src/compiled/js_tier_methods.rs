@@ -92,10 +92,15 @@ impl Vm {
         {
             return lane_claims;
         }
+        // A candidate that is a leaf (`leaf_body`) and does not amortize a claim (`body_may_amortize_in_lane`) is not
+        // claimed: the claim gives up its leaf calls for an activation, and nothing in the body pays for that. Such a
+        // body keeps its leaf form, as it does in an interpreter-only run (the decision is made once, at its target shape).
         let candidate = facts.candidate
-            && program
-                .function_get(function as usize)
-                .is_some_and(pays_native_entry);
+            && program.function_get(function as usize).is_some_and(|body| {
+                pays_native_entry(body)
+                    && (body_may_amortize_in_lane(self.programs.tiers(), body)
+                        || crate::dispatch_fast::call_body_forms::leaf_body(body, program, |atom| self.is_private_name(atom)).is_none())
+            });
         // Inlining may erase a short body's calls; a call-free candidate still has
         // to pay for native entry under the same cost policy.
         candidate || lane_claims
