@@ -5,15 +5,48 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 pub(super) fn validate_report(report: &Value, expected: Option<&Checkpoint>) -> Result<(), String> {
+    validate_report_schema(report)?;
+    let fixtures = report
+        .get("fixtures")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "report has no fixture map".to_string())?;
+    validate_report_fixture_set(report, fixtures, expected)?;
+    validate_report_engines(report)?;
+    if let Some(expected) = expected {
+        validate_report_provenance(report, expected)?;
+    }
+    validate_outputs_equal(fixtures)
+}
+
+fn validate_report_schema(report: &Value) -> Result<(), String> {
     if required_u64(report, "schema")? != FIXED_WORK_REPORT_SCHEMA
         || required_string(report, "measurement_mode")? != "fixed_work_diagnostic"
     {
         return Err("expected a schema-5 fixed-work diagnostic report".into());
     }
-    let fixtures = report
-        .get("fixtures")
-        .and_then(Value::as_object)
-        .ok_or_else(|| "report has no fixture map".to_string())?;
+    Ok(())
+}
+
+/// Checks the fixture names of a report: an initial report holds exactly the pinned suite, and
+/// a top-up report holds exactly one of its fixtures.
+fn validate_report_fixture_set(
+    report: &Value,
+    fixtures: &serde_json::Map<String, Value>,
+    expected: Option<&Checkpoint>,
+) -> Result<(), String> {
+    let fixture_names = fixture_name_set(fixtures)?;
+    match expected {
+        Some(_) => validate_top_up_fixtures(
+            fixtures.len(),
+            &fixture_names,
+            &suite_fixture_names_from_inputs(report)?,
+        ),
+        None => validate_initial_fixtures(&fixture_names, &suite_fixture_names(report)?),
+    }
+}
+
+/// The distinct fixture names of a report, which must be as many as its fixture keys.
+fn fixture_name_set(fixtures: &serde_json::Map<String, Value>) -> Result<BTreeSet<String>, String> {
     let fixture_names = fixtures
         .keys()
         .filter_map(|key| Path::new(key).file_name()?.to_str().map(str::to_string))
@@ -21,22 +54,35 @@ pub(super) fn validate_report(report: &Value, expected: Option<&Checkpoint>) -> 
     if fixture_names.len() != fixtures.len() {
         return Err("report contains an unknown fixture key".into());
     }
-    let expected_fixtures = if expected.is_some() {
-        suite_fixture_names_from_inputs(report)?
-    } else {
-        suite_fixture_names(report)?
-    };
-    if expected.is_none() && fixture_names != expected_fixtures {
+    Ok(fixture_names)
+}
+
+fn validate_initial_fixtures(
+    fixture_names: &BTreeSet<String>,
+    expected_fixtures: &BTreeSet<String>,
+) -> Result<(), String> {
+    if fixture_names != expected_fixtures {
         return Err("initial report must contain exactly the eight V8-v7 fixtures".into());
     }
-    if expected.is_some()
-        && (fixtures.len() != 1
-            || fixture_names
-                .iter()
-                .any(|fixture| !expected_fixtures.contains(fixture)))
+    Ok(())
+}
+
+fn validate_top_up_fixtures(
+    fixture_count: usize,
+    fixture_names: &BTreeSet<String>,
+    expected_fixtures: &BTreeSet<String>,
+) -> Result<(), String> {
+    if fixture_count != 1
+        || fixture_names
+            .iter()
+            .any(|fixture| !expected_fixtures.contains(fixture))
     {
         return Err("a top-up report must contain exactly one V8-v7 fixture".into());
     }
+    Ok(())
+}
+
+fn validate_report_engines(report: &Value) -> Result<(), String> {
     let engines = report
         .get("engines")
         .and_then(Value::as_array)
@@ -49,9 +95,10 @@ pub(super) fn validate_report(report: &Value, expected: Option<&Checkpoint>) -> 
             return Err(format!("report omits engine {engine_name}"));
         }
     }
-    if let Some(expected) = expected {
-        validate_report_provenance(report, expected)?;
-    }
+    Ok(())
+}
+
+fn validate_outputs_equal(fixtures: &serde_json::Map<String, Value>) -> Result<(), String> {
     for fixture in fixtures.values() {
         if fixture.get("output_equal").and_then(Value::as_bool) != Some(true) {
             return Err("fixed-work report has an output mismatch".into());
@@ -61,15 +108,31 @@ pub(super) fn validate_report(report: &Value, expected: Option<&Checkpoint>) -> 
 }
 
 pub(super) fn validate_checkpoint(state: &Checkpoint) -> Result<(), String> {
-    if state.schema != CHECKPOINT_SCHEMA
+    if checkpoint_policy_differs(state) {
+        return Err("checkpoint policy differs from this tool's named guard policy".into());
+    }
+    validate_pinned_artifacts(state)?;
+    validate_initial_report(state)?;
+    for batch in &state.top_up_batches {
+        validate_top_up_record(state, batch)?;
+        if batch.state == BatchState::Complete {
+            validate_completed_top_up(state, batch)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether the checkpoint's guard policy differs from the policy this tool names.
+fn checkpoint_policy_differs(state: &Checkpoint) -> bool {
+    state.schema != CHECKPOINT_SCHEMA
         || state.minimum_clean_pairs != MIN_CLEAN_PAIRS
         || state.top_up_rounds != TOP_UP_ROUNDS
         || state.maximum_top_up_batches_per_fixture != MAX_TOP_UP_BATCHES_PER_FIXTURE
         || (state.instruction_aa_band_percent - INSTRUCTION_AA_BAND_PERCENT).abs() > f64::EPSILON
         || (state.maximum_rss_increase_percent - MAX_RSS_INCREASE_PERCENT).abs() > f64::EPSILON
-    {
-        return Err("checkpoint policy differs from this tool's named guard policy".into());
-    }
+}
+
+fn validate_pinned_artifacts(state: &Checkpoint) -> Result<(), String> {
     for (path, expected_sha) in [
         (&state.initial_report.path, &state.initial_report.sha256),
         (
@@ -84,29 +147,35 @@ pub(super) fn validate_checkpoint(state: &Checkpoint) -> Result<(), String> {
             return Err(format!("pinned artifact changed: {}", path.display()));
         }
     }
+    Ok(())
+}
+
+fn validate_initial_report(state: &Checkpoint) -> Result<(), String> {
     let initial = read_json(&state.initial_report.path)?;
     validate_report(&initial, None)?;
-    validate_report_provenance(&initial, state)?;
-    for batch in &state.top_up_batches {
-        if !checkpoint_fixture_names(state)?.contains(&batch.fixture)
-            || batch.ordinal == 0
-            || batch.ordinal > state.maximum_top_up_batches_per_fixture
-            || batch.rounds != state.top_up_rounds
-        {
-            return Err("checkpoint contains an invalid top-up record".into());
-        }
-        if batch.state == BatchState::Complete {
-            let expected_sha = batch
-                .report_sha256
-                .as_ref()
-                .ok_or_else(|| "completed top-up has no report hash".to_string())?;
-            if sha256(&batch.report)? != *expected_sha {
-                return Err(format!("top-up report changed: {}", batch.report.display()));
-            }
-            validate_report(&read_json(&batch.report)?, Some(state))?;
-        }
+    validate_report_provenance(&initial, state)
+}
+
+fn validate_top_up_record(state: &Checkpoint, batch: &TopUpBatch) -> Result<(), String> {
+    if !checkpoint_fixture_names(state)?.contains(&batch.fixture)
+        || batch.ordinal == 0
+        || batch.ordinal > state.maximum_top_up_batches_per_fixture
+        || batch.rounds != state.top_up_rounds
+    {
+        return Err("checkpoint contains an invalid top-up record".into());
     }
     Ok(())
+}
+
+fn validate_completed_top_up(state: &Checkpoint, batch: &TopUpBatch) -> Result<(), String> {
+    let expected_sha = batch
+        .report_sha256
+        .as_ref()
+        .ok_or_else(|| "completed top-up has no report hash".to_string())?;
+    if sha256(&batch.report)? != *expected_sha {
+        return Err(format!("top-up report changed: {}", batch.report.display()));
+    }
+    validate_report(&read_json(&batch.report)?, Some(state))
 }
 
 pub(super) fn validate_report_provenance(

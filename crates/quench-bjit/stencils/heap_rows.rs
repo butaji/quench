@@ -721,7 +721,8 @@ fn element_row<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, cons
 }
 
 /// The hand-written builders of the rows that no family module answers: the captured declaration's entry test, the
-/// char and parse builders and the empty allocations. Every other kind goes to `staged_builder_row`.
+/// char and parse builders and the empty allocations, and the inline-cache rows. Every other kind goes to
+/// `staged_builder_row`.
 #[inline(always)]
 // HAND-WRITTEN [fn:stencil_hand]
 // Why: routes the hand-written builder kinds to their builders by a match, leaving the rest to the staged router.
@@ -735,6 +736,21 @@ fn builder_row<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, cons
         CHAR_CODE_AT_ROW => char_code_at_row::<D, B>(s, payload),
         PARSE_INT_ROW => parse_int_row::<D>(s, payload),
         EMPTY_OBJECT_ROW | EMPTY_ARRAY_ROW => empty_row::<KIND, D>(s, payload),
+        IC_GET_ROW
+        | IC_GET_HOLDER_ROW
+        | IC_SET_ROW
+        | IC_SET_INT_ROW
+        | IC_PROOF_ROW
+        | IC_KNOWN_GET_ROW
+        | IC_KNOWN_SET_ROW
+        | IC_KNOWN_SET_INT_ROW
+        | IC_KNOWN_SET_ADMITTED_ROW
+        | IC_KNOWN_SET_INT_ADMITTED_ROW
+        | IC_KNOWN_GET_FLAT_ROW
+        | IC_KNOWN_SET_FLAT_ROW
+        | IC_KNOWN_SET_INT_FLAT_ROW
+        | IC_KNOWN_SET_FLAT_ADMITTED_ROW
+        | IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW => ic_rows::run::<KIND, ENTRY, D, A>(s),
         _ => staged_builder_row::<KIND, ENTRY, D, A, B>(s, payload),
     }
 }
@@ -781,21 +797,6 @@ pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, c
         | THIS_ADD_ARENA_ROW | THIS_ADD_EITHER_ROW | NAME_EITHER_ROW | NAME_ARENA_ROW => {
             name_rows::run::<KIND, ENTRY, A>(s, payload)
         }
-        IC_GET_ROW
-        | IC_GET_HOLDER_ROW
-        | IC_SET_ROW
-        | IC_SET_INT_ROW
-        | IC_PROOF_ROW
-        | IC_KNOWN_GET_ROW
-        | IC_KNOWN_SET_ROW
-        | IC_KNOWN_SET_INT_ROW
-        | IC_KNOWN_SET_ADMITTED_ROW
-        | IC_KNOWN_SET_INT_ADMITTED_ROW
-        | IC_KNOWN_GET_FLAT_ROW
-        | IC_KNOWN_SET_FLAT_ROW
-        | IC_KNOWN_SET_INT_FLAT_ROW
-        | IC_KNOWN_SET_FLAT_ADMITTED_ROW
-        | IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW => ic_rows::run::<KIND, ENTRY, D, A>(s),
         _ => builder_row::<KIND, ENTRY, D, A, B>(s, payload),
     }
 }
