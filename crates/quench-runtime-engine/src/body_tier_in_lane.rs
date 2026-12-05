@@ -49,11 +49,6 @@ fn verdict(
     leaves: LaneLeaves,
     stuck: LaneLeaves,
 ) -> Option<LaneLeaves> {
-    // A body no run of which completed leaves at the places its recompile would too: only a
-    // body that has run natively learns anything from its leaves.
-    if !completed {
-        return None;
-    }
     // Leaves only where the predecessors' bodies left, and those places already generic,
     // would plan the same body again: it stays.
     let nothing_new = leaves != LaneLeaves::Scattered
@@ -61,8 +56,16 @@ fn verdict(
         && leaves
             .exits()
             .all(|exit| stuck.exits().any(|known| known == exit));
-    (recompiles < tiers.lane_body.max_recompiles && !(recompiles > 0 && nothing_new))
-        .then(|| stuck.union(leaves))
+    // A body no run of which completed learns only the places it left at, which its recompile
+    // reads generically: a site that had not run when it was compiled (its first leave is new to
+    // every body) is such a place. One that left at scattered places, or only where its
+    // predecessors left, would leave as it does.
+    let learns = if completed {
+        !(recompiles > 0 && nothing_new)
+    } else {
+        leaves != LaneLeaves::Scattered && !nothing_new
+    };
+    (recompiles < tiers.lane_body.max_recompiles && learns).then(|| stuck.union(leaves))
 }
 
 /// Credits the callees `method`'s body calls natively with `NATIVE_CREDIT_RUNS` completions

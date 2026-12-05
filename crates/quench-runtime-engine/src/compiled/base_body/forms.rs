@@ -68,18 +68,21 @@ fn initialize_this_publishes_the_receiver_to_the_rows_after_it() {
 /// `in`, a `typeof` string, a binary operator of a constant and a register): each runs as a native callee, where
 /// the step helper links the frames and makes the step from the activation's registers, so no callee's body is
 /// left at a step: every run of a body completes its activation (a leave, a helper's miss in a callee included, ends a
-/// run without it), so the leaves the b-jit counted are zero.
+/// run without it), so the leaves the b-jit counted are zero. A receiver of another layout (`{}`) is the `in` jump's
+/// leave, where the interpreter decides (`instanceof_and_in_jumps_are_rows_followed_by_the_branch`): it prints what the
+/// interpreter prints, in a run of its own.
 #[test]
 fn a_ten_deep_call_chain_makes_its_steps_in_the_callees() {
     let links: String = (1..=10).map(|depth| {
         let inner = if depth == 10 { "0".to_string() } else { format!("link{}(o, n)", depth + 1) };
         format!("function link{depth}(o, n) {{ const k = typeof o; return {inner} + (o instanceof Object ? 1 : 0) + ('p' in o ? 2 : 0) + k.length + (n % {depth}) + n * 3; }}\n")
     }).collect();
-    let (interpreted, compiled, [runs, returns]) = run_both(&format!(
-        "{links}let t = 0; const o = {{ p: 1 }};
+    let driver = "let t = 0; const o = { p: 1 };
          for (let k = 0; k < 400; k++) t = (t + link1(o, k)) | 0;
-         print(t); print(link1(o, 7)); print(link1({{}}, 3));"
-    ));
+         print(t); print(link1(o, 7));";
+    let (interpreted, compiled, _) = run_both(&format!("{links}{driver} print(link1({{}}, 3));"));
+    assert_eq!(interpreted, compiled);
+    let (interpreted, compiled, [runs, returns]) = run_both(&format!("{links}{driver}"));
     assert_eq!(interpreted, compiled);
     assert!(runs > 1000, "the bodies ran {runs} times");
     assert_eq!(
