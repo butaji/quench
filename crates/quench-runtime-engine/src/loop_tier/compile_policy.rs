@@ -206,4 +206,3 @@ fn promotion_at(
     crate::compiled::loop_model::promotion_taken(tiers, site.span())
         .filter(|_| !region.stencil_only && !tier.demoted)
 }
-

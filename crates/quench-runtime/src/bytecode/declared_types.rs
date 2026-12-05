@@ -28,7 +28,8 @@ pub(crate) enum DeclaredKind {
 }
 
 impl DeclaredKind {
-    const ALL: [Self; 8] = [ // AUDIT(TOD-2540 #28) open work order (do it, then delete this comment; never delete it unfixed): Delete this hand-written ALL array; binary_tags! supplies the variant list.
+    const ALL: [Self; 8] = [
+        // AUDIT(TOD-2540 #28) open work order (do it, then delete this comment; never delete it unfixed): Delete this hand-written ALL array; binary_tags! supplies the variant list.
         Self::Interface,
         Self::TypeAlias,
         Self::FunctionSignature,

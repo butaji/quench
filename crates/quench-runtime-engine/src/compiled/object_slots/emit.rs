@@ -157,14 +157,9 @@ impl Stage for Emit<'_, '_> {
                 let word = self.raw_load(Lane::I32, flags, base, offset);
                 self.widen(word)
             }
-            Mutability::Mutable => self.raw_load_extended(
-                Lane::I32,
-                Extend::Zero,
-                Lane::I64,
-                flags,
-                base,
-                offset,
-            ),
+            Mutability::Mutable => {
+                self.raw_load_extended(Lane::I32, Extend::Zero, Lane::I64, flags, base, offset)
+            }
         }
     }
     fn load_u64(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
@@ -173,25 +168,11 @@ impl Stage for Emit<'_, '_> {
     }
     fn load_u8(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
         let flags = regions::flags_at(&mut self.builder.func, at, offset);
-        self.raw_load_extended(
-            Lane::I8,
-            Extend::Zero,
-            Lane::I64,
-            flags,
-            base,
-            offset,
-        )
+        self.raw_load_extended(Lane::I8, Extend::Zero, Lane::I64, flags, base, offset)
     }
     fn load_u16(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
         let flags = regions::flags_at(&mut self.builder.func, at, offset);
-        self.raw_load_extended(
-            Lane::I16,
-            Extend::Zero,
-            Lane::I64,
-            flags,
-            base,
-            offset,
-        )
+        self.raw_load_extended(Lane::I16, Extend::Zero, Lane::I64, flags, base, offset)
     }
     fn load_table(&mut self, at: Access, address: ir::Value) -> ir::Value {
         self.load_u64(at, address, 0)
@@ -444,25 +425,11 @@ impl Stage for Emit<'_, '_> {
     }
     fn load_i8(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
         let flags = regions::flags_at(&mut self.builder.func, at, offset);
-        self.raw_load_extended(
-            Lane::I8,
-            Extend::Sign,
-            Lane::I32,
-            flags,
-            base,
-            offset,
-        )
+        self.raw_load_extended(Lane::I8, Extend::Sign, Lane::I32, flags, base, offset)
     }
     fn load_i16(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
         let flags = regions::flags_at(&mut self.builder.func, at, offset);
-        self.raw_load_extended(
-            Lane::I16,
-            Extend::Sign,
-            Lane::I32,
-            flags,
-            base,
-            offset,
-        )
+        self.raw_load_extended(Lane::I16, Extend::Sign, Lane::I32, flags, base, offset)
     }
     fn load_i32(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
         let flags = regions::flags_at(&mut self.builder.func, at, offset);

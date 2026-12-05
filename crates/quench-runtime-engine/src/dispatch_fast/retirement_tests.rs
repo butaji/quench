@@ -65,4 +65,3 @@ fn osr_shape_retirement_unlinks_actual_code_and_keeps_recovery_alive() {
     drop(recovery);
     assert!(weak.iter().all(|code| code.upgrade().is_none()));
 }
-

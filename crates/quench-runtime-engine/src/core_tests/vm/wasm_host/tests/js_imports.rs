@@ -41,8 +41,14 @@ fn typed_host_imports_lease_roots_restore_native_guards_and_release_signature_ow
     for (number, immediate) in [
         (f64::from(quench_runtime::wasm::i31::SIGNED_MIN), true),
         (f64::from(quench_runtime::wasm::i31::SIGNED_MAX), true),
-        (f64::from(quench_runtime::wasm::i31::SIGNED_MIN) - 1.0, false),
-        (f64::from(quench_runtime::wasm::i31::SIGNED_MAX) + 1.0, false),
+        (
+            f64::from(quench_runtime::wasm::i31::SIGNED_MIN) - 1.0,
+            false,
+        ),
+        (
+            f64::from(quench_runtime::wasm::i31::SIGNED_MAX) + 1.0,
+            false,
+        ),
         (-1.0, true),
         (0.0, true),
         (-0.0, false),
@@ -55,7 +61,10 @@ fn typed_host_imports_lease_roots_restore_native_guards_and_release_signature_ow
             quench_runtime::wasm::reference::ExternalConversion::Internalize,
             external,
         );
-        assert_eq!(quench_runtime::wasm::i31::bits(internal).is_some(), immediate);
+        assert_eq!(
+            quench_runtime::wasm::i31::bits(internal).is_some(),
+            immediate
+        );
         assert_eq!(vm.wasm_external_value(internal), external);
     }
 
@@ -85,7 +94,9 @@ fn typed_host_imports_lease_roots_restore_native_guards_and_release_signature_ow
         WasmValue::I64(i64::MIN),
         WasmValue::F64((-0.0_f64).to_bits()),
         WasmValue::FuncRef(function),
-        WasmValue::V128(u128::from_le_bytes([0xff; quench_runtime::wasm::V128_BYTES])),
+        WasmValue::V128(u128::from_le_bytes(
+            [0xff; quench_runtime::wasm::V128_BYTES],
+        )),
         WasmValue::GcRef(Value::integer(quench_runtime::wasm::i31::I31_MASK)),
     ];
     let count = vm.heap.root_count_for_test();
@@ -167,7 +178,9 @@ fn echo_signature() -> WasmSignature {
             WasmType::FUNC,
             WasmType::V128,
             WasmType::Reference {
-                kind: quench_runtime::WasmReferenceKind::Internal(wasmparser::AbstractHeapType::Any),
+                kind: quench_runtime::WasmReferenceKind::Internal(
+                    wasmparser::AbstractHeapType::Any,
+                ),
                 nullable: true,
             },
         ],
@@ -178,7 +191,9 @@ fn echo_signature() -> WasmSignature {
             WasmType::FUNC,
             WasmType::V128,
             WasmType::Reference {
-                kind: quench_runtime::WasmReferenceKind::Internal(wasmparser::AbstractHeapType::Any),
+                kind: quench_runtime::WasmReferenceKind::Internal(
+                    wasmparser::AbstractHeapType::Any,
+                ),
                 nullable: true,
             },
         ],

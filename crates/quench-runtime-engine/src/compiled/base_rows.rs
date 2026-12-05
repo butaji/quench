@@ -343,11 +343,7 @@ impl Heap {
     pub(crate) fn yields_tagged(self) -> bool {
         matches!(
             self,
-            Heap::This
-                | Heap::LoadLocal(_)
-                | Heap::Word
-                | Heap::CharCodeAt
-                | Heap::ParseInt
+            Heap::This | Heap::LoadLocal(_) | Heap::Word | Heap::CharCodeAt | Heap::ParseInt
         )
     }
 }
@@ -379,11 +375,7 @@ pub(crate) fn stencil(row: HeapRow) -> Result<&'static Stencil, String> {
 /// whose code the catalog did not list would plan a row no stencil is built for. `every_variant` names each
 /// variant over every payload its arms tell apart, so a variant whose code is not a catalog row fails here.
 #[cfg(test)]
-mod catalog_tests {
-    
-
-
-}
+mod catalog_tests {}
 
 #[cfg(all(test, target_arch = "x86_64"))]
 pub(crate) mod tests;

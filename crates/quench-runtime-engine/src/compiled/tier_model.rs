@@ -67,7 +67,6 @@ pub(crate) fn net_gain_ns(future: u64, saved: u64, outlay: u64) -> i128 {
     i128::from(future) * i128::from(saved) - i128::from(outlay)
 }
 
-
 /// Whether a body compiled quick moves to an optimizing compile after `observed.entries` entries
 /// in all: the entries to come (`remaining_divisor`) at the optimized body's extra saving per
 /// entry repay its plan and compile.

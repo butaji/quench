@@ -1,13 +1,12 @@
 use super::*;
 use crate::ext_traits::*;
+use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
 use quench_runtime::Engine;
 use quench_runtime::test_host::TestHost;
-use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
 use std::{cell::RefCell, rc::Rc};
 mod environments_and_arguments;
 mod forwarded_and_inlined_calls;
 mod loops_and_warm_up;
-
 
 /// What `source`, wrapped in a function, prints when run in `mode`, with lane bodies where
 /// `lane_methods`.

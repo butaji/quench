@@ -206,7 +206,10 @@ fn walk_list_at_safepoints(
         .unwrap()
 }
 
-fn lower_walk_list_module(name: &str, operators: Vec<Operator<'static>>) -> quench_runtime::WasmModule {
+fn lower_walk_list_module(
+    name: &str,
+    operators: Vec<Operator<'static>>,
+) -> quench_runtime::WasmModule {
     let module = quench_runtime::Engine::lower_wasm_module_with_state(
         name,
         [quench_runtime::WasmFunctionBody {

@@ -80,7 +80,10 @@ fn a_restored_runtime_adopts_the_process_tier_enrollment_again() {
     restored
         .restore_snapshot(std::rc::Rc::new(snapshot), &program, |_, _| Ok(()))
         .unwrap();
-    assert_eq!(restored.execution_mode(), quench_runtime::ExecutionMode::Compiled);
+    assert_eq!(
+        restored.execution_mode(),
+        quench_runtime::ExecutionMode::Compiled
+    );
     assert!(
         restored.vm.methods_enrolled_in_lane(),
         "a restore carries the realm, not the tier enrollment"

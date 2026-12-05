@@ -23,7 +23,9 @@ pub enum JitMode {
 impl JitMode {
     /// Every mode a flag selects, with its flag: the one table `from_flag`, `flag` and `name` read.
     pub const FLAGGED: [(Self, &'static str); 3] = [
-        (Self::Interp, "--no-jit"), (Self::BaseOnly, "--b-jit"), (Self::UltraOnly, "--u-jit"),
+        (Self::Interp, "--no-jit"),
+        (Self::BaseOnly, "--b-jit"),
+        (Self::UltraOnly, "--u-jit"),
     ];
 
     /// The mode a command line flag selects, or `None` if the flag is not a JIT mode.
@@ -64,8 +66,13 @@ impl JitMode {
         match (chosen.is_some(), Self::from_flag(flag)) {
             (true, _) => Err("only one of --no-jit, --b-jit and --u-jit can be used".into()),
             (false, Some(mode)) => Ok(*chosen = Some(mode)),
-            (false, None) if flag == "--jit" => Err("--jit was removed: JIT is the default, and --no-jit selects the interpreter".into()),
-            (false, None) => Err(format!("unknown JIT flag {flag}: use --no-jit, --b-jit or --u-jit")),
+            (false, None) if flag == "--jit" => Err(
+                "--jit was removed: JIT is the default, and --no-jit selects the interpreter"
+                    .into(),
+            ),
+            (false, None) => Err(format!(
+                "unknown JIT flag {flag}: use --no-jit, --b-jit or --u-jit"
+            )),
         }
     }
 

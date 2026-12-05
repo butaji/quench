@@ -83,8 +83,11 @@ fn shared_osr_appends_match_the_interpreter_across_growth_doubles_and_prototype_
     // `Array.prototype` gains an indexed setter between runs, which the next reserve sees.
     let source =
         SHARED_OSR_APPENDS_MATCH_THE_INTERPRETER_ACROSS_GROWTH_DOUBLES_AND_PROTOTYPE_SETTERS_SOURCE;
-    let program =
-        Engine::compile(quench_runtime::ExecutionRequest::script(source, "osr-appends.js")).unwrap();
+    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
+        source,
+        "osr-appends.js",
+    ))
+    .unwrap();
     let (expected, _) = printed_run(
         &program,
         quench_runtime::ExecutionMode::Interpreted,

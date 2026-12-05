@@ -31,7 +31,7 @@ macro_rules! lane_helper_inventory {
         /// Defines the symbol `quench_lane_helper_<Name>` of every lane helper: a tail
         /// jump to the helper, so a call through it is the helper's own (every register and the
         /// stack as the caller left them). These are the symbols an ahead image's object imports
-        /// (`aot_image::object`, `lane_helper_symbol`). An executable's export macro instantiates
+        /// (`aot_image::object`, `symbol_of_lane_helper`). An executable's export macro instantiates
         /// this once (`export_native_js_operations!`); each trampoline lies in a section of its own,
         /// so the function itself runs nothing and the linker keeps only the ones an image names.
         #[doc(hidden)]
@@ -87,10 +87,7 @@ macro_rules! lane_helper_inventory {
 }
 
 /// The symbol an ahead image's object names lane helper `index` by (`define_lane_helper_symbols`).
-// HAND-WRITTEN [lane handler]
-// Why: names each lane helper symbol by hand, a table that mirrors the helper inventory below it.
-// Delete by: the emit projection for each helper, through compiled/emit_machine, should own the symbol and drop this name table.
-pub(crate) fn lane_helper_symbol(index: usize) -> Option<String> {
+pub(crate) fn symbol_of_lane_helper(index: usize) -> Option<String> {
     LaneHelper::NAMES
         .get(index)
         .map(|name| format!("quench_lane_helper_{name}"))
@@ -107,14 +104,14 @@ lane_helper_inventory! {
     StringConcat => crate::dispatch_fast::body_string_concat,
     /// A VM operation a staged row calls out for (`dispatch_fast::vm_operation_step`).
     VmStep => crate::dispatch_fast::vm_operation_step,
-    /// A fixed-shape object the record defines, made by the lane's allocator (`dispatch_fast::lane_allocate_step`).
-    AllocateStep => crate::dispatch_fast::lane_allocate_step,
+    /// A fixed-shape object the record defines, made by the lane's allocator (`dispatch_fast::allocate_step_in_lane`).
+    AllocateStep => crate::dispatch_fast::allocate_step_in_lane,
     /// An instruction whose general step runs in place (`dispatch_fast::body_general_step`), which the b-jit's
     /// helper steps and stepped calls make (`base_region::steps`).
     Step => crate::dispatch_fast::body_general_step,
     /// `Step` for an instruction the planner decoded (`CallRow::HelperPacked`): a covered family runs it directly
-    /// (`dispatch_fast::lane_body_step_packed`).
-    StepPacked => crate::dispatch_fast::lane_body_step_packed,
+    /// (`dispatch_fast::body_step_packed_in_lane`).
+    StepPacked => crate::dispatch_fast::body_step_packed_in_lane,
     /// A loop's interpreter kernel on the loop's entry edge, which the b-jit plans before its head (`base_region::kernel_entries`).
     KernelStep => base_body::kernel_step_in_lane,
     /// A local, capture or name access's step over the running window or frame (`dispatch_fast::owner_step`): the owner

@@ -68,14 +68,14 @@ use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
 use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense, entry_typed, typed_kind};
 use crate::stage::StencilStage;
 pub(crate) use crate::stage::stage_site;
+use crate::staged::object::Form;
 use crate::staged::stencil_rows::{
     step_array_append_of, step_array_length_of, step_direct_array_of, step_element_read_of,
-    step_element_write_of, step_typed_length_of,
+    step_element_write_of, step_guard_declared_of, step_guard_identity_of, step_guard_prototype_of,
+    step_guard_shape_of, step_guard_stores_of, step_load_checked_of, step_load_local_of,
+    step_store_checked_of, step_store_local_of, step_this_of, step_typed_length_of,
 };
-use crate::staged::object::Form;
-use crate::staged::{
-    Frame, Operation, Stage, Step, op_kind, step_local_of, step_of, step_value_of, string_length,
-};
+use crate::staged::{Frame, Stage, Step, op_kind, string_length};
 use crate::staged::{code_units, environment, parse_int};
 use crate::words::{canonical, hole, hole64, hop, int_word};
 pub(crate) use crate::words::{context_word, payload, set_context_word, word_at};
@@ -83,41 +83,25 @@ use crate::{environment_rows, key_rows, name_rows, site_rows, staged_rows};
 
 /// `this` (`LoadThis`): the activation's receiver defined into the destination, where it holds one.
 #[inline(always)]
-// HAND-WRITTEN [Operation LoadThis]
-// Why: builds the LoadThis row itself and runs the staged step to define the receiver, so the stencil decides the read.
-// Delete by: decode the LoadThis row from the staged instruction (staged/ rows) so this stencil only runs that row's step.
 fn this_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let load = Operation::LoadThis { destination: DEST };
-    let done = matches!(
-        step_value_of::<{ op_kind::LOAD_THIS }, _, _>(
-            &mut StencilStage::from_hole(0),
-            &mut frame,
-            load
-        ),
-        Step::Value(_)
+    let done = step_this_of::<{ op_kind::LOAD_THIS }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        DEST,
     );
     finish(frame, done)
 }
 
 /// A local slot read (`LoadLocalPlain`): the slot number is hole 1.
 #[inline(always)]
-// HAND-WRITTEN [Operation LoadLocalPlain]
-// Why: builds the LoadLocalPlain row with its slot from hole 1 and runs the local step, deciding the slot read by hand.
-// Delete by: a stencil generated from the staged LoadLocalPlain row (staged/ rows) replaces this hand-built Operation value.
 fn load_local_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let load = Operation::LoadLocalPlain {
-        destination: DEST,
-        slot: hole::<HOLE_A>() as u16,
-    };
-    let done = matches!(
-        step_local_of::<{ op_kind::LOAD_LOCAL_PLAIN }, _, _>(
-            &mut StencilStage::from_hole(0),
-            &mut frame,
-            load
-        ),
-        Step::Value(_)
+    let done = step_load_local_of::<{ op_kind::LOAD_LOCAL_PLAIN }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        DEST,
+        hole::<HOLE_A>() as u16,
     );
     finish(frame, done)
 }
@@ -125,23 +109,13 @@ fn load_local_row<const D: u8>(s: S) -> Out {
 /// A local slot write of the first operand (`StoreLocalPlain`): the slot number is hole 2. A hit continues at
 /// TAKEN, as every row that has a helper step behind it does (`finish_fast`).
 #[inline(always)]
-// HAND-WRITTEN [Operation StoreLocalPlain]
-// Why: builds the StoreLocalPlain row with the slot from hole 2 and decides the store and its hit exit by hand.
-// Delete by: a stencil generated from the staged StoreLocalPlain row (staged/ rows) owns the store and its exit edge.
 fn store_local_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);
-    let store = Operation::StoreLocalPlain {
-        source: LEFT,
-        slot: hole::<HOLE_B>() as u16,
-        result: None,
-    };
-    let done = matches!(
-        step_local_of::<{ op_kind::STORE_LOCAL_PLAIN }, _, _>(
-            &mut StencilStage::from_hole(0),
-            &mut frame,
-            store
-        ),
-        Step::Value(_)
+    let done = step_store_local_of::<{ op_kind::STORE_LOCAL_PLAIN }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        LEFT,
+        hole::<HOLE_B>() as u16,
     );
     finish_fast(frame, done)
 }
@@ -149,23 +123,13 @@ fn store_local_row<const A: u8>(s: S) -> Out {
 /// A fast arm's local slot read that leaves into the helper step for a binding in its temporal dead zone:
 /// the slot number is hole 1 (`LoadLocalChecked`, not numeric).
 #[inline(always)]
-// HAND-WRITTEN [Operation LoadLocalChecked]
-// Why: builds the LoadLocalChecked row for a non-numeric read and leaves to the helper on a dead binding by hand.
-// Delete by: a dead-binding query on the staged LoadLocalChecked row (staged/effects.rs) replaces building this row here.
 fn load_checked_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let load = Operation::LoadLocalChecked {
-        destination: DEST,
-        slot: hole::<HOLE_A>() as u16,
-        numeric: false,
-    };
-    let done = matches!(
-        step_local_of::<{ op_kind::LOAD_LOCAL_CHECKED }, _, _>(
-            &mut StencilStage::from_hole(0),
-            &mut frame,
-            load
-        ),
-        Step::Value(_)
+    let done = step_load_checked_of::<{ op_kind::LOAD_LOCAL_CHECKED }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        DEST,
+        hole::<HOLE_A>() as u16,
     );
     finish_fast(frame, done)
 }
@@ -173,55 +137,29 @@ fn load_checked_row<const D: u8>(s: S) -> Out {
 /// A fast arm's local slot write of the first operand to an initialized binding: the slot number is
 /// hole 2 (`StoreLocalChecked`, not initializing, no result).
 #[inline(always)]
-// HAND-WRITTEN [Operation StoreLocalChecked]
-// Why: builds the StoreLocalChecked row for an initialized binding with no result, choosing its flags by hand.
-// Delete by: the staged StoreLocalChecked row carries the initializing and result flags, so a row query picks this arm.
 fn store_checked_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);
-    let store = Operation::StoreLocalChecked {
-        source: LEFT,
-        slot: hole::<HOLE_B>() as u16,
-        result: None,
-        initializing: false,
-    };
-    let done = matches!(
-        step_local_of::<{ op_kind::STORE_LOCAL_CHECKED }, _, _>(
-            &mut StencilStage::from_hole(0),
-            &mut frame,
-            store
-        ),
-        Step::Value(_)
+    let done = step_store_checked_of::<{ op_kind::STORE_LOCAL_CHECKED }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        LEFT,
+        hole::<HOLE_B>() as u16,
     );
     finish_fast(frame, done)
 }
 
-/// A tier guard's row: the guard's step over the row's frame. It continues where the proof holds and
-/// leaves with nothing written where it fails.
-#[inline(always)]
-fn guard_row<const KIND: u16>(s: S, guard: Operation<u64, ()>) -> Out {
-    let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = matches!(
-        step_of::<KIND, _, _>(&mut StencilStage::from_hole(0), &mut frame, guard),
-        Step::Value(_)
-    );
-    if held {
-        Out::Next(frame.s)
-    } else {
-        Out::Exit(frame.s)
-    }
-}
-
 /// The register at frame offset hole 1 holds exactly the word of hole 2 (`guard::identity`).
 #[inline(always)]
-// HAND-WRITTEN [Operation GuardIdentity; fn:stencil_hand]
-// Why: builds the GuardIdentity row from holes 1 and 2 and decides the identity proof inside the stencil itself.
-// Delete by: an edge fact minted at publish replaces this identity re-check, and the staged guard row runs the rest.
 fn identity_row(s: S) -> Out {
-    let guard = Operation::GuardIdentity {
-        source: word_at(s.frame, hole::<HOLE_A>()),
-        expected: hole64::<HOLE_B>(),
-    };
-    guard_row::<{ op_kind::GUARD_IDENTITY }>(s, guard)
+    let source = word_at(s.frame, hole::<HOLE_A>());
+    let mut frame = Places::new::<MEM, MEM, MEM>(s);
+    let held = step_guard_identity_of::<{ op_kind::GUARD_IDENTITY }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        source,
+        hole64::<HOLE_B>(),
+    );
+    finish(frame, held)
 }
 
 /// A captured declaration's entry test (`base_region::link::entry_rows`): the depth-0 capture at the slot of holes 0
@@ -249,62 +187,68 @@ fn capture_identity_row(s: S) -> Out {
 /// A declared parameter's entry test: the frame slot at hole 0 holds a word whose tag-decided languages
 /// meet the declared mask at hole 1 (`guard::declared`); any other word leaves with nothing written.
 #[inline(always)]
-// HAND-WRITTEN [Operation GuardDeclared; fn:stencil_hand]
-// Why: tests a word's tag-decided languages against the declared mask by building the GuardDeclared row here.
-// Delete by: an edge fact minted at declaration replaces this mask check, leaving the staged guard row to answer it.
 fn declared_row(s: S) -> Out {
-    let guard = Operation::GuardDeclared {
-        source: word_at(s.frame, hole::<0>()),
-        mask: hole64::<HOLE_A>(),
-    };
-    guard_row::<{ op_kind::GUARD_DECLARED }>(s, guard)
+    let source = word_at(s.frame, hole::<0>());
+    let mut frame = Places::new::<MEM, MEM, MEM>(s);
+    let held = step_guard_declared_of::<{ op_kind::GUARD_DECLARED }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        source,
+        hole64::<HOLE_A>(),
+    );
+    finish(frame, held)
 }
 
 /// `GuardPrototype`: continues where the object at the frame offset in hole 0 is a direct object of the exact shape in
 /// hole 1's low half whose prototype link is its high half (`HELD_LINK_AT`), its record read from the object record table
 /// (`guard::prototype`); any other object leaves with nothing written.
 #[inline(always)]
-// HAND-WRITTEN [Operation GuardPrototype; fn:stencil_hand]
-// Why: reads the object record and splits the receiver word into shape and link to build the GuardPrototype row by hand.
-// Delete by: a staged prototype guard decoded from the instruction (staged/ guard rows) replaces the hand-split receiver word.
 fn prototype_row(s: S) -> Out {
     let receiver = hole64::<HOLE_A>();
-    let guard = Operation::GuardPrototype {
-        source: word_at(s.frame, hole::<0>()),
-        records: word_at(payload(&s), JS_STEP_OBJECT_RECORD_BASE),
-        shape: receiver & u64::from(u32::MAX),
-        link: receiver >> HELD_LINK_AT,
-    };
-    guard_row::<{ op_kind::GUARD_PROTOTYPE }>(s, guard)
+    let source = word_at(s.frame, hole::<0>());
+    let records = word_at(payload(&s), JS_STEP_OBJECT_RECORD_BASE);
+    let mut frame = Places::new::<MEM, MEM, MEM>(s);
+    let held = step_guard_prototype_of::<{ op_kind::GUARD_PROTOTYPE }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        source,
+        records,
+        receiver & u64::from(u32::MAX),
+        receiver >> HELD_LINK_AT,
+    );
+    finish(frame, held)
 }
 
 /// `GuardShape`: continues where the object at the frame offset in hole 0 is a direct object of the exact shape in hole 1
 /// (its record read from the object record table) in storage `form`; any other object leaves with nothing written.
 #[inline(always)]
-// HAND-WRITTEN [Operation GuardShape; fn:stencil_hand]
-// Why: builds the GuardShape row from the object record and hole 1's shape, choosing the storage form by hand.
-// Delete by: the staged GuardShape row decodes its shape and form from the instruction, so this builder goes away.
 fn shape_row(s: S, form: Form) -> Out {
-    let guard = Operation::GuardShape {
-        source: word_at(s.frame, hole::<0>()),
-        records: word_at(payload(&s), JS_STEP_OBJECT_RECORD_BASE),
-        shape: hole64::<HOLE_A>(),
+    let source = word_at(s.frame, hole::<0>());
+    let records = word_at(payload(&s), JS_STEP_OBJECT_RECORD_BASE);
+    let mut frame = Places::new::<MEM, MEM, MEM>(s);
+    let held = step_guard_shape_of::<{ op_kind::GUARD_SHAPE }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        source,
+        records,
+        hole64::<HOLE_A>(),
         form,
-    };
-    guard_row::<{ op_kind::GUARD_SHAPE }>(s, guard)
+    );
+    finish(frame, held)
 }
 
 /// `GuardStores`: continues where the run's dispatch says its stores specialized (`JS_STEP_STORES_SPECIALIZED`), else leaves
 /// with nothing written (`slot_store::store_admitted`).
 #[inline(always)]
-// HAND-WRITTEN [Operation GuardStores; fn:stencil_hand]
-// Why: reads the dispatch specialization word and builds the GuardStores row to decide store admission by hand.
-// Delete by: a store admission query on the staged GuardStores row (staged/ rows) replaces this dispatch word read.
 fn stores_row(s: S) -> Out {
-    let guard = Operation::GuardStores {
-        specialized: word_at(payload(&s), JS_STEP_STORES_SPECIALIZED),
-    };
-    guard_row::<{ op_kind::GUARD_STORES }>(s, guard)
+    let specialized = word_at(payload(&s), JS_STEP_STORES_SPECIALIZED);
+    let mut frame = Places::new::<MEM, MEM, MEM>(s);
+    let held = step_guard_stores_of::<{ op_kind::GUARD_STORES }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        specialized,
+    );
+    finish(frame, held)
 }
 
 /// `DirectArray`: continues where the register at hole 1 holds a direct array.
@@ -519,6 +463,7 @@ fn put_word64(base: usize, offset: usize, value: u64) {
 // HAND-WRITTEN [fn:stencil_hand]
 // Why: decides the empty object or array allocation by hand, bumping the cursor and writing the record words itself.
 // Delete by: the staged Allocate row (staged/ heap rows) emits this, with a cursor edge fact replacing the run checks.
+// Blocked: the cursor bump is `staged/bump.rs::bump_record`, which the stencils' staged.rs does not mount.
 fn empty_row<const KIND: u8, const D: u8>(s: S, payload: usize) -> Out {
     let (cursor_at, records_at, record_size, tag, layout_at, words_at) = if KIND == EMPTY_OBJECT_ROW
     {
@@ -662,9 +607,6 @@ fn parse_int_row<const D: u8>(s: S, payload: usize) -> Out {
 }
 
 #[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: dispatches each register row kind to its builder by a match, deciding the meaning per row kind.
-// Delete by: a row query on the staged row replaces this match, selecting the builder from the decoded row.
 fn register_row<const KIND: u8, const D: u8, const A: u8>(s: S) -> Out {
     match KIND {
         IDENTITY_ROW => identity_row(s),
@@ -677,9 +619,6 @@ fn register_row<const KIND: u8, const D: u8, const A: u8>(s: S) -> Out {
 }
 
 #[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: dispatches each element row kind through a chain of const checks, deciding the element meaning per kind here.
-// Delete by: one row query on the staged element row (staged/ rows) replaces this kind chain in a single place.
 fn element_row<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8>(
     s: S,
     payload: usize,

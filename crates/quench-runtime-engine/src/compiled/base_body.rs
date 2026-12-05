@@ -213,7 +213,7 @@ pub(super) unsafe extern "C" fn call_out_step(
 
 /// The value the allocating record at `call_pc` of the running body defines (`LaneHelper::AllocationStep`: an array,
 /// constant array, template or string concatenation, `staged::Allocation`), made by the lane's allocator into its
-/// destination (`dispatch_fast::lane_allocate_step`); where the allocator declines before any effect, the general step.
+/// destination (`dispatch_fast::allocate_step_in_lane`); where the allocator declines before any effect, the general step.
 pub(super) unsafe extern "C" fn allocation_step(
     vm: u64,
     residual: u64,
@@ -221,7 +221,7 @@ pub(super) unsafe extern "C" fn allocation_step(
     call_pc: u64,
 ) -> u64 {
     // SAFETY: the caller's contract, which both steps share.
-    match unsafe { crate::dispatch_fast::lane_allocate_step(vm, residual, context, call_pc) } {
+    match unsafe { crate::dispatch_fast::allocate_step_in_lane(vm, residual, context, call_pc) } {
         super::LANE_CALL_MISSED => unsafe {
             crate::dispatch_fast::body_general_step(vm, residual, context, call_pc)
         },

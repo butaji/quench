@@ -856,7 +856,6 @@ impl LaneView {
             .count()
     }
 
-
     /// The record a frameless activation starts at: the first, or the tier prologue.
     #[inline(always)]
     fn start(&self) -> Ip {
@@ -1948,7 +1947,12 @@ impl LaneStack {
     /// # Safety
     /// As `push_step_header`; `depth` is the plain stack's depth.
     #[inline(always)]
-    unsafe fn push_plain_header(&mut self, header: &CallbackHeader, window: *mut Value, depth: usize) {
+    unsafe fn push_plain_header(
+        &mut self,
+        header: &CallbackHeader,
+        window: *mut Value,
+        depth: usize,
+    ) {
         if depth == 0 {
             self.refresh_plain_bound(window.addr());
         }
@@ -3665,12 +3669,12 @@ pub(crate) use quench_runtime::vm::engine_types::FieldSiteTier;
 
 script_handler! {
     /// A nested `GetField` whose steps hit their entries without guest code
-    /// (`lane_nested_value`); any other read takes the general row (`row_get_field_general`). A miss
+    /// (`nested_value_in_lane`); any other read takes the general row (`row_get_field_general`). A miss
     /// retires a formed instance to `NESTED_SITE`, and a hit re-chooses the instance from the hops read
     /// (`requicken_nested`).
     fn get_field_nested_miss<>(cx, r, ip, i, view) {
         requicken(ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, NESTED_SITE));
-        let Some(value) = (unsafe { lane_nested_value(cx, r, ip, i) }) else {
+        let Some(value) = (unsafe { nested_value_in_lane(cx, r, ip, i) }) else {
             sibling!(row_get_field_general, r, ip, Carried::script_in(cx, view))
         };
         unsafe { requicken_nested(cx, r, ip, i) };
@@ -4028,7 +4032,7 @@ script_handler! {
                     }
                 }
             }
-            if let Some(slot) = lane_private_field_slot(cx, ip, code, object, i.imm()) {
+            if let Some(slot) = private_field_slot_in_lane(cx, ip, code, object, i.imm()) {
                 let vm = unsafe { vm(cx) };
                 let data = vm.object_data(object)?;
                 hint_private_field(vm, ip, i.imm(), data.shape(), slot);
@@ -5033,7 +5037,7 @@ impl Vm {
     /// where it uses them rather than holding a copy in registers. The cache is boxed, so
     /// the entry stays put; it holds this target until the next resolution or collection
     /// replaces it, which no activation makes.
-    #[inline(always)]  // AUDIT(TOD-2539 #66) open work order (do it, then delete this comment; never delete it unfixed): Express the script_call_* misses as staged miss plans generated with generated_row!; this lookup should feed those plans.
+    #[inline(always)] // AUDIT(TOD-2539 #66) open work order (do it, then delete this comment; never delete it unfixed): Express the script_call_* misses as staged miss plans generated with generated_row!; this lookup should feed those plans.
     fn script_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
         self.script_call_index(callee)
             .map(|index| &self.lane_stack.script_targets[index] as *const ScriptCallTarget)
@@ -6935,8 +6939,8 @@ pub(crate) mod value_steps;
 #[cfg_attr(not(feature = "jit"), allow(unreachable_code, unused_variables))]
 pub(crate) mod vm_steps;
 pub(crate) use vm_steps::{
-    body_general_step, body_string_concat, lane_allocate_step,
-    lane_body_step_packed, owner_step, vm_operation_step,
+    allocate_step_in_lane, body_general_step, body_step_packed_in_lane, body_string_concat,
+    owner_step, vm_operation_step,
 };
 pub(crate) mod handler_edges;
 use array_steps::*;
@@ -7412,11 +7416,11 @@ lane_handler! {
     /// A Wasm view's return: the Wasm activation's completion first, which a Wasm callee
     /// returns to far more often than to a script caller; any other takes
     /// `return_general_in_lane`'s order.
-    // HAND-WRITTEN [lane handler]
-    // Why: resumes a finished wasm activation on return by hand, before handing the return to the general path.
-    // Delete by: a return-row query on the staged row (staged/call_return.rs) with a lane protocol step should own the resume.
     fn lane_return_wasm<>(cx, r, ip, i, view) {
-        if let Some(resumed) = lane_complete_wasm_activation(cx, r.get(i.a)) {
+        let lane = &mut LaneReturn { cx, ip: std::ptr::null() };
+        if let Some(resumed) =
+            quench_runtime::staged::wasm_activation::step_wasm_return_of(lane, r.get(i.a))
+        {
             resume!(cx, resumed)
         }
         sibling!(return_general_in_lane, r, ip, view)
@@ -7583,7 +7587,7 @@ const RETURNING_FIELD_HOLDER: u8 = 7;
 /// `RETURNING_FIELD_OWN` at a site with an inherited entry (`Vm::inherited_field_hit`).
 const RETURNING_FIELD_INHERITED: u8 = 8;
 /// `RETURNING_FIELD` of a nested site whose steps hit primary own entries
-/// (`lane_nested_value`).
+/// (`nested_value_in_lane`).
 const RETURNING_FIELD_NESTED: u8 = 9;
 /// A returning `MakeObjectLiteral` (`return { ... }`): the literal the `MakeObjectLiteral` row
 /// makes, returned from the frame.
@@ -8149,7 +8153,7 @@ script_handler! {
                     Some(value)
                 }
                 RETURNING_FIELD_NESTED => {
-                    let Some(value) = lane_nested_value(cx, r, ip, i) else {
+                    let Some(value) = nested_value_in_lane(cx, r, ip, i) else {
                         sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
                     };
                     Some(value)
@@ -9698,7 +9702,7 @@ pub(crate) mod instruction_set_tests;
 pub(crate) mod on_demand_metadata;
 #[cfg(test)]
 pub(crate) mod update_fusion_tests;
-use on_demand_metadata::{lane_completes_return, record_late_call};
+use on_demand_metadata::{completes_return_in_lane, record_late_call};
 
 #[cfg(test)]
 pub(crate) mod numeric_pair_tests;

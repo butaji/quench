@@ -195,7 +195,7 @@ pub struct PromiseRuntime {
     pub(super) finally_continuation_callbacks: FxHashMap<Value, FinallyContinuationCallback>,
     pub(super) aggregates: FxHashMap<Value, AggregateRecord>,
     pub(super) aggregate_jobs: FxHashMap<Value, AggregateJob>,
-    pub(super) reaction_capabilities: FxHashMap<Value, (Value, Value)>,  // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): replace this Value-keyed map with a record slab addressed by index, as the promise record does.
+    pub(super) reaction_capabilities: FxHashMap<Value, (Value, Value)>, // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): replace this Value-keyed map with a record slab addressed by index, as the promise record does.
     pub(super) modules: FxHashMap<String, ModuleRecord>,
     /// Evaluated records a host holds back while it replaces them (`begin_module_replacement`).
     pub(super) module_replacements: FxHashMap<String, ModuleRecord>,

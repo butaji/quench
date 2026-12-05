@@ -68,6 +68,21 @@ impl<W, P> Operation<W, P> {
     }
 }
 
+/// The instance-binding row `destination = slot of the running instance`, run as its step.
+#[inline(always)]
+pub fn step_instance_binding_of<F: Frame<Concrete>>(
+    stage: &mut Concrete,
+    frame: &mut F,
+    destination: Register,
+    slot: u32,
+) -> Step<u64, F::Control> {
+    step(
+        stage,
+        frame,
+        WasmStateOperation::InstanceBinding { destination, slot },
+    )
+}
+
 /// Run `operation` on `frame`: its value, or `Unresolved` where the frame leaves it. A global store
 /// answers the word it stored; a fill answers the constant it wrote.
 #[inline(always)]

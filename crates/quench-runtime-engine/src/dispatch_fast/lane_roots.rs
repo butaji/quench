@@ -211,7 +211,7 @@ impl Vm {
         registers.set_capture(std::ptr::null());
         let tiers_run = self.tiers_run_in_lanes();
         let ahead_rebinds = self.programs.ahead_images(program, code).is_some();
-        let (views, constants) = self.programs.lane_tables(program);
+        let (views, constants) = self.programs.tables_in_lane(program);
         let (views, constants) = (std::ptr::from_ref(views), std::ptr::from_ref(constants));
         LaneContext {
             binding: LaneBinding {
@@ -330,7 +330,6 @@ impl Vm {
         self.lane_stack.set_script_calls(outer_script_calls);
         ip
     }
-
 
     /// Makes the lane that was running, whose context was `outer`, the running one again, and
     /// restores the floor this run raised (`entered`).

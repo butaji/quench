@@ -120,7 +120,9 @@ fn compiled_wasm_loop_backedge_polls_execution_interrupt() {
             let host_function = vm
                 .create_wasm_host_function(
                     "started",
-                    quench_runtime::heap::WasmHostTarget::Host(quench_runtime::WasmHostFunctionId(0)),
+                    quench_runtime::heap::WasmHostTarget::Host(quench_runtime::WasmHostFunctionId(
+                        0,
+                    )),
                     signature,
                 )
                 .unwrap();

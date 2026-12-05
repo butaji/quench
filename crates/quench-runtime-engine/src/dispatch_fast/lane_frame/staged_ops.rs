@@ -55,7 +55,11 @@ fn load_capture_with(
         quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::LOAD_CAPTURE }, _, _>(
             &mut stage,
             &mut frame,
-            quench_runtime::staged::meaning_fast::load_capture_row(destination, (depth, slot), root),
+            quench_runtime::staged::meaning_fast::load_capture_row(
+                destination,
+                (depth, slot),
+                root
+            ),
         ),
         Step::Value(_)
     )

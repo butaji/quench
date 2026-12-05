@@ -109,10 +109,9 @@ fn may_compile(kind: UnitKind) -> bool {
             within_trace_range(quench_runtime::trace::Dev::AotBodies, function)
         }
         UnitKind::Wasm | UnitKind::Base | UnitKind::Regexp => true,
-        UnitKind::WasmEager
-        | UnitKind::Entry
-        | UnitKind::WasmModule
-        | UnitKind::Claim => unreachable!("facts decide these kinds, in `specialize`"),
+        UnitKind::WasmEager | UnitKind::Entry | UnitKind::WasmModule | UnitKind::Claim => {
+            unreachable!("facts decide these kinds, in `specialize`")
+        }
     }
 }
 
@@ -256,9 +255,6 @@ pub(crate) fn tier_runs(tiers: &[Tier]) -> bool {
     quench_runtime::jit_mode::tiers_allowed(tiers)
 }
 
-
-
-
 /// How a function's interpreter records specialize (`dispatch_fast::derive_lane_view`): the
 /// interpreter's own projection of the function, decided here as every compiled unit is.
 #[derive(Clone, Copy)]
@@ -362,7 +358,6 @@ pub(crate) fn admit_callee(
         Err(Refusal::CalleeNotEligible)
     }
 }
-
 
 impl From<super::osr_loop::RegionRejection> for Refusal {
     fn from(reason: super::osr_loop::RegionRejection) -> Self {

@@ -36,7 +36,9 @@ pub(crate) use engine_hooks;
 /// What an engine entry does in the core's library tests (`engine_hooks!`).
 #[cfg(test)]
 pub(crate) fn engine_absent(name: &str) -> ! {
-    panic!("`{name}`: the core's library tests link no engine; a test that runs a program belongs in quench-runtime-engine's core_tests")
+    panic!(
+        "`{name}`: the core's library tests link no engine; a test that runs a program belongs in quench-runtime-engine's core_tests"
+    )
 }
 
 macro_rules! layer_hooks {

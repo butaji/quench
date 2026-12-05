@@ -235,7 +235,9 @@ fn compiled_wasm_indirect_target_roots_across_reentrant_table_mutation_and_gc() 
     let mut vm = Vm::new(quench_runtime::test_host::TestHost::default().with_test262());
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     // Reads `WebAssembly`: the lazy namespace installs the prototypes a table's `set` comes from.
-    let bootstrap = quench_runtime::Engine::specialize("void WebAssembly", "jit-indirect-gc-bootstrap.js").unwrap();
+    let bootstrap =
+        quench_runtime::Engine::specialize("void WebAssembly", "jit-indirect-gc-bootstrap.js")
+            .unwrap();
     vm.execute(&bootstrap).unwrap();
     let helper = vm
         .compile_embedding_host_script(

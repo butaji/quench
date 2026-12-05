@@ -259,7 +259,7 @@ impl Emitter {
     /// An inlined callee's instruction as its caller's unit holds it (`unfold::into`): registers renamed to the
     /// callee's `base`, its `this` read from `receiver`, and its completions moved to `result` and jumped to
     /// `continuation`. An exit-only operation and a nested field lookup keep the operands the lowering reads in place
-    /// (`lane_kept`).
+    /// (`kept_in_lane`).
     #[allow(clippy::too_many_arguments)]
     fn emit_inlined(
         &mut self,
@@ -280,7 +280,7 @@ impl Emitter {
             target: target_of,
             completion: unfold::Completion::Always,
         };
-        let parts = match lane_kept(instruction, register) {
+        let parts = match kept_in_lane(instruction, register) {
             // A returning nested lookup computes into its own register, then completes as its `Return` would.
             Some(kept) if super::super::osr_loop::inlined_returning(instruction) => {
                 let mut parts = smallvec::smallvec![kept];
@@ -318,7 +318,7 @@ fn origin_of(frame: Option<usize>, pc: u32) -> Origin {
 // HAND-WRITTEN [Operation LoadName; lane handler]
 // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
 // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
-fn lane_kept(
+fn kept_in_lane(
     instruction: WideInstruction,
     register: &dyn Fn(Register) -> Register,
 ) -> Option<WideInstruction> {

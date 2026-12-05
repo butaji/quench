@@ -2,8 +2,8 @@
 //! carries beside its references through every event that writes it, and the calls through them.
 
 use super::*;
-use crate::ext_traits::*;
 use crate::compiled::CompiledProgramOps1 as _;
+use crate::ext_traits::*;
 use quench_runtime::wasm::CanonicalSignature;
 use quench_runtime::{
     Engine, WasmCallableType, WasmFunctionBody, WasmInstance, WasmTable, WasmTrap, WasmTypes,

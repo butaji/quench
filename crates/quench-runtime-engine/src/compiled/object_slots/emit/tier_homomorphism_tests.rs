@@ -11,9 +11,9 @@
 //! (`QUENCH_NO_STENCILS` unset) and an in-process stencil loader.
 
 use super::*;
-use cranelift_codegen::ir::AbiParam;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use cranelift_codegen::ir::AbiParam;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
     self as staged, Domain, Edge, Float64, Int32, IntFact, NumberFact, NumberOperation,
@@ -98,8 +98,12 @@ impl staged::Frame<Emit<'_, '_>> for EmitNumberFrame {
     /// (`ir_predict_tests.rs`); the agreement test runs no such row.
     fn boolean(&mut self, stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Domain) {
         let builder = &mut *stage.builder;
-        let yes = builder.ins().iconst(types::I64, quench_runtime::Value::TRUE.to_bits() as i64);
-        let no = builder.ins().iconst(types::I64, quench_runtime::Value::FALSE.to_bits() as i64);
+        let yes = builder
+            .ins()
+            .iconst(types::I64, quench_runtime::Value::TRUE.to_bits() as i64);
+        let no = builder
+            .ins()
+            .iconst(types::I64, quench_runtime::Value::FALSE.to_bits() as i64);
         (builder.ins().select(condition, yes, no), Domain::Int32)
     }
 }
@@ -257,7 +261,8 @@ fn compiled_row(
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
     quench_runtime::vm::jit_backend::compile_function(native, isa, None, |compiled, _| {
-        CodeMemory::new(compiled.code_buffer()).ok_or(quench_runtime::vm::jit_backend::NativeCompileRejection::Publish)
+        CodeMemory::new(compiled.code_buffer())
+            .ok_or(quench_runtime::vm::jit_backend::NativeCompileRejection::Publish)
     })
     .unwrap()
 }

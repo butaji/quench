@@ -326,7 +326,6 @@ fn wait_for_iterations(vm: &Vm, site: &LoopSite) -> bool {
     false
 }
 
-
 /// The iterations that pay for a body of `site`'s loop at its planned size, or at its span's before a plan.
 #[cfg(feature = "jit")]
 fn body_due(vm: &Vm, site: &LoopSite) -> u64 {

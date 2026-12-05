@@ -9,3 +9,23 @@ mod elements;
 mod property;
 pub(crate) use elements::*;
 pub(crate) use property::*;
+#[path = "stencil_rows/environment.rs"]
+mod environment;
+#[allow(unused_imports)]
+pub(crate) use environment::*;
+#[path = "stencil_rows/heap.rs"]
+mod heap;
+#[allow(unused_imports)]
+pub(crate) use heap::*;
+#[path = "stencil_rows/flow.rs"]
+mod flow;
+#[allow(unused_imports)]
+pub(crate) use flow::*;
+#[path = "stencil_rows/keys.rs"]
+mod keys;
+#[allow(unused_imports)]
+pub(crate) use keys::*;
+#[path = "stencil_rows/values.rs"]
+mod values;
+#[allow(unused_imports)]
+pub(crate) use values::*;

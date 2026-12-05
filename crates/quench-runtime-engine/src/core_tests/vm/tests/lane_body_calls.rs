@@ -116,7 +116,6 @@ fn lane_calls_with_materialized_array_arguments_keep_their_result() {
     assert_lane_matches_interpreter(&source, "js-jit-call-array.js", &["total"]);
 }
 
-
 /// The program source of `lane_bodies_match_the_interpreter_across_exits_and_accumulator_resumes`.
 const LANE_BODIES_MATCH_THE_INTERPRETER_ACROSS_EXITS_AND_ACCUMULATOR_RESUMES_SOURCE: &str = r#"(function () {
       const HELD = 4, SUSPENDED = 2, LIMIT = 3, SCALE = 7;
@@ -266,7 +265,10 @@ fn lane_bodies_call_method_sites_with_listed_arguments_like_the_interpreter() {
         let atom = vm.intern_atom("answer");
         answers.push(vm.own_property(global, atom).and_then(Value::as_number));
         if mode == quench_runtime::ExecutionMode::Compiled
-            && quench_runtime::vm::tier_policy::tier_may_run(vm.memory_policy(), quench_runtime::jit_mode::Tier::ANY)
+            && quench_runtime::vm::tier_policy::tier_may_run(
+                vm.memory_policy(),
+                quench_runtime::jit_mode::Tier::ANY,
+            )
         {
             assert!(
                 vm.tier_events().count(Event::Published) > 0,

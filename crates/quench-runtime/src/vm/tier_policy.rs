@@ -453,7 +453,6 @@ pub const LOOP_BODY_REOPTIMIZE: u16 = 16;
 /// The share of a loop body's runs, in percent, that may leave inside the loop for it to stay.
 pub const LOOP_BODY_KEEP_SHARE: u64 = 10;
 
-
 /// The widest backoff after declined entries: `2^16 - 1` entries pass untried between attempts.
 pub const MAX_ENTRY_BACKOFF: u32 = 16;
 

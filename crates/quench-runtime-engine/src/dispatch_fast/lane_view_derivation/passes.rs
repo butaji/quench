@@ -79,22 +79,25 @@ fn reads_through_this(
             .traits()
             .has(quench_runtime::bytecode::Traits::THIS_RECEIVER)
             || match instruction.field_lookup() {
-            Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => {
-                base == quench_runtime::bytecode::FieldBase::THIS
+                Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => {
+                    base == quench_runtime::bytecode::FieldBase::THIS
+                }
+                Some(quench_runtime::bytecode::FieldLookup::Site(index)) => sites
+                    .get(index)
+                    .is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS),
+                None => false,
             }
-            Some(quench_runtime::bytecode::FieldLookup::Site(index)) => sites
-                .get(index)
-                .is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS),
-            None => false,
-        } || [instruction.a(), instruction.b(), instruction.c()]
-            .into_iter()
-            .any(|word| {
-                let operand = Operand(word);
-                operand.kind() == Some(quench_runtime::bytecode::OperandKind::Field)
-                    && sites
-                        .get(usize::from(operand.payload()))
-                        .is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS)
-            })
+            || [instruction.a(), instruction.b(), instruction.c()]
+                .into_iter()
+                .any(|word| {
+                    let operand = Operand(word);
+                    operand.kind() == Some(quench_runtime::bytecode::OperandKind::Field)
+                        && sites
+                            .get(usize::from(operand.payload()))
+                            .is_none_or(|site| {
+                                site.base == quench_runtime::bytecode::FieldBase::THIS
+                            })
+                })
     })
 }
 

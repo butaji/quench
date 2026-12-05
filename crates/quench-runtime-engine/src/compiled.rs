@@ -109,9 +109,17 @@ pub(crate) mod region_facts;
 pub(crate) mod stable_fact_tests;
 pub(crate) use region_facts::RelocKind;
 pub(crate) mod admission;
+#[path = "compiled/ahead_images.rs"]
+pub(crate) mod ahead_images;
 pub(crate) mod declared_checks;
 #[path = "compiled/emit_machine.rs"]
 pub(crate) mod emit_machine;
+#[path = "compiled/entry_cell.rs"]
+pub(crate) mod entry_cell;
+#[path = "compiled/lane_compile.rs"]
+pub(crate) mod lane_compile;
+#[path = "compiled/lane_method.rs"]
+pub(crate) mod lane_method;
 #[path = "compiled/lane_sites.rs"]
 pub(crate) mod lane_sites;
 #[path = "compiled/lane_unit.rs"]
@@ -119,14 +127,6 @@ pub(crate) mod lane_unit;
 #[cfg(all(test, feature = "aot"))]
 #[path = "compiled/lane_unit_polymorphic_tests.rs"]
 pub(crate) mod lane_unit_polymorphic_tests;
-#[path = "compiled/ahead_images.rs"]
-pub(crate) mod ahead_images;
-#[path = "compiled/entry_cell.rs"]
-pub(crate) mod entry_cell;
-#[path = "compiled/lane_compile.rs"]
-pub(crate) mod lane_compile;
-#[path = "compiled/lane_method.rs"]
-pub(crate) mod lane_method;
 #[path = "compiled/site_posterior.rs"]
 pub(crate) mod site_posterior;
 pub use ahead_images::AheadImages;
@@ -325,7 +325,6 @@ pub(crate) use field_emit_arrays::*;
 mod field_emit_lanes;
 use field_emit_lanes::*;
 
-
 mod lane_helpers;
 pub(crate) use lane_helpers::*;
 pub use lane_helpers::{define_lane_helper_symbols, native_js_lane_helpers};
@@ -347,9 +346,6 @@ impl Vm {
         VmFacts { html_dda }
     }
 }
-
-
-
 
 pub use quench_runtime::vm::engine_types::ExecutionMode;
 
@@ -1228,7 +1224,6 @@ impl LaneExit {
 /// Direct calls a run nests natively: past them, a call takes the lane's helper path. The
 /// machine stack each costs a frame; the bound keeps a native recursion within it.
 pub(super) const SHADOW_FRAMES: usize = 64;
-
 
 /// The words of `JsStepDispatch` one lane body entry owns (`Vm::run_lane_method`).
 #[derive(Clone, Copy)]

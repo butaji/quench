@@ -208,5 +208,4 @@ mod tests {
         );
         assert_eq!(add(None).chain(), None);
     }
-
 }

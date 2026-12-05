@@ -293,7 +293,9 @@ for(const [functionValue,constructor] of [[metadataCallback,false],[MetadataCapt
 
 pub(super) fn protected_startup_host() -> TestHost {
     TestHost::default()
-        .with_natives(quench_runtime::host_functions![global "protectedStartup" (1) => protected_startup])
+        .with_natives(
+            quench_runtime::host_functions![global "protectedStartup" (1) => protected_startup],
+        )
         .with_install(|context: &mut NativeContext<'_>| {
             context.seal_startup_intrinsics();
             Ok(())
@@ -426,7 +428,9 @@ function dropIterator(){state=null}
 pub(super) fn boxed_primitive_host() -> TestHost {
     TestHost::default()
         .with_state(Rc::new(Remembered::default()))
-        .with_natives(quench_runtime::host_functions![global "rememberPayload" (1) => remember_constructor])
+        .with_natives(
+            quench_runtime::host_functions![global "rememberPayload" (1) => remember_constructor],
+        )
 }
 
 #[test]

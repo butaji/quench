@@ -292,7 +292,7 @@ pub(crate) fn install_loop_kernels(
         if !facts::is_jump_operation(
             quench_runtime::staged::Operation::<(), ()>::decode(
                 jump,
-                quench_runtime::staged::DecodeContext::EMPTY
+                quench_runtime::staged::DecodeContext::EMPTY,
             )
             .as_ref(),
         ) {
@@ -326,15 +326,23 @@ pub(crate) fn install_loop_kernels(
 fn parked_site(loops: &[LoopSite], backedge: usize) -> *const LoopSite {
     loops
         .iter()
-        .find(|site| site.backedge as usize == backedge && super::loop_site_installation::site_parked(site))
+        .find(|site| {
+            site.backedge as usize == backedge && super::loop_site_installation::site_parked(site)
+        })
         .map_or(std::ptr::null(), std::ptr::from_ref)
 }
 
 /// Unparks each parked site no kernel holds (`install_loop_sites`): no kernel took its loop, so the
 /// tiers take it from the start.
-fn place_unkerneled_sites(records: &[LaneInstruction], loops: &[LoopSite], kernels: &[Box<LoopKernel>]) {
+fn place_unkerneled_sites(
+    records: &[LaneInstruction],
+    loops: &[LoopSite],
+    kernels: &[Box<LoopKernel>],
+) {
     for site in loops {
-        let held = kernels.iter().any(|kernel| std::ptr::eq(kernel.parked.get(), site));
+        let held = kernels
+            .iter()
+            .any(|kernel| std::ptr::eq(kernel.parked.get(), site));
         if !held && super::loop_site_installation::site_parked(site) {
             super::loop_site_installation::unpark_loop_site(&records[site.header as usize], site);
         }

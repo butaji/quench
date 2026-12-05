@@ -23,15 +23,12 @@ pub(crate) enum InlineScope {
 /// in turn.
 pub(crate) fn inlinable(instruction: WideInstruction, scope: InlineScope) -> bool {
     match scope {
-        InlineScope::Lane => lane_inlinable(instruction),
+        InlineScope::Lane => inlinable_in_lane(instruction),
     }
 }
 
 /// Whether the lane body runs `instruction` of an inlined callee (`inlinable`, `InlineScope::Lane`).
-// HAND-WRITTEN [lane handler]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
-fn lane_inlinable(instruction: WideInstruction) -> bool {
+fn inlinable_in_lane(instruction: WideInstruction) -> bool {
     let plain =
         instruction.result_flags() == 0 || super::super::osr_loop::inlined_returning(instruction);
     inlinable_pure(instruction, plain).unwrap_or_else(|| match () {
@@ -149,8 +146,6 @@ pub(crate) fn restartable(
     })
 }
 
-
-
 /// Whether a call keeps its result in its register or returns it: the two a unit inlines.
 pub(crate) fn returns_or_keeps(instruction: WideInstruction) -> bool {
     matches!(
@@ -167,8 +162,7 @@ pub(super) fn inline_recovery(
     target: &CallTarget,
     code: &[WideInstruction],
 ) -> CallRecovery {
-    if target.callee == CalleeBinding::Function && restartable(program, callee, code)
-    {
+    if target.callee == CalleeBinding::Function && restartable(program, callee, code) {
         CallRecovery::RestartCall
     } else {
         CallRecovery::Materialize

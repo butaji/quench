@@ -3,6 +3,6 @@
 pub(crate) use super::*;
 #[allow(unused_imports)]
 pub(crate) use quench_runtime::compile::*;
+mod ast;
 mod object_registers;
 mod rewrite;
-mod ast;

@@ -130,11 +130,16 @@ fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
             ),
         ]
         .into_iter()
-        .map(|(params, results, operators)| quench_runtime::WasmFunctionBody {
-            ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature { params, results }),
-            locals: vec![],
-            operators: operators.into_iter().map(Ok),
-        }),
+        .map(
+            |(params, results, operators)| quench_runtime::WasmFunctionBody {
+                ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
+                    params,
+                    results,
+                }),
+                locals: vec![],
+                operators: operators.into_iter().map(Ok),
+            },
+        ),
         &quench_runtime::WasmTypes::default(),
         &[],
         &[quench_runtime::WasmMemory {
@@ -193,8 +198,11 @@ fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
     assert!(vm.heap.is_live(second_memory));
     assert!(vm.release_root(third.environment));
     assert!(
-        vm.execute_wasm(&module.function(0).unwrap(), &[quench_runtime::WasmValue::I64(0)])
-            .is_err()
+        vm.execute_wasm(
+            &module.function(0).unwrap(),
+            &[quench_runtime::WasmValue::I64(0)]
+        )
+        .is_err()
     );
     assert_eq!(
         vm.invoke_wasm(&first, 0, &[quench_runtime::WasmValue::I64(-1)])
@@ -296,8 +304,9 @@ fn serialized_bulk_bindings_share_immutable_facts_and_drop_only_the_instance_own
     let mut vm = Vm::new(quench_runtime::SystemHost);
     let first = vm.instantiate_wasm_module(&module).unwrap();
     let second = vm.instantiate_wasm_module(&module).unwrap();
-    let environment =
-        |vm: &Vm, instance: &quench_runtime::WasmInstance| vm.root_value(instance.environment).unwrap();
+    let environment = |vm: &Vm, instance: &quench_runtime::WasmInstance| {
+        vm.root_value(instance.environment).unwrap()
+    };
     let memory = vm
         .heap
         .environment_slot(environment(&vm, &first), 0)

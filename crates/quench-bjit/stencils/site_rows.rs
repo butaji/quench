@@ -11,11 +11,14 @@ use crate::heap_rows::{context_word, word_at};
 use crate::layout::words::TAG_SHIFT;
 use crate::layout::{CONTEXT_THIS, JS_STEP_PROPERTY_BUFFER, JS_STEP_VM, PROPERTY_BUFFER_BASE};
 use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
-use crate::places::{DEST, LEFT, Places, settle, site_object, tagged_place};
+use crate::places::{DEST, LEFT, Places, finish, settle, site_object, tagged_place};
 use crate::places_property::{Callout, HeldRead, PlannedPlaces, planned_frame};
 use crate::stage::StencilStage;
-use crate::staged::stencil_rows::{step_field_read_of, step_host_read_of, step_host_store_of};
-use crate::staged::{Constant, Operation, Step, op_kind, step_of};
+use crate::staged::stencil_rows::{
+    step_constant_of, step_field_read_of, step_guard_live_of, step_guard_realm_of,
+    step_host_read_of, step_host_store_of,
+};
+use crate::staged::{Step, op_kind};
 use crate::words::{FIRST_TAG, HOLE_FOURTH, LAST_HOLE, hole, hole64, is_int};
 
 /// A field read of the loop entry's record (`FIELD_ROW`): the entry record's word, its byte offset
@@ -139,45 +142,25 @@ fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
 /// Continues while the invalidation word is zero: a Stable fact the code holds changed where it is set
 /// (`guard::live`, whose frame reads the word at the address in hole 1).
 #[inline(always)]
-// HAND-WRITTEN [Operation GuardLive]
-// Why: builds a GuardLive operation and tests its result to choose the exit by hand.
-// Delete by: decode the GuardLive row from the instruction; the staged guard row in staged/ should decide the exit.
 fn live_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = matches!(
-        step_of::<{ op_kind::GUARD_LIVE }, _, _>(
-            &mut StencilStage::from_hole(0),
-            &mut frame,
-            Operation::GuardLive
-        ),
-        Step::Value(_)
+    let held = step_guard_live_of::<{ op_kind::GUARD_LIVE }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
     );
-    if held {
-        Out::Next(frame.s)
-    } else {
-        Out::Exit(frame.s)
-    }
+    finish(frame, held)
 }
 
 /// Continues while the active realm's global object (the word at hole 1's byte offset in the VM the
 /// payload names) is the one in hole 2, which the code folded facts of (`guard::realm`); else the taken
 /// successor, the entry's failure.
 #[inline(always)]
-// HAND-WRITTEN [Operation GuardRealm]
-// Why: builds a GuardRealm operation from a folded realm constant and picks the exit by hand.
-// Delete by: an edge fact minted at publish for the realm, plus the staged guard row, replaces the folded constant here.
 fn realm_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let guard = Operation::GuardRealm {
-        expected: hole64::<HOLE_B>(),
-    };
-    let held = matches!(
-        step_of::<{ op_kind::GUARD_REALM }, _, _>(
-            &mut StencilStage::from_hole(0),
-            &mut frame,
-            guard
-        ),
-        Step::Value(_)
+    let held = step_guard_realm_of::<{ op_kind::GUARD_REALM }, _, _>(
+        &mut StencilStage::from_hole(0),
+        &mut frame,
+        hole64::<HOLE_B>(),
     );
     if held {
         Out::Next(frame.s)
@@ -188,20 +171,14 @@ fn realm_row(s: S) -> Out {
 
 /// The destination takes the word of hole 1: the staged `LoadConst` of that untyped constant.
 #[inline(always)]
-// HAND-WRITTEN [Operation LoadConst]
-// Why: builds an untyped LoadConst operation from a hole word and writes the destination itself.
-// Delete by: the LoadConst row should decode from the instruction, and a constant fact minted at publish replaces this build.
 fn constant_row<const D: u8>(s: S) -> Out {
     let mut stage = StencilStage::from_hole(HOLE_A);
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let constant = Constant::untyped(crate::Value::from_bits(hole64::<HOLE_A>()));
-    let stepped = step_of::<{ op_kind::LOAD_CONST }, _, _>(
+    let stepped = step_constant_of::<{ op_kind::LOAD_CONST }, _, _>(
         &mut stage,
         &mut frame,
-        Operation::LoadConst {
-            destination: DEST,
-            constant,
-        },
+        DEST,
+        hole64::<HOLE_A>(),
     );
     settle(frame, stepped, Out::Next)
 }

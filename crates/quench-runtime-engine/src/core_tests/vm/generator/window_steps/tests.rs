@@ -1,5 +1,5 @@
-use quench_runtime::Engine;
 use crate::ext_traits::*;
+use quench_runtime::Engine;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::{Vm, activation::frames_made};
 use std::cell::RefCell;

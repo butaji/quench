@@ -2,8 +2,6 @@
 
 use super::*;
 
-
-
 /// The loop-invariant receivers whose field reads all saw one exact shape at entry: each register a field read of the loop
 /// names and the loop never writes, when every observed load of its reads (`native_field_loads`) holds the same shape. The
 /// entry checks that shape once (`Heap::Shape`), so the reads of the receiver keep their known-shape rows.
@@ -68,7 +66,6 @@ pub(super) fn loop_shapes(
         })
         .collect()
 }
-
 
 /// A store site the observation names no load for, whose receiver register the loop just read the
 /// same field of (`o.f = o.f + x`), takes that read's loads: the store meets the shapes the read

@@ -405,7 +405,7 @@ pub(crate) fn in_place_in_lane<T>(
 /// return as its handler's result (`Resumed::Exit` of it). The error was made as the
 /// operation runs, with the record's pc published in a frame run, or deferred at the record
 /// beside frameless activations (`DeferredLaneCall`), whose stack capture then read the frame
-/// walk (`Vm::lane_stack_sites`); so it is the error the general path raises, and it is raised
+/// walk (`Vm::stack_sites_in_lane`); so it is the error the general path raises, and it is raised
 /// and unwound at the record (`handler_edges::unwind_raised`): a handler of the running
 /// function or of a plain caller takes it, else it leaves as a body's raise leaves
 /// (`raised_exit_in_lane`). Where guest code or a declined walk made the activations frames

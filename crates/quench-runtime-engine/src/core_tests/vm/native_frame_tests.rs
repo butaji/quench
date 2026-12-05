@@ -3,9 +3,9 @@
 //! exceptions and leaves must match the lane's own run.
 use super::lane_activations::LaneActivations;
 use super::*;
+use crate::dispatch_fast::{KIND_NATIVE, KIND_OFFSET};
 use crate::ext_traits::*;
 use quench_runtime::Engine;
-use crate::dispatch_fast::{KIND_NATIVE, KIND_OFFSET};
 use quench_runtime::staged::frame;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::engine_types::DirectCallee;

@@ -482,7 +482,11 @@ impl<H: Homes> ClosedFrame<'_, H> {
             return Some(());
         }
         let (record, place, widen) = self.slot_record(stage)?;
-        let value = if widen { widened(stage, value, place.held) } else { value };
+        let value = if widen {
+            widened(stage, value, place.held)
+        } else {
+            value
+        };
         staged::sealed::write(stage, record, place, value);
         Some(())
     }
@@ -672,7 +676,11 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         value: ir::Value,
     ) -> Option<()> {
         let write = self.plans.element_write?;
-        let value = if write.widen { widened(stage, value, write.place.held) } else { value };
+        let value = if write.widen {
+            widened(stage, value, write.place.held)
+        } else {
+            value
+        };
         staged::sealed::write_element(stage, array, write.place, value);
         if let Some(kept) = write.kept {
             stage.builder.def_var(kept, value)
@@ -885,7 +893,11 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 let array = self.word(stage, base);
                 self.keyed_read(stage, array, key, place)
             }
-            ElementAt::Offset { element, key, through } => {
+            ElementAt::Offset {
+                element,
+                key,
+                through,
+            } => {
                 let array = match through {
                     Some(values) => values,
                     None => self.word(stage, base),
@@ -893,7 +905,8 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 self.keyed_read(stage, array, Operand::register(key), element)
             }
             ElementAt::Stepped { step, element } => {
-                let (index, Rep::Int32) = self.operand(stage, Operand::register(step.index))? else {
+                let (index, Rep::Int32) = self.operand(stage, Operand::register(step.index))?
+                else {
                     return None;
                 };
                 let address = staged::sealed::element_signed(stage, step.address, index);
@@ -907,7 +920,13 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 through,
             } => {
                 let array = self.word(stage, base);
-                Some(optional_element(stage, array, (element, index), (present, absent), through))
+                Some(optional_element(
+                    stage,
+                    array,
+                    (element, index),
+                    (present, absent),
+                    through,
+                ))
             }
             ElementAt::Through { values, element } => self.keyed_read(stage, values, key, element),
         }
@@ -927,7 +946,9 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         let (word, rep) = self.operand(stage, Operand::register(value))?;
         let word = match (rep, store.place.held) {
             // An int32-or-absent value in a binary64 element is the Number it reads as.
-            (Rep::Optional, staged::sealed::Held::Float64) => closed_code::optional_as_number(stage.builder, word),
+            (Rep::Optional, staged::sealed::Held::Float64) => {
+                closed_code::optional_as_number(stage.builder, word)
+            }
             _ if store.widen => widened(stage, word, store.place.held),
             _ => word,
         };
@@ -1021,7 +1042,10 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             (word, Rep::Int32) => Some((word, None)),
             (word, Rep::Optional) => {
                 let present = closed_code::optional_present(stage.builder, word);
-                Some((stage.builder.ins().ireduce(ir::types::I32, word), Some(present)))
+                Some((
+                    stage.builder.ins().ireduce(ir::types::I32, word),
+                    Some(present),
+                ))
             }
             _ => None,
         }
@@ -1046,15 +1070,18 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         else {
             return None;
         };
-        let numbers = [left, right].iter().all(|rep| matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional));
+        let numbers = [left, right]
+            .iter()
+            .all(|rep| matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional));
         if numbers && self.plans.absence == Absence::Equal {
             return Some(PairFact::Absent);
         }
         match (left, right) {
             (Rep::Int32, Rep::Int32) => Some(PairFact::Number(staged::Domain::Int32)),
-            (Rep::Int32 | Rep::Float64 | Rep::Optional, Rep::Int32 | Rep::Float64 | Rep::Optional) => {
-                Some(PairFact::Number(staged::Domain::Float64))
-            }
+            (
+                Rep::Int32 | Rep::Float64 | Rep::Optional,
+                Rep::Int32 | Rep::Float64 | Rep::Optional,
+            ) => Some(PairFact::Number(staged::Domain::Float64)),
             (Rep::Word, Rep::Word) | (Rep::Byte, Rep::Byte) => Some(PairFact::Identity),
             _ => None,
         }
@@ -1075,7 +1102,11 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             })
         };
         let (left, right) = (number(operands[0])?, number(operands[1])?);
-        Some(closed_code::absent_equal(stage.builder, [left, right], strict))
+        Some(closed_code::absent_equal(
+            stage.builder,
+            [left, right],
+            strict,
+        ))
     }
     /// An int32 operand by its Static fact; a binary64 one is no int32 by its fact, and the row that
     /// asks for one leaves (the caller's facts named the wrong domain).

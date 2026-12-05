@@ -335,7 +335,6 @@ pub(crate) unsafe fn vm<'a>(cx: *mut LaneContext) -> &'a mut Vm {
     unsafe { &mut *(*cx).vm }
 }
 
-
 /// The handler of the record at `ip`.
 #[inline(always)]
 pub(super) fn handler(ip: Ip) -> Handler {

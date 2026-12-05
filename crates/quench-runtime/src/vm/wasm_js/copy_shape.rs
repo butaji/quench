@@ -5,9 +5,7 @@
 
 use super::emscripten_memcpy::EMSCRIPTEN_MEMCPY_ARITY;
 use super::*;
-use crate::bytecode::{
-    Atom, FieldBase, Operand, OperandKind, RETURN_REGISTER, Register,
-};
+use crate::bytecode::{Atom, FieldBase, Operand, OperandKind, RETURN_REGISTER, Register};
 use crate::staged::meaning_facts::{ValueStep, value_step};
 use crate::staged::{Arguments, Callee, DecodeContext, Invocation, Operation, Receiver};
 
@@ -107,15 +105,30 @@ impl CopyWithinBody<'_> {
     fn data(&mut self, step: ValueStep) -> bool {
         match step {
             ValueStep::Nop => true,
-            ValueStep::Move { destination, source } => {
+            ValueStep::Move {
+                destination,
+                source,
+            } => {
                 let value = self.value(source);
                 self.define(destination, value);
                 true
             }
             ValueStep::LoadLocal { destination, slot } => self.load_local(destination, slot),
-            ValueStep::LoadCapture { destination, depth, slot } => self.load_capture(destination, depth, slot),
-            ValueStep::FieldRead { destination, atom, base } => self.read_method(destination, atom, base),
-            ValueStep::Add { destination, left, right } => self.sum(destination, left, right),
+            ValueStep::LoadCapture {
+                destination,
+                depth,
+                slot,
+            } => self.load_capture(destination, depth, slot),
+            ValueStep::FieldRead {
+                destination,
+                atom,
+                base,
+            } => self.read_method(destination, atom, base),
+            ValueStep::Add {
+                destination,
+                left,
+                right,
+            } => self.sum(destination, left, right),
             _ => false,
         }
     }

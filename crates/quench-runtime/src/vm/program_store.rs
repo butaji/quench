@@ -315,7 +315,7 @@ impl JitCodeCacheBudget {
     }
 }
 
-#[derive(Clone)]  // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): delete this parallel tier enum; use the one TierState transition table in vm/tier_machine.rs for JS tiers.
+#[derive(Clone)] // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): delete this parallel tier enum; use the one TierState transition table in vm/tier_machine.rs for JS tiers.
 pub enum JsTierState {
     Hot {
         observations: u8,
@@ -991,7 +991,6 @@ fn numeric_promotion_decision(tiers: &Tiers, numeric: u8, observations: u8) -> O
     Some(numeric >= minimum)
 }
 
-
 /// Count one view-less run of a function; true once its deferred runs are complete.
 fn deferred_run_completes(runs: &std::cell::Cell<u8>) -> bool {
     let held = runs.get();
@@ -1172,7 +1171,6 @@ impl LaneViews {
         stored
     }
 }
-
 
 #[cfg(test)]
 mod jit_code_cache_tests;

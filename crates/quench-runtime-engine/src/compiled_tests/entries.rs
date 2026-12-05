@@ -7,8 +7,6 @@ mod native_entries;
 #[path = "entries/static_semantic_entries.rs"]
 mod static_semantic_entries;
 
-
-
 const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[test]

@@ -48,9 +48,9 @@ use crate::places::{DEST, LEFT, Places, finish_chained, site_object};
 use crate::places_property::{Callout, planned_frame};
 use crate::stage::StencilStage;
 use crate::staged::ic::{self, IcOp};
-use crate::staged::stencil_rows::{step_field_read_of, step_field_set_of};
 use crate::staged::ic_flat::own_field_flat;
 use crate::staged::object::{Form, direct_object_record, object_record_at};
+use crate::staged::stencil_rows::{step_field_read_of, step_field_set_of};
 
 use crate::staged::slot_store::{proved_flat_store, proved_known_store, store_admitted};
 use crate::staged::value::direct_object_id;
@@ -88,6 +88,47 @@ fn receiver<const H: u8>(
     Some((id, record, records))
 }
 
+/// The holder's read of the receiver's prototype slot, as the planned frame's ops name it (`IC_GET_HOLDER_ROW`).
+#[inline(always)]
+fn holder_read(stage: &mut StencilStage, places: &mut Places, receiver: u64) -> Step<u64, ()> {
+    let ops = [
+        IcOp::GuardShape(0),
+        IcOp::Prototype,
+        IcOp::GuardShape(0),
+        IcOp::LoadPrototypeSlot(0),
+    ];
+    let mut frame = planned_frame(places, ops, Callout::Plan);
+    frame.receiver = Some(receiver);
+    step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+        stage,
+        &mut frame,
+        FieldBase::register(LEFT),
+        DEST,
+    )
+}
+
+/// The own slot's read of the receiver, as the planned frame's ops name it (`IC_GET_ROW`).
+#[inline(always)]
+fn own_read(stage: &mut StencilStage, places: &mut Places, receiver: u64) -> Step<u64, ()> {
+    let ops = [
+        IcOp::GuardShape(0),
+        IcOp::LoadSlot {
+            slot: 0,
+            form: Form::Either,
+            storage_len: 1,
+            rep: Representation::Tagged,
+        },
+    ];
+    let mut frame = planned_frame(places, ops, Callout::Plan);
+    frame.receiver = Some(receiver);
+    step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+        stage,
+        &mut frame,
+        FieldBase::register(LEFT),
+        DEST,
+    )
+}
+
 /// A get: `GetField` of the receiver (above the destination in hole 0) through the entry's ops, the own slot (`GuardShape`,
 /// `LoadSlot`) or the prototype's (`Prototype`, then the holder's shape and its arena slot); the
 /// word goes to the destination `D`.
@@ -98,38 +139,9 @@ fn get_row<const HOLDER: bool, const CHAINED: bool, const D: u8>(s: S, payload: 
     let receiver = site_object(&s);
     let mut places = Places::new::<D, MEM, MEM>(s);
     let step = if HOLDER {
-        let ops = [
-            IcOp::GuardShape(0),
-            IcOp::Prototype,
-            IcOp::GuardShape(0),
-            IcOp::LoadPrototypeSlot(0),
-        ];
-        let mut frame = planned_frame(&mut places, ops, Callout::Plan);
-        frame.receiver = Some(receiver);
-        step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
-            &mut stage,
-            &mut frame,
-            FieldBase::register(LEFT),
-            DEST,
-        )
+        holder_read(&mut stage, &mut places, receiver)
     } else {
-        let ops = [
-            IcOp::GuardShape(0),
-            IcOp::LoadSlot {
-                slot: 0,
-                form: Form::Either,
-                storage_len: 1,
-                rep: Representation::Tagged,
-            },
-        ];
-        let mut frame = planned_frame(&mut places, ops, Callout::Plan);
-        frame.receiver = Some(receiver);
-        step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
-            &mut stage,
-            &mut frame,
-            FieldBase::register(LEFT),
-            DEST,
-        )
+        own_read(&mut stage, &mut places, receiver)
     };
     finish_chained::<CHAINED>(places.s, step, |s, word| deliver::<D>(s, word))
 }

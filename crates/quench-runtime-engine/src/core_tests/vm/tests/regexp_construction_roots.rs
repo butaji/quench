@@ -287,7 +287,10 @@ fn regexp_entrypoints_root_receivers_and_arguments_through_callbacks() {
     }
 }
 
-fn regexp_entrypoint_weak_handles(vm: &Vm, values: &[Value]) -> Vec<quench_runtime::heap::WeakHandle> {
+fn regexp_entrypoint_weak_handles(
+    vm: &Vm,
+    values: &[Value],
+) -> Vec<quench_runtime::heap::WeakHandle> {
     let handles = values
         .iter()
         .map(|value| vm.heap.weak_handle(*value).unwrap())

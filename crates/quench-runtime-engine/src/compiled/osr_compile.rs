@@ -7,8 +7,7 @@ use super::region_facts::StableFacts;
 use super::tier_policy::Tiers;
 use super::{
     CompiledOsrRegion, DumpSite, LaneHelpers, LoopRegion, NativeCompileRejection, NativeFieldLoad,
-    Observation, dump_native_code, lane_unit, native_dump_directory,
-    publish_body,
+    Observation, dump_native_code, lane_unit, native_dump_directory, publish_body,
 };
 #[allow(unused_imports)]
 use crate::ext_traits::*;
@@ -16,7 +15,6 @@ use quench_runtime::code_dependencies::Invalidation;
 mod loop_shapes;
 #[cfg(feature = "jit")]
 use loop_shapes::*;
-
 
 pub(crate) mod calls;
 pub(crate) mod inlined_unit;
@@ -52,8 +50,6 @@ pub(crate) struct PendingOsrRegion {
     pub call_frame: (u16, Invalidation),
 }
 
-
-
 /// What a loop region's lowering and code generation came to: the plan it took (an index of
 /// `PendingOsrRegion::directs`), the Stable facts and roots its code folded, its CLIF text where
 /// dumps are on, and its code.
@@ -66,8 +62,6 @@ pub(crate) struct LoopLowered {
     rows: String,
     code: Result<Vec<u8>, NativeCompileRejection>,
 }
-
-
 
 /// What a loop region's lowering takes from the VM to fold Stable facts under its code's
 /// dependencies (`Division::Online`): the names method caches hold and the running program's constants.
@@ -130,8 +124,6 @@ impl OsrFacts {
         }
     }
 }
-
-
 
 /// Starts compiling `region`'s code over its entry's element `views` from `observation`, or
 /// `None` where it lowers no code (a typed plan hoisting no view would leave at an access), or

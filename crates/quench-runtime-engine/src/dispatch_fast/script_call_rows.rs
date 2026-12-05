@@ -400,7 +400,7 @@ pub(super) fn name_resolution(cx: *mut LaneContext, atom: u32) -> NameResolution
 }
 
 /// The function the lane runs: its innermost activation's, or else its frame's.
-#[inline(always)]  // AUDIT(TOD-2538 #71a) open work order (do it, then delete this comment; never delete it unfixed): carry the running function's body in LaneContext, set on activation entry, and read it here instead of re-looking it up in each of the 30 handlers.
+#[inline(always)] // AUDIT(TOD-2538 #71a) open work order (do it, then delete this comment; never delete it unfixed): carry the running function's body in LaneContext, set on activation entry, and read it here instead of re-looking it up in each of the 30 handlers.
 pub(crate) fn running_function_in_lane(cx: *mut LaneContext) -> u32 {
     let vm = unsafe { vm(cx) };
     vm.lane_stack

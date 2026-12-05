@@ -75,7 +75,7 @@ pub struct PromiseRecord {
     /// Pending: the first reaction's values, when `has_first`. Settled: `on_fulfilled` is
     /// the result, `on_rejected` is undefined, and `next` holds the rejection's identifier
     /// as a number (0 for none), never a heap value.
-    first: FirstReaction,  // AUDIT(TOD-2542 #63b) open work order (do it, then delete this comment; never delete it unfixed): replace the overloaded first slot and the 0 rejection sentinel with enum {Pending{first, rare}, Settled{result, rejection}}.
+    first: FirstReaction, // AUDIT(TOD-2542 #63b) open work order (do it, then delete this comment; never delete it unfixed): replace the overloaded first slot and the 0 rejection sentinel with enum {Pending{first, rare}, Settled{result, rejection}}.
     /// The host contexts and, while pending, the reactions after the first, when any is
     /// present.
     rare: Option<Box<PromiseRare>>,

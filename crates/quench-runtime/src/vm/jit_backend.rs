@@ -9,9 +9,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
 
+pub mod code_sites;
 mod isa;
 pub mod relocatable_code;
-pub mod code_sites;
 #[quench_macros::test_visible]
 #[cfg(feature = "jit")]
 mod select;
@@ -77,7 +77,11 @@ impl CompileLevel {
     /// The level a compile uses unless its caller chooses: `Optimized`, or `Quick` while the
     /// `quick-compile` experiment measures that level.
     pub fn run_default() -> Self {
-        if crate::trace::Dev::QuickCompile.on() { Self::Quick } else { Self::Optimized }
+        if crate::trace::Dev::QuickCompile.on() {
+            Self::Quick
+        } else {
+            Self::Optimized
+        }
     }
 
     /// The Cranelift settings a level fixes, applied after the publication's.

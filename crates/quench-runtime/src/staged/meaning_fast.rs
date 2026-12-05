@@ -159,15 +159,25 @@ pub enum DirectFeedback {
 
 /// The feedback the direct run of `operation` waits for at `instruction`, where the operation has a direct arm
 /// (`Operation::direct_helper`); `None` for any other operation, and for a field read with no atom lookup.
-pub fn direct_feedback<W, P>(operation: &Operation<W, P>, instruction: WideInstruction) -> Option<DirectFeedback> {
+pub fn direct_feedback<W, P>(
+    operation: &Operation<W, P>,
+    instruction: WideInstruction,
+) -> Option<DirectFeedback> {
     match operation {
         Operation::Binary { .. } => Some(DirectFeedback::OperandKinds),
-        Operation::ElementRead { .. } | Operation::ElementWrite { .. } => Some(DirectFeedback::Element),
-        Operation::GetField { lookup: FieldLookup::Atom { cache_site, .. }, .. } => {
-            Some(DirectFeedback::FieldSite(*cache_site))
+        Operation::ElementRead { .. } | Operation::ElementWrite { .. } => {
+            Some(DirectFeedback::Element)
         }
-        Operation::SetField { .. } => Some(DirectFeedback::FieldSite(instruction.cache_site_index())),
-        Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } => Some(DirectFeedback::Unconditional),
+        Operation::GetField {
+            lookup: FieldLookup::Atom { cache_site, .. },
+            ..
+        } => Some(DirectFeedback::FieldSite(*cache_site)),
+        Operation::SetField { .. } => {
+            Some(DirectFeedback::FieldSite(instruction.cache_site_index()))
+        }
+        Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } => {
+            Some(DirectFeedback::Unconditional)
+        }
         _ => None,
     }
 }
@@ -193,14 +203,33 @@ pub trait DirectArms {
 /// the operation has no direct arm.
 pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms) -> bool {
     match operation {
-        Operation::Binary { left, right, operator, .. } => arms.binary(*left, *right, *operator),
+        Operation::Binary {
+            left,
+            right,
+            operator,
+            ..
+        } => arms.binary(*left, *right, *operator),
         Operation::ElementRead { base, key, .. } => arms.element_read(*base, *key),
-        Operation::ElementWrite { value, base, key, .. } => arms.element_write(*value, *base, *key),
-        Operation::GetField { lookup: FieldLookup::Atom { atom, base, cache_site }, .. } => {
-            arms.get_field(*atom, *base, *cache_site)
-        }
-        Operation::LogicalNot { destination, source } => arms.logical_not(*destination, *source),
-        Operation::TypeofIndex { destination, source } => arms.typeof_index(*destination, *source),
+        Operation::ElementWrite {
+            value, base, key, ..
+        } => arms.element_write(*value, *base, *key),
+        Operation::GetField {
+            lookup:
+                FieldLookup::Atom {
+                    atom,
+                    base,
+                    cache_site,
+                },
+            ..
+        } => arms.get_field(*atom, *base, *cache_site),
+        Operation::LogicalNot {
+            destination,
+            source,
+        } => arms.logical_not(*destination, *source),
+        Operation::TypeofIndex {
+            destination,
+            source,
+        } => arms.typeof_index(*destination, *source),
         _ => false,
     }
 }
@@ -211,19 +240,44 @@ pub fn set_field_store<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<(Register, Option<Register>, u32, u16, bool)> {
     match operation {
-        Some(Operation::SetField { value, base, atom, site, strict }) => Some((*value, *base, *atom, *site, *strict)),
+        Some(Operation::SetField {
+            value,
+            base,
+            atom,
+            site,
+            strict,
+        }) => Some((*value, *base, *atom, *site, *strict)),
         _ => None,
     }
 }
 
 /// The `Delete` row of the lane record's registers: `destination` takes `delete base[key]`, strict where `strict`.
-pub fn delete_row<W, P>(destination: Register, base: Register, key: Register, strict: bool) -> Operation<W, P> {
-    Operation::Delete { destination, base, key, strict }
+pub fn delete_row<W, P>(
+    destination: Register,
+    base: Register,
+    key: Register,
+    strict: bool,
+) -> Operation<W, P> {
+    Operation::Delete {
+        destination,
+        base,
+        key,
+        strict,
+    }
 }
 
 /// The `LoadCapture` row of `destination` from the capture `(depth, slot)`, the root's projected binding where `root`.
-pub fn load_capture_row<W, P>(destination: Register, (depth, slot): (u16, u16), root: bool) -> Operation<W, P> {
-    Operation::LoadCapture { destination, depth, slot, root }
+pub fn load_capture_row<W, P>(
+    destination: Register,
+    (depth, slot): (u16, u16),
+    root: bool,
+) -> Operation<W, P> {
+    Operation::LoadCapture {
+        destination,
+        depth,
+        slot,
+        root,
+    }
 }
 
 impl<W, P> From<NumberOperation> for Operation<W, P> {
@@ -248,9 +302,19 @@ pub fn compare_jump_with<W, P>(
     rewrite: impl FnOnce(Comparison, Operand, Operand) -> (Comparison, Operand, Operand),
 ) -> Option<Operation<W, P>> {
     match operation {
-        Some(Operation::CompareJump { comparison, left, right, negate }) => {
+        Some(Operation::CompareJump {
+            comparison,
+            left,
+            right,
+            negate,
+        }) => {
             let (comparison, left, right) = rewrite(comparison, left, right);
-            Some(Operation::CompareJump { comparison, left, right, negate })
+            Some(Operation::CompareJump {
+                comparison,
+                left,
+                right,
+                negate,
+            })
         }
         other => other,
     }
@@ -259,16 +323,43 @@ pub fn compare_jump_with<W, P>(
 /// The element access a decoded operation makes: a read of `base[key]` into `destination`, or a store of `value`.
 pub enum ElementAccess {
     /// `destination` takes `base[key]`.
-    Read { base: Register, key: Operand, destination: Register },
+    Read {
+        base: Register,
+        key: Operand,
+        destination: Register,
+    },
     /// `base[key]` takes `value`, strictly where `strict`.
-    Write { value: Register, base: Register, key: Register, strict: bool },
+    Write {
+        value: Register,
+        base: Register,
+        key: Register,
+        strict: bool,
+    },
 }
 
 /// The element access `operation` makes, where it is an element read or write (`ElementRead`, `ElementWrite`).
 pub fn element_access<W, P>(operation: Operation<W, P>) -> Option<ElementAccess> {
     match operation {
-        Operation::ElementRead { base, key, destination } => Some(ElementAccess::Read { base, key, destination }),
-        Operation::ElementWrite { value, base, key, strict } => Some(ElementAccess::Write { value, base, key, strict }),
+        Operation::ElementRead {
+            base,
+            key,
+            destination,
+        } => Some(ElementAccess::Read {
+            base,
+            key,
+            destination,
+        }),
+        Operation::ElementWrite {
+            value,
+            base,
+            key,
+            strict,
+        } => Some(ElementAccess::Write {
+            value,
+            base,
+            key,
+            strict,
+        }),
         _ => None,
     }
 }

@@ -97,9 +97,6 @@ impl Vm {
         Some(published)
     }
 
-
-
-
     /// `function`'s lane body from `images`, linked at the address it will run.
     fn ahead_lane_method(
         &mut self,
@@ -212,7 +209,6 @@ impl Vm {
         }
         method
     }
-
 
     /// The callees of `function`'s proven call sites (`AotImage::calls`) that bind now, each by its
     /// record's key: the closure each site resolved of the function the closed world proves it calls

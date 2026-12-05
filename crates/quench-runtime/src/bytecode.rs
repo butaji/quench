@@ -5034,7 +5034,8 @@ impl ResidualProgram {
                 if self.constants.spare() == 0 && !self.constants.reserve_unshared(1) {
                     return None;
                 }
-                self.constants.append(std::iter::once(Constant::Number(value)));
+                self.constants
+                    .append(std::iter::once(Constant::Number(value)));
                 self.constants.len() - 1
             }
         };

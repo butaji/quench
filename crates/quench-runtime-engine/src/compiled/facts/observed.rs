@@ -1,6 +1,5 @@
 use super::*;
 
-
 /// An element read the entry observed to hold Numbers or int32s: its unit PC and the type its
 /// result is proved to have, where it leaves for any other element.
 #[derive(Clone, Copy)]
@@ -24,7 +23,6 @@ impl Observed<'_> {
             .map(|at| self.0[at].ty)
             .filter(|ty| *ty != Type::ANY)
     }
-
 }
 
 /// `transfer`, where an element read observed to hold Numbers or int32s (`Facts::observed`)
@@ -57,4 +55,3 @@ pub(super) fn transfer_observed(
     }
     flow
 }
-

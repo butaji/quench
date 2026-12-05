@@ -218,7 +218,7 @@ impl Vm {
 
     /// `slot` at the end of a capture walk `walked_capture_slots` remembers, when that end is
     /// a function environment holding the slot densely; `None` leaves the read to the walk.
-    #[inline(always)]  // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): delete the per-use gc epoch compare here; clear the capture walks in Vm::collect_inner (vm/gc.rs) so a hit needs no gc check.
+    #[inline(always)] // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): delete the per-use gc epoch compare here; clear the capture walks in Vm::collect_inner (vm/gc.rs) so a hit needs no gc check.
     pub fn remembered_capture(
         &self,
         env: Value,
@@ -245,7 +245,7 @@ impl Vm {
     /// `environment_capture_slots` through the walks it remembers (`capture_walks`): a walk
     /// from the same environment, equally its own or not, to the same depth in the same
     /// collection ends at the same live cell, whose slot storage never moves.
-    #[inline(always)]  // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): delete the per-use gc epoch compare here; clear the capture walks in Vm::collect_inner (vm/gc.rs) so a hit needs no gc check.
+    #[inline(always)] // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): delete the per-use gc epoch compare here; clear the capture walks in Vm::collect_inner (vm/gc.rs) so a hit needs no gc check.
     pub fn walked_capture_slots(
         &mut self,
         env: Value,
@@ -293,7 +293,7 @@ impl Vm {
 
     /// The frame's cached innermost slots and root program while the cache is current
     /// (`cached_direct_capture`).
-    #[inline(always)]  // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): delete the per-use gc epoch compare here; clear the frame capture caches in Vm::collect_inner (vm/gc.rs) so a hit needs no gc check.
+    #[inline(always)] // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): delete the per-use gc epoch compare here; clear the frame capture caches in Vm::collect_inner (vm/gc.rs) so a hit needs no gc check.
     pub fn current_capture_slots(
         &self,
         frame: usize,

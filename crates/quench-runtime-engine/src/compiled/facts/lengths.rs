@@ -433,11 +433,7 @@ impl Relations {
 impl Model<'_> {
     /// Whether `instruction` may change an array's length or run guest code that can: all but
     /// numeric steps, moves, jumps and reads of a hoisted view, whose misses leave.
-    pub(crate) fn disturbs_lengths(
-        &self,
-        pc: usize,
-        instruction: WideInstruction,
-    ) -> bool {
+    pub(crate) fn disturbs_lengths(&self, pc: usize, instruction: WideInstruction) -> bool {
         use quench_runtime::staged::Operation as Staged;
         let decoded = crate::compiled::decoded(instruction);
         let completed = crate::compiled::decoded_completed(instruction);

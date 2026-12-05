@@ -17,9 +17,8 @@ use mru_chain::record_mru_entry;
 /// The slot word of a stored field entry: the slot in the low half, a store class in byte 2
 /// (`general_store`), and in byte 3 how many places of a lane body's leaves named the site
 /// (`Vm::note_field_leave`), written on that path only and kept across refills.
-pub(super) const FIELD_LEAVES_SHIFT: u32 = 24;  // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the field-cache leaves byte into staged/field_cache_layout and derive FIELD_LEAVES_SHIFT there, not from a second const.
-pub const FIELD_BYTE: u32 = 0xff;  // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the leaves byte mask into staged/field_cache_layout beside the shift; extend the decode-location test to cover it.
-
+pub(super) const FIELD_LEAVES_SHIFT: u32 = 24; // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the field-cache leaves byte into staged/field_cache_layout and derive FIELD_LEAVES_SHIFT there, not from a second const.
+pub const FIELD_BYTE: u32 = 0xff; // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the leaves byte mask into staged/field_cache_layout beside the shift; extend the decode-location test to cover it.
 
 const PRIVATE_NAME_PREFIX: &str = "\0quench:private:"; // AUDIT(TOD-2540 #69) open work order (do it, then delete this comment; never delete it unfixed): Replace the NUL-prefix binding kind with an atom-kind column set at intern, then delete this prefix const.
 
@@ -310,7 +309,7 @@ impl Vm {
     /// index is linear in the chain length and is built only after
     /// `SHAPE_INDEX_LONG_WALKS` walks of at least that order already ran, so
     /// index memory stays proportional to walking work already spent.
-    #[cold]  // AUDIT(TOD-2538 #68) open work order (do it, then delete this comment; never delete it unfixed): delete this walk heuristic; slot indexes are built at shape creation, so no walk is counted or indexed here.
+    #[cold] // AUDIT(TOD-2538 #68) open work order (do it, then delete this comment; never delete it unfixed): delete this walk heuristic; slot indexes are built at shape creation, so no walk is counted or indexed here.
     pub(super) fn note_long_shape_walk(&self, shape: u32) {
         let entry = &self.shapes[shape as usize];
         let walks = entry.long_walks() + 1;
@@ -966,7 +965,7 @@ impl FieldCacheSet {
     }
 }
 
-#[inline(always)]  // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the receiver<<32|holder pair-key packing into staged/field_cache_layout and extend the decode-location test to it.
+#[inline(always)] // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the receiver<<32|holder pair-key packing into staged/field_cache_layout and extend the decode-location test to it.
 fn field_cache_key(receiver: u32, holder: u32) -> u64 {
     (u64::from(receiver) << u32::BITS) | u64::from(holder)
 }
@@ -1213,7 +1212,6 @@ impl Vm {
             }
         }
     }
-
 
     /// `array.length`: an array's own `length` is a data property no definition can turn
     /// into an accessor or hide, so reading it needs no lookup.
@@ -3853,7 +3851,6 @@ impl Vm {
             None => self.get_property(p, object, atom),
         }
     }
-
 
     /// Records the accessor a field read (a store, with `stores`) at `site` meets on `object` or a prototype of it,
     /// when shapes answer every lookup from `object` to the holder. An own accessor's entry

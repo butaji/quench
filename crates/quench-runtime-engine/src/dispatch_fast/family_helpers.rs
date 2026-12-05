@@ -1,4 +1,4 @@
-//! The direct runs of the packed step helper (`vm_steps::lane_body_step_packed`). The helper decodes the
+//! The direct runs of the packed step helper (`vm_steps::body_step_packed_in_lane`). The helper decodes the
 //! instruction's staged operation (`Operation::direct_helper`) and runs its direct arm, which reads the running
 //! frame and declines, before any effect, where the general step decides. A declined row runs the general step
 //! (`lane_body_step`) from its PC; a completed one skips the frame bookkeeping and base refreshes, which only
@@ -107,14 +107,19 @@ impl DirectArms for DirectFrame<'_> {
         let (Some(left), Some(right)) = (left.register_index(), right.register_index()) else {
             return false;
         };
-        let (left, right) = (self.vm.read(self.frame, left), self.vm.read(self.frame, right));
+        let (left, right) = (
+            self.vm.read(self.frame, left),
+            self.vm.read(self.frame, right),
+        );
         let Some(value) = self.vm.number_binary(operator, left, right) else {
             return false;
         };
         // A record naming a numeric local target writes the local, else its result register.
         match self.instruction.numeric_local_target() {
             Some(local) => self.vm.frames[self.frame].locals[local as usize] = value,
-            None => self.vm.write(self.frame, self.instruction.result_register(), value),
+            None => self
+                .vm
+                .write(self.frame, self.instruction.result_register(), value),
         }
         true
     }
@@ -125,11 +130,15 @@ impl DirectArms for DirectFrame<'_> {
         let Some(key) = key.register_index() else {
             return false;
         };
-        let (object, key) = (self.vm.read(self.frame, base), self.vm.read(self.frame, key));
+        let (object, key) = (
+            self.vm.read(self.frame, base),
+            self.vm.read(self.frame, key),
+        );
         let Some((value, _)) = self.vm.element_read_kind(object, key) else {
             return false;
         };
-        self.vm.write(self.frame, self.instruction.result_register(), value);
+        self.vm
+            .write(self.frame, self.instruction.result_register(), value);
         true
     }
 
@@ -166,10 +175,13 @@ impl DirectArms for DirectFrame<'_> {
             return false;
         }
         self.vm.prepare_named_function_info_lookup(object, atom);
-        let FieldCacheProbe::Hit(value) = self.vm.cached_field_hit(self.program, object, cache_site) else {
+        let FieldCacheProbe::Hit(value) =
+            self.vm.cached_field_hit(self.program, object, cache_site)
+        else {
             return false;
         };
-        self.vm.write(self.frame, self.instruction.result_register(), value);
+        self.vm
+            .write(self.frame, self.instruction.result_register(), value);
         true
     }
 
@@ -184,7 +196,12 @@ impl DirectArms for DirectFrame<'_> {
 
 impl DirectFrame<'_> {
     /// A pure unary query of a register (`logical_not`, `typeof_index_value`), written to its destination.
-    fn query(&mut self, destination: Register, source: Register, answer: fn(&Vm, Value) -> Value) -> bool {
+    fn query(
+        &mut self,
+        destination: Register,
+        source: Register,
+        answer: fn(&Vm, Value) -> Value,
+    ) -> bool {
         let value = answer(self.vm, self.vm.read(self.frame, source));
         self.vm.write(self.frame, destination, value);
         true

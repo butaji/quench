@@ -171,7 +171,9 @@ pub fn is_define_property_record_operation<W, P>(operation: Option<&Operation<W,
     matches!(
         operation,
         Some(Operation::Protocol {
-            step: Protocol::Literal(super::protocol_literals::LiteralStep::DefinePropertyRecord { .. }),
+            step: Protocol::Literal(
+                super::protocol_literals::LiteralStep::DefinePropertyRecord { .. }
+            ),
             ..
         })
     )
@@ -229,7 +231,13 @@ pub fn is_capture_access_operation<W, P>(operation: Option<&Operation<W, P>>) ->
 pub fn is_binding_store_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(
         operation,
-        Some(Operation::StoreCapture { .. } | Operation::GlobalWrite { initialize: false, .. })
+        Some(
+            Operation::StoreCapture { .. }
+                | Operation::GlobalWrite {
+                    initialize: false,
+                    ..
+                }
+        )
     )
 }
 

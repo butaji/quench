@@ -1,6 +1,3 @@
-
-
-
 /// The result of a shift pair: the right shift, optionally xored with the left shift and masked by
 /// the filter, at the width `ty` and widened to 64 bits.
 // HAND-WRITTEN [emits machine code by hand]

@@ -47,7 +47,13 @@ impl CodeSites {
             .buffer
             .user_stack_maps()
             .iter()
-            .map(|(ret, frame, map)| (*ret, *frame, map.entries().map(|(_, offset)| offset).collect()))
+            .map(|(ret, frame, map)| {
+                (
+                    *ret,
+                    *frame,
+                    map.entries().map(|(_, offset)| offset).collect(),
+                )
+            })
             .collect();
         Some(Self {
             roots,
@@ -69,7 +75,8 @@ pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) 
         entries.push((*function, [SPAN, sites.bytes, u32::from(sites.framed), 0]));
         function_entries(*function, sites, (&mut entries, &mut roots));
     }
-    let mut bytes = Vec::with_capacity(HEADER_BYTES + entries.len() * ENTRY_BYTES + roots.len() * 4);
+    let mut bytes =
+        Vec::with_capacity(HEADER_BYTES + entries.len() * ENTRY_BYTES + roots.len() * 4);
     bytes.extend_from_slice(&(entries.len() as u64).to_ne_bytes());
     let mut addresses = Vec::with_capacity(entries.len());
     for (function, words) in entries {
@@ -87,8 +94,17 @@ pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) 
 
 /// The call sites of `function` (`sites`), in order of their return addresses: each a site entry, its roots appended
 /// to `roots`.
-fn function_entries(function: u32, sites: &CodeSites, (entries, roots): (&mut Vec<(u32, [u32; 4])>, &mut Vec<u32>)) {
-    let mut rets: Vec<u32> = sites.sites.iter().map(|site| site.0).chain(sites.roots.iter().map(|root| root.0)).collect();
+fn function_entries(
+    function: u32,
+    sites: &CodeSites,
+    (entries, roots): (&mut Vec<(u32, [u32; 4])>, &mut Vec<u32>),
+) {
+    let mut rets: Vec<u32> = sites
+        .sites
+        .iter()
+        .map(|site| site.0)
+        .chain(sites.roots.iter().map(|root| root.0))
+        .collect();
     rets.sort_unstable();
     rets.dedup();
     for ret in rets {

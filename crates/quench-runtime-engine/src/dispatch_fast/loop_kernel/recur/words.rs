@@ -6,7 +6,7 @@ use super::*;
 const MAX_WORDS: usize = 16;
 
 /// What a word node computes.
-#[derive(Clone, Copy, PartialEq)]  // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace WordOp with the one number-op type derived from staged BinaryClass; delete this enum and its converter.
+#[derive(Clone, Copy, PartialEq)] // AUDIT(TOD-2539 #49) open work order (do it, then delete this comment; never delete it unfixed): Replace WordOp with the one number-op type derived from staged BinaryClass; delete this enum and its converter.
 enum WordOp {
     Iota(u8),
     Bits(NumberBitwise),

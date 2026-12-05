@@ -57,7 +57,8 @@ fn compiled_wasm_indirect_call_refreshes_guarded_memory_after_growth() {
         ]);
         // This regression tests invalidation across actual compiled calls, not
         // inlining of the growth helper into an interpreted caller.
-        let kept_before = quench_runtime::wasm::COMPILED_CALLS_KEPT_FOR_TEST.with(|kept| kept.replace(true));
+        let kept_before =
+            quench_runtime::wasm::COMPILED_CALLS_KEPT_FOR_TEST.with(|kept| kept.replace(true));
         let module = quench_runtime::Engine::lower_wasm_module_for(
             quench_runtime::ExecutionMode::Compiled,
             "compiled-call-growth",

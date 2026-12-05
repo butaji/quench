@@ -54,7 +54,7 @@ use crate::layout::call_record::{
 use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
 use crate::stage::StencilStage;
 use crate::staged::region::Region;
-use crate::staged::{Stage, Step, protocol, value};
+use crate::staged::{Stage, Step};
 use crate::words::{Out, S, dead, hole64};
 use crate::{Row, Value};
 use core::mem::transmute;
@@ -126,11 +126,8 @@ fn leaving(s: &S, status: u32, word: u64) -> S {
 /// The caller's own end by the exception a callee raised (`Vm::lane_raised`): the record that raised it is
 /// in the payload for the lane to unwind from (`LANE_BODY_THREW`).
 #[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: records the raised pc by hand and leaves with the Threw status, deciding the exception path itself
-// Delete by: the protocol row for a raised exception should own this record and leave, reached through its staged step
 unsafe fn raising(s: &S, payload: usize, pc: u64) -> S {
-    protocol::record_raised_pc(&mut StencilStage::from_hole(0), payload as u64, pc);
+    crate::staged::protocol::record_raised_pc(&mut StencilStage::from_hole(0), payload as u64, pc);
     leaving(s, LaneStatus::Threw as u32, 0)
 }
 
@@ -145,7 +142,7 @@ macro_rules! go {
     }};
 }
 
-/// A packed step helper (`lane_body_step_packed`): (vm, residual, lane context, call pc, first word, immediate) -> status.
+/// A packed step helper (`body_step_packed_in_lane`): (vm, residual, lane context, call pc, first word, immediate) -> status.
 type HelperPacked = unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64;
 
 /// One helper row body, expanded for each entry (`PACKED`): the semantic helper at hole V1 runs the step at the
@@ -323,15 +320,12 @@ pub unsafe extern "rust-preserve-none" fn exit_here(
 /// the proof (an int word, a Number) was made by the spill, so it is not made again. Backend glue:
 /// the planner's spill slots, which no protocol row names.
 #[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: reloads a pinned register from the spill slot and re-tests its int word to decide how the proof is read
-// Delete by: an edge fact minted at the spill should carry the proof, so this reload reads it without an int test
 unsafe fn reload<const P: u8>(s: S) -> S {
     let mut s = s;
     let mut stage = StencilStage::from_hole(0);
     let at = stage.site(0); // the spill's frame slot (first value hole), holding the word the spill wrote
     let word = stage.load_site(Region::Frame.mutable(), s.frame as u64, at);
-    let int = value::is_int(&mut stage, word);
+    let int = crate::staged::value::is_int(&mut stage, word);
     match P {
         PIN..=LAST_INT_PIN => s.p[(P - PIN) as usize] = word as u32 as usize,
         _ => {

@@ -68,7 +68,10 @@ fn a_retired_loop_site_fuses_its_update_as_the_interpreter_does() {
         no_sites == 0 && sites > 0,
         "only a jit run installs loop sites: {no_sites} and {sites}"
     );
-    assert!(retired_sites > 0, "the loop's site retired: {retired_sites} of {sites}");
+    assert!(
+        retired_sites > 0,
+        "the loop's site retired: {retired_sites} of {sites}"
+    );
     assert!(!interpreted.is_empty(), "the loop has an update");
     assert_eq!(
         retired, interpreted,

@@ -40,7 +40,9 @@ fn meaning_row(
     instruction: WideInstruction,
     plain: bool,
 ) -> Option<Option<Decoded>> {
-    use quench_runtime::staged::meaning_facts::{is_binary_instruction, denotes_numeric_arithmetic};
+    use quench_runtime::staged::meaning_facts::{
+        denotes_numeric_arithmetic, is_binary_instruction,
+    };
     if is_binary_instruction(instruction) {
         return Some(
             binary(numbers, instruction)

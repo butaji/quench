@@ -215,7 +215,6 @@ pub(crate) fn is_truthiness_row(instruction: WideInstruction) -> bool {
         .is_some()
 }
 
-
 /// The value register an instruction defines, numeric or tagged.
 pub(crate) fn number_definition(instruction: WideInstruction) -> Option<Register> {
     instruction

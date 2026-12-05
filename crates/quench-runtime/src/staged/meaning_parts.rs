@@ -41,15 +41,30 @@ pub enum ValueStep {
     /// `Nop`.
     Nop,
     /// A register copy (`Move`).
-    Move { destination: Register, source: Register },
+    Move {
+        destination: Register,
+        source: Register,
+    },
     /// A frame-local read, plain or checked.
     LoadLocal { destination: Register, slot: u16 },
     /// A non-root capture read.
-    LoadCapture { destination: Register, depth: u16, slot: u16 },
+    LoadCapture {
+        destination: Register,
+        depth: u16,
+        slot: u16,
+    },
     /// A field read by atom.
-    FieldRead { destination: Register, atom: crate::bytecode::Atom, base: crate::bytecode::FieldBase },
+    FieldRead {
+        destination: Register,
+        atom: crate::bytecode::Atom,
+        base: crate::bytecode::FieldBase,
+    },
     /// A number addition.
-    Add { destination: Register, left: crate::bytecode::Operand, right: crate::bytecode::Operand },
+    Add {
+        destination: Register,
+        left: crate::bytecode::Operand,
+        right: crate::bytecode::Operand,
+    },
     /// A call site.
     Call(super::Invocation),
     /// A return of `source`.
@@ -64,22 +79,47 @@ pub fn value_step(operation: Operation<(), ()>) -> ValueStep {
     use crate::vm::operations::NumberArithmetic;
     match operation {
         Operation::Nop => ValueStep::Nop,
-        Operation::Move { destination, source } => ValueStep::Move { destination, source },
+        Operation::Move {
+            destination,
+            source,
+        } => ValueStep::Move {
+            destination,
+            source,
+        },
         Operation::LoadLocalPlain { destination, slot }
-        | Operation::LoadLocalChecked { destination, slot, .. } => ValueStep::LoadLocal { destination, slot },
-        Operation::LoadCapture { destination, depth, slot, root: false } => {
-            ValueStep::LoadCapture { destination, depth, slot }
-        }
-        Operation::GetField { lookup: FieldLookup::Atom { atom, base, .. }, destination, .. } => {
-            ValueStep::FieldRead { destination, atom, base }
-        }
+        | Operation::LoadLocalChecked {
+            destination, slot, ..
+        } => ValueStep::LoadLocal { destination, slot },
+        Operation::LoadCapture {
+            destination,
+            depth,
+            slot,
+            root: false,
+        } => ValueStep::LoadCapture {
+            destination,
+            depth,
+            slot,
+        },
+        Operation::GetField {
+            lookup: FieldLookup::Atom { atom, base, .. },
+            destination,
+            ..
+        } => ValueStep::FieldRead {
+            destination,
+            atom,
+            base,
+        },
         Operation::Number(NumberOperation::Arithmetic {
             destination,
             left,
             right,
             operation: NumberArithmetic::Add,
             ..
-        }) => ValueStep::Add { destination, left, right },
+        }) => ValueStep::Add {
+            destination,
+            left,
+            right,
+        },
         Operation::Call(super::CallOperation::Site(call)) => ValueStep::Call(call),
         Operation::Return { source } => ValueStep::Return(source),
         _ => ValueStep::Other,
@@ -153,9 +193,16 @@ pub enum FileStep {
     /// A Number increment or decrement of `source`.
     Increment { source: Register, decrement: bool },
     /// An element read of `base[key]`.
-    ElementRead { base: Register, key: crate::bytecode::Operand },
+    ElementRead {
+        base: Register,
+        key: crate::bytecode::Operand,
+    },
     /// An element write of `value` to `base[key]`.
-    ElementWrite { value: Register, base: Register, key: Register },
+    ElementWrite {
+        value: Register,
+        base: Register,
+        key: Register,
+    },
     /// Any other operation.
     Other,
 }
@@ -166,13 +213,13 @@ pub fn file_step(operation: Option<Operation<(), ()>>) -> FileStep {
         Some(Operation::Move { source, .. }) => FileStep::Copy { source },
         Some(Operation::LoadCapture { .. }) => FileStep::Capture,
         Some(Operation::GetField { .. }) => FileStep::Field,
-        Some(Operation::Number(NumberOperation::IncDec { source, decrement, .. })) => {
-            FileStep::Increment { source, decrement }
-        }
+        Some(Operation::Number(NumberOperation::IncDec {
+            source, decrement, ..
+        })) => FileStep::Increment { source, decrement },
         Some(Operation::ElementRead { base, key, .. }) => FileStep::ElementRead { base, key },
-        Some(Operation::ElementWrite { value, base, key, .. }) => {
-            FileStep::ElementWrite { value, base, key }
-        }
+        Some(Operation::ElementWrite {
+            value, base, key, ..
+        }) => FileStep::ElementWrite { value, base, key },
         _ => FileStep::Other,
     }
 }

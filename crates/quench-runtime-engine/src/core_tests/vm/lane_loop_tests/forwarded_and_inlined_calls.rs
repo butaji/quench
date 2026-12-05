@@ -103,7 +103,6 @@ fn a_loop_reads_a_megamorphic_layout_family_natively() {
     );
 }
 
-
 /// The program source of `a_loop_inlines_a_method_of_a_receiver_held_outside_it`.
 const A_LOOP_INLINES_A_METHOD_OF_A_RECEIVER_HELD_OUTSIDE_IT_SOURCE: &str = r#"
       class P { constructor(x) { this.x = x; this.y = x + 1; } sum() { return this.x + this.y; } }
@@ -229,8 +228,14 @@ fn a_lane_body_calls_in_place_natives_and_matches_the_interpreter() {
     let run = |mode, lane_methods| printed(source, "lane-body-natives.js", mode, lane_methods);
     let interpreted = run(quench_runtime::ExecutionMode::Interpreted, false);
     assert_eq!(interpreted.len(), 1);
-    assert_eq!(run(quench_runtime::ExecutionMode::Compiled, true), interpreted);
-    assert_eq!(run(quench_runtime::ExecutionMode::Compiled, false), interpreted);
+    assert_eq!(
+        run(quench_runtime::ExecutionMode::Compiled, true),
+        interpreted
+    );
+    assert_eq!(
+        run(quench_runtime::ExecutionMode::Compiled, false),
+        interpreted
+    );
 }
 
 /// A call of `Math.imul` a body compiled inline (`Lowering::native_call`) multiplies Numbers by

@@ -160,7 +160,11 @@ pub trait NumericFrame<S: Stage>:
     /// and for the latter the test that it is present (an absent one reads as NaN, in the binary64 arm). `None`
     /// where the frame holds it otherwise.
     #[inline(always)]
-    fn optional_int(&mut self, _stage: &mut S, _operand: Operand) -> Option<(S::Word, Option<S::Cond>)> {
+    fn optional_int(
+        &mut self,
+        _stage: &mut S,
+        _operand: Operand,
+    ) -> Option<(S::Word, Option<S::Cond>)> {
         None
     }
 
@@ -203,7 +207,12 @@ pub trait NumericFrame<S: Stage>:
     /// The equality of two numbers each of which may be absent (`PairFact::Absent`), strict or loose: a frame that
     /// reports that fact holds the words that tell `undefined`, `null` and the numbers apart.
     #[cfg(not(stencil_build))]
-    fn absent_equal(&mut self, _stage: &mut S, _operands: [Operand; 2], _strict: bool) -> Option<S::Cond> {
+    fn absent_equal(
+        &mut self,
+        _stage: &mut S,
+        _operands: [Operand; 2],
+        _strict: bool,
+    ) -> Option<S::Cond> {
         None
     }
     /// Whether an equality's two operands are each a direct object or `null` by their types, so that

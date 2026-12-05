@@ -111,23 +111,26 @@ fn finalization_unregister_does_not_match_a_reused_dead_token_slot() {
     let token = vm.heap.alloc_object(Vm::empty_object(Value::NULL));
     let target_handle = vm.heap.weak_handle(target).unwrap();
     let token_handle = vm.heap.weak_handle(token).unwrap();
-    let registry = vm.heap.alloc(quench_runtime::heap::Cell::FinalizationRegistry {
-        object: Box::new(Vm::empty_object(Value::NULL)),
-        callback: Value::UNDEFINED,
-        entries: Box::new(quench_runtime::heap::FinalizationEntries(vec![
-            quench_runtime::heap::FinalizationEntry {
-                target: target_handle,
-                held: Value::number(1.0),
-                token: Some(token_handle),
-            },
-        ])),
-    });
+    let registry = vm
+        .heap
+        .alloc(quench_runtime::heap::Cell::FinalizationRegistry {
+            object: Box::new(Vm::empty_object(Value::NULL)),
+            callback: Value::UNDEFINED,
+            entries: Box::new(quench_runtime::heap::FinalizationEntries(vec![
+                quench_runtime::heap::FinalizationEntry {
+                    target: target_handle,
+                    held: Value::number(1.0),
+                    token: Some(token_handle),
+                },
+            ])),
+        });
     let target_root = vm.heap.root(target);
     let registry_root = vm.heap.root(registry);
 
     assert!(vm.heap.collect([target, registry]).is_empty());
     assert!(vm.heap.is_live(target));
-    let quench_runtime::heap::Cell::FinalizationRegistry { entries, .. } = vm.heap.get(registry).unwrap()
+    let quench_runtime::heap::Cell::FinalizationRegistry { entries, .. } =
+        vm.heap.get(registry).unwrap()
     else {
         panic!("registry remains live");
     };
@@ -258,4 +261,3 @@ fn owned_host_script_code_reclaims_after_owners_and_escaped_functions_drop() {
     vm.collect_now(&program);
     assert_eq!(vm.programs.live_count(), before);
 }
-

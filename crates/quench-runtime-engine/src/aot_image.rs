@@ -74,15 +74,7 @@ pub(crate) fn lower(
     let mut symbols = symbols::SymbolTable::new(program);
     let mut sites = std::collections::BTreeMap::new();
     let functions = (0..program.function_count() as u32)
-        .map(|id| {
-            lower_function(
-                program,
-                facts,
-                target,
-                id,
-                (&mut symbols, &mut sites),
-            )
-        })
+        .map(|id| lower_function(program, facts, target, id, (&mut symbols, &mut sites)))
         .collect::<Result<Vec<_>, String>>()?;
     if quench_runtime::trace::Channel::AotLanes.on() {
         trace_lanes(program, &functions);
@@ -316,14 +308,8 @@ fn lower_function(
     ),
 ) -> Result<AotFunction, String> {
     let (mut base, calls) = base::lower(program, target, id, symbols)?;
-    let (mut lane, lane_calls) = join::lower_lane(
-        program,
-        facts,
-        target,
-        id,
-        (&base, &calls),
-        symbols,
-    )?;
+    let (mut lane, lane_calls) =
+        join::lower_lane(program, facts, target, id, (&base, &calls), symbols)?;
     // A linked body's absolute words become the page references Mach-O can link in text.
     crate::aot_image::page::rewrite(&mut base.code)?;
     if let Some(lane) = &mut lane {

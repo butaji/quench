@@ -3,8 +3,9 @@
 use super::*;
 
 pub(super) fn number_coercion_host() -> TestHost {
-    TestHost::default()
-        .with_natives(quench_runtime::host_functions![global "nativeNumber" (1) => native_number_coercion])
+    TestHost::default().with_natives(
+        quench_runtime::host_functions![global "nativeNumber" (1) => native_number_coercion],
+    )
 }
 
 pub(super) fn native_number_coercion(
@@ -43,8 +44,9 @@ fn native_number_conversion_uses_original_hooks_and_shared_language_errors() {
 }
 
 pub(super) fn instance_of_host() -> TestHost {
-    TestHost::default()
-        .with_natives(quench_runtime::host_functions![global "nativeInstanceOf" (2) => native_instanceof])
+    TestHost::default().with_natives(
+        quench_runtime::host_functions![global "nativeInstanceOf" (2) => native_instanceof],
+    )
 }
 
 pub(super) fn native_instanceof(

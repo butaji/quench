@@ -79,7 +79,7 @@ pub struct ReadMemo {
 /// under hold, which its `generation` names. A target serves calls from `program`, the
 /// callee's own, or, held apart (`LaneStack::cross_targets`), from any other program, whose
 /// calls it only activates, switching the lane to its program (`enter_program_in_lane`).
-#[derive(Clone, Copy)]  // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): add the LeafRead class field here, filled once when the target is linked, so call_read_in_lane reads it per call.
+#[derive(Clone, Copy)] // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): add the LeafRead class field here, filled once when the target is linked, so call_read_in_lane reads it per call.
 pub struct ScriptCallTarget {
     pub callee: Value,
     /// The generation it was resolved in and the program it serves (`Admission`).

@@ -23,18 +23,26 @@ const EAGER_PUBLICATION_SOURCE: &str = r#"
 // publication is one AOT image (`AheadImages::compile`) that runs native-only.
 #[test]
 fn eager_publication_counts_its_functions_and_runs_native_only() {
-    let program = Engine::specialize_unspecialized(EAGER_PUBLICATION_SOURCE, "eager-report.js").unwrap();
+    let program =
+        Engine::specialize_unspecialized(EAGER_PUBLICATION_SOURCE, "eager-report.js").unwrap();
     let native = quench_runtime::NativeJsProgram::compile_eager(program.clone()).unwrap();
     let counts = native.publication_counts();
     assert!(counts.functions >= 2, "program functions: {counts:?}");
     let mut runtime = Runtime::new(TestHost::default());
     runtime.set_execution_mode(quench_runtime::ExecutionMode::NativeOnly);
     runtime.execute_native(&native).unwrap();
-    assert_eq!(runtime.native_execution_rejections(), 0, "counts: {counts:?}");
+    assert_eq!(
+        runtime.native_execution_rejections(),
+        0,
+        "counts: {counts:?}"
+    );
     let global = runtime.global_root().unwrap();
     let key = runtime.string_rooted("answer");
     let answer = runtime.get_property_rooted(global, key).unwrap();
-    assert_eq!(runtime.rooted_value(answer).unwrap().as_number(), Some(999_000.0));
+    assert_eq!(
+        runtime.rooted_value(answer).unwrap().as_number(),
+        Some(999_000.0)
+    );
 }
 
 fn compile_frozen(source: &str) -> (ResidualProgram, quench_runtime::NativeJsProgram) {
@@ -50,14 +58,21 @@ const METHOD_ATOM_SOURCE: &str = "var o={a:1,b:2}; var owner={a(){return 1},m(){
      if (globalThis.answer !== 6) throw Error('answer ' + globalThis.answer);";
 
 /// Runs `native` native-only in a fresh runtime that has named `atom` first when given.
-fn run_naming(native: &quench_runtime::NativeJsProgram, atom: Option<quench_runtime::bytecode::Atom>) {
+fn run_naming(
+    native: &quench_runtime::NativeJsProgram,
+    atom: Option<quench_runtime::bytecode::Atom>,
+) {
     let mut runtime = Runtime::new(TestHost::default());
     if let Some(atom) = atom {
         runtime.name_method_atom(atom);
     }
     runtime.set_execution_mode(quench_runtime::ExecutionMode::NativeOnly);
     runtime.execute_native(native).unwrap();
-    assert_eq!(runtime.native_execution_rejections(), 0, "the image runs every function");
+    assert_eq!(
+        runtime.native_execution_rejections(),
+        0,
+        "the image runs every function"
+    );
 }
 
 // Rewritten from the frozen-method-atom tests: an eager image folds no frozen facts any more
@@ -65,11 +80,19 @@ fn run_naming(native: &quench_runtime::NativeJsProgram, atom: Option<quench_runt
 #[test]
 fn an_eager_image_runs_its_stores_whether_or_not_a_cache_names_their_atom() {
     let (program, native) = compile_frozen(METHOD_ATOM_SOURCE);
-    let a = program.atoms.iter().position(|name| name == "a").unwrap() as quench_runtime::bytecode::Atom;
-    assert!(native.frozen_atoms().is_empty(), "held atoms: {:?}", native.frozen_atoms());
+    let a = program.atoms.iter().position(|name| name == "a").unwrap()
+        as quench_runtime::bytecode::Atom;
+    assert!(
+        native.frozen_atoms().is_empty(),
+        "held atoms: {:?}",
+        native.frozen_atoms()
+    );
     run_naming(&native, None);
     run_naming(&native, Some(a));
-    assert!(!native.frozen_invalidated(), "an image without frozen facts has nothing to retire");
+    assert!(
+        !native.frozen_invalidated(),
+        "an image without frozen facts has nothing to retire"
+    );
 }
 
 // Rewritten from the frozen-global, prototype-value, retirement and heap-constant tests: the

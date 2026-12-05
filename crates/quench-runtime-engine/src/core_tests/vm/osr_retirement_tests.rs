@@ -137,7 +137,11 @@ fn printed_run(
 fn assert_typed_osr(source: &str, native: &[&str]) -> Vm {
     // The fixtures are too small to repay a compile at the wall-clock cost the model has learned.
     quench_runtime::vm::tier_policy::force_admission();
-    let program = Engine::compile(quench_runtime::ExecutionRequest::script(source, "osr-typed.js")).unwrap();
+    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
+        source,
+        "osr-typed.js",
+    ))
+    .unwrap();
     let (expected, _) = printed_run(
         &program,
         quench_runtime::ExecutionMode::Interpreted,

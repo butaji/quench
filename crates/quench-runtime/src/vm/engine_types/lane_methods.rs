@@ -258,7 +258,7 @@ pub enum LaneLeaves {
     Scattered,
 }
 
-/// The frames a stack capture reads beside a lane's activations (`Vm::lane_stack_sites`).
+/// The frames a stack capture reads beside a lane's activations (`Vm::stack_sites_in_lane`).
 pub struct LaneSites {
     /// The source pc of the lane's root frame, the innermost VM frame: its call of the outermost
     /// activation, or the deferred call where no activation is (`Vm::resume_caller_frame`,

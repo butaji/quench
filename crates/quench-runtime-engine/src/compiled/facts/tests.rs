@@ -6,8 +6,6 @@ mod native_calls;
 #[path = "tests/overflow_proofs.rs"]
 mod overflow_proofs;
 
-
-
 #[test]
 fn a_register_below_another_is_a_relation_that_dies_with_either_write_and_survives_a_call() {
     use super::lengths::Relations;

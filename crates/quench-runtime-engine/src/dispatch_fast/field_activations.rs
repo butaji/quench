@@ -390,28 +390,22 @@ pub(super) fn private_site_in_lane(cx: *mut LaneContext) -> Option<(Value, u32, 
 /// One `GetField` step of `field_value_in_lane`: a private name's at its site, any other name's
 /// through the field caches (`LaneFrame::cached_read`).
 #[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: a lane handler that picks a GetField step's private field slot by hand, through the field caches.
-// Delete by: route the GetField step through the staged field read and a cached read edge fact, not this handler.
-pub(super) fn lane_private_field_slot(
+pub(super) fn private_field_slot_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
     code: &ResidualProgram,
     object: Value,
     atom: quench_runtime::bytecode::Atom,
 ) -> Option<usize> {
-    lane_private_field_slot_at(cx, ip.addr(), code, object, atom)
+    private_field_slot_at_in_lane(cx, ip.addr(), code, object, atom)
 }
 
-/// `lane_private_field_slot` at site `site`: a record's address, or an address inside it for
+/// `private_field_slot_in_lane` at site `site`: a record's address, or an address inside it for
 /// a nested read's step (`lane_field_value`), which no other record's site can be. A site
 /// whose name belongs to a class evaluated once (`PrivateClasses::unique_name`) answers from
 /// the receiver's shape alone, before the running function's scope is found.
 #[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: a lane handler that finds a private name's slot at a site by hand, with a shortcut for unique class names.
-// Delete by: an edge fact minted at publish for unique private names replaces this shortcut; the read goes through the row.
-pub(super) fn lane_private_field_slot_at(
+pub(super) fn private_field_slot_at_in_lane(
     cx: *mut LaneContext,
     site: usize,
     code: &ResidualProgram,
@@ -432,7 +426,7 @@ pub(super) fn lane_private_field_slot_at(
     (unsafe { vm(cx) }).site_private_field_slot(code, site, scope, object, atom)
 }
 
-/// Makes the slot site `ip`'s entry recorded for an object of `shape` (`lane_private_field_slot`)
+/// Makes the slot site `ip`'s entry recorded for an object of `shape` (`private_field_slot_in_lane`)
 /// the hint of its `GetField` or `SetField` record (`lane_get_private_field`,
 /// `lane_private_field_store`), where its private name `atom` belongs to a class evaluated
 /// once: the entry recorded it under that class's home (`SiteHome::unique`), the site's for

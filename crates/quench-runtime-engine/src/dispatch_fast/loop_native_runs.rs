@@ -476,8 +476,7 @@ fn rebase_started(
     // promoted from b-jit whose u-jit compile is refused goes back to b-jit, never down to the lane.
     let back_to_base = matches!(
         outcome,
-        crate::compiled::LaneBodyOutcome::Short
-            | crate::compiled::LaneBodyOutcome::Declined
+        crate::compiled::LaneBodyOutcome::Short | crate::compiled::LaneBodyOutcome::Declined
     ) && false;
     match started {
         Some(generic)
@@ -542,10 +541,8 @@ fn base_first_start(own: &LaneView, vm: &Vm, starting: bool) -> bool {
     // The default mode starts each body on the tier below u-jit: its b-jit body's completions then weigh the
     // u-jit compile over it (`LaneView::promote_base_body`), so the default is never costlier than b-jit.
     let history = own.tier().history.get();
-    let base_first = starting
-        && own.starts_on_base(history)
-        && !vm.programs.tiers().admits_all
-        && false;
+    let base_first =
+        starting && own.starts_on_base(history) && !vm.programs.tiers().admits_all && false;
     if base_first && !history.base_first {
         own.tier()
             .history

@@ -380,7 +380,6 @@ pub(crate) fn atanh(value: f64) -> f64 {
     (ATANH_LOG_SCALE * argument.ln_1p()).copysign(value)
 }
 
-
 /// `Math.f16round`: the nearest binary16, as a double.
 #[cfg(not(stencil_build))]
 pub(crate) fn f16_round(value: f64) -> f64 {

@@ -378,7 +378,6 @@ impl Vm {
         target
     }
 
-
     #[inline(never)]
     pub(super) fn resolve_in_loop_call_target(
         &mut self,

@@ -81,7 +81,7 @@ pub(crate) fn unwind_raised(cx: *mut LaneContext, ip: Ip) -> Ip {
 /// failed before any effect, with an error whose stack, if it made one, the capture read
 /// without the activations (no native call was deferred). `again` makes it a second time in
 /// place beside the activations (`unwound_in_place`): it fails the same way, and the error it
-/// builds now captures its stack from the frame walk (`Vm::lane_stack_sites`), so the error is
+/// builds now captures its stack from the frame walk (`Vm::stack_sites_in_lane`), so the error is
 /// the one the general path, which used to run the instruction again from the frames, raises,
 /// and it is raised and unwound as any operation made in place raises (`unwind_raised` where
 /// the activations stayed the lane's, else from frames on the general path). Where it

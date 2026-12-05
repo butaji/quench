@@ -908,4 +908,3 @@ impl Vm {
         self.programs.bump_context_epoch();
     }
 }
-

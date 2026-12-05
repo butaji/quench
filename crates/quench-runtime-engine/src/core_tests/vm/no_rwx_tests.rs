@@ -2,8 +2,8 @@
 //! once (Linux; Apple's MAP_JIT views are the one platform exception).
 
 use super::Vm;
-use quench_runtime::Engine;
 use crate::ext_traits::*;
+use quench_runtime::Engine;
 use quench_runtime::test_host::TestHost;
 use std::cell::RefCell;
 use std::rc::Rc;

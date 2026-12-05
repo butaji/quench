@@ -257,14 +257,21 @@ impl GlobalValues {
     #[inline(always)]
     fn note_binding_write(&mut self, index: u32) {
         if !known_mutable(&self.mutable_bindings, index as usize) {
-            note_new_write(self.table, GlobalCell::Binding(index), &mut self.mutable_bindings);
+            note_new_write(
+                self.table,
+                GlobalCell::Binding(index),
+                &mut self.mutable_bindings,
+            );
         }
     }
 }
 
 #[inline(always)]
 fn known_mutable(bits: &[u64], index: usize) -> bool {
-    let (word, bit) = (index / u64::BITS as usize, 1 << (index % u64::BITS as usize));
+    let (word, bit) = (
+        index / u64::BITS as usize,
+        1 << (index % u64::BITS as usize),
+    );
     bits.get(word).is_some_and(|bits| bits & bit != 0)
 }
 

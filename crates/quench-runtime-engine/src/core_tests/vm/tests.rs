@@ -5,8 +5,8 @@ use super::{
     regexp::RegExpIntrinsics,
 };
 use crate::ext_traits::*;
-use quench_runtime::test_host::TestHost;
 use crate::test_oracle::{Expect, Tier, assert_outcomes_agree_after, assert_tier_agrees};
+use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::tier_events::Event;
 use quench_runtime::{Engine, Value};
 use std::cell::RefCell;
@@ -132,7 +132,10 @@ fn main_osr(vm: &Vm, function: usize) -> quench_runtime::vm::engine_types::OsrDi
 
 #[cfg(not(quench_profiled))]
 /// The index of the function named `name` in `program`.
-pub(in crate::core_tests::vm) fn function_named(program: &quench_runtime::ResidualProgram, name: &str) -> usize {
+pub(in crate::core_tests::vm) fn function_named(
+    program: &quench_runtime::ResidualProgram,
+    name: &str,
+) -> usize {
     program
         .functions
         .iter()
@@ -226,7 +229,11 @@ fn private_name_unique(vm: &Vm, label: &str) -> bool {
 
 /// Asserts that the lane body of `drive`, run in `vm`, never left at a method call.
 #[cfg(not(quench_profiled))]
-fn assert_drive_leaves_no_method_call(vm: &Vm, program: &quench_runtime::ResidualProgram, drive: usize) {
+fn assert_drive_leaves_no_method_call(
+    vm: &Vm,
+    program: &quench_runtime::ResidualProgram,
+    drive: usize,
+) {
     let view = vm
         .programs
         .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
@@ -260,7 +267,10 @@ fn compiled_loop_diagnostics(
     file: &str,
     name: &str,
     expected: &[&str],
-) -> Vec<(quench_runtime::MemoryPolicy, quench_runtime::vm::engine_types::OsrDiagnostics)> {
+) -> Vec<(
+    quench_runtime::MemoryPolicy,
+    quench_runtime::vm::engine_types::OsrDiagnostics,
+)> {
     let program = Engine::specialize(source, file).unwrap();
     let function_id = function_named(&program, name);
     let mut diagnostics = Vec::new();

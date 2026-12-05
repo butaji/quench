@@ -2,10 +2,6 @@
 
 use super::*;
 
-
-
-
-
 #[test]
 fn a_midpoint_of_a_bounded_sum_is_below_the_bound_and_at_most_the_length_the_bound_is() {
     use super::lengths::Relations;

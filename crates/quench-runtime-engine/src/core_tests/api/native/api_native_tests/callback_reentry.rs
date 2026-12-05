@@ -246,7 +246,10 @@ fn callbacks_cannot_return_foreign_or_released_handles() {
     );
     let trap = runtime.host_function(TRAP).unwrap();
     let error = runtime.call_rooted(trap, receiver, &[]).unwrap_err();
-    assert_eq!(error.error.wasm_trap(), Some(quench_runtime::WasmTrap::Unreachable));
+    assert_eq!(
+        error.error.wasm_trap(),
+        Some(quench_runtime::WasmTrap::Unreachable)
+    );
     assert!(error.exception.is_none());
 }
 
@@ -406,7 +409,8 @@ fn native_graph_rejects_conflicting_module_tables_before_harness_or_entry_effect
     let dependency = compiler
         .compile_module("globalThis.depRan = true; export {};", "dep.mjs")
         .unwrap();
-    let entry = quench_runtime::NativeJsProgram::compile_eager(compiler.finish(entry).unwrap()).unwrap();
+    let entry =
+        quench_runtime::NativeJsProgram::compile_eager(compiler.finish(entry).unwrap()).unwrap();
     let dependency = quench_runtime::NativeJsProgram::compile_eager(dependency).unwrap();
     let harness = quench_runtime::NativeJsProgram::compile_eager(harness).unwrap();
     for (modules, message) in [

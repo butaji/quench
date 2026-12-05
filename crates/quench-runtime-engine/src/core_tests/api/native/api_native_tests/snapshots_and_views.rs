@@ -186,8 +186,9 @@ pub(super) fn native_snapshot_metadata(
 }
 
 pub(super) fn bounded_view_host() -> TestHost {
-    TestHost::default()
-        .with_natives(quench_runtime::host_functions![global "nativeBoundedView" (1) => native_bounded_view])
+    TestHost::default().with_natives(
+        quench_runtime::host_functions![global "nativeBoundedView" (1) => native_bounded_view],
+    )
 }
 
 pub(super) fn native_bounded_view(
@@ -374,8 +375,9 @@ if(snapshotProxy({})!==undefined)throw Error('ordinary object snapshot');
 }
 
 pub(super) fn collection_preview_host() -> TestHost {
-    TestHost::default()
-        .with_natives(quench_runtime::host_functions![global "previewCollection" (2) => preview_collection])
+    TestHost::default().with_natives(
+        quench_runtime::host_functions![global "previewCollection" (2) => preview_collection],
+    )
 }
 
 pub(super) fn preview_collection(

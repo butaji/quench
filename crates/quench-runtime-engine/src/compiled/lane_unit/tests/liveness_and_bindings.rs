@@ -2,8 +2,6 @@
 
 use super::*;
 
-
-
 #[test]
 fn remapped_liveness_covers_synthesized_reads_without_loading_callee_registers_at_entry() {
     let program = quench_runtime::Engine::specialize(
@@ -108,4 +106,3 @@ fn assert_uncovered_widths_decline(
         "uncovered widths retain conservative recovery"
     );
 }
-

@@ -264,7 +264,7 @@ const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_wasm_tab
     quench_engine_vm_wasm_table_step;
 #[unsafe(no_mangle)]
 fn quench_engine_vm_lane_stack_sites(this: &mut Vm) -> Option<LaneSites> {
-    <Vm as DispatchFastLaneStackTraceVm>::lane_stack_sites(this)
+    <Vm as DispatchFastLaneStackTraceVm>::stack_sites_in_lane(this)
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_lane_stack_sites =
     quench_engine_vm_lane_stack_sites;

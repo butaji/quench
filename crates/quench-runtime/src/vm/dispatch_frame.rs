@@ -8,7 +8,6 @@ mod materialized_stops;
 /// Values a pooled frame's buffers keep across activations; larger buffers are shrunk.
 const RETAINED_FRAME_VALUES: usize = 256;
 
-
 #[quench_macros::test_visible]
 #[derive(Clone, Copy)]
 pub struct GeneralCodeCursor {
@@ -1107,7 +1106,6 @@ impl Vm {
         }
     }
 }
-
 
 /// The slots of the environment a promotion makes of `locals`: those the `selective` capture list
 /// names, moved out and left deleted behind, or, with no list, all of them, which leave the locals

@@ -1,6 +1,5 @@
 //! Opcode family table for the B-JIT differential: opcode families.
 
-
 /// (opcode family, loop body over `i` with the locals `acc`, `s`, `t`, `o` and `arr`).
 pub(super) const FAMILIES: &[(&str, &str)] = &[
     (

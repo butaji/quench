@@ -282,8 +282,7 @@ mod dependencies;
 #[quench_macros::test_visible]
 pub(crate) use dependencies::ChainCell;
 pub(crate) use dependencies::{
-    Dependencies, FactStore, IndexFreeChainProof, InternedChains, NO_PROVED_LAYOUT,
-    ProofKind,
+    Dependencies, FactStore, IndexFreeChainProof, InternedChains, NO_PROVED_LAYOUT, ProofKind,
 };
 pub use dependencies::{
     INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldAnswer, InheritedFieldCache,
@@ -750,7 +749,7 @@ pub struct Heap {
     /// allocation is a bit scan. A collection hands back the unused ones first (`retire_bump`).
     bump_bits: u64,
     bump_base: usize,
-    free_slots: usize,  // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Derive free_slots from the free bitsets, or claim and release through one transition fn; keep no second count beside them.
+    free_slots: usize, // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Derive free_slots from the free bitsets, or claim and release through one transition fn; keep no second count beside them.
     external_bytes: usize,
     /// The allocation weight charged since the heap was made or reset: one per cell or
     /// record plus its payload (`charge_allocation`). Pacing reads the weight since the last
@@ -771,7 +770,7 @@ pub struct Heap {
     /// V8's single-character string table does. A collection empties it.
     ascii_unit_strings: Option<Box<[Value; UNIT_STRINGS]>>,
     /// What the last full collection kept, which the generational pacing grows from.
-    live_after_full: usize,  // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Keep one post-sweep live record: fold live_after_full and the legacy_live alias into it; delete the overlapping baseline.
+    live_after_full: usize, // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Keep one post-sweep live record: fold live_after_full and the legacy_live alias into it; delete the overlapping baseline.
     /// What the full collection that last traced closure environments through their reads
     /// kept (`EnvironmentTrace`); `None` before one has. Slots it cleared stay cleared, so a
     /// later one finds only what was captured since: it runs again once the live set has
@@ -842,22 +841,22 @@ pub struct Heap {
     /// Whether plain objects' property runs take the narrow form (`value_vec::NARROW_FORM`) at
     /// promotion and compaction: only the interpreter reads one in place, so only a run without
     /// native tiers (`Heap::set_narrow_runs`) makes them.
-    narrow_runs: bool,  // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
+    narrow_runs: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// Whether a function record took a young run since the last collection
     /// (`finished_run_object`): only then does a minor sweep visit live functions to list
     /// their young survivors (`YoungOwner::Function`).
-    young_function_runs: bool,  // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
+    young_function_runs: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// The least arena length since the last narrowing pass and the fulls since it: the pass
     /// reads every live run, so it reruns only once the arena grew an eighth over that low or
     /// eight fulls went by. The low, not the pass's own length, so that an arena that shrank
     /// and grows again narrows on the way back up.
     narrow_pass: (usize, u32),
     /// Whether old records keep reference counts (`rc`, `QUENCH_DEV=rc-gc`).
-    rc_active: bool,  // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
+    rc_active: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// Whether any store gate input is on: a concurrent cycle's snapshot barrier, reference
     /// counts, or the arena's slot observation (`Heap::refresh_store_watch`). Off, a store of a
     /// value naming no heap record passes the gate on this byte and the value's tag alone.
-    store_watched: bool,  // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
+    store_watched: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// Old records whose count is 0, to try freeing at the next minor collection, and the
     /// ones this minor collection made candidates (`Heap::rc_pre_mark`).
     rc_zero: Vec<Value>,
@@ -865,7 +864,7 @@ pub struct Heap {
     /// Whether the running mark is a minor collection's under counts: the aged object and
     /// array records it marks count their children as it pushes them (`Heap::mark_value`),
     /// and are counted in `rc_counted`.
-    rc_marking: bool,  // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): replace this hidden bool with a MarkMode {Plain, RcCounting} parameter threaded through the mark loop.
+    rc_marking: bool, // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): replace this hidden bool with a MarkMode {Plain, RcCounting} parameter threaded through the mark loop.
     rc_counted: usize,
     /// The records old as the running full collection started, per family
     /// (`Heap::rc_full_start`).
@@ -2533,7 +2532,7 @@ impl Heap {
         closure_reads: Option<&dyn ClosureReadSource>,
         full: bool,
     ) -> Vec<(Value, Value)> {
-        let full = self.start_collection(full);  // AUDIT(TOD-2541 #34) open work order (do it, then delete this comment; never delete it unfixed): Split collect_with_object_roots (541 lines, complexity 67) by phase into named fns: pre-mark roots, object-root marking, carried owners, sweep, record sweep, pacing, trace; each ≤40 lines.
+        let full = self.start_collection(full); // AUDIT(TOD-2541 #34) open work order (do it, then delete this comment; never delete it unfixed): Split collect_with_object_roots (541 lines, complexity 67) by phase into named fns: pre-mark roots, object-root marking, carried owners, sweep, record sweep, pacing, trace; each ≤40 lines.
         // `QUENCH_TRACE=gc` reports the mark, sweep, and record-sweep times.
         let trace_started = crate::trace::Channel::Gc.on().then(std::time::Instant::now);
         // No reference to a small string's view outlives the shared borrow it came from.
@@ -3292,7 +3291,7 @@ impl Heap {
             self.remembered_marks.fill(0);
         }
         if full {
-            self.live_after_full = live;  // AUDIT(TOD-2541 #34) open work order (do it, then delete this comment; never delete it unfixed): Move this full-collection pacing record into the pacing phase fn split out of collect_with_object_roots.
+            self.live_after_full = live; // AUDIT(TOD-2541 #34) open work order (do it, then delete this comment; never delete it unfixed): Move this full-collection pacing record into the pacing phase fn split out of collect_with_object_roots.
             self.live_weight_after_full = live_weight;
             self.resident_after_full = self.occupied_resident_bytes();
         }

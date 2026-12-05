@@ -554,10 +554,12 @@ fn rewrite_inlined_this_stores(unit: &mut crate::compiled::lane_unit::Unit) -> O
         if instruction.stores_to_this() {
             // The same store through the inlined frame's receiver register.
             let op = instruction.op().field_store().map(|store| {
-                quench_runtime::bytecode::Op::field_store_with(quench_runtime::bytecode::FieldStore {
-                    receiver: quench_runtime::bytecode::StoreReceiver::Register,
-                    ..store
-                })
+                quench_runtime::bytecode::Op::field_store_with(
+                    quench_runtime::bytecode::FieldStore {
+                        receiver: quench_runtime::bytecode::StoreReceiver::Register,
+                        ..store
+                    },
+                )
             })?;
             unit.instructions[pc] = quench_runtime::bytecode::WideInstruction::new(
                 op,

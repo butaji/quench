@@ -223,4 +223,3 @@ pub(super) enum StaticKey {
     Index(i32),
     Name(std::rc::Rc<str>),
 }
-

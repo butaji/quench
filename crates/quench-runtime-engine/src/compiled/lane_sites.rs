@@ -89,7 +89,7 @@ impl Vm {
         match table {
             GlobalTable::Lane => loads
                 .into_iter()
-                .map(|(pc, read)| (pc, self.lane_native_read(unit, pc, read)))
+                .map(|(pc, read)| (pc, self.native_read_in_lane(unit, pc, read)))
                 .collect(),
             GlobalTable::Base => {
                 let stores = self.lexical_stores(program, function, unit);
@@ -118,7 +118,7 @@ impl Vm {
     // HAND-WRITTEN [Operation LoadName; lane handler]
     // Why: checks the LoadName row by hand and rewrites a stable global read into its native slot.
     // Delete by: a global-read plan from the staged LoadName row (staged/names.rs) replaces this rewrite.
-    fn lane_native_read(
+    fn native_read_in_lane(
         &mut self,
         unit: &lane_unit::Unit,
         pc: usize,
@@ -407,7 +407,7 @@ impl Vm {
             return None;
         };
         let name = self.atom_name(atom);
-        let Some(row) = quench_runtime::vm::native_rows::lane_method(name) else {
+        let Some(row) = quench_runtime::vm::native_rows::method_inlined_in_lane(name) else {
             return self.cached_method_native(instruction);
         };
         let native = row.native;

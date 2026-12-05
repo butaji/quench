@@ -170,4 +170,3 @@ impl Vm {
         self.decode_wasm_results(&function, result)
     }
 }
-

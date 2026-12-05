@@ -150,5 +150,3 @@ fn lane_private_sites_read_by_shape_while_homes_are_unique() {
     assert!(private_name_unique(&vm, "x"));
     assert!(!private_name_unique(&vm, "p"));
 }
-
-

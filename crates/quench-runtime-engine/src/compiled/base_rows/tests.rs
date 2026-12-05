@@ -4,9 +4,6 @@ mod stencil_units {
     include!("../../../../quench-bjit/stencils/units.rs");
 }
 
-
-
-
 /// The conversions the stencils make of a binary64's bits are the runtime's own of its value.
 #[test]
 fn stencil_units_match() {
@@ -72,4 +69,3 @@ fn unit_samples() -> [f64; 29] {
         f64::NAN,
     ]
 }
-

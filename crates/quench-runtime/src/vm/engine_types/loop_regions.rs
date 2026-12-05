@@ -182,7 +182,7 @@ pub enum LoopBody {
 /// A loop site's compilations: the current code, if any, the compile under way, the element
 /// views both assume (those the latest entry found), and the values earlier code found were
 /// no `i32`, which the next compilation holds as `f64`s.
-#[derive(Default)]  // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants; its wait counter duplicates the one in LoopBody::Compiling.
+#[derive(Default)] // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants; its wait counter duplicates the one in LoopBody::Compiling.
 pub struct LoopTier {
     pub views: ElementViews,
     pub code: Option<Rc<crate::code_dependencies::PublishedCode<CompiledOsrRegion>>>,

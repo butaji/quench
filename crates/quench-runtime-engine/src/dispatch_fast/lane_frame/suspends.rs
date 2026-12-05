@@ -216,7 +216,7 @@ pub(crate) fn suspension_row_in_lane(
     match quench_runtime::staged::suspension_step(&mut stage, &mut frame, kind, destination, i.b) {
         Step::Value(_) => Resumed::At(r, following(ip), Carried::script(cx)),
         Step::Control(LaneControl::Suspend(suspending)) => {
-            super::super::generator_yields::lane_suspend_at(cx, r, ip, suspender, suspending)
+            super::super::generator_yields::suspend_at_in_lane(cx, r, ip, suspender, suspending)
         }
         Step::Control(LaneControl::Resumed(resumed)) => resumed,
         Step::Control(LaneControl::Edge(_)) => unreachable!("a suspension row takes no edge"),

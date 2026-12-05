@@ -95,7 +95,6 @@ fn js_jit_compiles_int32_bitwise_helpers_and_guards_the_domain() {
     ));
 }
 
-
 #[test]
 #[cfg(not(quench_profiled))]
 fn js_jit_field_guard_observes_reassigned_parameter() {
@@ -120,5 +119,3 @@ fn js_jit_field_guard_observes_reassigned_parameter() {
     compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     compiled.execute(&program).unwrap();
 }
-
-

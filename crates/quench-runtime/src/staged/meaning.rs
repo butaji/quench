@@ -136,7 +136,9 @@ pub const fn records_number_operands(op: Op) -> bool {
 /// The staged operation a record decodes to, with no constants or sites resolved: what a tier's
 /// analysis asks of a record instead of naming its opcode (`Operation::decode`).
 #[inline]
-pub fn decoded(instruction: impl std::borrow::Borrow<WideInstruction>) -> Option<Operation<(), ()>> {
+pub fn decoded(
+    instruction: impl std::borrow::Borrow<WideInstruction>,
+) -> Option<Operation<(), ()>> {
     Operation::decode(*instruction.borrow(), DecodeContext::EMPTY)
 }
 
@@ -145,9 +147,12 @@ pub fn decoded(instruction: impl std::borrow::Borrow<WideInstruction>) -> Option
 /// question is the operation, not how the frame completes. `decoded` declines a flagged record,
 /// whose row a tier makes through its completion.
 #[inline]
-pub fn performed(instruction: impl std::borrow::Borrow<WideInstruction>) -> Option<Operation<(), ()>> {
+pub fn performed(
+    instruction: impl std::borrow::Borrow<WideInstruction>,
+) -> Option<Operation<(), ()>> {
     let instruction = *instruction.borrow();
-    let plain = if instruction.op().field_layout(InstructionField::A) == FieldLayout::ResultRegister {
+    let plain = if instruction.op().field_layout(InstructionField::A) == FieldLayout::ResultRegister
+    {
         WideInstruction::new(
             instruction.op(),
             instruction.a() & REGISTER_MASK,
@@ -194,10 +199,7 @@ pub fn is_binary(instruction: WideInstruction) -> bool {
     match decoded(instruction) {
         Some(Operation::Equality { .. } | Operation::Binary { .. }) => true,
         Some(_) => false,
-        None => means(
-            instruction,
-            Meaning::Binary,
-        ),
+        None => means(instruction, Meaning::Binary),
     }
 }
 
@@ -208,15 +210,9 @@ pub fn is_binary_arithmetic(instruction: WideInstruction) -> bool {
     // a plain one that decodes to its Number operation (`numeric::binary_operation`): `a * b`, `x | 0`.
     match decoded(instruction) {
         Some(Operation::Equality { .. } | Operation::Binary { .. }) => true,
-        Some(Operation::Number(_)) => means(
-            instruction,
-            Meaning::NumericBinary,
-        ),
+        Some(Operation::Number(_)) => means(instruction, Meaning::NumericBinary),
         Some(_) => false,
-        None => means(
-            instruction,
-            Meaning::NumericBinary,
-        ),
+        None => means(instruction, Meaning::NumericBinary),
     }
 }
 
@@ -356,19 +352,13 @@ pub fn stores_name(instruction: WideInstruction) -> bool {
 /// of the opcode, which `numeric_binary` rows and the stage admit by their operator.
 #[inline(always)]
 pub fn is_numeric_binary(instruction: WideInstruction) -> bool {
-    means(
-        instruction,
-        Meaning::NumericBinary,
-    )
+    means(instruction, Meaning::NumericBinary)
 }
 
 /// A unary operation of the numeric lowering (the catalog's numeric-unary denotation), as `is_numeric_binary`.
 #[inline(always)]
 pub fn is_numeric_unary(instruction: WideInstruction) -> bool {
-    means(
-        instruction,
-        Meaning::NumericUnary,
-    )
+    means(instruction, Meaning::NumericUnary)
 }
 
 /// A call through its forms (`Call`), not a construction: `Construct` decodes to the same call
@@ -383,7 +373,9 @@ pub fn is_call(instruction: WideInstruction) -> bool {
 /// A construction (`Construct`), plain or `super(...)`.
 pub fn is_construct(instruction: WideInstruction) -> bool {
     match performed(instruction) {
-        Some(Operation::Call(_) | Operation::SuperCall { .. }) => means(instruction, Meaning::Construct),
+        Some(Operation::Call(_) | Operation::SuperCall { .. }) => {
+            means(instruction, Meaning::Construct)
+        }
         _ => false,
     }
 }

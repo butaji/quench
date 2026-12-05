@@ -108,8 +108,14 @@ fn total_work(function: &ir::Function, used: &Uses, inst: ir::Inst) -> Option<us
         index >= used.original_values || used.live.contains(index)
     });
     let opcode = function.dfg.insts[inst].opcode();
-    let folded = function.dfg.inst_args(inst).iter().all(|value| constant(function, *value));
-    Some(usize::from(live && opcode != ir::Opcode::Iconst && !representation && !folded))
+    let folded = function
+        .dfg
+        .inst_args(inst)
+        .iter()
+        .all(|value| constant(function, *value));
+    Some(usize::from(
+        live && opcode != ir::Opcode::Iconst && !representation && !folded,
+    ))
 }
 
 /// The blocks an edge passes through before it reaches a block that does more than forward: each one entered only by
@@ -122,8 +128,18 @@ struct Forward {
     last: ir::BlockCall,
 }
 
-fn forward(function: &ir::Function, cfg: &ControlFlowGraph, used: &Uses, edge: ir::BlockCall) -> Option<Forward> {
-    let mut path = Forward { blocks: SmallVec::new(), instructions: SmallVec::new(), work: 0, last: edge };
+fn forward(
+    function: &ir::Function,
+    cfg: &ControlFlowGraph,
+    used: &Uses,
+    edge: ir::BlockCall,
+) -> Option<Forward> {
+    let mut path = Forward {
+        blocks: SmallVec::new(),
+        instructions: SmallVec::new(),
+        work: 0,
+        last: edge,
+    };
     loop {
         let lists = &function.dfg.value_lists;
         let block = path.last.block(lists);
@@ -137,7 +153,11 @@ fn forward(function: &ir::Function, cfg: &ControlFlowGraph, used: &Uses, edge: i
         if !single || path.blocks.len() >= INLINE_ARM_BLOCKS || destination.args(lists).len() != 0 {
             return Some(path);
         }
-        for inst in function.layout.block_insts(block).filter(|inst| *inst != last) {
+        for inst in function
+            .layout
+            .block_insts(block)
+            .filter(|inst| *inst != last)
+        {
             path.work += total_work(function, used, inst)?;
             path.instructions.push(inst);
         }
@@ -159,13 +179,18 @@ fn test_link(
     let lists = &function.dfg.value_lists;
     let link = path.last.block(lists);
     let single = cfg.pred_iter(link).take(2).count() == 1 && path.last.args(lists).len() == 0;
-    let plain = function.dfg.block_params(link).is_empty() && Some(link) != function.layout.entry_block();
+    let plain =
+        function.dfg.block_params(link).is_empty() && Some(link) != function.layout.entry_block();
     (single && plain).then_some(())?;
     let last = function.layout.last_inst(link)?;
     let ir::InstructionData::Brif { arg, blocks, .. } = function.dfg.insts[last] else {
         return None;
     };
-    for inst in function.layout.block_insts(link).filter(|inst| *inst != last) {
+    for inst in function
+        .layout
+        .block_insts(link)
+        .filter(|inst| *inst != last)
+    {
         path.work += total_work(function, used, inst)?;
         path.instructions.push(inst);
     }
@@ -182,18 +207,28 @@ fn same_edge(function: &ir::Function, a: ir::BlockCall, b: ir::BlockCall) -> boo
     };
     a.block(lists) == b.block(lists)
         && a.args(lists).len() == b.args(lists).len()
-        && a.args(lists).zip(b.args(lists)).all(|(a, b)| value(a).is_some() && value(a) == value(b))
+        && a.args(lists)
+            .zip(b.args(lists))
+            .all(|(a, b)| value(a).is_some() && value(a) == value(b))
 }
 
 /// Merges a conditional branch with the test block (`test_link`) one of its edges leads to, where one of the link's
 /// edges reaches the same edge (`same_edge`, through forwarding blocks) as the branch's other edge `shared`: the head
 /// then takes `shared` where either test sends control there, and the link's remaining edge otherwise. A short
 /// circuit (`a || b`, `a && b`) over total values becomes one test, the link's work speculated in the head.
-fn merge_link(function: &mut ir::Function, cfg: &ControlFlowGraph, used: &Uses, head: ir::Block) -> bool {
+fn merge_link(
+    function: &mut ir::Function,
+    cfg: &ControlFlowGraph,
+    used: &Uses,
+    head: ir::Block,
+) -> bool {
     let Some(branch) = function.layout.last_inst(head) else {
         return false;
     };
-    let ir::InstructionData::Brif { arg, blocks: outer, .. } = function.dfg.insts[branch] else {
+    let ir::InstructionData::Brif {
+        arg, blocks: outer, ..
+    } = function.dfg.insts[branch]
+    else {
         return false;
     };
     for side in 0..2 {
@@ -204,21 +239,44 @@ fn merge_link(function: &mut ir::Function, cfg: &ControlFlowGraph, used: &Uses, 
         let Some((path, test, inner)) = test_link(function, cfg, used, outer[side]) else {
             continue;
         };
-        let reaches = |edge| forward(function, cfg, used, edge).filter(|end| same_edge(function, end.last, target.last));
-        let Some((inner_side, dropped)) = (0..2).find_map(|at| Some((at, reaches(inner[at])?))) else {
+        let reaches = |edge| {
+            forward(function, cfg, used, edge)
+                .filter(|end| same_edge(function, end.last, target.last))
+        };
+        let Some((inner_side, dropped)) = (0..2).find_map(|at| Some((at, reaches(inner[at])?)))
+        else {
             continue;
         };
-        let blocks = || path.blocks.iter().chain(&dropped.blocks).chain(&target.blocks);
+        let blocks = || {
+            path.blocks
+                .iter()
+                .chain(&dropped.blocks)
+                .chain(&target.blocks)
+        };
         let exit = inner[1 - inner_side];
-        let ends = [head, exit.block(&function.dfg.value_lists), target.last.block(&function.dfg.value_lists)];
+        let ends = [
+            head,
+            exit.block(&function.dfg.value_lists),
+            target.last.block(&function.dfg.value_lists),
+        ];
         let removed = || path.blocks.iter().chain(&dropped.blocks);
         if blocks().any(|block| ends[..2].contains(block))
             || removed().any(|block| ends[2] == *block || target.blocks.contains(block))
-            || path.blocks.iter().any(|block| dropped.blocks.contains(block))
+            || path
+                .blocks
+                .iter()
+                .any(|block| dropped.blocks.contains(block))
         {
             continue;
         }
-        merge(function, branch, (arg, side == 1), (test, inner_side == 0), [shared, exit], &path.instructions);
+        merge(
+            function,
+            branch,
+            (arg, side == 1),
+            (test, inner_side == 0),
+            [shared, exit],
+            &path.instructions,
+        );
         for block in path.blocks.iter().chain(&dropped.blocks) {
             function.layout.remove_block_and_insts(*block);
         }
@@ -226,7 +284,6 @@ fn merge_link(function: &mut ir::Function, cfg: &ControlFlowGraph, used: &Uses, 
     }
     false
 }
-
 
 /// Places the total instruction `inst` before `branch`, or, where an instruction of the branch's block before it
 /// already computes the same operation on the same operands, makes its result that one's.
@@ -237,12 +294,16 @@ fn hoist(function: &mut ir::Function, inst: ir::Inst, branch: ir::Inst) {
     };
     let (result, ty) = (*result, function.dfg.value_type(*result));
     let pool = &function.dfg.value_lists;
-    let same = function.layout.block_insts(block).take_while(|at| *at != branch).find(|at| {
-        let results = function.dfg.inst_results(*at);
-        function.dfg.insts[*at].eq(&function.dfg.insts[inst], pool)
-            && results.len() == 1
-            && function.dfg.value_type(results[0]) == ty
-    });
+    let same = function
+        .layout
+        .block_insts(block)
+        .take_while(|at| *at != branch)
+        .find(|at| {
+            let results = function.dfg.inst_results(*at);
+            function.dfg.insts[*at].eq(&function.dfg.insts[inst], pool)
+                && results.len() == 1
+                && function.dfg.value_type(results[0]) == ty
+        });
     match same {
         Some(at) => {
             let existing = function.dfg.first_result(at);
@@ -260,9 +321,19 @@ fn truth(cursor: &mut FuncCursor, (value, nonzero): (ir::Value, bool)) -> ir::Va
     if let ir::ValueDef::Result(inst, _) = cursor.func.dfg.value_def(value)
         && let ir::InstructionData::IntCompare { cond, args, .. } = cursor.func.dfg.insts[inst]
     {
-        return if nonzero { value } else { cursor.ins().icmp(ir::condcodes::CondCode::complement(cond), args[0], args[1]) };
+        return if nonzero {
+            value
+        } else {
+            cursor
+                .ins()
+                .icmp(ir::condcodes::CondCode::complement(cond), args[0], args[1])
+        };
     }
-    let cc = if nonzero { ir::condcodes::IntCC::NotEqual } else { ir::condcodes::IntCC::Equal };
+    let cc = if nonzero {
+        ir::condcodes::IntCC::NotEqual
+    } else {
+        ir::condcodes::IntCC::Equal
+    };
     cursor.ins().icmp_imm_u(cc, value, 0)
 }
 
@@ -286,9 +357,12 @@ fn merge(
     let either = cursor.ins().bor(first, second);
     let lists = &mut cursor.func.dfg.value_lists;
     let edges = edges.map(|edge| edge.deep_clone(lists));
-    cursor.func.dfg.insts[branch] = ir::InstructionData::Brif { opcode: ir::Opcode::Brif, arg: either, blocks: edges };
+    cursor.func.dfg.insts[branch] = ir::InstructionData::Brif {
+        opcode: ir::Opcode::Brif,
+        arg: either,
+        blocks: edges,
+    };
 }
-
 
 /// Merges each chain of short-circuit tests over total values into one test (`merge_link`), except at the heads in
 /// `skipped`. Merging only removes edges, so the original CFG stays conservative for its single-entry tests. Returns
@@ -296,7 +370,11 @@ fn merge(
 fn merge_tests(function: &mut ir::Function, skipped: &[ir::Block]) -> Vec<ir::Block> {
     let used = used_values(function);
     let cfg = ControlFlowGraph::with_function(function);
-    let heads: Vec<_> = function.layout.blocks().filter(|head| !skipped.contains(head)).collect();
+    let heads: Vec<_> = function
+        .layout
+        .blocks()
+        .filter(|head| !skipped.contains(head))
+        .collect();
     let mut merged = Vec::new();
     for head in heads {
         while function.layout.is_block_inserted(head) && merge_link(function, &cfg, &used, head) {
@@ -310,7 +388,11 @@ fn merge_tests(function: &mut ir::Function, skipped: &[ir::Block]) -> Vec<ir::Bl
 
 /// Whether `head` still ends in a conditional branch.
 fn branches(function: &ir::Function, head: ir::Block) -> bool {
-    let last = function.layout.is_block_inserted(head).then(|| function.layout.last_inst(head)).flatten();
+    let last = function
+        .layout
+        .is_block_inserted(head)
+        .then(|| function.layout.last_inst(head))
+        .flatten();
     last.is_some_and(|inst| function.dfg.insts[inst].opcode() == ir::Opcode::Brif)
 }
 
@@ -500,4 +582,3 @@ pub(super) fn convert(function: &mut ir::Function) -> usize {
     }
     converted
 }
-

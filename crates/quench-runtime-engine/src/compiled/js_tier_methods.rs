@@ -99,7 +99,12 @@ impl Vm {
             && program.function_get(function as usize).is_some_and(|body| {
                 pays_native_entry(body)
                     && (body_may_amortize_in_lane(self.programs.tiers(), body)
-                        || crate::dispatch_fast::call_body_forms::leaf_body(body, program, |atom| self.is_private_name(atom)).is_none())
+                        || crate::dispatch_fast::call_body_forms::leaf_body(
+                            body,
+                            program,
+                            |atom| self.is_private_name(atom),
+                        )
+                        .is_none())
             });
         // Inlining may erase a short body's calls; a call-free candidate still has
         // to pay for native entry under the same cost policy.

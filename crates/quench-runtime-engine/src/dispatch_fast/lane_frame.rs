@@ -1247,6 +1247,25 @@ impl quench_runtime::staged::property::PlanSource for LanePlans {
 impl<const ACC: u8> LaneFrame<ACC> {
     /// A frame for an operation that reads no `this`.
     #[inline(always)]
+    /// The frame of an instance-state row (`Decoder::WasmState`): it reads and writes the VM's
+    /// globals and the running instance's slots through the lane context.
+    pub(crate) fn instance_state(
+        cx: *mut LaneContext,
+        registers: Registers,
+        view: Carried,
+    ) -> Self {
+        let globals = WasmGlobals {
+            context: cx.cast(),
+            load: super::wasm_instance::wasm_global_load,
+            store: super::wasm_instance::wasm_global_store,
+            instance_slot: super::wasm_instance::wasm_instance_slot,
+        };
+        Self {
+            globals: Some(globals),
+            ..Self::new(registers, view)
+        }
+    }
+
     pub(crate) fn new(registers: Registers, view: Carried) -> Self {
         Self {
             registers,
@@ -1306,7 +1325,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     fn hosted(registers: Registers, view: Carried, cx: *mut LaneContext) -> Self {
         let host = LaneHost {
             cx: cx.cast(),
-            allocate: lane_allocation,
+            allocate: allocation_in_lane,
             define: define_element_in_lane,
             delete: delete_value_in_lane,
             read_name: name_value_in_lane,
@@ -3999,17 +4018,7 @@ fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
             Some(quench_runtime::bytecode::Decoder::WasmState)
         )
     } {
-        // An instance-state row reads and writes the VM's globals through the lane context.
-        let globals = WasmGlobals {
-            context: cx.cast(),
-            load: super::wasm_instance::wasm_global_load,
-            store: super::wasm_instance::wasm_global_store,
-            instance_slot: super::wasm_instance::wasm_instance_slot,
-        };
-        return LaneFrame::<ACC> {
-            globals: Some(globals),
-            ..LaneFrame::<ACC>::new(r, view)
-        };
+        return LaneFrame::<ACC>::instance_state(cx, r, view);
     }
     if const {
         matches!(
@@ -4423,12 +4432,17 @@ macro_rules! target_test {
         let held: Option<u64> = $held;
         let decoded = match ($comparison, row_decode!($test, { FLAG_UNREAD }, fields)) {
             // A held value reads as the constant zero for the left operand of the comparison.
-            (Some(comparison), decoded) => {
-                quench_runtime::staged::meaning_fast::compare_jump_with(decoded, |_, left, right| {
-                    let left = if held.is_some() { Operand::constant(0).unwrap_or(left) } else { left };
+            (Some(comparison), decoded) => quench_runtime::staged::meaning_fast::compare_jump_with(
+                decoded,
+                |_, left, right| {
+                    let left = if held.is_some() {
+                        Operand::constant(0).unwrap_or(left)
+                    } else {
+                        left
+                    };
                     (comparison, left, right)
-                })
-            }
+                },
+            ),
             (_, decoded) => decoded,
         };
         let Some(operation) = decoded else {
@@ -5011,12 +5025,19 @@ const fn notes_compare_operands(op: u16, flag: u8) -> bool {
 /// The operand pair of comparison jump instance `FLAG`'s record (`row_operands`), its constant from
 /// the record's `mode` where the instance fixes a register and a constant (`compare_operands`).
 #[inline(always)]
-fn compare_jump_operands<const FLAG: u8>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> (Value, Value) {
+fn compare_jump_operands<const FLAG: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+) -> (Value, Value) {
     let unread = Value::integer(0);
     let left = crate::dispatch_fast::operand_value_in_lane(cx, r, i.b).unwrap_or(unread);
     match const { compare_operands(FLAG) } {
         Some(true) => (left, Value::from_bits(i.mode)),
-        _ => (left, crate::dispatch_fast::operand_value_in_lane(cx, r, i.c).unwrap_or(unread)),
+        _ => (
+            left,
+            crate::dispatch_fast::operand_value_in_lane(cx, r, i.c).unwrap_or(unread),
+        ),
     }
 }
 
@@ -5067,10 +5088,14 @@ fn formed_compare_of(record: &LaneInstruction) -> Option<(usize, Operand, Operan
     let entry = FORMED_COMPARISONS
         .iter()
         .position(|&formed| formed == operator)?;
-    let decodes_so = quench_runtime::staged::meaning_fast::is_compare_jump_of(
-        Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(record))).as_ref(),
-        operator,
-    );
+    let decodes_so =
+        quench_runtime::staged::meaning_fast::is_compare_jump_of(
+            Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(
+                LaneFields::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(record),
+            ))
+            .as_ref(),
+            operator,
+        );
     decodes_so.then_some((entry, Operand(record.b), Operand(record.c)))
 }
 
@@ -6359,10 +6384,7 @@ fn jump_row_backward<const OP: u16>(handler: *const ()) -> bool {
 /// `LaneHost::allocate`, a constant function pointer in the inlined frame a row builds, so the
 /// call inlines and each handler keeps only its allocation's arm.
 #[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: matches every Allocation arm by hand and calls the lane's own allocator for each kind
-// Delete by: the Allocate row's Emit projection through the emit driver should own each allocation, replacing this per-arm match
-pub(crate) unsafe fn lane_allocation(
+pub(crate) unsafe fn allocation_in_lane(
     cx: *mut (),
     r: Registers,
     allocation: Allocation,
@@ -6382,7 +6404,7 @@ pub(crate) unsafe fn lane_allocation(
         Allocation::RegExp {
             site,
             callee: Some(callee),
-        } => lane_regexp_argument_value(cx, r.get(callee), site),
+        } => regexp_argument_value_in_lane(cx, r.get(callee), site),
         Allocation::ConstArray { constant, count } => {
             const_array_value_in_lane(cx, constant, count)
         }

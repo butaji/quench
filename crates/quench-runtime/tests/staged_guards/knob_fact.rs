@@ -24,7 +24,14 @@ const TABLE: &str = "src/staged/knob_fact_table.txt";
 
 /// Directories of the workspace the scan reads: Rust sources and the scripts, fixtures and workflows
 /// that set or read knobs.
-const ROOTS: &[&str] = &["crates", "quench-bench", "tests", "tools", "scripts", ".github"];
+const ROOTS: &[&str] = &[
+    "crates",
+    "quench-bench",
+    "tests",
+    "tools",
+    "scripts",
+    ".github",
+];
 
 /// Directory names skipped by the walk.
 const SKIPPED: &[&str] = &["target", "vendor", "node_modules", ".git", "research"];
@@ -96,7 +103,8 @@ fn is_test(path: &str) -> bool {
     path.split('/')
         .map(|part| part.strip_suffix(".rs").unwrap_or(part))
         .any(|part| {
-            matches!(part, "tests" | "benches" | "examples" | "test_support") || part.ends_with("_tests")
+            matches!(part, "tests" | "benches" | "examples" | "test_support")
+                || part.ends_with("_tests")
         })
 }
 
@@ -166,7 +174,9 @@ fn knob_names(line: &str) -> Vec<(String, usize)> {
         let start = from + offset;
         let mut end = start;
         while end < bytes.len()
-            && (bytes[end].is_ascii_uppercase() || bytes[end].is_ascii_digit() || bytes[end] == b'_')
+            && (bytes[end].is_ascii_uppercase()
+                || bytes[end].is_ascii_digit()
+                || bytes[end] == b'_')
         {
             end += 1;
         }
@@ -197,7 +207,10 @@ fn value_name(line: &str) -> Option<String> {
     if rest.starts_with("fn ") {
         return None;
     }
-    let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let name: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
     (!name.is_empty()).then_some(name)
 }
 
@@ -211,7 +224,10 @@ fn type_name(line: &str) -> Option<String> {
         .split_once(" struct ")
         .or_else(|| line.split_once(" enum "))?
         .1;
-    let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let name: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
     (!name.is_empty()).then_some(name)
 }
 
@@ -219,13 +235,18 @@ fn type_name(line: &str) -> Option<String> {
 fn is_declaration(line: &str) -> bool {
     let mut line = line.trim_start();
     if let Some(rest) = line.strip_prefix("pub(") {
-        line = rest.split_once(')').map_or("", |(_, after)| after).trim_start();
+        line = rest
+            .split_once(')')
+            .map_or("", |(_, after)| after)
+            .trim_start();
     } else if let Some(rest) = line.strip_prefix("pub ") {
         line = rest;
     }
-    ["impl", "use ", "struct ", "enum ", "trait ", "type ", "mod "]
-        .iter()
-        .any(|keyword| line.starts_with(keyword))
+    [
+        "impl", "use ", "struct ", "enum ", "trait ", "type ", "mod ",
+    ]
+    .iter()
+    .any(|keyword| line.starts_with(keyword))
 }
 
 /// Whether a line constructs the type `name`: `name(`, `name::` or `name {` outside a type position.
@@ -281,7 +302,8 @@ fn env_items(sources: &[Source]) -> Vec<Item> {
                     knob_names(line).into_iter().map(|(knob, _)| knob).collect();
                 for (ident, knob) in &global {
                     let resolved = local.and_then(|own| own.get(ident)).or(knob.as_ref());
-                    if let Some(knob) = resolved.filter(|_| !word_positions(line, ident).is_empty()) {
+                    if let Some(knob) = resolved.filter(|_| !word_positions(line, ident).is_empty())
+                    {
                         names.insert(knob.clone());
                     }
                 }
@@ -344,7 +366,8 @@ fn tier_items(sources: &[Source]) -> Vec<Item> {
             for source in sources.iter().filter(|source| source.rust && !source.test) {
                 for line in code_lines(source) {
                     if word_positions(line, &name).is_empty()
-                        || (source.path == definition && value_name(line).as_deref() == Some(name.as_str()))
+                        || (source.path == definition
+                            && value_name(line).as_deref() == Some(name.as_str()))
                     {
                         continue;
                     }

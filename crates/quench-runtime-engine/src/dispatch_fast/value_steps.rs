@@ -234,7 +234,7 @@ unsafe fn activation_field_write(
 }
 
 /// The array literal record `instruction` at `call_pc` of the innermost activation, made over its registers as the
-/// lane's own allocator and definer make it (`lane_allocation`, `define_element_in_lane`): a `MakeArray` of holes
+/// lane's own allocator and definer make it (`allocation_in_lane`, `define_element_in_lane`): a `MakeArray` of holes
 /// (`Allocation::decode` with no definitions, the definitions after it being records of their own) and a
 /// `DefineArrayElement` into it. Neither runs guest code, so the activations stay the lane's: `LANE_CALL_COMPLETED`
 /// with the value written, `LANE_CALL_MISSED` where the definer declines (the array register holds the array the
@@ -255,7 +255,8 @@ unsafe fn activation_literal_step(
     if let Some((_, allocation @ quench_runtime::staged::Allocation::Array { .. })) =
         quench_runtime::staged::Allocation::decode(instruction, &[])
     {
-        let Some(value) = (unsafe { super::lane_frame::lane_allocation(cx.cast(), r, allocation) })
+        let Some(value) =
+            (unsafe { super::lane_frame::allocation_in_lane(cx.cast(), r, allocation) })
         else {
             return Some(LANE_CALL_MISSED);
         };
@@ -298,12 +299,14 @@ unsafe fn activation_element_step(
     let code = unsafe { &*(*cx).code };
     let r = unsafe { (*cx).registers };
     let ip = unsafe { (*cx).base.add(call_pc as usize) };
-    let access = quench_runtime::staged::meaning_fast::element_access(
-        quench_runtime::staged::Operation::<(), ()>::decode(
+    let access =
+        quench_runtime::staged::meaning_fast::element_access(quench_runtime::staged::Operation::<
+            (),
+            (),
+        >::decode(
             instruction,
             quench_runtime::staged::DecodeContext::of(code),
-        )?,
-    )?;
+        )?)?;
     match access {
         quench_runtime::staged::meaning_fast::ElementAccess::Read {
             base,

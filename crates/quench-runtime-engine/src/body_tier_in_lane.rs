@@ -219,8 +219,12 @@ impl LaneView {
                 // A body that leaves on more than `retire_share` of its runs costs its entry and
                 // exit on each: it retires even where some runs complete (richards' TaskControlBlock.run
                 // left on 85% of its calls and was kept because the rest completed).
-                let (keeps, leaves_at, recompiles, stuck) =
-                    (completed.get() && !costly, leaves_at.get(), *recompiles, *stuck);
+                let (keeps, leaves_at, recompiles, stuck) = (
+                    completed.get() && !costly,
+                    leaves_at.get(),
+                    *recompiles,
+                    *stuck,
+                );
                 return self.retire_stuck_body(body, keeps, leaves_at, recompiles, stuck);
             }
             return false;

@@ -125,7 +125,7 @@ impl Vm {
     /// Whether `callee` is a native whose construction may run beside a lane's frameless
     /// activations (`DeferredLaneCall`): any but a host function and a bound function. An
     /// error constructor's stack capture reads the activations from the lane's frame walk
-    /// (`Vm::lane_stack_sites`, frame-switches.md §5), or makes them frames where the walk
+    /// (`Vm::stack_sites_in_lane`, frame-switches.md §5), or makes them frames where the walk
     /// declines, as every other observation point does.
     pub fn constructs_beside_activations(&self, callee: Value) -> bool {
         matches!(

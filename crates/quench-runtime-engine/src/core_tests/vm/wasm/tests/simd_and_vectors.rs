@@ -70,8 +70,8 @@ fn compiled_wasm_simd_matches_the_interpreter_bit_for_bit() {
         Operator::I32Load { memarg: word(0) },
         Operator::End,
     ];
-    let body =
-        |params: usize, result: bool, operators: Vec<Operator<'static>>| quench_runtime::WasmFunctionBody {
+    let body = |params: usize, result: bool, operators: Vec<Operator<'static>>| {
+        quench_runtime::WasmFunctionBody {
             ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
                 params: vec![quench_runtime::WasmType::I32; params],
                 results: if result {
@@ -82,7 +82,8 @@ fn compiled_wasm_simd_matches_the_interpreter_bit_for_bit() {
             }),
             locals: vec![],
             operators: operators.into_iter().map(Ok),
-        };
+        }
+    };
     let module = quench_runtime::Engine::lower_wasm_module_with_state(
         "compiled-simd",
         [
@@ -134,8 +135,12 @@ fn compiled_wasm_simd_matches_the_interpreter_bit_for_bit() {
         .unwrap();
         let words = (0..5)
             .map(|index| {
-                vm.invoke_wasm(&instance, 2, &[quench_runtime::WasmValue::I32(TARGET + index * 4)])
-                    .unwrap()
+                vm.invoke_wasm(
+                    &instance,
+                    2,
+                    &[quench_runtime::WasmValue::I32(TARGET + index * 4)],
+                )
+                .unwrap()
             })
             .collect::<Vec<_>>();
         let native = vm
@@ -171,7 +176,10 @@ fn compiled_wasm_simd_matches_the_interpreter_bit_for_bit() {
             ],
         )
         .unwrap_err();
-    assert_eq!(error.wasm_trap(), Some(quench_runtime::WasmTrap::OutOfBoundsMemory));
+    assert_eq!(
+        error.wasm_trap(),
+        Some(quench_runtime::WasmTrap::OutOfBoundsMemory)
+    );
 }
 
 #[test]
@@ -212,8 +220,8 @@ fn compiled_wasm_vector_accesses_compile_through_the_prologue_memory_register() 
         Operator::I32Load { memarg: word },
         Operator::End,
     ];
-    let body =
-        |params: usize, result: bool, operators: Vec<Operator<'static>>| quench_runtime::WasmFunctionBody {
+    let body = |params: usize, result: bool, operators: Vec<Operator<'static>>| {
+        quench_runtime::WasmFunctionBody {
             ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
                 params: vec![quench_runtime::WasmType::I32; params],
                 results: if result {
@@ -224,7 +232,8 @@ fn compiled_wasm_vector_accesses_compile_through_the_prologue_memory_register() 
             }),
             locals: vec![],
             operators: operators.into_iter().map(Ok),
-        };
+        }
+    };
     let module = quench_runtime::Engine::lower_wasm_module_with_state(
         "compiled-vector-binding",
         [

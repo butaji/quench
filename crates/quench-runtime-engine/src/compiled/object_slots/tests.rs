@@ -24,7 +24,3 @@ fn direct_field_plans_reject_dictionary_and_missing_receiver_shapes() {
         assert!(!NativeFieldLoad { shape, ..field }.valid());
     }
 }
-
-
-
-

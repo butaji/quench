@@ -87,12 +87,6 @@ impl Facts {
         Some(&self.types[start..start + self.registers])
     }
 
-
-
-
-
-
-
     /// Stores the row of the block led by `pc`, which has none: its types and the relations the
     /// run keeps (empty where it tracks none).
     fn store_row(
@@ -121,7 +115,6 @@ use flow::*;
 #[path = "facts/observed.rs"]
 mod observed;
 pub(crate) use self::observed::*;
-
 
 #[path = "facts/binary.rs"]
 pub(crate) mod binary;

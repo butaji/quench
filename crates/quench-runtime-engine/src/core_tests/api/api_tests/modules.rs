@@ -323,21 +323,28 @@ fn regression_linking_leaves_deferred_and_source_requests_unevaluated() {
         ),
     ];
     let modules = |host: TestHost| {
-        host.with_modules(
-            |specifier: &str| -> Result<Option<quench_runtime::ModuleSource>, quench_runtime::ModuleLoadError> {
-                if specifier == "<source>" {
-                    return Ok(Some(quench_runtime::ModuleSource::text(specifier, "")));
-                }
-                let name = specifier.rsplit('/').next().unwrap();
-                Ok(MODULES
-                    .iter()
-                    .find(|(candidate, _)| *candidate == name)
-                    .map(|(_, source)| {
-                        quench_runtime::ModuleSource::text(format!("deferred-module-graph/{name}"), *source)
-                    }))
-            },
-        )
-        .with_module_sources(|module: &quench_runtime::ModuleSource| module.name == "<source>")
+        host
+            .with_modules(
+                |specifier: &str| -> Result<
+                    Option<quench_runtime::ModuleSource>,
+                    quench_runtime::ModuleLoadError,
+                > {
+                    if specifier == "<source>" {
+                        return Ok(Some(quench_runtime::ModuleSource::text(specifier, "")));
+                    }
+                    let name = specifier.rsplit('/').next().unwrap();
+                    Ok(MODULES
+                        .iter()
+                        .find(|(candidate, _)| *candidate == name)
+                        .map(|(_, source)| {
+                            quench_runtime::ModuleSource::text(
+                                format!("deferred-module-graph/{name}"),
+                                *source,
+                            )
+                        }))
+                },
+            )
+            .with_module_sources(|module: &quench_runtime::ModuleSource| module.name == "<source>")
     };
     for compile in [
         Engine::specialize_module as fn(&str, &str) -> _,

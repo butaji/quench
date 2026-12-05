@@ -189,7 +189,11 @@ pub(crate) const fn notes_number_operands(op: Op) -> bool {
 /// the step writes its register: a register, a constant or a plain local; an int32 for any other
 /// operand, which notes nothing of it.
 #[inline(always)]
-pub(crate) fn row_operands(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> (Value, Value) {
+pub(crate) fn row_operands(
+    cx: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+) -> (Value, Value) {
     let unread = Value::integer(0);
     (
         operand_value_in_lane(cx, r, i.b).unwrap_or(unread),

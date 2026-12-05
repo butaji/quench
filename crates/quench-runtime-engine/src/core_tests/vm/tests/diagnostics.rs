@@ -39,13 +39,15 @@ fn module_namespace_operations_share_uninitialized_export_errors() {
                     vec![Value::DELETED; program.function(0).local_atoms.len()]
                         .into_boxed_slice()
                         .into(),
-                    quench_runtime::heap::EnvironmentScopeRef::new(quench_runtime::heap::EnvironmentScope {
-                        program: Some(super::super::program_store::ProgramId::MAIN.raw()),
-                        root_eval_scope: false,
-                        binding_site_pc: None,
-                        dynamic_bindings: vec![].into(),
-                        with_objects: Box::default(),
-                    }),
+                    quench_runtime::heap::EnvironmentScopeRef::new(
+                        quench_runtime::heap::EnvironmentScope {
+                            program: Some(super::super::program_store::ProgramId::MAIN.raw()),
+                            root_eval_scope: false,
+                            binding_site_pc: None,
+                            dynamic_bindings: vec![].into(),
+                            with_objects: Box::default(),
+                        },
+                    ),
                 )
                 .0;
             vm.programs
@@ -96,7 +98,11 @@ fn module_namespace_operations_share_uninitialized_export_errors() {
     }
 }
 
-fn namespace_answer_attributes(vm: &mut Vm, namespace: Value, atom: quench_runtime::bytecode::Atom) {
+fn namespace_answer_attributes(
+    vm: &mut Vm,
+    namespace: Value,
+    atom: quench_runtime::bytecode::Atom,
+) {
     let attributes = super::super::PropertyAttributes {
         configurable: false,
         ..super::super::DEFAULT_PROPERTY_ATTRIBUTES

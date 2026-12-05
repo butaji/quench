@@ -69,7 +69,9 @@ fn shape_roots_keep_symbols_and_active_accessors_alive() {
 
     let program = Engine::specialize("", "shape-roots.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
-    let symbol = vm.heap.alloc_symbol(quench_runtime::heap::SymbolData::public(None));
+    let symbol = vm
+        .heap
+        .alloc_symbol(quench_runtime::heap::SymbolData::public(None));
     let symbol_weak = vm.heap.weak_handle(symbol).unwrap();
     let symbol_shape = vm.transition_property_shape(0, PropertyKey::symbol(symbol));
     let first =
@@ -187,13 +189,15 @@ fn alloc_empty_environment(vm: &mut Vm) -> Value {
             quench_runtime::Value::NULL,
             u32::MAX,
             Vec::<Value>::new().into_boxed_slice().into(),
-            quench_runtime::heap::EnvironmentScopeRef::new(quench_runtime::heap::EnvironmentScope {
-                program: None,
-                root_eval_scope: false,
-                binding_site_pc: None,
-                dynamic_bindings: vec![].into(),
-                with_objects: Box::default(),
-            }),
+            quench_runtime::heap::EnvironmentScopeRef::new(
+                quench_runtime::heap::EnvironmentScope {
+                    program: None,
+                    root_eval_scope: false,
+                    binding_site_pc: None,
+                    dynamic_bindings: vec![].into(),
+                    with_objects: Box::default(),
+                },
+            ),
         )
         .0
 }

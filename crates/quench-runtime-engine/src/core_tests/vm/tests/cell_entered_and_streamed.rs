@@ -2,7 +2,6 @@
 
 use super::*;
 
-
 const PREPARED_NATIVE_CALLBACKS_SOURCE: &str = r#"// A native's loop of callback calls (array iteration, sort comparators, collection forEach)
 // runs its callee as Node does: receivers, arguments, legacy reflection, re-entrancy, throws,
 // collections, mutation of the array and of the callee's binding, non-lane callees.

@@ -385,10 +385,7 @@ pub(crate) unsafe extern "C" fn owner_step(
 ///
 /// # Safety
 /// As `lane_body_step`, and `first` and `imm` are the packed words of the record at `call_pc`.
-// HAND-WRITTEN [lane handler]
-// Why: tries the direct run of a packed instruction, then falls back to the body step, choosing the path by hand.
-// Delete by: route the packed instruction through the staged step on its row, so this direct-then-general split goes away.
-pub(crate) unsafe extern "C" fn lane_body_step_packed(
+pub(crate) unsafe extern "C" fn body_step_packed_in_lane(
     vm: u64,
     residual: u64,
     context: u64,
@@ -497,10 +494,7 @@ unsafe fn body_general_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
 /// The allocation of the record at `call_pc`, a fixed-shape object the record defines (`Step::Allocate`): its value is
 /// written to the record's destination, `LANE_CALL_MISSED` where the lane's allocator declines, and the record is
 /// the interpreter's to make.
-// HAND-WRITTEN [lane handler]
-// Why: guards a missing context and hands an allocation to the allocate handler, deciding its tier by hand.
-// Delete by: route the Allocate row through tier_model::pick, so the lane runs the staged row, not a hand handler.
-pub(crate) unsafe extern "C" fn lane_allocate_step(
+pub(crate) unsafe extern "C" fn allocate_step_in_lane(
     _vm: u64,
     _residual: u64,
     context: u64,
@@ -511,17 +505,14 @@ pub(crate) unsafe extern "C" fn lane_allocate_step(
     if context == 0 {
         return crate::compiled::LANE_CALL_MISSED;
     }
-    unsafe { stepped(context, |cx| lane_allocate_in(cx, call_pc)) }
+    unsafe { stepped(context, |cx| allocate_into_lane(cx, call_pc)) }
 }
 
-/// `lane_allocate_step` with the context of the running body (`native_frames::in_innermost_frame`).
+/// `allocate_step_in_lane` with the context of the running body (`native_frames::in_innermost_frame`).
 ///
 /// # Safety
-/// As `lane_allocate_step`.
-// HAND-WRITTEN [lane handler]
-// Why: decodes the Allocate row with its own proof and builds the allocation from the lane registers by hand.
-// Delete by: decode the row with Operation decode from the instruction instead of building it; the proof lives on the row.
-unsafe fn lane_allocate_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
+/// As `allocate_step_in_lane`.
+unsafe fn allocate_into_lane(cx: *mut LaneContext, call_pc: u64) -> u64 {
     use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_MISSED};
     let r = unsafe { (*cx).registers };
     let function = running_function_in_lane(cx);
@@ -534,7 +525,7 @@ unsafe fn lane_allocate_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     else {
         return LANE_CALL_MISSED;
     };
-    let Some(value) = (unsafe { super::lane_frame::lane_allocation(cx.cast(), r, allocation) })
+    let Some(value) = (unsafe { super::lane_frame::allocation_in_lane(cx.cast(), r, allocation) })
     else {
         return LANE_CALL_MISSED;
     };

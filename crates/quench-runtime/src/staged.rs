@@ -61,7 +61,8 @@ pub mod value_encoding;
 /// the stencil crate and the engine's layout tests mount that file, and a `#[no_mangle]` static is defined once per
 /// link (the engine's library test links this crate beside its mount).
 #[unsafe(no_mangle)]
-pub static QUENCH_NARROW_UPPER_WORDS: [u64; value_encoding::NARROW_LOOKUP_CODES] = value_encoding::NARROW_UPPER_WORDS;
+pub static QUENCH_NARROW_UPPER_WORDS: [u64; value_encoding::NARROW_LOOKUP_CODES] =
+    value_encoding::NARROW_UPPER_WORDS;
 /// The b-jit's shared words, as the stencils take them.
 pub(crate) use quench_bjit::shared_words;
 #[cfg_attr(not(feature = "jit"), allow(dead_code))] // a specializer's composition
@@ -114,9 +115,9 @@ pub(crate) mod frame_arm;
 pub mod meaning;
 pub(crate) mod meaning_dispatch;
 pub mod meaning_facts;
+pub mod meaning_fast;
 mod meaning_instructions;
 mod meaning_parts;
-pub mod meaning_fast;
 pub mod meaning_residual;
 pub use callout::{CallOut, OperandValues};
 #[allow(unused_imports)]
@@ -244,10 +245,10 @@ pub use property::{NoPlans, PropertyFrame};
 mod apart;
 pub mod bump;
 mod guard;
-pub mod poll;
-mod steps;
 #[cfg(not(stencil_build))]
 pub mod int32;
+pub mod poll;
+mod steps;
 pub mod value;
 pub use apart::step_apart;
 mod control;
@@ -269,6 +270,7 @@ pub(crate) mod wasm_int;
 pub(crate) mod wasm_jump;
 pub(crate) mod wasm_state;
 pub(crate) use wasm_jump::BranchTable;
+pub use wasm_state::step_instance_binding_of;
 #[cfg(not(stencil_build))]
 pub mod wasm_activation;
 pub mod wasm_atomic;
@@ -1948,7 +1950,7 @@ pub(crate) mod emit {
 }
 
 #[doc(hidden)]
-pub mod alias_pins;
+pub mod alias_pin_tests;
 #[cfg(test)]
 mod capture_return_tests;
 #[cfg(test)]

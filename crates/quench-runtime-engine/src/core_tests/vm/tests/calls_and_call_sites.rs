@@ -125,9 +125,6 @@ fn call_apply_and_reflect_apply_push_callees_of_other_programs() {
     );
 }
 
-
-
-
 /// The `source` text of `set_function_name_runs_the_staged_naming_row_from_the_site_it_recorded`.
 const SET_FUNCTION_NAME_RUNS_THE_STAGED_NAMING_ROW_FROM_THE_SITE_IT_RECORDED_SOURCE: &str = r#"
      (function () {

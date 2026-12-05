@@ -307,8 +307,7 @@ impl CallOut {
         matches!(
             self,
             Self::Protocol {
-                step: Protocol::Owned(_)
-                    | Protocol::Value(ValueStep::ResolveName { .. }),
+                step: Protocol::Owned(_) | Protocol::Value(ValueStep::ResolveName { .. }),
                 ..
             }
         )

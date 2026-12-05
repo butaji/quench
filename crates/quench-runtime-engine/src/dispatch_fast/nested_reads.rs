@@ -62,9 +62,9 @@ pub(super) fn field_site_tier_in_lane(
 
 /// A nested `GetField`'s value (`this.a.b`, `r.a.b`), each step one shape compare and one
 /// load where it is monomorphic: the first step through the record's own-field hint
-/// (`lane_nested_hinted_first`) and the second through its site's primary own entry or an
+/// (`nested_hinted_first_in_lane`) and the second through its site's primary own entry or an
 /// array's or a string's own `length` (`nested_last_step`). A second step past its primary
-/// entry is read alone from the first's value (`lane_nested_second_value`), and a first step
+/// entry is read alone from the first's value (`nested_second_value_in_lane`), and a first step
 /// past the hint takes both steps' polymorphic entries (`lane_nested_polymorphic_value`),
 /// which refreshes the hint. `None` leaves the read to the general one. The site reads
 /// neither `name` nor another `length` (`lane_field_site_tier`).
@@ -72,10 +72,7 @@ pub(super) fn field_site_tier_in_lane(
 /// # Safety
 /// `cx` is the running lane's context and `i` the nested record at `ip`.
 #[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: picks the hinted first step, then the second step or the polymorphic path, deciding the nested read by hand.
-// Delete by: a reads query on the staged row (staged/effects.rs) for nested field steps replaces this sequence.
-pub(super) unsafe fn lane_nested_value(
+pub(super) unsafe fn nested_value_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
@@ -84,11 +81,11 @@ pub(super) unsafe fn lane_nested_value(
     // SAFETY: the context's program outlives the lane run; a nested record names its site.
     let code = unsafe { &*(*cx).code };
     let site = unsafe { code.field_sites.get_unchecked(i.imm() as usize) };
-    match unsafe { lane_nested_hinted_first(cx, r, i, site) } {
+    match unsafe { nested_hinted_first_in_lane(cx, r, i, site) } {
         Some(first) => {
             let vm = unsafe { vm(cx) };
             nested_last_step(vm, code, site, first)
-                .or_else(|| lane_nested_second_value(vm, code, site, first))
+                .or_else(|| nested_second_value_in_lane(vm, code, site, first))
         }
         None => unsafe { nested_polymorphic_value_in_lane(cx, r, ip) },
     }
@@ -102,10 +99,7 @@ pub(super) unsafe fn lane_nested_value(
 /// # Safety
 /// `cx` is the running lane's context and `i` a nested record of it naming `site`.
 #[inline(always)]
-// HAND-WRITTEN [lane handler]
-// Why: chooses the base register or fixed this and probes the field hint, deciding the first step by hand.
-// Delete by: an edge fact minted at publish for the base of each field site replaces the base choice here.
-pub(super) unsafe fn lane_nested_hinted_first(
+pub(super) unsafe fn nested_hinted_first_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     i: &LaneInstruction,
@@ -124,10 +118,7 @@ pub(super) unsafe fn lane_nested_hinted_first(
 /// reads nodes of many shapes behind one receiver's field. The first step is not read again.
 /// Out of line, so the hinted probe keeps its registers; `None` for a `length` step or a miss.
 #[inline(never)]
-// HAND-WRITTEN [lane handler]
-// Why: matches the second field site and skips the length atom to pick the second step by hand.
-// Delete by: the second step of a nested read should be its own staged fusion row, so this atom test goes away.
-pub(super) fn lane_nested_second_value(
+pub(super) fn nested_second_value_in_lane(
     vm: &mut Vm,
     code: &ResidualProgram,
     site: &quench_runtime::bytecode::FieldSite,
@@ -141,7 +132,7 @@ pub(super) fn lane_nested_second_value(
     }
 }
 
-/// `lane_nested_value` past the record's hint: each step's site's entries, the primary own
+/// `nested_value_in_lane` past the record's hint: each step's site's entries, the primary own
 /// one, else the stub cache's and the polymorphic ones, inline or hashed
 /// (`Vm::megamorphic_field_entry_hit`), as an AST walk's `node.loc.start` reads nodes of many
 /// shapes, and a string's own `length`, as a tokenizer's `this.input.length` reads (`lane_cached_field`); none runs guest code. The own
@@ -149,7 +140,7 @@ pub(super) fn lane_nested_second_value(
 /// probe keeps its registers; `None` leaves the read to `lane_get_field`.
 ///
 /// # Safety
-/// As for `lane_nested_value`.
+/// As for `nested_value_in_lane`.
 #[inline(never)]
 pub(super) unsafe fn nested_polymorphic_value_in_lane(
     cx: *mut LaneContext,
@@ -181,7 +172,7 @@ pub(super) unsafe fn nested_polymorphic_value_in_lane(
 }
 
 /// A nested site's read of `base` where both steps hit primary own entries
-/// (`lane_nested_value`), which runs no guest code.
+/// (`nested_value_in_lane`), which runs no guest code.
 #[inline(always)]
 pub(crate) fn nested_own_field_hit(
     vm: &mut Vm,
@@ -264,7 +255,7 @@ pub(super) fn own_length(vm: &Vm, object: Value) -> Option<Value> {
 /// record does not hold, leaves the generic row.
 ///
 /// # Safety
-/// `cx` is the running lane's context and `i` a nested record of it naming its site, which `lane_nested_value`
+/// `cx` is the running lane's context and `i` a nested record of it naming its site, which `nested_value_in_lane`
 /// has just read.
 pub(super) unsafe fn requicken_nested(
     cx: *mut LaneContext,
@@ -278,7 +269,7 @@ pub(super) unsafe fn requicken_nested(
     let Some((_, cache)) = site.second else {
         return;
     };
-    let Some(first) = (unsafe { lane_nested_hinted_first(cx, r, i, site) }) else {
+    let Some(first) = (unsafe { nested_hinted_first_in_lane(cx, r, i, site) }) else {
         return;
     };
     let machine = unsafe { vm(cx) };

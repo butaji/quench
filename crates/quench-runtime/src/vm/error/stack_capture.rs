@@ -1,12 +1,12 @@
 //! The call sites an error or `Error.captureStackTrace` records from the live frames: the VM
 //! frames and, while a native runs beside a lane's activations, those activations read from the
-//! lane's frame walk (`Vm::lane_stack_sites`, frame-switches.md §5) without making them frames.
+//! lane's frame walk (`Vm::stack_sites_in_lane`, frame-switches.md §5) without making them frames.
 
 use super::*;
 
 /// One frame as a stack capture reads it: what `source_site_record` and the capture's trimming
 /// read of a VM frame (`FrameSite::of`), or of a lane activation as the frame its
-/// materialization would push (`Vm::lane_stack_sites`).
+/// materialization would push (`Vm::stack_sites_in_lane`).
 #[derive(Clone, Copy)]
 pub struct FrameSite {
     pub program: ProgramId,
@@ -208,7 +208,7 @@ impl Vm {
     /// The call sites `Error.captureStackTrace` records, trimmed through `constructor_opt`
     /// when it is a function on the stack, up to `Error.stackTraceLimit`. While a native runs
     /// beside a lane's activations, they are read from the frame walk, the root frame paused at
-    /// its call of the outermost (`lane_stack_sites`); where the walk declines, they become
+    /// its call of the outermost (`stack_sites_in_lane`); where the walk declines, they become
     /// frames first, as before.
     pub(super) fn captured_stack_data(&mut self, constructor_opt: Value) -> StackData {
         let trim_constructor =
@@ -259,7 +259,7 @@ impl Vm {
         let lane = if limit == 0 {
             None
         } else {
-            self.lane_stack_sites()
+            self.stack_sites_in_lane()
         };
         if lane.is_none() && limit != 0 {
             self.materialize_deferred_lane();
