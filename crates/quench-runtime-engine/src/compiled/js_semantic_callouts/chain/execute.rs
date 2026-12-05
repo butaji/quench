@@ -6,7 +6,7 @@ use super::*;
 /// Executes the instruction at `pc` once. Where its call is sampled by the JIT diagnostics, the call's
 /// target and duration are recorded with its outcome. `Err` is the callout's own error; `Ok` is the
 /// instruction's step.
-fn execute_instruction<const SINGLE_OPERATION: bool>(
+pub(super) fn execute_instruction<const SINGLE_OPERATION: bool>(
     site: &mut Site<'_>,
     operation: Option<&StaticJsOperation>,
     pc: usize,

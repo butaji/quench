@@ -1,6 +1,7 @@
 //! dispatch_fast: operands and in place.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::bytecode::RETURN_REGISTER;
 use quench_runtime::vm::call_out::CallSite;
 
 #[path = "operands_and_in_place/window_closures.rs"]
@@ -290,9 +291,7 @@ fn beside_call_out(
     instruction: WideInstruction,
 ) -> Result<Registers, Ip> {
     // A record that returns its result completes its activation (`general_step_in_lane`).
-    if !instruction.op().steps_with_result()
-        || instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0
-    {
+    if !instruction.op().steps_with_result() || instruction.result_flags() & RETURN_REGISTER != 0 {
         return Err(exit(ip));
     }
     let (operation, result) = quench_runtime::staged::Operation::<(), ()>::decode(

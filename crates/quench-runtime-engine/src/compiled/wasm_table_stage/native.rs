@@ -22,8 +22,6 @@ impl Emitter<'_, '_> {
         native_tail: bool,
     ) {
         let checked = self.checked_row_of(row);
-        let context = self.body.core.context;
-        let flags = MemFlagsData::trusted();
         let (address, id) = self.row_address(words, row, checked);
         let wanted = self.constant(Width::I32, expected.word() as i64);
         let same_signature = self.operate(Binary::Equal, Width::I32, id, wanted);

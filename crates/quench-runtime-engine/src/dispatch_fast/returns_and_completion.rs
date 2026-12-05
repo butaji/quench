@@ -251,35 +251,24 @@ pub(super) fn complete_activation_in_lane(
     }
 }
 
-/// The resumption the innermost activation's own completion makes before its frame pops: the return of a JavaScript
-/// import's callee (`ToWasm`), or a trap result that needs the general path.
+/// The `then` of the innermost activation, which its completion's exit makes first: the return of a JavaScript
+/// import's callee (`ToWasm`), a trap result that needs the general path, and a settling activation's resolution
+/// (`settled_then_in_lane`), which observes the value and returns it from the frame instead.
 #[inline]
-fn innermost_exit(
+fn innermost_then(
     cx: *mut LaneContext,
     vm: &mut Vm,
     ip: Ip,
     top: &ActivationView,
     completion: Option<Completion>,
     value: Value,
-) -> Option<Resumed> {
+) -> Result<Value, Resumed> {
     if completion == Some(Completion::ToWasm) {
-        return Some(lane_complete_to_wasm(cx, ip, value));
+        return Err(lane_complete_to_wasm(cx, ip, value));
     }
     if proxy_traps::trap_result_needs_general_path(vm, top.payload(), value) {
-        return Some(Resumed::Exit(frame_return(vm, ip, value)));
+        return Err(Resumed::Exit(frame_return(vm, ip, value)));
     }
-    None
-}
-
-/// The `then` read a settling activation's resolution uses (`settled_then_in_lane`). Where it would observe the value,
-/// the value returns from the frame instead.
-#[inline]
-fn settling_then(
-    vm: &mut Vm,
-    ip: Ip,
-    value: Value,
-    completion: Option<Completion>,
-) -> Result<Value, Resumed> {
     if completion != Some(Completion::SettlesPromise) {
         return Ok(Value::UNDEFINED);
     }

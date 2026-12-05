@@ -4,8 +4,14 @@ use super::symbolic::shifted;
 use super::*;
 use quench_runtime::bytecode::OperandKind;
 
+#[path = "graph/unstaged.rs"]
+mod unstaged;
+
 /// The share of a path each side of a compare-and-jump takes: a branch halves its path's share.
 const BRANCH_SPLIT: f64 = 2.0;
+
+/// A path that is taken on every iteration: its predicate is always 1.
+const TRUE: Sym = Sym::Const(1.0);
 
 /// Writes an instruction's `value` to its result register. Under a predicate (`guarded`), the
 /// register is guarded by `path` until a later write or the path's end (`Graph::pass`).
@@ -248,10 +254,8 @@ impl<'a> Graph<'a> {
         if writes_local(instruction) {
             return Err(());
         }
-        // The staged row decides what the instruction means where it has one; the opcode arms
-        // below are the operations the staged decoder does not yet express (`LoadConst` needs the
-        // tier's typed constants, `Binary` decodes register operands only, `NumericAdd` and
-        // `NumericMultiply` have no staged decoder, `Nop` decodes to nothing).
+        // The staged row decides an instruction's meaning where it has one; the arms below are
+        // the operations the staged decoder does not express yet (`LoadConst`, `Binary`, `Nop`, ...).
         let value = match staged_operation(instruction) {
             Some(quench_runtime::staged::Operation::Move { source, .. }) => {
                 file.get(usize::from(source)).copied()
@@ -281,24 +285,6 @@ impl<'a> Graph<'a> {
         value.map(Some).ok_or(())
     }
 
-    /// The value of an instruction the staged decoder has no operation for, by its opcode.
-    fn by_opcode(&mut self, instruction: WideInstruction, file: &[Sym]) -> Result<Option<Sym>, ()> {
-        let op = instruction.op();
-        let value = if quench_runtime::staged::loads_constant(op) {
-            self.constants
-                .get(instruction.constant_index())
-                .and_then(|v| v.as_number())
-                .map(Sym::Const)
-        } else if quench_runtime::staged::computes_arithmetic(op) {
-            self.binary(instruction, file)
-        } else if quench_runtime::staged::does_nothing(op) {
-            return Ok(None);
-        } else {
-            None
-        };
-        value.map(Some).ok_or(())
-    }
-
     /// One pass over `body`, whose first instruction is at `start`, from the register file
     /// `file`. Forward branches inside the body are if-converted: every instruction runs under
     /// its path's predicate (a 1-or-0 node; paths into a join are exclusive, so the join's
@@ -314,7 +300,6 @@ impl<'a> Graph<'a> {
         start: usize,
         file: &mut [Sym],
     ) -> Option<()> {
-        const TRUE: Sym = Sym::Const(1.0);
         // Each path also carries its share of the iterations' paths: a branch halves its path's
         // share, a join adds the shares, and a join of every path (share 1) runs under `TRUE`.
         let mut paths: Vec<Option<(Sym, f64)>> = vec![None; body.len() + 1];
@@ -326,40 +311,49 @@ impl<'a> Graph<'a> {
             };
             Self::poison(&mut guards, file, path)?;
             if instruction.op().control_flow_layout().jumps() {
-                self.branch(
-                    instruction,
-                    (k, start, body.len()),
-                    file,
-                    &mut paths,
-                    (path, share),
-                )?;
-                continue;
+                let split = (k, start, body.len());
+                self.branch(instruction, split, file, &mut paths, (path, share))?;
+            } else {
+                let predicate = (path, share);
+                self.predicated(instruction, file, &mut guards, &mut paths, k, predicate)?;
             }
-            if path != TRUE {
-                if let Some(step) = Self::stepped(instruction, file) {
-                    self.select_step(file, step, path)?;
-                    self.join(&mut paths[k + 1], (path, share))?;
-                    continue;
-                }
-                if matches!(
-                    staged_operation(instruction),
-                    Some(quench_runtime::staged::Operation::ElementWrite { .. })
-                ) {
-                    trace_unmodeled(instruction);
-                    return None;
-                }
-            }
-            let Ok(value) = self.step(instruction, file) else {
-                trace_unmodeled(instruction);
-                return None;
-            };
-            if let Some(value) = value {
-                write_result(file, &mut guards, instruction, value, path, path != TRUE)?;
-            }
-            self.join(&mut paths[k + 1], (path, share))?;
         }
         let (end, _) = paths[body.len()]?;
         Self::poison(&mut guards, file, end)
+    }
+
+    /// One instruction that is no jump, under its path's predicate (`pass`): a register's step as
+    /// a select, or the instruction's value written to its result register.
+    fn predicated(
+        &mut self,
+        instruction: WideInstruction,
+        file: &mut [Sym],
+        guards: &mut Vec<(u16, Sym)>,
+        paths: &mut [Option<(Sym, f64)>],
+        k: usize,
+        (path, share): (Sym, f64),
+    ) -> Option<()> {
+        if path != TRUE {
+            if let Some(step) = Self::stepped(instruction, file) {
+                self.select_step(file, step, path)?;
+                return self.join(&mut paths[k + 1], (path, share));
+            }
+            if matches!(
+                staged_operation(instruction),
+                Some(quench_runtime::staged::Operation::ElementWrite { .. })
+            ) {
+                trace_unmodeled(instruction);
+                return None;
+            }
+        }
+        let Ok(value) = self.step(instruction, file) else {
+            trace_unmodeled(instruction);
+            return None;
+        };
+        if let Some(value) = value {
+            write_result(file, guards, instruction, value, path, path != TRUE)?;
+        }
+        self.join(&mut paths[k + 1], (path, share))
     }
 
     /// The write `register = register ± delta` under the predicate `path`, as a select: the old
@@ -422,6 +416,18 @@ impl<'a> Graph<'a> {
             trace_unmodeled(instruction);
             return None;
         }
+        let (holds, fails) = self.holds_and_fails(instruction, file)?;
+        let (through, jumped) = (self.and(path, holds)?, self.and(path, fails)?);
+        self.join(&mut paths[k + 1], (through, share / BRANCH_SPLIT))?;
+        self.join(&mut paths[target], (jumped, share / BRANCH_SPLIT))
+    }
+
+    /// The comparison of a compare-and-jump as two 1-or-0 values: its relation holds, or it fails.
+    fn holds_and_fails(
+        &mut self,
+        instruction: WideInstruction,
+        file: &[Sym],
+    ) -> Option<(Sym, Sym)> {
         let relation = NumberRelation::from_operator(instruction.binary_operator_field())?;
         let a = self.operand(file, instruction.operand_b())?;
         let b = self.operand(file, instruction.operand_c())?;
@@ -432,9 +438,7 @@ impl<'a> Graph<'a> {
             Sym::Const(1.0),
             holds,
         )?;
-        let (through, jumped) = (self.and(path, holds)?, self.and(path, fails)?);
-        self.join(&mut paths[k + 1], (through, share / BRANCH_SPLIT))?;
-        self.join(&mut paths[target], (jumped, share / BRANCH_SPLIT))
+        Some((holds, fails))
     }
 
     /// Poisons the registers written under a predicate other than `path`.

@@ -61,11 +61,9 @@ impl Vm {
         Self::runs_in_lane(view, 0) || !view.is_null() && unsafe { (*view).returns_from_entry }
     }
 
-    /// Run lane instructions from `pc` in `frame` and return the PC of the
-    /// first one that needs the general path; lane calls and returns update
-    /// `frame` and `pending` as the general loop would. Kept out of line so
-    /// the general loop's code generation, which serves JavaScript, does not
-    /// depend on the lane.
+    /// Run lane instructions from `pc` in `frame` and return the PC of the first one that needs the
+    /// general path; lane calls and returns update `frame` and `pending` as the general loop would.
+    /// Out of line, so the general loop's code generation does not depend on the lane.
     #[cfg(feature = "jit")]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
@@ -106,8 +104,8 @@ impl Vm {
         unsafe { pc_in_view(context.base, ip) }
     }
 
-    /// The start of a lane run entering frame `frame` of `code` at `base`: the frame's `this`, the calls the run
-    /// may make in the lane (`script_calls`, `script_constructs`), and the floor the run entered.
+    /// The start of a lane run entering `frame` of `code` at `base`: its `this`, the calls the run may
+    /// make in the lane (`script_calls`, `script_constructs`), and the floor it entered.
     #[allow(clippy::too_many_arguments)]
     fn frame_lane_start<'a>(
         &mut self,

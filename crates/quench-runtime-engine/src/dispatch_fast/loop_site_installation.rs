@@ -114,7 +114,7 @@ fn collect_loop_sites<'live>(
     let backward = jump_row::<JUMP>(true) as *const ();
     let table_entries = branch_table_entry_records(ctx.decoded);
     let mut rejections = Vec::new();
-    let sites = (0..ctx.records.len())
+    let sites: Vec<(usize, LoopSite)> = (0..ctx.records.len())
         .filter(|pc| {
             ctx.records[*pc].handler == backward
                 && quench_runtime::staged::meaning_facts::is_jump_operation(

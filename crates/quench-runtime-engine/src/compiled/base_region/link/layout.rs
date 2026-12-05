@@ -100,7 +100,7 @@ impl Layout<'_> {
     }
 
     /// The copies a leave at `row` runs before it leaves: its inlined frame's, else none.
-    fn copies(&self, row: u32) -> &[(Register, Register)] {
+    pub(super) fn copies(&self, row: u32) -> &[(Register, Register)] {
         match self.origin(row) {
             Some(Origin::Inlined { frame, .. }) => &self.copies[frame],
             _ => &[],
