@@ -260,6 +260,7 @@ impl Vm {
             resolved: (Value::UNDEFINED, MemoryView::NONE),
             resumed_acc: Slot::of(Value::UNDEFINED),
             callee_resume: std::ptr::null(),
+            callee_entry: std::ptr::null(),
             callee_acc: Value::UNDEFINED,
             body_site: None,
             late_settled: std::ptr::null(),

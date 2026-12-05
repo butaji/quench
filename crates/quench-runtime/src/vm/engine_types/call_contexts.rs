@@ -175,6 +175,10 @@ pub struct LaneContext {
     /// The record a lane body's native call left the lane to continue at, one of the callee's
     /// records in the activation it made (`body_call_helper`), and the accumulator that record reads.
     pub callee_resume: Ip,
+    /// The record the lane driver enters the callee at, where a lane body's call leaves to the driver: the
+    /// activation's own entry (`view.start()`, its tier prologue, for a plain call), which an interpreted
+    /// call continues at. A loop region's leave continues at `callee_resume` instead.
+    pub callee_entry: Ip,
     pub callee_acc: Value,
     /// The call a lane body's helper decoded last (`BodyCall::at`): its program, function, record and
     /// form, which the run's code fixes, so a loop's repeated call or construction decodes

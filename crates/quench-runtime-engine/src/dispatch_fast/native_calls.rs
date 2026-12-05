@@ -604,6 +604,7 @@ fn body_native_out_in_lane(
     }
     unsafe {
         (*cx).callee_resume = following(ip);
+        (*cx).callee_entry = (*cx).callee_resume;
         (*cx).callee_acc = Value::UNDEFINED;
     }
     LANE_CALL_LEFT

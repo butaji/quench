@@ -222,7 +222,7 @@ impl<'a> BodyCall<'a> {
         target: &ScriptCallTarget,
         this: Value,
         constructs: bool,
-    ) -> Registers {
+    ) -> (Registers, Ip) {
         match self.site.arguments {
             Arguments::Window { first, count } => {
                 // SAFETY: the record's window of the registers holds its values.
@@ -237,7 +237,6 @@ impl<'a> BodyCall<'a> {
                     this,
                     constructs,
                 )
-                .0
             }
             Arguments::List(_) => self.push_listed(cx, target, this, constructs),
         }
@@ -251,7 +250,7 @@ impl<'a> BodyCall<'a> {
         target: &ScriptCallTarget,
         this: Value,
         constructs: bool,
-    ) -> Registers {
+    ) -> (Registers, Ip) {
         let stack = &mut unsafe { vm(cx) }.lane_stack;
         // SAFETY: capacity holds the window's admitted room (`ScriptCallTarget::room`); the listed
         // registers are the caller's, outside it; each slot is written before the length covers it.
@@ -285,7 +284,6 @@ impl<'a> BodyCall<'a> {
             None,
             None,
         )
-        .0
     }
 }
 

@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 33] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 34] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -38,6 +38,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 33] = [
     ("quench_line_end", &[], &[]),
     ("quench_arena_allocate", &[T::P], &[T::P]),
     ("quench_arena_bump", &[T::P, T::P], &[T::P]),
+    ("quench_region_allocate", &[T::P], &[T::P]),
     ("quench_arena_mark", &[], &[T::P]),
     ("quench_arena_release", &[T::P], &[]),
     ("quench_array_push", &[T::P, T::I64], &[T::I32]),
@@ -77,6 +78,9 @@ pub(super) enum Edge {
     ArenaAllocate,
     /// A new object's memory where neither arena must grow, else null (`arena::quench_arena_bump`): never collects.
     ArenaBump,
+    /// A new object's memory in the open region of a function whose objects die when it returns
+    /// (`arena::quench_region_allocate`): never null, never collects.
+    RegionAllocate,
     ArenaMark,
     ArenaRelease,
     ArrayPush,
