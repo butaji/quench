@@ -776,6 +776,9 @@ pub(super) struct FunctionKinds {
     pub(super) region: bool,
     /// Each loop's element-access summary, by head pc (`loop_access`).
     pub(super) loops: super::loop_access::Table,
+    /// Why an instruction it reaches has no residual, each naming its pc: nothing runs past a refused instruction, and
+    /// the program is refused with every function's refusals at once (`refused`).
+    pub(super) refusals: Vec<String>,
 }
 
 /// The argument count a function's calls pass: none yet, one count, or several (its `arguments.length` is then not
@@ -810,6 +813,7 @@ impl FunctionKinds {
             relations: Vec::new(),
             region: false,
             loops: Vec::new(),
+            refusals: Vec::new(),
         }
     }
 }
@@ -1261,6 +1265,7 @@ fn analyze_bodies(
             continue;
         }
         if !changed {
+            refused(&functions)?;
             super::stdin_lines::confined(program, &bodies, &functions, &facts)?;
             super::regions::mark_regions(&bodies, &mut functions, &facts);
             let tagged = super::union::tagged(&functions, &facts);
@@ -1275,7 +1280,19 @@ fn analyze_bodies(
             });
         }
     }
+    // The refusals of the last round, where it holds any, name what kept the kinds from settling as well.
+    refused(&functions)?;
     Err("the kinds did not settle".into())
+}
+
+/// Every refusal of the settled `functions` at once (`FunctionKinds::refusals`), so one compile names each blocker.
+fn refused(functions: &[Option<FunctionKinds>]) -> Result<(), String> {
+    let refusals: Vec<&str> =
+        functions.iter().flatten().flat_map(|kinds| kinds.refusals.iter().map(String::as_str)).collect();
+    match refusals.is_empty() {
+        true => Ok(()),
+        false => Err(refusals.join("; ")),
+    }
 }
 
 /// The functions a solve has reached and the round that last reached a new one: the late rounds
@@ -1665,6 +1682,7 @@ fn solve(
     let mut returns = Val::Unset;
     let mut throws = Val::Unset;
     let mut work = Worklist::starting(code.len());
+    let mut refusals = Vec::new();
     states[0] = Some(entry);
     while let Some(pc) = work.pop() {
         let mut state = states[pc]
@@ -1672,9 +1690,14 @@ fn solve(
             .ok_or("an unreached instruction was queued")?;
         // What the instruction may raise goes to the handler that protects it, with the state before it, or leaves
         // the function.
-        if let Some(thrown) = raised(&cx, &state, pc, code[pc])
-            .map_err(|reason| format!("{reason} (function {index} pc {pc})"))?
-        {
+        let thrown = match raised(&cx, &state, pc, code[pc]) {
+            Ok(thrown) => thrown,
+            Err(reason) => {
+                refusals.push(format!("{reason} (function {index} pc {pc})"));
+                continue;
+            }
+        };
+        if let Some(thrown) = thrown {
             match handler(function, pc) {
                 Some(handler) => {
                     let mut caught = state.clone();
@@ -1729,16 +1752,17 @@ fn solve(
         } else {
             state.clone()
         };
-        let returned = transfer(&cx, pc, code[pc], &mut state, &rels, out).map_err(|reason| {
-            let name = function
-                .name
-                .and_then(|atom| cx.program.atoms.get(atom as usize))
-                .map_or("<anonymous>", |name| name.as_ref());
-            format!(
-                "{reason} (function {index} {name} pc {pc} {:?})",
-                code[pc].op()
-            )
-        })?;
+        let returned = match transfer(&cx, pc, code[pc], &mut state, &rels, out) {
+            Ok(returned) => returned,
+            Err(reason) => {
+                let name = function
+                    .name
+                    .and_then(|atom| cx.program.atoms.get(atom as usize))
+                    .map_or("<anonymous>", |name| name.as_ref());
+                refusals.push(format!("{reason} (function {index} {name} pc {pc} {:?})", code[pc].op()));
+                continue;
+            }
+        };
         trails::settle(&cx, pc, code[pc], (&before, &state), &mut rels);
         // Whatever leaves the activation by a return, a value's or a store's that returns, publishes its stores.
         if returned.is_some() || code[pc].split_return().1 {
@@ -1769,6 +1793,7 @@ fn solve(
         relations: tables,
         region: false,
         loops,
+        refusals,
     })
 }
 
