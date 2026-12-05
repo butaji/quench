@@ -10,49 +10,6 @@ use quench_runtime::bytecode::{ConstructArguments, Operand, RegisterWindow, Trai
 use quench_runtime::typed_ir::IntRange;
 use std::borrow::Cow;
 
-std::thread_local! {
-    /// The classes whose fields the solve under way read (`Facts::field`, `Facts::size`): what its reuse depends on
-    /// of the classes (`reuse::Reuse::keep`).
-    static CLASS_READS: std::cell::RefCell<Vec<ClassPart>> = const { std::cell::RefCell::new(Vec::new()) };
-    /// The array literals, by site, whose elements the solve under way read (`Facts::values`, `Facts::element`).
-    static ARRAY_READS: std::cell::RefCell<Vec<(u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Notes that the solve under way read the elements of the array literal at `site`.
-fn note_array_read(site: (u32, u32)) {
-    ARRAY_READS.with(|reads| {
-        let mut reads = reads.borrow_mut();
-        if !reads.contains(&site) {
-            reads.push(site);
-        }
-    });
-}
-
-/// The array literals read since the last call, which starts a new log.
-pub(super) fn take_array_reads() -> Vec<(u32, u32)> {
-    ARRAY_READS.with(|reads| std::mem::take(&mut *reads.borrow_mut()))
-}
-
-/// A part of a class a solve reads: its layout, the atoms of its fields in order (`LAYOUT`), or its field at index `i`
-/// (`i + 1`). A counter field climbing its widening steps changes one part, which only the solves reading it read.
-pub(super) type ClassPart = (u32, u32);
-pub(super) const LAYOUT: u32 = 0;
-
-/// Notes that the solve under way read `part`.
-pub(super) fn note_class_read(part: ClassPart) {
-    CLASS_READS.with(|reads| {
-        let mut reads = reads.borrow_mut();
-        if !reads.contains(&part) {
-            reads.push(part);
-        }
-    });
-}
-
-/// The class parts read since the last call, which starts a new log.
-pub(super) fn take_class_reads() -> Vec<ClassPart> {
-    CLASS_READS.with(|reads| std::mem::take(&mut *reads.borrow_mut()))
-}
-
 /// The bytes of an object field: a word, whatever its kind (the sealed record rows' own).
 pub(super) use quench_runtime::staged::sealed::FIELD_BYTES;
 
@@ -363,7 +320,7 @@ impl Facts {
 
     /// The kind of every value of the array literal at `site`: those a push grows it by, or its elements joined.
     pub(super) fn values(&self, site: (u32, u32)) -> Val {
-        note_array_read(site);
+        super::reuse::note(|reads| reads.array(site));
         match self.grown(site) {
             Some(kind) => kind.clone(),
             None => self.arrays.iter().find(|(at, _)| *at == site).map_or(
@@ -380,7 +337,7 @@ impl Facts {
 
     /// The kind of element `index` of the array literal built at `site`.
     pub(super) fn element(&self, site: (u32, u32), index: usize) -> Option<&Val> {
-        note_array_read(site);
+        super::reuse::note(|reads| reads.array(site));
         self.arrays.iter().find(|(at, _)| *at == site)?.1.get(index)
     }
 
@@ -393,13 +350,19 @@ impl Facts {
             .enumerate()
             .find(|(_, (field, _))| *field == atom)
             .map(|(at, (_, kind))| (at, kind));
-        note_class_read((class, found.map_or(LAYOUT, |(at, _)| at as u32 + 1)));
+        super::reuse::note(|reads| reads.class((class, found.map_or(super::reuse::LAYOUT, |(at, _)| at as u32 + 1))));
         found
+    }
+
+    /// Whether every store is joined (`settled`): a read the solve under way notes (`reuse::Reads::settled`).
+    pub(super) fn settled(&self) -> bool {
+        super::reuse::note(|reads| reads.settled = true);
+        self.settled
     }
 
     /// The bytes of an object of `class`.
     pub(super) fn size(&self, class: u32) -> usize {
-        note_class_read((class, LAYOUT));
+        super::reuse::note(|reads| reads.class((class, super::reuse::LAYOUT)));
         self.classes.get(class as usize).map_or(0, Vec::len).max(1) * FIELD_BYTES
     }
 }
@@ -939,7 +902,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
                 Some((_, kind)) => kind.clone(),
                 // A non-null object's field no store writes, once every store is joined, and that `Object.prototype`
                 // does not hold: absent, so `undefined` (no load; a maybe-null object's read keeps its fault).
-                None if cx.facts.settled
+                None if cx.facts.settled()
                     && matches!(base, Val::Object(_))
                     && cx.program.atoms.get(atom as usize).is_some_and(|name| {
                         !quench_runtime::vm::native_rows::object_prototype_has(name)

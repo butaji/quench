@@ -7,16 +7,17 @@
 //!   are still the last solve's;
 //! - the signature (whether it is reached, what it returns and throws) of each function it calls, which its calls
 //!   read: the callees are those of the calls it saw;
-//! - the heap's facts other than the environments and the classes' fields, the settled flag and late widening
-//!   (`shared`);
-//! - the parts of each class it read (`heap::ClassPart`: a field, or the layout): a counter field climbing its widening
-//!   steps changes one field a round, which only the functions reading that field read;
-//! - the elements of each array literal it read (`heap::take_array_reads`), by site, for the same reason;
+//! - the heap's facts other than the environments, the classes' fields, the array literals' elements and the settled
+//!   flag (`shared`);
+//! - what it read of the rest (`Reads`, which the readers note as the solve runs): the parts of each class (`ClassPart`:
+//!   a field, or the layout), since a counter field climbing its widening steps changes one field a round, which only
+//!   the functions reading that field read; the elements of each array literal, by site, for the same reason; the
+//!   settled flag, which only a read of an absent field asks; and late widening, which only a join that widens asks;
 //! - its own environment, which its locals read where its closures share it, and the slot of each environment out
 //!   from it that one of its captures reads (`heap::scopes`).
 //!
 //! The facts a solve writes are joins, so a lookup that skips them rejoins nothing the heap does not hold already.
-use super::heap::{ClassPart, Facts, LAYOUT};
+use super::heap::Facts;
 use super::kinds::{Argc, Call, FunctionKinds, Val};
 
 /// One function's last solve: the parameters and `this` it read, the calls it saw, and the epochs of what it read.
@@ -28,6 +29,52 @@ struct Solved {
     env: Vec<(Slot, u64)>,
     classes: Vec<(ClassPart, u64)>,
     arrays: Vec<((u32, u32), u64)>,
+    /// The epochs of the settled flag and of late widening, where the solve read them.
+    settled: Option<u64>,
+    late: Option<u64>,
+}
+
+/// A part of a class a solve reads: its layout, the atoms of its fields in order (`LAYOUT`), or its field at index `i`
+/// (`i + 1`).
+pub(super) type ClassPart = (u32, u32);
+pub(super) const LAYOUT: u32 = 0;
+
+/// What the solve under way read of the facts that change part by part (`Solved`), noted by their readers.
+#[derive(Default)]
+pub(super) struct Reads {
+    classes: Vec<ClassPart>,
+    arrays: Vec<(u32, u32)>,
+    pub(super) settled: bool,
+    pub(super) widened: bool,
+}
+
+impl Reads {
+    pub(super) fn class(&mut self, part: ClassPart) {
+        if !self.classes.contains(&part) {
+            self.classes.push(part);
+        }
+    }
+
+    pub(super) fn array(&mut self, site: (u32, u32)) {
+        if !self.arrays.contains(&site) {
+            self.arrays.push(site);
+        }
+    }
+}
+
+std::thread_local! {
+    /// What the solve under way read (`note`, `take_reads`).
+    static READS: std::cell::RefCell<Reads> = std::cell::RefCell::new(Reads::default());
+}
+
+/// Notes a read of the solve under way.
+pub(super) fn note(read: impl FnOnce(&mut Reads)) {
+    READS.with(|reads| read(&mut reads.borrow_mut()));
+}
+
+/// What was read since the last call, which starts a new log.
+pub(super) fn take_reads() -> Reads {
+    READS.with(|reads| std::mem::take(&mut *reads.borrow_mut()))
 }
 
 /// An environment a solve reads: a function's, whole (`None`), or one slot of it.
@@ -41,9 +88,11 @@ pub(super) struct Reuse {
     shared: u64,
     env: Vec<u64>,
     slots: Vec<Vec<u64>>,
-    /// Each class's epochs by part (`heap::ClassPart`).
+    /// Each class's epochs by part (`ClassPart`).
     classes: Vec<Vec<u64>>,
     arrays: Vec<((u32, u32), u64)>,
+    settled: u64,
+    late: u64,
     seen: Option<(Facts, bool)>,
 }
 
@@ -77,15 +126,18 @@ impl Reuse {
             }
             bump_classes(&mut self.classes, &seen.classes, &now.classes);
             self.bump_arrays(&seen.arrays, &now.arrays);
-            // Every fact but the environments, classes and arrays: compared with those taken out, then the new ones
-            // put back.
+            self.settled += u64::from(seen.settled != now.settled);
+            self.late += u64::from(was_late != late);
+            // Every fact but the environments, classes, arrays and the settled flag: compared with those taken out,
+            // then the new ones put back.
             seen.env.clear();
             seen.classes.clear();
             seen.arrays.clear();
+            seen.settled = now.settled;
             let env = std::mem::take(&mut now.env);
             let classes = std::mem::take(&mut now.classes);
             let arrays = std::mem::take(&mut now.arrays);
-            if was_late != late || seen != now {
+            if seen != now {
                 self.shared += 1;
             }
             (now.env, now.classes, now.arrays) = (env, classes, arrays);
@@ -113,7 +165,9 @@ impl Reuse {
             && solved.shared == self.shared
             && solved.env.iter().all(|(slot, epoch)| self.epoch(*slot) == *epoch)
             && solved.classes.iter().all(|(part, epoch)| self.class_epoch(*part) == *epoch)
-            && solved.arrays.iter().all(|(site, epoch)| self.array_epoch(*site) == *epoch);
+            && solved.arrays.iter().all(|(site, epoch)| self.array_epoch(*site) == *epoch)
+            && solved.settled.is_none_or(|epoch| epoch == self.settled)
+            && solved.late.is_none_or(|epoch| epoch == self.late);
         (fresh && (&solved.entry.0, &solved.entry.1, &solved.entry.2) == (&current.params, &current.this, &current.argc)).then_some(solved.calls.as_slice())
     }
 
@@ -158,7 +212,7 @@ impl Reuse {
         function: usize,
         (facts, captures): (&Facts, &[(u16, u16)]),
         output: &FunctionKinds,
-        (calls, classes, arrays): (Vec<Call>, Vec<ClassPart>, Vec<(u32, u32)>),
+        (calls, reads): (Vec<Call>, Reads),
     ) {
         if self.solved.len() <= function {
             self.solved.resize_with(function + 1, || None);
@@ -177,8 +231,10 @@ impl Reuse {
             signatures,
             shared: self.shared,
             env,
-            classes: classes.into_iter().map(|part| (part, self.class_epoch(part))).collect(),
-            arrays: arrays.into_iter().map(|site| (site, self.array_epoch(site))).collect(),
+            classes: reads.classes.into_iter().map(|part| (part, self.class_epoch(part))).collect(),
+            arrays: reads.arrays.into_iter().map(|site| (site, self.array_epoch(site))).collect(),
+            settled: reads.settled.then_some(self.settled),
+            late: reads.widened.then_some(self.late),
         });
     }
 }
@@ -195,7 +251,7 @@ fn read_slots(facts: &Facts, function: u32, captures: &[(u16, u16)]) -> Vec<Slot
     slots
 }
 
-/// Raises the epoch of each class part (`heap::ClassPart`) that differs between `old` and `new`: a field whose atom or
+/// Raises the epoch of each class part (`ClassPart`) that differs between `old` and `new`: a field whose atom or
 /// kind changed, and the layout where the atoms did, a class past either's end included.
 fn bump_classes(epochs: &mut Vec<Vec<u64>>, old: &[Vec<(u32, Val)>], new: &[Vec<(u32, Val)>]) {
     let len = old.len().max(new.len());

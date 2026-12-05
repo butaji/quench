@@ -275,8 +275,8 @@ pub(super) fn call(cx: &Context<'_>, callee: &Val, arguments: &[Val]) -> Result<
 /// it; a finite delay pairs them as Node does wherever the second read comes within it).
 fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
     let fields = cx.facts.classes.get(class as usize).map_or(&[][..], Vec::as_slice);
-    for part in super::heap::LAYOUT..=fields.len() as u32 {
-        super::heap::note_class_read((class, part));
+    for part in super::reuse::LAYOUT..=fields.len() as u32 {
+        super::reuse::note(|reads| reads.class((class, part)));
     }
     let infinite = |at: u8| super::ops::FROZEN_NUMBERS[usize::from(at)].1 == f64::INFINITY;
     let mut input = false;
@@ -288,7 +288,7 @@ fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
             (name, kind) => return Err(format!("createInterface with {name:?} of {kind:?}")),
         }
     }
-    match input || !cx.facts.settled {
+    match input || !cx.facts.settled() {
         true => Ok(Val::Lines),
         false => Err("createInterface of no standard input".into()),
     }

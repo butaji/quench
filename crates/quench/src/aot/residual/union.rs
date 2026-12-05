@@ -75,7 +75,7 @@ pub(super) fn load_field(
         (0, _) => Ok(own_fields(facts, classes, atom)),
         (all, 0) if all == classes.len() => Ok(Val::Method(atom)),
         // A chain a later store links (`Facts::protos`) may give the rest the method: nothing until the stores settle.
-        (_, 0) if !facts.settled => Ok(Val::Unset),
+        (_, 0) if !facts.settled() => Ok(Val::Unset),
         (_, 0)
             if !builtin
                 && classes
