@@ -8918,7 +8918,7 @@ impl Vm {
     }
 
     /// Makes a native callback's run over the lane's copy and pushes its activation at `start`; `None` when
-    /// the push found no room, after the callers are restored.
+    /// the push found no room.
     fn start_native_callback(
         &mut self,
         cx: *mut LaneContext,
@@ -8932,13 +8932,8 @@ impl Vm {
         // the state of the native's caller (`restore_caller_in_lane`), so only an exit, which makes
         // frames, writes the copy back.
         let saved = unsafe { std::ptr::read(cx) };
-        let mut run = CallbackRun::new(saved, self.pending_call_stacks.pop().unwrap_or_default());
-        run.point_lane_at_run(cx);
-        let Some(start) = push_callback_in_lane(cx, site.call, target, args, this, crosses) else {
-            run.restore_callers(cx);
-            self.pending_call_stacks.push(run.pending);
-            return None;
-        };
+        let start = push_callback_in_lane(cx, site.call, target, args, this, crosses)?;
+        let run = CallbackRun::new(saved, self.pending_call_stacks.pop().unwrap_or_default());
         Some((run, start))
     }
 
@@ -8953,6 +8948,9 @@ impl Vm {
         crosses: bool,
         start: Ip,
     ) -> Result<Value, JsError> {
+        // The lane points into the run only here, where it stays until the run ends: the run moved
+        // out of `start_native_callback`, so its fields are not where they were made.
+        run.point_lane_at_run(cx);
         unsafe { (*cx).memory = MemoryView::script(cx) };
         let exit = dispatch_in_lane(cx, start);
         match self.lane_completion.take_native_returned() {
