@@ -188,6 +188,26 @@ pub(crate) fn admit_object_row(
         opcode if quench_runtime::staged::reads_named_field(opcode) => {
             Some(admit_loaded(admission, instruction, tagged))
         }
+        _ => admit_store_row(
+            admission,
+            instruction,
+            tagged,
+            defined_registers,
+            dynamic_arrays,
+        ),
+    }
+}
+
+/// Admits a store row (an element write, a field store, a binding's store), or else the name, allocation and
+/// environment rows (`admit_name_or_allocation_row`); `None` where the instruction is none of them.
+fn admit_store_row(
+    admission: &mut Admission<'_>,
+    instruction: WideInstruction,
+    tagged: &std::collections::BTreeSet<Register>,
+    defined_registers: &std::collections::BTreeSet<Register>,
+    dynamic_arrays: &std::collections::BTreeSet<Register>,
+) -> Option<Option<()>> {
+    match instruction.op() {
         // A tagged value is stored as the lane's element store takes it. A value the loop does not define is an
         // unchanged entry value, which may be any tagged value (`admit_stored`), as a field store's is.
         opcode if quench_runtime::staged::writes_element(opcode) => Some(admit_element_write(

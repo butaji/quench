@@ -1,6 +1,7 @@
 //! VM regressions: gc survivor roots.
 
 use super::*;
+use super::super::{DEFAULT_PROPERTY_ATTRIBUTES, property_key::PropertyKey};
 
 /// The `source` text of `promoted_locals_preserve_order_and_survive_collection`.
 const PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE: &str = r#"
@@ -418,12 +419,7 @@ fn young_array_elements_keep_array_semantics_across_collections() {
     }
 }
 
-/// A proof keyed on a chain's cell (`Vm::iterator_absence_proof`) survives a change to an
-/// unrelated, watched prototype and retires at a change on its chain.
-#[test]
-fn a_proof_survives_an_unrelated_prototype_change() {
-    let program = Engine::specialize(
-        r#"
+const PROTOTYPE_VALIDITY_SOURCE: &str = r#"
         class Other {}
         globalThis.other = new Other();
         globalThis.pair = [1, 2];
@@ -431,23 +427,31 @@ fn a_proof_survives_an_unrelated_prototype_change() {
         globalThis.patchIterator = () => {
             Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())).marker = 1;
         };
-    "#,
-        "prototype-validity-proofs.js",
-    )
-    .unwrap();
+    "#;
+
+/// The global binding `name` of `vm`'s realm.
+fn global_binding(vm: &mut Vm, name: &str) -> Value {
+    let atom = vm.intern_atom(name);
+    vm.own_property(vm.realm.globals, atom).unwrap()
+}
+
+/// Calls the global function `name` of `program` with no arguments.
+fn call_global_function(vm: &mut Vm, program: &quench_runtime::ResidualProgram, name: &str) {
+    let function = global_binding(vm, name);
+    vm.call_value(program, function, Value::UNDEFINED, &[])
+        .unwrap();
+}
+
+/// A proof keyed on a chain's cell (`Vm::iterator_absence_proof`) survives a change to an
+/// unrelated, watched prototype and retires at a change on its chain.
+#[test]
+fn a_proof_survives_an_unrelated_prototype_change() {
+    let program = Engine::specialize(PROTOTYPE_VALIDITY_SOURCE, "prototype-validity-proofs.js")
+        .unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let global = |vm: &mut Vm, name: &str| {
-        let atom = vm.intern_atom(name);
-        vm.own_property(vm.realm.globals, atom).unwrap()
-    };
-    let call = |vm: &mut Vm, name: &str| {
-        let function = global(vm, name);
-        vm.call_value(&program, function, Value::UNDEFINED, &[])
-            .unwrap();
-    };
-    let pair = global(&mut vm, "pair");
-    let key = super::super::property_key::PropertyKey::string(vm.runtime_atoms.iterator_return);
+    let pair = global_binding(&mut vm, "pair");
+    let key = PropertyKey::string(vm.runtime_atoms.iterator_return);
     let proto = vm.array_iterator_proto;
     assert!(
         vm.array_pattern_fits(pair, 1),
@@ -457,12 +461,12 @@ fn a_proof_survives_an_unrelated_prototype_change() {
         vm.iterator_absence_proved(proto, key),
         "the fit proves the array iterator lacks `return`"
     );
-    call(&mut vm, "growOther");
+    call_global_function(&mut vm, &program, "growOther");
     assert!(
         vm.iterator_absence_proved(proto, key),
         "a change off the chain keeps the proof"
     );
-    call(&mut vm, "patchIterator");
+    call_global_function(&mut vm, &program, "patchIterator");
     assert!(
         !vm.iterator_absence_proved(proto, key),
         "a change to %IteratorPrototype% retires it"

@@ -40,6 +40,7 @@ fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
     }
 }
 
+#[cfg(not(quench_profiled))]
 /// Runs `cmp` compiled under `policy`, asserting its output and that its loop runs natively
 /// without leaving, wherever the policy compiles loops at all.
 fn assert_cmp_loop_runs_natively(
@@ -110,22 +111,7 @@ fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
     let program = Engine::specialize(source, "osr-deferred-callback-gc-throw.js").unwrap();
     let function_id = function_named(&program, "run");
 
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone()).with_test262())
-        .execute(&program)
-        .unwrap();
-
-    let compiled_output = Rc::new(RefCell::new(Vec::new()));
-    let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()).with_test262());
-    compiled.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
-    compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.programs.enable_js_jit_diagnostics();
-    compiled.execute(&program).unwrap();
-    assert_eq!(
-        compiled_output.borrow().as_slice(),
-        interpreted_output.borrow().as_slice()
-    );
-    assert_eq!(compiled_output.borrow().as_slice(), ["40 5050 true"]);
+    let mut compiled = assert_throughput_matches_interpreter(&program, &["40 5050 true"]);
 
     let osr = main_osr(&compiled, function_id);
     assert_eq!(
@@ -138,51 +124,97 @@ fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
         "all five call-prefix regions are admitted: {osr:?}"
     );
     for site in &osr.sites {
-        assert!(
-            site.admitted && site.deferred_call,
-            "dynamic callback should defer region compilation: {site:?}"
-        );
-        assert!(
-            site.tier_threshold_reached
-                && site.lane_backedge_count
-                    >= u64::from(
-                        quench_runtime::vm::tier_policy::TierRows::PROCESS
-                            .table()
-                            .loops
-                            .warmup_taken
-                    )
-        );
-        assert_eq!(site.analysis_rejection, None);
-        let body = program.function_get(function_id).unwrap();
-        let call_pcs = body
-            .code
-            .iter()
-            .enumerate()
-            .filter_map(|(pc, packed)| {
-                (site.header_pc as usize <= pc
-                    && pc <= site.backedge_pc as usize
-                    && body.widened(*packed).op() == quench_runtime::bytecode::Op::Call)
-                    .then_some(pc as u32)
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            call_pcs, site.call_boundary_pcs,
-            "call boundary attribution: {site:?}"
-        );
-        assert_eq!(
-            call_pcs.len(),
-            1,
-            "one deferred callback per loop: {site:?}"
-        );
-        assert!(
-            site.compile_attempts > 0 && site.native_region_runs > 0 && site.exits == 0,
-            "the loop runs natively and its callback is a step in place, not a leave: {site:?}"
-        );
+        assert_deferred_callback_site(site, &program, function_id);
     }
     compiled.programs.record_js_jit_lane_entry(
         quench_runtime::vm::program_store::ProgramId::MAIN,
         function_id as u32,
     );
+}
+
+#[cfg(not(quench_profiled))]
+/// Runs `program` interpreted, then compiled under the throughput policy with the test262
+/// host, asserts both print the same output as `expected`, and returns the compiled VM.
+fn assert_throughput_matches_interpreter(
+    program: &quench_runtime::ResidualProgram,
+    expected: &[&str],
+) -> Vm {
+    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
+    Vm::new(TestHost::writing_to(interpreted_output.clone()).with_test262())
+        .execute(program)
+        .unwrap();
+    assert_eq!(interpreted_output.borrow().as_slice(), expected);
+
+    let compiled_output = Rc::new(RefCell::new(Vec::new()));
+    let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()).with_test262());
+    compiled.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
+    compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    compiled.programs.enable_js_jit_diagnostics();
+    compiled.execute(program).unwrap();
+    assert_eq!(
+        compiled_output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
+    compiled
+}
+
+#[cfg(not(quench_profiled))]
+/// Checks one source loop of the deferred-callback program: its callback is a single call
+/// boundary that runs as a step in place, so the loop runs natively and never leaves.
+fn assert_deferred_callback_site(
+    site: &quench_runtime::vm::engine_types::OsrSiteDiagnostics,
+    program: &quench_runtime::ResidualProgram,
+    function_id: usize,
+) {
+    assert!(
+        site.admitted && site.deferred_call,
+        "dynamic callback should defer region compilation: {site:?}"
+    );
+    assert!(
+        site.tier_threshold_reached
+            && site.lane_backedge_count
+                >= u64::from(
+                    quench_runtime::vm::tier_policy::TierRows::PROCESS
+                        .table()
+                        .loops
+                        .warmup_taken
+                )
+    );
+    assert_eq!(site.analysis_rejection, None);
+    let call_pcs = loop_call_pcs(site, program, function_id);
+    assert_eq!(
+        call_pcs, site.call_boundary_pcs,
+        "call boundary attribution: {site:?}"
+    );
+    assert_eq!(
+        call_pcs.len(),
+        1,
+        "one deferred callback per loop: {site:?}"
+    );
+    assert!(
+        site.compile_attempts > 0 && site.native_region_runs > 0 && site.exits == 0,
+        "the loop runs natively and its callback is a step in place, not a leave: {site:?}"
+    );
+}
+
+#[cfg(not(quench_profiled))]
+/// The PCs of the `Call` instructions inside the loop of `site` in `function_id`'s bytecode.
+fn loop_call_pcs(
+    site: &quench_runtime::vm::engine_types::OsrSiteDiagnostics,
+    program: &quench_runtime::ResidualProgram,
+    function_id: usize,
+) -> Vec<u32> {
+    let body = program.function_get(function_id).unwrap();
+    body.code
+        .iter()
+        .enumerate()
+        .filter_map(|(pc, packed)| {
+            (site.header_pc as usize <= pc
+                && pc <= site.backedge_pc as usize
+                && body.widened(*packed).op() == quench_runtime::bytecode::Op::Call)
+                .then_some(pc as u32)
+        })
+        .collect()
 }
 
 /// The program source of `shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw`.
@@ -221,32 +253,9 @@ fn shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw() {
     let program = Engine::specialize(source, "osr-exact-effect-exit-gc-throw.js").unwrap();
     let function_id = function_named(&program, "run");
 
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone()).with_test262())
-        .execute(&program)
-        .unwrap();
-    assert_eq!(interpreted_output.borrow().as_slice(), ["541320 1 true"]);
+    let compiled = assert_throughput_matches_interpreter(&program, &["541320 1 true"]);
 
-    let compiled_output = Rc::new(RefCell::new(Vec::new()));
-    let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()).with_test262());
-    compiled.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
-    compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.programs.enable_js_jit_diagnostics();
-    compiled.execute(&program).unwrap();
-    assert_eq!(
-        compiled_output.borrow().as_slice(),
-        interpreted_output.borrow().as_slice()
-    );
-
-    let views = compiled
-        .programs
-        .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-        .unwrap();
-    let view = views
-        .get(function_id)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
-        .expect("effectful loop lane view");
-    let osr = view.osr_diagnostics();
+    let osr = main_osr(&compiled, function_id);
     assert_eq!(
         osr.sites.len(),
         1,
@@ -362,25 +371,8 @@ fn effectful_calls_program() -> quench_runtime::ResidualProgram {
 fn shared_osr_exits_at_effectful_calls_with_live_state_written_back() {
     quench_runtime::vm::tier_policy::force_admission();
     let program = effectful_calls_program();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
-        })
-        .expect("hot callback loop function");
-    let call_pc = program
-        .function_get(function_id)
-        .expect("hot callback loop bytecode")
-        .instructions()
-        .enumerate()
-        .find_map(|(pc, instruction)| {
-            (instruction.op() == quench_runtime::bytecode::Op::Call).then_some(pc as u32)
-        })
-        .expect("loop contains an ordinary callback call");
+    let function_id = function_named(&program, "run");
+    let call_pc = ordinary_call_pc(&program, function_id);
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
@@ -402,6 +394,30 @@ fn shared_osr_exits_at_effectful_calls_with_live_state_written_back() {
     );
 
     let diagnostics = main_osr(&compiled, function_id);
+    assert_callback_loop_ran_natively(&diagnostics, call_pc);
+}
+
+#[cfg(not(quench_profiled))]
+/// The PC of the first ordinary `Call` in `function_id`'s bytecode.
+fn ordinary_call_pc(program: &quench_runtime::ResidualProgram, function_id: usize) -> u32 {
+    program
+        .function_get(function_id)
+        .expect("hot callback loop bytecode")
+        .instructions()
+        .enumerate()
+        .find_map(|(pc, instruction)| {
+            (instruction.op() == quench_runtime::bytecode::Op::Call).then_some(pc as u32)
+        })
+        .expect("loop contains an ordinary callback call")
+}
+
+#[cfg(not(quench_profiled))]
+/// Checks that the callback loop admitted a native prefix that ran, and reports its call
+/// boundary at `call_pc`.
+fn assert_callback_loop_ran_natively(
+    diagnostics: &quench_runtime::vm::engine_types::OsrDiagnostics,
+    call_pc: u32,
+) {
     assert!(
         diagnostics.compile_successes > 0,
         "call boundary did not admit a native prefix: {diagnostics:?}"

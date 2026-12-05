@@ -221,7 +221,12 @@ fn reflection_finishes_replacement_lazy_groups_before_exposing_data_descriptors(
 }
 
 /// Reflects the lazily materialized chain property through `operation` and checks it becomes the expected data descriptor.
-fn assert_reflected_lazy_descriptor(operation: &str, writable: bool, enumerable: bool, configurable: bool) {
+fn assert_reflected_lazy_descriptor(
+    operation: &str,
+    writable: bool,
+    enumerable: bool,
+    configurable: bool,
+) {
     let source = format!(
         "const descriptor={operation}; if(descriptor.value!==42||descriptor.writable!=={writable}||descriptor.enumerable!=={enumerable}||descriptor.configurable!=={configurable}||'get' in descriptor||chainState[1]!==0)throw Error('incomplete lazy chain'); if(chain.value!==42||chainState[1]!==0)throw Error('reinitialized chain');"
     );

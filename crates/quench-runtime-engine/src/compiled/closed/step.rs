@@ -50,10 +50,7 @@ pub fn step(
     if frame.residue || has_predecessor(builder, miss) {
         return Err(Residue);
     }
-    if let Some(site) = frame.called {
-        return Ok(Some(Stepped::Call(site)));
-    }
-    settle(builder, homes, plans, instruction, step)
+    settle(builder, homes, plans, instruction, step, frame.called)
 }
 
 /// Whether the plans admit an instruction of row family `decoder` (`None`: no staged row, so none).
@@ -132,7 +129,11 @@ fn settle(
     plans: ClosedPlans,
     instruction: WideInstruction,
     step: staged::Step<ir::Value, Flow>,
+    called: Option<staged::Invocation>,
 ) -> Result<Option<Stepped>, Residue> {
+    if let Some(site) = called {
+        return Ok(Some(Stepped::Call(site)));
+    }
     match step {
         staged::Step::Value(word) => {
             if let Some((word, rep)) = plans.defined(word) {

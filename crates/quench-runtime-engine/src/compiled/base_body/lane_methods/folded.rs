@@ -111,6 +111,24 @@ impl Vm {
             })
     }
 
+    /// The typed array kind each element record in `region`'s header observed (`dispatch_fast::typed_element_kind`).
+    fn typed_element_kinds(
+        &self,
+        function: u32,
+        region: &LoopRegion,
+    ) -> Vec<Option<quench_runtime::tier_surface::TypedArrayKind>> {
+        self.programs
+            .views_in_lane(self.active_program)
+            .and_then(|views| views.get(function as usize))
+            .and_then(quench_runtime::vm::program_store::derived_lane_view)
+            .map(|view| {
+                (region.header as usize..=region.backedge as usize)
+                    .map(|pc| crate::dispatch_fast::typed_element_kind(view, pc))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The base body of `function` built over its `known` facts, with the entry's observations and the places a
     /// predecessor left at (`generic`) for its widened rows.
     fn build_known_body(
@@ -121,18 +139,7 @@ impl Vm {
         generic: &[LaneExit],
     ) -> Result<Body, String> {
         let speculated = widened(generic);
-        // The typed kind each element record observed (`dispatch_fast::typed_element_kind`), from the region's header.
-        let typed: Vec<_> = self
-            .programs
-            .views_in_lane(self.active_program)
-            .and_then(|views| views.get(function as usize))
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .map(|view| {
-                (inputs.region.header as usize..=inputs.region.backedge as usize)
-                    .map(|pc| crate::dispatch_fast::typed_element_kind(view, pc))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let typed = self.typed_element_kinds(function, &inputs.region);
         let spec = BodySpec {
             function,
             registers,

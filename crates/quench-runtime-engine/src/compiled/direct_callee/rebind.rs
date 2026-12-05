@@ -21,27 +21,12 @@ pub(crate) fn rebind_closure(
         return false;
     };
     let (call, word) = (ip.addr(), target.callee.to_bits());
-    let mut sites = calls
+    let sites = calls
         .direct
         .iter()
-        .filter(|direct| {
-            direct.call == call
-                && direct.bound.read.get()
-                && direct.target.function == target.function
-        })
-        .peekable();
-    if sites.peek().is_none() {
-        return false;
-    }
-    // SAFETY: the running lane's context; its decoded site is the call being made.
-    let (vm, Some((_, function, pc, _))) = (unsafe { &*(*cx).vm }, unsafe { (*cx).body_site })
-    else {
-        return false;
-    };
-    let Some(caller) = (unsafe { &*(*cx).views })
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
-    else {
+        .filter(|direct| rebindable_site(direct, call, target));
+    // SAFETY: the running lane's context, whose decoded site is the call being made.
+    let Some((vm, caller, function, pc)) = (unsafe { running_site(cx) }) else {
         return false;
     };
     rebind_sites(sites, word, || {
@@ -54,6 +39,30 @@ pub(crate) fn rebind_closure(
             *target,
         )
     })
+}
+
+/// Whether `direct` is a site of `call` that may rebind to another closure of its function: a bound closure the code
+/// reads, of the function `target` belongs to.
+fn rebindable_site(direct: &DirectCallee, call: usize, target: &ScriptCallTarget) -> bool {
+    direct.call == call && direct.bound.read.get() && direct.target.function == target.function
+}
+
+/// The VM, the caller's lane view and the decoded site `(function, pc)` of the running call `cx` names.
+///
+/// # Safety
+/// `cx` is the running lane's context, and its decoded site is the call being made.
+unsafe fn running_site<'a>(
+    cx: *mut quench_runtime::vm::engine_types::LaneContext,
+) -> Option<(&'a Vm, &'a LaneView, u32, u64)> {
+    // SAFETY: the contract above; the VM and the views outlive the run.
+    let (vm, Some((_, function, pc, _))) = (unsafe { &*(*cx).vm }, unsafe { (*cx).body_site })
+    else {
+        return None;
+    };
+    let caller = (unsafe { &*(*cx).views })
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
+    Some((vm, caller, function, pc))
 }
 
 /// Rebinds the sites of `sites` that call the way the fresh callee `fresh_at` makes does (`same_way`) to `word`, the

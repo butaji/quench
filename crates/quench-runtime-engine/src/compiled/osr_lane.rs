@@ -165,7 +165,12 @@ pub(crate) unsafe fn bind_frame(
 /// The dispatch's object bases, as the activation was made, and the program's field cache entries, which its
 /// site rows read and a body it calls by its entry finds bound where the region lends it the lane frame's place
 /// (`region_lend`). A rebound dispatch's base refresh read them for this program already (`rebind_region`).
-fn bind_program_caches(dispatch: &mut JsStepDispatch, vm: &mut Vm, program: ProgramId, rebound: bool) {
+fn bind_program_caches(
+    dispatch: &mut JsStepDispatch,
+    vm: &mut Vm,
+    program: ProgramId,
+    rebound: bool,
+) {
     if dispatch.layout_seen == u64::MAX {
         dispatch.refresh_object_bases(vm);
     }

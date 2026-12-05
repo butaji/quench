@@ -142,7 +142,6 @@ fn native_backed_ordinary_constructors_preserve_completion_and_new_target() {
         runtime.rooted_value(original_prototype),
         runtime.rooted_value(target_prototype)
     );
-
 }
 
 #[test]
@@ -262,7 +261,10 @@ fn callbacks_cannot_return_foreign_or_released_handles() {
     );
     let trap = runtime.host_function(TRAP).unwrap();
     let error = runtime.call_rooted(trap, receiver, &[]).unwrap_err();
-    assert_eq!(error.error.wasm_trap(), Some(quench_runtime::WasmTrap::Unreachable));
+    assert_eq!(
+        error.error.wasm_trap(),
+        Some(quench_runtime::WasmTrap::Unreachable)
+    );
     assert!(error.exception.is_none());
 }
 
@@ -333,68 +335,94 @@ fn native_execution_audit_retains_guest_caught_source_rejections() {
 
 #[test]
 fn native_module_admission_rejects_wrong_goal_namespace_and_source_before_effects() {
-    const SOURCE: &str = "globalThis.dependencyRan = true;";
     for mismatch in ["goal", "namespace", "source"] {
-        let mut compiler = quench_runtime::NativeJsCompiler::new(false);
-        let entry = compiler
-            .compile_module(
-                "import './dep.mjs'; globalThis.entryRan = true;",
-                "./entry.mjs",
-            )
-            .unwrap();
-        let dependency = if mismatch == "goal" {
-            compiler
-                .compile_script(SOURCE, "./dep.mjs", Default::default())
-                .unwrap()
-        } else if mismatch == "namespace" {
-            quench_runtime::NativeJsCompiler::new(false)
-                .compile_module(SOURCE, "./dep.mjs")
-                .unwrap()
-        } else {
-            compiler.compile_module(SOURCE, "./dep.mjs").unwrap()
-        };
-        let entry = compiler.finish(entry).unwrap();
-        let dependency = quench_runtime::NativeJsProgram::compile_eager(dependency).unwrap();
-        let host = TestHost::default()
-            .with_modules(move |name| {
-                Ok((name == "./dep.mjs").then(|| {
-                    quench_runtime::ModuleSource::text(
-                        name,
-                        if mismatch == "source" {
-                            "globalThis.dependencyRan = false;"
-                        } else {
-                            SOURCE
-                        },
-                    )
-                }))
-            })
-            .with_native_programs(move |name, parts| {
-                Ok((name == "./dep.mjs"
-                    && parts == ["unspecialized", quench_runtime::STATIC_MODULE_GOAL, SOURCE])
-                .then(|| dependency.clone()))
-            });
-        let native = quench_runtime::NativeJsProgram::compile_eager(entry).unwrap();
-        let mut runtime = Runtime::new(host);
-        runtime.set_execution_mode(quench_runtime::ExecutionMode::NativeOnly);
-        let error = runtime.execute_native(&native).unwrap_err().to_string();
-        let expected = match mismatch {
-            "goal" => "wrong parse goal",
-            "namespace" => "atom IDs do not match",
-            _ => "source compilation is unavailable",
-        };
-        assert!(error.contains(expected), "{mismatch}: {error}");
-        let global = runtime.global_root().unwrap();
-        for name in ["entryRan", "dependencyRan"] {
-            let key = runtime.string_rooted(name);
-            let value = runtime.get_property_rooted(global, key).unwrap();
-            assert_eq!(
-                runtime.rooted_value(value),
-                Some(Value::UNDEFINED),
-                "{mismatch}: {name}"
-            );
-        }
-        assert_eq!(runtime.native_execution_rejections(), 1);
+        assert_mismatched_dependency_rejected(mismatch);
     }
+}
+
+const MISMATCH_DEPENDENCY_SOURCE: &str = "globalThis.dependencyRan = true;";
+
+/// Admits an entry whose dependency has the wrong goal, namespace or source, then checks no effect ran.
+fn assert_mismatched_dependency_rejected(mismatch: &'static str) {
+    let mut compiler = quench_runtime::NativeJsCompiler::new(false);
+    let entry = compiler
+        .compile_module(
+            "import './dep.mjs'; globalThis.entryRan = true;",
+            "./entry.mjs",
+        )
+        .unwrap();
+    let dependency = mismatched_dependency(&mut compiler, mismatch);
+    let entry = compiler.finish(entry).unwrap();
+    let dependency = quench_runtime::NativeJsProgram::compile_eager(dependency).unwrap();
+    let host = mismatch_host(mismatch, dependency);
+    let native = quench_runtime::NativeJsProgram::compile_eager(entry).unwrap();
+    let mut runtime = Runtime::new(host);
+    runtime.set_execution_mode(quench_runtime::ExecutionMode::NativeOnly);
+    let error = runtime.execute_native(&native).unwrap_err().to_string();
+    let expected = match mismatch {
+        "goal" => "wrong parse goal",
+        "namespace" => "atom IDs do not match",
+        _ => "source compilation is unavailable",
+    };
+    assert!(error.contains(expected), "{mismatch}: {error}");
+    let global = runtime.global_root().unwrap();
+    for name in ["entryRan", "dependencyRan"] {
+        let key = runtime.string_rooted(name);
+        let value = runtime.get_property_rooted(global, key).unwrap();
+        assert_eq!(
+            runtime.rooted_value(value),
+            Some(Value::UNDEFINED),
+            "{mismatch}: {name}"
+        );
+    }
+    assert_eq!(runtime.native_execution_rejections(), 1);
+}
+
+/// Compiles the dependency that `mismatch` makes inadmissible for the entry.
+fn mismatched_dependency(
+    compiler: &mut quench_runtime::NativeJsCompiler,
+    mismatch: &str,
+) -> ResidualProgram {
+    if mismatch == "goal" {
+        compiler
+            .compile_script(MISMATCH_DEPENDENCY_SOURCE, "./dep.mjs", Default::default())
+            .unwrap()
+    } else if mismatch == "namespace" {
+        quench_runtime::NativeJsCompiler::new(false)
+            .compile_module(MISMATCH_DEPENDENCY_SOURCE, "./dep.mjs")
+            .unwrap()
+    } else {
+        compiler
+            .compile_module(MISMATCH_DEPENDENCY_SOURCE, "./dep.mjs")
+            .unwrap()
+    }
+}
+
+/// The host that serves the dependency under the source or goal named by `mismatch`.
+fn mismatch_host(mismatch: &'static str, dependency: quench_runtime::NativeJsProgram) -> TestHost {
+    TestHost::default()
+        .with_modules(move |name| {
+            Ok((name == "./dep.mjs").then(|| {
+                quench_runtime::ModuleSource::text(
+                    name,
+                    if mismatch == "source" {
+                        "globalThis.dependencyRan = false;"
+                    } else {
+                        MISMATCH_DEPENDENCY_SOURCE
+                    },
+                )
+            }))
+        })
+        .with_native_programs(move |name, parts| {
+            Ok((name == "./dep.mjs"
+                && parts
+                    == [
+                        "unspecialized",
+                        quench_runtime::STATIC_MODULE_GOAL,
+                        MISMATCH_DEPENDENCY_SOURCE,
+                    ])
+            .then(|| dependency.clone()))
+        })
 }
 
 fn assert_no_entry_effects(runtime: &mut Runtime<TestHost>) {
@@ -422,7 +450,8 @@ fn native_graph_rejects_conflicting_module_tables_before_harness_or_entry_effect
     let dependency = compiler
         .compile_module("globalThis.depRan = true; export {};", "dep.mjs")
         .unwrap();
-    let entry = quench_runtime::NativeJsProgram::compile_eager(compiler.finish(entry).unwrap()).unwrap();
+    let entry =
+        quench_runtime::NativeJsProgram::compile_eager(compiler.finish(entry).unwrap()).unwrap();
     let dependency = quench_runtime::NativeJsProgram::compile_eager(dependency).unwrap();
     let harness = quench_runtime::NativeJsProgram::compile_eager(harness).unwrap();
     for (modules, message) in [

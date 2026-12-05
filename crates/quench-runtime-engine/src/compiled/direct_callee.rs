@@ -3,6 +3,7 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::tier_surface::EnvironmentSlots;
 
 use crate::dispatch_fast::{
     LaneView, ScriptCallTarget, SkippedForwarder, body_tier_in_lane, capture_reads, capture_stores,
@@ -181,9 +182,9 @@ pub(crate) fn direct_argc(
     }
 }
 
-/// The `compiled::DirectCallee` of the construction at `pc` of `view` through a forwarding
-/// constructor: the forwarded initializer the site last ran (`construct_keeping_activation_in_lane`)
-/// as the callee, the constructor as the identity it guards and the activation it skips.
+/// The `DirectCallee` of the construction at `pc` of `view` through a forwarding constructor: the forwarded
+/// initializer the site last ran (`construct_keeping_activation_in_lane`) as the callee, the constructor as the
+/// identity it guards and the activation it skips.
 fn construct_callee_in_lane(
     vm: &Vm,
     view: &LaneView,
@@ -267,12 +268,9 @@ fn admitted_callee(
     let view_of = unsafe { &*target.view };
     let (method, body) = view_of.pinned_callee(target.function == function);
     // SAFETY: a live environment's slots never move (`ScriptCallTarget::capture`).
-    let (capture_values, capture_len) = unsafe {
-        quench_runtime::tier_surface::EnvironmentSlots::native_storage_view(capture_reads(
-            target.capture,
-        ))
-    }
-    .unwrap_or((std::ptr::null(), 0));
+    let (capture_values, capture_len) =
+        unsafe { EnvironmentSlots::native_storage_view(capture_reads(target.capture)) }
+            .unwrap_or((std::ptr::null(), 0));
     let stores = capture_stores(target.capture).is_some();
     crate::compiled::DirectCallee {
         target,

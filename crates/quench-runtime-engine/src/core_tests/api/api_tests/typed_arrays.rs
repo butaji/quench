@@ -109,29 +109,32 @@ const TYPED_FILL_VALUE_SURVIVES_COLLECTING_BOUNDS_SOURCE: &str = r#"
             "#;
 
 const TYPED_FILL_VALUE_SURVIVES_COLLECTING_BOUNDS_EXPECTED: &[&str] = &[
-            "1,7,7",
-            "true",
-            "value,start",
-            "7,7,3",
-            "true",
-            "value,end",
-            "1,7,7",
-            "true",
-            "value,start",
-            "7,7,3",
-            "true",
-            "value,end",
-            "true",
-            "value,start,end",
-            "true",
-            "value,start,end",
-            "true",
-            "value,start,end",
+    "1,7,7",
+    "true",
+    "value,start",
+    "7,7,3",
+    "true",
+    "value,end",
+    "1,7,7",
+    "true",
+    "value,start",
+    "7,7,3",
+    "true",
+    "value,end",
+    "true",
+    "value,start,end",
+    "true",
+    "value,start,end",
+    "true",
+    "value,start,end",
 ];
 
 #[test]
 fn regression_typed_fill_value_survives_collecting_bounds() {
-    assert_output_in_execution_modes(TYPED_FILL_VALUE_SURVIVES_COLLECTING_BOUNDS_SOURCE, TYPED_FILL_VALUE_SURVIVES_COLLECTING_BOUNDS_EXPECTED);
+    assert_output_in_execution_modes(
+        TYPED_FILL_VALUE_SURVIVES_COLLECTING_BOUNDS_SOURCE,
+        TYPED_FILL_VALUE_SURVIVES_COLLECTING_BOUNDS_EXPECTED,
+    );
 }
 
 #[test]
@@ -203,39 +206,42 @@ dst.set(src,{valueOf(){$262.gc();new Uint32Array(src.buffer)[0]=0xff800001;retur
 "#;
 
 const TYPED_SOURCE_COPIES_PRESERVE_BITS_AND_CONTENT_TYPE_EXPECTED: &[&str] = &[
-            "2139095041,2147483647,4286578689,4294967295",
-            "true",
-            "2139095041,2147483647,4286578689,4294967295",
-            "2139095041,2147483647,4286578689,4294967295",
-            "true",
-            "2139095041,2147483647,4286578689,4294967295",
-            "1,2146435072,4294967295,4294443007",
-            "1,2146435072,4294967295,4294443007",
-            "31745,32767,64513,65535",
-            "31745,32767,64513,65535",
-            "2139095041,2139095041,2147483647,4286578689",
-            "2,3,4,4",
-            "1,2,3,4",
-            "17,18,19,20",
-            "18446744073709551615,2",
-            "18446744073709551615,2",
-            "true",
-            "true",
-            "true",
-            "true",
-            "true",
-            "true",
-            "true",
-            "true",
-            "true",
-            "2139095041,2147483647,4286578689,4294967295",
-            "2139095041,2147483647,4286578689,4294967295",
-            "4286578689,2147483647",
+    "2139095041,2147483647,4286578689,4294967295",
+    "true",
+    "2139095041,2147483647,4286578689,4294967295",
+    "2139095041,2147483647,4286578689,4294967295",
+    "true",
+    "2139095041,2147483647,4286578689,4294967295",
+    "1,2146435072,4294967295,4294443007",
+    "1,2146435072,4294967295,4294443007",
+    "31745,32767,64513,65535",
+    "31745,32767,64513,65535",
+    "2139095041,2139095041,2147483647,4286578689",
+    "2,3,4,4",
+    "1,2,3,4",
+    "17,18,19,20",
+    "18446744073709551615,2",
+    "18446744073709551615,2",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "true",
+    "2139095041,2147483647,4286578689,4294967295",
+    "2139095041,2147483647,4286578689,4294967295",
+    "4286578689,2147483647",
 ];
 
 #[test]
 fn regression_typed_source_copies_preserve_bits_and_content_type() {
-    assert_output_in_execution_modes(TYPED_SOURCE_COPIES_PRESERVE_BITS_AND_CONTENT_TYPE_SOURCE, TYPED_SOURCE_COPIES_PRESERVE_BITS_AND_CONTENT_TYPE_EXPECTED);
+    assert_output_in_execution_modes(
+        TYPED_SOURCE_COPIES_PRESERVE_BITS_AND_CONTENT_TYPE_SOURCE,
+        TYPED_SOURCE_COPIES_PRESERVE_BITS_AND_CONTENT_TYPE_EXPECTED,
+    );
     assert_output_in_execution_modes(
         r#"
 var src=new Float32Array(new Uint32Array([0x7f800001,0x7fffffff]).buffer.transferToImmutable());
@@ -267,30 +273,33 @@ Object.freeze(t);print(Object.getOwnPropertyDescriptor(t,symbol).writable);print
 "#;
 
 const TYPED_INTEGRITY_USES_INDEXED_AND_NAMED_DESCRIPTORS_EXPECTED: &[&str] = &[
-            "seal,0,ok,false,true,false,false,true,false",
-            "seal,1,TypeError,false,false,false,true,true,true",
-            "true",
-            "freeze,0,ok,false,true,true,false,false,false",
-            "freeze,1,TypeError,false,false,false,true,true,true",
-            "true",
-            "true",
-            "true",
-            "false",
-            "true",
-            "true",
-            "false",
-            "true",
-            "true",
-            "false",
-            "false",
-            "false",
-            "false",
-            "true",
+    "seal,0,ok,false,true,false,false,true,false",
+    "seal,1,TypeError,false,false,false,true,true,true",
+    "true",
+    "freeze,0,ok,false,true,true,false,false,false",
+    "freeze,1,TypeError,false,false,false,true,true,true",
+    "true",
+    "true",
+    "true",
+    "false",
+    "true",
+    "true",
+    "false",
+    "true",
+    "true",
+    "false",
+    "false",
+    "false",
+    "false",
+    "true",
 ];
 
 #[test]
 fn regression_typed_integrity_uses_indexed_and_named_descriptors() {
-    assert_output_in_execution_modes(TYPED_INTEGRITY_USES_INDEXED_AND_NAMED_DESCRIPTORS_SOURCE, TYPED_INTEGRITY_USES_INDEXED_AND_NAMED_DESCRIPTORS_EXPECTED);
+    assert_output_in_execution_modes(
+        TYPED_INTEGRITY_USES_INDEXED_AND_NAMED_DESCRIPTORS_SOURCE,
+        TYPED_INTEGRITY_USES_INDEXED_AND_NAMED_DESCRIPTORS_EXPECTED,
+    );
 }
 
 const TYPED_CONSTRUCTOR_RESOLVES_PROTOTYPE_BEFORE_OBJECT_EFFECTS_SOURCE: &str = r#"
@@ -339,34 +348,37 @@ var derived=new Derived([1,2]);print(derived instanceof Derived);print(derived.j
 "#;
 
 const TYPED_CONSTRUCTOR_RESOLVES_PROTOTYPE_BEFORE_OBJECT_EFFECTS_EXPECTED: &[&str] = &[
-            "prototype,length",
-            "true",
-            "prototype,length",
-            "true",
-            "prototype,length",
-            "true",
-            "prototype,length",
-            "true",
-            "prototype error",
-            "prototype",
-            "true",
-            "",
-            "true",
-            "length error",
-            "true",
-            "true",
-            "prototype,offset",
-            "true",
-            "0",
-            "true",
-            "true",
-            "true",
-            "1,2",
+    "prototype,length",
+    "true",
+    "prototype,length",
+    "true",
+    "prototype,length",
+    "true",
+    "prototype,length",
+    "true",
+    "prototype error",
+    "prototype",
+    "true",
+    "",
+    "true",
+    "length error",
+    "true",
+    "true",
+    "prototype,offset",
+    "true",
+    "0",
+    "true",
+    "true",
+    "true",
+    "1,2",
 ];
 
 #[test]
 fn regression_typed_constructor_resolves_prototype_before_object_effects() {
-    assert_output_in_execution_modes(TYPED_CONSTRUCTOR_RESOLVES_PROTOTYPE_BEFORE_OBJECT_EFFECTS_SOURCE, TYPED_CONSTRUCTOR_RESOLVES_PROTOTYPE_BEFORE_OBJECT_EFFECTS_EXPECTED);
+    assert_output_in_execution_modes(
+        TYPED_CONSTRUCTOR_RESOLVES_PROTOTYPE_BEFORE_OBJECT_EFFECTS_SOURCE,
+        TYPED_CONSTRUCTOR_RESOLVES_PROTOTYPE_BEFORE_OBJECT_EFFECTS_EXPECTED,
+    );
 }
 
 const TYPED_SLICE_PRESERVES_BYTES_AND_LIVE_OVERLAP_ORDER_SOURCE: &str = r#"
@@ -406,26 +418,29 @@ print(new Uint32Array(new Float32Array(shared).slice().buffer).join(','));
 "#;
 
 const TYPED_SLICE_PRESERVES_BYTES_AND_LIVE_OVERLAP_ORDER_EXPECTED: &[&str] = &[
-            "2139095041,2147483647,4286578689,4294967295",
-            "2139095041,2147483647,4286578689,4294967295",
-            "1,2146435072,4294967295,4294443007",
-            "1,1,1",
-            "1,1,1,1",
-            "2,3,4",
-            "2,3,4,4",
-            "20,30,94,95",
-            "91,20,30,94,95",
-            "true",
-            "true",
-            "1.5",
-            "9,3,4",
-            "2,0,0",
-            "2139095041,2147483647,4286578689,4294967295",
+    "2139095041,2147483647,4286578689,4294967295",
+    "2139095041,2147483647,4286578689,4294967295",
+    "1,2146435072,4294967295,4294443007",
+    "1,1,1",
+    "1,1,1,1",
+    "2,3,4",
+    "2,3,4,4",
+    "20,30,94,95",
+    "91,20,30,94,95",
+    "true",
+    "true",
+    "1.5",
+    "9,3,4",
+    "2,0,0",
+    "2139095041,2147483647,4286578689,4294967295",
 ];
 
 #[test]
 fn regression_typed_slice_preserves_bytes_and_live_overlap_order() {
-    assert_output_in_execution_modes(TYPED_SLICE_PRESERVES_BYTES_AND_LIVE_OVERLAP_ORDER_SOURCE, TYPED_SLICE_PRESERVES_BYTES_AND_LIVE_OVERLAP_ORDER_EXPECTED);
+    assert_output_in_execution_modes(
+        TYPED_SLICE_PRESERVES_BYTES_AND_LIVE_OVERLAP_ORDER_SOURCE,
+        TYPED_SLICE_PRESERVES_BYTES_AND_LIVE_OVERLAP_ORDER_EXPECTED,
+    );
     assert_output_in_execution_modes(
         r#"
             var buffer = new Uint8Array([1, 2]).buffer.transferToImmutable();

@@ -39,21 +39,27 @@ fn shared_osr_reads_fields_in_a_loop_that_stores_elements() {
             ["1201100"],
             "{policy:?}"
         );
-        let osr = main_osr(&compiled, function_id);
-        // Loop sites are analyzed only where the JavaScript tiers run (`PolicyTiers::js_function_tiers`).
-        let analyzes = quench_runtime::vm::tier_policy::tier_may_run(policy, quench_runtime::jit_mode::Tier::ANY);
-        assert_eq!(
-            osr.admitted_sites,
-            usize::from(analyzes),
-            "field-reading store loop admission under {policy:?}"
-        );
-        let compiles = crate::compiled::loop_tier_compiles(policy);
-        assert_eq!(
-            osr.currently_compiled_sites,
-            usize::from(compiles),
-            "store loop native code under {policy:?}"
-        );
+        assert_field_store_loop_tiers(&compiled, function_id, policy);
     }
+}
+
+/// Checks the field-reading store loop of `function` is admitted and compiled as `policy` tiers it.
+#[cfg(not(quench_profiled))]
+fn assert_field_store_loop_tiers(vm: &Vm, function: usize, policy: quench_runtime::MemoryPolicy) {
+    let osr = main_osr(vm, function);
+    // Loop sites are analyzed only where the JavaScript tiers run (`PolicyTiers::js_function_tiers`).
+    let analyzes = quench_runtime::vm::tier_policy::tier_may_run(policy, quench_runtime::jit_mode::Tier::ANY);
+    assert_eq!(
+        osr.admitted_sites,
+        usize::from(analyzes),
+        "field-reading store loop admission under {policy:?}"
+    );
+    let compiles = crate::compiled::loop_tier_compiles(policy);
+    assert_eq!(
+        osr.currently_compiled_sites,
+        usize::from(compiles),
+        "store loop native code under {policy:?}"
+    );
 }
 
 /// The program source of `shared_osr_nested_array_reads_reload_receivers_and_preserve_effects`.

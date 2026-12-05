@@ -69,9 +69,9 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             }
             ElementAt::Offset {
                 element,
-                key: offset,
+                key,
                 through,
-            } => self.offset_read(stage, base, element, offset, through),
+            } => self.offset_read(stage, base, element, key, through),
             ElementAt::Stepped { step, element } => self.stepped_read(stage, step, element),
             ElementAt::Optional {
                 element,

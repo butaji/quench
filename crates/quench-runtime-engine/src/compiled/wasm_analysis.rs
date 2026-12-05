@@ -189,11 +189,10 @@ impl Analysis<'_> {
         callable: &quench_runtime::bitset::BitSet,
         memory_slot: &mut Option<u32>,
     ) -> Option<Plan> {
-        let plan_started = self
+        let timing = self
             .compile_rejections
             .as_ref()
-            .map(|_| std::time::Instant::now());
-        let memory_before = plan_started.and_then(|_| jit_memory_snapshot());
+            .map(|_| (std::time::Instant::now(), jit_memory_snapshot()));
         let function = &self.code.function(index);
         let (params, result, parameter_base) = self.checked_signature(index, function)?;
         let memory_register = crate::dispatch_fast::memory_register(function);
@@ -218,27 +217,19 @@ impl Analysis<'_> {
             registers: function.registers,
             catches,
         };
-        Self::report_plan(
-            index,
-            plan_started,
-            memory_before,
-            &instructions,
-            function,
-            &states,
-        );
+        Self::report_plan(index, timing, &instructions, function, &states);
         Some(plan)
     }
 
     /// Reports the cost of planning function `index` when planning was timed (`plan_report`).
     fn report_plan(
         index: usize,
-        started: Option<std::time::Instant>,
-        memory_before: Option<(u64, u64)>,
+        timing: Option<(std::time::Instant, Option<(u64, u64)>)>,
         instructions: &[WideInstruction],
         function: &Function,
         states: &[Option<AnalysisState>],
     ) {
-        if let Some(started) = started {
+        if let Some((started, memory_before)) = timing {
             plan_report::report(
                 index,
                 started,

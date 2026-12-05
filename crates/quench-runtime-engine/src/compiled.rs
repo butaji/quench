@@ -109,9 +109,17 @@ pub(crate) mod region_facts;
 pub(crate) mod stable_fact_tests;
 pub(crate) use region_facts::RelocKind;
 pub(crate) mod admission;
+#[path = "compiled/ahead_images.rs"]
+pub(crate) mod ahead_images;
 pub(crate) mod declared_checks;
 #[path = "compiled/emit_machine.rs"]
 pub(crate) mod emit_machine;
+#[path = "compiled/entry_cell.rs"]
+pub(crate) mod entry_cell;
+#[path = "compiled/lane_compile.rs"]
+pub(crate) mod lane_compile;
+#[path = "compiled/lane_method.rs"]
+pub(crate) mod lane_method;
 #[path = "compiled/lane_sites.rs"]
 pub(crate) mod lane_sites;
 #[path = "compiled/lane_unit.rs"]
@@ -119,14 +127,6 @@ pub(crate) mod lane_unit;
 #[cfg(all(test, feature = "aot"))]
 #[path = "compiled/lane_unit_polymorphic_tests.rs"]
 pub(crate) mod lane_unit_polymorphic_tests;
-#[path = "compiled/ahead_images.rs"]
-pub(crate) mod ahead_images;
-#[path = "compiled/entry_cell.rs"]
-pub(crate) mod entry_cell;
-#[path = "compiled/lane_compile.rs"]
-pub(crate) mod lane_compile;
-#[path = "compiled/lane_method.rs"]
-pub(crate) mod lane_method;
 #[path = "compiled/site_posterior.rs"]
 pub(crate) mod site_posterior;
 pub use ahead_images::AheadImages;
@@ -197,15 +197,15 @@ fn unforced<T>(emit: impl FnOnce() -> T) -> T {
     #[cfg(not(test))]
     emit()
 }
+/// The closed-world projection: staged rows over an AOT image's Static facts.
+pub mod closed;
+pub mod closed_code;
+pub mod closed_math;
 /// The forced-deopt switch (R26): a test arms the Nth guard `emit_js_guard` emits on this
 /// thread, which then always leaves through its exit; tests compile on the running thread.
 #[cfg(test)]
 #[path = "compiled/forced_miss.rs"]
 pub(crate) mod forced_miss;
-/// The closed-world projection: staged rows over an AOT image's Static facts.
-pub mod closed;
-pub mod closed_code;
-pub mod closed_math;
 pub(crate) mod object_slots;
 pub(crate) mod regions;
 pub(crate) use object_slots::NativeFieldLoad;
@@ -294,7 +294,6 @@ pub(crate) use field_emit_arrays::*;
 mod field_emit_lanes;
 use field_emit_lanes::*;
 
-
 mod lane_helpers;
 pub(crate) use lane_helpers::*;
 pub use lane_helpers::{define_lane_helper_symbols, native_js_lane_helpers};
@@ -329,7 +328,12 @@ pub use lane_body_context::*;
 #[path = "compiled/lane_method_facts.rs"]
 mod lane_method_facts;
 pub use lane_method_facts::*;
-
+#[path = "compiled/lane_statuses.rs"]
+mod lane_statuses;
+pub use lane_statuses::*;
+#[path = "compiled/pending_units.rs"]
+mod pending_units;
+pub use pending_units::*;
 
 pub use quench_runtime::vm::engine_types::ExecutionMode;
 
@@ -343,7 +347,6 @@ use crate::compiled::tier_policy::{
     MAX_UNROLL_FACTOR, THREAD_BUDGET, UNROLL_BUDGET, WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT,
 };
 use quench_runtime::vm::engine_types::JIT_NATIVE_ENTRY_SAMPLE_INTERVAL;
-
 
 pub(crate) use quench_runtime::vm::engine_types::CallContext;
 
@@ -387,13 +390,11 @@ pub use program_counts::*;
 mod diagnostics;
 use diagnostics::*;
 
-
 pub(crate) use quench_runtime::vm::engine_types::CompiledOsrRegion;
 
 pub(crate) use quench_runtime::vm::engine_types::EntryStamp;
 mod osr_region_ext;
 pub use osr_region_ext::*;
-
 
 mod lane_method_ext;
 pub use lane_method_ext::*;
@@ -414,24 +415,6 @@ pub(crate) use quench_runtime::vm::engine_types::PublishedLaneMethod;
 
 pub(crate) use quench_runtime::vm::engine_types::LaneExit;
 
-/// The status of a lane body whose activation completes: its result word holds the value,
-/// and `JsStepDispatch::returned_pc` the record that completes it (`LaneExit::Returned`). It
-/// sits below the return statuses and above every small status.
-/// The lane body's completion and exception statuses, defined once in `quench_bjit::call_record::LaneStatus`.
-/// `Returned`: the activation completes, its result word holds the value and `JsStepDispatch::returned_pc`
-/// names the completing record. `Threw`: the exception is in `Vm::lane_raised` and `returned_pc` names the
-/// record that raised it (`LaneExit::Threw`), which native callers unwind through.
-pub(crate) use quench_bjit::call_record::{LANE_BODY_RETURNED, LANE_BODY_THREW};
-
-/// What a lane body's native call (`dispatch_fast::body_call_helper`) did: completed, with its
-/// result in the call's register; missed before any effect, so the body leaves at the call;
-/// or left the lane in the callee's activation it made.
-/// Termination is terminal: the outer native body must not reconstruct or replay a call.
-pub(crate) use quench_bjit::call_record::{
-    LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_LEFT, LANE_CALL_MISSED,
-    LANE_CALL_TERMINATED,
-};
-
 mod lane_callouts;
 pub(crate) use lane_callouts::*;
 
@@ -450,11 +433,9 @@ pub(crate) fn body_running_in_lane() -> bool {
 mod js_step_state;
 pub use js_step_state::*;
 
-
 use quench_runtime::vm::engine_types::StaticJsOperation;
 
 pub use quench_runtime::vm::engine_types::NativeJsOperationEntry;
-
 
 pub(crate) use quench_bjit::call_record::NATIVE_JS_STOPPED;
 #[cfg(feature = "native-execution")]
@@ -472,13 +453,6 @@ thread_local! {
 
 mod region_core;
 pub(crate) use region_core::*;
-
-thread_local! {
-    /// The context of the compiled call running on this thread, which a
-    /// guard fault resumes from.
-    static ACTIVE_CONTEXT: std::cell::Cell<*mut CallContext> =
-        const { std::cell::Cell::new(std::ptr::null_mut()) };
-}
 
 mod guard_setup;
 use guard_setup::*;
@@ -502,37 +476,3 @@ mod tests;
 #[allow(dead_code)]
 #[path = "../../quench-bjit/stencils/layout.rs"]
 pub(crate) mod stencil_layout;
-
-/// The lane body compile a core record holds type-erased (`LaneBody::Compiling`, `LoopBody::Compiling`).
-#[inline]
-pub(crate) fn pending_lane(pending: Box<dyn std::any::Any>) -> Box<PendingLaneMethod> {
-    pending
-        .downcast()
-        .unwrap_or_else(|_| unreachable!("a lane body compile is a `PendingLaneMethod`"))
-}
-
-/// `pending_lane`, borrowed.
-#[inline]
-pub(crate) fn pending_lane_ref(pending: &dyn std::any::Any) -> &PendingLaneMethod {
-    pending
-        .downcast_ref()
-        .unwrap_or_else(|| unreachable!("a lane body compile is a `PendingLaneMethod`"))
-}
-
-/// The loop region compile a core record holds type-erased (`LoopTier::pending`).
-#[inline]
-pub(crate) fn pending_osr(pending: Box<dyn std::any::Any>) -> Box<PendingOsrRegion> {
-    pending
-        .downcast()
-        .unwrap_or_else(|_| unreachable!("a loop region compile is a `PendingOsrRegion`"))
-}
-
-/// `pending_osr`, borrowed.
-#[inline]
-pub(crate) fn pending_osr_ref(pending: &dyn std::any::Any) -> &PendingOsrRegion {
-    pending
-        .downcast_ref()
-        .unwrap_or_else(|| unreachable!("a loop region compile is a `PendingOsrRegion`"))
-}
-
-

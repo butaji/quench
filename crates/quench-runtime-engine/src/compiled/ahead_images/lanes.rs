@@ -216,11 +216,7 @@ impl Vm {
             summary: None,
             // An image body dumps its linked code like a JIT body (`jit-dump`), for instruction-level profiles.
             clif: super::native_dump_directory().map(|_| String::new()),
-            proven_calls: images
-                .image
-                .calls
-                .iter()
-                .any(|site| site.function == function),
+            proven_calls: has_proven_calls(&images.image, function),
         }
     }
 
@@ -365,6 +361,11 @@ impl Vm {
         crate::dispatch_fast::retire_this_trust(self);
         Ok(())
     }
+}
+
+/// Whether `image` proves a call that `function`'s code makes (`AotImage::calls`).
+fn has_proven_calls(image: &AotImage, function: u32) -> bool {
+    image.calls.iter().any(|site| site.function == function)
 }
 
 /// The leaves `lane`'s lowering laid out, each inlined one with the values it stores, as the body's table.

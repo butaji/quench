@@ -6,6 +6,8 @@ use super::*;
 /// The proved rows a body places: the decoded rows with their kinds and reprs, the rows its span reaches, the kernel
 /// heads, and the scratch register the rows write past the function's own.
 struct Rows {
+    frames: Vec<InlinedCall>,
+    facts: Vec<GlobalFact>,
     decoded: Vec<Decoded>,
     kinds: Vec<Option<OperandKinds>>,
     reprs: Reprs,
@@ -73,14 +75,7 @@ pub(super) fn assemble(
         builtins: &inputs.builtins,
     };
     let placed = place_rows(&layout, spec, &rows, helpers)?;
-    Ok(body_of(
-        &layout,
-        placed,
-        &rows,
-        (stitched.frames, stitched.facts),
-        &sites,
-        spec,
-    ))
+    Ok(body_of(&layout, placed, rows, &sites, spec))
 }
 
 /// The body's stitched program, its rows proved over their span, and the inputs its layout takes.
@@ -99,6 +94,8 @@ fn prepare<'a, 'b: 'a>(
     let proof = analyse(&proofs, rows, (&prototypes, &shapes))?;
     let proven_args = argument_proofs(sites, spec, &proof, &span);
     let rows = Rows {
+        frames: stitched.frames,
+        facts: stitched.facts,
         decoded: proof.decoded,
         kinds: proof.kinds,
         reprs: proof.reprs,
@@ -193,13 +190,41 @@ fn argument_proofs<'a>(
     )
 }
 
-/// Plans, links and counts the body's rows (`plan_row`, `kernel_entries`, `tile`, `link`).
+/// Plans the body's rows (`plan_row`, `kernel_entries`, `tile`), then links and counts them (`place_rows`).
 fn place_rows(
     layout: &Layout,
     spec: &BodySpec,
     rows: &Rows,
     helpers: LaneHelpers,
 ) -> Result<Placed, String> {
+    let mut planned = plan_rows(layout, spec, rows, helpers)?;
+    let decoded = &rows.decoded[..];
+    let labels = row_labels(decoded);
+    let linked = link(layout, &planned, &labels)?;
+    let size = linked.code.len();
+    residuals::report_rows(layout, layout.span.region.header, decoded, &planned, size);
+    let records = planned
+        .iter_mut()
+        .flat_map(|row| std::mem::take(&mut row.owned));
+    let (exits, loops, covered) = row_counts(layout, decoded, &rows.reached);
+    let generic = generic_records(layout, decoded, &rows.reached);
+    Ok(Placed {
+        linked,
+        generic,
+        exits,
+        loops,
+        covered,
+        records: records.collect(),
+    })
+}
+
+/// The rows planned, each on its own or as a tile's kernel (`plan_singles`, `kernel_entries`).
+fn plan_rows(
+    layout: &Layout,
+    spec: &BodySpec,
+    rows: &Rows,
+    helpers: LaneHelpers,
+) -> Result<Vec<Planned>, String> {
     let decoded = &rows.decoded[..];
     let mut singles = plan_singles(
         layout,
@@ -223,29 +248,7 @@ fn place_rows(
     if helpers == LaneHelpers::Ahead {
         planned.iter_mut().try_for_each(name_process_statics)?;
     }
-    let labels = row_labels(decoded);
-    let linked = link(layout, &planned, &labels)?;
-    residuals::report_rows(
-        layout,
-        layout.span.region.header,
-        decoded,
-        &planned,
-        linked.code.len(),
-    );
-    let generic = generic_records(layout, decoded, &rows.reached);
-    let (exits, loops, covered) = row_counts(layout, decoded, &rows.reached);
-    let records = planned
-        .iter_mut()
-        .flat_map(|row| std::mem::take(&mut row.owned))
-        .collect();
-    Ok(Placed {
-        linked,
-        generic,
-        exits,
-        loops,
-        covered,
-        records,
-    })
+    Ok(planned)
 }
 
 /// The label each decoded row carries in a dumped body's row table (`link::row_map`); none unless dumping.
@@ -264,12 +267,12 @@ fn row_labels(decoded: &[Decoded]) -> Vec<String> {
 fn body_of(
     layout: &Layout,
     placed: Placed,
-    rows: &Rows,
-    (frames, facts): (Vec<InlinedCall>, Vec<GlobalFact>),
+    mut rows: Rows,
     sites: &Sites,
     spec: &BodySpec,
 ) -> Body {
     let region = layout.span.region;
+    let stable = rows.facts.into_iter().chain(held_stores(spec.known, region));
     Body {
         code: placed.linked.code,
         rows: placed.linked.rows,
@@ -277,13 +280,8 @@ fn body_of(
         exits: placed.exits,
         loops: placed.loops,
         records: placed.records,
-        frames,
-        stable: distinct(
-            facts
-                .into_iter()
-                .chain(held_stores(spec.known, region))
-                .chain(sites.callees.held_facts()),
-        ),
+        frames: rows.frames,
+        stable: distinct(stable.chain(sites.callees.held_facts())),
         atoms: held_atoms(&rows.decoded),
         holders: body_holders(layout, &rows.decoded),
         chains: held_chains(&rows.decoded),
@@ -296,10 +294,7 @@ fn body_of(
         scratch: rows.scratch,
         names_shapes: rows.decoded.iter().any(|row| row.ic.is_some()),
         number_guards: placed.linked.number_guards,
-        uses_this: quench_runtime::bytecode::activation_reads_this(
-            spec.known.program,
-            sites.function,
-        ),
+        uses_this: activation_reads_this(spec.known.program, sites.function),
         symbols: placed.linked.symbols.into(),
         entries: placed.linked.entries.into(),
         generic: placed.generic,

@@ -111,7 +111,10 @@ fn host_initialization_scopes_objects_and_validates_exceptions_before_guest_exec
     }
     host.state::<RefCell<InitializerState>>().borrow_mut().mode = Initialization::Trap;
     let error = runtime.execute(&program).unwrap_err();
-    assert_eq!(error.wasm_trap(), Some(quench_runtime::WasmTrap::Unreachable));
+    assert_eq!(
+        error.wasm_trap(),
+        Some(quench_runtime::WasmTrap::Unreachable)
+    );
     host.state::<RefCell<InitializerState>>().borrow_mut().mode =
         Initialization::Unrooted(other.rooted_value(foreign).unwrap());
     let error = runtime.execute(&program).unwrap_err();
@@ -120,20 +123,24 @@ fn host_initialization_scopes_objects_and_validates_exceptions_before_guest_exec
 }
 
 /// Runs the initializer twice and checks each run's scoped handles are released after collection.
-fn assert_successful_initializations(runtime: &mut Runtime<TestHost>, host: &TestHost, program: &ResidualProgram) {
-for _ in 0..2 {
-    runtime.execute(program).unwrap();
-    let global = runtime.global_root().unwrap();
-    let key = runtime.string_rooted("reached");
-    let result = runtime.get_property_rooted(global, key).unwrap();
-    let initialized = runtime.string_rooted("installed");
-    let object = runtime.get_property_rooted(global, initialized).unwrap();
-    runtime.collect(program).unwrap();
-    assert_eq!(runtime.rooted_value(result), runtime.rooted_value(object));
-    for root in &host.state::<RefCell<InitializerState>>().borrow().scoped {
-        assert!(!runtime.root_is_live(*root));
+fn assert_successful_initializations(
+    runtime: &mut Runtime<TestHost>,
+    host: &TestHost,
+    program: &ResidualProgram,
+) {
+    for _ in 0..2 {
+        runtime.execute(program).unwrap();
+        let global = runtime.global_root().unwrap();
+        let key = runtime.string_rooted("reached");
+        let result = runtime.get_property_rooted(global, key).unwrap();
+        let initialized = runtime.string_rooted("installed");
+        let object = runtime.get_property_rooted(global, initialized).unwrap();
+        runtime.collect(program).unwrap();
+        assert_eq!(runtime.rooted_value(result), runtime.rooted_value(object));
+        for root in &host.state::<RefCell<InitializerState>>().borrow().scoped {
+            assert!(!runtime.root_is_live(*root));
+        }
     }
-}
 }
 
 #[derive(Default)]
@@ -411,7 +418,11 @@ fn graph_host(sources: &[(&str, &str)], entries: GraphEntries) -> TestHost {
                 .find(|(candidate, source, _)| {
                     candidate == name
                         && parts
-                            == ["unspecialized", quench_runtime::STATIC_MODULE_GOAL, source.as_str()]
+                            == [
+                                "unspecialized",
+                                quench_runtime::STATIC_MODULE_GOAL,
+                                source.as_str(),
+                            ]
                 })
                 .map(|(_, _, native)| native.clone()))
         })

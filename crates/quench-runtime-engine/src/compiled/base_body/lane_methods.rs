@@ -1,6 +1,8 @@
 //! The lane-method and base-body entry points of a base body: the body's inlinable callees, its site facts and the lane method it installs.
 
 use super::*;
+use crate::compiled::entry_cell::RowEntries;
+use crate::dispatch_fast::LaneRecoverySpace;
 
 #[path = "lane_methods/data.rs"]
 mod data;
@@ -51,25 +53,21 @@ impl LaneMethod {
 /// The lane method of a base body placed as `placed`: its folded Stable facts, its entry and its calls.
 fn base_lane_method(
     mut body: Body,
-    (memory, entry, rows): (
-        CodeMemory,
-        BodyEntry,
-        Option<crate::compiled::entry_cell::RowEntries>,
-    ),
+    placed: (CodeMemory, BodyEntry, Option<RowEntries>),
     registers: u16,
     direct: Box<[DirectCallee]>,
     amortizes: bool,
     (closed, realm_bound): (bool, bool),
     invalidation: Invalidation,
 ) -> LaneMethod {
+    let (memory, entry, rows) = placed;
     LaneMethod {
         dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
         stable: base_stable(&mut body),
         invalidation,
         _code: Some(memory),
         entry,
-        recovery_space: crate::dispatch_fast::LaneRecoverySpace::inlined(&body.frames)
-            .reaching(body.scratch),
+        recovery_space: LaneRecoverySpace::inlined(&body.frames).reaching(body.scratch),
         fault_poll: base_fault_poll(&direct),
         names_shapes: body.names_shapes || !direct.is_empty(),
         exits: ExitTable::default(),
@@ -98,11 +96,7 @@ fn base_lane_method(
 fn place_base_body(
     function: u32,
     body: &Body,
-) -> Option<(
-    CodeMemory,
-    BodyEntry,
-    Option<crate::compiled::entry_cell::RowEntries>,
-)> {
+) -> Option<(CodeMemory, BodyEntry, Option<RowEntries>)> {
     let memory = super::code_heap::publishing("b-jit-body", function as usize, || {
         CodeMemory::new(&body.code)
     })?;
