@@ -3,7 +3,6 @@
 use super::*;
 
 impl Heap {
-
     /// Counts collections; a slot index names the same cell for as long as this is unchanged.
     #[inline(always)]
     pub fn collection_epoch(&self) -> u64 {
@@ -176,6 +175,4 @@ impl Heap {
     pub(crate) fn extend_folded_roots(&mut self, roots: &mut Vec<Value>) {
         self.folded.extend_roots(roots);
     }
-
 }
-

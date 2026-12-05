@@ -313,12 +313,7 @@ impl Vm {
         if store && (held || inherited || self.method_caches_may_name(atom)) {
             return None;
         }
-        let ty = self.heap.slot_type(hint.receiver, usize::from(hint.slot));
-        let dependency = (ty != Type::ANY && ty != Type::NEVER).then_some(SlotDependency {
-            shape: hint.receiver,
-            slot: hint.slot,
-            ty,
-        });
+        let (ty, dependency) = self.observed_slot_type(hint.receiver, hint.slot);
         Some(GlobalSlot {
             slot: hint.slot,
             storage_len: self.shapes.get(hint.receiver as usize)?.storage_len(),
@@ -328,6 +323,18 @@ impl Vm {
             global: globals,
             realm_offset: Self::realm_globals_offset(),
         })
+    }
+
+    /// The observed type of the global object's slot `slot` in shape `receiver`, with the code
+    /// dependency on it where that type is one code folds under (`None` for any value or none).
+    fn observed_slot_type(&self, receiver: u32, slot: u16) -> (Type, Option<SlotDependency>) {
+        let ty = self.heap.slot_type(receiver, usize::from(slot));
+        let dependency = (ty != Type::ANY && ty != Type::NEVER).then_some(SlotDependency {
+            shape: receiver,
+            slot,
+            ty,
+        });
+        (ty, dependency)
     }
 
     /// The global lexical binding `atom` of the active realm as a slot code reads live (`LexicalSlot`), where the record holds it

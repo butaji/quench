@@ -167,6 +167,4 @@ impl Heap {
             && !object.has_extras()
             && !object.is_array()
     }
-
 }
-

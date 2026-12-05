@@ -58,7 +58,6 @@ pub(super) const PARALLEL_MARK_SPLIT_THRESHOLD: usize = 16;
 pub(super) const PARALLEL_MARK_STACK_SIZE_BYTES: usize = 256 * 1024;
 pub(super) const PARALLEL_SWEEP_SLAB_BATCH_SIZE: usize = 8;
 
-
 /// The ASCII code units, one past the last (`Heap::ascii_unit_strings`).
 pub(crate) const ASCII_UNITS: usize = 0x80;
 /// The Latin-1 code units, one past the last: `Heap::ascii_unit_strings` holds a string for
@@ -79,4 +78,3 @@ pub(super) const FREED_TRIM_BYTES: usize = 16 << 20;
 pub(super) const FREED_TRIM_SHARE_MIN_BYTES: usize = 1 << 20;
 /// The share of the payload a full collection must free, as `1 / FREED_TRIM_SHARE_FRACTION`.
 pub(super) const FREED_TRIM_SHARE_FRACTION: usize = 4;
-

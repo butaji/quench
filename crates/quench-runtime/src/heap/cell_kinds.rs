@@ -57,4 +57,3 @@ cell_kinds! {
     WasmTag = "wasm_tag",
     WasmException = "wasm_exception",
 }
-

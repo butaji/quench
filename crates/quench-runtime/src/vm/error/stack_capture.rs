@@ -221,13 +221,8 @@ impl Vm {
         } else {
             frames.based + frames.lane_sites.len()
         };
-        let walk = self.walk_captured_stack(
-            &frames,
-            limit,
-            depths,
-            trim_constructor,
-            constructor_opt,
-        );
+        let walk =
+            self.walk_captured_stack(&frames, limit, depths, trim_constructor, constructor_opt);
         match capture_limit {
             Some(_) => StackData::Captured {
                 records: walk.records,

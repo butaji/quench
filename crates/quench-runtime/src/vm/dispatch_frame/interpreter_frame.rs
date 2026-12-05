@@ -93,6 +93,34 @@ impl<'a> InterpreterFrame<'a> {
             None => RowRun::Declined,
         }
     }
+
+    /// `operation` run on frame `frame`'s registers and locals and the VM's own answers, where it
+    /// decides it (`RowRun::Declined` where it does not). `pc` is the resume PC of `instruction`,
+    /// which a `Yield` takes its destination from.
+    #[inline(always)]
+    pub(in crate::vm) fn step_row(
+        vm: *mut Vm,
+        program: &'a ResidualProgram,
+        frame: usize,
+        pc: usize,
+        allow_inline_calls: bool,
+        instruction: WideInstruction,
+        operation: Operation<u64, ()>,
+    ) -> RowRun {
+        let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls);
+        let step = crate::staged::step(
+            &mut Concrete::new(std::ptr::null()),
+            &mut interpreted,
+            operation,
+        );
+        if let Some(error) = interpreted.raised.take() {
+            return RowRun::Stop(Err(error));
+        }
+        if let Some(pushed) = interpreted.pushed.take() {
+            return RowRun::Stop(Ok(pushed));
+        }
+        interpreted.run_of(vm, instruction, step)
+    }
 }
 
 impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
@@ -339,27 +367,8 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         start: u32,
         count: u16,
     ) -> Option<(u64, InterpreterFact)> {
-        let VarOwner::Frame(frame) = self.site.owner else {
-            return None;
-        };
         let value = Value::from_bits(self.read(stage, source));
-        let vm = self.vm();
-        let start = start as usize;
-        let cases = vm
-            .programs
-            .constants(vm.frames[frame].program)
-            .get(start..start + usize::from(count));
-        let Some(cases) = cases else {
-            self.raised = Some(JsError::validation(
-                "switch cases are outside program".into(),
-            ));
-            return None;
-        };
-        let index = vm.string_case_index(value, cases);
-        Some((
-            Value::integer(index as i32).to_bits(),
-            InterpreterFact::Value,
-        ))
+        self.case_index_of(value, start, count)
     }
 
     /// `RequireIteratorResult`'s object test: the VM's own check, which raises the iterator-result TypeError.

@@ -91,7 +91,13 @@ impl Heap {
     /// narrow form, else into the run widened first (`object_mut`). The caller passed the
     /// write barrier.
     #[inline(never)]
-    pub(super) fn narrow_run_set(&mut self, object: Value, vector: ValueVec, slot: usize, value: Value) {
+    pub(super) fn narrow_run_set(
+        &mut self,
+        object: Value,
+        vector: ValueVec,
+        slot: usize,
+        value: Value,
+    ) {
         assert!(
             slot < self.properties.len(vector),
             "a property store names a slot of its owner"
@@ -318,6 +324,4 @@ impl Heap {
         };
         true
     }
-
 }
-

@@ -1,5 +1,13 @@
-use super::promise::{PromiseState, ThenCapability};
 use super::property_key::PropertyKey;
+
+#[path = "disposal/async_disposal.rs"]
+mod async_disposal;
+#[path = "disposal/async_iterator.rs"]
+mod async_iterator;
+#[path = "disposal/install.rs"]
+mod install;
+#[path = "disposal/stack_ops.rs"]
+mod stack_ops;
 
 const ENTRIES: &str = "\0quench:disposable-stack:entries";
 const DISPOSED: &str = "\0quench:disposable-stack:disposed";
@@ -19,6 +27,25 @@ const DISPOSAL_AWAIT_MODE: i32 = 3;
 const DISPOSAL_ASYNC_FROM_SYNC_MODE: i32 = 4;
 const DISPOSAL_INVALID_MODE: i32 = -1;
 
+/// One resource a stack holds: what to call, the value it receives, how to call it, and whether
+/// its result is awaited.
+#[derive(Clone, Copy)]
+struct DisposalEntry {
+    callback: Value,
+    receiver: Value,
+    mode: i32,
+    await_result: bool,
+}
+
+/// A receiver check a disposal native applies, in order, before its operation.
+#[derive(Clone, Copy)]
+enum DisposalReceiver {
+    Stack,
+    Sync,
+    Async,
+    Open,
+}
+
 pub(super) const fn disposal_native_length(native: Native) -> Option<f64> {
     Some(match native {
         Native::DisposableStack | Native::AsyncDisposableStack => 0.0,
@@ -37,6 +64,43 @@ pub(super) const fn disposal_native_length(native: Native) -> Option<f64> {
         Native::DisposableStackDisposeAsync => 0.0,
         _ => return None,
     })
+}
+
+/// The receiver checks a disposal native runs, in order, before its operation.
+const fn disposal_receiver_requirements(native: Native) -> &'static [DisposalReceiver] {
+    match native {
+        Native::DisposableStack
+        | Native::AsyncDisposableStack
+        | Native::AsyncDisposableStackDisposeAsync
+        | Native::AsyncIteratorDispose
+        | Native::AsyncIteratorDisposeFulfilled
+        | Native::DisposableStackAsyncDisposalFulfilled
+        | Native::DisposableStackAsyncDisposalRejected => &[],
+        Native::AsyncDisposableStackDisposed | Native::AsyncDisposableStackMove => {
+            &[DisposalReceiver::Async]
+        }
+        Native::DisposableStackDisposed
+        | Native::DisposableStackMove
+        | Native::DisposableStackDispose => &[DisposalReceiver::Sync],
+        Native::DisposableStackDisposeAsync
+        | Native::DisposableStackDisposeWithCompletion
+        | Native::DisposableStackDisposeAsyncWithCompletion => &[DisposalReceiver::Stack],
+        Native::DisposableStackUse
+        | Native::DisposableStackAdopt
+        | Native::DisposableStackDefer => &[DisposalReceiver::Sync, DisposalReceiver::Open],
+        Native::AsyncDisposableStackUse
+        | Native::AsyncDisposableStackAdopt
+        | Native::AsyncDisposableStackDefer => &[DisposalReceiver::Async, DisposalReceiver::Open],
+        _ => &[DisposalReceiver::Open],
+    }
+}
+
+fn is_nullish(value: Value) -> bool {
+    value.is_null() || value.is_undefined()
+}
+
+fn argument_or_undefined(args: &[Value], index: usize) -> Value {
+    args.get(index).copied().unwrap_or(Value::UNDEFINED)
 }
 
 impl Vm {
@@ -82,258 +146,73 @@ impl Vm {
         self.install_async_disposable_stack(p, global, object_prototype, async_disposable_stack)
     }
 
-    fn install_sync_disposable_stack(
-        &mut self,
-        p: &ResidualProgram,
-        global: Value,
-        object_prototype: Value,
-        disposable_stack: Value,
-    ) -> Result<(), JsError> {
-        let constructor = disposable_stack;
-        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.install_sync_disposable_stack_methods(p, prototype)?;
-        self.install_builtin_to_string_tag(prototype, "DisposableStack")?;
-        self.install_sync_disposed_getter(prototype)?;
-        self.set_named(p, constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        self.set_builtin_function_name(constructor, "DisposableStack")?;
-        self.set_builtin_value_named(global, "DisposableStack", constructor)?;
-        Ok(())
-    }
-
-    fn install_sync_disposable_stack_methods(
-        &mut self,
-        p: &ResidualProgram,
-        prototype: Value,
-    ) -> Result<(), JsError> {
-        for (name, native) in [
-            ("use", Native::DisposableStackUse),
-            ("adopt", Native::DisposableStackAdopt),
-            ("defer", Native::DisposableStackDefer),
-            ("move", Native::DisposableStackMove),
-            ("dispose", Native::DisposableStackDispose),
-            ("useAsync", Native::DisposableStackUseAsync),
-            ("disposeAsync", Native::DisposableStackDisposeAsync),
-        ] {
-            self.set_builtin_named(p, prototype, name, native)?;
-        }
-        self.install_dispose_method(
-            p,
-            prototype,
-            WellKnownSymbol::Dispose,
-            Native::DisposableStackDispose,
-        )?;
-        self.install_dispose_method(
-            p,
-            prototype,
-            WellKnownSymbol::AsyncDispose,
-            Native::DisposableStackDisposeAsync,
-        )?;
-        let native_disposable_stack_dispose_with_completion =
-            self.native_value(Native::DisposableStackDisposeWithCompletion);
-        self.set_builtin_value_named(
-            prototype,
-            "\0quench:disposeWithCompletion",
-            native_disposable_stack_dispose_with_completion,
-        )?;
-        let native_disposable_stack_dispose_async_with_completion =
-            self.native_value(Native::DisposableStackDisposeAsyncWithCompletion);
-        self.set_builtin_value_named(
-            prototype,
-            "\0quench:disposeAsyncWithCompletion",
-            native_disposable_stack_dispose_async_with_completion,
-        )?;
-        Ok(())
-    }
-
-    fn install_sync_disposed_getter(&mut self, prototype: Value) -> Result<(), JsError> {
-        let disposed = self.native_value(Native::DisposableStackDisposed);
-        let disposed_atom = self.intern_atom("disposed");
-        self.set_builtin_function_name(disposed, "get disposed")?;
-        self.set_builtin_value_named(prototype, "disposed", disposed)?;
-        self.set_property_attributes(
-            prototype,
-            PropertyKey::string(disposed_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(disposed),
-                setter: None,
-            },
-        );
-        Ok(())
-    }
-
-    fn install_dispose_method(
-        &mut self,
-        p: &ResidualProgram,
-        prototype: Value,
-        well_known: WellKnownSymbol,
-        native: Native,
-    ) -> Result<(), JsError> {
-        if let Some(symbol) = self.well_known_symbols.get(well_known) {
-            let method = self.native_value(native);
-            self.set_index(p, prototype, symbol, method)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-        }
-        Ok(())
-    }
-
-    fn install_async_disposable_stack(
-        &mut self,
-        p: &ResidualProgram,
-        global: Value,
-        object_prototype: Value,
-        async_disposable_stack: Value,
-    ) -> Result<(), JsError> {
-        let constructor = async_disposable_stack;
-        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
-        self.install_async_disposable_stack_methods(p, prototype)?;
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.install_builtin_to_string_tag(prototype, "AsyncDisposableStack")?;
-        self.install_dispose_method(
-            p,
-            prototype,
-            WellKnownSymbol::AsyncDispose,
-            Native::AsyncDisposableStackDisposeAsync,
-        )?;
-        self.install_async_disposed_getter(p, prototype)?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        self.set_builtin_function_name(constructor, "AsyncDisposableStack")?;
-        self.set_builtin_value_named(global, "AsyncDisposableStack", constructor)
-    }
-
-    fn install_async_disposable_stack_methods(
-        &mut self,
-        p: &ResidualProgram,
-        prototype: Value,
-    ) -> Result<(), JsError> {
-        for (name, native) in [
-            ("use", Native::AsyncDisposableStackUse),
-            ("adopt", Native::AsyncDisposableStackAdopt),
-            ("defer", Native::AsyncDisposableStackDefer),
-            ("move", Native::AsyncDisposableStackMove),
-            ("disposeAsync", Native::AsyncDisposableStackDisposeAsync),
-        ] {
-            self.set_builtin_named(p, prototype, name, native)?;
-        }
-        Ok(())
-    }
-
-    fn install_async_disposed_getter(
-        &mut self,
-        p: &ResidualProgram,
-        prototype: Value,
-    ) -> Result<(), JsError> {
-        let disposed = self.native_value(Native::AsyncDisposableStackDisposed);
-        let disposed_atom = self.intern_atom("disposed");
-        self.set_named(p, prototype, "disposed", disposed)?;
-        self.set_property_attributes(
-            prototype,
-            PropertyKey::string(disposed_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(disposed),
-                setter: None,
-            },
-        );
-        self.set_builtin_function_name(disposed, "get disposed")?;
-        Ok(())
-    }
-
     pub(super) fn construct_disposable_stack_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
         new_target: Value,
     ) -> Result<Value, JsError> {
-        let async_stack = native == Native::AsyncDisposableStack;
+        let prototype = self.constructed_stack_prototype(p, native, new_target)?;
+        self.alloc_disposal_stack(
+            prototype,
+            Vec::new(),
+            native == Native::AsyncDisposableStack,
+        )
+    }
+
+    /// The prototype a stack built for `new_target` gets: its own, else its realm's, else the
+    /// constructor's.
+    fn constructed_stack_prototype(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        new_target: Value,
+    ) -> Result<Value, JsError> {
         let constructor = self.native_value(native);
         let prototype_atom = self.prototype_atom();
         let candidate = self.constructor_prototype_value(p, new_target)?;
-        let prototype = if self.object_data(candidate).is_some() {
-            candidate
+        if self.object_data(candidate).is_some() {
+            return Ok(candidate);
+        }
+        let realm = self
+            .heap
+            .function(new_target)
+            .map_or(self.realm.globals, |function| self.record_realm(function));
+        let constructor_name = if native == Native::AsyncDisposableStack {
+            "AsyncDisposableStack"
         } else {
-            let realm = self
-                .heap
-                .function(new_target)
-                .map_or(self.realm.globals, |function| self.record_realm(function));
-            let constructor_atom = self.intern_atom(if async_stack {
-                "AsyncDisposableStack"
-            } else {
-                "DisposableStack"
-            });
-            let realm_constructor = self.get_property(p, realm, constructor_atom)?;
-            let realm_prototype = self.get_property(p, realm_constructor, prototype_atom)?;
-            if self.object_data(realm_prototype).is_some() {
-                realm_prototype
-            } else {
-                self.own_property(constructor, prototype_atom)
-                    .unwrap_or(self.object_proto)
-            }
+            "DisposableStack"
         };
+        let constructor_atom = self.intern_atom(constructor_name);
+        let realm_constructor = self.get_property(p, realm, constructor_atom)?;
+        let realm_prototype = self.get_property(p, realm_constructor, prototype_atom)?;
+        if self.object_data(realm_prototype).is_some() {
+            return Ok(realm_prototype);
+        }
+        Ok(self
+            .own_property(constructor, prototype_atom)
+            .unwrap_or(self.object_proto))
+    }
+
+    /// A stack object holding `entries`, not disposed, marked async or sync.
+    fn alloc_disposal_stack(
+        &mut self,
+        prototype: Value,
+        entries: impl Into<crate::heap::ArrayElements>,
+        async_stack: bool,
+    ) -> Result<Value, JsError> {
         let stack = self.heap.alloc_object(Self::empty_object(prototype));
         let root = self.heap.root(stack);
         let entries = self.heap.alloc_array(crate::heap::ArrayObject::new(
             Self::empty_object(self.array_proto),
-            vec![],
+            entries,
         ));
         let entries_atom = self.intern_atom(ENTRIES);
         let disposed_atom = self.intern_atom(DISPOSED);
         self.set_property(stack, entries_atom, entries)?;
         self.set_property(stack, disposed_atom, Value::FALSE)?;
         let async_atom = self.intern_atom(ASYNC_STACK);
-        self.set_property(
-            stack,
-            async_atom,
-            if async_stack {
-                Value::TRUE
-            } else {
-                Value::FALSE
-            },
-        )?;
+        self.set_property(stack, async_atom, Value::boolean(async_stack))?;
         self.heap.release_root(root);
         Ok(stack)
     }
@@ -345,161 +224,117 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if native == Native::DisposableStack {
-            return Err(JsError("DisposableStack constructor requires new".into()));
+        self.require_disposal_receiver(p, native, this)?;
+        if let Some(value) = self.call_stack_query_native(p, native, this)? {
+            return Ok(value);
         }
-        if native == Native::AsyncDisposableStack {
-            return Err(JsError(
-                "AsyncDisposableStack constructor requires new".into(),
-            ));
+        if let Some(value) = self.call_stack_entry_native(p, native, this, args)? {
+            return Ok(value);
         }
-        if native == Native::AsyncDisposableStackDisposed {
-            self.require_async_stack(p, this)?;
-            return self.stack_disposed(this);
+        if let Some(value) = self.call_disposal_dispose_native(p, native, this, args)? {
+            return Ok(value);
         }
-        if native == Native::DisposableStackDisposed {
-            self.require_stack(p, this)?;
-            self.require_sync_stack(p, this)?;
-            return self.stack_disposed(this);
+        Err(JsError("invalid disposal native".into()))
+    }
+
+    fn require_disposal_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+    ) -> Result<(), JsError> {
+        for receiver in disposal_receiver_requirements(native) {
+            self.require_receiver(p, this, *receiver)?;
         }
-        if native == Native::AsyncIteratorDispose {
-            return self.async_iterator_dispose(p, this);
-        }
-        if native == Native::AsyncIteratorDisposeFulfilled {
-            return Ok(Value::UNDEFINED);
-        }
-        if matches!(
-            native,
-            Native::AsyncDisposableStackUse
-                | Native::AsyncDisposableStackAdopt
-                | Native::AsyncDisposableStackDefer
-                | Native::AsyncDisposableStackMove
-        ) {
-            self.require_async_stack(p, this)?;
-        }
-        if native == Native::AsyncDisposableStackDisposeAsync {
-            return self.stack_dispose_async_native(p, this);
-        }
-        if native == Native::AsyncDisposableStackMove {
-            return self.stack_move(p, this, true);
-        }
-        if native == Native::DisposableStackMove {
-            self.require_sync_stack(p, this)?;
-            return self.stack_move(p, this, false);
-        }
-        if native == Native::AsyncDisposableStackUse {
-            self.require_open_stack(p, this)?;
-            return self.stack_use_async(p, this, args);
-        }
-        if native == Native::AsyncDisposableStackAdopt {
-            self.require_open_stack(p, this)?;
-            return self.stack_adopt(p, this, args, true);
-        }
-        if native == Native::AsyncDisposableStackDefer {
-            self.require_open_stack(p, this)?;
-            return self.stack_defer(p, this, args, true);
-        }
-        if native == Native::DisposableStackDispose {
-            self.require_sync_stack(p, this)?;
-            return self.stack_dispose(p, this);
-        }
-        if native == Native::DisposableStackDisposeAsync {
-            self.require_stack(p, this)?;
-            return self.stack_dispose_async(p, this);
-        }
-        if native == Native::DisposableStackDisposeWithCompletion {
-            self.require_stack(p, this)?;
-            let completion = args.first().copied().unwrap_or(Value::UNDEFINED);
-            return self.stack_dispose_with_completion(p, this, completion);
-        }
-        if native == Native::DisposableStackDisposeAsyncWithCompletion {
-            self.require_stack(p, this)?;
-            let completion = args.first().copied().unwrap_or(Value::UNDEFINED);
-            return self.stack_dispose_async_with_completion(p, this, completion);
-        }
-        if matches!(
-            native,
-            Native::DisposableStackAsyncDisposalFulfilled
-                | Native::DisposableStackAsyncDisposalRejected
-        ) {
-            let state = self.active_native_env().unwrap_or(Value::UNDEFINED);
-            if native == Native::DisposableStackAsyncDisposalRejected {
-                let reason = args.first().copied().unwrap_or(Value::UNDEFINED);
-                self.add_async_disposal_error(p, state, reason)?;
-            }
-            return self.continue_async_disposal(p, state);
-        }
-        if matches!(
-            native,
-            Native::DisposableStackUse
-                | Native::DisposableStackAdopt
-                | Native::DisposableStackDefer
-        ) {
-            self.require_sync_stack(p, this)?;
-        }
-        self.require_open_stack(p, this)?;
-        match native {
-            Native::DisposableStackUse => self.stack_use(p, this, args),
-            Native::DisposableStackUseAsync => self.stack_use_async(p, this, args),
-            Native::DisposableStackAdopt => self.stack_adopt(p, this, args, false),
-            Native::DisposableStackDefer => self.stack_defer(p, this, args, false),
-            _ => Err(JsError("invalid disposal native".into())),
+        Ok(())
+    }
+
+    fn require_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        stack: Value,
+        receiver: DisposalReceiver,
+    ) -> Result<(), JsError> {
+        match receiver {
+            DisposalReceiver::Stack => self.require_stack(p, stack),
+            DisposalReceiver::Sync => self.require_sync_stack(p, stack),
+            DisposalReceiver::Async => self.require_async_stack(p, stack),
+            DisposalReceiver::Open => self.require_open_stack(p, stack),
         }
     }
 
-    fn async_iterator_dispose(
+    fn call_stack_query_native(
         &mut self,
         p: &ResidualProgram,
-        receiver: Value,
-    ) -> Result<Value, JsError> {
-        let return_atom = self.intern_atom("return");
-        let method = match self.get_property(p, receiver, return_atom) {
-            Ok(method) => method,
-            Err(error) => {
-                let reason = self.thrown_value_for(p, error);
-                let promise = self.with_call_roots([reason], |vm| vm.promise_object())?;
-                self.promise_settle(p, promise, PromiseState::Rejected, reason)?;
-                return Ok(promise);
+        native: Native,
+        this: Value,
+    ) -> Result<Option<Value>, JsError> {
+        let value = match native {
+            Native::DisposableStack => {
+                return Err(JsError("DisposableStack constructor requires new".into()));
             }
+            Native::AsyncDisposableStack => {
+                return Err(JsError(
+                    "AsyncDisposableStack constructor requires new".into(),
+                ));
+            }
+            Native::AsyncDisposableStackDisposed | Native::DisposableStackDisposed => {
+                self.stack_disposed(this)?
+            }
+            Native::AsyncIteratorDispose => self.async_iterator_dispose(p, this)?,
+            Native::AsyncIteratorDisposeFulfilled => Value::UNDEFINED,
+            _ => return Ok(None),
         };
-        if method.is_undefined() || method.is_null() {
-            let promise = self.promise_object()?;
-            self.promise_settle(p, promise, PromiseState::Fulfilled, Value::UNDEFINED)?;
-            return Ok(promise);
+        Ok(Some(value))
+    }
+
+    fn call_stack_entry_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Option<Value>, JsError> {
+        match native {
+            Native::AsyncDisposableStackUse | Native::DisposableStackUseAsync => {
+                self.stack_use_async(p, this, args).map(Some)
+            }
+            Native::DisposableStackUse => self.stack_use(p, this, args).map(Some),
+            Native::AsyncDisposableStackAdopt => self.stack_adopt(p, this, args, true).map(Some),
+            Native::DisposableStackAdopt => self.stack_adopt(p, this, args, false).map(Some),
+            Native::AsyncDisposableStackDefer => self.stack_defer(p, this, args, true).map(Some),
+            Native::DisposableStackDefer => self.stack_defer(p, this, args, false).map(Some),
+            Native::AsyncDisposableStackMove => self.stack_move(p, this, true).map(Some),
+            Native::DisposableStackMove => self.stack_move(p, this, false).map(Some),
+            _ => Ok(None),
         }
-        if !self.is_function(method) {
-            let error = self.type_error(p, "AsyncIterator return is not callable".into());
-            let reason = self.thrown_value_for(p, error);
-            let promise = self.with_call_roots([reason], |vm| vm.promise_object())?;
-            self.promise_settle(p, promise, PromiseState::Rejected, reason)?;
-            return Ok(promise);
+    }
+
+    fn call_disposal_dispose_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Option<Value>, JsError> {
+        match native {
+            Native::AsyncDisposableStackDisposeAsync => {
+                self.stack_dispose_async_native(p, this).map(Some)
+            }
+            Native::DisposableStackDispose => self.stack_dispose(p, this).map(Some),
+            Native::DisposableStackDisposeAsync => self.stack_dispose_async(p, this).map(Some),
+            Native::DisposableStackDisposeWithCompletion => self
+                .stack_dispose_with_completion(p, this, argument_or_undefined(args, 0))
+                .map(Some),
+            Native::DisposableStackDisposeAsyncWithCompletion => self
+                .stack_dispose_async_with_completion(p, this, argument_or_undefined(args, 0))
+                .map(Some),
+            Native::DisposableStackAsyncDisposalFulfilled
+            | Native::DisposableStackAsyncDisposalRejected => {
+                self.async_disposal_settled(p, native, args).map(Some)
+            }
+            _ => Ok(None),
         }
-        let result = match self.call_value(p, method, receiver, &[]) {
-            Ok(result) => result,
-            Err(error) => {
-                let reason = self.thrown_value_for(p, error);
-                let promise = self.with_call_roots([reason], |vm| vm.promise_object())?;
-                self.promise_settle(p, promise, PromiseState::Rejected, reason)?;
-                return Ok(promise);
-            }
-        };
-        let awaited = match self.promise_for_value(p, result) {
-            Ok(promise) => promise,
-            Err(error) => {
-                let reason = self.thrown_value_for(p, error);
-                let promise = self.with_call_roots([reason], |vm| vm.promise_object())?;
-                self.promise_settle(p, promise, PromiseState::Rejected, reason)?;
-                return Ok(promise);
-            }
-        };
-        let native_async_iterator_dispose_fulfilled =
-            self.native_value(Native::AsyncIteratorDisposeFulfilled);
-        self.promise_then(
-            p,
-            awaited,
-            native_async_iterator_dispose_fulfilled,
-            Value::UNDEFINED,
-        )
     }
 
     fn require_stack(&mut self, p: &ResidualProgram, stack: Value) -> Result<(), JsError> {
@@ -565,476 +400,56 @@ impl Vm {
             .map_or(Value::FALSE, |_| Value::TRUE))
     }
 
-    fn stack_move(
-        &mut self,
-        p: &ResidualProgram,
-        stack: Value,
-        async_stack: bool,
-    ) -> Result<Value, JsError> {
-        self.require_open_stack(p, stack)?;
-        let entries = self.stack_entries(stack)?;
-        let Some(elements) = self.heap.array_elements_mut(entries) else {
-            return Err(JsError("DisposableStack entries are invalid".into()));
-        };
-        let moved = std::mem::take(elements);
-        let disposed_atom = self.intern_atom(DISPOSED);
-        self.set_property(stack, disposed_atom, Value::TRUE)?;
-        let constructor = self.native_value(if async_stack {
-            Native::AsyncDisposableStack
-        } else {
-            Native::DisposableStack
-        });
-        let prototype_atom = self.prototype_atom();
-        let prototype = self
-            .own_property(constructor, prototype_atom)
-            .unwrap_or(self.object_proto);
-        let moved_stack = self.heap.alloc_object(Self::empty_object(prototype));
-        let root = self.heap.root(moved_stack);
-        let entries = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
-            moved,
-        ));
-        let entries_atom = self.intern_atom(ENTRIES);
-        self.set_property(moved_stack, entries_atom, entries)?;
-        self.set_property(moved_stack, disposed_atom, Value::FALSE)?;
-        let async_atom = self.intern_atom(ASYNC_STACK);
-        self.set_property(
-            moved_stack,
-            async_atom,
-            if async_stack {
-                Value::TRUE
-            } else {
-                Value::FALSE
-            },
-        )?;
-        self.heap.release_root(root);
-        Ok(moved_stack)
-    }
-
-    fn stack_use(
-        &mut self,
-        p: &ResidualProgram,
-        stack: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if is_nullish(value) {
-            return Ok(value);
-        }
-        if !self.is_object_like(value) {
-            return Err(self.type_error(p, "using value is not an object".into()));
-        }
-        let symbol = self
-            .well_known_symbols
-            .get(WellKnownSymbol::Dispose)
-            .ok_or_else(|| JsError("Symbol.dispose is unavailable".into()))?;
-        let callback = self.get_index(p, value, symbol)?;
-        if !self.is_function(callback) {
-            return Err(self.type_error(p, "dispose method is not callable".into()));
-        }
-        self.push_stack_entry(stack, callback, value, DISPOSAL_USE_MODE, false)?;
-        Ok(value)
-    }
-
-    fn stack_use_async(
-        &mut self,
-        p: &ResidualProgram,
-        stack: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if is_nullish(value) {
-            self.push_stack_entry(
-                stack,
-                Value::UNDEFINED,
-                Value::UNDEFINED,
-                DISPOSAL_AWAIT_MODE,
-                true,
-            )?;
-            return Ok(value);
-        }
-        if !self.is_object_like(value) {
-            return Err(self.type_error(p, "await using value is not an object".into()));
-        }
-        let async_symbol = self
-            .well_known_symbols
-            .get(WellKnownSymbol::AsyncDispose)
-            .ok_or_else(|| JsError("Symbol.asyncDispose is unavailable".into()))?;
-        let dispose_symbol = self
-            .well_known_symbols
-            .get(WellKnownSymbol::Dispose)
-            .ok_or_else(|| JsError("Symbol.dispose is unavailable".into()))?;
-        let callback = self.get_index(p, value, async_symbol)?;
-        let (callback, mode) = if is_nullish(callback) {
-            (
-                self.get_index(p, value, dispose_symbol)?,
-                DISPOSAL_ASYNC_FROM_SYNC_MODE,
-            )
-        } else {
-            (callback, DISPOSAL_USE_MODE)
-        };
-        if !self.is_function(callback) {
-            return Err(self.type_error(p, "async dispose method is not callable".into()));
-        }
-        self.push_stack_entry(stack, callback, value, mode, true)?;
-        Ok(value)
-    }
-
-    fn stack_adopt(
-        &mut self,
-        p: &ResidualProgram,
-        stack: Value,
-        args: &[Value],
-        await_result: bool,
-    ) -> Result<Value, JsError> {
-        let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let callback = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        if !self.is_function(callback) {
-            return Err(self.type_error(p, "DisposableStack.adopt callback is not callable".into()));
-        }
-        self.push_stack_entry(stack, callback, value, DISPOSAL_ADOPT_MODE, await_result)?;
-        Ok(value)
-    }
-
-    fn stack_defer(
-        &mut self,
-        p: &ResidualProgram,
-        stack: Value,
-        args: &[Value],
-        await_result: bool,
-    ) -> Result<Value, JsError> {
-        let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if !self.is_function(callback) {
-            return Err(self.type_error(p, "DisposableStack.defer callback is not callable".into()));
-        }
-        self.push_stack_entry(
-            stack,
-            callback,
-            Value::UNDEFINED,
-            DISPOSAL_DEFER_MODE,
-            await_result,
-        )?;
-        Ok(Value::UNDEFINED)
-    }
-
-    fn push_stack_entry(
-        &mut self,
-        stack: Value,
-        callback: Value,
-        value: Value,
-        mode: i32,
-        await_result: bool,
-    ) -> Result<(), JsError> {
-        let entries = self.stack_entries(stack)?;
-        let entry = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
-            vec![
-                callback,
-                value,
-                Value::integer(mode),
-                if await_result {
-                    Value::TRUE
-                } else {
-                    Value::FALSE
-                },
-            ],
-        ));
-        let Some(elements) = self.heap.array_elements_mut(entries) else {
-            return Err(JsError("DisposableStack entries are invalid".into()));
-        };
-        let mut values = elements.to_vec();
-        values.push(entry);
-        *elements = values.into();
-        Ok(())
-    }
-
-    fn stack_dispose(&mut self, p: &ResidualProgram, stack: Value) -> Result<Value, JsError> {
-        self.stack_dispose_resources(p, stack, None)
-    }
-
-    fn stack_dispose_with_completion(
-        &mut self,
-        p: &ResidualProgram,
-        stack: Value,
-        completion: Value,
-    ) -> Result<Value, JsError> {
-        self.stack_dispose_resources(p, stack, Some(completion))
-    }
-
-    fn stack_dispose_resources(
-        &mut self,
-        p: &ResidualProgram,
-        stack: Value,
-        mut completion: Option<Value>,
-    ) -> Result<Value, JsError> {
-        let disposed_atom = self.intern_atom(DISPOSED);
-        if self.truthy(
-            self.own_property(stack, disposed_atom)
-                .unwrap_or(Value::FALSE),
-        ) {
-            return completion.map_or(Ok(Value::UNDEFINED), |value| {
-                Err(JsError::thrown(value, "Error".into()))
-            });
-        }
-        self.set_property(stack, disposed_atom, Value::TRUE)?;
-        let entries = self.stack_entries(stack)?;
-        let Some(elements) = self.heap.array_elements_mut(entries) else {
-            return Err(JsError("DisposableStack entries are invalid".into()));
-        };
-        let values = std::mem::take(elements);
-        for entry in values.iter().rev() {
-            let Some(elements) = self.heap.array_elements(entry) else {
-                continue;
-            };
-            let callback = elements
+    /// The entry of a disposal resource object, `None` when it is not one.
+    fn disposal_entry(&self, entry: Value) -> Option<DisposalEntry> {
+        let elements = self.heap.array_elements(entry)?;
+        Some(DisposalEntry {
+            callback: elements
                 .get(DISPOSAL_ENTRY_CALLBACK_SLOT)
-                .unwrap_or(Value::UNDEFINED);
-            let value = elements
+                .unwrap_or(Value::UNDEFINED),
+            receiver: elements
                 .get(DISPOSAL_ENTRY_RECEIVER_SLOT)
-                .unwrap_or(Value::UNDEFINED);
-            let mode = elements
+                .unwrap_or(Value::UNDEFINED),
+            mode: elements
                 .get(DISPOSAL_ENTRY_MODE_SLOT)
                 .and_then(|value| value.as_int())
-                .unwrap_or(DISPOSAL_INVALID_MODE);
-            let result = match mode {
-                DISPOSAL_USE_MODE => self.call_value(p, callback, value, &[]),
-                DISPOSAL_ADOPT_MODE => self.call_value(p, callback, Value::UNDEFINED, &[value]),
-                DISPOSAL_DEFER_MODE => self.call_value(p, callback, Value::UNDEFINED, &[]),
-                _ => return Err(JsError("DisposableStack entry mode is invalid".into())),
-            };
-            if let Err(error) = result {
-                let error = self.thrown_value_for(p, error);
-                completion = Some(match completion {
-                    Some(suppressed) => self.construct_error_native(
-                        p,
-                        Native::SuppressedError,
-                        &[error, suppressed],
-                    )?,
-                    None => error,
-                });
-            }
-        }
-        completion.map_or(Ok(Value::UNDEFINED), |value| {
-            Err(JsError::thrown(value, "Error".into()))
+                .unwrap_or(DISPOSAL_INVALID_MODE),
+            await_result: elements
+                .get(DISPOSAL_ENTRY_AWAIT_RESULT_SLOT)
+                .is_some_and(|value| self.truthy(value)),
         })
     }
 
-    fn stack_dispose_async(&mut self, p: &ResidualProgram, stack: Value) -> Result<Value, JsError> {
-        self.begin_async_disposal(p, stack, Value::DELETED)
-    }
-
-    fn stack_dispose_async_native(
+    /// Calls a sync resource. The outer error is an invalid entry, which aborts disposal; the inner
+    /// one is what the call throws, which becomes the completion.
+    fn call_sync_disposal_entry(
         &mut self,
         p: &ResidualProgram,
-        stack: Value,
-    ) -> Result<Value, JsError> {
-        if let Err(error) = self.require_async_stack(p, stack) {
-            let reason = self.thrown_value_for(p, error);
-            let promise = self.with_call_roots([reason], |vm| vm.promise_object())?;
-            self.promise_settle(p, promise, PromiseState::Rejected, reason)?;
-            return Ok(promise);
-        }
-        self.stack_dispose_async(p, stack)
-    }
-
-    fn stack_dispose_async_with_completion(
-        &mut self,
-        p: &ResidualProgram,
-        stack: Value,
-        completion: Value,
-    ) -> Result<Value, JsError> {
-        self.begin_async_disposal(p, stack, completion)
-    }
-
-    fn begin_async_disposal(
-        &mut self,
-        p: &ResidualProgram,
-        stack: Value,
-        completion: Value,
-    ) -> Result<Value, JsError> {
-        let disposed_atom = self.intern_atom(DISPOSED);
-        if self.truthy(
-            self.own_property(stack, disposed_atom)
-                .unwrap_or(Value::FALSE),
-        ) {
-            return self.disposal_result_promise(p, completion);
-        }
-        self.set_property(stack, disposed_atom, Value::TRUE)?;
-        let entries = self.stack_entries(stack)?;
-        let Some(elements) = self.heap.array_elements_mut(entries) else {
-            return Err(JsError("DisposableStack entries are invalid".into()));
-        };
-        let values = std::mem::take(elements);
-        let resource_count = values.len();
-        let resources = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
-            values,
-        ));
-        let result = self.with_call_roots([resources], |vm| vm.promise_object())?;
-        let state = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_proto),
-            vec![
-                resources,
-                Value::number(resource_count as f64),
-                completion,
-                result,
-            ],
-        ));
-        self.continue_async_disposal(p, state)?;
-        Ok(result)
-    }
-
-    fn async_disposal_state_value(&self, state: Value, slot: usize) -> Value {
-        self.heap
-            .array_elements(state)
-            .and_then(|elements| elements.get(slot))
-            .unwrap_or(Value::UNDEFINED)
-    }
-
-    fn set_async_disposal_state_value(&mut self, state: Value, slot: usize, value: Value) {
-        if let Some(elements) = self.heap.array_elements_mut(state) {
-            let mut updated = elements.to_vec();
-            updated[slot] = value;
-            *elements = updated.into();
-        }
-    }
-
-    fn add_async_disposal_error(
-        &mut self,
-        p: &ResidualProgram,
-        state: Value,
-        error: Value,
-    ) -> Result<(), JsError> {
-        let completion = self.async_disposal_state_value(state, ASYNC_DISPOSAL_COMPLETION_SLOT);
-        let completion = if completion.is_deleted() {
-            error
-        } else {
-            self.construct_error_native(p, Native::SuppressedError, &[error, completion])?
-        };
-        self.set_async_disposal_state_value(state, ASYNC_DISPOSAL_COMPLETION_SLOT, completion);
-        Ok(())
-    }
-
-    fn continue_async_disposal(
-        &mut self,
-        p: &ResidualProgram,
-        state: Value,
-    ) -> Result<Value, JsError> {
-        let state_root = self.heap.root(state);
-        let result = (|| {
-            let state = self
-                .heap
-                .root_value(state_root)
-                .expect("rooted async disposal state remains live");
-            loop {
-                let cursor =
-                    self.async_disposal_state_value(state, ASYNC_DISPOSAL_CURSOR_SLOT)
-                        .as_number()
-                        .expect("async disposal cursor is numeric") as usize;
-                if cursor == 0 {
-                    let completion =
-                        self.async_disposal_state_value(state, ASYNC_DISPOSAL_COMPLETION_SLOT);
-                    let result = self.async_disposal_state_value(state, ASYNC_DISPOSAL_RESULT_SLOT);
-                    if completion.is_deleted() {
-                        self.promise_settle(p, result, PromiseState::Fulfilled, Value::UNDEFINED)?;
-                    } else {
-                        self.promise_settle(p, result, PromiseState::Rejected, completion)?;
-                    }
-                    return Ok(Value::UNDEFINED);
-                }
-
-                let cursor = cursor - 1;
-                self.set_async_disposal_state_value(
-                    state,
-                    ASYNC_DISPOSAL_CURSOR_SLOT,
-                    Value::number(cursor as f64),
-                );
-                let resources = self.async_disposal_state_value(state, ASYNC_DISPOSAL_ENTRIES_SLOT);
-                let Some(resource_elements) = self.heap.array_elements(resources) else {
-                    return Err(JsError("DisposableStack entries are invalid".into()));
-                };
-                let entry = resource_elements.get(cursor).expect("resource entry");
-                let Some(elements) = self.heap.array_elements(entry) else {
-                    continue;
-                };
-                let callback = elements
-                    .get(DISPOSAL_ENTRY_CALLBACK_SLOT)
-                    .unwrap_or(Value::UNDEFINED);
-                let value = elements
-                    .get(DISPOSAL_ENTRY_RECEIVER_SLOT)
-                    .unwrap_or(Value::UNDEFINED);
-                let mode = elements
-                    .get(DISPOSAL_ENTRY_MODE_SLOT)
-                    .and_then(|value| value.as_int())
-                    .unwrap_or(DISPOSAL_INVALID_MODE);
-                let await_result = elements
-                    .get(DISPOSAL_ENTRY_AWAIT_RESULT_SLOT)
-                    .is_some_and(|value| self.truthy(value));
-                let result = match mode {
-                    DISPOSAL_USE_MODE => self.call_value(p, callback, value, &[]),
-                    DISPOSAL_ASYNC_FROM_SYNC_MODE => {
-                        let completion = match self.call_value(p, callback, value, &[]) {
-                            Ok(_) => Value::DELETED,
-                            Err(error) => self.thrown_value_for(p, error),
-                        };
-                        self.disposal_result_promise(p, completion)
-                    }
-                    DISPOSAL_ADOPT_MODE => self.call_value(p, callback, Value::UNDEFINED, &[value]),
-                    DISPOSAL_DEFER_MODE => self.call_value(p, callback, Value::UNDEFINED, &[]),
-                    DISPOSAL_AWAIT_MODE => Ok(Value::UNDEFINED),
-                    _ => return Err(JsError("DisposableStack entry mode is invalid".into())),
-                };
-                match result {
-                    Err(error) => {
-                        let error = self.thrown_value_for(p, error);
-                        self.add_async_disposal_error(p, state, error)?;
-                    }
-                    Ok(value) if await_result => {
-                        let promise = self.promise_for_value(p, value)?;
-                        let natives = [
-                            Native::DisposableStackAsyncDisposalFulfilled,
-                            Native::DisposableStackAsyncDisposalRejected,
-                        ];
-                        self.then_with_natives(
-                            p,
-                            promise,
-                            natives,
-                            state,
-                            ThenCapability::Species,
-                        )?;
-                        return Ok(Value::UNDEFINED);
-                    }
-                    Ok(_) => {}
-                }
+        entry: DisposalEntry,
+    ) -> Result<Result<Value, JsError>, JsError> {
+        let outcome = match entry.mode {
+            DISPOSAL_USE_MODE => self.call_value(p, entry.callback, entry.receiver, &[]),
+            DISPOSAL_ADOPT_MODE => {
+                self.call_value(p, entry.callback, Value::UNDEFINED, &[entry.receiver])
             }
-        })();
-        self.heap.release_root(state_root);
-        result
+            DISPOSAL_DEFER_MODE => self.call_value(p, entry.callback, Value::UNDEFINED, &[]),
+            _ => return Err(JsError("DisposableStack entry mode is invalid".into())),
+        };
+        Ok(outcome)
     }
 
-    fn disposal_result_promise(
+    /// The completion `error` leaves behind: it suppresses the one `prior` holds, if any.
+    fn suppress_disposal_error(
         &mut self,
         p: &ResidualProgram,
-        completion: Value,
+        error: Value,
+        prior: Option<Value>,
     ) -> Result<Value, JsError> {
-        let promise = self.with_call_roots([completion], |vm| vm.promise_object())?;
-        let (state, value) = if completion.is_deleted() {
-            (PromiseState::Fulfilled, Value::UNDEFINED)
-        } else {
-            (PromiseState::Rejected, completion)
-        };
-        self.promise_settle(p, promise, state, value)?;
-        Ok(promise)
+        match prior {
+            Some(suppressed) => {
+                self.construct_error_native(p, Native::SuppressedError, &[error, suppressed])
+            }
+            None => Ok(error),
+        }
     }
-
-    fn stack_entries(&mut self, stack: Value) -> Result<Value, JsError> {
-        let atom = self.intern_atom(ENTRIES);
-        self.own_property(stack, atom)
-            .filter(|value| self.heap.array(*value).is_some())
-            .ok_or_else(|| JsError("DisposableStack entries are invalid".into()))
-    }
-}
-
-fn is_nullish(value: Value) -> bool {
-    value.is_null() || value.is_undefined()
 }

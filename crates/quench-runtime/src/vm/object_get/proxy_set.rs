@@ -1,6 +1,7 @@
 //! A Proxy's `[[Set]]` (ECMA-262 10.5.9): what a strict store raises when the `set` trap
 //! returns a falsish value.
 
+use super::super::object_descriptors::PropertyDescriptorRecord;
 use super::super::*;
 use super::PropertyKey;
 
@@ -60,6 +61,18 @@ impl Vm {
         if descriptor.configurable == Some(true) {
             return Ok(());
         }
+        self.check_store_against_fixed_descriptor(p, descriptor, value)
+    }
+
+    /// The `TypeError` a truthy `set` trap result raises against the non-configurable own
+    /// `descriptor` of the target (ECMA-262 10.5.9 steps 12 to 14): a read-only data property
+    /// holding another value, or an accessor without a setter.
+    fn check_store_against_fixed_descriptor(
+        &mut self,
+        p: &ResidualProgram,
+        descriptor: PropertyDescriptorRecord,
+        value: Value,
+    ) -> Result<(), JsError> {
         let is_data = descriptor.has_data_fields();
         if is_data
             && descriptor.writable != Some(true)

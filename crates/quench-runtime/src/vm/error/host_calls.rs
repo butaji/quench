@@ -114,7 +114,9 @@ impl Vm {
         source: &str,
     ) -> Result<Option<super::super::program_store::ProgramId>, JsError> {
         let parts = kind.native_parts(self.specialization_part(), parameters, source);
-        let native = match self.resolve_native_program(crate::compile::DYNAMIC_FUNCTION_SOURCE_NAME, &parts) {
+        let native = match self
+            .resolve_native_program(crate::compile::DYNAMIC_FUNCTION_SOURCE_NAME, &parts)
+        {
             Ok(native) => native,
             Err(crate::NativeSourceError::Syntax(message)) => {
                 return Err(self

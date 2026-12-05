@@ -131,6 +131,16 @@ impl Vm {
             remakes,
             watch,
         };
+        self.place_getter_hint(owned, hint, limit)
+    }
+
+    /// Stores `hint` in the getter hint `owned` of its record, else as a new getter hint below `limit`.
+    fn place_getter_hint(
+        &mut self,
+        owned: Option<u16>,
+        hint: GetterHint,
+        limit: u16,
+    ) -> Option<u16> {
         if let Some(index) = owned {
             self.holder_hints.getter[usize::from(index)] = hint;
             return Some(index);

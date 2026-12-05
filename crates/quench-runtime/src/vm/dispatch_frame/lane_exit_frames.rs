@@ -194,45 +194,38 @@ impl Vm {
             &mut executing,
             true,
         );
-        if let Some(outcome) = self.lane_stop_outcome(
-            p,
-            frame,
-            cursor,
-            pc,
-            running,
-            &executing,
-            pending_calls.as_slice(),
-        ) {
-            return Ok(outcome);
-        }
-        self.frames[running].pc = pc;
-        let raised = self.lane_completion.take_raised();
-        self.run_frames_after_lane_exit(p, running, pending_calls, LaneExit { executing, raised })
+        self.finish_lane_run(p, frame, cursor, pc, running, executing, pending_calls)
     }
 
-    /// The outcome of a lane run that stopped at `pc` in frame `running`, where the stop is the frame
-    /// `frame`'s own with no call pending and the instruction there is one the general loop's step would end
-    /// its run at (`stop_outcome_in_lane`). `None` leaves the stop to the general loop.
-    fn lane_stop_outcome(
+    /// The outcome of the lane run that stopped at `pc` in frame `running`, with `executing` the program it
+    /// ran in: the stop's own outcome where the general loop's step there would end the run, with the frame
+    /// `frame` the only one run and no call pending (`stop_outcome_in_lane`), else the general loop finishes
+    /// the frames the lane left.
+    fn finish_lane_run(
         &mut self,
         p: &ResidualProgram,
         frame: usize,
         cursor: &GeneralCodeCursor,
         pc: usize,
         running: usize,
-        executing: &ExecutingProgram,
-        pending_calls: &[PendingGeneralCall],
-    ) -> Option<FrameOutcome> {
+        executing: ExecutingProgram,
+        pending_calls: &mut Vec<PendingGeneralCall>,
+    ) -> Result<FrameOutcome, JsError> {
         let body = p.function(cursor.function as usize);
         let stops_here = running == frame
             && pending_calls.is_empty()
             && executing.id == cursor.program
             && !self.lane_completion.is_raised()
             && pc < body.code.len();
-        if !stops_here {
-            return None;
+        if stops_here
+            && let Some(outcome) =
+                self.stop_outcome_in_lane(p, frame, cursor.instruction(pc), pc, body.is_async)
+        {
+            return Ok(outcome);
         }
-        self.stop_outcome_in_lane(p, frame, cursor.instruction(pc), pc, body.is_async)
+        self.frames[running].pc = pc;
+        let raised = self.lane_completion.take_raised();
+        self.run_frames_after_lane_exit(p, running, pending_calls, LaneExit { executing, raised })
     }
 
     /// The outcome of frame `frame`, whose lane run stopped in it at `instruction` at `pc`

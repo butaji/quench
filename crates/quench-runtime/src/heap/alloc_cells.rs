@@ -135,7 +135,12 @@ impl Heap {
     /// The aggregate profile's counts for a record allocated without a cell, as `alloc_cell`
     /// counts a cell: its kind, its variant name, and the bytes it owns beyond its slot.
     #[cfg(feature = "profile-aggregate")]
-    pub(super) fn profile_record_allocation(&mut self, kind: CellKind, variant: &'static str, bytes: usize) {
+    pub(super) fn profile_record_allocation(
+        &mut self,
+        kind: CellKind,
+        variant: &'static str,
+        bytes: usize,
+    ) {
         self.gc_profile.allocated_kinds[kind as usize] += 1;
         *self.allocated_variants.entry(variant).or_default() += 1;
         self.gc_profile.allocated_payload_bytes[kind as usize] += bytes as u64;
@@ -302,4 +307,3 @@ impl Heap {
         Value::heap(index as u32)
     }
 }
-

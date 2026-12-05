@@ -50,8 +50,12 @@ impl Heap {
     }
 
     /// Marks a Wasm GC object and traces the references its payload holds.
-    pub(super) fn mark_wasm_gc<R>(&mut self, value: Value, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
-    where
+    pub(super) fn mark_wasm_gc<R>(
+        &mut self,
+        value: Value,
+        record_id: RecordId,
+        ctx: &mut MarkCtx<'_, '_, R>,
+    ) where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
         // The payload holds the references the object keeps: marking it pushes them.
@@ -70,8 +74,12 @@ impl Heap {
     }
 
     /// Marks a symbol, which holds no edges, and tells the ephemerons it keys that it is marked.
-    pub(super) fn mark_symbol<R>(&mut self, value: Value, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
-    where
+    pub(super) fn mark_symbol<R>(
+        &mut self,
+        value: Value,
+        record_id: RecordId,
+        ctx: &mut MarkCtx<'_, '_, R>,
+    ) where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
         // A symbol holds no edges: marking it is the whole visit, and a weak key's ephemeron
@@ -104,8 +112,12 @@ impl Heap {
     }
 
     /// Marks a promise with its object children and roots.
-    pub(super) fn mark_promise<R>(&mut self, value: Value, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
-    where
+    pub(super) fn mark_promise<R>(
+        &mut self,
+        value: Value,
+        record_id: RecordId,
+        ctx: &mut MarkCtx<'_, '_, R>,
+    ) where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
         if !self.promise_records.mark(record_id) {
@@ -301,4 +313,3 @@ impl Heap {
         }
     }
 }
-

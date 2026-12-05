@@ -167,8 +167,7 @@ mod dependencies;
 #[quench_macros::test_visible]
 pub(crate) use dependencies::ChainCell;
 pub(crate) use dependencies::{
-    Dependencies, FactStore, IndexFreeChainProof, InternedChains, NO_PROVED_LAYOUT,
-    ProofKind,
+    Dependencies, FactStore, IndexFreeChainProof, InternedChains, NO_PROVED_LAYOUT, ProofKind,
 };
 pub use dependencies::{
     INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldAnswer, InheritedFieldCache,
@@ -271,12 +270,48 @@ mod storage_tally;
 mod sweep_outputs;
 mod triggers;
 mod word_runs;
-#[quench_macros::test_visible]
-pub(crate) use pacing::PromotionAge;
-pub use pacing::{MemoryPolicy, memory_mix_has};
 /// The word and bit of slot `index` in a bit-per-slot vector (`Heap::marks`, `Heap::aged`,
 /// `Heap::remembered_marks`, `heap/weak.rs`, `heap/snapshot.rs`, `heap/access/remembered.rs`).
 pub(crate) use crate::bitset::slot_bit;
+pub use cell_kinds::CellKind;
+#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+pub(crate) use gc_profile::GcProfile;
+#[quench_macros::test_visible]
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use heap_limits::full_collection_allocation_bound;
+pub(crate) use heap_limits::{ASCII_UNITS, MAX_DENSE_ARRAY_HOLE_LENGTH, UNIT_STRINGS};
+use heap_limits::{
+    FREED_TRIM_BYTES, FREED_TRIM_SHARE_FRACTION, FREED_TRIM_SHARE_MIN_BYTES, MARKED_PROTOTYPE_WAYS,
+    PARALLEL_MARK_MAX_THREADS, PARALLEL_MARK_MINIMUM_CELLS, PARALLEL_MARK_SPLIT_THRESHOLD,
+    PARALLEL_MARK_STACK_SIZE_BYTES, PARALLEL_SWEEP_SLAB_BATCH_SIZE, PAYLOAD_BYTES_PER_ALLOCATION,
+    SPARSE_ENTRY_SLOTS, WITHHELD_PROTOTYPE_IDS, dense_storage_fits, payload_unit,
+};
+pub use heap_state::Heap;
+use heap_state::SparseElements;
+pub use mark_state::GcTraceKind;
+use mark_state::{CollectionState, ENVIRONMENT_TRIM_GROWTH, MarkCtx, mark_word_if_new};
+pub(crate) use mark_state::{ParallelObjectRootTrace, PushedProtos};
+#[quench_macros::test_visible]
+pub(crate) use pacing::PromotionAge;
+pub use pacing::{MemoryPolicy, memory_mix_has};
+#[cfg(test)]
+use property_stores::{OFFSET_RADIX_BITS, OFFSET_RADIX_PASSES, OWNER_KEY_HALF_BITS};
+use property_stores::{
+    YoungOwner, append_property, join_object_slot_values, note_young_owner, owner_of_packed,
+    pack_offset_owner, read_exact_slot, store_exact_slot,
+};
+use storage_tally::{
+    MAP_WORDS_PER_ENTRY, REASON_ELIGIBLE, REASON_SAME_CLASS, REASON_WIDE, StorageCensus,
+    resident_set_kb,
+};
+pub(crate) use sweep_outputs::Slot;
+use sweep_outputs::{
+    ParallelSweepResult, ParallelSweepSlab, StoppedStringSweep, StringSweepOutput, SweepOutput,
+};
+pub use word_runs::{
+    double_read_run, double_stores_present, double_word, double_write_run, word_read_run,
+    word_stores_present,
+};
 
 for_each_record_space!(record_space_ids,);
 

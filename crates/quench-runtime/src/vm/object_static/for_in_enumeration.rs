@@ -39,10 +39,20 @@ impl Vm {
                 .collect::<Vec<_>>();
             Ok(self.alloc_for_in_key_array(elements.into(), self.array_proto))
         })();
+        self.release_for_in_roots(visited_objects, own_keys, keys);
+        outcome
+    }
+
+    /// Releases the roots a for-in snapshot holds: its visited objects, its own keys and its keys.
+    fn release_for_in_roots(
+        &mut self,
+        visited_objects: FxHashMap<Value, RootId>,
+        own_keys: Vec<RootId>,
+        keys: Vec<RootId>,
+    ) {
         for root in visited_objects.into_values().chain(own_keys).chain(keys) {
             self.heap.release_root(root);
         }
-        outcome
     }
 
     /// Walks the prototype chain of `object` for the for-in snapshot, each object once, adding

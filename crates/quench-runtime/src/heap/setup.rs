@@ -149,11 +149,9 @@ impl Heap {
         #[cfg(not(test))]
         false
     }
-
 }
 
 impl Heap {
-
     /// Record and payload bytes occupied now: live plus unswept garbage before a sweep.
     pub(super) fn occupied_resident_bytes(&mut self) -> usize {
         let payload = self.payload_bytes;
@@ -315,6 +313,4 @@ impl Heap {
     pub(crate) fn dependencies_mut(&mut self) -> &mut dependencies::Dependencies {
         &mut self.dependencies
     }
-
 }
-

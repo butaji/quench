@@ -27,8 +27,12 @@ impl Heap {
     /// The visit of a direct object (`mark_value`): a newly marked object pushes its children,
     /// or, under the reference-counting mark, its aged ones; then its ephemerons are notified.
     #[inline]
-    pub(super) fn mark_direct_object<R>(&mut self, value: Value, record_id: u32, ctx: &mut MarkCtx<'_, '_, R>)
-    where
+    pub(super) fn mark_direct_object<R>(
+        &mut self,
+        value: Value,
+        record_id: u32,
+        ctx: &mut MarkCtx<'_, '_, R>,
+    ) where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
         if !self.object_records.mark(record_id) {
@@ -60,8 +64,12 @@ impl Heap {
     /// The visit of a direct array (`mark_value`): its children (or its aged ones), its sparse
     /// entries, then its ephemerons.
     #[inline]
-    pub(super) fn mark_direct_array<R>(&mut self, value: Value, record_id: u32, ctx: &mut MarkCtx<'_, '_, R>)
-    where
+    pub(super) fn mark_direct_array<R>(
+        &mut self,
+        value: Value,
+        record_id: u32,
+        ctx: &mut MarkCtx<'_, '_, R>,
+    ) where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
         if !self.array_records.mark(record_id) {
@@ -183,8 +191,12 @@ impl Heap {
     }
 
     /// Marks a direct iterator, with its object children and edges (`mark_rare_value`).
-    pub(super) fn mark_iterator<R>(&mut self, value: Value, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
-    where
+    pub(super) fn mark_iterator<R>(
+        &mut self,
+        value: Value,
+        record_id: RecordId,
+        ctx: &mut MarkCtx<'_, '_, R>,
+    ) where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
         if !self.iterator_records.mark(record_id) {
@@ -257,6 +269,4 @@ impl Heap {
             }
         }
     }
-
 }
-

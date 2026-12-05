@@ -20,8 +20,10 @@ impl Vm {
         realm_async_generator_proto: Value,
     ) -> Result<(), JsError> {
         let generator_protos = (realm_generator_proto, realm_async_generator_proto);
-        let prototypes = FUNCTION_KIND_CONSTRUCTORS
-            .map(|_| self.heap.alloc_object(Self::empty_object(self.function_proto)));
+        let prototypes = FUNCTION_KIND_CONSTRUCTORS.map(|_| {
+            self.heap
+                .alloc_object(Self::empty_object(self.function_proto))
+        });
         for ((name, native), prototype) in FUNCTION_KIND_CONSTRUCTORS.into_iter().zip(prototypes) {
             self.install_function_kind_constructor(
                 global,

@@ -146,6 +146,18 @@ impl Vm {
             return None;
         };
         let (source, position) = (*source, ext.position(*index));
+        let rest = self.present_values_from(source, position)?;
+        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
+            *done = true;
+            *source = Value::UNDEFINED;
+        }
+        Some(rest)
+    }
+
+    /// The values of array `source` from `position` on, a hole that nothing fills read as
+    /// `undefined`; `None` where indexed descriptors, sparse storage, an arguments mapping or such
+    /// a hole leaves the steps to run one by one.
+    fn present_values_from(&self, source: Value, position: usize) -> Option<Vec<Value>> {
         let array = self.heap.array(source)?;
         if array.has_indexed_descriptors()
             || array.is_arguments_object()
@@ -162,21 +174,18 @@ impl Vm {
         {
             return None;
         }
-        let rest: Vec<Value> = elements
-            .range(position..elements.len())
-            .map(|value| {
-                if value.is_deleted() {
-                    Value::UNDEFINED
-                } else {
-                    value
-                }
-            })
-            .collect();
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
-            *done = true;
-            *source = Value::UNDEFINED;
-        }
-        Some(rest)
+        Some(
+            elements
+                .range(position..elements.len())
+                .map(|value| {
+                    if value.is_deleted() {
+                        Value::UNDEFINED
+                    } else {
+                        value
+                    }
+                })
+                .collect(),
+        )
     }
 
     /// Whether `method` is this realm's %ArrayIteratorPrototype%.next and `iterator` one of

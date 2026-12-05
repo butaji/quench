@@ -153,9 +153,10 @@ impl Vm {
         {
             return true;
         }
-        let replaces = self.heap.array_elements(object).is_some_and(|elements| {
-            elements.get(index).is_some_and(|value| !value.is_deleted())
-        });
+        let replaces = self
+            .heap
+            .array_elements(object)
+            .is_some_and(|elements| elements.get(index).is_some_and(|value| !value.is_deleted()));
         if replaces {
             self.replace_dense_element(object, index, value);
             return true;
@@ -213,11 +214,11 @@ impl Vm {
         strict: bool,
     ) -> Result<(), JsError> {
         let succeeded = self.set_symbol_property_with_receiver(p, object, key, value, object)?;
-        return if succeeded || !strict {
+        if succeeded || !strict {
             Ok(())
         } else {
             Err(self.type_error(p, "cannot assign symbol property".into()))
-        };
+        }
     }
 
     /// The [[Set]] of a string key of `set_index_slow`: an array index named by the key first,
@@ -389,7 +390,13 @@ impl Vm {
 
     /// The store at `index` at or past the dense length: a sparse entry where the array keeps
     /// its indices sparse, otherwise the dense backing grows to hold it.
-    fn store_past_dense_length(&mut self, object: Value, index: usize, value: Value, dense_len: usize) {
+    fn store_past_dense_length(
+        &mut self,
+        object: Value,
+        index: usize,
+        value: Value,
+        dense_len: usize,
+    ) {
         let sparse = self.array_index_uses_sparse_storage(object, index, dense_len);
         if sparse {
             self.heap.sparse_set(object, index, value);

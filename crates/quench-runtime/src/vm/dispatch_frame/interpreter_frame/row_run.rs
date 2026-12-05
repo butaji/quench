@@ -4,38 +4,10 @@
 use super::*;
 
 impl<'a> InterpreterFrame<'a> {
-    /// `operation` run on frame `frame`'s registers and locals and the VM's own answers, where it
-    /// decides it (`RowRun::Declined` where it does not). `pc` is the resume PC of `instruction`,
-    /// which a `Yield` takes its destination from.
-    #[inline(always)]
-    pub(in crate::vm) fn step_row(
-        vm: *mut Vm,
-        program: &'a ResidualProgram,
-        frame: usize,
-        pc: usize,
-        allow_inline_calls: bool,
-        instruction: WideInstruction,
-        operation: Operation<u64, ()>,
-    ) -> RowRun {
-        let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls);
-        let step = crate::staged::step(
-            &mut Concrete::new(std::ptr::null()),
-            &mut interpreted,
-            operation,
-        );
-        if let Some(error) = interpreted.raised.take() {
-            return RowRun::Stop(Err(error));
-        }
-        if let Some(pushed) = interpreted.pushed.take() {
-            return RowRun::Stop(Ok(pushed));
-        }
-        interpreted.run_of(vm, instruction, step)
-    }
-
     /// The run a row ends in, from the step it made: its edge, the frame's completion, or the
     /// suspension the frame stashed for it. A row never suspends the lane or transfers it.
     #[inline]
-    fn run_of(
+    pub(super) fn run_of(
         self,
         vm: *mut Vm,
         instruction: WideInstruction,

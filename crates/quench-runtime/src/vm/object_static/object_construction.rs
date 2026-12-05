@@ -64,18 +64,7 @@ impl Vm {
                 let Some(entry) = self.rooted_iterator_step_value(p, iterator, next)? else {
                     return Ok(self.heap.root_value(result).unwrap());
                 };
-                let entry = self.heap.root(entry);
-                let mut key_root = None;
-                let mut value_root = None;
-                let install = self
-                    .install_from_entry(p, entry, result, &mut key_root, &mut value_root)
-                    .map_err(|error| {
-                        self.iterator_abrupt(p, self.heap.root_value(iterator).unwrap(), error)
-                    });
-                for root in [Some(entry), key_root, value_root].into_iter().flatten() {
-                    self.heap.release_root(root);
-                }
-                install?;
+                self.install_iterated_entry(p, iterator, result, entry)?;
             }
         })();
         for root in [Some(iterator), next_root, result_root]
@@ -85,6 +74,29 @@ impl Vm {
             self.heap.release_root(root);
         }
         outcome
+    }
+
+    /// Installs the iterated `entry` of `iterator` into the `result` object, then releases the
+    /// entry's roots; an abrupt install closes the iterator.
+    fn install_iterated_entry(
+        &mut self,
+        p: &ResidualProgram,
+        iterator: crate::heap::RootId,
+        result: crate::heap::RootId,
+        entry: Value,
+    ) -> Result<(), JsError> {
+        let entry = self.heap.root(entry);
+        let mut key_root = None;
+        let mut value_root = None;
+        let install = self
+            .install_from_entry(p, entry, result, &mut key_root, &mut value_root)
+            .map_err(|error| {
+                self.iterator_abrupt(p, self.heap.root_value(iterator).unwrap(), error)
+            });
+        for root in [Some(entry), key_root, value_root].into_iter().flatten() {
+            self.heap.release_root(root);
+        }
+        install
     }
 
     /// The ordinary object `Object.fromEntries` fills: an empty object of `Object.prototype`

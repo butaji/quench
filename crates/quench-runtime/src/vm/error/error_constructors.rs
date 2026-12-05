@@ -286,9 +286,15 @@ impl Vm {
         new_target: RootId,
         roots: AggregateRoots,
     ) {
-        for root in [Some(input), message, options, Some(new_target), roots.object]
-            .into_iter()
-            .flatten()
+        for root in [
+            Some(input),
+            message,
+            options,
+            Some(new_target),
+            roots.object,
+        ]
+        .into_iter()
+        .flatten()
         {
             self.heap.release_root(root);
         }

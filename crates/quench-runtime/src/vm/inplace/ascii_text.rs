@@ -40,37 +40,54 @@ impl Vm {
     ) -> Option<Value> {
         let outcome = self.ascii_text_outcome(native, receiver, args)?;
         // Each result is written once, from the receiver's bytes (and the filler's) read in place.
-        let heap = &mut self.heap;
         match outcome {
             AsciiOutcome::Unchanged => Some(receiver),
             AsciiOutcome::Slice(range) => {
-                heap.alloc_ascii_derived([receiver], range.len(), move |out, [text]| {
-                    out.copy_from_slice(&text[range])
-                })
+                self.heap
+                    .alloc_ascii_derived([receiver], range.len(), move |out, [text]| {
+                        out.copy_from_slice(&text[range])
+                    })
             }
             AsciiOutcome::Cased { length, upper } => {
-                heap.alloc_ascii_derived([receiver], length, move |out, [text]| {
-                    string_text::ascii_case(text, upper, out)
-                })
+                self.heap
+                    .alloc_ascii_derived([receiver], length, move |out, [text]| {
+                        string_text::ascii_case(text, upper, out)
+                    })
             }
             AsciiOutcome::Padded {
                 length,
-                fill: None,
+                fill,
                 at_end,
-            } => heap.alloc_ascii_derived([receiver], length, move |out, [text]| {
-                string_text::pad_into(out, text, string_text::PAD_FILL, at_end)
-            }),
-            AsciiOutcome::Padded {
-                length,
-                fill: Some(fill),
-                at_end,
-            } => heap.alloc_ascii_derived([receiver, fill], length, move |out, [text, fill]| {
-                string_text::pad_into(out, text, fill, at_end)
-            }),
+            } => self.alloc_padded_ascii(receiver, length, fill, at_end),
             AsciiOutcome::Repeated { length } => {
-                heap.alloc_ascii_derived([receiver], length, |out, [text]| {
-                    string_text::repeat_into(out, text)
-                })
+                self.heap
+                    .alloc_ascii_derived([receiver], length, |out, [text]| {
+                        string_text::repeat_into(out, text)
+                    })
+            }
+        }
+    }
+
+    /// The padded result of `ascii_text_method`: the receiver filled out to `length` bytes with
+    /// `fill`, or with spaces when `fill` is `None`, at its end or at its start.
+    fn alloc_padded_ascii(
+        &mut self,
+        receiver: Value,
+        length: usize,
+        fill: Option<Value>,
+        at_end: bool,
+    ) -> Option<Value> {
+        match fill {
+            None => self
+                .heap
+                .alloc_ascii_derived([receiver], length, move |out, [text]| {
+                    string_text::pad_into(out, text, string_text::PAD_FILL, at_end)
+                }),
+            Some(fill) => {
+                self.heap
+                    .alloc_ascii_derived([receiver, fill], length, move |out, [text, fill]| {
+                        string_text::pad_into(out, text, fill, at_end)
+                    })
             }
         }
     }

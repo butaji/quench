@@ -132,4 +132,3 @@ pub(super) struct SweepOutput {
     pub(super) freed_cells: usize,
     pub(super) swept_slots: usize,
 }
-

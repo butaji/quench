@@ -1,5 +1,5 @@
-//! The interpreter frame's call-out answers: the call-outs the frame answers at its site, and the
-//! template objects it caches under its own frame.
+//! The interpreter frame's VM answers at its site: the call-outs it answers, the string case table
+//! it reads, and the template objects it caches under its own frame.
 
 use super::call_out_steps::{answered_by_frame, read_call_out_operands, template_object_value};
 use super::*;
@@ -42,5 +42,36 @@ impl InterpreterFrame<'_> {
                 None
             }
         }
+    }
+
+    /// The index of the case `value` selects among the `count` program constants from `start` of the
+    /// frame's program (`Vm::string_case_index`); constants outside the program raise.
+    #[inline]
+    pub(super) fn case_index_of(
+        &mut self,
+        value: Value,
+        start: u32,
+        count: u16,
+    ) -> Option<(u64, InterpreterFact)> {
+        let VarOwner::Frame(frame) = self.site.owner else {
+            return None;
+        };
+        let vm = self.vm();
+        let start = start as usize;
+        let cases = vm
+            .programs
+            .constants(vm.frames[frame].program)
+            .get(start..start + usize::from(count));
+        let Some(cases) = cases else {
+            self.raised = Some(JsError::validation(
+                "switch cases are outside program".into(),
+            ));
+            return None;
+        };
+        let index = vm.string_case_index(value, cases);
+        Some((
+            Value::integer(index as i32).to_bits(),
+            InterpreterFact::Value,
+        ))
     }
 }

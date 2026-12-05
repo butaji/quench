@@ -65,7 +65,7 @@ pub struct Heap {
     /// allocation is a bit scan. A collection hands back the unused ones first (`retire_bump`).
     pub(super) bump_bits: u64,
     pub(super) bump_base: usize,
-    pub(super) free_slots: usize,  // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Derive free_slots from the free bitsets, or claim and release through one transition fn; keep no second count beside them.
+    pub(super) free_slots: usize, // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Derive free_slots from the free bitsets, or claim and release through one transition fn; keep no second count beside them.
     pub(super) external_bytes: usize,
     /// The allocation weight charged since the heap was made or reset: one per cell or
     /// record plus its payload (`charge_allocation`). Pacing reads the weight since the last
@@ -86,7 +86,7 @@ pub struct Heap {
     /// V8's single-character string table does. A collection empties it.
     pub(super) ascii_unit_strings: Option<Box<[Value; UNIT_STRINGS]>>,
     /// What the last full collection kept, which the generational pacing grows from.
-    pub(super) live_after_full: usize,  // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Keep one post-sweep live record: fold live_after_full and the legacy_live alias into it; delete the overlapping baseline.
+    pub(super) live_after_full: usize, // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Keep one post-sweep live record: fold live_after_full and the legacy_live alias into it; delete the overlapping baseline.
     /// What the full collection that last traced closure environments through their reads
     /// kept (`EnvironmentTrace`); `None` before one has. Slots it cleared stay cleared, so a
     /// later one finds only what was captured since: it runs again once the live set has
@@ -157,22 +157,22 @@ pub struct Heap {
     /// Whether plain objects' property runs take the narrow form (`value_vec::NARROW_FORM`) at
     /// promotion and compaction: only the interpreter reads one in place, so only a run without
     /// native tiers (`Heap::set_narrow_runs`) makes them.
-    pub(super) narrow_runs: bool,  // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
+    pub(super) narrow_runs: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// Whether a function record took a young run since the last collection
     /// (`finished_run_object`): only then does a minor sweep visit live functions to list
     /// their young survivors (`YoungOwner::Function`).
-    pub(super) young_function_runs: bool,  // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
+    pub(super) young_function_runs: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// The least arena length since the last narrowing pass and the fulls since it: the pass
     /// reads every live run, so it reruns only once the arena grew an eighth over that low or
     /// eight fulls went by. The low, not the pass's own length, so that an arena that shrank
     /// and grows again narrows on the way back up.
     pub(super) narrow_pass: (usize, u32),
     /// Whether old records keep reference counts (`rc`, `QUENCH_DEV=rc-gc`).
-    pub(super) rc_active: bool,  // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
+    pub(super) rc_active: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// Whether any store gate input is on: a concurrent cycle's snapshot barrier, reference
     /// counts, or the arena's slot observation (`Heap::refresh_store_watch`). Off, a store of a
     /// value naming no heap record passes the gate on this byte and the value's tag alone.
-    pub(super) store_watched: bool,  // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
+    pub(super) store_watched: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// Old records whose count is 0, to try freeing at the next minor collection, and the
     /// ones this minor collection made candidates (`Heap::rc_pre_mark`).
     pub(super) rc_zero: Vec<Value>,
@@ -180,7 +180,7 @@ pub struct Heap {
     /// Whether the running mark is a minor collection's under counts: the aged object and
     /// array records it marks count their children as it pushes them (`Heap::mark_value`),
     /// and are counted in `rc_counted`.
-    pub(super) rc_marking: bool,  // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): replace this hidden bool with a MarkMode {Plain, RcCounting} parameter threaded through the mark loop.
+    pub(super) rc_marking: bool, // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): replace this hidden bool with a MarkMode {Plain, RcCounting} parameter threaded through the mark loop.
     pub(super) rc_counted: usize,
     /// The records old as the running full collection started, per family
     /// (`Heap::rc_full_start`).
@@ -209,4 +209,3 @@ pub(super) struct SparseElements {
     pub(super) values: FxHashMap<usize, Value>,
     pub(super) length: usize,
 }
-

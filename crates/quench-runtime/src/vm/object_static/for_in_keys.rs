@@ -178,19 +178,7 @@ impl Vm {
         elements[FOR_IN_EPOCH] = Value::from_bits(listed_epoch);
         elements[FOR_IN_SLOTS] = slot_words;
         let epoch = self.heap.collection_epoch();
-        if let Some((state, _)) = self
-            .for_in
-            .spare_state
-            .take()
-            .filter(|&(_, spared)| spared == epoch)
-        {
-            if self
-                .for_in
-                .active
-                .is_some_and(|active| active.state == state)
-            {
-                self.for_in.active = None;
-            }
+        if let Some(state) = self.take_spared_state(epoch) {
             let values = self
                 .heap
                 .array_mut(state)
@@ -207,6 +195,24 @@ impl Vm {
         let object =
             crate::heap::ArrayObject::fresh(self.array_proto, ArrayElements::from_slice(&elements));
         self.heap.alloc_array(object)
+    }
+
+    /// Takes the spared state of a finished loop, if its record no collection has passed since
+    /// `epoch`. A loop that was the active one stops being it.
+    fn take_spared_state(&mut self, epoch: u64) -> Option<Value> {
+        let (state, _) = self
+            .for_in
+            .spare_state
+            .take()
+            .filter(|&(_, spared)| spared == epoch)?;
+        if self
+            .for_in
+            .active
+            .is_some_and(|active| active.state == state)
+        {
+            self.for_in.active = None;
+        }
+        Some(state)
     }
 
     /// The next key of the for-in `state` that is still an enumerable property of its

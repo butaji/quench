@@ -105,7 +105,11 @@ impl Heap {
     }
 
     /// Pushes a prototype the walk did not push last (`PushedProtos::first_push`), when it is a heap value.
-    pub(super) fn push_fresh_prototype(last_proto: &mut PushedProtos, proto: Value, work: &mut Vec<Value>) {
+    pub(super) fn push_fresh_prototype(
+        last_proto: &mut PushedProtos,
+        proto: Value,
+        work: &mut Vec<Value>,
+    ) {
         if proto.is_heap() && last_proto.first_push(proto) {
             work.push(proto);
         }
@@ -269,4 +273,3 @@ impl Heap {
         // the object's extras (`visit_extras_roots`) when overridden, and the main realm is a root.
     }
 }
-

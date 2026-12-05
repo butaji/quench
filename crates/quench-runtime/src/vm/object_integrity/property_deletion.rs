@@ -69,6 +69,13 @@ impl Vm {
             ControlFlow::Break(answer) => return Ok(answer),
             ControlFlow::Continue(property_key) => property_key,
         };
+        Ok(self.delete_ordinary_property(target, property_key))
+    }
+
+    /// The ordinary deletion of `property_key` from `target`: an own data slot that is configurable
+    /// is removed, an absent one deletes trivially except a string wrapper's index, and a
+    /// non-configurable one stays.
+    fn delete_ordinary_property(&mut self, target: Value, property_key: PropertyKey) -> Value {
         let Some((_, slot)) =
             self.object_property_slot(target, property_key)
                 .filter(|(_, slot)| {
@@ -77,19 +84,17 @@ impl Vm {
                         .is_some()
                 })
         else {
-            return Ok(Value::boolean(
-                self.string_wrapper_index(target, property_key).is_none(),
-            ));
+            return Value::boolean(self.string_wrapper_index(target, property_key).is_none());
         };
         if !self
             .property_attributes(target, property_key)
             .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES)
             .configurable
         {
-            return Ok(Value::FALSE);
+            return Value::FALSE;
         }
         self.delete_shape_slot(target, slot, property_key);
-        Ok(Value::TRUE)
+        Value::TRUE
     }
 
     /// The `deleteProperty` of the proxy `target` with its handler and `key`, rooted: the trap is

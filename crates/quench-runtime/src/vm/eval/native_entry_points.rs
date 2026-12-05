@@ -80,46 +80,21 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if self.heap.string(source).is_some() {
-            self.require_source_compilation(p)?;
-        }
+        let Some(source_text) = self.heap.string(source).cloned() else {
+            return Ok(source);
+        };
+        self.require_source_compilation(p)?;
         // An ASCII rope compiles from a copy the string does not keep: its program keeps the
         // rope (`SourceText::Rope`), whose pieces other strings share.
-        let unkept = self
-            .heap
-            .string(source)
-            .filter(|text| text.is_unflattened_ascii_rope())
-            .map(|text| text.flat_unkept().into_owned());
+        let unkept = source_text
+            .is_unflattened_ascii_rope()
+            .then(|| source_text.flat_unkept().into_owned());
         let unkept_text = unkept
             .as_ref()
             .and_then(crate::vm::wtf16::FlatUnits::ascii_str);
-        if let Some(source_text) = self.heap.string(source).cloned()
-            && let Some(literal) = crate::Engine::eval_single_regexp_literal(
-                unkept_text.unwrap_or_else(|| source_text.host_string()),
-            )
-        {
-            let text = source_text.host_string();
-            let start = text[..literal.span.start].encode_utf16().count() + 1;
-            let end = text[..literal.span.end].encode_utf16().count() - literal.flags.len() - 1;
-            let units = source_text.units().wide();
-            let pattern_units = &units[start..end];
-            let flag_units = literal.flags.encode_utf16().collect::<Vec<_>>();
-            if let (Ok(pattern), Ok(flags)) = (
-                String::from_utf16(pattern_units),
-                String::from_utf16(&flag_units),
-            ) && quench_regexp::validate_property_escapes(&pattern, &flags)
-                .is_err_and(|error| quench_regexp::is_stack_exhaustion_message(&error))
-            {
-                return Err(self.stack_exhaustion_error());
-            }
-            let pattern = self.heap.alloc_string(JsString::from_units(pattern_units));
-            let flags = self.heap.alloc_string(JsString::from_units(&flag_units));
-            return self.construct_regexp_native(p, &[pattern, flags], None);
+        if let Some(result) = self.regexp_literal_of_source(p, &source_text, unkept_text) {
+            return result;
         }
-        let source_text = match self.heap.get(source) {
-            _ if let Some(value) = self.heap.string(source) => value.clone(),
-            _ => return Ok(source),
-        };
         if let Some(units) = &unkept {
             // Hash the copy in hand: hashing the string would make the rope flat for good.
             self.heap
@@ -130,10 +105,50 @@ impl Vm {
             source,
             &source_text,
         ));
-        let host_text = match unkept_text {
-            Some(text) => text,
-            None => source_text.host_string(),
-        };
+        self.eval_native_text(p, source, &source_text, unkept_text, cache_source)
+    }
+
+    /// The RegExp that the string `source_text` evaluates to when it is one regular expression
+    /// literal; `None` otherwise.
+    fn regexp_literal_of_source(
+        &mut self,
+        p: &ResidualProgram,
+        source_text: &JsString,
+        unkept_text: Option<&str>,
+    ) -> Option<Result<Value, JsError>> {
+        let literal = crate::Engine::eval_single_regexp_literal(
+            unkept_text.unwrap_or_else(|| source_text.host_string()),
+        )?;
+        let text = source_text.host_string();
+        let start = text[..literal.span.start].encode_utf16().count() + 1;
+        let end = text[..literal.span.end].encode_utf16().count() - literal.flags.len() - 1;
+        let units = source_text.units().wide();
+        let pattern_units = &units[start..end];
+        let flag_units = literal.flags.encode_utf16().collect::<Vec<_>>();
+        if let (Ok(pattern), Ok(flags)) = (
+            String::from_utf16(pattern_units),
+            String::from_utf16(&flag_units),
+        ) && quench_regexp::validate_property_escapes(&pattern, &flags)
+            .is_err_and(|error| quench_regexp::is_stack_exhaustion_message(&error))
+        {
+            return Some(Err(self.stack_exhaustion_error()));
+        }
+        let pattern = self.heap.alloc_string(JsString::from_units(pattern_units));
+        let flags = self.heap.alloc_string(JsString::from_units(&flag_units));
+        Some(self.construct_regexp_native(p, &[pattern, flags], None))
+    }
+
+    /// Compiles and runs the eval of the text of `source_text`, the ASCII copy `unkept_text`
+    /// when there is one, inheriting the strictness of its caller.
+    fn eval_native_text(
+        &mut self,
+        p: &ResidualProgram,
+        source: Value,
+        source_text: &JsString,
+        unkept_text: Option<&str>,
+        cache_source: Option<eval_source::EvalSource>,
+    ) -> Result<Value, JsError> {
+        let host_text = unkept_text.unwrap_or_else(|| source_text.host_string());
         let text = if self.host.allows_natives_syntax() {
             strip_v8_optimization_intrinsics(host_text)
         } else {
@@ -156,7 +171,7 @@ impl Vm {
             inherited_strict,
             &source_name,
             cache_source,
-            eval_source::shared_text(source, &source_text, text),
+            eval_source::shared_text(source, source_text, text),
         )
     }
 }

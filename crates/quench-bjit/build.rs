@@ -158,7 +158,7 @@ const RUSTC_FLAGS_FILE: &str = "stencil-rustc-flags.txt";
 const EXTRA_WATCHED: [&str; 3] = [
     "supernodes.txt",
     RUSTC_FLAGS_FILE,
-    "../quench-runtime/src/bytecode.rs",
+    "../quench-runtime/src/bytecode/opcode_rows.rs",
 ];
 
 /// The flags of `RUSTC_FLAGS_FILE` in file order: one flag or flag-and-value pair per line, `#` starts a comment.

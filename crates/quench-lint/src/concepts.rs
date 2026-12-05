@@ -125,6 +125,7 @@ const CONCEPTS: &[Concept] = &[
         name: "packed-instruction-decode",
         homes: &[
             "quench-runtime/src/bytecode/control_flow.rs",
+            "quench-runtime/src/bytecode/function_activation.rs",
             "quench-runtime/src/bytecode.rs",
         ],
         marks: &[

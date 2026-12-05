@@ -86,16 +86,7 @@ impl Vm {
         }
         let module_type = import.module_type.as_deref().unwrap_or("javascript");
         let Some(namespace) = self.import_namespace(site, module_name, module_type, active)? else {
-            if let crate::bytecode::ModuleImportName::Named(name) = &import.imported
-                && Self::static_module_declares_export(
-                    &self.imported_module(p, site.referrer, &import.source)?,
-                    name,
-                ) == Some(false)
-            {
-                self.missing_module_export(p, &import.source, name)?;
-                return Ok(None);
-            }
-            return Err(self.type_error(p, "deferred module namespace is unavailable".into()));
+            return self.unresolved_import_namespace(site);
         };
         let named_binding = self.import_named_binding(import, namespace, module_type);
         let Some(value) = self.import_value(site, namespace, named_binding, module_type)? else {
@@ -108,6 +99,25 @@ impl Vm {
             None => crate::vm::program_store::ModuleImport::Value(value),
         };
         Ok(Some((local, binding)))
+    }
+
+    /// An import whose namespace did not resolve: a named export the module does not declare
+    /// empties the import list (`None`), and anything else is an unavailable namespace.
+    fn unresolved_import_namespace(
+        &mut self,
+        site: &ImportSite<'_>,
+    ) -> Result<Option<(u16, crate::vm::program_store::ModuleImport)>, JsError> {
+        let (p, import) = (site.p, site.import);
+        if let crate::bytecode::ModuleImportName::Named(name) = &import.imported
+            && Self::static_module_declares_export(
+                &self.imported_module(p, site.referrer, &import.source)?,
+                name,
+            ) == Some(false)
+        {
+            self.missing_module_export(p, &import.source, name)?;
+            return Ok(None);
+        }
+        Err(self.type_error(p, "deferred module namespace is unavailable".into()))
     }
 
     /// The namespace an import reads from: the record's own, or one a self-import resolves to.

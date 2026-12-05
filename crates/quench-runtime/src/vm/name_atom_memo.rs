@@ -102,6 +102,24 @@ impl NameAtomMemo {
     }
 }
 
+/// Names whose memo slots collide: the second, at its index, takes the slot of the first.
+#[cfg(all(test, feature = "profile-memory"))]
+fn colliding_query_names() -> (Vec<String>, [usize; 2]) {
+    let names: Vec<_> = (0..=NAME_ATOM_MEMO_ENTRIES)
+        .map(|index| format!("query-census-{index}"))
+        .collect();
+    let mut slots = [None; NAME_ATOM_MEMO_ENTRIES];
+    let pair = names
+        .iter()
+        .enumerate()
+        .find_map(|(index, name)| {
+            let slot = NameAtomMemo::index(name);
+            slots[slot].replace(index).map(|previous| [previous, index])
+        })
+        .unwrap();
+    (names, pair)
+}
+
 #[cfg(all(test, feature = "profile-memory"))]
 #[test]
 fn query_census_tracks_real_fallbacks_without_changing_atoms() {
@@ -122,18 +140,7 @@ fn query_census_tracks_real_fallbacks_without_changing_atoms() {
     assert_eq!(vm.lookup_atom("after!"), Some(changed));
     assert_eq!(vm.name_atom_memo.query_counts.get(), [1, 0, 1, 1]);
 
-    let names: Vec<_> = (0..=NAME_ATOM_MEMO_ENTRIES)
-        .map(|index| format!("query-census-{index}"))
-        .collect();
-    let mut slots = [None; NAME_ATOM_MEMO_ENTRIES];
-    let pair = names
-        .iter()
-        .enumerate()
-        .find_map(|(index, name)| {
-            let slot = NameAtomMemo::index(name);
-            slots[slot].replace(index).map(|previous| [previous, index])
-        })
-        .unwrap();
+    let (names, pair) = colliding_query_names();
     vm.name_atom_memo.clear();
     let first = vm.intern_atom(&names[pair[0]]);
     let second = vm.intern_atom(&names[pair[1]]);

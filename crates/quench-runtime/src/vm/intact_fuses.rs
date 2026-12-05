@@ -136,6 +136,13 @@ impl Vm {
             return false;
         }
         let shape = array.shape();
+        self.shape_iteration_intact(shape)
+    }
+
+    /// Whether arrays of layout `shape` iterate by their elements: the shape is the one the
+    /// realm's array iterator was proved for, or lacks an own `@@iterator`, and both the array
+    /// iterator and its `next` are intact.
+    fn shape_iteration_intact(&mut self, shape: u32) -> bool {
         (self.array_iteration_shape == Some(shape) || self.array_shape_lacks_iterator(shape))
             && self.fuse_intact(IntactFuse::ArrayIterator)
             && self.fuse_intact(IntactFuse::ArrayIteratorNext)
@@ -178,11 +185,7 @@ impl Vm {
         {
             return None;
         }
-        let intact = (self.array_iteration_shape == Some(shape)
-            || self.array_shape_lacks_iterator(shape))
-            && self.fuse_intact(IntactFuse::ArrayIterator)
-            && self.fuse_intact(IntactFuse::ArrayIteratorNext);
-        intact.then_some(length)
+        self.shape_iteration_intact(shape).then_some(length)
     }
 
     /// Whether array shape `shape` has no own `@@iterator`, remembered for a shape that keeps

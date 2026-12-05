@@ -161,4 +161,3 @@ impl Heap {
         (strings, string_bytes)
     }
 }
-

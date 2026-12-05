@@ -2,6 +2,13 @@
 
 use super::*;
 
+#[path = "dynamic_import/deferred.rs"]
+mod deferred;
+#[path = "dynamic_import/jobs.rs"]
+mod jobs;
+#[path = "dynamic_import/options.rs"]
+mod options;
+
 /// The argument that carries the import phase (`import.source`, `import.defer`).
 const PHASE_ARGUMENT: usize = 2;
 
@@ -98,20 +105,27 @@ impl Vm {
             phase,
             record_key: cache_key,
         };
+        self.run_import_request(req)?;
+        Ok(Value::UNDEFINED)
+    }
+
+    /// The stages of an import that the module record does not settle at once: each stage
+    /// either finishes the request or passes it on, and the last one evaluates the synthetic module.
+    fn run_import_request(&mut self, req: ImportRequest<'_>) -> Result<(), JsError> {
         let Some(req) = self.import_cached(req)? else {
-            return Ok(Value::UNDEFINED);
+            return Ok(());
         };
         let Some(req) = self.import_root_namespace(req)? else {
-            return Ok(Value::UNDEFINED);
+            return Ok(());
         };
         let Some(req) = self.import_deferred_javascript(req)? else {
-            return Ok(Value::UNDEFINED);
+            return Ok(());
         };
         let Some(req) = self.import_deferred_synthetic(req)? else {
-            return Ok(Value::UNDEFINED);
+            return Ok(());
         };
         let Some(req) = self.import_evaluated_javascript(req)? else {
-            return Ok(Value::UNDEFINED);
+            return Ok(());
         };
         self.evaluate_synthetic_dynamic_import(
             req.p,
@@ -120,8 +134,7 @@ impl Vm {
             req.phase,
             req.record_key,
             req.promise,
-        )?;
-        Ok(Value::UNDEFINED)
+        )
     }
 
     /// Settles the import from the module record's outcome when there is one; `None` when the
@@ -180,17 +193,22 @@ impl Vm {
             }
             ModuleOutcome::Pending(ModulePhase::Instantiated) => Ok(Some(req)),
             ModuleOutcome::Pending(_) => {
-                let joined = self
-                    .realm
-                    .promise
-                    .modules
-                    .get_mut(&req.record_key)
-                    .expect("module record found above")
-                    .add_waiter(req.promise);
-                debug_assert!(joined);
+                self.join_module_waiter(&req.record_key, req.promise);
                 Ok(None)
             }
         }
+    }
+
+    /// Adds `promise` as a waiter on the module record `key`, which the caller found pending.
+    fn join_module_waiter(&mut self, key: &str, promise: Value) {
+        let joined = self
+            .realm
+            .promise
+            .modules
+            .get_mut(key)
+            .expect("module record found above")
+            .add_waiter(promise);
+        debug_assert!(joined);
     }
 
     /// An import of a module that already evaluated: a deferred request gets its deferred namespace.
@@ -263,80 +281,6 @@ impl Vm {
         Ok(Some(req))
     }
 
-    /// A deferred JavaScript import: the module's asynchronous dependencies run first, and the
-    /// namespace settles the import once the entry needs no top-level await.
-    fn import_deferred_javascript<'a>(
-        &mut self,
-        req: ImportRequest<'a>,
-    ) -> Result<Option<ImportRequest<'a>>, JsError> {
-        if req.module_type != "javascript"
-            || req.phase != crate::bytecode::ModuleRequestPhase::Defer
-        {
-            return Ok(Some(req));
-        }
-        let mut seen = FxHashSet::default();
-        let mut asynchronous = Vec::new();
-        self.gather_async_transitive_dependencies(
-            req.p,
-            &req.module,
-            &mut seen,
-            &mut asynchronous,
-        )?;
-        if asynchronous.is_empty() {
-            self.settle_deferred_import(req)?;
-            return Ok(None);
-        }
-        let mut active = ModuleEvaluationStack::default();
-        for dependency in asynchronous {
-            self.evaluate_static_module_source(req.p, dependency, &mut active)?;
-        }
-        let entry_has_tla = self
-            .static_module_plan(&req.module)
-            .is_some_and(|plan| plan.has_top_level_await);
-        if !entry_has_tla {
-            self.settle_deferred_import(req)?;
-            return Ok(None);
-        }
-        if let Some(ModuleOutcome::Evaluated(namespace)) = self
-            .realm
-            .promise
-            .modules
-            .get(&req.record_key)
-            .map(|record| record.outcome)
-        {
-            self.promise_resolve_value(req.p, req.promise, namespace)?;
-            return Ok(None);
-        }
-        Ok(Some(req))
-    }
-
-    /// Records the deferred namespace of a JavaScript module and settles the import with it.
-    fn settle_deferred_import(&mut self, req: ImportRequest<'_>) -> Result<(), JsError> {
-        let namespace = self.deferred_module_namespace(req.p, &req.module)?;
-        self.realm
-            .promise
-            .modules
-            .insert(req.record_key, ModuleRecord::deferred(namespace));
-        self.promise_resolve_value(req.p, req.promise, namespace)?;
-        Ok(())
-    }
-
-    /// A deferred import of a synthetic (non-JavaScript) module: its deferred namespace settles it.
-    fn import_deferred_synthetic<'a>(
-        &mut self,
-        req: ImportRequest<'a>,
-    ) -> Result<Option<ImportRequest<'a>>, JsError> {
-        if req.module_type == "javascript"
-            || req.phase != crate::bytecode::ModuleRequestPhase::Defer
-        {
-            return Ok(Some(req));
-        }
-        let namespace =
-            self.deferred_synthetic_module_namespace(req.p, &req.module, req.module_type)?;
-        self.promise_resolve_value(req.p, req.promise, namespace)?;
-        Ok(None)
-    }
-
     /// An evaluating JavaScript import: the module runs now and the import settles from its record.
     fn import_evaluated_javascript<'a>(
         &mut self,
@@ -375,16 +319,7 @@ impl Vm {
             Some(ModuleOutcome::Errored(reason)) => {
                 self.promise_settle(req.p, req.promise, PromiseState::Rejected, reason)?;
             }
-            Some(ModuleOutcome::Pending(_)) => {
-                let joined = self
-                    .realm
-                    .promise
-                    .modules
-                    .get_mut(&req.record_key)
-                    .expect("module record found above")
-                    .add_waiter(req.promise);
-                debug_assert!(joined);
-            }
+            Some(ModuleOutcome::Pending(_)) => self.join_module_waiter(&req.record_key, req.promise),
             Some(ModuleOutcome::Deferred(_)) | None => {
                 return Err(self.type_error(
                     req.p,
@@ -471,192 +406,5 @@ impl Vm {
                 module_type: (module_type != JAVASCRIPT_MODULE_TYPE)
                     .then(|| module_type.to_owned()),
             });
-    }
-
-    #[quench_macros::test_visible]
-    pub(in crate::vm) fn advance_dynamic_import_jobs(
-        &mut self,
-        p: &ResidualProgram,
-        allow_evaluation: bool,
-    ) -> Result<(), JsError> {
-        // Checked at the agent checkpoint: an empty queue has nothing to root or advance.
-        if !allow_evaluation || self.realm.promise.dynamic_import_jobs.is_empty() {
-            return Ok(());
-        }
-        let jobs = std::mem::take(&mut self.realm.promise.dynamic_import_jobs);
-        // Taking the batch transfers its roots out of the persistent queue.
-        // Keep every waiter and requesting realm alive until its job
-        // is settled or transferred back to a queue/module record.
-        let roots: Vec<_> = jobs.iter().flat_map(DynamicImportJob::roots).collect();
-        self.with_call_roots(roots, |vm| {
-            for job in jobs {
-                let previous = vm.switch_realm_global(job.realm);
-                let result = vm.evaluate_dynamic_import_job(p, job);
-                vm.switch_realm_global(previous);
-                result?;
-            }
-            Ok(())
-        })
-    }
-
-    fn evaluate_dynamic_import_job(
-        &mut self,
-        p: &ResidualProgram,
-        job: DynamicImportJob,
-    ) -> Result<(), JsError> {
-        let module_type = job.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE);
-        if module_type == JAVASCRIPT_MODULE_TYPE
-            && let Some(reason) = self.errored_async_cycle_root(&job.cache_key)
-        {
-            self.promise_settle(p, job.promise, PromiseState::Rejected, reason)?;
-            return Ok(());
-        }
-
-        if let Some(outcome) = self
-            .realm
-            .promise
-            .modules
-            .get(&job.cache_key)
-            .map(|record| record.outcome)
-            && self.settle_dynamic_import_waiter(p, job.promise, outcome)?
-        {
-            return Ok(());
-        }
-        if module_type != JAVASCRIPT_MODULE_TYPE {
-            self.evaluate_synthetic_dynamic_import(
-                p,
-                &job.module,
-                module_type,
-                crate::bytecode::ModuleRequestPhase::Evaluation,
-                job.cache_key,
-                job.promise,
-            )?;
-            return Ok(());
-        }
-        self.evaluate_static_dynamic_import_job(p, job)
-    }
-
-    /// A JavaScript import job: its module evaluates, then the waiter settles from the record.
-    fn evaluate_static_dynamic_import_job(
-        &mut self,
-        p: &ResidualProgram,
-        job: DynamicImportJob,
-    ) -> Result<(), JsError> {
-        let mut active = ModuleEvaluationStack::default();
-        // An import starts evaluation; it cannot drain jobs waiting for its own
-        // top-level await before the requesting promise has joined the record.
-        let (evaluation, _) = self
-            .in_dependency_batch(|vm| vm.evaluate_static_module_source(p, job.module, &mut active));
-        if let Err(error) = evaluation {
-            let reason = self.thrown_value_for(p, error);
-            self.promise_settle(p, job.promise, PromiseState::Rejected, reason)?;
-            return Ok(());
-        }
-        let outcome = self
-            .realm
-            .promise
-            .modules
-            .get(&job.cache_key)
-            .map(|record| record.outcome)
-            .unwrap_or(ModuleOutcome::Pending(ModulePhase::Evaluating));
-        if !self.settle_dynamic_import_waiter(p, job.promise, outcome)?
-            && let Some(record) = self.realm.promise.modules.get_mut(&job.cache_key)
-        {
-            record.add_waiter(job.promise);
-        }
-        Ok(())
-    }
-
-    pub(in crate::vm) fn settle_dynamic_import_waiter(
-        &mut self,
-        p: &ResidualProgram,
-        promise: Value,
-        outcome: ModuleOutcome,
-    ) -> Result<bool, JsError> {
-        match outcome {
-            ModuleOutcome::Evaluated(namespace) => {
-                self.promise_resolve_value(p, promise, namespace)?
-            }
-            ModuleOutcome::Errored(reason) => {
-                self.promise_settle(p, promise, PromiseState::Rejected, reason)?
-            }
-            ModuleOutcome::Pending(_) | ModuleOutcome::Deferred(_) => return Ok(false),
-        }
-        Ok(true)
-    }
-
-    fn validate_dynamic_import_options(
-        &mut self,
-        p: &ResidualProgram,
-        options: Value,
-    ) -> Result<Option<String>, JsError> {
-        if options.is_undefined() {
-            return Ok(None);
-        }
-        if !self.is_object_like(options) {
-            return Err(self.type_error(p, "dynamic import options must be an object".into()));
-        }
-        let with_atom = self.intern_atom("with");
-        let mut attributes = self.get_property(p, options, with_atom)?;
-        if attributes.is_undefined() {
-            let assert_atom = self.intern_atom("assert");
-            attributes = self.get_property(p, options, assert_atom)?;
-        }
-        if attributes.is_undefined() {
-            return Ok(None);
-        }
-        if !self.is_object_like(attributes) {
-            return Err(self.type_error(p, "dynamic import attributes must be an object".into()));
-        }
-        let keys = self.object_own_keys(p, attributes)?;
-        let Some(elements) = self.heap.array_elements(keys) else {
-            return Err(JsError(
-                "dynamic import own keys result is not an array".into(),
-            ));
-        };
-        let keys = elements.to_vec();
-        let mut module_type = None;
-        for key in keys {
-            if let Some(value) = self.dynamic_import_type_attribute(p, attributes, key)? {
-                module_type = Some(value);
-            }
-        }
-        Ok(module_type)
-    }
-
-    /// The `type` attribute named by one own key of the attributes object, when that key is
-    /// an enumerable `type` string; `None` for keys that name no module type.
-    fn dynamic_import_type_attribute(
-        &mut self,
-        p: &ResidualProgram,
-        attributes: Value,
-        key: Value,
-    ) -> Result<Option<String>, JsError> {
-        let key_name = match self.heap.get(key) {
-            _ if let Some(value) = self.heap.string(key) => Some(value.host_string().to_owned()),
-            _ if self.heap.is_symbol(key) => return Ok(None),
-            _ => return Err(JsError("invalid import attribute key".into())),
-        };
-        let descriptor = self.object_get_own_property_descriptor(p, &[attributes, key])?;
-        if descriptor.is_undefined() {
-            return Ok(None);
-        }
-        let enumerable_atom = self.intern_atom("enumerable");
-        let enumerable = self.get_property(p, descriptor, enumerable_atom)?;
-        if !self.truthy(enumerable) {
-            return Ok(None);
-        }
-        let value = self.get_index(p, attributes, key)?;
-        if !self.heap.is_string(value) {
-            return Err(
-                self.type_error(p, "dynamic import attribute values must be strings".into())
-            );
-        }
-        if key_name.as_deref() == Some("type")
-            && let Some(value) = self.heap.string(value)
-        {
-            return Ok(Some(value.host_string().to_owned()));
-        }
-        Ok(None)
     }
 }

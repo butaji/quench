@@ -280,6 +280,4 @@ impl Heap {
             self.properties.set(vector, slot, value);
         }
     }
-
 }
-

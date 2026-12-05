@@ -120,4 +120,3 @@ pub unsafe fn double_write_run(
         unsafe { *words.add((first + step * k as i64) as usize) = double_word(numbers(k)) };
     }
 }
-

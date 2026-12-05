@@ -110,10 +110,8 @@ impl Vm {
         let mut index = 0u64;
         loop {
             if index >= MAX_SAFE_INTEGER as u64 {
-                let error = self.type_error(
-                    p,
-                    "groupBy iteration exceeds the safe integer limit".into(),
-                );
+                let error =
+                    self.type_error(p, "groupBy iteration exceeds the safe integer limit".into());
                 return Err(self.close_group_iteration(p, cursor.iterator, error));
             }
             let Some(value) = self.rooted_iterator_step_value(p, cursor.iterator, cursor.next)?
@@ -140,11 +138,7 @@ impl Vm {
         let mut key_root = None;
         let entry = (|| {
             let element = self.heap.root_value(value).unwrap();
-            let key = self.call_prepared(
-                p,
-                prepared,
-                &[element, Value::number(index as f64)],
-            )?;
+            let key = self.call_prepared(p, prepared, &[element, Value::number(index as f64)])?;
             let root = self.heap.root(key);
             key_root = Some(root);
             let key = match kind {

@@ -263,6 +263,4 @@ impl Heap {
             self.recode_new_object(object);
         }
     }
-
 }
-

@@ -38,7 +38,11 @@ impl Heap {
     /// shape, no property store), whose admission to the slot-type ledger
     /// (`admit_object_contents`) has no slot to note or recode.
     #[inline(always)]
-    pub(super) fn alloc_slotless_array_of(&mut self, object: ArrayObject, prototype: Value) -> Value {
+    pub(super) fn alloc_slotless_array_of(
+        &mut self,
+        object: ArrayObject,
+        prototype: Value,
+    ) -> Value {
         debug_assert!(object.shape() == 0);
         self.mark_prototype(prototype);
         self.charge_array_payload(array_payload_bytes(&object));
@@ -241,6 +245,4 @@ impl Heap {
         // A BigInt holds no weak entries.
         self.alloc_in_slot_with(self.tracks_young_cells(), false, || Cell::BigInt(value))
     }
-
 }
-

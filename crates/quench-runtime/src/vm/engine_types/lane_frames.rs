@@ -295,17 +295,8 @@ impl LaneStack {
         side: Option<Side>,
         program: ProgramId,
     ) -> ActivationView {
-        let (call, caller_registers, caller_base) = window.plain_caller();
-        let (call, caller_registers, caller_base, completion) = if let Some(side) = side {
-            (call, caller_registers, caller_base, side.completion)
-        } else {
-            self.unsided_completion(call, caller_registers, caller_base)
-        };
+        let (call, caller_registers, caller_base, completion) = self.plain_completion(window, side);
         let (packed, callee) = Self::plain_header_words(window);
-        let (forwards, kept, environment, record) = side
-            .map_or((false, 0, false, std::ptr::null_mut()), |side| {
-                (side.forwards, side.kept, side.environment, side.record)
-            });
         let (callee_at, body) = self.native_callee(side);
         ActivationView {
             callee: callee_at,
@@ -317,15 +308,9 @@ impl LaneStack {
             caller_base,
             caller_registers,
             caller_program: side.map_or(program, |side| side.caller_program),
-            kind: ActivationKind::Script(ScriptActivation {
-                callee,
-                argc: (packed >> crate::staged::frame::ARGC_SHIFT) as u16,
-                completion,
-                forwards,
-                kept,
-                environment,
-                record,
-            }),
+            kind: ActivationKind::Script(Self::plain_script_state(
+                callee, packed, completion, side,
+            )),
             payload: side.map_or(SidePayload::None, |side| side.payload),
         }
     }
@@ -354,6 +339,21 @@ impl LaneStack {
         }
     }
 
+    /// The call record, caller registers, caller base and completion of the plain frame at `window`,
+    /// with its side record `side` where it has one.
+    #[inline]
+    fn plain_completion(
+        &self,
+        window: Registers,
+        side: Option<Side>,
+    ) -> (Ip, Registers, Ip, Completion) {
+        let (call, caller_registers, caller_base) = window.plain_caller();
+        match side {
+            Some(side) => (call, caller_registers, caller_base, side.completion),
+            None => self.unsided_completion(call, caller_registers, caller_base),
+        }
+    }
+
     /// The call, caller registers, caller base and completion of a plain frame with no side record:
     /// a callback trampoline's return, an array step's return, or a plain return.
     #[inline]
@@ -378,6 +378,30 @@ impl LaneStack {
             )
         } else {
             (call, caller_registers, caller_base, Completion::Plain)
+        }
+    }
+
+    /// The JavaScript frame state of a plain header: its callee and packed word, its completion, and
+    /// what its side record carries.
+    #[inline]
+    fn plain_script_state(
+        callee: Value,
+        packed: u64,
+        completion: Completion,
+        side: Option<Side>,
+    ) -> ScriptActivation {
+        let (forwards, kept, environment, record) = side
+            .map_or((false, 0, false, std::ptr::null_mut()), |side| {
+                (side.forwards, side.kept, side.environment, side.record)
+            });
+        ScriptActivation {
+            callee,
+            argc: (packed >> crate::staged::frame::ARGC_SHIFT) as u16,
+            completion,
+            forwards,
+            kept,
+            environment,
+            record,
         }
     }
 

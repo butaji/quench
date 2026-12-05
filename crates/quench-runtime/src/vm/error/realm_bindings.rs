@@ -5,7 +5,6 @@ use super::*;
 #[path = "realm_bindings/function_prototype.rs"]
 mod function_prototype;
 
-
 /// The globals a realm shares with the realm it is created from: the intrinsic constructors,
 /// functions and values that are the same in every realm.
 const SHARED_BINDINGS: &[&str] = &[
@@ -364,5 +363,4 @@ impl Vm {
         }
         Ok(())
     }
-
 }

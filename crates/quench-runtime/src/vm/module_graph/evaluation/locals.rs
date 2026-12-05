@@ -18,32 +18,39 @@ impl Vm {
             .and_then(|record| record.program)
         {
             Some(program) => program,
-            None => {
-                self.require_source_compilation(p)?;
-                let residual = crate::Engine::specialize_module_with_atom_prefix(
-                    &module.source,
-                    &module.name,
-                    module.typescript,
-                    &*self,
-                    crate::compile::ReleasedRecords::Dropped,
-                )
-                .map_err(|diagnostics| {
-                    if diagnostics
-                        .iter()
-                        .any(crate::compile::Diagnostic::is_stack_exhausted)
-                    {
-                        return self.stack_exhaustion_error();
-                    }
-                    self.type_error(
-                        p,
-                        format!("dynamic module compilation failed: {diagnostics:?}"),
-                    )
-                })?;
-                let Some(program_id) = self.store_module_program(residual) else {
-                    return Err(self.type_error(p, "module program store is full".into()));
-                };
-                program_id
+            None => self.compile_module_program(p, module)?,
+        };
+        Ok(program_id)
+    }
+
+    /// Compiles a module that has no stored program and stores the result.
+    fn compile_module_program(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+    ) -> Result<ProgramId, JsError> {
+        self.require_source_compilation(p)?;
+        let residual = crate::Engine::specialize_module_with_atom_prefix(
+            &module.source,
+            &module.name,
+            module.typescript,
+            &*self,
+            crate::compile::ReleasedRecords::Dropped,
+        )
+        .map_err(|diagnostics| {
+            if diagnostics
+                .iter()
+                .any(crate::compile::Diagnostic::is_stack_exhausted)
+            {
+                return self.stack_exhaustion_error();
             }
+            self.type_error(
+                p,
+                format!("dynamic module compilation failed: {diagnostics:?}"),
+            )
+        })?;
+        let Some(program_id) = self.store_module_program(residual) else {
+            return Err(self.type_error(p, "module program store is full".into()));
         };
         Ok(program_id)
     }
@@ -61,34 +68,44 @@ impl Vm {
             .iter()
             .filter(|import| import.phase == crate::bytecode::ModuleRequestPhase::Source)
         {
-            let atom = residual
-                .atoms
-                .iter()
-                .position(|name| name == import.local)
-                .ok_or_else(|| self.type_error(p, "source import binding is unavailable".into()))?
-                as u32;
-            let slot = residual
-                .function(0)
-                .local_atoms
-                .iter()
-                .position(|candidate| *candidate == atom)
-                .and_then(|slot| u16::try_from(slot).ok())
-                .ok_or_else(|| self.type_error(p, "source import slot is unavailable".into()))?;
-            let value = imports
-                .iter()
-                .find_map(
-                    |(import_slot, import)| match (*import_slot == slot, import) {
-                        (true, crate::vm::program_store::ModuleImport::Value(value)) => {
-                            Some(*value)
-                        }
-                        (true, crate::vm::program_store::ModuleImport::Binding(_, _, _)) => None,
-                        (false, _) => None,
-                    },
-                )
-                .ok_or_else(|| self.type_error(p, "source import value is unavailable".into()))?;
+            let value = self.source_import_value(p, residual, imports, import)?;
             source_import_values.insert(import.local.clone(), value);
         }
         Ok(source_import_values)
+    }
+
+    /// The value a source import binds: the import slot of its local name, which the module
+    /// resolved to a value rather than a binding.
+    fn source_import_value(
+        &mut self,
+        p: &ResidualProgram,
+        residual: &ResidualProgram,
+        imports: &[(u16, crate::vm::program_store::ModuleImport)],
+        import: &crate::bytecode::ModuleImportBinding,
+    ) -> Result<Value, JsError> {
+        let atom = residual
+            .atoms
+            .iter()
+            .position(|name| name == import.local)
+            .ok_or_else(|| self.type_error(p, "source import binding is unavailable".into()))?
+            as u32;
+        let slot = residual
+            .function(0)
+            .local_atoms
+            .iter()
+            .position(|candidate| *candidate == atom)
+            .and_then(|slot| u16::try_from(slot).ok())
+            .ok_or_else(|| self.type_error(p, "source import slot is unavailable".into()))?;
+        imports
+            .iter()
+            .find_map(
+                |(import_slot, import)| match (*import_slot == slot, import) {
+                    (true, crate::vm::program_store::ModuleImport::Value(value)) => Some(*value),
+                    (true, crate::vm::program_store::ModuleImport::Binding(_, _, _)) => None,
+                    (false, _) => None,
+                },
+            )
+            .ok_or_else(|| self.type_error(p, "source import value is unavailable".into()))
     }
 
     /// A module body with top-level await: its evaluation promise is awaited, or tracked
@@ -256,30 +273,43 @@ impl Vm {
         let source_import_values = self.source_import_values(p, &residual, &imports)?;
         self.programs.set_module_imports(program_id, imports);
         let active_program = self.replace_active_program(program_id);
-        let evaluated = (|| {
-            let closure = self.closure(&residual, 0, Value::NULL)?;
-            let evaluation = self.call_value(&residual, closure, Value::UNDEFINED, &[])?;
-            if residual
-                .functions
-                .first()
-                .is_some_and(|function| function.is_async)
-            {
-                self.settle_async_module_evaluation(p, module, &residual, evaluation)?;
-            }
-            let mut values = Vec::with_capacity(exports.len());
-            for (local, exported) in exports {
-                let binding = self.module_export_binding(
-                    p,
-                    program_id,
-                    &residual,
-                    &source_import_values,
-                    local,
-                )?;
-                values.push((exported, binding));
-            }
-            Ok(values)
-        })();
+        let evaluated = self.run_module_body(
+            p,
+            module,
+            program_id,
+            &residual,
+            exports,
+            &source_import_values,
+        );
         self.set_active_program(active_program);
         evaluated
+    }
+
+    /// Runs a module body under its program and reads the bindings of its exports.
+    fn run_module_body(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        program_id: ProgramId,
+        residual: &ResidualProgram,
+        exports: Vec<(String, String)>,
+        source_import_values: &FxHashMap<String, Value>,
+    ) -> Result<Vec<(String, StaticModuleValue)>, JsError> {
+        let closure = self.closure(residual, 0, Value::NULL)?;
+        let evaluation = self.call_value(residual, closure, Value::UNDEFINED, &[])?;
+        if residual
+            .functions
+            .first()
+            .is_some_and(|function| function.is_async)
+        {
+            self.settle_async_module_evaluation(p, module, residual, evaluation)?;
+        }
+        let mut values = Vec::with_capacity(exports.len());
+        for (local, exported) in exports {
+            let binding =
+                self.module_export_binding(p, program_id, residual, source_import_values, local)?;
+            values.push((exported, binding));
+        }
+        Ok(values)
     }
 }

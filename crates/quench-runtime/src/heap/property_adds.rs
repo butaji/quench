@@ -166,6 +166,4 @@ impl Heap {
         self.note_object_slots(Value::direct_object(record_id), slot + 1);
         true
     }
-
 }
-

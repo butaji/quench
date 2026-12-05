@@ -254,31 +254,58 @@ impl Vm {
             typescript,
         };
         let cache_key = retained.is_none().then(|| options.cache_goal());
+        let goal = cache_key.as_deref();
+        if let Some(prepared) =
+            self.cached_embedding_script(&program, name, source, origin, goal)?
+        {
+            return Ok(prepared);
+        }
+        let (compiled, scratch) =
+            self.compile_embedding_script(&program, source, name, options, goal, provided)?;
+        let residual = self.intern_program_atoms(with_embedding_text(compiled, origin, retained));
+        self.finish_embedding_script(residual, source, name, options, goal, scratch)
+    }
+
+    /// The script `source` as native execution or the host's compile cache holds it under `goal`.
+    /// The embedding must be able to compile source before the cache is consulted.
+    fn cached_embedding_script(
+        &mut self,
+        program: &crate::ResidualProgram,
+        name: &str,
+        source: &str,
+        origin: Option<(u32, u32)>,
+        goal: Option<&str>,
+    ) -> Result<Option<crate::PreparedScript>, JsError> {
         #[cfg(feature = "native-execution")]
-        if let Some(goal) = &cache_key {
+        if let Some(goal) = goal {
             let parts = [self.specialization_part(), goal, source];
             if let Some(native) = self
                 .resolve_native_program(name, &parts)
                 .map_err(|error| JsError::validation(error.to_string()))?
             {
-                return self.prepare_native_script(native);
+                return self.prepare_native_script(native).map(Some);
             }
         }
-        self.require_source_compilation(&program)?;
-        if let Some(goal) = &cache_key
-            && let Some(kept) = self.kept_script(source, name, goal, origin)
-        {
-            return Ok(kept);
-        }
-        // A compilation the host may keep runs from its kept form after it (`kept_script`
-        // below), so its parse, analysis, code generation and encoding are scratch: their large
-        // blocks come from the scratch arena, whose pages go back as one span once the program
-        // is kept, instead of leaving holes among the run's long-lived tables in the thread's
-        // malloc arena.
-        let scratch = cache_key.is_some().then(ScratchPhase::begin);
+        self.require_source_compilation(program)?;
+        Ok(goal.and_then(|goal| self.kept_script(source, name, goal, origin)))
+    }
+
+    /// Compiles host script `source` for `program`'s embedding, with the scratch phase of a
+    /// compilation the host may keep (`goal`): its parse, analysis, code generation and encoding
+    /// run from the scratch arena, whose pages go back as one span once the program is kept.
+    fn compile_embedding_script(
+        &mut self,
+        program: &crate::ResidualProgram,
+        source: &str,
+        name: &str,
+        options: crate::compile::HostScriptOptions,
+        goal: Option<&str>,
+        provided: Option<crate::bytecode::SourceText>,
+    ) -> Result<(crate::ResidualProgram, Option<ScratchPhase>), JsError> {
+        let scratch = goal.is_some().then(ScratchPhase::begin);
         // A program keeping only static text cannot compile its functions again from it. One
         // that runs from its kept form encodes each record its load releases.
-        let released = if cache_key.is_some() {
+        let released = if goal.is_some() {
             crate::compile::ReleasedRecords::Encoded
         } else {
             crate::compile::ReleasedRecords::Dropped
@@ -286,74 +313,93 @@ impl Vm {
         let compiled = crate::Engine::specialize_host_script_provided(
             source, name, &*self, options, released, true, provided,
         );
-        let mut residual = compiled.map_err(|diagnostics| {
-            if diagnostics
-                .iter()
-                .any(crate::compile::Diagnostic::is_stack_exhausted)
-            {
-                return self.stack_exhaustion_error();
-            }
-            let message = diagnostics.first().map_or_else(
-                || "invalid host script".to_owned(),
-                |diagnostic| diagnostic.syntax_message().to_owned(),
-            );
-            // The message above comes from the first diagnostic, so its kind classifies the failure.
-            let kind = match diagnostics.first() {
-                Some(diagnostic) if diagnostic.is_syntax_error() => CompileFailureKind::Syntax,
-                _ => CompileFailureKind::Unsupported,
-            };
-            self.syntax_error_result(&program, &message)
-                .expect_err("specialized host-script syntax errors must throw")
-                .with_compile_failure(kind)
-        })?;
-        if let (Some(source), Some((line_offset, column_offset))) = (&mut residual.source, origin) {
-            source.line_offset = line_offset;
-            source.column_offset = column_offset;
+        let residual =
+            compiled.map_err(|diagnostics| self.embedding_compile_error(program, &diagnostics))?;
+        Ok((residual, scratch))
+    }
+
+    /// The error a rejected host-script compile throws: a stack exhaustion, or the SyntaxError
+    /// of its first diagnostic, tagged with its kind.
+    fn embedding_compile_error(
+        &mut self,
+        program: &crate::ResidualProgram,
+        diagnostics: &[crate::compile::Diagnostic],
+    ) -> JsError {
+        if diagnostics
+            .iter()
+            .any(crate::compile::Diagnostic::is_stack_exhausted)
+        {
+            return self.stack_exhaustion_error();
         }
-        if let (Some(source), Some((text, base))) = (&mut residual.source, retained) {
-            source.text = text;
-            source.base = base;
+        let message = diagnostics.first().map_or_else(
+            || "invalid host script".to_owned(),
+            |diagnostic| diagnostic.syntax_message().to_owned(),
+        );
+        // The message above comes from the first diagnostic, so its kind classifies the failure.
+        let kind = match diagnostics.first() {
+            Some(diagnostic) if diagnostic.is_syntax_error() => CompileFailureKind::Syntax,
+            _ => CompileFailureKind::Unsupported,
+        };
+        self.syntax_error_result(program, &message)
+            .expect_err("specialized host-script syntax errors must throw")
+            .with_compile_failure(kind)
+    }
+
+    /// Keeps the compiled `residual` of a host script under `goal`, encoded with its source, and
+    /// returns the program that runs from that kept form; `None` when it cannot be encoded.
+    fn keep_compiled_embedding_script(
+        &mut self,
+        residual: &crate::ResidualProgram,
+        source: &str,
+        name: &str,
+        goal: &str,
+        origin: Option<(u32, u32)>,
+    ) -> Option<crate::PreparedScript> {
+        let mut bytes = self.encode_compact_program(residual)?;
+        crate::bytecode::append_kept_source(&mut bytes, source);
+        let mode = self.specialization_part();
+        if self.host.keeps_compiled_programs() {
+            self.host
+                .keep_compiled_program(name, &[mode, goal, source], &bytes);
         }
-        let mut residual = self.intern_program_atoms(residual);
+        // The program then runs from its kept form, as every later run of the text does,
+        // whether or not the host could keep it: one execution path for an entry, never one
+        // for a writable cache and another without (a run with no cache had kept every
+        // recursive function in its unlowered tier, fib(32) 8x slower, all tiers). Its
+        // records decode on first call from the host's mapped entry, which the host can
+        // page out, or from these bytes where the host kept none (V8-v7 MemoryFirst max
+        // RSS of a cold entry, static x86_64, 5 pairs, 2026-10-24: NavierStokes 4708 ->
+        // 4172 KiB, RayTrace 3332 -> 3016, Crypto 3480 -> 3292, RegExp 6228 -> 6028; a
+        // whole cold typescript-eslint run's CPU unchanged).
+        self.kept_script(source, name, goal, origin).or_else(|| {
+            self.decode_kept_script(Rc::new(bytes) as crate::KeptBytes, source, name, origin)
+        })
+    }
+
+    /// Keeps the compiled `residual` of a host script when the host caches it under `goal`, else
+    /// settles its records, and prepares the script that runs from it.
+    fn finish_embedding_script(
+        &mut self,
+        mut residual: crate::ResidualProgram,
+        source: &str,
+        name: &str,
+        options: crate::compile::HostScriptOptions,
+        goal: Option<&str>,
+        scratch: Option<ScratchPhase>,
+    ) -> Result<crate::PreparedScript, JsError> {
         // Kept before its records are released: encoding reads every record. Every distinct
         // text a user runs adds an entry; a store that fails (a full disk) keeps the cache
         // as it was, and costs only the compilation it would have saved.
         crate::compile::compile_phase_boundary(crate::compile::CompilePhase::Encoding);
-        if let Some(goal) = &cache_key
-            && let Some(mut bytes) = self.encode_compact_program(&residual)
+        if let Some(goal) = goal
+            && let Some(kept) =
+                self.keep_compiled_embedding_script(&residual, source, name, goal, options.origin)
         {
-            crate::bytecode::append_kept_source(&mut bytes, source);
-            let mode = self.specialization_part();
-            if self.host.keeps_compiled_programs() {
-                self.host
-                    .keep_compiled_program(name, &[mode, goal, source], &bytes);
-            }
-            // The program then runs from its kept form, as every later run of the text does,
-            // whether or not the host could keep it: one execution path for an entry, never one
-            // for a writable cache and another without (a run with no cache had kept every
-            // recursive function in its unlowered tier, fib(32) 8x slower, all tiers). Its
-            // records decode on first call from the host's mapped entry, which the host can
-            // page out, or from these bytes where the host kept none (V8-v7 MemoryFirst max
-            // RSS of a cold entry, static x86_64, 5 pairs, 2026-10-24: NavierStokes 4708 ->
-            // 4172 KiB, RayTrace 3332 -> 3016, Crypto 3480 -> 3292, RegExp 6228 -> 6028; a
-            // whole cold typescript-eslint run's CPU unchanged).
-            let kept = self.kept_script(source, name, goal, origin).or_else(|| {
-                self.decode_kept_script(Rc::new(bytes) as crate::KeptBytes, source, name, origin)
-            });
-            if let Some(kept) = kept {
-                drop(residual);
-                drop(scratch);
-                return Ok(kept);
-            }
+            drop(residual);
+            drop(scratch);
+            return Ok(kept);
         }
-        // Its final source is settled, so a function compiles again from it on first call.
-        #[cfg(feature = "profile-aggregate")]
-        let retain_profile_records = crate::vm::switches::profile_retain_bytecode();
-        #[cfg(not(feature = "profile-aggregate"))]
-        let retain_profile_records = false;
-        if !retain_profile_records {
-            residual.release_replayable_records();
-        }
+        settle_compiled_records(&mut residual);
         drop(scratch);
         Ok(crate::PreparedScript {
             program: Rc::new(residual),
@@ -413,5 +459,35 @@ impl Vm {
 
     pub(crate) fn prepared_script_is_current(&self, prepared: &crate::PreparedScript) -> bool {
         prepared.program.atoms.belongs_to(&self.atom_sequence)
+    }
+}
+
+/// `residual` with its source placed at the host wrapper's origin and, when static text is
+/// retained, that text in place of its compiled source.
+fn with_embedding_text(
+    mut residual: crate::ResidualProgram,
+    origin: Option<(u32, u32)>,
+    retained: Option<(crate::bytecode::SourceText, u32)>,
+) -> crate::ResidualProgram {
+    if let (Some(source), Some((line_offset, column_offset))) = (&mut residual.source, origin) {
+        source.line_offset = line_offset;
+        source.column_offset = column_offset;
+    }
+    if let (Some(source), Some((text, base))) = (&mut residual.source, retained) {
+        source.text = text;
+        source.base = base;
+    }
+    residual
+}
+
+/// Releases the replayable records of a settled program, unless profiling retains them.
+fn settle_compiled_records(residual: &mut crate::ResidualProgram) {
+    // Its final source is settled, so a function compiles again from it on first call.
+    #[cfg(feature = "profile-aggregate")]
+    let retain_profile_records = crate::vm::switches::profile_retain_bytecode();
+    #[cfg(not(feature = "profile-aggregate"))]
+    let retain_profile_records = false;
+    if !retain_profile_records {
+        residual.release_replayable_records();
     }
 }

@@ -25,7 +25,11 @@ pub(super) fn owner_of_packed(key: u64) -> usize {
 /// Lists a young survivor's run for `Heap::evacuate_young_runs`, out of line: survivors are
 /// few, and the sweep's visitor stays small enough to inline.
 #[inline(never)]
-pub(super) fn note_young_owner(owners: &mut Vec<(usize, YoungOwner)>, start: usize, owner: YoungOwner) {
+pub(super) fn note_young_owner(
+    owners: &mut Vec<(usize, YoungOwner)>,
+    start: usize,
+    owner: YoungOwner,
+) {
     owners.push((start, owner));
 }
 
@@ -113,7 +117,11 @@ pub(super) fn join_object_slot_values(object: &Object, properties: &mut ValueAre
 /// # Safety
 /// The slot exists and the object is not in dictionary storage.
 #[inline(always)]
-pub(super) unsafe fn read_exact_slot(object: &Object, properties: &ValueArena, slot: usize) -> Value {
+pub(super) unsafe fn read_exact_slot(
+    object: &Object,
+    properties: &ValueArena,
+    slot: usize,
+) -> Value {
     // SAFETY: the caller proves the exact slot exists; the arena holds the object's run.
     unsafe { crate::staged::concrete_own_read(object, properties.values_base(), slot) }
 }
@@ -123,7 +131,11 @@ pub(super) unsafe fn read_exact_slot(object: &Object, properties: &ValueArena, s
 /// the encoding of the words of other objects, which the caller's generic path recodes
 /// (`Heap::settle_widened`) before it stores.
 #[inline(always)]
-pub(super) fn declines_widening(widened: bool, layout: PropertyStoreLayout, properties: &ValueArena) -> bool {
+pub(super) fn declines_widening(
+    widened: bool,
+    layout: PropertyStoreLayout,
+    properties: &ValueArena,
+) -> bool {
     widened && (layout == PropertyStoreLayout::PreserveNative || properties.float_slots())
 }
 
@@ -236,4 +248,3 @@ pub(super) unsafe fn store_extended_slot(
         unsafe { properties.set_flat_unchecked(data.properties(), slot, value, ty) };
     }
 }
-
