@@ -12,6 +12,7 @@ use crate::numeric::{HOLE_A, HOLE_B, Out, S};
 use crate::places::{DEST, LEFT, Places, finish_fast};
 use crate::stage::StencilStage;
 use crate::staged::stencil_rows::{
+    HeldInstanceOf, step_held_instanceof_of,
     step_for_in_next_of, step_iterator_result_of, step_property_key_of, step_typeof_index_of,
     step_typeof_string_of, step_typeof_test_of,
 };
@@ -79,31 +80,21 @@ fn typeof_string_row(s: S) -> Out {
 /// where the constructor operand (the frame offset in hole 1's low half) holds exactly the identity of hole 2. The boolean
 /// is written to the destination (hole 0), or the row leaves into the helper step.
 ///
-/// The operands are frame offsets packed into the holes, not registers, so the staged row (whose operands are
-/// the registers `Frame::tagged` reads) cannot name them; the row runs the walk the staged row runs on the same words.
+/// The operands are frame offsets packed into the holes, not registers, so the row reads their words and runs the
+/// held walk on them (`step_held_instanceof_of`).
 #[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: decides the held-constructor check and the boolean write itself, walking the prototype chain by hand because its
-// operands are packed frame offsets the staged row cannot name.
-// Delete by: route the held check and walk through a staged InstanceOf projection that reads frame offsets, so this stencil only runs it.
 fn instanceof_row(s: S) -> Out {
     let (value, constructor) = (hole64::<0>() >> SITE_OBJECT_AT, hole64::<HOLE_A>());
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let mut stage = StencilStage::from_hole(0);
-    let held =
-        word_at(frame.s.frame, (constructor & u64::from(u32::MAX)) as usize) == hole64::<HOLE_B>();
-    let records = frame.object_records();
-    let words = (
-        word_at(frame.s.frame, value as usize),
-        constructor >> HELD_LINK_AT,
-    );
-    let done = held
-        && object::instanceof_by_words(&mut stage, records, words.0, words.1, ())
-            .map(|holds| {
-                let (boolean, fact) = frame.boolean(&mut stage, holds);
-                frame.write(&mut stage, DEST, boolean, fact);
-            })
-            .is_some();
+    let words = HeldInstanceOf {
+        records: frame.object_records(),
+        value: word_at(frame.s.frame, value as usize),
+        constructor: word_at(frame.s.frame, (constructor & u64::from(u32::MAX)) as usize),
+        held: hole64::<HOLE_B>(),
+        link: constructor >> HELD_LINK_AT,
+    };
+    let done = step_held_instanceof_of(&mut stage, &mut frame, words, DEST, ()).is_some();
     finish_fast(frame, done)
 }
 

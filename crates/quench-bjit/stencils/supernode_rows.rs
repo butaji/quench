@@ -18,7 +18,7 @@ use crate::numeric::{self, Out, S};
 
 /// One constituent row of a supernode: its own staged step over the frame it is given.
 pub(crate) trait Constituent {
-    fn run(s: S) -> Out;
+    fn step(s: S) -> Out;
 }
 
 /// A Number constituent: the Number row of kind `K` over its places (`numeric::run`).
@@ -28,10 +28,7 @@ impl<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool> Const
     for NumberRow<K, D, A, B, SPEC>
 {
     #[inline(always)]
-    // HAND-WRITTEN [fn:stencil_hand]
-    // Why: matches the first constituent outcome by hand to decide whether the second runs, a fusion rule kept in code
-    // Delete by: a staged fusion row for the pair should own the continue-at-NEXT rule, replacing this two-step match
-    fn run(s: S) -> Out {
+    fn step(s: S) -> Out {
         numeric::run::<K, D, A, B, SPEC>(s)
     }
 }
@@ -43,10 +40,7 @@ impl<const K: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8> Cons
     for HeapRow<K, ENTRY, D, A, B>
 {
     #[inline(always)]
-    // HAND-WRITTEN [fn:stencil_hand]
-    // Why: matches the first constituent outcome by hand to decide whether the second runs, a fusion rule kept in code
-    // Delete by: a staged fusion row for the pair should own the continue-at-NEXT rule, replacing this two-step match
-    fn run(s: S) -> Out {
+    fn step(s: S) -> Out {
         heap_rows::run::<K, ENTRY, D, A, B>(s)
     }
 }
@@ -54,12 +48,9 @@ impl<const K: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8> Cons
 /// The supernode: the first constituent's step, then the second's where the first continues at NEXT; any other
 /// outcome of the first leaves as it is.
 #[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: matches the first constituent outcome by hand to decide whether the second runs, a fusion rule kept in code
-// Delete by: a staged fusion row for the pair should own the continue-at-NEXT rule, replacing this two-step match
 pub(crate) fn run<First: Constituent, Second: Constituent>(s: S) -> Out {
-    match First::run(s) {
-        Out::Next(s) => Second::run(s),
+    match First::step(s) {
+        Out::Next(s) => Second::step(s),
         stopped => stopped,
     }
 }

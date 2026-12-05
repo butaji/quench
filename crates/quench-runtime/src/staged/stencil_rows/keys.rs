@@ -100,3 +100,39 @@ pub(crate) fn step_for_in_next_of<const KIND: u16, S: NumericStage, F: NumericFr
 ) -> Step<S::Word, F::Control> {
     step_names_of::<KIND, _, _>(stage, frame, Operation::ForInNext { destination, state })
 }
+
+/// `instanceof` of a held constructor, run as the walk its row runs on the operands' words: where the
+/// constructor word `constructor` is the held identity `held`, the value word `value`'s prototype chain over
+/// `records` is walked for the link `link` and its boolean written to `destination`; `None` leaves the row.
+#[inline(always)]
+pub(crate) fn step_held_instanceof_of<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    words: HeldInstanceOf<S::Word>,
+    destination: Register,
+    miss: S::Miss,
+) -> Option<()> {
+    let held = stage.eq(words.constructor, words.held);
+    stage.guard(held, miss)?;
+    let holds = super::super::object::instanceof_by_words(
+        stage,
+        words.records,
+        words.value,
+        words.link,
+        miss,
+    )?;
+    let (boolean, fact) = frame.boolean(stage, holds);
+    frame.write(stage, destination, boolean, fact);
+    Some(())
+}
+
+/// The words a held-constructor `instanceof` reads (`step_held_instanceof_of`): the object record table, the
+/// value and constructor operands, the constructor identity the site holds and the prototype link it walks for.
+#[derive(Clone, Copy)]
+pub(crate) struct HeldInstanceOf<W> {
+    pub(crate) records: W,
+    pub(crate) value: W,
+    pub(crate) constructor: W,
+    pub(crate) held: W,
+    pub(crate) link: W,
+}

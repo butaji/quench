@@ -38,8 +38,9 @@
 //! call's register and goes to TAKEN (the reloads); any other status leaves through EXIT0 with
 //! (status, word) in r14, r15, the callee's body frames kept for the lane to materialize.
 //!
-//! The fixed shard (`fixed_rows`) defines `leave_status`, the helper rows and `exit_here`; the direct and reload rows
-//! are the call shards' (`stencil_family = "call"`), each including its slice of them (`QUENCH_STENCIL_CALL_ROWS`).
+//! The fixed shard (`fixed_rows`) defines the helper rows; the direct and reload rows are the call shards'
+//! (`stencil_family = "call"`), each including its slice of them (`QUENCH_STENCIL_CALL_ROWS`). The leave
+//! routine `leave_status` is the entry file's (`entry.rs`), and the exit row `exit_here` is `rows.rs`'s.
 //!
 //! Exit row `exit_here`: leaves through EXIT0 with every register as it came, so the exit stub
 //! writes the live pinned registers back: the lowering of an instruction whose operation only
@@ -55,7 +56,7 @@ use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
 use crate::stage::StencilStage;
 use crate::staged::region::Region;
 use crate::staged::{Stage, Step};
-use crate::words::{Out, S, dead, hole64};
+use crate::words::{Out, S, dead, hole64, leaving};
 use crate::{Row, Value};
 use core::mem::transmute;
 
@@ -66,30 +67,7 @@ unsafe extern "C" {
     static HOLE_EXIT1: u8;
 }
 
-/// `leave_status`: the leave a (status, word) in r14, r15 ends in, as every leave routine ends
-/// (`entry.rs`): the word in rax and the status in rdx, which `entry_body` swaps into the lane
-/// body ABI's (eax, rdx) and `entry_thunk` reads the word of.
-#[cfg(all(fixed_rows, target_arch = "x86_64"))]
-#[unsafe(naked)]
-#[unsafe(no_mangle)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: moves the pinned status and word registers into x0 and x1 by hand in naked assembly for the AArch64 leave
-// Delete by: emit the leave as a row's Emit projection through the emit driver so these register moves are not hand-written
-pub unsafe extern "C" fn leave_status() {
-    core::arch::naked_asm!("mov rax, r15", "mov edx, r14d", "ret")
-}
 
-/// AArch64 `leave_status`: the first two pinned ints (x22 status, x23 word, `entry_a64.rs`) into the
-/// leave routines' (x0 word, x1 status).
-#[cfg(all(fixed_rows, target_arch = "aarch64"))]
-#[unsafe(naked)]
-#[unsafe(no_mangle)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: moves the pinned status and word registers into x0 and x1 by hand in naked assembly for the AArch64 leave
-// Delete by: emit the leave as a row's Emit projection through the emit driver so these register moves are not hand-written
-pub unsafe extern "C" fn leave_status() {
-    core::arch::naked_asm!("mov x0, x23", "mov w1, w22", "ret")
-}
 
 /// A semantic helper (`body_call_helper`): (vm, residual, lane context, call pc) -> status.
 type Helper = unsafe extern "C" fn(u64, u64, u64, u64) -> u64;
@@ -111,17 +89,6 @@ unsafe extern "C" {
     ) -> u64;
 }
 
-/// `dead` with a (status, word) for `leave_status` in the first two pinned ints.
-#[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: builds the leave state by hand, placing the status and word in the first two pinned ints
-// Delete by: the staged leave row should return its status and word in the state it produces, replacing this constructor
-fn leaving(s: &S, status: u32, word: u64) -> S {
-    S {
-        p: [status as usize, word as usize, 0, 0],
-        ..dead(s)
-    }
-}
 
 /// The caller's own end by the exception a callee raised (`Vm::lane_raised`): the record that raised it is
 /// in the payload for the lane to unwind from (`LANE_BODY_THREW`).
@@ -283,38 +250,6 @@ macro_rules! direct_row {
     };
 }
 
-/// The unconditional leave: every register is passed to the exit as it came.
-#[cfg(fixed_rows)]
-#[unsafe(no_mangle)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: rebuilds the frame state from pinned and float registers and matches each Out arm to pick the exit state
-// Delete by: the staged exit row should return the exit state directly, so this per-arm match and rebuild can go
-pub unsafe extern "rust-preserve-none" fn exit_here(
-    frame: usize,
-    ctx: usize,
-    p0: usize,
-    p1: usize,
-    p2: usize,
-    p3: usize,
-    f0: f64,
-    f1: f64,
-    f2: f64,
-    f3: f64,
-    f4: f64,
-    f5: f64,
-    f6: f64,
-    f7: f64,
-) -> usize {
-    let s = match crate::words::exit_here(S {
-        frame,
-        ctx,
-        p: [p0, p1, p2, p3],
-        f: [f0, f1, f2, f3, f4, f5, f6, f7],
-    }) {
-        Out::Exit(s) | Out::Next(s) | Out::Taken(s) => s,
-    };
-    unsafe { go!(HOLE_EXIT0, s) }
-}
 
 /// A pinned register back from the tagged word a `Spill` row wrote to the frame slot at hole 0:
 /// the proof (an int word, a Number) was made by the spill, so it is not made again. Backend glue:

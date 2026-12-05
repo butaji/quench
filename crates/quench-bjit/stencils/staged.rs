@@ -230,6 +230,9 @@ pub(crate) mod stencil_rows;
 #[path = "../../quench-runtime/src/staged/heap.rs"]
 mod heap;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/bump.rs"]
+pub(crate) mod bump;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use element_frame::ElementFrame;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/property.rs"]

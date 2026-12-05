@@ -68,8 +68,10 @@ use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
 use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense, entry_typed, typed_kind};
 use crate::stage::StencilStage;
 pub(crate) use crate::stage::stage_site;
+use crate::staged::bump::Template;
 use crate::staged::object::Form;
 use crate::staged::stencil_rows::{
+    step_capture_identity_of, step_char_code_at_of, step_empty_allocation_of, step_parse_int_of,
     step_array_append_of, step_array_length_of, step_direct_array_of, step_element_read_of,
     step_element_write_of, step_guard_declared_of, step_guard_identity_of, step_guard_prototype_of,
     step_guard_shape_of, step_guard_stores_of, step_load_checked_of, step_load_local_of,
@@ -167,21 +169,16 @@ fn identity_row(s: S) -> Out {
 /// enters it) holds exactly the word of hole 2, else the entry leaves with nothing written. The slot read takes its two
 /// site holes from hole 0 on (`environment::slot_address`), so the expected word is past them.
 #[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: re-checks that the depth-0 capture word equals the expected word, deciding the entry test outside the staged row.
-// Delete by: route the entry test through the staged capture row (staged/ environment rows) so the stencil only runs its step.
 fn capture_identity_row(s: S) -> Out {
     let captures = context_word(s.frame, CONTEXT_BODY);
-    let mut stage = StencilStage::from_hole(0);
-    let held = environment::dense_capture(
-        &mut stage,
-        capture_values(captures),
-        capture_len(captures),
+    let held = step_capture_identity_of(
+        &mut StencilStage::from_hole(0),
+        (capture_values(captures), capture_len(captures)),
         hole::<0>() as u16,
+        hole64::<HOLE_B>(),
         (),
-    )
-    .is_some_and(|word| word == hole64::<HOLE_B>());
-    if held { Out::Next(s) } else { Out::Exit(s) }
+    );
+    if held.is_some() { Out::Next(s) } else { Out::Exit(s) }
 }
 
 /// A declared parameter's entry test: the frame slot at hole 0 holds a word whose tag-decided languages
@@ -424,46 +421,12 @@ fn typed_length_row<const D: u8>(s: S) -> Out {
     finish(frame, done)
 }
 
-/// A `u32` word of the record at `base + offset`: a cursor's `next` or `limit`.
-#[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: reads a u32 cursor word at a layout offset by hand, outside any staged row.
-// Delete by: a cursor word read as a staged record query (staged/ heap rows) fed by the layout replaces this raw read.
-fn word32_at(base: usize, offset: usize) -> u32 {
-    // SAFETY: a layout offset of a live cursor, read whole as `NATIVE_RECORD_CURSOR_LAYOUT` names it.
-    unsafe { ((base.wrapping_add(offset)) as *const u32).read_unaligned() }
-}
-
-/// Writes a `u32` word of a cursor or record the run owns, before any safepoint.
-#[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: writes a u32 cursor word by hand, deciding the cursor update outside the staged row.
-// Delete by: the staged allocation row writes the cursor, so this raw store is deleted with it.
-fn put_word32(base: usize, offset: usize, value: u32) {
-    // SAFETY: a layout offset of a cursor or a fresh record of the run, which nothing else reads yet.
-    unsafe { ((base.wrapping_add(offset)) as *mut u32).write_unaligned(value) }
-}
-
-/// Writes a `u64` word of a fresh record the run owns, before any safepoint.
-#[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: writes a u64 record word by hand, deciding the fresh record layout inside the stencil.
-// Delete by: the staged allocation row owns the record write; this raw store goes away with it.
-fn put_word64(base: usize, offset: usize, value: u64) {
-    // SAFETY: as `put_word32`.
-    unsafe { ((base.wrapping_add(offset)) as *mut u64).write_unaligned(value) }
-}
-
 /// An empty allocation of kind `KIND` (`EMPTY_OBJECT_ROW` or `EMPTY_ARRAY_ROW`): while the kind's cursor has a
 /// run left (`next < limit`) and its template is captured, the cursor's `next` is bumped, the record of the
 /// bumped id gets the template's two words, and the destination (hole 0) takes the direct reference of that id.
 /// No occupancy is written: the run was occupied when it was claimed. Every other case exits 0 with nothing
 /// written, so the lane's helper or the interpreter makes the object. Nothing here can panic.
 #[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: decides the empty object or array allocation by hand, bumping the cursor and writing the record words itself.
-// Delete by: the staged Allocate row (staged/ heap rows) emits this, with a cursor edge fact replacing the run checks.
-// Blocked: the cursor bump is `staged/bump.rs::bump_record`, which the stencils' staged.rs does not mount.
 fn empty_row<const KIND: u8, const D: u8>(s: S, payload: usize) -> Out {
     let (cursor_at, records_at, record_size, tag, layout_at, words_at) = if KIND == EMPTY_OBJECT_ROW
     {
@@ -489,27 +452,17 @@ fn empty_row<const KIND: u8, const D: u8>(s: S, payload: usize) -> Out {
     if D == MEMINT || (PIN..=LAST_INT_PIN).contains(&D) || D >= PINF {
         return Out::Exit(s);
     }
-    let cursor = word_at(payload, cursor_at) as usize;
-    let records = word_at(payload, records_at) as usize;
-    let layout = word_at(payload, layout_at);
-    if cursor == 0 || records == 0 || layout == 0 {
-        return Out::Exit(s);
-    }
-    let next = word32_at(cursor, NATIVE_RECORD_CURSOR_LAYOUT.next_offset);
-    let limit = word32_at(cursor, NATIVE_RECORD_CURSOR_LAYOUT.limit_offset);
-    if next >= limit {
-        return Out::Exit(s);
-    }
-    let words = word_at(payload, words_at);
-    put_word32(
-        cursor,
-        NATIVE_RECORD_CURSOR_LAYOUT.next_offset,
-        next.wrapping_add(1),
-    );
-    let record = records.wrapping_add((next as usize).wrapping_mul(record_size));
-    put_word64(record, NATIVE_OBJECT_LAYOUT.payload_offset, words);
-    put_word32(record, NATIVE_OBJECT_LAYOUT.layout_offset, layout as u32);
-    deliver::<D>(s, tag | u64::from(next))
+    let template = Template {
+        records: word_at(payload, records_at),
+        record_size: record_size as u64,
+        layout: word_at(payload, layout_at),
+        words: word_at(payload, words_at),
+        tag,
+    };
+    let cursor = word_at(payload, cursor_at);
+    let mut stage = StencilStage::from_hole(0);
+    let value = need!(s, step_empty_allocation_of(&mut stage, cursor, template, ()));
+    deliver::<D>(s, value)
 }
 
 /// `ArrayLength`: the `length` of the direct array at hole 1, defined into the destination. A string's
@@ -557,52 +510,29 @@ fn append_row<const A: u8>(s: S) -> Out {
 /// `charCodeAt` of the flat string in the frame slot at hole 1, at the int32 index at hole 2 where it is in range: the code unit
 /// (`code_units::code_unit`), an int32. Any other receiver, form, index or unit leaves with nothing written.
 #[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: decides charCodeAt over a flat string by hand, reading the code unit and range check outside the staged row.
-// Delete by: a staged charCodeAt row (staged/ code_units) answers this, and its range check moves into that row.
 fn char_code_at_row<const D: u8, const B: u8>(s: S, payload: usize) -> Out {
     let index = need!(s, index_of::<B, HOLE_B>(&s));
     let mut frame = Places::new::<D, MEM, B>(s);
     let mut stage = StencilStage::from_hole(0);
     let base = frame.read(&mut stage, LEFT);
-    let string = need!(
+    let strings = word_at(payload, JS_STEP_STRING_RECORD_BASE);
+    let index = index as i64 as u64;
+    let unit = need!(
         frame.s,
-        string_length::flat_string(
-            &mut stage,
-            word_at(payload, JS_STEP_STRING_RECORD_BASE),
-            base,
-            ()
-        )
+        step_char_code_at_of(&mut stage, (strings, base), index, ())
     );
-    if index < 0 || index as u64 >= string.length {
-        return Out::Exit(frame.s);
-    }
-    let unit = code_units::code_unit(&mut stage, string.wide != 0, string.units, index as u64);
     deliver::<D>(frame.s, int_word(unit as u32 as i32))
 }
 
 /// `parseInt` of the flat string in the frame slot at hole 1, in radix 10: the int32 `parse_int::decimal_int32_row` answers over its
 /// code units. Any other text leaves with nothing written.
 #[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: decides parseInt in radix 10 over code units by hand, choosing the int32 result inside the stencil.
-// Delete by: a staged parseInt row decoded from the instruction (staged/ parse_int) owns the decimal parse.
 fn parse_int_row<const D: u8>(s: S, payload: usize) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
     let mut stage = StencilStage::from_hole(0);
     let base = frame.read(&mut stage, LEFT);
-    let string = need!(
-        frame.s,
-        string_length::flat_string(
-            &mut stage,
-            word_at(payload, JS_STEP_STRING_RECORD_BASE),
-            base,
-            ()
-        )
-    );
-    let (units, wide) = (string.units, string.wide != 0);
-    let (parsed, value) = parse_int::decimal_int32_row(&mut stage, wide, units, string.length);
-    let value = need!(frame.s, parsed.then_some(value as i32));
+    let strings = word_at(payload, JS_STEP_STRING_RECORD_BASE);
+    let value = need!(frame.s, step_parse_int_of(&mut stage, (strings, base), ()));
     deliver::<D>(frame.s, int_word(value))
 }
 
@@ -643,9 +573,6 @@ fn element_row<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, cons
 }
 
 #[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: branches per row kind to pick the stencil body, deciding which staged and environment rows run.
-// Delete by: the planner lays one staged step per row, so this kind dispatch moves into the staged step driver.
 pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8>(
     s: S,
 ) -> Out {

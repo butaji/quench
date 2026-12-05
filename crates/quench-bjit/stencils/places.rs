@@ -277,6 +277,12 @@ pub(crate) fn site_object(s: &S) -> u64 {
     word_at(s.frame, (hole64::<0>() >> SITE_OBJECT_AT) as usize)
 }
 
+/// The object word of a row whose receiver is its first operand: the frame slot at hole 0 (a store's or a proof's).
+#[inline(always)]
+pub(crate) fn operand_object(s: &S) -> u64 {
+    word_at(s.frame, hole::<0>())
+}
+
 /// Writes `value`, held in `rep`, to the destination; false where the place cannot hold it.
 #[inline(always)]
 fn put<const D: u8>(s: &mut S, value: u64, rep: Representation) -> bool {

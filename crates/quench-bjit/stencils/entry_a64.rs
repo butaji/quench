@@ -215,3 +215,11 @@ pub unsafe extern "C" fn leave_returned() {
         returned = const JS_STEP_RETURNED_PC,
     )
 }
+
+/// `leave_status`: the first two pinned ints (x22 status, x23 word, `entry_a64.rs`) into the
+/// leave routines' (x0 word, x1 status).
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn leave_status() {
+    core::arch::naked_asm!("mov x0, x23", "mov w1, w22", "ret")
+}

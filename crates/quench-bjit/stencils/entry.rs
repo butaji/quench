@@ -143,3 +143,12 @@ pub unsafe extern "C" fn leave_returned() {
         returned = const JS_STEP_RETURNED_PC,
     )
 }
+
+/// `leave_status`: the leave a (status, word) in r14, r15 ends in, as every leave routine ends
+/// (`entry.rs`): the word in rax and the status in rdx, which `entry_body` swaps into the lane
+/// body ABI's (eax, rdx) and `entry_thunk` reads the word of.
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn leave_status() {
+    core::arch::naked_asm!("mov rax, r15", "mov edx, r14d", "ret")
+}

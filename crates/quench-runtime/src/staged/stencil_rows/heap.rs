@@ -227,3 +227,66 @@ pub(crate) fn step_guard_realm_of<const KIND: u16, S: NumericStage, F: NumericFr
         Operation::GuardRealm { expected },
     ))
 }
+
+/// A captured declaration's entry test: the depth-0 capture `slot` of the dense run of `len` values at
+/// `values` holds exactly `expected` (`environment::dense_capture`); any other leaves at `miss`.
+#[inline(always)]
+pub(crate) fn step_capture_identity_of<S: super::super::Stage>(
+    stage: &mut S,
+    (values, len): (S::Word, S::Word),
+    slot: u16,
+    expected: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    let held = super::super::environment::dense_capture(stage, values, len, slot, miss)?;
+    let same = stage.eq(held, expected);
+    stage.guard(same, miss)
+}
+
+/// An empty allocation from the cursor run at `cursor` (`bump::bump_record`): a family with no cursor or
+/// record table installed leaves at `miss`, as a spent run or a site with no template does.
+#[inline(always)]
+pub(crate) fn step_empty_allocation_of<S: super::super::Stage>(
+    stage: &mut S,
+    cursor: S::Word,
+    template: super::super::bump::Template<S::Word>,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let installed = stage.ne_imm(cursor, 0u64);
+    stage.guard(installed, miss)?;
+    let table = stage.ne_imm(template.records, 0u64);
+    stage.guard(table, miss)?;
+    super::super::bump::bump_record(stage, cursor, template, miss)
+}
+
+/// `charCodeAt` of the flat string `base` names among the string records at `strings`, at `index` (an int32,
+/// sign-extended): its code unit where the index is in range (`code_units::code_unit`); else `miss`.
+#[inline(always)]
+pub(crate) fn step_char_code_at_of<S: super::super::Stage<Word = u64, Cond = bool>>(
+    stage: &mut S,
+    (strings, base): (u64, u64),
+    index: u64,
+    miss: S::Miss,
+) -> Option<u64> {
+    let string = super::super::string_length::flat_string(stage, strings, base, miss)?;
+    let within = stage.ult(index, string.length);
+    stage.guard(within, miss)?;
+    let wide = string.wide != 0;
+    Some(super::super::code_units::code_unit(stage, wide, string.units, index))
+}
+
+/// `parseInt` in radix 10 of the flat string `base` names among the string records at `strings`: the int32
+/// `parse_int::decimal_int32_row` answers over its code units; any other text leaves at `miss`.
+#[inline(always)]
+pub(crate) fn step_parse_int_of<S: super::super::Stage<Word = u64, Cond = bool>>(
+    stage: &mut S,
+    (strings, base): (u64, u64),
+    miss: S::Miss,
+) -> Option<i32> {
+    let string = super::super::string_length::flat_string(stage, strings, base, miss)?;
+    let wide = string.wide != 0;
+    let (parsed, value) =
+        super::super::parse_int::decimal_int32_row(stage, wide, string.units, string.length);
+    stage.guard(parsed, miss)?;
+    Some(value as i32)
+}
