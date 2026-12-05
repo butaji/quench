@@ -1,11 +1,124 @@
 //! VM regressions: diagnostics.
 
+use super::super::object_descriptors::PropertyDescriptorRecord;
 use super::*;
+use quench_runtime::{Diagnostic, ResidualProgram};
+
+type ModuleCompileFn = fn(&str, &str) -> Result<ResidualProgram, Vec<Diagnostic>>;
+
+fn install_uninitialized_module_environment(vm: &mut Vm, program: &ResidualProgram) {
+    let environment = vm
+        .heap
+        .alloc_environment(
+            Value::NULL,
+            super::super::ROOT_FUNCTION_ID,
+            vec![Value::DELETED; program.function(0).local_atoms.len()]
+                .into_boxed_slice()
+                .into(),
+            quench_runtime::heap::EnvironmentScopeRef::new(
+                quench_runtime::heap::EnvironmentScope {
+                    program: Some(super::super::program_store::ProgramId::MAIN.raw()),
+                    root_eval_scope: false,
+                    binding_site_pc: None,
+                    dynamic_bindings: vec![].into(),
+                    with_objects: Box::default(),
+                },
+            ),
+        )
+        .0;
+    vm.programs
+        .set_module_environment(super::super::program_store::ProgramId::MAIN, environment);
+}
+
+fn bind_namespace_export(
+    vm: &mut Vm,
+    namespace: Value,
+    atom: quench_runtime::bytecode::Atom,
+    slot: usize,
+) {
+    let object = vm.object_data_mut(namespace).unwrap();
+    object.set_proto(Value::NULL);
+    object.set_module_namespace();
+    object.set_module_bindings(vec![(
+        atom,
+        super::super::program_store::ProgramId::MAIN,
+        u16::try_from(slot).unwrap(),
+    )]);
+    object.set_extensible(false);
+}
+
+/// A module namespace whose single export `answer` is still uninitialized, with its atom.
+fn uninitialized_export_namespace(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+) -> (Value, quench_runtime::bytecode::Atom) {
+    let namespace = vm.object();
+    // A namespace takes its own dictionary shape, as `Vm::module_namespace` gives it.
+    vm.mark_object_dictionary(namespace, super::super::DictionaryTrigger::ModuleNamespace);
+    let atom = vm.intern_atom("answer");
+    vm.set_property(namespace, atom, Value::UNDEFINED).unwrap();
+    let slot = program
+        .function(0)
+        .local_atoms
+        .iter()
+        .position(|candidate| *candidate == atom)
+        .unwrap();
+    install_uninitialized_module_environment(vm, program);
+    namespace_answer_attributes(vm, namespace, atom);
+    bind_namespace_export(vm, namespace, atom, slot);
+    (namespace, atom)
+}
+
+fn namespace_operation(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    operation: &str,
+    namespace: Value,
+    atom: quench_runtime::bytecode::Atom,
+    key: Value,
+) -> Result<Value, JsError> {
+    match operation {
+        "get" => vm.get_property(program, namespace, atom),
+        "descriptor" => vm.object_get_own_property_descriptor(program, &[namespace, key]),
+        "define" => vm
+            .define_own_property_record(
+                program,
+                namespace,
+                key,
+                PropertyDescriptorRecord::data(Value::number(42.0)),
+            )
+            .map(Vm::integrity_bool),
+        "seal" | "freeze" => vm.object_set_integrity(program, &[namespace], operation == "freeze"),
+        "is-sealed" | "is-frozen" => {
+            vm.object_is_integrity_level(program, &[namespace], operation == "is-frozen")
+        }
+        _ => unreachable!(),
+    }
+}
+
+fn check_uninitialized_namespace_operation(compile: ModuleCompileFn, operation: &str) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let program = compile("export let answer;", "uninitialized-module-export.mjs").unwrap();
+    vm.initialize(&program).unwrap();
+    let (namespace, atom) = uninitialized_export_namespace(&mut vm, &program);
+    let key = vm.heap.alloc_string("answer".into());
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let outcome = namespace_operation(&mut vm, &program, operation, namespace, atom, key);
+    let error = outcome.unwrap_err();
+    assert!(
+        vm.format_error(&program, &error)
+            .starts_with("ReferenceError:"),
+        "{operation}"
+    );
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
+}
 
 #[test]
 fn module_namespace_operations_share_uninitialized_export_errors() {
     for compile in [
-        Engine::specialize_module as fn(&str, &str) -> _,
+        Engine::specialize_module as ModuleCompileFn,
         Engine::specialize_module_unspecialized,
     ] {
         for operation in [
@@ -17,86 +130,16 @@ fn module_namespace_operations_share_uninitialized_export_errors() {
             "is-sealed",
             "is-frozen",
         ] {
-            let mut vm = Vm::new(TestHost::default().with_test262());
-            let program = compile("export let answer;", "uninitialized-module-export.mjs").unwrap();
-            vm.initialize(&program).unwrap();
-            let namespace = vm.object();
-            // A namespace takes its own dictionary shape, as `Vm::module_namespace` gives it.
-            vm.mark_object_dictionary(namespace, super::super::DictionaryTrigger::ModuleNamespace);
-            let atom = vm.intern_atom("answer");
-            vm.set_property(namespace, atom, Value::UNDEFINED).unwrap();
-            let slot = program
-                .function(0)
-                .local_atoms
-                .iter()
-                .position(|candidate| *candidate == atom)
-                .unwrap();
-            let environment = vm
-                .heap
-                .alloc_environment(
-                    Value::NULL,
-                    super::super::ROOT_FUNCTION_ID,
-                    vec![Value::DELETED; program.function(0).local_atoms.len()]
-                        .into_boxed_slice()
-                        .into(),
-                    quench_runtime::heap::EnvironmentScopeRef::new(quench_runtime::heap::EnvironmentScope {
-                        program: Some(super::super::program_store::ProgramId::MAIN.raw()),
-                        root_eval_scope: false,
-                        binding_site_pc: None,
-                        dynamic_bindings: vec![].into(),
-                        with_objects: Box::default(),
-                    }),
-                )
-                .0;
-            vm.programs
-                .set_module_environment(super::super::program_store::ProgramId::MAIN, environment);
-            namespace_answer_attributes(&mut vm, namespace, atom);
-            let object = vm.object_data_mut(namespace).unwrap();
-            object.set_proto(Value::NULL);
-            object.set_module_namespace();
-            object.set_module_bindings(vec![(
-                atom,
-                super::super::program_store::ProgramId::MAIN,
-                u16::try_from(slot).unwrap(),
-            )]);
-            object.set_extensible(false);
-            let key = vm.heap.alloc_string("answer".into());
-            let roots = vm.heap.root_count_for_test();
-            let calls = vm.active_call_roots.len();
-            let outcome = match operation {
-                "get" => vm.get_property(&program, namespace, atom),
-                "descriptor" => vm.object_get_own_property_descriptor(&program, &[namespace, key]),
-                "define" => vm
-                    .define_own_property_record(
-                        &program,
-                        namespace,
-                        key,
-                        super::super::object_descriptors::PropertyDescriptorRecord::data(
-                            Value::number(42.0),
-                        ),
-                    )
-                    .map(Vm::integrity_bool),
-                "seal" | "freeze" => {
-                    vm.object_set_integrity(&program, &[namespace], operation == "freeze")
-                }
-                "is-sealed" | "is-frozen" => {
-                    vm.object_is_integrity_level(&program, &[namespace], operation == "is-frozen")
-                }
-                _ => unreachable!(),
-            };
-            let error = outcome.unwrap_err();
-            assert!(
-                vm.format_error(&program, &error)
-                    .starts_with("ReferenceError:"),
-                "{operation}"
-            );
-            assert_eq!(vm.heap.root_count_for_test(), roots);
-            assert_eq!(vm.active_call_roots.len(), calls);
+            check_uninitialized_namespace_operation(compile, operation);
         }
     }
 }
 
-fn namespace_answer_attributes(vm: &mut Vm, namespace: Value, atom: quench_runtime::bytecode::Atom) {
+fn namespace_answer_attributes(
+    vm: &mut Vm,
+    namespace: Value,
+    atom: quench_runtime::bytecode::Atom,
+) {
     let attributes = super::super::PropertyAttributes {
         configurable: false,
         ..super::super::DEFAULT_PROPERTY_ATTRIBUTES

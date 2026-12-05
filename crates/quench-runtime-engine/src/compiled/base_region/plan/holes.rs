@@ -115,7 +115,12 @@ pub(crate) fn heap_holes(
 }
 
 /// The holes of a heap row that tests a value: its type, identity or liveness.
-pub(super) fn test_holes(decoded: &Decoded, heap: Heap, dst_hole: u64, a_hole: u64) -> Option<[u64; HOLES]> {
+pub(super) fn test_holes(
+    decoded: &Decoded,
+    heap: Heap,
+    dst_hole: u64,
+    a_hole: u64,
+) -> Option<[u64; HOLES]> {
     Some(padded_holes(match heap {
         Heap::TypeofIs { index, .. } => [dst_hole, a_hole, u64::from(index)],
         Heap::Identity => [0, a_hole, decoded.hole],

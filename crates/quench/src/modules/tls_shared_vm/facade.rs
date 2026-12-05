@@ -80,6 +80,14 @@ fn install_context_methods(
         let function = context.host_function(operation.id())?;
         install_context_method(context, prototype, name, function)?;
     }
+    install_configured_methods(context, prototype)
+}
+
+/// The configuration methods the engine supports, each dispatching to the configure operation.
+fn install_configured_methods(
+    context: &mut NativeContext<'_>,
+    prototype: RootId,
+) -> Result<(), RootedError> {
     let engine_methods = ["setClientCertEngine", "setEngineKey"];
     let configured = super::configuration::METHODS.iter().filter(|name| {
         super::super::crypto_engine_shared_vm::SUPPORTED || !engine_methods.contains(*name)

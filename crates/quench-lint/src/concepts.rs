@@ -81,7 +81,7 @@ const CONCEPTS: &[Concept] = &[
         homes: &[
             "quench-runtime/src/value/number_conversion.rs",
             "quench-runtime/src/staged/",
-            "quench-runtime-engine/src/compiled/object_slots/emit.rs",
+            "quench-runtime-engine/src/compiled/object_slots/emit/stage.rs",
             STENCILS,
         ],
         marks: &[

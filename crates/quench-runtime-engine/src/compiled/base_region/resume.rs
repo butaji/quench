@@ -336,8 +336,6 @@ mod tests {
         assert_eq!(table.stub(region.backedge + 1), None);
     }
 
-    }
-
     #[cfg(all(test, target_arch = "x86_64"))]
     fn thunk_len() -> usize {
         thunk(Ending::Region, 0, 0).unwrap().len()

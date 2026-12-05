@@ -40,20 +40,20 @@ pub(super) fn transfer(
         }
         _ if compares
             && super::super::nullish_comparison(constants, instruction, |register| {
-                types
-                    .get(usize::from(register))
-                    .copied()
-                    .unwrap_or(Type::ANY)
+                register_type(types, register)
             })
             .is_some() =>
         {
             Flow::To(instruction.jump_target() as usize)
         }
-        _ if quench_runtime::staged::meaning_facts::is_compare_jump_operation(operation) => {
-            compare_jump(types, instruction, constants)
-        }
+        _ if compares => compare_jump(types, instruction, constants),
         _ => untracked_flow(types, instruction, operation, written, native_calls),
     }
+}
+
+/// The type a register holds in `types`, `Type::ANY` past the tracked registers.
+fn register_type(types: &[Type], register: impl Into<usize>) -> Type {
+    types.get(register.into()).copied().unwrap_or(Type::ANY)
 }
 
 /// The flow of an instruction that loads a constant, copies a register or steps an integer, or

@@ -227,7 +227,11 @@ pub(super) fn number_proofs(
 }
 
 /// Stores each row's proven int bounds, over the span.
-pub(super) fn assign_int_bounds(ctx: &Proofs<'_>, decoded: &mut [Decoded], (homes, webs): (&Homes, &Webs)) {
+pub(super) fn assign_int_bounds(
+    ctx: &Proofs<'_>,
+    decoded: &mut [Decoded],
+    (homes, webs): (&Homes, &Webs),
+) {
     let ints = numbers::proven_int_operands(
         ctx.span,
         decoded,

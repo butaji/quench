@@ -66,7 +66,10 @@ impl HolderArms {
         (Self::MIN..=Self::MAX).contains(&arms.len()).then(|| {
             let mut all = [arms[0]; Self::MAX];
             all[..arms.len()].copy_from_slice(arms);
-            Self { arms: all, len: arms.len() as u8 }
+            Self {
+                arms: all,
+                len: arms.len() as u8,
+            }
         })
     }
 

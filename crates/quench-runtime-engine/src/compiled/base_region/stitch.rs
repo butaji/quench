@@ -132,7 +132,14 @@ pub(crate) fn stitch(
     let row_of = |target: u32| target_row(region, &starts, &leaves, target);
     let invalidation = invalidation.filter(|_| changed);
     for part in parts {
-        place_part(&mut stitched, region, part, registers, invalidation, &row_of);
+        place_part(
+            &mut stitched,
+            region,
+            part,
+            registers,
+            invalidation,
+            &row_of,
+        );
     }
     for pc in leaves {
         stitched.push(
@@ -152,11 +159,13 @@ fn target_row(region: &LoopRegion, starts: &[u32], leaves: &[u32], target: u32) 
         .filter(|local| (*local as usize) < starts.len() - 1)
     {
         Some(local) => starts[local as usize],
-        None => (rows
-            + leaves
-                .iter()
-                .position(|leave| *leave == target)
-                .expect("a leave row for each target outside")) as u32,
+        None => {
+            (rows
+                + leaves
+                    .iter()
+                    .position(|leave| *leave == target)
+                    .expect("a leave row for each target outside")) as u32
+        }
     }
 }
 

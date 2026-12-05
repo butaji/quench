@@ -79,10 +79,7 @@ fn regression_typed_array_like_conversion_is_incremental() {
     );
 }
 
-#[test]
-fn regression_typed_fill_value_survives_collecting_bounds() {
-    assert_output_in_execution_modes(
-        r#"
+const TYPED_FILL_VALUE_SURVIVES_COLLECTING_BOUNDS_SOURCE: &str = r#"
             for (var Constructor of [BigInt64Array, BigUint64Array]) {
                 for (var bound of ['start', 'end']) {
                     var log = [];
@@ -109,8 +106,9 @@ fn regression_typed_fill_value_survives_collecting_bounds() {
                 catch (error) {print(error instanceof TypeError);}
                 print(log.join(','));
             }
-            "#,
-        &[
+            "#;
+
+const TYPED_FILL_VALUE_SURVIVES_COLLECTING_BOUNDS_EXPECTED: &[&str] = &[
             "1,7,7",
             "true",
             "value,start",
@@ -129,8 +127,11 @@ fn regression_typed_fill_value_survives_collecting_bounds() {
             "value,start,end",
             "true",
             "value,start,end",
-        ],
-    );
+];
+
+#[test]
+fn regression_typed_fill_value_survives_collecting_bounds() {
+    assert_output_in_execution_modes(TYPED_FILL_VALUE_SURVIVES_COLLECTING_BOUNDS_SOURCE, TYPED_FILL_VALUE_SURVIVES_COLLECTING_BOUNDS_EXPECTED);
 }
 
 #[test]
@@ -165,10 +166,7 @@ fn regression_typed_sort_snapshots_survive_collecting_comparators() {
     );
 }
 
-#[test]
-fn regression_typed_source_copies_preserve_bits_and_content_type() {
-    assert_output_in_execution_modes(
-        r#"
+const TYPED_SOURCE_COPIES_PRESERVE_BITS_AND_CONTENT_TYPE_SOURCE: &str = r#"
 var g=$262.createRealm().global;
 for (var C of [Float32Array,g.Float32Array]) {
  var bits=new Uint32Array([0x7f800001,0x7fffffff,0xff800001,0xffffffff]);
@@ -202,8 +200,9 @@ var src=new Float32Array(shared);print(new Uint32Array(new Float32Array(src).buf
 var dst=new Float32Array(4);dst.set(src);print(new Uint32Array(dst.buffer).join(','));
 var src=new Float32Array(new Uint32Array([0x7f800001,0x7fffffff]).buffer), dst=new Float32Array(2);
 dst.set(src,{valueOf(){$262.gc();new Uint32Array(src.buffer)[0]=0xff800001;return 0;}});print(new Uint32Array(dst.buffer).join(','));
-"#,
-        &[
+"#;
+
+const TYPED_SOURCE_COPIES_PRESERVE_BITS_AND_CONTENT_TYPE_EXPECTED: &[&str] = &[
             "2139095041,2147483647,4286578689,4294967295",
             "true",
             "2139095041,2147483647,4286578689,4294967295",
@@ -232,8 +231,11 @@ dst.set(src,{valueOf(){$262.gc();new Uint32Array(src.buffer)[0]=0xff800001;retur
             "2139095041,2147483647,4286578689,4294967295",
             "2139095041,2147483647,4286578689,4294967295",
             "4286578689,2147483647",
-        ],
-    );
+];
+
+#[test]
+fn regression_typed_source_copies_preserve_bits_and_content_type() {
+    assert_output_in_execution_modes(TYPED_SOURCE_COPIES_PRESERVE_BITS_AND_CONTENT_TYPE_SOURCE, TYPED_SOURCE_COPIES_PRESERVE_BITS_AND_CONTENT_TYPE_EXPECTED);
     assert_output_in_execution_modes(
         r#"
 var src=new Float32Array(new Uint32Array([0x7f800001,0x7fffffff]).buffer.transferToImmutable());
@@ -244,10 +246,7 @@ var dst=new Float32Array(2);dst.set(src);print(new Uint32Array(dst.buffer).join(
     );
 }
 
-#[test]
-fn regression_typed_integrity_uses_indexed_and_named_descriptors() {
-    assert_output_in_execution_modes(
-        r#"
+const TYPED_INTEGRITY_USES_INDEXED_AND_NAMED_DESCRIPTORS_SOURCE: &str = r#"
 for(var op of ['seal','freeze']) for(var length of [0,1]) {
  var t=new Int32Array(length), symbol=Symbol();t.extra=1;t[symbol]=2;
  var result='ok';try{Object[op](t);}catch(e){result=e.name;}
@@ -265,8 +264,9 @@ print(Object.isFrozen(t));print(Object.isSealed(t));print(Object.getOwnPropertyD
 var t=new Int32Array(0), symbol=Symbol(); t[symbol]=4;Object.seal(t);
 print(Object.getOwnPropertyDescriptor(t,symbol).configurable);print(Object.isFrozen(t));
 Object.freeze(t);print(Object.getOwnPropertyDescriptor(t,symbol).writable);print(Object.isFrozen(t));
-"#,
-        &[
+"#;
+
+const TYPED_INTEGRITY_USES_INDEXED_AND_NAMED_DESCRIPTORS_EXPECTED: &[&str] = &[
             "seal,0,ok,false,true,false,false,true,false",
             "seal,1,TypeError,false,false,false,true,true,true",
             "true",
@@ -286,14 +286,14 @@ Object.freeze(t);print(Object.getOwnPropertyDescriptor(t,symbol).writable);print
             "false",
             "false",
             "true",
-        ],
-    );
-}
+];
 
 #[test]
-fn regression_typed_constructor_resolves_prototype_before_object_effects() {
-    assert_output_in_execution_modes(
-        r#"
+fn regression_typed_integrity_uses_indexed_and_named_descriptors() {
+    assert_output_in_execution_modes(TYPED_INTEGRITY_USES_INDEXED_AND_NAMED_DESCRIPTORS_SOURCE, TYPED_INTEGRITY_USES_INDEXED_AND_NAMED_DESCRIPTORS_EXPECTED);
+}
+
+const TYPED_CONSTRUCTOR_RESOLVES_PROTOTYPE_BEFORE_OBJECT_EFFECTS_SOURCE: &str = r#"
 for (var C of [Uint8Array, Int32Array, Float32Array, BigInt64Array]) {
     var order=[];
     var Target=(function(){}).bind(null);
@@ -336,8 +336,9 @@ print(Object.getPrototypeOf(result) === home);
 print(Object.getPrototypeOf(result.buffer) === ArrayBuffer.prototype);
 class Derived extends Uint16Array {}
 var derived=new Derived([1,2]);print(derived instanceof Derived);print(derived.join(','));
-"#,
-        &[
+"#;
+
+const TYPED_CONSTRUCTOR_RESOLVES_PROTOTYPE_BEFORE_OBJECT_EFFECTS_EXPECTED: &[&str] = &[
             "prototype,length",
             "true",
             "prototype,length",
@@ -361,14 +362,14 @@ var derived=new Derived([1,2]);print(derived instanceof Derived);print(derived.j
             "true",
             "true",
             "1,2",
-        ],
-    );
-}
+];
 
 #[test]
-fn regression_typed_slice_preserves_bytes_and_live_overlap_order() {
-    assert_output_in_execution_modes(
-        r#"
+fn regression_typed_constructor_resolves_prototype_before_object_effects() {
+    assert_output_in_execution_modes(TYPED_CONSTRUCTOR_RESOLVES_PROTOTYPE_BEFORE_OBJECT_EFFECTS_SOURCE, TYPED_CONSTRUCTOR_RESOLVES_PROTOTYPE_BEFORE_OBJECT_EFFECTS_EXPECTED);
+}
+
+const TYPED_SLICE_PRESERVES_BYTES_AND_LIVE_OVERLAP_ORDER_SOURCE: &str = r#"
 var g = $262.createRealm().global;
 for (var ctor of [Float32Array, g.Float32Array]) {
     var bits = new Uint32Array([0x7f800001, 0x7fffffff, 0xff800001, 0xffffffff]);
@@ -402,8 +403,9 @@ source.constructor = {[Symbol.species]: function(n) {buffer.resize(4); return ne
 print(source.slice(1).join(','));
 var shared = new SharedArrayBuffer(16); new Uint32Array(shared).set([0x7f800001,0x7fffffff,0xff800001,0xffffffff]);
 print(new Uint32Array(new Float32Array(shared).slice().buffer).join(','));
-"#,
-        &[
+"#;
+
+const TYPED_SLICE_PRESERVES_BYTES_AND_LIVE_OVERLAP_ORDER_EXPECTED: &[&str] = &[
             "2139095041,2147483647,4286578689,4294967295",
             "2139095041,2147483647,4286578689,4294967295",
             "1,2146435072,4294967295,4294443007",
@@ -419,8 +421,11 @@ print(new Uint32Array(new Float32Array(shared).slice().buffer).join(','));
             "9,3,4",
             "2,0,0",
             "2139095041,2147483647,4286578689,4294967295",
-        ],
-    );
+];
+
+#[test]
+fn regression_typed_slice_preserves_bytes_and_live_overlap_order() {
+    assert_output_in_execution_modes(TYPED_SLICE_PRESERVES_BYTES_AND_LIVE_OVERLAP_ORDER_SOURCE, TYPED_SLICE_PRESERVES_BYTES_AND_LIVE_OVERLAP_ORDER_EXPECTED);
     assert_output_in_execution_modes(
         r#"
             var buffer = new Uint8Array([1, 2]).buffer.transferToImmutable();

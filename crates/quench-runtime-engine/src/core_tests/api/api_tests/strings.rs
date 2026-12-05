@@ -126,10 +126,7 @@ for(var source of ['"\\u{}"','"\\u{110000}"','"\\xG0"']){try{eval(source);print(
     }
 }
 
-#[test]
-fn regression_proxy_set_shares_string_and_symbol_semantics() {
-    assert_output_in_execution_modes(
-        r#"
+const PROXY_SET_SHARES_STRING_AND_SYMBOL_SEMANTICS_SOURCE: &str = r#"
             function outcome(action) {
                 try {return String(action());} catch (error) {return error instanceof TypeError ? 'TypeError' : 'other error';}
             }
@@ -161,8 +158,9 @@ fn regression_proxy_set_shares_string_and_symbol_semantics() {
                 var revoked = Proxy.revocable({}, {}); revoked.revoke();
                 print(outcome(function() {return Reflect.set(revoked.proxy, key, 42);}));
             }
-            "#,
-        &[
+            "#;
+
+const PROXY_SET_SHARES_STRING_AND_SYMBOL_SEMANTICS_EXPECTED: &[&str] = &[
             "false",
             "sloppy",
             "TypeError",
@@ -205,8 +203,11 @@ fn regression_proxy_set_shares_string_and_symbol_semantics() {
             "45",
             "2",
             "TypeError",
-        ],
-    );
+];
+
+#[test]
+fn regression_proxy_set_shares_string_and_symbol_semantics() {
+    assert_output_in_execution_modes(PROXY_SET_SHARES_STRING_AND_SYMBOL_SEMANTICS_SOURCE, PROXY_SET_SHARES_STRING_AND_SYMBOL_SEMANTICS_EXPECTED);
 }
 
 #[test]

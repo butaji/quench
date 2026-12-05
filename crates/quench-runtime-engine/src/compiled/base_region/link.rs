@@ -252,7 +252,6 @@ fn copy_chain(
 mod layout;
 pub(crate) use layout::{Layout, spill_list};
 
-
 /// The parts of the planned rows in layout order, each with its row's first part (`starts`). A row's own rows run before
 /// and after it at its PC: a branch to the PC lands on the first.
 fn body_parts<'a>(planned: &'a [Planned], starts: &[usize]) -> Vec<Part<'a>> {
@@ -367,7 +366,11 @@ fn row_exits(
 
 /// Links a region's planned rows: its entry, its body's rows, and its leaves, placed behind the body in the order the
 /// leave rows, then each stub's rows and jump (`place_stubs`), then the proven entry's.
-pub(crate) fn link(layout: &Layout, planned: &[Planned], labels: &[String]) -> Result<Linked, String> {
+pub(crate) fn link(
+    layout: &Layout,
+    planned: &[Planned],
+    labels: &[String],
+) -> Result<Linked, String> {
     let starts = row_starts(planned);
     let parts = body_parts(planned, &starts);
     let body: Vec<&Planned> = parts.iter().map(|(part, _)| *part).collect();
@@ -438,9 +441,10 @@ fn row_map(
     if labels.is_empty() {
         return String::new();
     }
-    let owners = planned.iter().enumerate().flat_map(|(k, row)| {
-        std::iter::repeat_n(k, row.pre.len() + 1 + row.post.len())
-    });
+    let owners = planned
+        .iter()
+        .enumerate()
+        .flat_map(|(k, row)| std::iter::repeat_n(k, row.pre.len() + 1 + row.post.len()));
     let mut text = String::new();
     for (i, (owner, part)) in owners.zip(body).enumerate() {
         let start = offsets[g + i];

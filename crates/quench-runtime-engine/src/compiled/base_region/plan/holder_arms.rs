@@ -23,7 +23,13 @@ pub(super) fn holder_run(
     let mut parts = Vec::with_capacity(PARTS_PER_ARM * arms.len());
     for (index, arm) in arms.iter().enumerate() {
         let last = index + 1 == arms.len();
-        let holes = padded_holes([object, upper, u64::from(arm.shape), u64::from(arm.holder), arm.offset]);
+        let holes = padded_holes([
+            object,
+            upper,
+            u64::from(arm.shape),
+            u64::from(arm.holder),
+            arm.offset,
+        ]);
         let mut row = Planned::single(stencil, holes, None, last.then_some(pc));
         if !last {
             row.exits = vec![Exit::Ahead(PARTS_PER_ARM)];

@@ -73,7 +73,14 @@ pub(super) fn assemble(
         builtins: &inputs.builtins,
     };
     let placed = place_rows(&layout, spec, &rows, helpers)?;
-    Ok(body_of(&layout, placed, &rows, (stitched.frames, stitched.facts), &sites, spec))
+    Ok(body_of(
+        &layout,
+        placed,
+        &rows,
+        (stitched.frames, stitched.facts),
+        &sites,
+        spec,
+    ))
 }
 
 /// The body's stitched program, its rows proved over their span, and the inputs its layout takes.
@@ -171,7 +178,13 @@ fn argument_proofs<'a>(
     // the argument proof starts from them as well as from the declared Numbers.
     let (pinned_ints, pinned_doubles) =
         super::super::call_args::entry_pins(&proof.homes, &proof.webs, span);
-    let seeded: Vec<Register> = proof.facts.numbers.iter().copied().chain(pinned_doubles).collect();
+    let seeded: Vec<Register> = proof
+        .facts
+        .numbers
+        .iter()
+        .copied()
+        .chain(pinned_doubles)
+        .collect();
     super::super::call_args::ProvenArgs::new(
         sites.function,
         &spec.known.program.constants,
@@ -188,8 +201,20 @@ fn place_rows(
     helpers: LaneHelpers,
 ) -> Result<Placed, String> {
     let decoded = &rows.decoded[..];
-    let mut singles = plan_singles(layout, (decoded, &rows.reprs, &rows.kinds[..]), &rows.reached, helpers)?;
-    kernel_entries(layout, &rows.heads, decoded, &rows.reached, &mut singles, helpers)?;
+    let mut singles = plan_singles(
+        layout,
+        (decoded, &rows.reprs, &rows.kinds[..]),
+        &rows.reached,
+        helpers,
+    )?;
+    kernel_entries(
+        layout,
+        &rows.heads,
+        decoded,
+        &rows.reached,
+        &mut singles,
+        helpers,
+    )?;
     if helpers == LaneHelpers::Ahead && quench_runtime::trace::Channel::AotLanes.on() {
         report_steps(layout, spec.known.program, &singles);
     }
@@ -200,11 +225,27 @@ fn place_rows(
     }
     let labels = row_labels(decoded);
     let linked = link(layout, &planned, &labels)?;
-    residuals::report_rows(layout, layout.span.region.header, decoded, &planned, linked.code.len());
+    residuals::report_rows(
+        layout,
+        layout.span.region.header,
+        decoded,
+        &planned,
+        linked.code.len(),
+    );
     let generic = generic_records(layout, decoded, &rows.reached);
     let (exits, loops, covered) = row_counts(layout, decoded, &rows.reached);
-    let records = planned.iter_mut().flat_map(|row| std::mem::take(&mut row.owned)).collect();
-    Ok(Placed { linked, generic, exits, loops, covered, records })
+    let records = planned
+        .iter_mut()
+        .flat_map(|row| std::mem::take(&mut row.owned))
+        .collect();
+    Ok(Placed {
+        linked,
+        generic,
+        exits,
+        loops,
+        covered,
+        records,
+    })
 }
 
 /// The label each decoded row carries in a dumped body's row table (`link::row_map`); none unless dumping.
@@ -290,7 +331,11 @@ pub(super) fn plan_singles(
 }
 
 /// The body's counts: its reached rows that leave, whether it loops, and its reached rows that do not.
-pub(super) fn row_counts(layout: &Layout, decoded: &[Decoded], reached: &Bits) -> (usize, bool, usize) {
+pub(super) fn row_counts(
+    layout: &Layout,
+    decoded: &[Decoded],
+    reached: &Bits,
+) -> (usize, bool, usize) {
     let exits = decoded
         .iter()
         .enumerate()

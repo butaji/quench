@@ -253,7 +253,7 @@ impl Emitter<'_, '_> {
                 ((OPERAND_SECTIONS * count + 1) * WORD) as u32,
                 WORD.trailing_zeros() as u8,
             ));
-        self.spill_operands(slot, spilled);
+        self.spill_exception_operands(slot, spilled);
         let Slot::Binding(tag_slot) = self.plan.operand(pc) else {
             unreachable!("the analysis admits a construction whose tag is a binding");
         };
@@ -271,7 +271,7 @@ impl Emitter<'_, '_> {
 
     /// Spills each operand of a construction into `slot`: its register, its kind and its Wasm bits,
     /// each in its own run of `count` words (`OPERAND_SECTIONS` runs in all).
-    fn spill_operands(&mut self, slot: ir::StackSlot, spilled: &[(u16, Kind)]) {
+    fn spill_exception_operands(&mut self, slot: ir::StackSlot, spilled: &[(u16, Kind)]) {
         let count = spilled.len();
         for (index, (register, kind)) in spilled.iter().enumerate() {
             let bits = match kind {

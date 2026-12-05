@@ -19,21 +19,7 @@ impl Vm {
         let _ = unit;
         let traced = quench_runtime::trace::Channel::AotLanes.on();
         let images = self.ahead_images_for_install(program, function, entry, generic, traced)?;
-        // An image's base body does not run a lane activation (`fbits9`), so it installs nothing:
-        // a function without a usable lane body runs its records in the general loop, which
-        // resumes the lane at the next record it can take (`ExecutionMode::NativeOnly` admits
-        // that one step, `Vm::may_run_in_lane`).
-        let lanes_allowed =
-            super::admission::within_trace_range(quench_runtime::trace::Dev::AotLanes, function);
-        let Some(method) = lanes_allowed
-            .then(|| self.ahead_lane_method(program, &images, function))
-            .flatten()
-        else {
-            if traced {
-                eprintln!("aot-lanes: install function {function}: no lane body, its records step");
-            }
-            return None;
-        };
+        let method = self.install_lane_method(program, &images, function, traced)?;
         if traced {
             trace_lane_census(program, &images, function);
         }
@@ -85,6 +71,28 @@ impl Vm {
             return None;
         }
         Some(images)
+    }
+
+    /// The lane method `function` installs from `images`, where its trace range admits it. An image's base body does not
+    /// run a lane activation (`fbits9`), so it installs nothing: a function without a usable lane body runs its records in
+    /// the general loop, which resumes the lane at the next record it can take (`ExecutionMode::NativeOnly` admits that
+    /// one step, `Vm::may_run_in_lane`).
+    fn install_lane_method(
+        &mut self,
+        program: &ResidualProgram,
+        images: &AheadImages,
+        function: u32,
+        traced: bool,
+    ) -> Option<LaneMethod> {
+        let lanes_allowed =
+            super::admission::within_trace_range(quench_runtime::trace::Dev::AotLanes, function);
+        let method = lanes_allowed
+            .then(|| self.ahead_lane_method(program, images, function))
+            .flatten();
+        if method.is_none() && traced {
+            eprintln!("aot-lanes: install function {function}: no lane body, its records step");
+        }
+        method
     }
 
     /// `function`'s lane body from `images`, linked at the address it will run.
@@ -188,20 +196,8 @@ impl Vm {
         // raw doubles (`fields`).
         let slots = guard_dependencies(&images.image, self, &lane.code);
         let holders = holder_dependencies(&images.image, self, &lane.code);
-        // The leaves the image's lowering laid out, each inlined one with the values it stores.
-        let exits = ExitTable {
-            sigs: lane.exits.sigs.clone(),
-            sites: lane.exits.sites.clone(),
-            crossings: (0..lane.exits.sites.len())
-                .map(|_| std::cell::Cell::new(0))
-                .collect(),
-        };
-        // Closed (`LaneMethod::closed`): every call it makes that is no inlined frame's is a proven one, which a direct
-        // caller's native frames admit as a JIT body's direct calls; its entry cell then publishes it, which the
-        // proven calls of other image bodies enter. A body with any other call takes the VM's helper there.
-        let closed = !crosses_bodies(&unit, |pc| {
-            !proven_sites(program, &unit, function, &images.image.calls, pc).is_empty()
-        });
+        let exits = lane_exit_table(lane);
+        let closed = lane_is_closed(program, &unit, function, &images.image);
         lane_compile::LaneMethodFacts {
             unit,
             stable: region_facts::StableFacts {
@@ -370,6 +366,31 @@ impl Vm {
         crate::dispatch_fast::retire_this_trust(self);
         Ok(())
     }
+}
+
+/// The leaves `lane`'s lowering laid out, each inlined one with the values it stores, as the body's table.
+fn lane_exit_table(lane: &aot_image::LaneImage) -> ExitTable {
+    ExitTable {
+        sigs: lane.exits.sigs.clone(),
+        sites: lane.exits.sites.clone(),
+        crossings: (0..lane.exits.sites.len())
+            .map(|_| std::cell::Cell::new(0))
+            .collect(),
+    }
+}
+
+/// Whether a lane body of `function` is closed (`LaneMethod::closed`): every call it makes that is no inlined frame's is a
+/// proven one, which a direct caller's native frames admit as a JIT body's direct calls; its entry cell then publishes it,
+/// which the proven calls of other image bodies enter. A body with any other call takes the VM's helper there.
+fn lane_is_closed(
+    program: &ResidualProgram,
+    unit: &lane_unit::Unit,
+    function: u32,
+    image: &AotImage,
+) -> bool {
+    !crosses_bodies(unit, |pc| {
+        !proven_sites(program, unit, function, &image.calls, pc).is_empty()
+    })
 }
 
 /// `install_ahead_body`'s census trace: the function's name and its lane body's exit sites by fact.

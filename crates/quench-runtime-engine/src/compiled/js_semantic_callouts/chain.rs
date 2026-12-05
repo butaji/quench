@@ -4,8 +4,11 @@
 
 use super::*;
 
+#[path = "chain/execute.rs"]
+mod execute;
 #[path = "chain/fields.rs"]
 mod fields;
+use execute::execute_instruction;
 use fields::{cached_field_read, cached_field_store};
 
 /// The activation a callout runs in: the VM, the dispatch payload it was entered with, the residual
@@ -28,11 +31,7 @@ struct ChainEntry {
 /// What follows an instruction that continued: the callout's step, or the next link of the chain.
 enum Chain {
     Done(JsCalloutStep),
-    Next {
-        pc: usize,
-        instruction: WideInstruction,
-        next: usize,
-    },
+    Next(usize, WideInstruction, usize),
 }
 
 /// Runs the callout at PC `function` of the activation `context`: its entry's instruction and the
@@ -50,9 +49,41 @@ pub(super) unsafe fn run_callout<const SINGLE_OPERATION: bool>(
 ) -> Result<JsCalloutStep, JsError> {
     let pc = usize::try_from(function)
         .map_err(|_| JsError::validation("native JS PC does not fit usize".into()))?;
-    // SAFETY: the owning activation (`JsStepDispatch::with`) keeps the payload and VM live through the callout.
+    // SAFETY: as the caller promises, the context's activation is live through this call.
+    let mut site = unsafe { enter_activation(context, entered_from) };
+    if SINGLE_OPERATION && site.dispatch.stop_pc == pc {
+        return Ok(stop_at_resume(&mut site, pc));
+    }
+    // SAFETY: as the caller promises.
+    let instruction = unsafe { decode_entry::<SINGLE_OPERATION>(&site, operation, arguments, pc)? };
+    let next_pc = pc
+        .checked_add(1)
+        .ok_or_else(|| JsError::validation("native JS PC overflow".into()))?;
+    if let Some(step) = enter_instruction(&mut site, pc, next_pc) {
+        return Ok(step);
+    }
+    if !SINGLE_OPERATION && let Some(step) = cached_step(&mut site, instruction, pc, next_pc)? {
+        return Ok(step);
+    }
+    let entry = ChainEntry {
+        depth: site.vm.frames.len(),
+        function: site.vm.frames[site.dispatch.frame].function,
+    };
+    run_chain::<SINGLE_OPERATION>(&mut site, operation, (pc, instruction, next_pc), entry)
+}
+
+/// The activation a callout runs in, entered from the program it switches away from (recorded in
+/// `entered_from`).
+///
+/// # Safety
+/// The context's payload and VM are live and unborrowed for `'a`.
+unsafe fn enter_activation<'a>(
+    context: &CallContext,
+    entered_from: &std::cell::Cell<Option<ProgramId>>,
+) -> Site<'a> {
+    // SAFETY: as the caller promises.
     let dispatch = unsafe { &mut *context.adapter_payload.cast::<JsStepDispatch>() };
-    // SAFETY: as above; the context's VM outlives the callout.
+    // SAFETY: as the caller promises.
     let vm = unsafe { &mut *context.vm.cast::<Vm>() };
     if vm.active_program != dispatch.program_id {
         entered_from.set(Some(vm.active_program));
@@ -62,60 +93,79 @@ pub(super) unsafe fn run_callout<const SINGLE_OPERATION: bool>(
     // program until native execution (including reentry) finishes; release needs it unique.
     let program = unsafe { &*(dispatch.residual as *const ResidualProgram) };
     let body = unsafe { &*dispatch.body };
-    let mut site = Site {
+    Site {
         vm,
         dispatch,
         program,
         body,
-    };
-    if SINGLE_OPERATION && site.dispatch.stop_pc == pc {
-        let frame = &mut site.vm.frames[site.dispatch.frame];
-        frame.pc = pc;
-        frame.pc_is_resume = true;
-        return Ok(JsCalloutStep::Stop(JsNativeStep {
-            instruction_pc: pc,
-            next_pc: pc,
-            result: Ok(StepResult::Continue),
-        }));
     }
-    let packed = *body
+}
+
+/// The instruction an entry runs at `pc`: the semantic entry's linked operands, or the body's own
+/// instruction for the dynamic entry.
+///
+/// # Safety
+/// For a semantic entry, `arguments` is null or a live `NativeJsOperands` matching the instruction.
+unsafe fn decode_entry<const SINGLE_OPERATION: bool>(
+    site: &Site<'_>,
+    operation: Option<&StaticJsOperation>,
+    arguments: *const u64,
+    pc: usize,
+) -> Result<WideInstruction, JsError> {
+    let packed = *site
+        .body
         .code
         .get(pc)
         .ok_or_else(|| JsError::validation("native JS PC is outside function".into()))?;
-    let instruction = if SINGLE_OPERATION {
-        // SAFETY: the caller's contract makes `arguments` the entry's linked operands.
-        unsafe { semantic_instruction(&site, operation, arguments, pc, packed)? }
+    if SINGLE_OPERATION {
+        // SAFETY: as the caller promises.
+        unsafe { semantic_instruction(site, operation, arguments, pc, packed) }
     } else {
-        body.widened(packed)
-    };
-    let next_pc = pc
-        .checked_add(1)
-        .ok_or_else(|| JsError::validation("native JS PC overflow".into()))?;
+        Ok(site.body.widened(packed))
+    }
+}
+
+/// The callout's stop at `pc`, the PC an entry resumes at (`stop_pc`): the frame resumes there.
+fn stop_at_resume(site: &mut Site<'_>, pc: usize) -> JsCalloutStep {
+    let frame = &mut site.vm.frames[site.dispatch.frame];
+    frame.pc = pc;
+    frame.pc_is_resume = true;
+    JsCalloutStep::Stop(JsNativeStep {
+        instruction_pc: pc,
+        next_pc: pc,
+        result: Ok(StepResult::Continue),
+    })
+}
+
+/// Enters the instruction at `pc` in the frame, unless the VM is interrupted there: the callout's
+/// stop then, with the interrupt as its error.
+fn enter_instruction(site: &mut Site<'_>, pc: usize, next_pc: usize) -> Option<JsCalloutStep> {
     // Entry admits these homes, and every effectful continuation validates
     // them before native code resumes. No frame-storage mutation occurs
     // between that edge and this callout; polling here duplicates its proof.
     let frame = &mut site.vm.frames[site.dispatch.frame];
     frame.pc = pc;
     frame.pc_is_resume = false;
-    if let Err(error) = site.vm.check_execution_interrupt() {
-        return Ok(JsCalloutStep::Stop(JsNativeStep {
+    site.vm.check_execution_interrupt().err().map(|error| {
+        JsCalloutStep::Stop(JsNativeStep {
             instruction_pc: pc,
             next_pc,
             result: Err(error),
-        }));
+        })
+    })
+}
+
+/// The cached field read or store that completes `instruction` without a step, if the cache holds one.
+fn cached_step(
+    site: &mut Site<'_>,
+    instruction: WideInstruction,
+    pc: usize,
+    next_pc: usize,
+) -> Result<Option<JsCalloutStep>, JsError> {
+    match cached_field_read(site, instruction, pc, next_pc)? {
+        Some(step) => Ok(Some(step)),
+        None => Ok(cached_field_store(site, instruction, next_pc)),
     }
-    if !SINGLE_OPERATION && let Some(step) = cached_field_read(&mut site, instruction, pc, next_pc)?
-    {
-        return Ok(step);
-    }
-    if !SINGLE_OPERATION && let Some(step) = cached_field_store(&mut site, instruction, next_pc) {
-        return Ok(step);
-    }
-    let entry = ChainEntry {
-        depth: site.vm.frames.len(),
-        function: site.vm.frames[site.dispatch.frame].function,
-    };
-    run_chain::<SINGLE_OPERATION>(&mut site, operation, (pc, instruction, next_pc), entry)
 }
 
 /// The instruction a semantic entry runs: the linked operands of its `operation`, whose opcode must be
@@ -130,21 +180,7 @@ unsafe fn semantic_instruction(
     pc: usize,
     packed: quench_runtime::bytecode::Instr,
 ) -> Result<WideInstruction, JsError> {
-    let selected =
-        operation.ok_or_else(|| JsError::validation("invalid native semantic opcode".into()))?;
-    // Linked operands are already resolved. Admission needs only the
-    // source opcode, not a second decoding of every operand field.
-    let source_opcode = site.body.op_of(packed);
-    if selected.opcode != source_opcode {
-        return Err(JsError::validation(
-            "native semantic opcode does not match instruction".into(),
-        ));
-    }
-    if arguments.is_null() {
-        return Err(JsError::validation(
-            "native semantic operands are missing".into(),
-        ));
-    }
+    let selected = checked_semantic_operation(site, operation, arguments, packed)?;
     #[cfg(feature = "profile-native-ops")]
     {
         let source_instruction = site.body.widened(packed);
@@ -168,8 +204,31 @@ unsafe fn semantic_instruction(
     )
 }
 
-/// Runs the chain from `start` (the instruction at its PC, and its next PC): each instruction's step
-/// while it continues at its fallthrough, and the step that stops the callout.
+/// The semantic operation of an entry, once its opcode is checked against the instruction `packed`
+/// and its operands are present.
+fn checked_semantic_operation<'o>(
+    site: &Site<'_>,
+    operation: Option<&'o StaticJsOperation>,
+    arguments: *const u64,
+    packed: quench_runtime::bytecode::Instr,
+) -> Result<&'o StaticJsOperation, JsError> {
+    let selected =
+        operation.ok_or_else(|| JsError::validation("invalid native semantic opcode".into()))?;
+    // Linked operands are already resolved. Admission needs only the
+    // source opcode, not a second decoding of every operand field.
+    if selected.opcode != site.body.op_of(packed) {
+        return Err(JsError::validation(
+            "native semantic opcode does not match instruction".into(),
+        ));
+    }
+    if arguments.is_null() {
+        return Err(JsError::validation(
+            "native semantic operands are missing".into(),
+        ));
+    }
+    Ok(selected)
+}
+
 fn run_chain<const SINGLE_OPERATION: bool>(
     site: &mut Site<'_>,
     operation: Option<&StaticJsOperation>,
@@ -179,32 +238,25 @@ fn run_chain<const SINGLE_OPERATION: bool>(
     let (mut pc, mut instruction, mut next) = start;
     loop {
         let layout = instruction.op().control_flow_layout();
-        match execute_instruction::<SINGLE_OPERATION>(
+        let step = execute_instruction::<SINGLE_OPERATION>(
             site,
             operation,
             pc,
             instruction,
             &mut next,
             entry.function,
-        )? {
-            Ok(StepResult::Continue) => {
-                match advance_chain::<SINGLE_OPERATION>(site, pc, layout, next, entry)? {
-                    Chain::Done(step) => return Ok(step),
-                    Chain::Next {
-                        pc: following,
-                        instruction: following_instruction,
-                        next: following_next,
-                    } => {
-                        (pc, instruction, next) = (following, following_instruction, following_next)
-                    }
-                }
-            }
-            result => {
-                return Ok(JsCalloutStep::Stop(JsNativeStep {
-                    instruction_pc: pc,
-                    next_pc: next,
-                    result,
-                }));
+        )?;
+        if !matches!(step, Ok(StepResult::Continue)) {
+            return Ok(JsCalloutStep::Stop(JsNativeStep {
+                instruction_pc: pc,
+                next_pc: next,
+                result: step,
+            }));
+        }
+        match advance_chain::<SINGLE_OPERATION>(site, pc, layout, next, entry)? {
+            Chain::Done(step) => return Ok(step),
+            Chain::Next(following, following_instruction, following_next) => {
+                (pc, instruction, next) = (following, following_instruction, following_next);
             }
         }
     }
@@ -233,9 +285,6 @@ fn advance_chain<const SINGLE_OPERATION: bool>(
     next_link(site, next)
 }
 
-/// The callout's step where the chain at `pc` may not go on to `next` in this activation: `next` is
-/// outside the function, or the frame changed hands. Otherwise the frame is moved on to `next`, and
-/// `None` is returned.
 fn leave_chain(
     site: &mut Site<'_>,
     pc: usize,
@@ -261,24 +310,25 @@ fn leave_chain(
         // The operation ran once. Return the transition to the frame owner at its already-computed successor.
         frame.js_jit_skip_entry_once = next == 0;
         site.vm.active_registers = frame.registers.as_mut_ptr();
-        return Some(JsCalloutStep::Stop(JsNativeStep {
-            instruction_pc: pc,
-            next_pc: next,
-            result: Ok(StepResult::Continue),
-        }));
+        return Some(stop_continuing(pc, next));
     }
     if site.vm.frames.len() != entry.depth
         || site.vm.frames[site.dispatch.frame].function != entry.function
     {
         // Do not carry a native continuation across a call or
         // return that changed the active VM frame.
-        return Some(JsCalloutStep::Stop(JsNativeStep {
-            instruction_pc: pc,
-            next_pc: next,
-            result: Ok(StepResult::Continue),
-        }));
+        return Some(stop_continuing(pc, next));
     }
     None
+}
+
+/// The callout's stop after a `Continue` from `pc` to `next`: the step goes on in the frame's owner.
+fn stop_continuing(pc: usize, next: usize) -> JsCalloutStep {
+    JsCalloutStep::Stop(JsNativeStep {
+        instruction_pc: pc,
+        next_pc: next,
+        result: Ok(StepResult::Continue),
+    })
 }
 
 /// The instruction at `next` as the chain's next link, whose PC the frame takes unless the VM is
@@ -307,175 +357,5 @@ fn next_link(site: &mut Site<'_>, next: usize) -> Result<Chain, JsError> {
             result: Err(error),
         })));
     }
-    Ok(Chain::Next {
-        pc: next,
-        instruction,
-        next: following,
-    })
-}
-
-/// Executes the instruction at `pc` once. Where its call is sampled by the JIT diagnostics, the call's
-/// target and duration are recorded with its outcome. `Err` is the callout's own error; `Ok` is the
-/// instruction's step.
-fn execute_instruction<const SINGLE_OPERATION: bool>(
-    site: &mut Site<'_>,
-    operation: Option<&StaticJsOperation>,
-    pc: usize,
-    instruction: WideInstruction,
-    next: &mut usize,
-    frame_function: u32,
-) -> Result<Result<StepResult, JsError>, JsError> {
-    let is_call = meaning_compiled::is_ordinary_call(instruction);
-    if !(is_call && site.vm.programs.js_jit_diagnostics_enabled()) {
-        return Ok(run_instruction::<SINGLE_OPERATION>(
-            site,
-            operation,
-            instruction,
-            next,
-            is_call,
-        )?
-        .0);
-    }
-    let target = direct_call_target(site, instruction);
-    let started = call_sample_start(site, pc, instruction);
-    let (step, pushed) =
-        run_instruction::<SINGLE_OPERATION>(site, operation, instruction, next, is_call)?;
-    let outcome = call_outcome(&step, pushed);
-    site.vm.programs.record_js_jit_call_site(
-        site.dispatch.program_id,
-        frame_function,
-        pc,
-        instruction.op(),
-        target,
-        outcome,
-        started.map(|started| u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX)),
-    );
-    Ok(step)
-}
-
-/// The user function a call in the frame calls directly (its program and function), if it is one.
-fn direct_call_target(site: &Site<'_>, instruction: WideInstruction) -> Option<(u32, u32)> {
-    site.vm.frames[site.dispatch.frame]
-        .registers
-        .get(usize::from(instruction.register_b()))
-        .copied()
-        .and_then(|callee| site.vm.function_record(callee))
-        .and_then(|record| match &record.kind {
-            quench_runtime::tier_surface::FunctionKind::User(program, function) => {
-                Some((program.raw(), *function))
-            }
-            _ => None,
-        })
-}
-
-/// The start of a call at `pc` that the JIT diagnostics sample, else `None`.
-fn call_sample_start(
-    site: &Site<'_>,
-    pc: usize,
-    instruction: WideInstruction,
-) -> Option<std::time::Instant> {
-    site.vm
-        .programs
-        .should_sample_js_jit_call_site(
-            site.dispatch.program_id,
-            site.vm.frames[site.dispatch.frame].function,
-            pc,
-            instruction.op(),
-        )
-        .then(std::time::Instant::now)
-}
-
-/// Runs the instruction once: its captured value, its call's in-loop transition or its step operation,
-/// completed as a pushed call or a construction. Also reports whether the call pushed a frame. `Err`
-/// is the callout's own error.
-fn run_instruction<const SINGLE_OPERATION: bool>(
-    site: &mut Site<'_>,
-    operation: Option<&StaticJsOperation>,
-    instruction: WideInstruction,
-    next: &mut usize,
-    is_call: bool,
-) -> Result<(Result<StepResult, JsError>, bool), JsError> {
-    let capture = if matches!(
-        quench_runtime::staged::Operation::<u64, ()>::of(instruction),
-        Some(quench_runtime::staged::Operation::LoadCapture { .. })
-    ) {
-        site.vm.cached_direct_capture(
-            site.dispatch.frame,
-            instruction.capture_depth(),
-            instruction.capture_slot(),
-        )
-    } else {
-        None
-    };
-    // Static AOT helpers and JIT dispatch offer the same guarded frame
-    // transition before falling back to the call's semantic operation.
-    let in_loop_call = if site.dispatch.allow_inline_calls && is_call {
-        site.vm
-            .try_inline_user_call(site.program, site.dispatch.frame, instruction, *next)
-    } else {
-        None
-    };
-    // A pushed call is the shared frame transition however it then completes.
-    let pushed = matches!(in_loop_call, Some(Ok(StepResult::PushFrame { .. })));
-    let in_loop_call = in_loop_call.map(|step| {
-        site.vm
-            .complete_pushed_call(site.program, site.dispatch.frame, instruction, step)
-    });
-    let step = if let Some(value) = capture {
-        let destination = site.vm.frames[site.dispatch.frame]
-            .registers
-            .get_mut(usize::from(instruction.result_register()))
-            .ok_or_else(|| {
-                JsError::validation("native JS capture result register is invalid".into())
-            })?;
-        *destination = value;
-        Ok(StepResult::Continue)
-    } else if let Some(step) = in_loop_call {
-        step
-    } else if SINGLE_OPERATION {
-        (operation.expect("validated semantic operation").execute)(
-            site.vm,
-            site.program,
-            site.dispatch.frame,
-            instruction,
-            next,
-            site.dispatch.allow_inline_calls,
-        )
-    } else {
-        (Vm::resolve_step_operation(instruction.op()))(
-            site.vm,
-            site.program,
-            site.dispatch.frame,
-            instruction,
-            next,
-            site.dispatch.allow_inline_calls,
-        )
-    };
-    // A construction the operation pushed completes as a pushed call does.
-    let step = if meaning_compiled::is_construct(instruction) && site.dispatch.allow_inline_calls {
-        site.vm
-            .complete_pushed_call(site.program, site.dispatch.frame, instruction, step)
-    } else {
-        step
-    };
-    Ok((step, pushed))
-}
-
-/// The JIT diagnostics' outcome of a call whose step is `step`, `pushed` where the call pushed a frame.
-fn call_outcome(
-    step: &Result<StepResult, JsError>,
-    pushed: bool,
-) -> quench_runtime::vm::program_store::JsJitCallOutcome {
-    use quench_runtime::vm::program_store::JsJitCallOutcome as Outcome;
-    use quench_runtime::vm::{StepResult, Suspended};
-    match step {
-        _ if pushed => Outcome::PushFrame,
-        Ok(StepResult::Continue) => Outcome::Continue,
-        Ok(StepResult::TailCall) => Outcome::TailCall,
-        Ok(StepResult::PushFrame { .. } | StepResult::ResumeFrames(_)) => Outcome::PushFrame,
-        Ok(StepResult::Return(_)) => Outcome::Return,
-        Ok(StepResult::Suspend(Suspended::Await { .. })) => Outcome::Await,
-        Ok(StepResult::Suspend(Suspended::Yield { .. })) => Outcome::Yield,
-        Err(_) => Outcome::Error,
-    }
+    Ok(Chain::Next(next, instruction, following))
 }

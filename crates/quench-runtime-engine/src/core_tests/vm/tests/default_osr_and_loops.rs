@@ -150,21 +150,24 @@ const DEFAULT_OSR_PROVES_THE_WHOLE_INLINED_GUEST_CALL_DEPTH_SOURCE: &str = r#"(f
         globalThis.calls=object.calls;
     })();"#;
 
+/// The guest call depth budget that `default_osr_proves_the_whole_inlined_guest_call_depth` starts with.
+const TEST_GUEST_LIMIT: usize = 64;
+type Limit = RefCell<Option<quench_runtime::stack::GuestCallLimitGuard>>;
+
+fn shrink(
+    context: &mut quench_runtime::NativeContext<'_>,
+    _: quench_runtime::RootId,
+    _: &[quench_runtime::RootId],
+) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
+    let active = TEST_GUEST_LIMIT - quench_runtime::stack::GuestCallGuard::remaining();
+    // Leave one activation for the parent; its child needs another.
+    *context.host_as::<TestHost>().state::<Limit>().borrow_mut() =
+        Some(quench_runtime::stack::GuestCallLimitGuard::enter(active + 1));
+    Ok(context.undefined())
+}
+
 #[test]
 fn default_osr_proves_the_whole_inlined_guest_call_depth() {
-    const TEST_GUEST_LIMIT: usize = 64;
-    type Limit = RefCell<Option<quench_runtime::stack::GuestCallLimitGuard>>;
-    fn shrink(
-        context: &mut quench_runtime::NativeContext<'_>,
-        _: quench_runtime::RootId,
-        _: &[quench_runtime::RootId],
-    ) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
-        let active = TEST_GUEST_LIMIT - quench_runtime::stack::GuestCallGuard::remaining();
-        // Leave one activation for the parent; its child needs another.
-        *context.host_as::<TestHost>().state::<Limit>().borrow_mut() =
-            Some(quench_runtime::stack::GuestCallLimitGuard::enter(active + 1));
-        Ok(context.undefined())
-    }
     let source = DEFAULT_OSR_PROVES_THE_WHOLE_INLINED_GUEST_CALL_DEPTH_SOURCE;
     let program = Engine::specialize(source, "osr-depth-budget.js").unwrap();
     let mut answers = Vec::new();
