@@ -1,9 +1,8 @@
 //! The guest's writes to a child's input streams: stdin and the extra inputs, each answered
 //! with whether the write completed or is queued behind its callback.
 use super::*;
+use crate::modules::js::WRITE_CALLBACK_ARG;
 
-/// Argument positions of the write, end and destroy hooks past the child id.
-const WRITE_CALLBACK_ARG: usize = 2;
 const EXTRA_WRITE_BYTES_ARG: usize = 2;
 const EXTRA_WRITE_CALLBACK_ARG: usize = 3;
 const EXTRA_END_CALLBACK_ARG: usize = 2;

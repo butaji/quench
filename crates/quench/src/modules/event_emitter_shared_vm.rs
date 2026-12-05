@@ -1,11 +1,7 @@
 //! EventEmitter inspection derives copies and counts from its listener store.
 
-use crate::modules::js::{arg, get, is_undefined, node_state};
+use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
-
-/// Positions of the third and fourth operation arguments, after the target and the event.
-const THIRD_ARGUMENT: usize = 2;
-const FOURTH_ARGUMENT: usize = 3;
 
 #[path = "event_emitter_shared_vm/dispatch.rs"]
 mod dispatch;

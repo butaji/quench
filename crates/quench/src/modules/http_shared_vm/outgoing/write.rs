@@ -4,16 +4,18 @@
 use super::end::end;
 use super::flush::{flush_member, flush_output};
 use super::*;
+use crate::modules::js::WRITE_CALLBACK_ARG;
 use crate::modules::keys::CRLF;
 use crate::modules::stream_shared_vm::errors::{self, StreamError};
 use quench_runtime::BuiltinBrand;
 
-/// The position of a write's callback among `(chunk, encoding, callback)`.
-const CALLBACK_ARG: usize = 2;
-
 /// The `(chunk, encoding, callback)` a write call carries, each `undefined` where absent.
 pub(super) fn write_arguments(c: &mut Context<'_>, args: &[RootId]) -> (RootId, RootId, RootId) {
-    (arg(c, args, 0), arg(c, args, 1), arg(c, args, CALLBACK_ARG))
+    (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, WRITE_CALLBACK_ARG),
+    )
 }
 
 /// The writing members: `write`, `_send`, `_writeRaw` and `end`; the rest belong to flushing.

@@ -129,7 +129,7 @@ fn layout(rows: &[Row]) -> Layout {
         .chain((0..n).filter(|&k| rows[k].cold))
         .collect();
     let mut follows = vec![None; n];
-    for pair in order.windows(PAIR_LEN) {
+    for pair in order.windows(ORDER_WINDOW) {
         follows[pair[0]] = Some(pair[1]);
     }
     let (mut hot, mut hot_sizes, mut len) = (vec![0; n], vec![0; n], 0);
@@ -225,7 +225,7 @@ impl Layout {
 /// Bytes a 32-bit immediate or pc-relative patch writes.
 pub const IMM32_WIDTH: usize = 4;
 /// The consecutive pairs of a row order (`layout`'s windows).
-const PAIR_LEN: usize = 2;
+const ORDER_WINDOW: usize = 2;
 /// A branch26 instruction's top byte (little-endian): its index in the code, the bits of its opcode field, and the
 /// value those bits take for a `b` or `bl`.
 const BRANCH26_TOP_BYTE: usize = 3;

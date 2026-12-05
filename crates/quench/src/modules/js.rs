@@ -45,6 +45,12 @@ pub(crate) fn node_state(c: &mut impl InNodeHost) -> Rc<RefCell<SharedNodeState>
     c.node_host().shared_state()
 }
 
+/// The third and fourth positional arguments of a call.
+pub(crate) const THIRD_ARGUMENT: usize = 2;
+pub(crate) const FOURTH_ARGUMENT: usize = 3;
+/// `write(chunk, encoding, callback)`: where every Node writable takes its callback.
+pub(crate) const WRITE_CALLBACK_ARG: usize = 2;
+
 /// Argument `index` of a call, `undefined` where absent.
 #[inline]
 pub(crate) fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {

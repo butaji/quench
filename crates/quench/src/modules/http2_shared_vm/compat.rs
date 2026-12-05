@@ -8,7 +8,9 @@ use super::{
     set_class, with_state,
 };
 use crate::modules::host_members::{accessors, constructor, members};
-use crate::modules::js::{Context, Outcome, call_method, get, is_undefined, put};
+use crate::modules::js::{
+    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, call_method, get, is_undefined, put,
+};
 use crate::modules::stream_shared_vm::{emit, put_number, truthy_member};
 use quench_runtime::{RootId, RootedError};
 
@@ -142,10 +144,6 @@ members!(
         SocketPrototype,
     ]
 );
-
-/// The third and fourth arguments of a compatibility call, by position.
-const THIRD_ARGUMENT: usize = 2;
-const FOURTH_ARGUMENT: usize = 3;
 
 /// `Http2ServerRequest.prototype`'s accessors: name, getter and setter.
 const REQUEST_ACCESSORS: &[(&str, Member, Option<Member>)] = &[

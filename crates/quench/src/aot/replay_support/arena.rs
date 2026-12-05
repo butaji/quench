@@ -161,7 +161,7 @@ pub(super) fn live_range() -> (usize, usize) {
 /// The capacity, in values, of a growing array's first values: a run of small pushes grows it a few times.
 const FIRST_CAPACITY: usize = 4;
 /// The room a growing block takes each time it is full: twice its capacity.
-pub(super) const GROWTH_FACTOR: usize = 2;
+pub(super) const ARENA_GROWTH_FACTOR: usize = 2;
 /// The word of a growing array's record that holds the address of its values.
 const VALUES_WORD: usize = 1;
 /// The word of a growing array's record that holds its capacity, in values.
@@ -203,7 +203,7 @@ pub extern "C" fn quench_array_push(array: *mut usize, value: u64) -> u32 {
     unsafe {
         let (length, capacity) = (*array, *array.add(CAPACITY_WORD));
         let values = if length == capacity {
-            move_values(array, (capacity * GROWTH_FACTOR).max(FIRST_CAPACITY))
+            move_values(array, (capacity * ARENA_GROWTH_FACTOR).max(FIRST_CAPACITY))
         } else {
             *array.add(VALUES_WORD) as *mut u64
         };
@@ -254,7 +254,9 @@ pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64)
         let values = if key >= capacity {
             move_values(
                 array,
-                (key + 1).max(capacity * GROWTH_FACTOR).max(FIRST_CAPACITY),
+                (key + 1)
+                    .max(capacity * ARENA_GROWTH_FACTOR)
+                    .max(FIRST_CAPACITY),
             )
         } else {
             *array.add(VALUES_WORD) as *mut u64

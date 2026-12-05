@@ -1,9 +1,7 @@
 //! A child's stdio streams: its stdout, stderr and stdin, its extra duplex pipes, and the
 //! stream events the host pushes onto them.
 use super::*;
-
-/// The `callback` argument of a write or a final, after its chunk.
-const CALLBACK_ARG: usize = 2;
+use crate::modules::js::WRITE_CALLBACK_ARG;
 
 /// `chunk` as a Buffer over the same bytes.
 fn as_buffer(c: &mut Context<'_>, view: RootId) -> Outcome {
@@ -223,7 +221,7 @@ fn input(c: &mut Context<'_>, id: RootId) -> Outcome {
 
 pub(crate) fn input_write(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let id = capture(c, 0)?;
-    let (chunk, callback) = (arg(c, args, 0), arg(c, args, CALLBACK_ARG));
+    let (chunk, callback) = (arg(c, args, 0), arg(c, args, WRITE_CALLBACK_ARG));
     let bytes = bytes_of(c, chunk)?;
     let result = invoke(
         c,
@@ -292,7 +290,7 @@ pub(crate) fn extra_read(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcom
 pub(crate) fn extra_write(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let id = capture(c, 0)?;
     let index = capture(c, 1)?;
-    let (chunk, callback) = (arg(c, args, 0), arg(c, args, CALLBACK_ARG));
+    let (chunk, callback) = (arg(c, args, 0), arg(c, args, WRITE_CALLBACK_ARG));
     let bytes = bytes_of(c, chunk)?;
     let result = invoke(
         c,

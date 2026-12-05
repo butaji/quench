@@ -5,6 +5,7 @@ use super::steps::{
     writer_write,
 };
 use super::*;
+use crate::modules::js::WRITE_CALLBACK_ARG;
 
 /// Routes the Node-side members; anything else is a pipeline member.
 pub(super) fn member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome {
@@ -103,9 +104,6 @@ fn settle_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcom
         }
     }
 }
-
-/// The index of `write`'s callback among its arguments.
-const WRITE_CALLBACK_ARG: usize = 2;
 
 /// `write(chunk, encoding, callback)` and the writer's readiness and completion.
 fn write_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome {

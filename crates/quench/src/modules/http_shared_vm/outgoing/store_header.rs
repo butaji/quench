@@ -8,7 +8,7 @@ use crate::modules::http_protocol::utc_date;
 use crate::modules::keys::CRLF;
 
 /// A flat header list holds `name, value` pairs.
-const PAIR_LEN: usize = 2;
+const HEADER_PAIR_LEN: usize = 2;
 /// A repeated header with this many values or more is joined (cookies) or written per value.
 const JOINABLE_VALUES: usize = 2;
 
@@ -187,7 +187,7 @@ fn store_header_array(
         }
         return Ok(());
     }
-    if items.len() % PAIR_LEN != 0 {
+    if items.len() % HEADER_PAIR_LEN != 0 {
         return Err(
             match crate::modules::util_shared_vm::argument_value_error(
                 c,
@@ -199,7 +199,7 @@ fn store_header_array(
             },
         );
     }
-    for pair in items.chunks(PAIR_LEN) {
+    for pair in items.chunks(HEADER_PAIR_LEN) {
         process_header(c, this, state, pair[0], pair[1], true)?;
     }
     Ok(())

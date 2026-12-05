@@ -54,7 +54,7 @@ impl Vm {
             ));
             let function = self.native_with_env(Native::Test262Agent, state);
             self.set_builtin_function_name(function, name)?;
-            self.set_agent_function_length(function, *length);
+            self.define_native_length(function, *length);
             self.set_builtin_value_named(agent, name, function)?;
         }
         let timeouts = self.object();
@@ -69,23 +69,6 @@ impl Vm {
         self.set_builtin_value_named(agent, "timeouts", timeouts)?;
         self.test262_agent.installed = true;
         self.set_builtin_value_named(global, "agent", agent)
-    }
-
-    fn set_agent_function_length(&mut self, function: Value, length: f64) {
-        let atom = self.length_atom;
-        let _ = self.set_property_with_attributes(
-            function,
-            atom,
-            Value::number(length),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
     }
 
     pub(super) fn call_test262_agent(

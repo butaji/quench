@@ -133,7 +133,7 @@ fn begin(
     let (method, sync) = iteration_method(c, stream)?;
     let iterator = iterator_of(c, stream, method)?;
     let state = new_state(c, member, promise, iterator, sync)?;
-    if matches!(member, Member::Text | Member::Json) {
+    if decodes_text(member) {
         attach_decoder(c, state)?;
     }
     step(c, state)
@@ -232,8 +232,13 @@ fn chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), Rooted
     }
 }
 
+/// Whether a consumer reads its chunks as decoded text (`text()`, `json()`) rather than bytes.
+fn decodes_text(member: Member) -> bool {
+    matches!(member, Member::Text | Member::Json)
+}
+
 fn accept_chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), RootedError> {
-    if matches!(kind_of(c, state)?, Member::Text | Member::Json) {
+    if decodes_text(kind_of(c, state)?) {
         append_text(c, state, value)
     } else {
         append_chunk(c, state, value)

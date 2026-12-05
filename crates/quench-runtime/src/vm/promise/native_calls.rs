@@ -298,7 +298,8 @@ impl Vm {
         }
     }
 
-    fn define_native_length(&mut self, function: Value, length: f64) {
+    /// Defines `function`'s `length` as a native function's: read-only, not enumerable.
+    pub(in crate::vm) fn define_native_length(&mut self, function: Value, length: f64) {
         let atom = self.length_atom;
         let _ = self.set_property_with_attributes(
             function,
