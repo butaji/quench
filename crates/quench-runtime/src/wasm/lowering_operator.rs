@@ -4,12 +4,12 @@ use super::*;
 
 /// How a scalar numeric operator lowers: i32 binary operators name their own
 /// opcode; the remaining families carry their operator as a selector.
-enum NumericLowering {
+pub(super) enum NumericLowering {
     I32Binary(I32BinaryOperator),
     Selector(SelectorFamily, u32),
 }
 
-fn numeric_operator(operator: &Operator<'_>) -> Option<NumericLowering> {
+pub(super) fn numeric_operator(operator: &Operator<'_>) -> Option<NumericLowering> {
     I32BinaryOperator::from_wasm(operator)
         .map(NumericLowering::I32Binary)
         .or_else(|| {

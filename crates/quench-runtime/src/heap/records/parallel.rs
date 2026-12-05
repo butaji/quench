@@ -15,10 +15,10 @@ const _: () = assert!(
 /// inserted, removed or written, and no block is added, until the marking scope joins
 /// (the stopped-mutator invariant of `parallel_mark::ParallelMarkView`).
 pub(in crate::heap) struct ParallelRecordMarks<'space, T> {
-    blocks: *mut RecordBlock,
-    block_count: usize,
-    records: *const T,
-    _space: std::marker::PhantomData<&'space mut [T]>,
+    pub(super) blocks: *mut RecordBlock,
+    pub(super) block_count: usize,
+    pub(super) records: *const T,
+    pub(super) _space: std::marker::PhantomData<&'space mut [T]>,
 }
 
 impl<T> Clone for ParallelRecordMarks<'_, T> {

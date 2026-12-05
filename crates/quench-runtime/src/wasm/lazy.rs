@@ -30,7 +30,7 @@ impl WasmLazyCode {
     }
 
     /// Each defined function's declared callable type, in module order.
-    fn callable_types(&self) -> Vec<WasmCallableType> {
+    pub(super) fn callable_types(&self) -> Vec<WasmCallableType> {
         self.bodies
             .iter()
             .map(|body| WasmCallableType::Declared(body.ty))
@@ -89,17 +89,17 @@ impl<'b> inline::SourceTable<'b, wasmparser::OperatorsReader<'b>> for &'b WasmLa
 /// What a module whose functions lower on their first calls keeps to lower them: its code,
 /// its inlining plan's decisions, and the constants and signatures its compile settled.
 pub(crate) struct WasmLazy {
-    name: Rc<str>,
-    code: Rc<WasmLazyCode>,
-    facts: inline::PlanFacts,
-    constants: std::cell::RefCell<ConstantPool>,
-    signatures: Rc<WasmSignatures>,
-    globals: Rc<[WasmGlobal]>,
-    memories: Rc<[WasmMemory]>,
-    data: Rc<[WasmData]>,
-    tables: Rc<[WasmTable]>,
-    elements: Rc<[WasmElement]>,
-    tags: Rc<[WasmTag]>,
+    pub(super) name: Rc<str>,
+    pub(super) code: Rc<WasmLazyCode>,
+    pub(super) facts: inline::PlanFacts,
+    pub(super) constants: std::cell::RefCell<ConstantPool>,
+    pub(super) signatures: Rc<WasmSignatures>,
+    pub(super) globals: Rc<[WasmGlobal]>,
+    pub(super) memories: Rc<[WasmMemory]>,
+    pub(super) data: Rc<[WasmData]>,
+    pub(super) tables: Rc<[WasmTable]>,
+    pub(super) elements: Rc<[WasmElement]>,
+    pub(super) tags: Rc<[WasmTag]>,
 }
 
 impl std::fmt::Debug for WasmLazy {

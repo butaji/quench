@@ -5,7 +5,7 @@ use super::*;
 impl ModuleBindings<'_> {
     /// The layout of an instance's environment (`WasmLayout`): its one constructor, which
     /// `WasmModule::layout` and each lowering read.
-    fn layout(&self) -> WasmLayout {
+    pub(super) fn layout(&self) -> WasmLayout {
         WasmLayout {
             globals: self.globals.len(),
             memories: self.memories.len(),
