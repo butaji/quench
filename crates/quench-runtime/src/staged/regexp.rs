@@ -109,27 +109,10 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         parameters: [M::Word; PARAMETERS],
     ) -> Self {
         b.enter_open(entry);
-        let [
-            bytes,
-            length,
-            position_in,
-            registers,
-            stack,
-            stack_end,
-            last,
-            found,
-        ] = parameters;
-        let (position, top, start) = (
-            b.declare_variable(Lane::I64),
-            b.declare_variable(Lane::I64),
-            b.declare_variable(Lane::I64),
-        );
+        let [bytes, length, position_in, registers, stack, stack_end, last, found] = parameters;
+        let (position, top, start) = Self::declare_cursors(b, position_in, stack);
         let instructions: Vec<_> = plan.insts.iter().map(|_| b.new_block()).collect();
         let (backtrack, overflow) = (b.new_block(), b.new_block());
-        b.define_variable(position, position_in);
-        b.define_variable(top, stack);
-        // A search that moves on by itself has no entry offset (`Program::native_restarts`).
-        b.define_variable(start, position_in);
         let mut emit = Self {
             b,
             flags,
@@ -149,11 +132,31 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
             overflow,
             resumes: Vec::new(),
         };
-        let barrier = emit.constant(BARRIER);
-        let zero = emit.constant(0);
-        emit.push_frame(barrier, zero, zero);
-        emit.b.goto(emit.instructions[plan.entry as usize], &[]);
+        emit.enter_search();
         emit
+    }
+
+    /// The cursors of a search, defined where it enters: the position, the stack top and the
+    /// start of the run.
+    fn declare_cursors(b: &mut M, position_in: M::Word, stack: M::Word) -> (M::Variable, M::Variable, M::Variable) {
+        let (position, top, start) = (
+            b.declare_variable(Lane::I64),
+            b.declare_variable(Lane::I64),
+            b.declare_variable(Lane::I64),
+        );
+        b.define_variable(position, position_in);
+        b.define_variable(top, stack);
+        // A search that moves on by itself has no entry offset (`Program::native_restarts`).
+        b.define_variable(start, position_in);
+        (position, top, start)
+    }
+
+    /// Pushes the barrier that ends the search's first run, then enters the first instruction.
+    fn enter_search(&mut self) {
+        let barrier = self.constant(BARRIER);
+        let zero = self.constant(0);
+        self.push_frame(barrier, zero, zero);
+        self.b.goto(self.instructions[self.plan.entry as usize], &[]);
     }
 
     fn constant(&mut self, value: i64) -> M::Word {

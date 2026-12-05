@@ -14,8 +14,8 @@ mod pow;
 #[path = "fdlibm_exponential/sqrt.rs"]
 mod sqrt;
 
-pub(crate) use log::log;
-pub(crate) use pow::pow;
+pub(crate) use self::log::log;
+pub(crate) use self::pow::pow;
 
 /// The sign bit of a binary64 value, which `fabs` clears.
 const F64_SIGN_BIT: u64 = 0x8000_0000_0000_0000;

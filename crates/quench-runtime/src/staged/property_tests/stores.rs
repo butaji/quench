@@ -143,14 +143,24 @@ fn several_arms_store_through_the_one_that_holds_the_receivers_shape() {
         Some(Value::integer(2)),
         "the other slot stays"
     );
+    unnamed_shape_stores_through_the_join(&mut heap, third, arms, plan);
+}
+
+/// A shape no arm names stores through the plan's join, and an adding join stores by adding.
+fn unnamed_shape_stores_through_the_join(
+    heap: &mut Heap,
+    object: Value,
+    arms: &'static [StoreArm],
+    plan: StorePlan<'static>,
+) {
     assert_eq!(
-        store(&mut heap, plan, third, Value::integer(12)).1,
+        store(heap, plan, object, Value::integer(12)).1,
         ["field_store_host"],
         "a shape no arm names"
     );
     let adding = StorePlan::of(arms, StoreJoin::Add);
     assert_eq!(
-        store(&mut heap, adding, third, Value::integer(12)).1,
+        store(heap, adding, object, Value::integer(12)).1,
         ["field_add"],
         "the join the plan names"
     );

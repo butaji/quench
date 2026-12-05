@@ -14,14 +14,14 @@ mod masks;
 mod solve;
 pub(crate) mod windows;
 // The interpreter runs raw webs once their opcode forms land (`raw-registers-design.md`).
-pub(crate) mod raw_webs;
 mod methods;
+pub(crate) mod raw_webs;
 mod roots;
 pub use masks::RegisterMasks;
+pub(super) use roots::live_masks;
 #[cfg(test)]
 pub(crate) use roots::mark_register_roots;
 pub(crate) use roots::{derive_entry_live_keeping, register_roots_from};
-pub(super) use roots::live_masks;
 use solve::LiveMask;
 pub use solve::{
     add_suspended_exception_roots, analyze_graph, analyze_transfers, analyze_wide_with,

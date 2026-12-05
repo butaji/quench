@@ -105,6 +105,11 @@ fn staged_number_relations_are_ieee_comparisons_in_both_domains() {
             "float equal {relation:?}"
         );
     }
+}
+
+#[test]
+fn staged_nan_relations_are_unordered_and_unequal() {
+    use NumberRelation::{Equal, GreaterEqual, GreaterThan, LessEqual, LessThan, NotEqual};
     let nan = f64::NAN;
     for relation in [
         Equal,
@@ -126,6 +131,11 @@ fn staged_number_relations_are_ieee_comparisons_in_both_domains() {
             "NaN {relation:?}"
         );
     }
+}
+
+#[test]
+fn staged_zero_infinity_and_mixed_relations_follow_the_numbers() {
+    use NumberRelation::{Equal, LessThan};
     assert!(concrete_relation(
         NumberWord::Float(-0.0),
         NumberWord::Float(0.0),

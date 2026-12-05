@@ -126,14 +126,7 @@ impl<M: RegexpMachine> Emit<'_, M> {
         let restores = self.compare_constant(Relation::Equal, id, RESTORE);
         self.branch(restores, copy, step);
         self.b.enter_open(copy);
-        let (source, target) = (self.b.read_variable(from), self.b.read_variable(to));
-        for offset in [0, FIRST_OPERAND, SECOND_OPERAND] {
-            let word = self.b.raw_load(Lane::I64, flags, source, offset);
-            self.b
-                .raw_store(Lane::I64, flags, (word, false), target, offset);
-        }
-        let target = self.b.raw_binary_imm(Binary::Add, target, FRAME_BYTES);
-        self.b.define_variable(to, target);
+        self.copy_restore(from, to);
         self.b.goto(step, &[]);
         self.b.enter_open(step);
         let source = self.b.read_variable(from);
@@ -143,5 +136,18 @@ impl<M: RegexpMachine> Emit<'_, M> {
         self.b.enter_open(done);
         let kept = self.b.read_variable(to);
         self.b.define_variable(self.top, kept);
+    }
+
+    /// Copies the frame at `from` onto the frame at `to`, and advances `to` past it.
+    fn copy_restore(&mut self, from: M::Variable, to: M::Variable) {
+        let flags = self.flags;
+        let (source, target) = (self.b.read_variable(from), self.b.read_variable(to));
+        for offset in [0, FIRST_OPERAND, SECOND_OPERAND] {
+            let word = self.b.raw_load(Lane::I64, flags, source, offset);
+            self.b
+                .raw_store(Lane::I64, flags, (word, false), target, offset);
+        }
+        let target = self.b.raw_binary_imm(Binary::Add, target, FRAME_BYTES);
+        self.b.define_variable(to, target);
     }
 }
