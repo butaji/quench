@@ -111,12 +111,36 @@ fn meaning_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
     }
 }
 
-/// The word of a staged binary's constant right operand (`x !== 0`, `i < 2`), which the row reads from its hole
-/// (`Place::Imm`, `Place::Const`) as a Number: a Number constant alone. `null`, a Boolean and `undefined` convert
-/// (`x <= null` is `x <= 0`), which the instruction's own step makes.
+/// The word of a staged binary's constant right operand (`x !== null`, `i < 2`), which the row reads from its hole
+/// (`Place::Imm`, `Place::Const`). An equality row compares words (`equality_row`), so any immediate constant is
+/// its operand as it is (`facts::immediate`); a remainder or relation row reads the hole as a Number, so it takes a
+/// Number constant alone: `null`, a Boolean and `undefined` convert (`x <= null` is `x <= 0`), which the
+/// instruction's own step makes.
 fn constant_right(instruction: WideInstruction, known: Known) -> Option<Value> {
-    crate::compiled::facts::constant_number(&known.program.constants, instruction.operand_c())
-        .map(Value::number)
+    let constants = &known.program.constants;
+    let operand = instruction.operand_c();
+    if compares_words(instruction.binary_operator()) {
+        let index = (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
+            .then_some(operand.payload())?;
+        constants
+            .get(usize::from(index))
+            .and_then(crate::compiled::facts::immediate)
+    } else {
+        crate::compiled::facts::constant_number(constants, operand).map(Value::number)
+    }
+}
+
+/// Whether the staged row of binary `operator` compares its operands as words (an equality), not as Numbers.
+fn compares_words(operator: u32) -> bool {
+    use oxc_ast::ast::BinaryOperator;
+    [
+        BinaryOperator::Equality,
+        BinaryOperator::Inequality,
+        BinaryOperator::StrictEquality,
+        BinaryOperator::StrictInequality,
+    ]
+    .iter()
+    .any(|candidate| *candidate as u32 == operator)
 }
 
 /// The staged fast arm of a `Binary` no numeric row takes (`staged_binary`), over a register left operand and a register

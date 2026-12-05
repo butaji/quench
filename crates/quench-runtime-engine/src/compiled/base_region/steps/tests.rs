@@ -264,11 +264,10 @@ fn a_one_element_append_has_a_fast_row_and_a_spread_the_helper_alone() {
     assert!(matches!(row.a, Some(Source::Register(2))) && row.base == Some(1) && row.dst.is_none());
 }
 
-/// An empty object is the allocation step, which lowering tries before any other (`allocates_object`); an array,
-/// empty or a literal of elements, is no fixed-shape object and has no fast arm, so it is the helper step alone,
-/// whose destination is the row's only hole.
+/// An empty object is the allocation step; a zero-length array is the fast arm of its helper step, whose destination is
+/// the row's only hole; a literal array of elements is the helper alone.
 #[test]
-fn an_empty_object_is_the_allocation_step_and_an_array_the_helper_step() {
+fn an_empty_array_has_a_fast_row_an_object_the_allocation_and_a_literal_the_helper_alone() {
     let process = crate::compiled::process_lane_helpers();
     let program = empty_program();
     let lower = |instruction| lowering(instruction, known(&program), process);
@@ -276,17 +275,17 @@ fn an_empty_object_is_the_allocation_step_and_an_array_the_helper_step() {
         lower(WideInstruction::new(Op::MakeObject, 1, 0, 0, 0)),
         Step::Allocate
     );
-    for array in [
-        WideInstruction::new(Op::MakeArray, 1, 0, 0, 0),
-        WideInstruction::new(Op::MakeArray, 1, 0, 0, 2),
-    ] {
-        assert_eq!(lower(array), Step::Helper);
-        let row = decode_step(0, array, known(&program), (process, false));
-        assert!(row.dst == Some(1) && row.a.is_none() && row.b.is_none());
-    }
+    assert_eq!(
+        lower(WideInstruction::new(Op::MakeArray, 1, 0, 0, 0)),
+        Step::Fast(Heap::EmptyArray)
+    );
+    assert_eq!(
+        lower(WideInstruction::new(Op::MakeArray, 1, 0, 0, 2)),
+        Step::Helper
+    );
     let row = decode_step(
         0,
-        WideInstruction::new(Op::MakeObject, 1, 0, 0, 0),
+        WideInstruction::new(Op::MakeArray, 1, 0, 0, 0),
         known(&program),
         (process, false),
     );
