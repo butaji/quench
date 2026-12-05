@@ -462,6 +462,13 @@ impl Emitter<'_, '_> {
         if let Some(at) = self.line_field(instruction, slot.unwrap_or_default(), &kind, &result)? {
             return Ok(at);
         }
+        // A Static text's length is the constant the analysis folded (`ops::field`).
+        if let (Val::Text(_), Val::Int(length)) = (&kind, &result) {
+            if length.min == length.max {
+                let length = code::constant(self.b, ir::types::I32, length.min);
+                return Ok(FieldAt::Known(Some((length, Rep::Int32))));
+            }
+        }
         // An array's `length`: a growing array's record holds it; a fixed literal's is its count, Static. A field of
         // another object that holds a length it read is an ordinary field.
         // A union of growing arrays' length: the length word of the record it holds (`heap::field`).

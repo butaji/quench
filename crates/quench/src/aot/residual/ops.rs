@@ -795,6 +795,8 @@ pub(super) fn host_name(name: &str) -> Option<Val> {
         "process" => Some(Val::Process),
         "console" => Some(Val::Console),
         "Math" => Some(Val::Math),
+        // The global object's `undefined`, a property no program can write (non-writable, non-configurable).
+        "undefined" => Some(Val::Undefined),
         name => FROZEN_NUMBERS
             .iter()
             .position(|(global, _)| *global == name)
@@ -847,6 +849,8 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
     Ok(match (base, cx.program.atoms.get(atom as usize)) {
         // A closure's prototype: its own, or the class's whose prototype replaced it (`heap::Facts::prototype`).
         (Val::Closure(class), Some("prototype")) => Val::Prototype(cx.facts.prototype(class)),
+        // A text the build holds: its length in UTF-16 code units, Static.
+        (Val::Text(text), Some("length")) => Val::Int(IntRange::singleton(text.encode_utf16().count() as i64)),
         // A closure's own field: the kind its stores joined (`heap::Facts::statics`); else `call` of
         // `Function.prototype`, which no program writes; else a method the program stored on `Object.prototype`
         // (the next link of `Function.prototype`'s chain); nothing before any store.
