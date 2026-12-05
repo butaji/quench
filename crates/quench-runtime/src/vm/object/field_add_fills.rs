@@ -60,13 +60,7 @@ impl Vm {
         let layout = self.object_data(object).map_or(0, Object::layout_id);
         self.define_class_field(p, object, key, value)?;
         let target_shape = self.object_data(object).map_or(shape, Object::shape);
-        if plain
-            && !self.shape_is_dictionary(shape)
-            && !self.shape_is_dictionary(target_shape)
-            && let Some(slot) = self.shape_slot(target_shape, atom)
-            && slot == self.shapes[shape as usize].storage_len()
-            && let Ok(slot) = u16::try_from(slot)
-        {
+        if plain && let Some(slot) = self.appended_class_field_slot(shape, target_shape, atom) {
             self.record_class_field_add(
                 p,
                 function,
@@ -77,6 +71,19 @@ impl Vm {
             );
         }
         Ok(())
+    }
+
+    /// The slot a define of `atom` appends when it takes `shape` to `target_shape`, where neither
+    /// shape is a dictionary and the new slot is the one `shape` appends; `None` otherwise.
+    fn appended_class_field_slot(&self, shape: u32, target_shape: u32, atom: Atom) -> Option<u16> {
+        if self.shape_is_dictionary(shape) || self.shape_is_dictionary(target_shape) {
+            return None;
+        }
+        let slot = self.shape_slot(target_shape, atom)?;
+        if slot != self.shapes[shape as usize].storage_len() {
+            return None;
+        }
+        u16::try_from(slot).ok()
     }
 
     /// Whether the chain from the prototype `link` names still has the shapes the add entry

@@ -1,5 +1,6 @@
 //! promise job queue: aggregate job runs.
 
+use super::super::promise::AggregateJob;
 use super::aggregate_combinators::count_element_settled;
 use super::*;
 
@@ -33,14 +34,7 @@ impl Vm {
             | AggregateMode::AllSettled
             | AggregateMode::AllSettledKeyed
             | AggregateMode::Any => {
-                self.settle_job_element(
-                    p,
-                    aggregate,
-                    aggregate_job,
-                    mode,
-                    (resolve, reject),
-                    value,
-                )?;
+                self.settle_element(p, aggregate, aggregate_job, mode, (resolve, reject), value)?;
             }
         }
         Ok(Value::UNDEFINED)
@@ -77,7 +71,7 @@ impl Vm {
     /// Settles element `aggregate_job` of `aggregate` with `value` the first time it is
     /// called; the aggregate's last settled element settles the aggregate itself, with an
     /// `AggregateError` for `any` and the results otherwise.
-    fn settle_job_element(
+    fn settle_element(
         &mut self,
         p: &ResidualProgram,
         aggregate: Value,

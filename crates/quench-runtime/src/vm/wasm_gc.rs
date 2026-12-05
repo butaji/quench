@@ -46,8 +46,6 @@ impl ArraySegmentValues {
 }
 
 impl Vm {
-    /// A new struct of declaration `index`: `values` answers its `len` field operands, or
-    /// its fields take their defaults when it is `None`.
     /// The value of field `position` of type `storage` in a new struct: the operand `values`
     /// answers for it, or the default of its type.
     fn wasm_struct_field_value(
@@ -65,6 +63,8 @@ impl Vm {
         }
     }
 
+    /// A new struct of declaration `index`: `values` answers its `len` field operands, or
+    /// its fields take their defaults when it is `None`.
     pub(super) fn wasm_struct_new(
         &mut self,
         declarations: &crate::WasmTypes,

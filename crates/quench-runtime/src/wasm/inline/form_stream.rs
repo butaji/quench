@@ -1,5 +1,20 @@
 use super::*;
 
+/// One round's pass over a body: what the first pass reads of the body as declared, and
+/// what the round's copies add.
+struct RoundPass<'r> {
+    index: usize,
+    round: usize,
+    /// Whether the round copies leaves: past the last round the pass only reads.
+    applies: bool,
+    /// The round after this one, whose leaves a kept call may enter.
+    next: Option<&'r Round>,
+    budget: Option<usize>,
+    read: Option<Read>,
+    copied: Copies,
+    nesting: usize,
+}
+
 impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
     /// The body at defined `index` after `rounds` rounds. A `budget` lets a body found
     /// longer than it stop at its first round (its form is then incomplete past the
@@ -10,94 +25,44 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         index: usize,
         budget: Option<usize>,
     ) -> Result<Form, Diagnostic> {
-        let params = self
-            .signatures
-            .defined_signature(index)
-            .ok_or_else(|| self.error("missing Wasm function signature"))?
-            .params
-            .len();
-        let params = u16::try_from(params).map_err(|_| self.error("too many Wasm parameters"))?;
-        let declared = self.sources.locals(index)?;
-        let mut form = Form {
-            counts: vec![declared.len()],
-            assigned_first: Vec::new(),
-            memories: Vec::new(),
-            globals: Vec::new(),
-            locals: declared,
-            length: 0,
-            calls: false,
-            disqualified: false,
-        };
         // The first pass reads the body as declared; each pass then derives the next form
         // from the copies its round makes.
-        let mut read = Some(Read {
-            first_use: FirstUse::new(params, form.locals.len()),
-            memories: vec![false; self.bindings.memories.len()],
-            ..Read::default()
-        });
+        let (mut form, read) = self.declared_form(index)?;
+        let mut read = Some(read);
         for round in 0..rounds.max(1) {
-            let applies = round < rounds;
-            let next = self.rounds.get(round + 1).filter(|_| round + 1 < rounds);
-            let mut copied = Copies::default();
-            let mut nesting = 0_usize;
+            let mut pass = RoundPass {
+                index,
+                round,
+                applies: round < rounds,
+                next: self.rounds.get(round + 1).filter(|_| round + 1 < rounds),
+                budget,
+                read: read.take(),
+                copied: Copies::default(),
+                nesting: 0,
+            };
             let flow = self.stream(round, index, &form, &mut |operator| {
-                if let Some(read) = read.as_mut() {
-                    read.observe(&self.bindings, &operator);
-                    // A body past the budget, or one it may not copy, is no leaf: the rest
-                    // of it decides nothing for a leaf check.
-                    if budget.is_some_and(|budget| read.length > budget || read.disqualified) {
-                        return Err(Halt::Enough);
-                    }
-                }
-                if applies {
-                    match self.leaf_call(&operator, index, round) {
-                        Some((callee, leaf)) => copied.copy(callee == index, &leaf, nesting == 0),
-                        None => {
-                            copied.kept_calls |= calls(&operator);
-                            // A kept call can be inlined by the next round only if it
-                            // enters one of that round's leaves.
-                            copied.later |= matches!(operator, Operator::Call { function_index }
-                                if next.is_some_and(|next| self.signatures.defined_index(function_index)
-                                    .is_some_and(|callee| next.kinds[callee] != LeafKind::None)));
-                        }
-                    }
-                }
-                nesting = nesting_after(nesting, &operator);
-                Ok(())
+                self.scan_operator(&mut pass, operator)
             });
-            if let Some(read) = read.take() {
-                form.assigned_first = read.first_use.finish();
-                form.memories = read.memories;
-                form.globals = read.globals;
-                form.length = read.length;
-                form.calls = read.calls;
-                form.disqualified = read.disqualified;
+            if let Some(read) = pass.read {
+                adopt_read(&mut form, read);
             }
             match flow {
                 Ok(()) => {}
                 Err(Halt::Enough) => return Ok(form),
                 Err(Halt::Failed(diagnostic)) => return Err(diagnostic),
             }
-            if !applies || !(copied.any || copied.later) {
+            if !pass.applies || !(pass.copied.any || pass.copied.later) {
                 break;
             }
-            // Copies of other functions are call-free; a copy of the body itself
-            // brings its own calls along.
-            form.calls = copied.kept_calls || (copied.itself && form.calls);
-            form.length += copied.length;
-            form.locals.extend(copied.locals);
-            form.counts.push(form.locals.len());
-            form.assigned_first.extend(copied.assigned_first);
-            for (memory, accessed) in copied.memories.iter().enumerate() {
-                form.memories[memory] |= *accessed;
-            }
-            union(&mut form.globals, &copied.globals);
-            if !copied.later {
+            let later = pass.copied.later;
+            absorb_copies(&mut form, pass.copied);
+            if !later {
                 break;
             }
         }
         Ok(form)
     }
+
     /// Streams the body at defined `index` after `rounds` rounds into `sink`, given its
     /// form through at least that many rounds.
     pub(super) fn stream(
@@ -108,75 +73,194 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         sink: &mut Receiver<'_, 'a>,
     ) -> Result<(), Halt> {
         let Some(round) = rounds.min(form.rounds()).checked_sub(1) else {
-            for operator in self.sources.operators(index)? {
-                sink(operator.map_err(|error| self.error(&error.to_string()))?)?;
-            }
-            return Ok(());
+            return self.declared_operators(index, sink);
         };
-        let too_many_locals = || self.error("too many Wasm locals");
-        let params = self
-            .signatures
-            .defined_signature(index)
-            .ok_or_else(|| self.error("missing Wasm function signature"))?
-            .params
-            .len();
         // The round's first copied local follows the locals that stood when it started.
-        let mut next = params + form.counts[round];
+        let mut next = self.param_count(index)? + form.counts[round];
         self.stream(round, index, form, &mut |operator| {
             let Some((callee, leaf)) = self.leaf_call(&operator, index, round) else {
                 return sink(operator);
             };
-            let base = u32::try_from(next).map_err(|_| too_many_locals())?;
+            let base = u32::try_from(next).map_err(|_| self.local_overflow())?;
             next += leaf.params.len() + leaf.form.locals.len();
-            let parameters = u32::try_from(leaf.params.len()).map_err(|_| too_many_locals())?;
-            for parameter in (0..parameters).rev() {
-                sink(Operator::LocalSet {
-                    local_index: base + parameter,
-                })?;
-            }
-            for (offset, ty) in leaf.form.locals.iter().enumerate() {
-                if leaf.form.assigned_first[offset] {
-                    continue;
-                }
-                sink(default_value(*ty))?;
-                sink(Operator::LocalSet {
-                    local_index: base
-                        + parameters
-                        + u32::try_from(offset).map_err(|_| too_many_locals())?,
-                })?;
-            }
-            sink(Operator::Block {
-                blockty: leaf.result.map_or(BlockType::Empty, BlockType::Type),
-            })?;
-            let mut depth = 0_u32;
-            self.stream(round, callee, &leaf.form, &mut |operator| {
-                sink(match operator {
-                    Operator::LocalGet { local_index } => Operator::LocalGet {
-                        local_index: base + local_index,
-                    },
-                    Operator::LocalSet { local_index } => Operator::LocalSet {
-                        local_index: base + local_index,
-                    },
-                    Operator::LocalTee { local_index } => Operator::LocalTee {
-                        local_index: base + local_index,
-                    },
-                    Operator::Return => Operator::Br {
-                        relative_depth: depth,
-                    },
-                    operator @ (Operator::Block { .. }
-                    | Operator::Loop { .. }
-                    | Operator::If { .. }) => {
-                        depth += 1;
-                        operator
-                    }
-                    Operator::End => {
-                        // The body's final `end` closes the inline block.
-                        depth = depth.saturating_sub(1);
-                        Operator::End
-                    }
-                    operator => operator,
-                })
-            })
+            self.copy_call(sink, round, callee, &leaf, base)
         })
     }
+
+    /// The body at defined `index` as the frontend declared it, its declared locals and
+    /// the read the first pass makes of it.
+    fn declared_form(&self, index: usize) -> Result<(Form, Read), Diagnostic> {
+        let params = self.param_count(index)?;
+        let params = u16::try_from(params).map_err(|_| self.error("too many Wasm parameters"))?;
+        let declared = self.sources.locals(index)?;
+        let form = Form {
+            counts: vec![declared.len()],
+            assigned_first: Vec::new(),
+            memories: Vec::new(),
+            globals: Vec::new(),
+            locals: declared,
+            length: 0,
+            calls: false,
+            disqualified: false,
+        };
+        let read = Read {
+            first_use: FirstUse::new(params, form.locals.len()),
+            memories: vec![false; self.bindings.memories.len()],
+            ..Read::default()
+        };
+        Ok((form, read))
+    }
+
+    /// The number of parameters of the defined function at `index`.
+    fn param_count(&self, index: usize) -> Result<usize, Diagnostic> {
+        let signature = self
+            .signatures
+            .defined_signature(index)
+            .ok_or_else(|| self.error("missing Wasm function signature"))?;
+        Ok(signature.params.len())
+    }
+
+    /// The error for a body whose locals outgrow the local index space.
+    fn local_overflow(&self) -> Diagnostic {
+        self.error("too many Wasm locals")
+    }
+
+    /// The body at defined `index` as declared, its operators streamed unchanged.
+    fn declared_operators(&self, index: usize, sink: &mut Receiver<'_, 'a>) -> Result<(), Halt> {
+        for operator in self.sources.operators(index)? {
+            sink(operator.map_err(|error| self.error(&error.to_string()))?)?;
+        }
+        Ok(())
+    }
+
+    /// Reads `operator` in the first pass and copies the leaf it calls, if any.
+    fn scan_operator(&self, pass: &mut RoundPass<'_>, operator: Operator<'a>) -> Result<(), Halt> {
+        if let Some(read) = pass.read.as_mut() {
+            read.observe(&self.bindings, &operator);
+            // A body past the budget, or one it may not copy, is no leaf: the rest
+            // of it decides nothing for a leaf check.
+            if pass
+                .budget
+                .is_some_and(|budget| read.length > budget || read.disqualified)
+            {
+                return Err(Halt::Enough);
+            }
+        }
+        if pass.applies {
+            self.copy_leaf_call(pass, &operator);
+        }
+        pass.nesting = nesting_after(pass.nesting, &operator);
+        Ok(())
+    }
+
+    /// Copies the leaf `operator` calls into the round, or keeps the call for a later round.
+    fn copy_leaf_call(&self, pass: &mut RoundPass<'_>, operator: &Operator<'_>) {
+        match self.leaf_call(operator, pass.index, pass.round) {
+            Some((callee, leaf)) => {
+                pass.copied
+                    .copy(callee == pass.index, &leaf, pass.nesting == 0);
+            }
+            None => {
+                pass.copied.kept_calls |= calls(operator);
+                // A kept call can be inlined by the next round only if it
+                // enters one of that round's leaves.
+                pass.copied.later |= matches!(operator, Operator::Call { function_index }
+                    if pass.next.is_some_and(|next| self.signatures.defined_index(*function_index)
+                        .is_some_and(|callee| next.kinds[callee] != LeafKind::None)));
+            }
+        }
+    }
+
+    /// Streams the copy of `callee`, a leaf of `round`, that stands for a call: its
+    /// arguments stored into the locals from `base`, its other locals reset, and its body
+    /// in a block.
+    fn copy_call(
+        &self,
+        sink: &mut Receiver<'_, 'a>,
+        round: usize,
+        callee: usize,
+        leaf: &Leaf,
+        base: u32,
+    ) -> Result<(), Halt> {
+        let parameters = u32::try_from(leaf.params.len()).map_err(|_| self.local_overflow())?;
+        for parameter in (0..parameters).rev() {
+            sink(Operator::LocalSet {
+                local_index: base + parameter,
+            })?;
+        }
+        for (offset, ty) in leaf.form.locals.iter().enumerate() {
+            if leaf.form.assigned_first[offset] {
+                continue;
+            }
+            sink(default_value(*ty))?;
+            sink(Operator::LocalSet {
+                local_index: base
+                    + parameters
+                    + u32::try_from(offset).map_err(|_| self.local_overflow())?,
+            })?;
+        }
+        sink(Operator::Block {
+            blockty: leaf.result.map_or(BlockType::Empty, BlockType::Type),
+        })?;
+        let mut depth = 0_u32;
+        self.stream(round, callee, &leaf.form, &mut |operator| {
+            sink(relocate_operator(operator, base, &mut depth))
+        })
+    }
+}
+
+/// `operator` as it stands in a copy whose locals start at `base`: its locals are
+/// shifted, and its returns branch to the copy's block, `depth` being the blocks opened
+/// inside the body so far.
+fn relocate_operator<'a>(operator: Operator<'a>, base: u32, depth: &mut u32) -> Operator<'a> {
+    match operator {
+        Operator::LocalGet { local_index } => Operator::LocalGet {
+            local_index: base + local_index,
+        },
+        Operator::LocalSet { local_index } => Operator::LocalSet {
+            local_index: base + local_index,
+        },
+        Operator::LocalTee { local_index } => Operator::LocalTee {
+            local_index: base + local_index,
+        },
+        Operator::Return => Operator::Br {
+            relative_depth: *depth,
+        },
+        operator @ (Operator::Block { .. } | Operator::Loop { .. } | Operator::If { .. }) => {
+            *depth += 1;
+            operator
+        }
+        Operator::End => {
+            // The body's final `end` closes the inline block.
+            *depth = depth.saturating_sub(1);
+            Operator::End
+        }
+        operator => operator,
+    }
+}
+
+/// Takes what the first pass read of the declared body into `form`.
+fn adopt_read(form: &mut Form, read: Read) {
+    form.assigned_first = read.first_use.finish();
+    form.memories = read.memories;
+    form.globals = read.globals;
+    form.length = read.length;
+    form.calls = read.calls;
+    form.disqualified = read.disqualified;
+}
+
+/// Adds one round's copies to `form`: the locals, first writes, accesses and length they
+/// bring.
+fn absorb_copies(form: &mut Form, copied: Copies) {
+    // Copies of other functions are call-free; a copy of the body itself
+    // brings its own calls along.
+    form.calls = copied.kept_calls || (copied.itself && form.calls);
+    form.length += copied.length;
+    form.locals.extend(copied.locals);
+    form.counts.push(form.locals.len());
+    form.assigned_first.extend(copied.assigned_first);
+    for (memory, accessed) in copied.memories.iter().enumerate() {
+        form.memories[memory] |= *accessed;
+    }
+    union(&mut form.globals, &copied.globals);
 }

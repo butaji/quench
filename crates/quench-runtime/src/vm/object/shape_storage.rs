@@ -12,6 +12,23 @@ impl Vm {
         #[cfg(feature = "profile-memory")]
         self.trace_shape_transition(&transition);
         let next = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
+        let child = self.grown_shape(parent, transition, storage_len);
+        push_child(&mut self.shapes, child);
+        let parent_length = self.shapes[parent as usize].storage_len();
+        self.heap
+            .register_property_shape(next, storage_len, Some((parent, parent_length)));
+        next
+    }
+
+    /// The child of `parent` by `transition`, holding `storage_len` values: the parent's
+    /// dictionary trigger, facts and long walks carried over, and its lookup index extended by
+    /// the transition.
+    fn grown_shape(
+        &mut self,
+        parent: u32,
+        transition: ShapeTransition,
+        storage_len: usize,
+    ) -> Shape {
         let dictionary_trigger = match transition {
             ShapeTransition::Dictionary { trigger } => Some(trigger),
             _ => self.shapes[parent as usize].dictionary_trigger(),
@@ -38,11 +55,7 @@ impl Vm {
         if let Some(index) = lookup_index {
             child.lookup_index = OnceCell::from(index);
         }
-        push_child(&mut self.shapes, child);
-        let parent_length = self.shapes[parent as usize].storage_len();
-        self.heap
-            .register_property_shape(next, storage_len, Some((parent, parent_length)));
-        next
+        child
     }
     /// The capacity an add that moves an object's arena run to `shape` reserves for a run of
     /// `length` values (the new length): the size the shape tree predicts. It follows the only

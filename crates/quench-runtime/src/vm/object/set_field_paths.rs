@@ -166,21 +166,13 @@ impl Vm {
             .expect("property transition records the new shape slot");
         let data_shape = data.shape();
         if slot <= u16::MAX as usize && !self.shape_is_dictionary(data_shape) {
-            if added
-                && data_shape != shape
-                && slot == self.shapes[shape as usize].storage_len()
-                && !self.shape_is_dictionary(shape)
-                && let Some(prototype_guard) = add_prototype_guard
-            {
-                self.record_added_field(
-                    site,
-                    atom,
-                    (shape, layout),
-                    data_shape,
-                    slot,
-                    &prototype_guard,
-                );
-            }
+            self.record_store_add(
+                site,
+                atom,
+                (added, shape, layout),
+                (data_shape, slot),
+                add_prototype_guard,
+            );
             self.record_field_cache(
                 site,
                 FieldCache {
@@ -189,6 +181,33 @@ impl Vm {
                     slot: slot as u16,
                     holder_id: NO_FIELD_HOLDER_LAYOUT,
                 },
+            );
+        }
+    }
+
+    /// Records the add entry of a store that added `atom` from `shape` (`record_added_field`),
+    /// where the new slot is the one `shape` appends and neither shape is a dictionary.
+    fn record_store_add(
+        &mut self,
+        site: usize,
+        atom: Atom,
+        (added, shape, layout): (bool, u32, u32),
+        (data_shape, slot): (u32, usize),
+        add_prototype_guard: Option<AddPrototypeGuard>,
+    ) {
+        if added
+            && data_shape != shape
+            && slot == self.shapes[shape as usize].storage_len()
+            && !self.shape_is_dictionary(shape)
+            && let Some(prototype_guard) = add_prototype_guard
+        {
+            self.record_added_field(
+                site,
+                atom,
+                (shape, layout),
+                data_shape,
+                slot,
+                &prototype_guard,
             );
         }
     }

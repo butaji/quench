@@ -347,6 +347,18 @@ impl Vm {
         else {
             return;
         };
+        self.cache_typed_view(object, elements, length, kind, writable);
+    }
+
+    /// Stores the cache entry of view `object` at its slot, stamped with the current view epoch.
+    fn cache_typed_view(
+        &mut self,
+        object: Value,
+        elements: *mut u8,
+        length: usize,
+        kind: TypedArrayKind,
+        writable: bool,
+    ) {
         let slot = object.to_bits() as usize % TYPED_VIEW_ENTRIES;
         self.typed_views.0[slot] = TypedViewEntry {
             view: object.to_bits(),
@@ -395,6 +407,24 @@ impl Vm {
         ) {
             return None;
         }
+        let (store, store_length, writable) = self.span_store_of(buffer)?;
+        if offset.checked_add(length.checked_mul(kind.width())?)? > store_length {
+            return None;
+        }
+        // SAFETY: the view lies inside the store (checked above).
+        let first = unsafe { store.add(offset) };
+        Some(TypedSpan {
+            first,
+            kind,
+            length,
+            writable,
+            store: (store as usize, store_length),
+        })
+    }
+
+    /// The store a span over `buffer` reads and, when the buffer owns it alone and is mutable, writes:
+    /// its first byte, its length and whether it is writable (`None` for a detached, shared or Wasm buffer).
+    fn span_store_of(&mut self, buffer: Value) -> Option<(*mut u8, usize, bool)> {
         let Some(Cell::ArrayBuffer {
             bytes,
             detached: false,
@@ -409,23 +439,11 @@ impl Vm {
             Some(store) => (store.as_mut_ptr(), store.len()),
             None => (bytes.owned()?.as_ptr().cast_mut(), usize::MAX),
         };
-        let (store, store_length, writable) = if writable == usize::MAX {
+        if writable == usize::MAX {
             let length = bytes.owned()?.len();
-            (store, length, false)
+            Some((store, length, false))
         } else {
-            (store, writable, true)
-        };
-        if offset.checked_add(length.checked_mul(kind.width())?)? > store_length {
-            return None;
+            Some((store, writable, true))
         }
-        // SAFETY: the view lies inside the store (checked above).
-        let first = unsafe { store.add(offset) };
-        Some(TypedSpan {
-            first,
-            kind,
-            length,
-            writable,
-            store: (store as usize, store_length),
-        })
     }
 }

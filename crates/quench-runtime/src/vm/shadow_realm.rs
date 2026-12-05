@@ -29,6 +29,19 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<Value, JsError> {
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        self.install_shadow_realm_methods(prototype, global)?;
+        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.set_builtin_value_named(constructor, "prototype", prototype)?;
+        self.set_builtin_function_name(constructor, "ShadowRealm")?;
+        self.set_builtin_function_length(constructor, 0.0)?;
+        self.set_builtin_value_named(global, "ShadowRealm", constructor)?;
+        self.set_shadow_realm_link_attributes(prototype, constructor);
+        self.install_shadow_realm_tag(prototype)?;
+        Ok(prototype)
+    }
+
+    /// The `evaluate` and `importValue` methods of a realm's ShadowRealm prototype.
+    fn install_shadow_realm_methods(&mut self, prototype: Value, global: Value) -> Result<(), JsError> {
         for (name, native, length) in [
             ("evaluate", Native::ShadowRealmEvaluate, 1.0),
             (
@@ -42,11 +55,11 @@ impl Vm {
             self.set_builtin_function_length(method, length)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        self.set_builtin_function_name(constructor, "ShadowRealm")?;
-        self.set_builtin_function_length(constructor, 0.0)?;
-        self.set_builtin_value_named(global, "ShadowRealm", constructor)?;
+        Ok(())
+    }
+
+    /// The attributes of the link between ShadowRealm's `prototype` and its `constructor`.
+    fn set_shadow_realm_link_attributes(&mut self, prototype: Value, constructor: Value) {
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
             constructor,
@@ -73,8 +86,6 @@ impl Vm {
                 setter: None,
             },
         );
-        self.install_shadow_realm_tag(prototype)?;
-        Ok(prototype)
     }
 
     pub(super) fn install_shadow_realm_tag(&mut self, prototype: Value) -> Result<(), JsError> {
@@ -163,24 +174,51 @@ impl Vm {
         };
         let source = source.host_string().to_owned();
         self.require_source_compilation(p)?;
-        #[cfg(feature = "jit")]
-        let source_is_invalid = crate::Engine::specialize_eval_with_context(
-            &source,
+        let source_is_invalid = self.shadow_source_is_invalid(&source);
+        let prior_global = self.switch_realm_global(realm_global);
+        let result = self.eval_global_script(p, &source, false);
+        self.switch_realm_global(prior_global);
+        self.settle_shadow_evaluation(
+            p,
+            result,
+            caller_global,
+            evaluation_caller,
+            source_is_invalid,
+        )
+    }
+
+    /// Whether `source` does not compile as a ShadowRealm script.
+    #[cfg(feature = "jit")]
+    fn shadow_source_is_invalid(&self, source: &str) -> bool {
+        crate::Engine::specialize_eval_with_context(
+            source,
             "<ShadowRealm>",
-            &*self,
+            self,
             false,
             crate::compile::EvalContext::default(),
             &[],
             &[],
             None,
         )
-        .is_err();
-        // An execution-only build (no `jit`) compiles no source at run time.
-        #[cfg(not(feature = "jit"))]
-        let source_is_invalid = false;
-        let prior_global = self.switch_realm_global(realm_global);
-        let result = self.eval_global_script(p, &source, false);
-        self.switch_realm_global(prior_global);
+        .is_err()
+    }
+
+    /// An execution-only build (no `jit`) compiles no source at run time.
+    #[cfg(not(feature = "jit"))]
+    fn shadow_source_is_invalid(&self, _source: &str) -> bool {
+        false
+    }
+
+    /// The caller's view of a ShadowRealm evaluation: a callable is wrapped, a primitive passes,
+    /// and an object or a throw becomes a TypeError (a SyntaxError for an invalid source).
+    fn settle_shadow_evaluation(
+        &mut self,
+        p: &ResidualProgram,
+        result: Result<Value, JsError>,
+        caller_global: Value,
+        evaluation_caller: Value,
+        source_is_invalid: bool,
+    ) -> Result<Value, JsError> {
         match result {
             Ok(value) if self.is_function(value) => {
                 self.wrap_shadow_callable(p, value, evaluation_caller)

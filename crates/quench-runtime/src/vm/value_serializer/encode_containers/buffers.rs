@@ -242,7 +242,7 @@ impl Vm {
 }
 
 /// The wire subtag of a typed array kind.
-fn typed_array_subtag(kind: crate::heap::TypedArrayKind) -> u8 {
+fn typed_array_subtag(kind: TypedArrayKind) -> u8 {
     VIEW_TAGS
         .iter()
         .find(|(candidate, _)| *candidate == kind)

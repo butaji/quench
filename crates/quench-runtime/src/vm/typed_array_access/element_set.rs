@@ -116,29 +116,15 @@ impl Vm {
         let Some(view) = self.typed_array_view(object) else {
             return false;
         };
-        let width = match view.kind {
-            TypedArrayKind::Uint8Clamped | TypedArrayKind::Uint8 | TypedArrayKind::Int8 => {
-                size_of::<u8>()
-            }
-            TypedArrayKind::Uint16 | TypedArrayKind::Int16 => size_of::<u16>(),
-            TypedArrayKind::Uint32 | TypedArrayKind::Int32 => size_of::<u32>(),
-            _ => return false,
-        };
-        let Some(Cell::ArrayBuffer {
-            bytes: store,
-            detached: false,
-            resizable,
-            ..
-        }) = self.heap.buffer_bytes_mut(view.buffer)
-        else {
+        let Some(width) = integer_element_width(view.kind) else {
             return false;
         };
-        let Some(store) = store.mut_in_lane() else {
+        let Some((store, resizable)) = self.owned_mutable_store(view.buffer) else {
             return false;
         };
         // A fixed view of a fixed buffer is in bounds by its length; past it nothing is written.
         let start = match view.length.get() {
-            Some(length) if !*resizable => (index < length).then(|| view.offset + index * width),
+            Some(length) if !resizable => (index < length).then(|| view.offset + index * width),
             _ => view.element(index, store.len()),
         };
         if let Some(start) = start {

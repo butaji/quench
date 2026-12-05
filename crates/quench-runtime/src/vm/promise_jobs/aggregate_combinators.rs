@@ -26,13 +26,7 @@ impl Vm {
         let mut capability = None;
         let mut promise_resolve_root = None;
         let outcome = (|| {
-            let constructor = self.heap.root_value(constructor_root).unwrap();
-            let (output, resolve, reject) = self.new_promise_capability(p, constructor)?;
-            capability = Some(AggregateCapabilityRoots {
-                output: self.heap.root(output),
-                resolve: self.heap.root(resolve),
-                reject: self.heap.root(reject),
-            });
+            capability = Some(self.new_aggregate_capability(p, constructor_root)?);
             let capability = capability.as_ref().unwrap();
             let Some(resolve) = self.aggregate_resolve_method(p, constructor_root, capability)?
             else {
@@ -55,6 +49,22 @@ impl Vm {
             promise_resolve_root,
         );
         outcome
+    }
+
+    /// A fresh promise capability of the constructor `constructor_root` roots, as the
+    /// aggregate's output, resolve and reject.
+    fn new_aggregate_capability(
+        &mut self,
+        p: &ResidualProgram,
+        constructor_root: RootId,
+    ) -> Result<AggregateCapabilityRoots, JsError> {
+        let constructor = self.heap.root_value(constructor_root).unwrap();
+        let (output, resolve, reject) = self.new_promise_capability(p, constructor)?;
+        Ok(AggregateCapabilityRoots {
+            output: self.heap.root(output),
+            resolve: self.heap.root(resolve),
+            reject: self.heap.root(reject),
+        })
     }
 
     /// The `resolve` method of the constructor `constructor_root` roots. `None` means its
