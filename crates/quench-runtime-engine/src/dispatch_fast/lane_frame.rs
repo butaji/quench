@@ -2431,7 +2431,15 @@ unsafe fn environment_of(
     store: Option<u16>,
 ) -> Option<(*mut quench_runtime::tier_surface::EnvironmentSlots, Value)> {
     if !unsafe { (*cx).registers }.env().is_deleted() {
-        return None;
+        // A window's record of this row addresses a slot its environment holds (`window_local_handler`
+        // gives its plain locals their own rows), so its storage answers every slot.
+        let (storage, environment, function) = unsafe { window_storage(cx) }?;
+        if aliases_arguments(function)
+            || store.is_some_and(|slot| function.is_self_binding_slot(usize::from(slot)))
+        {
+            return None;
+        }
+        return Some((storage, environment));
     }
     let storage = super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
