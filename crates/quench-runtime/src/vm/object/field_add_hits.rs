@@ -46,23 +46,9 @@ impl Vm {
             return false;
         };
         let receiver = self.heap.object_record_by_id(record_id);
-        // The exact shape matches an entry's source, which is never a dictionary's, only
-        // outside dictionary storage (`Object::exact_shape`).
-        let Some((_, cache)) = self.field_add_entry_for(
-            self.field_cache_index(site),
-            receiver.exact_shape(),
-            atom,
-            receiver.proto_link(),
-        ) else {
+        let Some(transition) = self.proved_add_transition(site, atom, receiver) else {
             return false;
         };
-        let transition = cache.transition();
-        if !cache.proof_holds(receiver.proto_link())
-            || !receiver.admits_cached_add()
-            || self.method_caches_may_name(atom)
-        {
-            return false;
-        }
         let layout = receiver.layout_id();
         if layout != transition.layouts[0] && Self::adopts_wide_run_layout(layout, transition) {
             let (shape, link) = (receiver.exact_shape(), receiver.proto_link());
@@ -77,6 +63,31 @@ impl Vm {
         self.add_by_transition(object, record_id, transition, value);
         self.profile.field_cache_hit(0, 0);
         true
+    }
+
+    /// The transition of the site's add entry that `proved_field_add_hit` takes for `receiver`:
+    /// the entry for its exact shape and `atom`, whose chain proof holds for its prototype link,
+    /// for a receiver that admits a cached add while no method cache names `atom`.
+    fn proved_add_transition(
+        &self,
+        site: u16,
+        atom: Atom,
+        receiver: &Object,
+    ) -> Option<Transition> {
+        let link = receiver.proto_link();
+        let (_, cache) = self.field_add_entry_for(
+            self.field_cache_index(site),
+            receiver.exact_shape(),
+            atom,
+            link,
+        )?;
+        if !cache.proof_holds(link)
+            || !receiver.admits_cached_add()
+            || self.method_caches_may_name(atom)
+        {
+            return None;
+        }
+        Some(cache.transition())
     }
 
     /// The add of `value` to `object`, the direct object record `record_id` the caller admitted
@@ -99,6 +110,20 @@ impl Vm {
         if unsafe { concrete_add_property(&mut self.heap, record_id, transition, value) } {
             return;
         }
+        self.add_by_transition_fallback(object, record_id, transition, value);
+    }
+
+    /// `add_by_transition` once the staged add row declines: the add where the store gate is
+    /// closed, else the append or move of `add_by_append_or_move`.
+    #[cold]
+    #[inline(never)]
+    fn add_by_transition_fallback(
+        &mut self,
+        object: Value,
+        record_id: u32,
+        transition: Transition,
+        value: Value,
+    ) {
         // Where slot observation closed the gate but the after-shape's slot already holds the value's
         // type, the observation sees nothing: the same row, gated by the barrier's log alone.
         if self.heap.add_observation_holds(transition.after, usize::from(transition.slot), value)
@@ -110,6 +135,19 @@ impl Vm {
                 .note_shape_departure(transition.before, transition.after);
             return;
         }
+        self.add_by_append_or_move(object, record_id, transition, value);
+    }
+
+    /// The plain append, else the append into a learned receiver's reserved run, else the add
+    /// that moves the run (`Heap::record_property_add_moving`) and reserves the size the shape
+    /// tree predicts for it, so the object's next adds append in place rather than move it again.
+    fn add_by_append_or_move(
+        &mut self,
+        object: Value,
+        record_id: u32,
+        transition: Transition,
+        value: Value,
+    ) {
         let (slot, shape) = (usize::from(transition.slot), transition.after);
         if self
             .heap
@@ -127,8 +165,6 @@ impl Vm {
         {
             return;
         }
-        // The add moves the run: reserve the size the shape tree predicts for it, so the
-        // object's next adds append in place rather than move it again.
         let want = self.predicted_run_capacity(shape, slot + 1);
         self.heap
             .record_property_add_moving(object, slot, value, shape, want);

@@ -294,6 +294,18 @@ impl Vm {
         if self.startup_intrinsics.depth > 0 {
             return Ok(());
         }
+        self.seal_changed_holders();
+        // The swap list stays traced until every script value is back in place.
+        let outcome = self.restore_swapped(p);
+        self.startup_intrinsics.swapped.clear();
+        if let Some(snapshot) = self.startup_intrinsics.regexp.take() {
+            self.restore_regexp_legacy(snapshot);
+        }
+        outcome
+    }
+
+    /// Replaces each holder the host changed meanwhile with its sealed state.
+    fn seal_changed_holders(&mut self) {
         for index in 0..self.startup_intrinsics.holders.len() {
             if !self.holder_unchanged(index) {
                 let holder = self.startup_intrinsics.holders[index].holder;
@@ -303,7 +315,10 @@ impl Vm {
                 }
             }
         }
-        // The swap list stays traced until every script value is back in place.
+    }
+
+    /// Puts back the script's own value of every swapped slot, last swap first.
+    fn restore_swapped(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         let swapped = self.startup_intrinsics.swapped.clone();
         let mut outcome = Ok(());
         for swap in swapped.iter().rev() {
@@ -318,10 +333,6 @@ impl Vm {
                 }
             };
             outcome = outcome.and(result);
-        }
-        self.startup_intrinsics.swapped.clear();
-        if let Some(snapshot) = self.startup_intrinsics.regexp.take() {
-            self.restore_regexp_legacy(snapshot);
         }
         outcome
     }

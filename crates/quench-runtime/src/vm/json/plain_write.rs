@@ -452,29 +452,7 @@ impl Vm {
         {
             return proof.plan.clone();
         }
-        // `json_plain_plan` decided that `value` is not a boxed primitive.
-        let plan = (!self.shape_may_have_accessors(key.0)
-            && self.json_chain_lacks_to_json(value, w.to_json))
-        .then(|| self.shape_enumerable_slots(value))
-        .flatten()
-        .and_then(|slots| {
-            slots
-                .iter()
-                .map(|&(atom, slot)| {
-                    self.plain_named_key(atom).then(|| {
-                        let start = w.key_text.len() as u32;
-                        w.key_text.push(b',');
-                        self.write_json_key(atom, &mut w.key_text);
-                        w.key_text.push(b':');
-                        JsonMember {
-                            atom,
-                            slot,
-                            key: (start, w.key_text.len() as u32),
-                        }
-                    })
-                })
-                .collect::<Option<std::rc::Rc<[JsonMember]>>>()
-        });
+        let plan = self.json_member_plan(value, key.0, w);
         if let Some(cell) = self.json_chain_cell(key.1) {
             if w.plans.len() <= shape {
                 w.plans.resize(shape + 1, None);
@@ -488,6 +466,39 @@ impl Vm {
             ));
         }
         plan
+    }
+
+    /// The member plan of `value`, of the shape `shape`: its enumerable data members, each with
+    /// its key text in `w.key_text`. `None` when it has accessors, a `toJSON` in its chain, or a
+    /// key that is not plain.
+    fn json_member_plan(
+        &mut self,
+        value: Value,
+        shape: u32,
+        w: &mut JsonWriter,
+    ) -> Option<std::rc::Rc<[JsonMember]>> {
+        // `json_plain_plan` decided that `value` is not a boxed primitive.
+        (!self.shape_may_have_accessors(shape) && self.json_chain_lacks_to_json(value, w.to_json))
+            .then(|| self.shape_enumerable_slots(value))
+            .flatten()
+            .and_then(|slots| {
+                slots
+                    .iter()
+                    .map(|&(atom, slot)| {
+                        self.plain_named_key(atom).then(|| {
+                            let start = w.key_text.len() as u32;
+                            w.key_text.push(b',');
+                            self.write_json_key(atom, &mut w.key_text);
+                            w.key_text.push(b':');
+                            JsonMember {
+                                atom,
+                                slot,
+                                key: (start, w.key_text.len() as u32),
+                            }
+                        })
+                    })
+                    .collect::<Option<std::rc::Rc<[JsonMember]>>>()
+            })
     }
 }
 

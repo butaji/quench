@@ -275,8 +275,11 @@ fn field_bytes<const N: usize>(record: &[u8; SHAPE_RECORD], at: usize) -> [u8; N
     std::array::from_fn(|index| record[at + index])
 }
 
+/// The tag, flags, atom, slot, value and extra of one transition record (`transition_fields`).
+type TransitionFields = (u8, u8, u32, u32, u64, u32);
+
 /// The tag, flags, atom, slot, value and extra a shape's transition writes (`shape_record`).
-fn transition_fields(shape: &Shape) -> (u8, u8, u32, u32, u64, u32) {
+fn transition_fields(shape: &Shape) -> TransitionFields {
     match shape.transition {
         ShapeTransition::Root => (transition_tag::ROOT, 0, 0, 0, 0, 0),
         ShapeTransition::FunctionName { name } => (transition_tag::FUNCTION_NAME, 0, name, 0, 0, 0),
@@ -289,59 +292,77 @@ fn transition_fields(shape: &Shape) -> (u8, u8, u32, u32, u64, u32) {
         ShapeTransition::Constructed {
             constructor,
             new_target_is_base,
-        } => (
-            transition_tag::CONSTRUCTED,
-            u8::from(new_target_is_base),
-            0,
-            0,
-            constructor.to_bits(),
-            0,
-        ),
+        } => constructed_fields(constructor, new_target_is_base),
         ShapeTransition::Add {
             key,
             slot,
             attributes,
-        } => {
-            let (kind, atom, value) = key_words(key);
-            (
-                transition_tag::ADD,
-                data_bits(attributes) | kind << KEY_SHIFT,
-                atom,
-                slot,
-                value,
-                0,
-            )
-        }
-        ShapeTransition::Delete { key, slot } => {
-            let (kind, atom, value) = key_words(key);
-            (
-                transition_tag::DELETE,
-                kind << KEY_SHIFT,
-                atom,
-                slot,
-                value,
-                0,
-            )
-        }
+        } => add_fields(key, slot, attributes),
+        ShapeTransition::Delete { key, slot } => delete_fields(key, slot),
         ShapeTransition::Vacant => (transition_tag::VACANT, 0, 0, 0, 0, 0),
-        ShapeTransition::Descriptor { slot, attributes } => {
-            let bits = u8::from(attributes.writable)
-                | u8::from(attributes.enumerable) * ENUMERABLE_FLAG
-                | u8::from(attributes.configurable) * CONFIGURABLE_FLAG
-                | u8::from(attributes.accessor) * ACCESSOR_FLAG;
-            (
-                transition_tag::DESCRIPTOR,
-                bits,
-                0,
-                slot,
-                0,
-                attributes.accessors,
-            )
-        }
+        ShapeTransition::Descriptor { slot, attributes } => descriptor_fields(slot, attributes),
         ShapeTransition::Dictionary { trigger } => {
             (transition_tag::DICTIONARY, trigger as u8, 0, 0, 0, 0)
         }
     }
+}
+
+/// The fields of a constructed shape: its constructor's bits and whether `new.target` is the base.
+fn constructed_fields(constructor: Value, new_target_is_base: bool) -> TransitionFields {
+    (
+        transition_tag::CONSTRUCTED,
+        u8::from(new_target_is_base),
+        0,
+        0,
+        constructor.to_bits(),
+        0,
+    )
+}
+
+/// The fields of an added property: its key, slot and data attributes.
+fn add_fields(
+    key: property_key::PropertyKey,
+    slot: u32,
+    attributes: DataAttributes,
+) -> TransitionFields {
+    let (kind, atom, value) = key_words(key);
+    (
+        transition_tag::ADD,
+        data_bits(attributes) | kind << KEY_SHIFT,
+        atom,
+        slot,
+        value,
+        0,
+    )
+}
+
+/// The fields of a deleted property: its key and slot.
+fn delete_fields(key: property_key::PropertyKey, slot: u32) -> TransitionFields {
+    let (kind, atom, value) = key_words(key);
+    (
+        transition_tag::DELETE,
+        kind << KEY_SHIFT,
+        atom,
+        slot,
+        value,
+        0,
+    )
+}
+
+/// The fields of a descriptor edit: the slot's attribute flags and accessor count.
+fn descriptor_fields(slot: u32, attributes: crate::vm::ShapeAttributes) -> TransitionFields {
+    let bits = u8::from(attributes.writable)
+        | u8::from(attributes.enumerable) * ENUMERABLE_FLAG
+        | u8::from(attributes.configurable) * CONFIGURABLE_FLAG
+        | u8::from(attributes.accessor) * ACCESSOR_FLAG;
+    (
+        transition_tag::DESCRIPTOR,
+        bits,
+        0,
+        slot,
+        0,
+        attributes.accessors,
+    )
 }
 
 /// Shape `shape` as its record: the parent, storage length, latest child and facts as the

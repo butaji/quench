@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "proof_chains/chain_cells.rs"]
+mod chain_cells;
+
 /// The answer of a data slot `slot` that the walk found `depth` prototypes up: an own slot for the
 /// receiver, an inherited one otherwise.
 fn data_slot_answer(depth: u8, slot: u32) -> super::super::symbol_load_proof::SymbolLoadAnswer {
@@ -9,6 +12,17 @@ fn data_slot_answer(depth: u8, slot: u32) -> super::super::symbol_load_proof::Sy
         super::super::symbol_load_proof::SymbolLoadAnswer::Own(slot)
     } else {
         super::super::symbol_load_proof::SymbolLoadAnswer::Inherited { hops: depth, slot }
+    }
+}
+
+/// The record id a fact holds for `holder` read `depth` prototypes up: the object index of an
+/// object-record holder, plus one; `0` for the receiver itself and for any other holder, which is
+/// found by its hops (`Vm::proof_holder`).
+fn holder_record_id(holder: Value, depth: u8) -> u32 {
+    if depth == 0 {
+        0
+    } else {
+        holder.direct_object_index().map_or(0, |id| id + 1)
     }
 }
 
@@ -31,6 +45,12 @@ enum LinkStep {
     Stop(ProvedLoad),
     Found(super::super::symbol_load_proof::SymbolLoadAnswer, Value),
     Next(Value),
+}
+
+/// What an own slot of a walked link holds: an accessor, with its getter, or a data value.
+enum OwnSlot {
+    Accessor(Option<Value>),
+    Data,
 }
 
 impl Vm {
@@ -138,45 +158,64 @@ impl Vm {
         key: PropertyKey,
         probed: Option<(u32, Option<super::super::symbol_load_proof::FactWord>)>,
     ) -> Option<Value> {
-        use super::super::symbol_load_proof::{
-            KIND_ABSENT, KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT, KIND_INHERITED, KIND_OWN,
-        };
         let data = self.proved_read_receiver(object, key)?;
         if let Some(key32) = key.key32() {
             let word = match probed {
                 Some((layout, word)) if layout == data.layout_id() => word,
                 _ => self.symbol_load_proofs.word(data.layout_id(), key32),
             };
-            if let Some(word) = word {
-                // A proof's layout is an ordinary one, so the receiver is no namespace, deferred
-                // module or arguments object; side descriptors could name the key outside its shape.
-                let inherits = !data.has_side_descriptors();
-                match word.kind() {
-                    // SAFETY: the proof recorded this slot for an own data property of this shape.
-                    KIND_OWN => {
-                        return Some(unsafe {
-                            self.heap.property_get_unchecked(data, word.slot())
-                        });
-                    }
-                    KIND_INHERITED if inherits => {
-                        let holder = match self.symbol_load_proofs.holder(data.layout_id(), key32) {
-                            Some(id) if id != 0 => self.heap.object_record_by_id(id - 1),
-                            _ => self.proof_holder(data, word.hops())?,
-                        };
-                        // SAFETY: the entry's subjects keep the holder and the shape its slot was recorded in.
-                        return unsafe { self.heap.property_get_shaped(holder, word.slot()) };
-                    }
-                    KIND_ABSENT if inherits => return Some(Value::UNDEFINED),
-                    KIND_GETTER | KIND_GETTER_SLOT | KIND_GETTER_PAIR
-                        if inherits || word.hops() == 0 =>
-                    {
-                        return None;
-                    }
-                    _ => {}
-                }
+            if let Some(word) = word
+                && let Some(answer) = self.proved_word_read(data, key32, word)
+            {
+                return answer;
             }
         }
         self.prove_symbol_load(object, key)
+    }
+
+    /// The read the proof `word` of `key32` answers on the ordinary receiver `data`: `Some` with the
+    /// read's completion (`None` for a getter that only the general path calls, or a holder that is
+    /// missing), or `None` where the walk goes on to the general path.
+    fn proved_word_read(
+        &self,
+        data: &Object,
+        key32: u32,
+        word: super::super::symbol_load_proof::FactWord,
+    ) -> Option<Option<Value>> {
+        use super::super::symbol_load_proof::{
+            KIND_ABSENT, KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT, KIND_INHERITED, KIND_OWN,
+        };
+        // A proof's layout is an ordinary one, so the receiver is no namespace, deferred
+        // module or arguments object; side descriptors could name the key outside its shape.
+        let inherits = !data.has_side_descriptors();
+        match word.kind() {
+            // SAFETY: the proof recorded this slot for an own data property of this shape.
+            KIND_OWN => Some(Some(unsafe {
+                self.heap.property_get_unchecked(data, word.slot())
+            })),
+            KIND_INHERITED if inherits => Some(self.proved_inherited_read(data, key32, word)),
+            KIND_ABSENT if inherits => Some(Some(Value::UNDEFINED)),
+            KIND_GETTER | KIND_GETTER_SLOT | KIND_GETTER_PAIR if inherits || word.hops() == 0 => {
+                Some(None)
+            }
+            _ => None,
+        }
+    }
+
+    /// The value of an inherited data proof `word` of `key32` on the receiver `data`, read from
+    /// its holder: the recorded holder, else the `hops`th prototype.
+    fn proved_inherited_read(
+        &self,
+        data: &Object,
+        key32: u32,
+        word: super::super::symbol_load_proof::FactWord,
+    ) -> Option<Value> {
+        let holder = match self.symbol_load_proofs.holder(data.layout_id(), key32) {
+            Some(id) if id != 0 => self.heap.object_record_by_id(id - 1),
+            _ => self.proof_holder(data, word.hops())?,
+        };
+        // SAFETY: the entry's subjects keep the holder and the shape its slot was recorded in.
+        unsafe { self.heap.property_get_shaped(holder, word.slot()) }
     }
 
     /// `plain_symbol_get` past its proofs: the chain walk, recording where it found the key
@@ -255,32 +294,40 @@ impl Vm {
         if self.link_is_opaque(link) {
             return Some(LinkStep::Stop(ProvedLoad::Unproved));
         }
-        let link_shape = link.shape();
-        if let Some(slot) = self.property_shape_slot(link_shape, key) {
-            let accessors = self.shape_may_have_accessors(link_shape);
-            let attributes = if accessors {
-                Some(self.slot_attributes(link, slot)?)
-            } else {
-                None
-            };
-            if let Some(attributes) = attributes.filter(|attributes| attributes.accessor) {
-                let verdict = self.prove_accessor_link(
-                    layout,
-                    key,
-                    prototype,
-                    depth,
-                    current,
-                    slot,
-                    attributes.getter,
-                );
-                return Some(LinkStep::Stop(verdict));
+        let Some(slot) = self.property_shape_slot(link.shape(), key) else {
+            return Some(self.prove_unslotted_link(link));
+        };
+        match self.own_slot_kind(link, slot)? {
+            OwnSlot::Accessor(getter) => {
+                let verdict =
+                    self.prove_accessor_link(layout, key, prototype, depth, current, slot, getter);
+                Some(LinkStep::Stop(verdict))
             }
-            return self.prove_data_link(link, slot, depth);
+            OwnSlot::Data => self.prove_data_link(link, slot, depth),
         }
+    }
+
+    /// The kind of the own slot `slot` of `link`: an accessor with its getter, or data. `None` where
+    /// the slot's attributes cannot be read.
+    fn own_slot_kind(&self, link: &crate::heap::Object, slot: usize) -> Option<OwnSlot> {
+        if !self.shape_may_have_accessors(link.shape()) {
+            return Some(OwnSlot::Data);
+        }
+        let attributes = self.slot_attributes(link, slot)?;
+        Some(if attributes.accessor {
+            OwnSlot::Accessor(attributes.getter)
+        } else {
+            OwnSlot::Data
+        })
+    }
+
+    /// The step past `link` where its shape holds no own slot for the key: the walk stops where a
+    /// side descriptor may name the key, else goes on to the prototype.
+    fn prove_unslotted_link(&self, link: &crate::heap::Object) -> LinkStep {
         if link.has_side_descriptors() {
-            return Some(LinkStep::Stop(ProvedLoad::Unproved));
+            return LinkStep::Stop(ProvedLoad::Unproved);
         }
-        Some(proto_link_step(link.proto()))
+        proto_link_step(link.proto())
     }
 
     /// The step of `prove_link_step` on the data slot `slot` of the link `link`, found `depth`
@@ -359,104 +406,11 @@ impl Vm {
         let Some(subjects) = self.heap.chain_subjects(prototype, depth) else {
             return false;
         };
-        // A holder up the chain that is an object record: its id, plus one; any other holder
-        // (an array's, a builtin's) is found by its hops (`Vm::proof_holder`).
-        let holder = if depth > 0 {
-            holder.direct_object_index().map_or(0, |id| id + 1)
-        } else {
-            0
-        };
-        match self
-            .symbol_load_proofs
+        let holder = holder_record_id(holder, depth);
+        self.symbol_load_proofs
             .record_with_holder(layout, key, answer, holder)
-        {
-            Some(entry) => {
-                self.hold_fact(entry, &subjects);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// The validity cell of the `depth` prototypes from `prototype` (`heap::ChainCell`), each
-    /// marked a prototype first: it holds while none of them changes its layout (shape,
-    /// prototype link, integrity, recorded descriptors) or dies, whatever other prototypes do.
-    /// `None` where one has no subject, so no proof is recorded for that chain.
-    pub(in crate::vm) fn chain_cell(
-        &mut self,
-        prototype: Value,
-        depth: u8,
-    ) -> Option<crate::heap::ChainCell> {
-        let subjects = self.heap.chain_subjects(prototype, depth)?;
-        Some(self.heap.dependencies().chain_cell(&subjects))
-    }
-
-    /// `chain_cell` for a proof made without marking: every one of the `depth` links from
-    /// `prototype` must be a watched prototype already; `None` where one is not.
-    pub(in crate::vm) fn watched_chain_cell(
-        &self,
-        prototype: Value,
-        depth: u8,
-    ) -> Option<crate::heap::ChainCell> {
-        let mut subjects =
-            smallvec::SmallVec::<[u32; crate::heap::INHERITED_FIELD_CACHE_MAX_DEPTH]>::new();
-        let mut link = prototype;
-        for _ in 0..depth {
-            let object = self.heap.object(link)?;
-            if !object.was_used_as_prototype() {
-                return None;
-            }
-            subjects.push(object.watched_subject()?);
-            link = object.proto();
-        }
-        Some(self.heap.dependencies().chain_cell(&subjects))
-    }
-
-    /// `chain_cell` of the whole chain from `prototype` to its end; `None` past `u8::MAX`
-    /// links or where a link is no object.
-    #[quench_macros::test_visible]
-    pub(in crate::vm) fn chain_cell_to_end(
-        &mut self,
-        prototype: Value,
-    ) -> Option<crate::heap::ChainCell> {
-        let depth = self.chain_depth(prototype)?;
-        self.chain_cell(prototype, depth)
-    }
-
-    /// The links of the chain from `prototype` to its end; `None` past `u8::MAX` or where a
-    /// link is no object.
-    pub(super) fn chain_depth(&self, prototype: Value) -> Option<u8> {
-        let mut depth = 0u8;
-        let mut link = prototype;
-        while !link.is_null() {
-            link = self.heap.object(link)?.proto();
-            depth = depth.checked_add(1)?;
-        }
-        Some(depth)
-    }
-
-    /// Makes the data dependency `dependency` retire when a link of the whole chain from
-    /// `start` (itself included) changes its layout or dies, each marked a prototype first
-    /// (`Dependencies::hold_layouts`); `false` where a link has no subject or a table is full.
-    pub fn hold_chain_layouts(
-        &mut self,
-        start: Value,
-        dependency: &std::rc::Rc<dyn crate::code_dependencies::DependentCode>,
-    ) -> bool {
-        let Some(subjects) = self
-            .chain_depth(start)
-            .and_then(|depth| self.heap.chain_subjects(start, depth))
-        else {
-            return false;
-        };
-        self.heap.dependencies().hold_layouts(&subjects, dependency)
-    }
-
-    /// Holds fact-table entry `entry` under `subjects`, whose change clears it.
-    pub(in crate::vm) fn hold_fact(&self, entry: u32, subjects: &[u32]) {
-        if let Some(store) = self.symbol_load_proofs.store_handle() {
-            self.heap.dependencies().prove_fact(store, entry, subjects);
-        }
+            .map(|entry| self.hold_fact(entry, &subjects))
+            .is_some()
     }
 
     /// Rewrites the getter fact `prove_symbol_chain` just recorded with where its holder's
@@ -481,11 +435,7 @@ impl Vm {
         };
         if kind != KIND_GETTER {
             // An own accessor's holder is each receiver itself, never the one recorded.
-            let holder_id = if depth == 0 {
-                0
-            } else {
-                holder.direct_object_index().map_or(0, |id| id + 1)
-            };
+            let holder_id = holder_record_id(holder, depth);
             self.symbol_load_proofs
                 .record_accessor(layout, key32, depth, slot, kind, holder_id);
         }

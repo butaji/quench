@@ -8,7 +8,7 @@ impl FieldCacheSet {
         entries[0] = first;
         entries[1] = second;
         Self {
-            len: 2,
+            len: FIELD_SITE_PAIR as u8,
             holds_own: first.holder == NO_FIELD_HOLDER || second.holder == NO_FIELD_HOLDER,
             entries,
             overflow: None,

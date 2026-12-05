@@ -1,4 +1,4 @@
-//! The serial mark's visit of the rarer record kinds, and the mark-bit helpers the marks and verifiers share.
+//! The serial mark's visit of the rarer record kinds, and the mark-bit helpers.
 
 use super::*;
 

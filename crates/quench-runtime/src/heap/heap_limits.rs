@@ -1,4 +1,4 @@
-//! The heap's sizing constants: the dense hole budget, the parallel mark and sweep sizes, the trim thresholds and the unit-string tables.
+//! The heap's sizing constants: dense hole budget, parallel sizes, trim thresholds.
 
 use super::*;
 

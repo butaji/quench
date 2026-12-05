@@ -32,6 +32,12 @@ impl Vm {
         if reclaimed.is_empty() {
             return;
         }
+        self.drop_reclaimed_programs(reclaimed);
+    }
+
+    /// Drops what names the reclaimed programs: their lane records, their cache layouts, their
+    /// function values, module functions and template objects.
+    fn drop_reclaimed_programs(&mut self, reclaimed: Vec<ProgramId>) {
         // The reclaimed programs' lane records are freed, and a later view may take their
         // addresses, which name the private-name sites' entries.
         self.private_site_homes.clear();

@@ -20,13 +20,10 @@ fn shape_compaction_preserves_creation_metadata_without_property_slots() {
     assert_eq!(super::active_shape_attributes(&rebuilt, shape).len(), 1);
 }
 
-/// A function name, its two reconfigurations, a constructed record and one data field, appended
-/// as a chain and then rebuilt by compaction: the rebuilt table and the chain's last shape.
-fn rebuilt_creation_metadata_chain() -> (Vec<Shape>, u32) {
-    use super::shape_compaction::{append_compacted_shape, rebuild_shape};
-    let mut shapes = vec![Shape::root()];
-    let mut transitions = crate::vm::shape_transitions::ShapeTransitionIndex::default();
-    let chain = [
+/// The creation metadata chain of the test: a function name, its two reconfigurations, a
+/// constructed record and one data field, as (transition, storage length) pairs.
+fn creation_metadata_transitions() -> [(ShapeTransition, usize); 5] {
+    [
         (ShapeTransition::FunctionName { name: 7 }, 0),
         (ShapeTransition::FunctionNameReconfigured, 0),
         (ShapeTransition::FunctionLengthReconfigured, 0),
@@ -45,18 +42,27 @@ fn rebuilt_creation_metadata_chain() -> (Vec<Shape>, u32) {
             },
             1,
         ),
-    ];
-    let with_field = chain
-        .into_iter()
-        .fold(0, |parent, (transition, storage_len)| {
-            append_compacted_shape(
-                &mut shapes,
-                &mut transitions,
-                parent,
-                transition,
-                storage_len,
-            )
-        });
+    ]
+}
+
+/// The creation metadata chain appended and then rebuilt by compaction: the rebuilt table and
+/// the chain's last shape.
+fn rebuilt_creation_metadata_chain() -> (Vec<Shape>, u32) {
+    use super::shape_compaction::{append_compacted_shape, rebuild_shape};
+    let mut shapes = vec![Shape::root()];
+    let mut transitions = crate::vm::shape_transitions::ShapeTransitionIndex::default();
+    let with_field =
+        creation_metadata_transitions()
+            .into_iter()
+            .fold(0, |parent, (transition, storage_len)| {
+                append_compacted_shape(
+                    &mut shapes,
+                    &mut transitions,
+                    parent,
+                    transition,
+                    storage_len,
+                )
+            });
     let mut rebuilt = vec![Shape::root()];
     let shape = rebuild_shape(
         &shapes,

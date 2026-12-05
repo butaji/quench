@@ -184,24 +184,11 @@ impl Vm {
         on_rejected: Value,
         next: Value,
     ) -> Result<(), JsError> {
-        let parent = self
-            .promise_record(next)
-            .and_then(|record| record.host_context().get());
-        let execution_context = self.host.capture_job_context(parent).into();
-        let reaction = PromiseReaction {
-            on_fulfilled,
-            on_rejected,
-            next,
-            execution_context,
-        };
+        let reaction = self.promise_reaction_for(on_fulfilled, on_rejected, next);
         // Species selection, capability construction and lifecycle hooks may settle the
         // source: its state is read only when the reaction is installed.
         let Some(cell) = self.heap.promise_mut(source) else {
-            if self.is_object_like(source) {
-                return Err(JsError("await source is not a Promise".into()));
-            }
-            self.enqueue_promise_reaction(p, reaction, PromiseState::Fulfilled, source);
-            return Ok(());
+            return self.await_non_promise(p, source, reaction);
         };
         let record = &mut cell.record;
         let notification = crate::vm::promise_state::mark_rejection_observed(record, source);
@@ -218,6 +205,41 @@ impl Vm {
         if state != PromiseState::Pending {
             self.enqueue_promise_reaction(p, reaction, state, result);
         }
+        Ok(())
+    }
+
+    /// The reaction an `await` or `then` on `next` installs: its handlers, and the job context
+    /// the host captures under `next`'s host context.
+    fn promise_reaction_for(
+        &mut self,
+        on_fulfilled: Value,
+        on_rejected: Value,
+        next: Value,
+    ) -> PromiseReaction {
+        let parent = self
+            .promise_record(next)
+            .and_then(|record| record.host_context().get());
+        let execution_context = self.host.capture_job_context(parent).into();
+        PromiseReaction {
+            on_fulfilled,
+            on_rejected,
+            next,
+            execution_context,
+        }
+    }
+
+    /// Settles an `await` on a source that is no promise record: an object is an error, any
+    /// other value fulfills the reaction at once.
+    fn await_non_promise(
+        &mut self,
+        p: &ResidualProgram,
+        source: Value,
+        reaction: PromiseReaction,
+    ) -> Result<(), JsError> {
+        if self.is_object_like(source) {
+            return Err(JsError("await source is not a Promise".into()));
+        }
+        self.enqueue_promise_reaction(p, reaction, PromiseState::Fulfilled, source);
         Ok(())
     }
 

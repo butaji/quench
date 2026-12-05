@@ -1,4 +1,4 @@
-//! Heap construction, memory policy, promotion age, the test probes, and the walks over live cells and prototypes.
+//! Memory policy, promotion age, test probes, and the walks over cells and prototypes.
 
 use super::*;
 

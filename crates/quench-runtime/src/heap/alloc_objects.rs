@@ -1,4 +1,4 @@
-//! Object allocation: environments, objects of a header or a planned shape, and claimed flagged prototypes.
+//! Object allocation: environments, header and planned-shape objects, claimed prototypes.
 
 use super::*;
 

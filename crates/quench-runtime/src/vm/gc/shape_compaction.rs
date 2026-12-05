@@ -189,10 +189,8 @@ pub(super) fn rebuild_shape(
     ) {
         return shape;
     }
-    for slot in active_shape_attributes(old_shapes, old_shape)
-        .into_iter()
-        .enumerate()
-    {
+    let old_slots = active_shape_attributes(old_shapes, old_shape);
+    for slot in old_slots.into_iter().enumerate() {
         parent = append_compacted_slot(shapes, transitions, parent, old_accessors, accessors, slot);
     }
     if let Some(trigger) = old_shapes[old_shape as usize].dictionary_trigger() {

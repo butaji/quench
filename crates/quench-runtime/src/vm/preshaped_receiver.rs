@@ -66,9 +66,11 @@
 //! construction makes. A wrong count costs only memory (unused reserved words) or the moves it
 //! would have saved.
 use super::*;
-use crate::bytecode::FieldConstant;
 use crate::heap::InlineObjectHeader;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
+
+#[path = "preshaped_receiver/layout.rs"]
+mod layout;
 
 /// Entries in the direct-mapped `Vm::preshaped_receivers` memo; a power of two.
 pub(super) const PRESHAPED_RECEIVER_ENTRIES: usize = 64;
@@ -386,143 +388,4 @@ impl Vm {
             }
         }
     }
-
-    /// The memo entry of a construction by `constructor` from shape `start`: the constant
-    /// layout of the base class whose constructor it is (`Function::constant_fields`, at most
-    /// `PRESHAPED_FIELDS` of them: a prefix of the leading run is one too), else its program's
-    /// declared layout, the shapes its names step through created (as its defines would create
-    /// them) and each new slot seeded from the field's declared type, as the define that creates
-    /// it seeds it (`define_field_cached`).
-    #[cold]
-    #[inline(never)]
-    fn derive_preshaped_receiver(&mut self, constructor: Value, start: u32) -> PreshapedReceiver {
-        let none = PreshapedReceiver::none(constructor, start);
-        let Some(FunctionRecord {
-            kind: FunctionKind::User(program_id, id),
-            ..
-        }) = self.heap.function(constructor)
-        else {
-            return none;
-        };
-        let (program_id, id) = (*program_id, *id);
-        if self.shape_is_dictionary(start) || self.shapes[start as usize].storage_len() != 0 {
-            return none;
-        }
-        let fields = {
-            let Some(program) = self.programs.residual(program_id) else {
-                return none;
-            };
-            let Some(body) = program.function_get(id as usize) else {
-                return none;
-            };
-            // A derived constructor binds no receiver of its own; its base's construction makes it.
-            if !body.is_class_constructor || body.derived_constructor {
-                return none;
-            }
-            let declared = program.declared_types.as_deref();
-            let class_start = body.source_span.map(|span| span.start);
-            let seed = |name: &str| {
-                declared_slot_seed(
-                    declared
-                        .zip(class_start)
-                        .and_then(|(declared, class)| declared.declared_field(class, name)),
-                )
-            };
-            if !body.constant_fields.is_empty() {
-                let mut fields =
-                    Vec::with_capacity(body.constant_fields.len().min(PRESHAPED_FIELDS));
-                for field in body.constant_fields.iter().take(PRESHAPED_FIELDS) {
-                    // A program's atom ids are the VM's: the defines name these very atoms.
-                    let Some(name) = program.atoms.get(field.atom as usize) else {
-                        return none;
-                    };
-                    if let FieldConstant::String(text) = field.value
-                        && program.atoms.get(text as usize).is_none()
-                    {
-                        return none;
-                    }
-                    fields.push((LayoutName::Atom(field.atom), field.value, seed(name)));
-                }
-                fields
-            } else {
-                let Some(names) = declared
-                    .zip(class_start)
-                    .and_then(|(declared, class)| declared.declared_layout(class))
-                else {
-                    return none;
-                };
-                if names.is_empty() || names.len() > PRESHAPED_FIELDS {
-                    return none;
-                }
-                names
-                    .iter()
-                    .map(|name| {
-                        (
-                            LayoutName::Text(name.clone()),
-                            FieldConstant::Undefined,
-                            seed(&**name),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            }
-        };
-        let mut entry = none;
-        let mut shape = start;
-        for (slot, (name, value, seed)) in fields.into_iter().enumerate() {
-            let atom = match name {
-                LayoutName::Atom(atom) => atom,
-                LayoutName::Text(name) => self.intern_atom(&name),
-            };
-            if entry.atoms[..slot].contains(&atom) || self.is_private_name(atom) {
-                return none;
-            }
-            shape = self.transition_shape(shape, atom);
-            if self.shape_is_dictionary(shape)
-                || self.shapes[shape as usize].storage_len() != slot + 1
-            {
-                return none;
-            }
-            let initial = self.field_constant_value(value);
-            if let Some(ty) = seed {
-                self.heap.seed_declared_slot(shape, slot, ty, initial);
-            }
-            entry.atoms[slot] = atom;
-            entry.shapes[slot] = shape;
-            entry.values[slot] = initial;
-            entry.len = slot as u8 + 1;
-        }
-        entry.shape = shape;
-        entry
-    }
-
-    /// The value constant field value `value` stands for; a string's is its atom's string, which
-    /// the VM keeps for a program atom (`atom_string`).
-    fn field_constant_value(&mut self, value: FieldConstant) -> Value {
-        match value {
-            FieldConstant::Undefined => Value::UNDEFINED,
-            FieldConstant::Null => Value::NULL,
-            FieldConstant::Boolean(true) => Value::TRUE,
-            FieldConstant::Boolean(false) => Value::FALSE,
-            FieldConstant::Number(number) => Value::number(number),
-            FieldConstant::String(atom) => self.atom_string(atom),
-        }
-    }
-}
-
-/// How a layout names a field: by the atom its defines name, or (a declared layout) by its text.
-enum LayoutName {
-    Atom(Atom),
-    Text(Box<str>),
-}
-
-/// The slot type seed of a field declared with language bits `bits`, as `declared_field_type`
-/// derives it: `None` for no declaration, an open or empty set, or a set whose slot class is
-/// `SlotType::Tagged`. // AUDIT(TOD-2540 #41) open work order (do it, then delete this comment; never delete it unfixed): Key the slot seed by atom and slot at compile time and delete this copy; use the single declared_field_type path.
-fn declared_slot_seed(bits: Option<u16>) -> Option<crate::typed_ir::Type> {
-    let bits = bits?;
-    if bits == crate::typed_ir::ANY_LANGUAGES || bits == crate::typed_ir::Languages::EMPTY.bits() {
-        return None;
-    }
-    let ty = crate::typed_ir::Type::languages(bits);
-    (crate::typed_ir::SlotType::from_type(ty) != crate::typed_ir::SlotType::Tagged).then_some(ty)
 }

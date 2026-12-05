@@ -15,36 +15,8 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let text = self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let wide = text.units().wide();
-        let units: &[u16] = &wide;
-        // One primitive that is the whole text, with no whitespace around it, reported as
-        // V8's `JsonParser::ParseRawJson` reports anything else.
-        let Some(&first) = units.first() else {
-            return self.syntax_error_result(p, JSON_INVALID_RAW_TEXT);
-        };
-        let primitive = matches!(
-            first,
-            JSON_QUOTE | JSON_MINUS | JSON_DIGIT_START
-                ..=JSON_DIGIT_END | JSON_NULL_INITIAL | JSON_TRUE_INITIAL | JSON_FALSE_INITIAL
-        );
-        let checked = if primitive {
-            JsonParser::new(units, &mut JsonLiteralCheck { proto_key: false })
-                .parse_prefix()
-                .map(|(_, length)| length)
-        } else {
-            Err(JsonParseError {
-                syntax: JsonSyntax::Unexpected,
-                position: 0,
-            })
-        };
-        match checked {
-            Ok(length) if length == units.len() => {}
-            Ok(_) => return self.syntax_error_result(p, JSON_INVALID_RAW_TEXT),
-            Err(error) => {
-                return self.syntax_error_result(
-                    p,
-                    &json_syntax_message(units, error.syntax, error.position),
-                );
-            }
+        if let Some(message) = raw_json_message(&wide) {
+            return self.syntax_error_result(p, &message);
         }
         let object = self.json_object();
         self.with_call_roots([object], |vm| {
@@ -68,12 +40,12 @@ impl Vm {
         })
     }
 
+
     pub(in crate::vm) fn json_is_raw_json(&self, args: &[Value]) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let is_raw = self.object_data(value).is_some_and(Object::is_raw_json);
         Ok(if is_raw { Value::TRUE } else { Value::FALSE })
     }
-
     #[quench_macros::test_visible]
     pub(in crate::vm) fn json_parse(
         &mut self,
@@ -82,23 +54,36 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let text = self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let reviver = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        if !self.is_function(reviver) {
-            // Nothing revisits the parse, so values go straight to the heap.
-            let mut builder = JsonHeapBuilder::new(self);
-            let parsed = parse_json_text(&text, &mut builder);
-            let built = builder.finish(parsed);
-            return match built {
-                Ok(value) => Ok(value),
-                Err(JsonBuildError::Parse(error)) => self.json_syntax_error(p, &text, error),
-                Err(JsonBuildError::Runtime(error)) => Err(error),
-            };
+        if self.is_function(reviver) {
+            self.json_parse_revived(p, &text, reviver)
+        } else {
+            self.json_parse_plain(p, &text)
         }
-        // One parse builds the heap values and the snapshot the reviver walks.
+    }
+
+    /// JSON.parse without a reviver: nothing revisits the parse, so values go straight to the heap.
+    fn json_parse_plain(&mut self, p: &ResidualProgram, text: &JsString) -> Result<Value, JsError> {
+        let mut builder = JsonHeapBuilder::new(self);
+        let parsed = parse_json_text(text, &mut builder);
+        match builder.finish(parsed) {
+            Ok(value) => Ok(value),
+            Err(JsonBuildError::Parse(error)) => self.json_syntax_error(p, text, error),
+            Err(JsonBuildError::Runtime(error)) => Err(error),
+        }
+    }
+
+    /// JSON.parse with a reviver: one parse builds the heap values and the snapshot the reviver walks.
+    fn json_parse_revived(
+        &mut self,
+        p: &ResidualProgram,
+        text: &JsString,
+        reviver: Value,
+    ) -> Result<Value, JsError> {
         let mut builder = JsonRevivalBuilder::new(self);
-        let parsed = parse_json_text(&text, &mut builder);
+        let parsed = parse_json_text(text, &mut builder);
         let (value, mut snapshot) = match builder.finish(parsed, text.clone()) {
             Ok(built) => built,
-            Err(JsonBuildError::Parse(error)) => return self.json_syntax_error(p, &text, error),
+            Err(JsonBuildError::Parse(error)) => return self.json_syntax_error(p, text, error),
             Err(JsonBuildError::Runtime(error)) => return Err(error),
         };
         let reviver_root = self.heap.root(reviver);
@@ -121,6 +106,7 @@ impl Vm {
         }
         result
     }
+
 
     /// The value of the JSON text that `text` starts with, which compilation checked
     /// (`json_literal_length`): what the array or object literal of that text evaluates to.
@@ -186,39 +172,9 @@ impl Vm {
             value_root = Some(value_handle);
             let source_text = source.and_then(|node| self.json_source_text(snapshot, node, value));
             if self.is_array(p, value)? {
-                let array = self.heap.root_value(value_handle).unwrap();
-                let length = self.array_like_length(p, array)?;
-                for index in 0..length {
-                    let array = self.heap.root_value(value_handle).unwrap();
-                    let child_key = self.index_key_atom(index);
-                    let child_source = source.and_then(|node| snapshot.array_child(node, index));
-                    let child = self.json_internalize(
-                        p,
-                        array,
-                        child_key,
-                        child_source,
-                        snapshot,
-                        reviver_root,
-                    )?;
-                    self.json_update_property(p, value_handle, child_key, child)?;
-                }
+                self.json_internalize_elements(p, value_handle, source, snapshot, reviver_root)?;
             } else if self.is_object_like(value) {
-                let object = self.heap.root_value(value_handle).unwrap();
-                let keys = self.json_enumerable_keys(p, object)?;
-                for key_atom in keys {
-                    let object = self.heap.root_value(value_handle).unwrap();
-                    let child_source =
-                        source.and_then(|node| snapshot.object_child(node, key_atom));
-                    let child = self.json_internalize(
-                        p,
-                        object,
-                        key_atom,
-                        child_source,
-                        snapshot,
-                        reviver_root,
-                    )?;
-                    self.json_update_property(p, value_handle, key_atom, child)?;
-                }
+                self.json_internalize_members(p, value_handle, source, snapshot, reviver_root)?;
             }
             let key_value = self.atom_string(key_atom);
             let key_handle = self.heap.root(key_value);
@@ -227,27 +183,15 @@ impl Vm {
             let context_handle = self.heap.root(context);
             context_root = Some(context_handle);
             if let Some(source) = source_text {
-                let source_atom = self.intern_atom("source");
-                let source_value = self.heap.alloc_string(source);
-                let source_root = self.heap.root(source_value);
-                let context = self.heap.root_value(context_handle).unwrap();
-                let source_value = self.heap.root_value(source_root).unwrap();
-                let set = self.set_property(context, source_atom, source_value);
-                self.heap.release_root(source_root);
-                set?;
+                self.json_set_source_context(context_handle, source)?;
             }
-            let reviver = self.heap.root_value(reviver_root).unwrap();
-            let holder = self.heap.root_value(holder_root).unwrap();
-            let value = self.heap.root_value(value_handle).unwrap();
-            self.call_value(
+            self.json_call_reviver(
                 p,
-                reviver,
-                holder,
-                &[
-                    self.heap.root_value(key_handle).unwrap(),
-                    value,
-                    self.heap.root_value(context_handle).unwrap(),
-                ],
+                reviver_root,
+                holder_root,
+                value_handle,
+                key_handle,
+                context_handle,
             )
         })();
         for root in [Some(holder_root), value_root, key_root, context_root]
@@ -258,6 +202,105 @@ impl Vm {
         }
         result
     }
+
+    /// InternalizeJSONProperty of each element of the array `value_handle`, the walk's children.
+    fn json_internalize_elements(
+        &mut self,
+        p: &ResidualProgram,
+        value_handle: RootId,
+        source: Option<u32>,
+        snapshot: &JsonSnapshot,
+        reviver_root: RootId,
+    ) -> Result<(), JsError> {
+        let array = self.heap.root_value(value_handle).unwrap();
+        let length = self.array_like_length(p, array)?;
+        for index in 0..length {
+            let array = self.heap.root_value(value_handle).unwrap();
+            let child_key = self.index_key_atom(index);
+            let child_source = source.and_then(|node| snapshot.array_child(node, index));
+            let child = self.json_internalize(
+                p,
+                array,
+                child_key,
+                child_source,
+                snapshot,
+                reviver_root,
+            )?;
+            self.json_update_property(p, value_handle, child_key, child)?;
+        }
+        Ok(())
+    }
+
+    /// InternalizeJSONProperty of each enumerable key of the object `value_handle`, the walk's
+    /// children.
+    fn json_internalize_members(
+        &mut self,
+        p: &ResidualProgram,
+        value_handle: RootId,
+        source: Option<u32>,
+        snapshot: &JsonSnapshot,
+        reviver_root: RootId,
+    ) -> Result<(), JsError> {
+        let object = self.heap.root_value(value_handle).unwrap();
+        let keys = self.json_enumerable_keys(p, object)?;
+        for key_atom in keys {
+            let object = self.heap.root_value(value_handle).unwrap();
+            let child_source = source.and_then(|node| snapshot.object_child(node, key_atom));
+            let child = self.json_internalize(
+                p,
+                object,
+                key_atom,
+                child_source,
+                snapshot,
+                reviver_root,
+            )?;
+            self.json_update_property(p, value_handle, key_atom, child)?;
+        }
+        Ok(())
+    }
+
+    /// Gives the reviver's `context` the source text of its primitive, as `source`.
+    fn json_set_source_context(
+        &mut self,
+        context: RootId,
+        source: JsString,
+    ) -> Result<(), JsError> {
+        let source_atom = self.intern_atom("source");
+        let source_value = self.heap.alloc_string(source);
+        let source_root = self.heap.root(source_value);
+        let context = self.heap.root_value(context).unwrap();
+        let source_value = self.heap.root_value(source_root).unwrap();
+        let set = self.set_property(context, source_atom, source_value);
+        self.heap.release_root(source_root);
+        set?;
+        Ok(())
+    }
+
+    /// Calls the reviver with the key, the value and the context of the walk's `holder[key]`.
+    fn json_call_reviver(
+        &mut self,
+        p: &ResidualProgram,
+        reviver_root: RootId,
+        holder_root: RootId,
+        value_handle: RootId,
+        key_handle: RootId,
+        context_handle: RootId,
+    ) -> Result<Value, JsError> {
+        let reviver = self.heap.root_value(reviver_root).unwrap();
+        let holder = self.heap.root_value(holder_root).unwrap();
+        let value = self.heap.root_value(value_handle).unwrap();
+        self.call_value(
+            p,
+            reviver,
+            holder,
+            &[
+                self.heap.root_value(key_handle).unwrap(),
+                value,
+                self.heap.root_value(context_handle).unwrap(),
+            ],
+        )
+    }
+
 
     pub(super) fn json_update_property(
         &mut self,
@@ -283,5 +326,33 @@ impl Vm {
                 }
             })
         })
+    }
+}
+
+/// The message of the SyntaxError `JSON.rawJSON` reports for `units`, or `None` when they are one
+/// primitive with no whitespace around it, as V8's `JsonParser::ParseRawJson` takes them.
+fn raw_json_message(units: &[u16]) -> Option<String> {
+    let Some(&first) = units.first() else {
+        return Some(JSON_INVALID_RAW_TEXT.into());
+    };
+    let primitive = matches!(
+        first,
+        JSON_QUOTE | JSON_MINUS | JSON_DIGIT_START
+            ..=JSON_DIGIT_END | JSON_NULL_INITIAL | JSON_TRUE_INITIAL | JSON_FALSE_INITIAL
+    );
+    let checked = if primitive {
+        JsonParser::new(units, &mut JsonLiteralCheck { proto_key: false })
+            .parse_prefix()
+            .map(|(_, length)| length)
+    } else {
+        Err(JsonParseError {
+            syntax: JsonSyntax::Unexpected,
+            position: 0,
+        })
+    };
+    match checked {
+        Ok(length) if length == units.len() => None,
+        Ok(_) => Some(JSON_INVALID_RAW_TEXT.into()),
+        Err(error) => Some(json_syntax_message(units, error.syntax, error.position)),
     }
 }

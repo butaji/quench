@@ -77,6 +77,59 @@ pub(super) fn active_shape_attributes(
 mod root_gathering;
 mod shape_append;
 
+/// Filter bits per owned-roots owner: a marked object probes the map only when its bit is
+/// set, so the hundreds of owners cost the millions of marked objects one bit test each.
+const OWNED_ROOT_FILTER_BITS_PER_OWNER: usize = 16;
+
+/// Which owners `OwnedRoots` may hold: one bit per owner, by a hash of its identity.
+pub(super) struct OwnedRootFilter {
+    words: Vec<u64>,
+    /// `words.len() * 64 - 1`; the bit count is a power of two.
+    mask: usize,
+}
+
+impl OwnedRootFilter {
+    fn new(roots: &OwnedRoots) -> Self {
+        // No owner holds roots: no probe can hit, and `may_hold` reads the empty words.
+        if roots.is_empty() {
+            return Self {
+                words: Vec::new(),
+                mask: 0,
+            };
+        }
+        let bits = (roots.len() * OWNED_ROOT_FILTER_BITS_PER_OWNER)
+            .next_power_of_two()
+            .max(u64::BITS as usize);
+        let mut filter = Self {
+            words: vec![0; bits / u64::BITS as usize],
+            mask: bits - 1,
+        };
+        for owner in roots.keys() {
+            let bit = filter.bit(*owner);
+            filter.words[bit / u64::BITS as usize] |= 1 << (bit % u64::BITS as usize);
+        }
+        filter
+    }
+
+    #[inline(always)]
+    fn bit(&self, owner: Value) -> usize {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = rustc_hash::FxHasher::default();
+        owner.hash(&mut hasher);
+        // The high bits of the multiplicative hash spread consecutive heap indices.
+        (hasher.finish() >> 32) as usize & self.mask
+    }
+
+    #[inline(always)]
+    fn may_hold(&self, owner: Value) -> bool {
+        if self.words.is_empty() {
+            return false;
+        }
+        let bit = self.bit(owner);
+        self.words[bit / u64::BITS as usize] & (1 << (bit % u64::BITS as usize)) != 0
+    }
+}
+
 /// Traces the marked shapes and owned roots into the heap's collection; returns its finalization jobs.
 fn collect_traced_heap(
     heap: &mut crate::heap::Heap,

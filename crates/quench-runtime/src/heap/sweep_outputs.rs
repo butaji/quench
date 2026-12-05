@@ -1,4 +1,4 @@
-//! The sweep's borrowed state and results: the slot slabs, the parallel sweep results and the stopped string sweep.
+//! The sweep's borrowed state and results: slot slabs, parallel results, stopped strings.
 
 use super::*;
 

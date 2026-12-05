@@ -90,6 +90,33 @@ pub(in crate::vm) mod storage {
     }
 }
 
+/// Releases the whole pages inside the `bytes` at `start` to the kernel, which reads them as
+/// empty entries again, and zeroes the partial pages at either end. Returns `false`, writing
+/// nothing, when the range holds no whole page or the kernel refuses the release.
+#[cfg(target_os = "linux")]
+fn release_whole_pages(start: *mut u8, bytes: usize) -> bool {
+    let page = page_size();
+    let address = start as usize;
+    let head = address.next_multiple_of(page) - address;
+    let tail = (address + bytes) / page * page - address;
+    if head >= tail {
+        return false;
+    }
+    // SAFETY: whole pages inside the table's own private anonymous mapping, every entry of
+    // which lies in the range and empties.
+    let released =
+        unsafe { libc::madvise(start.add(head).cast(), tail - head, libc::MADV_DONTNEED) };
+    if released != 0 {
+        return false;
+    }
+    // SAFETY: the partial pages at either end lie in the range.
+    unsafe {
+        start.write_bytes(0, head);
+        start.add(tail).write_bytes(0, bytes - tail);
+    }
+    true
+}
+
 /// The host's page size, which `madvise` ranges align to.
 #[cfg(target_os = "linux")]
 fn page_size() -> usize {
@@ -243,24 +270,8 @@ impl<T: SiteEntry> CacheSiteTable<T> {
         let bytes = range.len() * Self::ENTRY_BYTES;
         #[cfg(target_os = "linux")]
         {
-            let page = page_size();
-            let address = start as usize;
-            let head = address.next_multiple_of(page) - address;
-            let tail = (address + bytes) / page * page - address;
-            if head < tail {
-                // SAFETY: whole pages inside the table's own private anonymous mapping, every
-                // entry of which lies in the range and empties.
-                let released = unsafe {
-                    libc::madvise(start.add(head).cast(), tail - head, libc::MADV_DONTNEED)
-                };
-                if released == 0 {
-                    // SAFETY: the partial pages at either end lie in the range.
-                    unsafe {
-                        start.write_bytes(0, head);
-                        start.add(tail).write_bytes(0, bytes - tail);
-                    }
-                    return;
-                }
+            if release_whole_pages(start, bytes) {
+                return;
             }
         }
         // SAFETY: the range lies inside the mapping; zero bytes store empty entries.

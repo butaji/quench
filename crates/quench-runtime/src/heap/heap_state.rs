@@ -1,4 +1,4 @@
-//! The heap's state: the Heap struct and the sparse element table it stores.
+//! The heap's state: the `Heap` struct, its record spaces, pacing and bookkeeping.
 
 use super::*;
 

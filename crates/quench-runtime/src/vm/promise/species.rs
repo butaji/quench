@@ -70,35 +70,53 @@ impl Vm {
         else {
             return;
         };
-        // The holder is `hops` links up from the promise.
+        let Some(holder) = self.inherited_holder(promise, hops) else {
+            return;
+        };
+        let proof = self.species_proof(layout, prototype, hops, holder, constructor);
+        *self.promise_species_proof.borrow_mut() = proof;
+    }
+
+    /// The object `hops` links up from `promise`, where its `constructor` was found; `None`
+    /// where a link is missing.
+    fn inherited_holder(&self, promise: Value, hops: u8) -> Option<Value> {
         let mut holder = promise;
         for _ in 0..hops {
-            let Some(link) = self.heap.object(holder) else {
-                return;
-            };
-            holder = link.proto();
+            holder = self.heap.object(holder)?.proto();
         }
+        Some(holder)
+    }
+
+    /// The `PromiseSpeciesProof` of a promise of layout `layout` and prototype `prototype`, whose
+    /// `constructor` is the value of `holder`, `hops` links up. `None` where a chain or a watch
+    /// cannot be made.
+    fn species_proof(
+        &mut self,
+        layout: u32,
+        prototype: Value,
+        hops: u8,
+        holder: Value,
+        constructor: Value,
+    ) -> Option<PromiseSpeciesProof> {
         let (Some(chain), Some(own)) = (
             self.chain_cell(prototype, hops),
             self.chain_cell(constructor, 1),
         ) else {
-            *self.promise_species_proof.borrow_mut() = None;
-            return;
+            return None;
         };
         let watch = |object| {
             self.heap
                 .object(object)
                 .and_then(|data| crate::heap::watch_prototype_values(data.exact_shape()))
         };
-        *self.promise_species_proof.borrow_mut() =
-            watch(holder)
-                .zip(watch(constructor))
-                .map(|(holder, constructor)| PromiseSpeciesProof {
-                    layout,
-                    cells: [chain, own],
-                    realm: self.realm.globals,
-                    watches: [holder, constructor],
-                });
+        watch(holder)
+            .zip(watch(constructor))
+            .map(|(holder, constructor)| PromiseSpeciesProof {
+                layout,
+                cells: [chain, own],
+                realm: self.realm.globals,
+                watches: [holder, constructor],
+            })
     }
 
     /// The active realm's `%Promise%`, which its field follows (`Vm::note_realm_promise`)

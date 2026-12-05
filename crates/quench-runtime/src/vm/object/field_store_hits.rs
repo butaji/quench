@@ -201,8 +201,28 @@ impl Vm {
         if hint.holder != NO_FIELD_HOLDER {
             return false;
         }
+        if !self.hinted_store::<TRACKED>(record_id, hint, value) {
+            return false;
+        }
+        #[cfg(feature = "profile-field-primitives")]
+        self.profile
+            .field_primitives
+            .hit(crate::profile::field_primitives::Path::HintedPrimaryStore);
+        self.profile.field_cache_hit(0, 0);
+        true
+    }
+
+    /// The store of `value` into the direct record `record_id` at the hint's slot, through the
+    /// tracked store where `TRACKED` and the unobserved store otherwise; `false` where it refuses.
+    #[inline]
+    fn hinted_store<const TRACKED: bool>(
+        &mut self,
+        record_id: u32,
+        hint: FieldCache,
+        value: Value,
+    ) -> bool {
         // SAFETY: a direct object Value names a live record; the hint's slot is one its shape covers.
-        let stored = unsafe {
+        unsafe {
             if TRACKED {
                 self.heap
                     .hinted_tracked_store(record_id, hint.receiver, hint.slot, value)
@@ -216,16 +236,7 @@ impl Vm {
                     value,
                 )
             }
-        };
-        if !stored {
-            return false;
         }
-        #[cfg(feature = "profile-field-primitives")]
-        self.profile
-            .field_primitives
-            .hit(crate::profile::field_primitives::Path::HintedPrimaryStore);
-        self.profile.field_cache_hit(0, 0);
-        true
     }
 
     /// `hinted_primary_field_store_hit` of a site whose objects keep narrow runs

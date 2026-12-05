@@ -1,4 +1,5 @@
-//! Allocation of record-space cells: RegExp, function, await state, Wasm vectors, iterators, promises and the slot fallback.
+//! Allocation of record-space cells: RegExp, functions, await state, Wasm vectors, iterators.
+//! Also promises and the slot fallback.
 
 use super::*;
 

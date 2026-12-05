@@ -87,26 +87,35 @@ impl Vm {
         let outer_chains = std::mem::replace(&mut self.queue_chains, chains);
         // An enclosing queue's entry stays in place below this queue's own.
         let outer = std::mem::replace(&mut self.unobserved_jobs_entered, false);
-        let result = (|| {
-            while more(self)
-                && let Some(job) = self.realm.jobs.pop_front()
-            {
-                self.check_execution_interrupt()?;
-                if matches!(job, PendingJob::Call { .. }) {
-                    self.enter_call_job_realm(home_program);
-                }
-                self.run_pending_job(program, job, home)?;
-                // Static continuations may become ready after a reaction. Import
-                // loading waits for the agent checkpoint after this queue drains.
-                if self.static_module_jobs_pending() {
-                    self.advance_queued_static_modules(program, home, home_program)?;
-                }
-            }
-            Ok(())
-        })();
+        let result = self.run_queued_jobs(program, home, home_program, more);
         self.leave_job_queue_realm(home, home_program, outer);
         self.end_job_queue(outer_chains);
         result
+    }
+
+    /// Runs the queued jobs while `more` holds, each in the realm and program its kind names.
+    fn run_queued_jobs(
+        &mut self,
+        program: &ResidualProgram,
+        home: Value,
+        home_program: ProgramId,
+        mut more: impl FnMut(&Self) -> bool,
+    ) -> Result<(), JsError> {
+        while more(self)
+            && let Some(job) = self.realm.jobs.pop_front()
+        {
+            self.check_execution_interrupt()?;
+            if matches!(job, PendingJob::Call { .. }) {
+                self.enter_call_job_realm(home_program);
+            }
+            self.run_pending_job(program, job, home)?;
+            // Static continuations may become ready after a reaction. Import
+            // loading waits for the agent checkpoint after this queue drains.
+            if self.static_module_jobs_pending() {
+                self.advance_queued_static_modules(program, home, home_program)?;
+            }
+        }
+        Ok(())
     }
 
     /// Leaves an unobserved-job entry and returns the queue's program before a plain call job.

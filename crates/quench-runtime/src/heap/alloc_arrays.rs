@@ -1,4 +1,4 @@
-//! Array allocation: literal, hole and filled arrays, young runs, payload charges, typed views and BigInt cells.
+//! Array allocation: literal, hole and filled arrays, young runs, payload charges.
 
 use super::*;
 

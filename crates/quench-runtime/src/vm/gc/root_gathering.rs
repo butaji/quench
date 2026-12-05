@@ -146,95 +146,31 @@ impl Vm {
     }
 
     fn append_intl_intrinsic_roots(&self, roots: &mut Vec<Value>) {
-        push_pair_roots(
-            roots,
-            self.realm.intrinsics.intl_number_format_constructors.iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm.intrinsics.intl_number_format_prototypes.iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm
-                .intrinsics
-                .intl_number_format_fallback_symbols
-                .iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm.intrinsics.intl_collator_constructors.iter(),
-        );
-        push_pair_roots(roots, self.realm.intrinsics.intl_collator_prototypes.iter());
-        push_pair_roots(
-            roots,
-            self.realm.intrinsics.intl_plural_rules_prototypes.iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm
-                .intrinsics
-                .intl_datetime_format_constructors
-                .iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm.intrinsics.intl_datetime_format_prototypes.iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm
-                .intrinsics
-                .intl_datetime_format_fallback_symbols
-                .iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm.intrinsics.intl_display_names_constructors.iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm.intrinsics.intl_display_names_prototypes.iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm
-                .intrinsics
-                .intl_duration_format_constructors
-                .iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm.intrinsics.intl_duration_format_prototypes.iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm.intrinsics.intl_list_format_constructors.iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm.intrinsics.intl_list_format_prototypes.iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm
-                .intrinsics
-                .intl_relative_time_format_prototypes
-                .iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm.intrinsics.intl_segmenter_prototypes.iter(),
-        );
-        push_pair_roots(
-            roots,
-            self.realm
-                .intrinsics
-                .intl_segment_iterator_prototypes
-                .iter(),
-        );
-        push_pair_roots(roots, self.realm.intrinsics.intl_segments_prototypes.iter());
-        push_pair_roots(roots, self.realm.intrinsics.intl_locale_prototypes.iter());
+        let intrinsics = &self.realm.intrinsics;
+        for pairs in [
+            &intrinsics.intl_number_format_constructors,
+            &intrinsics.intl_number_format_prototypes,
+            &intrinsics.intl_number_format_fallback_symbols,
+            &intrinsics.intl_collator_constructors,
+            &intrinsics.intl_collator_prototypes,
+            &intrinsics.intl_plural_rules_prototypes,
+            &intrinsics.intl_datetime_format_constructors,
+            &intrinsics.intl_datetime_format_prototypes,
+            &intrinsics.intl_datetime_format_fallback_symbols,
+            &intrinsics.intl_display_names_constructors,
+            &intrinsics.intl_display_names_prototypes,
+            &intrinsics.intl_duration_format_constructors,
+            &intrinsics.intl_duration_format_prototypes,
+            &intrinsics.intl_list_format_constructors,
+            &intrinsics.intl_list_format_prototypes,
+            &intrinsics.intl_relative_time_format_prototypes,
+            &intrinsics.intl_segmenter_prototypes,
+            &intrinsics.intl_segment_iterator_prototypes,
+            &intrinsics.intl_segments_prototypes,
+            &intrinsics.intl_locale_prototypes,
+        ] {
+            push_pair_roots(roots, pairs.iter());
+        }
     }
 
     fn append_iterator_roots(&self, roots: &mut Vec<Value>) {
