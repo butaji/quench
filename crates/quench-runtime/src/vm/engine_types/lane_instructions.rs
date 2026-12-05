@@ -3,6 +3,9 @@
 use super::*;
 
 pub struct StringCaseFilter {
+    /// The first of the selector's program constants. The record's operand holds the filter in
+    /// place of the immediate, so the filter is the authority for its constant run.
+    pub start: u32,
     pub short_lengths: u64,
     pub max_length: usize,
     pub buckets: Box<[Bucket]>,

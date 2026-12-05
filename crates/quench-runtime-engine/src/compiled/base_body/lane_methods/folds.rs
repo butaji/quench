@@ -212,6 +212,10 @@ impl Vm {
         prototype: Value,
     ) -> Vec<(Atom, u64)> {
         code.iter()
+            .filter(|instruction| {
+                instruction.op().immediate_role()
+                    == quench_runtime::bytecode::ImmediateRole::FieldLookup
+            })
             .filter_map(|instruction| match instruction.field_lookup()? {
                 FieldLookup::Atom { atom, base, .. } if base.register_index() == Some(register) => {
                     Some(atom)

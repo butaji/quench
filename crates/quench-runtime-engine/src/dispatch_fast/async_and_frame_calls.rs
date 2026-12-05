@@ -121,7 +121,8 @@ pub(super) fn frame_entry_census(vm: &Vm, program: ProgramId, function: u32) -> 
             body.self_binding_slot.is_some(), plan.plain, plan.in_loop, plan.legacy_reflection, plan.live_parameters,
             plan.addresses_locals, body.initial_register,
             body.code.iter().map(|packed| body.widened(*packed)).filter(|instruction|
-                quench_runtime::staged::names_binding(instruction.op()))
+                quench_runtime::staged::names_binding(instruction.op())
+                    && instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::AtomIndex)
                 .map(|instruction| format!("{:?}:{}", instruction.op(), { let atom = instruction.atom_index() as usize; if atom < callee_code.atoms.len() { callee_code.atoms[atom].replace('\0', "~") } else { "?".into() } }))
                 .collect::<Vec<_>>(),
             body.local_atoms.iter().enumerate()

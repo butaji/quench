@@ -1,6 +1,7 @@
 //! Compiled-tier regressions: slots.
 
 use super::*;
+use quench_runtime::bytecode::ImmediateRole;
 #[path = "slots/holder_reads.rs"]
 mod holder_reads;
 #[path = "slots/widening.rs"]
@@ -132,6 +133,7 @@ fn assert_holder_field_cache(
     let site = program
         .function(function)
         .instructions()
+        .filter(|i| i.op().immediate_role() == ImmediateRole::FieldLookup)
         .find_map(|instruction| match instruction.field_lookup() {
             Some(FieldLookup::Atom { cache_site, .. }) => Some(cache_site),
             _ => None,

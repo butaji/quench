@@ -72,11 +72,11 @@ fn call_of(pc: usize, instructions: &[WideInstruction]) -> Option<usize> {
         return None;
     }
     // Conservative: any instruction whose target lies in the span (a branch, or a branch
-    // table's entry) refuses. A non-branch instruction whose field reads so refuses too.
+    // table's entry) refuses. A non-branch instruction whose raw immediate reads so refuses too.
     let span = pc + 1..=call_pc;
     if instructions
         .iter()
-        .any(|other| span.contains(&(other.jump_target() as usize)))
+        .any(|other| span.contains(&(other.imm() as usize)))
     {
         return None;
     }

@@ -70,12 +70,15 @@ pub(crate) fn length_read(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> 
     };
     let field = body.widened(*packed);
     let result = i.a & quench_runtime::bytecode::REGISTER_MASK;
-    let reads_length = match field.field_lookup() {
-        Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) => {
-            atom == vm.length_atom && base.register_index() == Some(result)
-        }
-        _ => false,
-    };
+    let looks_up =
+        field.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup;
+    let reads_length = looks_up
+        && match field.field_lookup() {
+            Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) => {
+                atom == vm.length_atom && base.register_index() == Some(result)
+            }
+            _ => false,
+        };
     if !quench_runtime::staged::reads_named_field(field.op())
         || field.result_flags() != 0
         || !reads_length

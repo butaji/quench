@@ -144,6 +144,9 @@ fn value_read_site(program: &crate::ResidualProgram, name: &str) -> u16 {
     program
         .function(function)
         .instructions()
+        .filter(|instruction| {
+            instruction.op().immediate_role() == crate::bytecode::ImmediateRole::FieldLookup
+        })
         .find_map(|instruction| match instruction.field_lookup() {
             Some(crate::bytecode::FieldLookup::Atom {
                 atom, cache_site, ..
