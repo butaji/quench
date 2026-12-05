@@ -57,6 +57,8 @@ pub(super) enum AssignmentReference {
 const LOGICAL_OR_ASSIGN: u8 = AssignmentOperator::LogicalOr as u8;
 const LOGICAL_AND_ASSIGN: u8 = AssignmentOperator::LogicalAnd as u8;
 const LOGICAL_NULLISH_ASSIGN: u8 = AssignmentOperator::LogicalNullish as u8;
+/// The distance from a compound assignment's operator code to the binary operator code it applies.
+const COMPOUND_TO_BINARY_OFFSET: u8 = 7;
 /// The rejection for a destructuring key the compiler does not lower.
 const DESTRUCTURING_KEY_UNSUPPORTED: &str = "destructuring key is unsupported";
 /// The rejection for an assignment target the compiler does not lower.
@@ -144,7 +146,7 @@ impl FunctionCompiler<'_, '_> {
         }
         let reference = self.canonicalize_assignment_reference(reference, true);
         let old = self.load_assignment_reference(reference);
-        if (13..=15).contains(&operator) {
+        if (LOGICAL_OR_ASSIGN..=LOGICAL_NULLISH_ASSIGN).contains(&operator) {
             return self.logical_assignment(value, reference, old, operator, write_source);
         }
         self.compound_assignment(value, reference, old, operator, write_source)
@@ -211,7 +213,7 @@ impl FunctionCompiler<'_, '_> {
     ) -> Register {
         let right = self.expression(&value.right);
         let result = self.emit_binary(
-            u32::from(operator + 7),
+            u32::from(operator + COMPOUND_TO_BINARY_OFFSET),
             Operand::register(old),
             Operand::register(right),
         );

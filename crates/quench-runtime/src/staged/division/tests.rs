@@ -6,6 +6,15 @@ use crate::{Value, typed_ir::Type};
 type Op = Operation<u64, ()>;
 
 fn samples() -> Vec<Op> {
+    let mut ops = register_samples();
+    ops.extend(control_samples());
+    ops.extend(field_samples());
+    ops.extend(element_samples());
+    ops.extend(binding_samples());
+    ops
+}
+
+fn register_samples() -> Vec<Op> {
     let constant = Constant::untyped(Value::number(1.0));
     vec![
         Op::Move {
@@ -25,6 +34,15 @@ fn samples() -> Vec<Op> {
             slot: 0,
             result: None,
         },
+        Op::LogicalNot {
+            destination: 0,
+            source: 1,
+        },
+    ]
+}
+
+fn control_samples() -> Vec<Op> {
+    vec![
         Op::Jump,
         Op::JumpIf {
             register: 0,
@@ -42,10 +60,17 @@ fn samples() -> Vec<Op> {
             overflow: crate::staged::Overflow::Exit,
         }),
         Op::RequireObjectCoercible { register: 0 },
-        Op::LogicalNot {
+        Op::Allocate {
             destination: 0,
-            source: 1,
+            allocation: crate::staged::Allocation::Empty,
+            proof: (),
         },
+        Op::Safepoint { proof: () },
+    ]
+}
+
+fn field_samples() -> Vec<Op> {
+    vec![
         Op::GetField {
             base: FieldBase(FieldBase::NESTED),
             lookup: FieldLookup::Site(0),
@@ -76,6 +101,11 @@ fn samples() -> Vec<Op> {
             site: 0,
             value: 1,
         },
+    ]
+}
+
+fn element_samples() -> Vec<Op> {
+    vec![
         Op::Delete {
             destination: 2,
             base: 0,
@@ -99,18 +129,17 @@ fn samples() -> Vec<Op> {
             value: 0,
             proof: (),
         },
-        Op::Allocate {
-            destination: 0,
-            allocation: crate::staged::Allocation::Empty,
-            proof: (),
-        },
-        Op::Safepoint { proof: () },
         Op::IndexSetHelper {
             base: 0,
             key: 1,
             value: 2,
             proof: (),
         },
+    ]
+}
+
+fn binding_samples() -> Vec<Op> {
+    vec![
         Op::LoadName {
             destination: 0,
             atom: 0,

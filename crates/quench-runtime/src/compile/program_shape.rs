@@ -30,6 +30,7 @@ pub(super) enum ParsedProgramShape<'a> {
     /// its captures are the body's bindings (`nested` stubs), not the global environment. Not
     /// replayable (`FirstCallScopes`), so its root functions stay empty (`first_call_roots`); its
     /// arrows stay eager, as an indirect eval's do.
+    ///
     /// `eager` compiles every body at load, as a native image must: a stub needs a compiler the
     /// image does not carry.
     DynamicFunction {
@@ -39,6 +40,7 @@ pub(super) enum ParsedProgramShape<'a> {
     Eval(EvalContext, Option<Span>),
     /// The chunk of a first-call stub: a Script of one function of a program's
     /// text, compiled as it is called, whole.
+    ///
     /// A first-call chunk's functions and arrows compile on their own first calls too, against
     /// the chunk's scopes: a chunk that compiled them eagerly compiled a stubbed root's whole
     /// subtree at its first call, so a bundle's module wrapper, which runs once, compiled every

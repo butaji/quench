@@ -61,8 +61,12 @@ impl Compiler<'_> {
         offset: u32,
         allocator: &Allocator,
     ) -> u32 {
-        let (reparsed, names) =
-            self.reparse_released(allocator, text, offset, arrow.span.start.wrapping_sub(offset));
+        let (reparsed, names) = self.reparse_released(
+            allocator,
+            text,
+            offset,
+            arrow.span.start.wrapping_sub(offset),
+        );
         let again = reparsed
             .as_ref()
             .ok()

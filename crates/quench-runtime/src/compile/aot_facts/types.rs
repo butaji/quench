@@ -377,14 +377,10 @@ fn targets(function: u32, call: &super::flow::Call, facts: &AotFacts, census: &C
     }
 }
 
-/// The parameter types of every function whose parameters bind its arguments one to one
-/// (`FunctionFlow::arity`). Parameter `i` joins argument `i` of every recorded call the closed world
-/// proves or guesses may reach the function: the call's one target, its closed method set, or the
-/// construction's target. A call that passes no `i`th argument passes `undefined` there, and a function
-/// no recorded call reaches takes any value throughout. A call the analysis does not see (a callback a
-/// builtin makes, a call through a computed callee) may pass anything: the types are a guess, as the
-/// field types they feed are, which a tier holds only under the fields' slot dependencies, so such a call
-/// that stores what it was passed widens the slot and retires the code.
+/// The parameter types of every function whose parameters bind its arguments one to one (`arity`).
+/// Parameter `i` joins argument `i` of every call that may reach the function (`call_targets`); a missing
+/// argument passes `undefined`, and a function no call reaches takes any value. The calls the analysis does
+/// not see may pass anything, so these are guesses held under the fields' slot dependencies.
 fn parameters(
     flows: &[FunctionFlow],
     facts: &AotFacts,
@@ -400,40 +396,43 @@ fn parameters(
         .iter()
         .map(|(id, slots)| (*id, vec![Class::Never; slots.len()]))
         .collect();
-    let reached = join_call_arguments(flows, facts, census, undefined, &mut params, &mut classes);
-    // The parameters of a function no recorded call reaches are ones the closed world does not see bound: any
-    // value. One a call reaches keeps `NEVER` while no value reaches its arguments yet (the solve's bottom).
-    widen_unreached(&mut params, &reached, Type::ANY);
-    widen_unreached(&mut classes, &reached, Class::Many);
-    (params, classes)
-}
-
-/// Joins the arguments of every call into the parameters of each function the call may reach, returning
-/// the functions a call reaches.
-fn join_call_arguments(
-    flows: &[FunctionFlow],
-    facts: &AotFacts,
-    census: &Census,
-    undefined: Type,
-    params: &mut BTreeMap<u32, Vec<Type>>,
-    classes: &mut BTreeMap<u32, Vec<Class>>,
-) -> BTreeSet<u32> {
     let mut reached = BTreeSet::new();
-    for (id, flow) in flows.iter().enumerate() {
-        for call in &flow.calls {
-            for target in targets(id as u32, call, facts, census) {
-                let Some(slots) = params.get_mut(&target) else {
-                    continue;
-                };
-                reached.insert(target);
-                join_argument_types(slots, call, undefined);
-                if let Some(slots) = classes.get_mut(&target) {
-                    join_argument_classes(slots, call);
-                }
+    for (target, call) in call_targets(flows, facts, census) {
+        if let Some(slots) = params.get_mut(&target) {
+            reached.insert(target);
+            join_argument_types(slots, call, undefined);
+            if let Some(slots) = classes.get_mut(&target) {
+                join_argument_classes(slots, call);
             }
         }
     }
-    reached
+    // A function a call reaches keeps `NEVER` while no value reaches its arguments yet (the solve's bottom).
+    for (function, slots) in &mut params {
+        if !reached.contains(function) {
+            slots.fill(Type::ANY);
+        }
+    }
+    for (function, slots) in &mut classes {
+        if !reached.contains(function) {
+            slots.fill(Class::Many);
+        }
+    }
+    (params, classes)
+}
+
+/// Each function a call may reach, with the call: the callees `targets` finds for every call of every flow.
+fn call_targets<'f>(
+    flows: &'f [FunctionFlow],
+    facts: &'f AotFacts,
+    census: &'f Census,
+) -> impl Iterator<Item = (u32, &'f super::flow::Call)> + 'f {
+    flows.iter().enumerate().flat_map(move |(id, flow)| {
+        flow.calls.iter().flat_map(move |call| {
+            targets(id as u32, call, facts, census)
+                .into_iter()
+                .map(move |target| (target, call))
+        })
+    })
 }
 
 /// Joins into each parameter slot the type of the argument at its index; a slot past the arguments the
@@ -457,14 +456,5 @@ fn join_argument_classes(slots: &mut [Class], call: &super::flow::Call) {
                 .get(index)
                 .map_or(Class::Never, |argument| argument.class),
         );
-    }
-}
-
-/// Sets every slot of each function no recorded call reaches to `value`.
-fn widen_unreached<T: Copy>(tables: &mut BTreeMap<u32, Vec<T>>, reached: &BTreeSet<u32>, value: T) {
-    for (function, slots) in tables {
-        if !reached.contains(function) {
-            slots.fill(value);
-        }
     }
 }

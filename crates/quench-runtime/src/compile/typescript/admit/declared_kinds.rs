@@ -30,7 +30,7 @@ pub(super) fn declared_kind<'d>(
 }
 
 /// The kind, name and span of an ambient function, class, enum, namespace or import-type alias.
-pub(super) fn ambient_kind<'d>(
+fn ambient_kind<'d>(
     declaration: &'d Declaration<'_>,
 ) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
     ambient_callable_or_enum_kind(declaration)
@@ -38,7 +38,7 @@ pub(super) fn ambient_kind<'d>(
 }
 
 /// The kind, name and span of an ambient function, class or enum.
-pub(super) fn ambient_callable_or_enum_kind<'d>(
+fn ambient_callable_or_enum_kind<'d>(
     declaration: &'d Declaration<'_>,
 ) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
     Some(match declaration {
@@ -66,7 +66,7 @@ pub(super) fn ambient_callable_or_enum_kind<'d>(
 }
 
 /// The kind, name and span of an ambient namespace or an import-type alias.
-pub(super) fn ambient_namespace_or_alias_kind<'d>(
+fn ambient_namespace_or_alias_kind<'d>(
     declaration: &'d Declaration<'_>,
 ) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
     Some(match declaration {

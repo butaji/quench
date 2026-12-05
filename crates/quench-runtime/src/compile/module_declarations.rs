@@ -294,7 +294,11 @@ pub(super) fn append_module_link_statement(
             push_named_reexports(&export.specifiers, export.source.value.to_string(), plan);
         }
         Statement::ExportAllDeclaration(export) => {
-            push_star_reexport(export.source.value.to_string(), export.exported.as_ref(), plan);
+            push_star_reexport(
+                export.source.value.to_string(),
+                export.exported.as_ref(),
+                plan,
+            );
         }
         _ => {}
     }
@@ -312,12 +316,20 @@ fn push_local_exports(specifiers: &[ExportSpecifier<'_>], plan: &mut ModuleLinkP
 }
 
 /// The named re-exports of `specifiers` from `source`: `export { imported as exported } from`.
-fn push_named_reexports(specifiers: &[ExportSpecifier<'_>], source: String, plan: &mut ModuleLinkPlan) {
-    plan.reexports.extend(specifiers.iter().map(|specifier| StaticModuleReexport::Named {
-        source: source.clone(),
-        imported: module_export_name(&specifier.local),
-        exported: module_export_name(&specifier.exported),
-    }));
+fn push_named_reexports(
+    specifiers: &[ExportSpecifier<'_>],
+    source: String,
+    plan: &mut ModuleLinkPlan,
+) {
+    plan.reexports.extend(
+        specifiers
+            .iter()
+            .map(|specifier| StaticModuleReexport::Named {
+                source: source.clone(),
+                imported: module_export_name(&specifier.local),
+                exported: module_export_name(&specifier.exported),
+            }),
+    );
 }
 
 /// The re-export of all of `source`'s exports: `export * from` or `export * as exported from`.

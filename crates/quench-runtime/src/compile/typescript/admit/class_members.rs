@@ -45,7 +45,7 @@ impl<'a> Admit<'a, '_> {
     }
 }
 
-pub(super) fn signature_member(element: &ClassElement<'_>) -> bool {
+fn signature_member(element: &ClassElement<'_>) -> bool {
     match element {
         ClassElement::MethodDefinition(method) => method.value.body.is_none(),
         ClassElement::PropertyDefinition(property) => {
@@ -62,7 +62,7 @@ pub(super) fn signature_member(element: &ClassElement<'_>) -> bool {
 
 /// The parameter properties' names in order, their modifiers consumed (the declared
 /// type stays on the parameter). A decorated one stays for the decorator check.
-pub(super) fn parameter_properties(params: &mut FormalParameters<'_>) -> Vec<String> {
+fn parameter_properties(params: &mut FormalParameters<'_>) -> Vec<String> {
     let mut names = Vec::new();
     for parameter in params.items.iter_mut() {
         let modified =
@@ -81,7 +81,7 @@ pub(super) fn parameter_properties(params: &mut FormalParameters<'_>) -> Vec<Str
     names
 }
 
-pub(super) fn root_super_call(body: &FunctionBody<'_>) -> Option<usize> {
+fn root_super_call(body: &FunctionBody<'_>) -> Option<usize> {
     body.statements.iter().position(|statement| matches!(statement,
         Statement::ExpressionStatement(expression) if matches!(expression.expression.without_parentheses(),
             Expression::CallExpression(call) if matches!(call.callee, Expression::Super(_)))))

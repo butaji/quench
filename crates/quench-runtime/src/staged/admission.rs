@@ -170,86 +170,95 @@ mod tests {
         assert_eq!(Row::Jump.registers(), None);
     }
 
-    /// The opcode families the loop-admission questions are answered by.
-    struct LoopFamilies {
-        allocations: &'static [Class],
-        defining: &'static [Class],
-        lowered: &'static [Class],
-        reading: &'static [Class],
-        boxed: &'static [Class],
-    }
-
-    fn loop_families() -> LoopFamilies {
+    /// The opcode classes that allocate, and so define a loop result and carry a boxed value.
+    const ALLOCATIONS: &[Class] = {
         use crate::bytecode::Class::*;
-        LoopFamilies {
-            allocations: &[
-                MakeObject,
-                MakeObject2,
-                MakeObjectLiteral,
-                MakeArray,
-                Construct,
-            ],
-            defining: &[
-                LoadConst,
-                Move,
-                LoadCapture,
-                Binary,
-                NumericAdd,
-                NumericMultiply,
-                IncDec,
-                Unary,
-                ToNumeric,
-                GetIndex,
-                GetField,
-                LoadEnvLocal,
-                LoadName,
-            ],
-            lowered: &[
-                StoreCapture,
-                RequireObjectCoercible,
-                SetIndex,
-                DefineArrayElement,
-                Return,
-                Jump,
-                JumpFalse,
-                JumpTrue,
-                WasmBranchTable,
-                LoadThis,
-            ],
-            reading: &[
-                Move,
-                IncDec,
-                Unary,
-                ToNumeric,
-                Binary,
-                NumericAdd,
-                NumericMultiply,
-                JumpBinaryFalse,
-                JumpFalse,
-                JumpTrue,
-                GetIndex,
-                SetIndex,
-            ],
-            boxed: &[
-                GetIndex,
-                GetField,
-                Move,
-                LoadCapture,
-                LoadEnvLocal,
-                LoadName,
-                LoadThis,
-            ],
-        }
-    }
+        &[
+            MakeObject,
+            MakeObject2,
+            MakeObjectLiteral,
+            MakeArray,
+            Construct,
+        ]
+    };
+
+    /// The opcode classes that define a loop result (besides the allocations).
+    const DEFINING: &[Class] = {
+        use crate::bytecode::Class::*;
+        &[
+            LoadConst,
+            Move,
+            LoadCapture,
+            Binary,
+            NumericAdd,
+            NumericMultiply,
+            IncDec,
+            Unary,
+            ToNumeric,
+            GetIndex,
+            GetField,
+            LoadEnvLocal,
+            LoadName,
+        ]
+    };
+
+    /// The opcode classes that lower in a loop without defining a loop result.
+    const LOWERED: &[Class] = {
+        use crate::bytecode::Class::*;
+        &[
+            StoreCapture,
+            RequireObjectCoercible,
+            SetIndex,
+            DefineArrayElement,
+            Return,
+            Jump,
+            JumpFalse,
+            JumpTrue,
+            WasmBranchTable,
+            LoadThis,
+        ]
+    };
+
+    /// The opcode classes that read values.
+    const READING: &[Class] = {
+        use crate::bytecode::Class::*;
+        &[
+            Move,
+            IncDec,
+            Unary,
+            ToNumeric,
+            Binary,
+            NumericAdd,
+            NumericMultiply,
+            JumpBinaryFalse,
+            JumpFalse,
+            JumpTrue,
+            GetIndex,
+            SetIndex,
+        ]
+    };
+
+    /// The opcode classes that carry a boxed value (besides the allocations).
+    const BOXED: &[Class] = {
+        use crate::bytecode::Class::*;
+        &[
+            GetIndex,
+            GetField,
+            Move,
+            LoadCapture,
+            LoadEnvLocal,
+            LoadName,
+            LoadThis,
+        ]
+    };
 
     /// Every opcode's loop-admission metadata, against the opcode families spelled out once
     /// here: a table over the whole catalog, so a new opcode answers by its family or not at all.
     #[test]
     fn every_opcode_answers_the_loop_admission_questions_by_its_family() {
-        let families = loop_families();
         for index in 0..Op::COUNT {
             let op = Op::from_index(index).expect("every catalog index is an opcode");
-            assert_loop_admission(op, &families);
+            assert_loop_admission(op);
         }
         assert!(
             !Op::JumpBinaryFalse.lowers_in_loop(),
@@ -257,25 +266,21 @@ mod tests {
         );
     }
 
-    fn assert_loop_admission(op: Op, families: &LoopFamilies) {
+    fn assert_loop_admission(op: Op) {
         let class = op.class();
-        let allocates = families.allocations.contains(&class);
-        let defines = allocates || families.defining.contains(&class);
+        let allocates = ALLOCATIONS.contains(&class);
+        let defines = allocates || DEFINING.contains(&class);
         assert_eq!(op.allocates(), allocates, "{op:?}");
         assert_eq!(op.defines_loop_result(), defines, "{op:?}");
         assert_eq!(
             op.lowers_in_loop(),
-            defines || families.lowered.contains(&class),
+            defines || LOWERED.contains(&class),
             "{op:?}"
         );
-        assert_eq!(
-            op.reads_values(),
-            families.reading.contains(&class),
-            "{op:?}"
-        );
+        assert_eq!(op.reads_values(), READING.contains(&class), "{op:?}");
         assert_eq!(
             op.carries_boxed_value(),
-            allocates || families.boxed.contains(&class),
+            allocates || BOXED.contains(&class),
             "{op:?}"
         );
     }

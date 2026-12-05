@@ -60,33 +60,39 @@ impl FunctionCompiler<'_, '_> {
 
     /// A literal of two plain data fields with distinct static keys: `MakeObject2` defines both at once.
     fn two_field_literal(&mut self, dst: Register, value: &ObjectExpression<'_>) -> bool {
-        if let [
+        let [
             ObjectPropertyKind::ObjectProperty(first),
             ObjectPropertyKind::ObjectProperty(second),
         ] = value.properties.as_slice()
-            && first.kind == PropertyKind::Init
-            && second.kind == PropertyKind::Init
-            && !first.computed
-            && !second.computed
-            && !Self::is_object_literal_prototype(first)
-            && !Self::is_object_literal_prototype(second)
-            && !Self::anonymous_function_definition(&first.value)
-            && !Self::anonymous_function_definition(&second.value)
-            && let (Some(first_key), Some(second_key)) =
-                (Self::static_key(&first.key), Self::static_key(&second.key))
-            // A shape gains only keys it lacks; `{ a, a }` defines one property.
-            && first_key != second_key
+        else {
+            return false;
+        };
+        let (Some(first_key), Some(second_key)) =
+            (Self::static_key(&first.key), Self::static_key(&second.key))
+        else {
+            return false;
+        };
+        // A shape gains only keys it lacks; `{ a, a }` defines one property.
+        if first_key == second_key || !Self::is_plain_field(first) || !Self::is_plain_field(second)
         {
-            let first_value = self.expression(&first.value);
-            let second_value = self.expression(&second.value);
-            let site = self.owner.object_sites.len() as u32;
-            let atoms =
-                smallvec::smallvec![self.owner.atom(first_key), self.owner.atom(second_key)];
-            self.owner.object_sites.push(ObjectSite { atoms });
-            self.emit(Op::MakeObject2, dst, first_value, second_value, site);
-            return true;
+            return false;
         }
-        false
+        let first_value = self.expression(&first.value);
+        let second_value = self.expression(&second.value);
+        let site = self.owner.object_sites.len() as u32;
+        let atoms = smallvec::smallvec![self.owner.atom(first_key), self.owner.atom(second_key)];
+        self.owner.object_sites.push(ObjectSite { atoms });
+        self.emit(Op::MakeObject2, dst, first_value, second_value, site);
+        true
+    }
+
+    /// A field whose value a literal defines by a plain store: an initializer that is not computed, not
+    /// `__proto__`, and not an anonymous function that takes its name from the key.
+    fn is_plain_field(property: &ObjectProperty<'_>) -> bool {
+        property.kind == PropertyKind::Init
+            && !property.computed
+            && !Self::is_object_literal_prototype(property)
+            && !Self::anonymous_function_definition(&property.value)
     }
 
     /// A literal of static data fields, one or more than `MakeObject2`'s two: its values are computed into

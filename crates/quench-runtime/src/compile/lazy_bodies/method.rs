@@ -4,8 +4,8 @@
 //! The skim decides no `super`, so a released method's body names none and needs no home.
 use super::{is_stand_in, text_alone};
 use crate::bytecode::Atom;
-use oxc_allocator::Allocator;
 use crate::compile::{Compiler, capture_scope::ScopeChain, class, first_call, replay};
+use oxc_allocator::Allocator;
 use oxc_ast::ast::MethodDefinition;
 use oxc_span::{GetSpan, Span};
 
@@ -63,7 +63,10 @@ impl Compiler<'_> {
             false,
             self.source_type,
         );
-        let mut allocator = self.lazy_arenas.pop().unwrap_or_else(|| super::arena(&text));
+        let mut allocator = self
+            .lazy_arenas
+            .pop()
+            .unwrap_or_else(|| super::arena(&text));
         let id = self.compile_reparsed_method(method, place, span, &text, offset, &allocator);
         super::release_after(&mut allocator);
         self.lazy_arenas.push(allocator);
@@ -91,13 +94,19 @@ impl Compiler<'_> {
             .and_then(|reparsed| replay::wrapped_class_method(&reparsed.program))
             .filter(|again| again.value.span == method.value.span && !is_released_method(again));
         match again {
-            Some(again) => self.with_type_names(names, |this| this.compile_parsed_again(again, place)),
+            Some(again) => {
+                self.with_type_names(names, |this| this.compile_parsed_again(again, place))
+            }
             None => self.reject_released_method(method, place),
         }
     }
 
     /// `again`, the method parsed again alone, compiled in the place of the released method.
-    fn compile_parsed_again(&mut self, again: &MethodDefinition<'_>, place: MethodPlace<'_>) -> u32 {
+    fn compile_parsed_again(
+        &mut self,
+        again: &MethodDefinition<'_>,
+        place: MethodPlace<'_>,
+    ) -> u32 {
         self.compile_class_method(
             again,
             place.source_span,

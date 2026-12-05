@@ -13,8 +13,8 @@ const ARGUMENTS_NAME: &str = "arguments"; // AUDIT(TOD-2540 #36) open work order
 use crate::bytecode::initialization;
 use crate::bytecode::{
     EvalBindingLocation, Function, ImmediateRole, Instr, InstructionField, Op, Operand,
-    OperandKind, REGISTER_MASK, REGISTER_MOVE, Register, Superinstruction, ThrownValueSlot,
-    Traits, WITH_ENTER_BINDING, WideInstruction, the_op,
+    OperandKind, REGISTER_MASK, REGISTER_MOVE, Register, Superinstruction, ThrownValueSlot, Traits,
+    WITH_ENTER_BINDING, WideInstruction, the_op,
 };
 
 const LOAD_CONST_OP: Op = the_op(Traits::CONSTANT_LOAD);
@@ -323,7 +323,12 @@ fn rewrite_promoted_frame(
     let map = scratch.remap(old.len());
     for (pc, &packed) in old.iter().enumerate() {
         map[pc] = code.len();
-        match rewrite_promoted(function.widened(packed), &register, &mut code, &mut function.wide) {
+        match rewrite_promoted(
+            function.widened(packed),
+            &register,
+            &mut code,
+            &mut function.wide,
+        ) {
             Rewritten::Dropped => {}
             Rewritten::Kept => code.push(packed),
             Rewritten::Changed(instruction) => {
@@ -358,7 +363,13 @@ fn written_before_reads(
 ) -> crate::bitset::BitSet {
     let promoted =
         crate::bitset::BitSet::from_fn(registers.len(), |slot| registers[slot].is_some());
-    initialization::initialized_before_reads(function, superinstructions, &promoted, &promoted, flow)
+    initialization::initialized_before_reads(
+        function,
+        superinstructions,
+        &promoted,
+        &promoted,
+        flow,
+    )
 }
 
 /// Loads `undefined` into each promoted register not in `written_first`, at the entry of `code`.

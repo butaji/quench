@@ -97,6 +97,81 @@ fn dense_view<S: Stage, F: ElementFrame<S>>(
     prove_and_keep(stage, frame, base, writable, miss)
 }
 
+/// `base[key]` by the VM's own element step, once the dense arm and the key's int32 left it.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn read_host<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    object: S::Word,
+    key: Operand,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let key = frame.key_word(stage, key)?;
+    frame.index_get_host(stage, object, key, miss)
+}
+
+/// `base[key]` of a frame that keeps no views: the element of any backing in place, else the
+/// host read.
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
+fn read_any_backing<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    object: S::Word,
+    key: Operand,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let records = frame.array_records(stage)?;
+    let Some(index) = frame.index_offset(stage, key, miss) else {
+        return read_host(stage, frame, object, key, miss);
+    };
+    frame.element_probed(
+        stage,
+        miss,
+        #[inline(always)]
+        |stage, _, absent| {
+            super::elements::any_backing_element(stage, records, object, index, absent)
+        },
+        #[inline(always)]
+        |stage, frame, miss| read_host(stage, frame, object, key, miss),
+    )
+}
+
+/// `base[key]` through the view the access proved: a typed array's element, or the present dense
+/// element, else the host read. The key's int32 is proved first, and leaves at the frame's miss
+/// edge where it does not hold.
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
+fn read_view<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    view: ElementView<S::Word>,
+    object: S::Word,
+    key: Operand,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let index = frame.index_key(stage, key, miss)?;
+    let index = stage.uextend32(index);
+    match view {
+        ElementView::Typed(view) if frame.typed_values() => {
+            typed_read_value(stage, view, index, miss)
+        }
+        // An integer element that fits int32 is the int itself (`typed_read_integer`: the load,
+        // with no Number made of it), so a consumer that wants an int -- a `switch`'s
+        // `IntCaseIndex`, which otherwise converts a double on every dispatch -- reads it as one.
+        ElementView::Typed(view) => typed_read(stage, view, index, miss),
+        ElementView::Dense(view) => frame.element_probed(
+            stage,
+            miss,
+            #[inline(always)]
+            |stage, _, absent| read_element(stage, view, index, absent),
+            #[inline(always)]
+            |stage, frame, miss| read_host(stage, frame, object, key, miss),
+        ),
+    }
+}
+
 /// `base[key]`: the present dense element, else the VM's read; a typed array's element where the
 /// frame kept the view of one. The array and the key's int32 are proved first, and leave at the
 /// frame's miss edge where they do not hold, so the host read only ever follows a hole or an
@@ -120,52 +195,12 @@ fn read<S: NumericStage, F: NumericFrame<S>>(
             Some(view) => ElementView::Dense(view),
             // A frame that keeps no views reads the element of any backing in place.
             None if frame.reads_any_backing() => {
-                let records = frame.array_records(stage)?;
-                // merge: HEAD's let-else keeps a key that is no offset into the backing on the host read path
-                // (theirs' `?` leaves the row instead); HEAD's proved-view probe arm is dropped for theirs' view order.
-                let Some(index) = frame.index_offset(stage, key, miss) else {
-                    let key = frame.key_word(stage, key)?;
-                    return frame.index_get_host(stage, object, key, miss);
-                };
-                return frame.element_probed(
-                    stage,
-                    miss,
-                    #[inline(always)]
-                    |stage, _, absent| {
-                        super::elements::any_backing_element(stage, records, object, index, absent)
-                    },
-                    #[inline(always)]
-                    |stage, frame, miss| {
-                        let key = frame.key_word(stage, key)?;
-                        frame.index_get_host(stage, object, key, miss)
-                    },
-                );
+                return read_any_backing(stage, frame, object, key, miss);
             }
             None => ElementView::Dense(prove_and_keep(stage, frame, object, false, miss)?),
         },
     };
-    let index = frame.index_key(stage, key, miss)?;
-    let index = stage.uextend32(index);
-    match view {
-        ElementView::Typed(view) if frame.typed_values() => {
-            typed_read_value(stage, view, index, miss)
-        }
-        // An integer element that fits int32 is the int itself (`typed_read_integer`: the load,
-        // with no Number made of it), so a consumer that wants an int -- a `switch`'s
-        // `IntCaseIndex`, which otherwise converts a double on every dispatch -- reads it as one.
-        ElementView::Typed(view) => typed_read(stage, view, index, miss),
-        ElementView::Dense(view) => frame.element_probed(
-            stage,
-            miss,
-            #[inline(always)]
-            |stage, _, absent| read_element(stage, view, index, absent),
-            #[inline(always)]
-            |stage, frame, miss| {
-                let key = frame.key_word(stage, key)?;
-                frame.index_get_host(stage, object, key, miss)
-            },
-        ),
-    }
+    read_view(stage, frame, view, object, key, miss)
 }
 
 /// `base[key] = value` for a typed array whose view the frame kept: the Number `value` converted
@@ -200,6 +235,34 @@ fn write_typed<S: NumericStage, F: NumericFrame<S>>(
     Some(number)
 }
 
+/// The present dense element of `object` replaced in place with `word`, where the array owns its
+/// backing alone and the value needs no barrier log (an immediate type, or the frame's gate).
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
+fn store_present<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    fact: Type,
+    (base, key): (Register, Operand),
+    (object, word): (S::Word, S::Word),
+    general: S::Miss,
+) -> Option<()> {
+    if fact.is_subtype(Type::IMMEDIATE) {
+        // An immediate needs no log unless old records keep counts (`Stage::immediate_store_open`).
+        let open = stage.immediate_store_open();
+        stage.guard(open, general)?;
+    } else {
+        frame.array_store_gate(stage, object, word, general)?;
+    }
+    let view = match frame.proved_view(stage, base, true) {
+        Some(view) => view,
+        None => dense_view(stage, frame, object, true, general)?,
+    };
+    let index = frame.index_key(stage, key, general)?;
+    let index = stage.uextend32(index);
+    replace_present(stage, view, index, word, general)
+}
+
 /// `base[key] = value`: the present dense element replaced in place where the array owns its
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate),
 /// else the VM's store; a typed array's element where the frame kept the view of one.
@@ -230,25 +293,136 @@ fn write<S: NumericStage, F: NumericFrame<S>>(
         miss,
         #[inline(always)]
         |stage, frame, general| {
-            if fact.is_subtype(Type::IMMEDIATE) {
-                // An immediate needs no log unless old records keep counts (`Stage::immediate_store_open`).
-                let open = stage.immediate_store_open();
-                stage.guard(open, general)?;
-            } else {
-                frame.array_store_gate(stage, object, word, general)?;
-            }
-            let view = match frame.proved_view(stage, base, true) {
-                Some(view) => view,
-                None => dense_view(stage, frame, object, true, general)?,
-            };
-            let index = frame.index_key(stage, key, general)?;
-            let index = stage.uextend32(index);
-            replace_present(stage, view, index, word, general)
+            store_present(stage, frame, fact, (base, key), (object, word), general)
         },
         #[inline(always)]
         |stage, frame, miss| frame.index_set_host(stage, object, tagged_key, word, miss),
     )?;
     Some(word)
+}
+
+/// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
+/// (`CallOut::LoadElement`).
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
+fn read_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    base: Register,
+    key: Operand,
+    destination: Register,
+) -> Step<S::Word, F::Control> {
+    if const { super::op_kind::admits(KIND, &[super::op_kind::ELEMENT_READ]) } {
+        match read(stage, frame, base, key) {
+            Some(word) => Step::Value(word),
+            None => load_element(stage, frame, (Operand::register(base), key), destination),
+        }
+    } else {
+        unreachable!()
+    }
+}
+
+/// `ElementReadOperand`: the VM's indexed read of an operand base.
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
+fn load_operand_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    base: Operand,
+    key: Operand,
+) -> Step<S::Word, F::Control> {
+    if const { super::op_kind::admits(KIND, &[super::op_kind::ELEMENT_READ_OPERAND]) } {
+        load_element(stage, frame, (base, key), destination)
+    } else {
+        unreachable!()
+    }
+}
+
+/// `ElementWrite`: the present element replaced, else the VM's keyed store where the frame takes
+/// it (`CallOut::StoreElement`).
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
+fn write_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    value: Register,
+    base: Register,
+    key: Register,
+    strict: bool,
+) -> Step<S::Word, F::Control> {
+    if const { super::op_kind::admits(KIND, &[super::op_kind::ELEMENT_WRITE]) } {
+        match write(stage, frame, (value, base, key)) {
+            Some(word) => Step::Value(word),
+            None => store_element(stage, frame, (base, key, value), strict),
+        }
+    } else {
+        unreachable!()
+    }
+}
+
+/// The VM's indexed read of `base[key]` into `destination`, which the frame takes where the dense
+/// arm leaves it.
+#[cold]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn load_element<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (base, key): (Operand, Operand),
+    destination: Register,
+) -> Step<S::Word, F::Control> {
+    super::callout::loading(
+        stage,
+        frame,
+        super::CallOut::LoadElement { base, key },
+        destination,
+    )
+}
+
+/// The VM's keyed store of `object[index] = value`, which the frame takes where the dense arm
+/// leaves it.
+#[cold]
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn store_element<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (object, index, value): (Register, Register, Register),
+    strict: bool,
+) -> Step<S::Word, F::Control> {
+    super::callout::storing(
+        stage,
+        frame,
+        super::CallOut::StoreElement {
+            object,
+            index,
+            value,
+            strict,
+        },
+    )
+    .map_or(Step::Unresolved, Step::Value)
+}
+
+/// The element rows of an operation no element row admits: the frame's catch-all arm.
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
+fn unlisted_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>() -> Step<S::Word, F::Control>
+{
+    if const {
+        super::op_kind::outside(
+            KIND,
+            &[
+                super::op_kind::ELEMENT_READ,
+                super::op_kind::ELEMENT_READ_OPERAND,
+                super::op_kind::ELEMENT_WRITE,
+            ],
+        )
+    } {
+        Step::Unresolved
+    } else {
+        unreachable!()
+    }
 }
 
 /// The element rows of `step`: the word each produces, or `Unresolved` where the frame holds
@@ -264,83 +438,19 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             base,
             key,
             destination,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::ELEMENT_READ]) } {
-                match read(stage, frame, base, key) {
-                    Some(word) => Step::Value(word),
-                    // A read the dense arm leaves is the VM's indexed read, where the frame takes it (`CallOut::LoadElement`).
-                    None => super::callout::loading(
-                        stage,
-                        frame,
-                        super::CallOut::LoadElement {
-                            base: Operand::register(base),
-                            key,
-                        },
-                        destination,
-                    ),
-                }
-            } else {
-                unreachable!()
-            }
-        }
+        } => read_step::<KIND, S, F>(stage, frame, base, key, destination),
         Operation::ElementReadOperand {
             destination,
             base,
             key,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::ELEMENT_READ_OPERAND]) } {
-                super::callout::loading(
-                    stage,
-                    frame,
-                    super::CallOut::LoadElement { base, key },
-                    destination,
-                )
-            } else {
-                unreachable!()
-            }
-        }
-        // A store the dense arm leaves is the VM's keyed store, where the frame takes it (`CallOut::StoreElement`).
+        } => load_operand_step::<KIND, S, F>(stage, frame, destination, base, key),
         Operation::ElementWrite {
             value,
             base,
             key,
             strict,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::ELEMENT_WRITE]) } {
-                match write(stage, frame, (value, base, key)) {
-                    Some(word) => Step::Value(word),
-                    None => super::callout::storing(
-                        stage,
-                        frame,
-                        super::CallOut::StoreElement {
-                            object: base,
-                            index: key,
-                            value,
-                            strict,
-                        },
-                    )
-                    .map_or(Step::Unresolved, Step::Value),
-                }
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const {
-                super::op_kind::outside(
-                    KIND,
-                    &[
-                        super::op_kind::ELEMENT_READ,
-                        super::op_kind::ELEMENT_READ_OPERAND,
-                        super::op_kind::ELEMENT_WRITE,
-                    ],
-                )
-            } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+        } => write_step::<KIND, S, F>(stage, frame, value, base, key, strict),
+        _ => unlisted_step::<KIND, S, F>(),
     }
 }
 

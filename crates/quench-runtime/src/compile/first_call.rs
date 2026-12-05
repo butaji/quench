@@ -19,9 +19,9 @@ use stub_strictness::{arrow_forwarding_stub_strict, forwarding_stub_strict};
 mod room;
 mod template;
 mod window;
-use window::{chunk_text, first_call_window};
-pub(super) use window::{ChunkText, ChunkWindow};
 pub(in crate::compile) use template::StubOwn;
+pub(super) use window::{ChunkText, ChunkWindow};
+use window::{chunk_text, first_call_window};
 pub(crate) mod nested;
 pub(crate) use nested::{FirstCallScopes, FirstCallStubs};
 pub(in crate::compile) use nested::{

@@ -197,6 +197,21 @@ fn selective_capture_scope_unsafe(
     unsafe_layout
 }
 
+/// Whether `function` calls `eval` directly, in its code or its wide instructions.
+// HAND-WRITTEN [is is_call_with_eval_flags]
+// Why: tests the call-with-eval flags and the direct eval flag on each instruction, deciding eval calls by opcode.
+// Delete by: an eval flag query on the staged row (staged/operation.rs) answers this, and an edge fact minted at validate replaces the scan.
+fn calls_direct_eval(function: &super::Function) -> bool {
+    function
+        .code
+        .iter()
+        .any(|instruction| instruction.op().is_call_with_eval_flags() && instruction.direct_eval())
+        || function.wide.iter().any(|instruction| {
+            instruction.op().is_call_with_eval_flags()
+                && ImmediateLayout::direct_eval(instruction.imm())
+        })
+}
+
 impl ResidualProgram {
     /// Validate all cross-table references before a VM can observe the program.
     /// `validate`, unless the program is proven valid (`ValidationProof`).

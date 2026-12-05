@@ -224,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn constant_and_literal_arrays_regexps_and_concat_decode_to_rows() {
+    fn constant_and_literal_arrays_decode_to_rows() {
         assert_eq!(
             decode_into_three(Op::MakeConstArray, 2, 0, 5),
             Some((
@@ -255,6 +255,15 @@ mod tests {
                 }
             ))
         );
+        assert!(matches!(
+            decode_into_three(Op::StringConcat, 1, 1, 0),
+            Some((3, Allocation::Concat { .. }))
+        ));
+        assert!(decode_into_three(Op::Jump, 0, 0, 0).is_none());
+    }
+
+    #[test]
+    fn regexp_literals_name_their_callee_field() {
         let argument = decode_into_three(
             Op::CreateRegExpLiteral,
             5 + crate::bytecode::OPTIONAL_REGISTER_BIAS,
@@ -272,11 +281,6 @@ mod tests {
             )),
             "field B names the call's callee"
         );
-        assert!(matches!(
-            decode_into_three(Op::StringConcat, 1, 1, 0),
-            Some((3, Allocation::Concat { .. }))
-        ));
-        assert!(decode_into_three(Op::Jump, 0, 0, 0).is_none());
     }
 
     /// The `MakeArray` of `length` elements, whose definitions follow it.
@@ -316,35 +320,48 @@ mod tests {
         );
     }
 
-    /// A missing, misordered or self-referencing definition, or another array's, leaves the
-    /// array of holes.
-    #[test]
-    fn a_literal_with_a_definition_out_of_place_stays_an_array_of_holes() {
-        let rows = [
-            define_element(9, 0),
-            define_element(2, 1),
-            define_element(7, 2),
-        ];
-        let holes = Some((
+    /// The array of three holes a literal decodes to when its definitions do not fuse.
+    fn holes_of_three() -> Option<(Register, Allocation)> {
+        Some((
             4,
             Allocation::Array {
                 length: 3,
                 numbers: false,
             },
-        ));
+        ))
+    }
+
+    /// A definition missing or misordered leaves the array of holes.
+    #[test]
+    fn a_literal_with_a_definition_missing_or_misordered_stays_an_array_of_holes() {
+        let rows = [
+            define_element(9, 0),
+            define_element(2, 1),
+            define_element(7, 2),
+        ];
         assert_eq!(
             Allocation::decode(array_literal(3), &rows[..2]),
-            holes,
+            holes_of_three(),
             "a definition is missing"
         );
         assert_eq!(
             Allocation::decode(array_literal(3), &[rows[1], rows[0], rows[2]]),
-            holes,
+            holes_of_three(),
             "out of order"
         );
+    }
+
+    /// A definition of the array itself, or of another array, leaves the array of holes.
+    #[test]
+    fn a_literal_defining_itself_or_another_array_stays_an_array_of_holes() {
+        let rows = [
+            define_element(9, 0),
+            define_element(2, 1),
+            define_element(7, 2),
+        ];
         assert_eq!(
             Allocation::decode(array_literal(3), &[rows[0], define_element(4, 1), rows[2]]),
-            holes,
+            holes_of_three(),
             "the array is its own element"
         );
         assert_eq!(
@@ -356,7 +373,7 @@ mod tests {
                     rows[2]
                 ]
             ),
-            holes,
+            holes_of_three(),
             "another array's definition"
         );
     }

@@ -189,7 +189,16 @@ fn parse_hooked<'a>(
     let skim = lazy_from
         .filter(|_| !checks)
         .map(|_| unsafe { oxc_parser::LazyBodySkim::new(&mut skim) });
-    parse_reparsed(allocator, text, source_type, lazy_from, check, skim, skips, saved_names)
+    parse_reparsed(
+        allocator,
+        text,
+        source_type,
+        lazy_from,
+        check,
+        skim,
+        skips,
+        saved_names,
+    )
 }
 
 /// The lazy-body check over `names`: each body the parser hands it is checked against the free

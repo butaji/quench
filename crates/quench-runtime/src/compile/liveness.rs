@@ -10,8 +10,8 @@ mod set;
 
 pub(crate) mod budget;
 pub(crate) mod buffers;
-mod masks;
 mod fixed;
+mod masks;
 use fixed::FIXED_TRANSFERS;
 mod solve;
 pub(crate) mod windows;

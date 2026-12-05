@@ -370,7 +370,9 @@ impl FunctionCompiler<'_, '_> {
         let callee = self.load_name("\0quench:dynamic-import");
         let this = self.literal(Constant::Undefined);
         let base = self.next_reg;
-        for argument in [specifier, options, phase] {
+        let arguments = [specifier, options, phase];
+        let count = arguments.len() as u16;
+        for argument in arguments {
             let slot = self.reg();
             self.emit(Op::Move, slot, argument, 0, 0);
         }
@@ -380,7 +382,7 @@ impl FunctionCompiler<'_, '_> {
             result,
             callee,
             this,
-            crate::bytecode::ImmediateLayout::call_immediate(base, 3, false, false),
+            crate::bytecode::ImmediateLayout::call_immediate(base, count, false, false),
         );
         result
     }

@@ -249,4 +249,3 @@ fn left_shift_loop() -> Vec<Operator<'static>> {
         End,
     ]
 }
-

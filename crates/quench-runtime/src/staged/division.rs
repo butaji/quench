@@ -94,6 +94,14 @@ fn number(operation: &NumberOperation) -> OperandTimes {
             ("right", operand(*right)),
             ("domain", BYTECODE),
         ]),
+        _ => number_unary(operation),
+    }
+}
+
+/// `number`'s operands for the integer-case, increment, unary and ToNumeric operations.
+fn number_unary(operation: &NumberOperation) -> OperandTimes {
+    use NumberOperation::*;
+    match operation {
         IntCase { source, .. } => SmallVec::from_slice(&[
             ("destination", REGISTER),
             ("source", operand(*source)),
@@ -278,6 +286,20 @@ impl<W, P> Operation<W, P> {
                 ("site", SITE),
                 ("value", VALUE),
             ]),
+            Self::FieldStoreMiss { .. } => SmallVec::from_slice(&[
+                ("object", VALUE),
+                ("atom", BYTECODE),
+                ("site", SITE),
+                ("value", VALUE),
+                ("proof", PROOF),
+            ]),
+            _ => self.binding_operand_times(),
+        }
+    }
+
+    /// The name and global binding operations' operands (`heap_operand_times`).
+    fn binding_operand_times(&self) -> OperandTimes {
+        match self {
             Self::GlobalLexicalLoad { .. } => SmallVec::from_slice(&[
                 ("destination", REGISTER),
                 ("declaration", BYTECODE),
@@ -294,13 +316,6 @@ impl<W, P> Operation<W, P> {
                 ("atom", BYTECODE),
                 ("site", SITE),
                 ("receiver", REGISTER),
-                ("proof", PROOF),
-            ]),
-            Self::FieldStoreMiss { .. } => SmallVec::from_slice(&[
-                ("object", VALUE),
-                ("atom", BYTECODE),
-                ("site", SITE),
-                ("value", VALUE),
                 ("proof", PROOF),
             ]),
             _ => self.keyed_operand_times(),
