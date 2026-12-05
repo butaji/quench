@@ -72,9 +72,9 @@ impl HeapMemoryComposition {
 pub(super) struct LiveCensus {
     composition: HeapMemoryComposition,
     cell_variant_counts: BTreeMap<&'static str, usize>,
-    array_identities: HashSet<usize>,
-    string_identities: HashSet<usize>,
-    buffer_identities: HashSet<usize>,
+    array_identities: HashSet<*const ()>,
+    string_identities: HashSet<*const ()>,
+    buffer_identities: HashSet<*const ()>,
 }
 
 impl LiveCensus {
@@ -164,7 +164,7 @@ impl LiveCensus {
             self.count_array_storage(array, payload);
         } else if let Some(Cell::ArrayBuffer { bytes, .. }) = cell {
             self.composition.other_cell_payload_bytes += payload.saturating_sub(bytes.capacity());
-            if self.buffer_identities.insert(bytes.as_ptr() as usize) {
+            if self.buffer_identities.insert(bytes.as_ptr().cast()) {
                 self.composition.array_buffer_bytes += bytes.len();
                 self.composition.array_buffer_store_bytes += bytes.capacity();
             }
@@ -178,11 +178,11 @@ impl LiveCensus {
             payload.saturating_sub(value.existing_capacity());
         let (units, host) = value.memory_parts();
         // Inline text (`Short`) owns no buffer of its own.
-        if units.1 > 0 && self.string_identities.insert(units.0) {
+        if units.1 > 0 && self.string_identities.insert(units.0 as *const ()) {
             self.count_string_buffer(units.1);
         }
         if let Some(host) = host
-            && self.string_identities.insert(host.0)
+            && self.string_identities.insert(host.0 as *const ())
         {
             self.count_string_buffer(host.1);
         }
@@ -198,7 +198,7 @@ impl LiveCensus {
         let element_bytes = elements.value_bytes();
         self.composition.other_cell_payload_bytes += payload.saturating_sub(element_bytes);
         let allocated_bytes = elements.allocated_bytes();
-        if allocated_bytes != 0 && self.array_identities.insert(elements.as_ptr() as usize) {
+        if allocated_bytes != 0 && self.array_identities.insert(elements.as_ptr()) {
             let composition = &mut self.composition;
             composition.dense_array_elements_bytes += element_bytes;
             composition.dense_array_headers_bytes += allocated_bytes - element_bytes;
@@ -270,7 +270,19 @@ fn live_payload_bytes(
         object_record.map_or(0, Object::allocated_extra_bytes)
     } else if let Some(array) = array {
         array.allocated_extra_bytes() + array.elements().capacity() * size_of::<Value>()
-    } else if flags.function {
+    } else if let Some(bytes) = record_payload_bytes(heap, identity, flags) {
+        bytes
+    } else if let Some(string) = string {
+        string.existing_capacity()
+    } else {
+        cell.map_or(0, Heap::cell_payload_bytes)
+    }
+}
+
+/// The extra bytes of a direct record whose payload is held by its own record, for the families
+/// that are not objects or arrays; `None` for every other value.
+fn record_payload_bytes(heap: &Heap, identity: Value, flags: &DirectFlags) -> Option<usize> {
+    let bytes = if flags.function {
         heap.function(identity)
             .map_or(0, |function| function.object.allocated_extra_bytes())
     } else if flags.promise {
@@ -290,11 +302,10 @@ fn live_payload_bytes(
         heap.collection(identity).map_or(0, |collection| {
             collection.object.allocated_extra_bytes() + collection.entries.payload_bytes()
         })
-    } else if let Some(string) = string {
-        string.existing_capacity()
     } else {
-        cell.map_or(0, Heap::cell_payload_bytes)
-    }
+        return None;
+    };
+    Some(bytes)
 }
 
 #[cfg(feature = "profile-memory")]

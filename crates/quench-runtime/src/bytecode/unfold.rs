@@ -177,21 +177,11 @@ fn split_parameters<'h>(
 /// The registers still unwritten at a pc once `incoming` joins what is known there, or `None` when
 /// nothing new is known.
 fn join_unwritten(known: Option<&BitSet>, incoming: BitSet) -> Option<BitSet> {
-    match known {
-        Some(known) if subset_words(incoming.words(), known.words()) => None,
-        Some(known) => Some(BitSet::from_fn(known.len(), |register| {
-            known.contains(register) || incoming.contains(register)
-        })),
-        None => Some(incoming),
-    }
-}
-
-/// Whether every word of `members` has its bits in `within`, a word at a time.
-fn subset_words(members: &[u64], within: &[u64]) -> bool {
-    members
-        .iter()
-        .zip(within)
-        .all(|(member, outer)| member & !outer == 0)
+    let Some(known) = known else {
+        return Some(incoming);
+    };
+    let mut joined = known.clone();
+    joined.union_with(&incoming).then_some(joined)
 }
 
 /// The registers unwritten after `instruction` runs from the unwritten set `merged`.

@@ -3,6 +3,8 @@
 //! source where JavaScript matches them. Matching follows minimatch where Node does: a leading
 //! `!` or `^` negates a class, and a wildcard never matches a segment's leading `.`.
 
+use quench_runtime::bitset::BitSet;
+
 #[derive(Clone, PartialEq)]
 enum Token {
     Literal(char),
@@ -100,8 +102,8 @@ impl Glob {
             })
             .collect::<Option<Vec<_>>>()?;
         let text: Vec<char> = text.chars().collect();
-        // `failed[token][position]`: a state already known not to match the rest.
-        let mut failed = vec![false; (self.0.len() + 1) * (text.len() + 1)];
+        // One bit per (token, position) state: set when that state is known not to match.
+        let mut failed = BitSet::new((self.0.len() + 1) * (text.len() + 1));
         Some(self.match_from(&classes, &text, 0, 0, &mut failed))
     }
 
@@ -113,15 +115,15 @@ impl Glob {
         text: &[char],
         token: usize,
         at: usize,
-        failed: &mut [bool],
+        failed: &mut BitSet,
     ) -> bool {
         let state = token * (text.len() + 1) + at;
-        if failed[state] {
+        if failed.contains(state) {
             return false;
         }
         let matched = self.match_token(classes, text, token, at, failed);
         if !matched {
-            failed[state] = true;
+            failed.insert(state);
         }
         matched
     }
@@ -133,7 +135,7 @@ impl Glob {
         text: &[char],
         token: usize,
         at: usize,
-        failed: &mut [bool],
+        failed: &mut BitSet,
     ) -> bool {
         match self.0.get(token) {
             None => at == text.len(),
@@ -152,7 +154,7 @@ impl Glob {
         text: &[char],
         token: usize,
         at: usize,
-        failed: &mut [bool],
+        failed: &mut BitSet,
         stop: char,
     ) -> bool {
         let run = (at..text.len())
@@ -170,7 +172,7 @@ impl Glob {
         text: &[char],
         token: usize,
         at: usize,
-        failed: &mut [bool],
+        failed: &mut BitSet,
     ) -> bool {
         let segment = text[at..]
             .iter()
@@ -187,7 +189,7 @@ impl Glob {
         text: &[char],
         token: usize,
         at: usize,
-        failed: &mut [bool],
+        failed: &mut BitSet,
     ) -> bool {
         self.accepts(classes, text, token, at)
             && self.match_from(classes, text, token + 1, at + 1, failed)

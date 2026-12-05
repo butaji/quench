@@ -189,19 +189,7 @@ pub(super) fn check_ambiguous(
     if !text_is(c, first, "-")? {
         return Ok(());
     }
-    let raw = get(c, token, "rawName")?;
-    let mut example = Message::new("'");
-    if op.starts(c, raw, "--")? {
-        example.property(c, token, "rawName")?;
-        example.text("=-XYZ'");
-    } else {
-        example.text("--");
-        example.property(c, token, "name")?;
-        example.text("=-XYZ' or '");
-        example.property(c, token, "rawName")?;
-        example.text("-XYZ'");
-    }
-    let example = example.finish(c);
+    let example = ambiguity_example(c, op, token)?;
     let mut message = Message::new("Option '");
     message.property(c, token, "rawName")?;
     message.text("' argument is ambiguous.\nDid you forget to specify the option argument for '");
@@ -215,6 +203,27 @@ pub(super) fn check_ambiguous(
         crate::modules::codes::PARSE_ARGS_INVALID_OPTION_VALUE,
         message,
     )?)
+}
+
+/// The example spelling of an option whose value starts with a dash, quoted in the message.
+fn ambiguity_example(
+    c: &mut Context<'_>,
+    op: Operations,
+    token: RootId,
+) -> Result<RootId, RootedError> {
+    let raw = get(c, token, "rawName")?;
+    let mut example = Message::new("'");
+    if op.starts(c, raw, "--")? {
+        example.property(c, token, "rawName")?;
+        example.text("=-XYZ'");
+    } else {
+        example.text("--");
+        example.property(c, token, "name")?;
+        example.text("=-XYZ' or '");
+        example.property(c, token, "rawName")?;
+        example.text("-XYZ'");
+    }
+    Ok(example.finish(c))
 }
 
 pub(super) fn store_option(

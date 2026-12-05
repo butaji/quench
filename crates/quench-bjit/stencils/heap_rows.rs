@@ -62,11 +62,11 @@ use crate::layout::{
 use crate::layout::{
     JS_STEP_ARRAY_CURSOR, JS_STEP_EMPTY_ARRAY_LAYOUT, JS_STEP_EMPTY_ARRAY_PAYLOAD,
     JS_STEP_EMPTY_OBJECT_LAYOUT, JS_STEP_EMPTY_OBJECT_PAYLOAD, JS_STEP_OBJECT_CURSOR,
-    NATIVE_ARRAY_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
+    NATIVE_ARRAY_LAYOUT, NATIVE_OBJECT_LAYOUT,
 };
 use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver, index_of};
 use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
-use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense, entry_typed, typed_kind};
+use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense};
 use crate::stage::StencilStage;
 pub(crate) use crate::stage::stage_site;
 use crate::staged::object::Form;
@@ -77,6 +77,12 @@ use crate::staged::{code_units, environment, parse_int};
 use crate::words::{canonical, hole, hole64, hop, int_word};
 pub(crate) use crate::words::{context_word, payload, set_context_word, word_at};
 use crate::{environment_rows, key_rows, name_rows, site_rows, staged_rows};
+
+use empty::EmptyKind;
+#[path = "heap_rows/empty.rs"]
+mod empty;
+#[path = "heap_rows/typed.rs"]
+mod typed;
 
 /// `this` (`LoadThis`): the activation's receiver defined into the destination, where it holds one.
 #[inline(always)]
@@ -433,16 +439,9 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
     payload: usize,
 ) -> Out {
     let mut places = Places::new::<D, MEM, B>(s);
-    // An entry row's view is the loop entry's; any other proves the array's view (hole 1 its slot) for the kind.
     // A value the proof or the read declines (another kind, an index past the count) takes the
     // generic element row, as the access did before its kind was observed.
-    let view = if ENTRY {
-        entry_typed::<KIND>(payload, (HOLE_A, TYPED_INDEX_ROW))
-    } else {
-        typed_kind::<KIND>(TYPED_INDEX_ROW)
-            .and_then(|native| places.proved_typed_view(LEFT, native, false))
-    };
-    let Some(view) = view else {
+    let Some(view) = typed::typed_index_view::<KIND, ENTRY>(&mut places, payload) else {
         return if ENTRY {
             Out::Exit(s)
         } else {
@@ -482,16 +481,9 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
     payload: usize,
 ) -> Out {
     let mut places = Places::new::<MEM, A, B>(s);
-    // An entry row's view is the loop entry's; any other proves the array's view (hole 0 its slot) for the kind.
     // A store the proof or the write declines (another kind, bytes another view shares, an index past
     // the count) takes the generic element row, which writes nothing before it decides.
-    let view = if ENTRY {
-        entry_typed::<KIND>(payload, (0, TYPED_STORE_ROW))
-    } else {
-        typed_kind::<KIND>(TYPED_STORE_ROW)
-            .and_then(|native| places.proved_typed_view(DEST, native, true))
-    };
-    let Some(view) = view else {
+    let Some(view) = typed::typed_store_view::<KIND, ENTRY>(&mut places, payload) else {
         return if ENTRY {
             Out::Exit(s)
         } else {
@@ -539,36 +531,6 @@ fn typed_length_row<const D: u8>(s: S) -> Out {
     finish(frame, done)
 }
 
-/// A `u32` word of the record at `base + offset`: a cursor's `next` or `limit`.
-#[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: reads a u32 cursor word at a layout offset by hand, outside any staged row.
-// Delete by: a cursor word read as a staged record query (staged/ heap rows) fed by the layout replaces this raw read.
-fn word32_at(base: usize, offset: usize) -> u32 {
-    // SAFETY: a layout offset of a live cursor, read whole as `NATIVE_RECORD_CURSOR_LAYOUT` names it.
-    unsafe { ((base.wrapping_add(offset)) as *const u32).read_unaligned() }
-}
-
-/// Writes a `u32` word of a cursor or record the run owns, before any safepoint.
-#[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: writes a u32 cursor word by hand, deciding the cursor update outside the staged row.
-// Delete by: the staged allocation row writes the cursor, so this raw store is deleted with it.
-fn put_word32(base: usize, offset: usize, value: u32) {
-    // SAFETY: a layout offset of a cursor or a fresh record of the run, which nothing else reads yet.
-    unsafe { ((base.wrapping_add(offset)) as *mut u32).write_unaligned(value) }
-}
-
-/// Writes a `u64` word of a fresh record the run owns, before any safepoint.
-#[inline(always)]
-// HAND-WRITTEN [fn:stencil_hand]
-// Why: writes a u64 record word by hand, deciding the fresh record layout inside the stencil.
-// Delete by: the staged allocation row owns the record write; this raw store goes away with it.
-fn put_word64(base: usize, offset: usize, value: u64) {
-    // SAFETY: as `put_word32`.
-    unsafe { ((base.wrapping_add(offset)) as *mut u64).write_unaligned(value) }
-}
-
 /// An empty allocation of kind `KIND` (`EMPTY_OBJECT_ROW` or `EMPTY_ARRAY_ROW`): while the kind's cursor has a
 /// run left (`next < limit`) and its template is captured, the cursor's `next` is bumped, the record of the
 /// bumped id gets the template's two words, and the destination (hole 0) takes the direct reference of that id.
@@ -579,51 +541,30 @@ fn put_word64(base: usize, offset: usize, value: u64) {
 // Why: decides the empty object or array allocation by hand, bumping the cursor and writing the record words itself.
 // Delete by: the staged Allocate row (staged/ heap rows) emits this, with a cursor edge fact replacing the run checks.
 fn empty_row<const KIND: u8, const D: u8>(s: S, payload: usize) -> Out {
-    let (cursor_at, records_at, record_size, tag, layout_at, words_at) = if KIND == EMPTY_OBJECT_ROW
-    {
-        (
-            JS_STEP_OBJECT_CURSOR,
-            JS_STEP_OBJECT_RECORD_BASE,
-            NATIVE_OBJECT_LAYOUT.record_size,
-            DIRECT_OBJECT_TAG,
-            JS_STEP_EMPTY_OBJECT_LAYOUT,
-            JS_STEP_EMPTY_OBJECT_PAYLOAD,
-        )
-    } else {
-        (
-            JS_STEP_ARRAY_CURSOR,
-            JS_STEP_ARRAY_RECORD_BASE,
-            NATIVE_ARRAY_LAYOUT.record_size,
-            DIRECT_ARRAY_TAG,
-            JS_STEP_EMPTY_ARRAY_LAYOUT,
-            JS_STEP_EMPTY_ARRAY_PAYLOAD,
-        )
-    };
     // A tagged reference cannot land in an int or double place: such a destination leaves before anything is written.
     if D == MEMINT || (PIN..=LAST_INT_PIN).contains(&D) || D >= PINF {
         return Out::Exit(s);
     }
-    let cursor = word_at(payload, cursor_at) as usize;
-    let records = word_at(payload, records_at) as usize;
-    let layout = word_at(payload, layout_at);
-    if cursor == 0 || records == 0 || layout == 0 {
-        return Out::Exit(s);
-    }
-    let next = word32_at(cursor, NATIVE_RECORD_CURSOR_LAYOUT.next_offset);
-    let limit = word32_at(cursor, NATIVE_RECORD_CURSOR_LAYOUT.limit_offset);
-    if next >= limit {
-        return Out::Exit(s);
-    }
-    let words = word_at(payload, words_at);
-    put_word32(
-        cursor,
-        NATIVE_RECORD_CURSOR_LAYOUT.next_offset,
-        next.wrapping_add(1),
-    );
-    let record = records.wrapping_add((next as usize).wrapping_mul(record_size));
-    put_word64(record, NATIVE_OBJECT_LAYOUT.payload_offset, words);
-    put_word32(record, NATIVE_OBJECT_LAYOUT.layout_offset, layout as u32);
-    deliver::<D>(s, tag | u64::from(next))
+    let kind = if KIND == EMPTY_OBJECT_ROW {
+        EmptyKind {
+            cursor_at: JS_STEP_OBJECT_CURSOR,
+            records_at: JS_STEP_OBJECT_RECORD_BASE,
+            record_size: NATIVE_OBJECT_LAYOUT.record_size,
+            tag: DIRECT_OBJECT_TAG,
+            layout_at: JS_STEP_EMPTY_OBJECT_LAYOUT,
+            words_at: JS_STEP_EMPTY_OBJECT_PAYLOAD,
+        }
+    } else {
+        EmptyKind {
+            cursor_at: JS_STEP_ARRAY_CURSOR,
+            records_at: JS_STEP_ARRAY_RECORD_BASE,
+            record_size: NATIVE_ARRAY_LAYOUT.record_size,
+            tag: DIRECT_ARRAY_TAG,
+            layout_at: JS_STEP_EMPTY_ARRAY_LAYOUT,
+            words_at: JS_STEP_EMPTY_ARRAY_PAYLOAD,
+        }
+    };
+    empty::allocate::<D>(s, payload, &kind)
 }
 
 /// `ArrayLength`: the `length` of the direct array at hole 1, defined into the destination. A string's
@@ -780,9 +721,46 @@ fn element_row<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, cons
     }
 }
 
+/// The hand-written builders of the rows that no family module answers: the captured declaration's entry test, the
+/// char and parse builders and the empty allocations. Every other kind goes to `staged_builder_row`.
 #[inline(always)]
 // HAND-WRITTEN [fn:stencil_hand]
-// Why: branches per row kind to pick the stencil body, deciding which staged and environment rows run.
+// Why: routes the hand-written builder kinds to their builders by a match, leaving the rest to the staged router.
+// Delete by: the staged row query (staged/ rows) selects each builder, so this kind routing moves into the step driver.
+fn builder_row<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8>(
+    s: S,
+    payload: usize,
+) -> Out {
+    match KIND {
+        CAPTURE_IDENTITY_ROW => capture_identity_row(s),
+        CHAR_CODE_AT_ROW => char_code_at_row::<D, B>(s, payload),
+        PARSE_INT_ROW => parse_int_row::<D>(s, payload),
+        EMPTY_OBJECT_ROW | EMPTY_ARRAY_ROW => empty_row::<KIND, D>(s, payload),
+        _ => staged_builder_row::<KIND, ENTRY, D, A, B>(s, payload),
+    }
+}
+
+/// The staged rows of this file: the register, guard, shape, store and element rows, each running its own step.
+#[inline(always)]
+fn staged_builder_row<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8>(
+    s: S,
+    payload: usize,
+) -> Out {
+    match KIND {
+        IDENTITY_ROW | THIS_ROW | LOAD_LOCAL_ROW | STORE_LOCAL_ROW | LOAD_CHECKED_ROW
+        | STORE_CHECKED_ROW => register_row::<KIND, D, A>(s),
+        DECLARED_ROW => declared_row(s),
+        PROTOTYPE_ROW => prototype_row(s),
+        SHAPE_ROW => shape_row(s, Form::Either),
+        SHAPE_FLAT_ROW => shape_row(s, Form::Arena),
+        STORES_ROW => stores_row(s),
+        _ => element_row::<KIND, ENTRY, D, A, B>(s, payload),
+    }
+}
+
+#[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: branches per row kind to pick the stencil body, deciding which family module's row runs.
 // Delete by: the planner lays one staged step per row, so this kind dispatch moves into the staged step driver.
 pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8>(
     s: S,
@@ -792,99 +770,24 @@ pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, c
         return hop(staged_rows::run::<KIND, D, A, B>(s));
     }
     let payload = payload(&s);
-    if const {
-        KIND == CAPTURE_ROW
-            || KIND == CAPTURE_SET_ROW
-            || KIND == ENV_ROW
-            || KIND == ENV_SET_ROW
-            || KIND == ENV_DEFINE_ROW
-            || KIND == GLOBAL_READ_ROW
-            || KIND == GLOBAL_STORE_ROW
-            || KIND == LEXICAL_READ_ROW
-            || KIND == LEXICAL_WRITE_ROW
-            || KIND == CALLEE_CAPTURE_ROW
-    } {
-        environment_rows::run::<KIND, ENTRY, D, A>(s, payload)
-    } else if const {
-        KIND == FIELD_ROW
-            || KIND == SITE_ROW
-            || KIND == SITE_STORE_ROW
-            || KIND == THIS_SITE_ROW
-            || KIND == THIS_STORE_ROW
-            || KIND == HELD_ROW
-            || KIND == LIVE_ROW
-            || KIND == REALM_ROW
-            || KIND == CONSTANT_ROW
-    } {
-        site_rows::run::<KIND, ENTRY, D, A>(s, payload)
-    } else if const {
-        KIND == OBJECT_ROW
-            || KIND == KEY_ROW
-            || KIND == TYPEOF_INDEX_ROW
-            || KIND == TYPEOF_STRING_ROW
-            || KIND == TYPEOF_IS_ROW
-            || KIND == TYPEOF_ISNOT_ROW
-            || KIND == INSTANCEOF_ROW
-            || KIND == FOR_IN_ROW
-    } {
-        key_rows::run::<KIND>(s, payload)
-    } else if const {
-        KIND == ADD_PACKED_ROW
-            || KIND == ADD_ARENA_ROW
-            || KIND == ADD_EITHER_ROW
-            || KIND == THIS_ADD_PACKED_ROW
-            || KIND == THIS_ADD_ARENA_ROW
-            || KIND == THIS_ADD_EITHER_ROW
-            || KIND == NAME_EITHER_ROW
-            || KIND == NAME_ARENA_ROW
-    } {
-        name_rows::run::<KIND, ENTRY, A>(s, payload)
-    } else if const {
-        KIND == IDENTITY_ROW
-            || KIND == THIS_ROW
-            || KIND == LOAD_LOCAL_ROW
-            || KIND == STORE_LOCAL_ROW
-            || KIND == LOAD_CHECKED_ROW
-            || KIND == STORE_CHECKED_ROW
-    } {
-        register_row::<KIND, D, A>(s)
-    } else if const {
-        KIND == IC_GET_ROW
-            || KIND == IC_GET_HOLDER_ROW
-            || KIND == IC_SET_ROW
-            || KIND == IC_SET_INT_ROW
-            || KIND == IC_PROOF_ROW
-            || KIND == IC_KNOWN_GET_ROW
-            || KIND == IC_KNOWN_SET_ROW
-            || KIND == IC_KNOWN_SET_INT_ROW
-            || KIND == IC_KNOWN_SET_ADMITTED_ROW
-            || KIND == IC_KNOWN_SET_INT_ADMITTED_ROW
-            || KIND == IC_KNOWN_GET_FLAT_ROW
-            || KIND == IC_KNOWN_SET_FLAT_ROW
-            || KIND == IC_KNOWN_SET_INT_FLAT_ROW
-            || KIND == IC_KNOWN_SET_FLAT_ADMITTED_ROW
-            || KIND == IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW
-    } {
-        ic_rows::run::<KIND, ENTRY, D, A>(s)
-    } else if const { KIND == DECLARED_ROW } {
-        declared_row(s)
-    } else if const { KIND == CAPTURE_IDENTITY_ROW } {
-        capture_identity_row(s)
-    } else if const { KIND == PROTOTYPE_ROW } {
-        prototype_row(s)
-    } else if const { KIND == SHAPE_ROW } {
-        shape_row(s, Form::Either)
-    } else if const { KIND == SHAPE_FLAT_ROW } {
-        shape_row(s, Form::Arena)
-    } else if const { KIND == STORES_ROW } {
-        stores_row(s)
-    } else if const { KIND == CHAR_CODE_AT_ROW } {
-        char_code_at_row::<D, B>(s, payload)
-    } else if const { KIND == PARSE_INT_ROW } {
-        parse_int_row::<D>(s, payload)
-    } else if const { KIND == EMPTY_OBJECT_ROW || KIND == EMPTY_ARRAY_ROW } {
-        empty_row::<KIND, D>(s, payload)
-    } else {
-        element_row::<KIND, ENTRY, D, A, B>(s, payload)
+    match KIND {
+        CAPTURE_ROW | CAPTURE_SET_ROW | ENV_ROW | ENV_SET_ROW | ENV_DEFINE_ROW | GLOBAL_READ_ROW
+        | GLOBAL_STORE_ROW | LEXICAL_READ_ROW | LEXICAL_WRITE_ROW | CALLEE_CAPTURE_ROW => {
+            environment_rows::run::<KIND, ENTRY, D, A>(s, payload)
+        }
+        FIELD_ROW | SITE_ROW | SITE_STORE_ROW | THIS_SITE_ROW | THIS_STORE_ROW | HELD_ROW | LIVE_ROW
+        | REALM_ROW | CONSTANT_ROW => site_rows::run::<KIND, ENTRY, D, A>(s, payload),
+        OBJECT_ROW | KEY_ROW | TYPEOF_INDEX_ROW | TYPEOF_STRING_ROW | TYPEOF_IS_ROW
+        | TYPEOF_ISNOT_ROW | INSTANCEOF_ROW | FOR_IN_ROW => key_rows::run::<KIND>(s, payload),
+        ADD_PACKED_ROW | ADD_ARENA_ROW | ADD_EITHER_ROW | THIS_ADD_PACKED_ROW | THIS_ADD_ARENA_ROW
+        | THIS_ADD_EITHER_ROW | NAME_EITHER_ROW | NAME_ARENA_ROW => {
+            name_rows::run::<KIND, ENTRY, A>(s, payload)
+        }
+        IC_GET_ROW | IC_GET_HOLDER_ROW | IC_SET_ROW | IC_SET_INT_ROW | IC_PROOF_ROW
+        | IC_KNOWN_GET_ROW | IC_KNOWN_SET_ROW | IC_KNOWN_SET_INT_ROW | IC_KNOWN_SET_ADMITTED_ROW
+        | IC_KNOWN_SET_INT_ADMITTED_ROW | IC_KNOWN_GET_FLAT_ROW | IC_KNOWN_SET_FLAT_ROW
+        | IC_KNOWN_SET_INT_FLAT_ROW | IC_KNOWN_SET_FLAT_ADMITTED_ROW
+        | IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW => ic_rows::run::<KIND, ENTRY, D, A>(s),
+        _ => builder_row::<KIND, ENTRY, D, A, B>(s, payload),
     }
 }

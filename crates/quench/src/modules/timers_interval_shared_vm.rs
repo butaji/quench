@@ -190,12 +190,8 @@ fn option_ref(c: &mut Context<'_>, options: RootId) -> Result<Prologue<bool>, Ro
     match flag {
         Some(flag) => Ok(Ok(flag)),
         None => {
-            let error = super::util_shared_vm::argument_type_error(
-                c,
-                referenced,
-                "options.ref",
-                "boolean",
-            );
+            let error =
+                super::util_shared_vm::argument_type_error(c, referenced, "options.ref", "boolean");
             reject(error)
         }
     }

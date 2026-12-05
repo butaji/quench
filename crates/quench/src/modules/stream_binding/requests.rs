@@ -74,6 +74,9 @@ fn finish_submission(
     };
     Ok(c.number(f64::from(error)))
 }
+/// The argument position of a `connect` call's port, after the request and the IP.
+const PORT_ARGUMENT: usize = 2;
+
 /// The socket address a `connect` call names: an IP of the requested family and an integral
 /// port in range. `None` for any other target, which fails with `EINVAL` before submission.
 fn connect_address(
@@ -87,7 +90,10 @@ fn connect_address(
         Ok(ip) if ip.is_ipv6() == ipv6 => ip,
         _ => return Ok(None),
     };
-    let input = args.get(2).copied().unwrap_or_else(|| c.undefined());
+    let input = args
+        .get(PORT_ARGUMENT)
+        .copied()
+        .unwrap_or_else(|| c.undefined());
     let port = c.to_number(input)?;
     if !port.is_finite() || port.fract() != 0.0 || !(0.0..=f64::from(u16::MAX)).contains(&port) {
         return Ok(None);

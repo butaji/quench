@@ -36,29 +36,44 @@ pub(super) fn tokenize(
             push_terminator(c, walk, position)?;
             break;
         }
-        if lone_short(c, op, arg)? {
-            let short = op.char_at(c, arg, 1)?;
-            let long = op.find_long(c, options, short)?;
-            if push_option(c, walk, next, long, arg, position)? {
-                index += 1.0;
-            }
-        } else if short_group(c, op, arg, options)? {
-            grouped = expand_short_group(c, walk, arg)?;
-        } else if short_value(c, op, arg, options)? {
-            push_short_value(c, walk, arg, position)?;
-        } else if long_form(c, op, arg, false)? {
-            let long = op.slice(c, arg, LONG_PREFIX_LENGTH, None)?;
-            if push_option(c, walk, next, long, arg, position)? {
-                index += 1.0;
-            }
-        } else if long_form(c, op, arg, true)? {
-            push_inline_long(c, walk, arg, position)?;
-        } else {
-            let token = positional(c, position, arg)?;
-            op.push(c, tokens, token)?;
+        match push_argument(c, walk, next, arg, position)? {
+            Consumed::Nothing => {}
+            Consumed::NextArgument => index += 1.0,
+            Consumed::Flags(count) => grouped = count,
         }
     }
     Ok(tokens)
+}
+
+/// Turns one argument (not the terminator) into its token or tokens.
+fn push_argument(
+    c: &mut Context<'_>,
+    walk: Walk,
+    next: RootId,
+    arg: RootId,
+    position: RootId,
+) -> Result<Consumed, RootedError> {
+    let op = walk.op;
+    if lone_short(c, op, arg)? {
+        let short = op.char_at(c, arg, 1)?;
+        let long = op.find_long(c, walk.options, short)?;
+        return push_option(c, walk, next, long, arg, position);
+    }
+    if short_group(c, op, arg, walk.options)? {
+        return Ok(Consumed::Flags(expand_short_group(c, walk, arg)?));
+    }
+    if short_value(c, op, arg, walk.options)? {
+        push_short_value(c, walk, arg, position)?;
+    } else if long_form(c, op, arg, false)? {
+        let long = op.slice(c, arg, LONG_PREFIX_LENGTH, None)?;
+        return push_option(c, walk, next, long, arg, position);
+    } else if long_form(c, op, arg, true)? {
+        push_inline_long(c, walk, arg, position)?;
+    } else {
+        let token = positional(c, position, arg)?;
+        op.push(c, walk.tokens, token)?;
+    }
+    Ok(Consumed::Nothing)
 }
 
 /// The position of the next argument. An argument expanded from a short group shares the
@@ -97,8 +112,15 @@ fn push_terminator(c: &mut Context<'_>, walk: Walk, position: RootId) -> Result<
     Ok(())
 }
 
+/// What an argument consumes beyond its own position: nothing, the next argument as its value,
+/// or the flags of an expanded short group.
+enum Consumed {
+    Nothing,
+    NextArgument,
+    Flags(usize),
+}
+
 /// An option token for `long`, which takes the next argument as its value when it takes one.
-/// Reports whether a value was taken.
 fn push_option(
     c: &mut Context<'_>,
     walk: Walk,
@@ -106,7 +128,7 @@ fn push_option(
     long: RootId,
     raw: RootId,
     position: RootId,
-) -> Result<bool, RootedError> {
+) -> Result<Consumed, RootedError> {
     let Walk {
         op,
         tokens,
@@ -121,7 +143,11 @@ fn push_option(
     }
     let token = option_token(c, long, raw, position, value, inline)?;
     op.push(c, tokens, token)?;
-    Ok(!is_nullish(c, value))
+    Ok(if is_nullish(c, value) {
+        Consumed::Nothing
+    } else {
+        Consumed::NextArgument
+    })
 }
 
 /// `-xVALUE`: a short option with its value attached.
@@ -161,47 +187,64 @@ fn push_inline_long(
 /// `-abc`: each flag as its own `-x` token, unshifted in place of the group. Returns how many
 /// flags it expanded to.
 fn expand_short_group(c: &mut Context<'_>, walk: Walk, arg: RootId) -> Result<usize, RootedError> {
-    let op = walk.op;
     let expanded = c.array_rooted(&[])?;
     let mut offset = 1_usize;
-    loop {
-        let length = get(c, arg, "length")?;
-        let current = c.number(offset as f64);
-        if !c.greater_than_rooted(length, current)? {
-            break;
-        }
-        let short = op.char_at(c, arg, offset)?;
-        let long = op.find_long(c, walk.options, short)?;
-        let string = op.string_type(c, walk.options, long)?;
-        let last = if string {
-            let length = get(c, arg, "length")?;
-            let one = c.number(1.0);
-            let last = c.subtract_rooted(length, one)?;
-            c.strict_equal_rooted(current, last)?
-        } else {
-            false
-        };
-        if !string || last {
-            let flag = affix(c, "-", short, "")?;
-            op.push(c, expanded, flag)?;
-        } else {
-            let rest = op.slice(c, arg, offset, None)?;
-            let flag = affix(c, "-", rest, "")?;
-            op.push(c, expanded, flag)?;
-            break;
-        }
+    while push_flag(c, walk, arg, offset, expanded)? {
         offset += 1;
     }
-    let unshift = get(c, op.0, "arrayUnshift")?;
+    unshift_flags(c, walk, expanded)?;
+    let length = get(c, expanded, "length")?;
+    Ok(c.to_number(length)? as usize)
+}
+
+/// One flag of a short group at `offset`: a `-x` token, or the group's rest as the value of
+/// a flag that takes one. Reports whether the group continues past this flag.
+fn push_flag(
+    c: &mut Context<'_>,
+    walk: Walk,
+    arg: RootId,
+    offset: usize,
+    expanded: RootId,
+) -> Result<bool, RootedError> {
+    let op = walk.op;
+    let length = get(c, arg, "length")?;
+    let current = c.number(offset as f64);
+    if !c.greater_than_rooted(length, current)? {
+        return Ok(false);
+    }
+    let short = op.char_at(c, arg, offset)?;
+    let long = op.find_long(c, walk.options, short)?;
+    let string = op.string_type(c, walk.options, long)?;
+    let last = if string {
+        let length = get(c, arg, "length")?;
+        let one = c.number(1.0);
+        let last = c.subtract_rooted(length, one)?;
+        c.strict_equal_rooted(current, last)?
+    } else {
+        false
+    };
+    if !string || last {
+        let flag = affix(c, "-", short, "")?;
+        op.push(c, expanded, flag)?;
+        return Ok(true);
+    }
+    let rest = op.slice(c, arg, offset, None)?;
+    let flag = affix(c, "-", rest, "")?;
+    op.push(c, expanded, flag)?;
+    Ok(false)
+}
+
+/// Puts the expanded flags back in place of the group among the remaining arguments.
+fn unshift_flags(c: &mut Context<'_>, walk: Walk, expanded: RootId) -> Result<(), RootedError> {
+    let unshift = get(c, walk.op.0, "arrayUnshift")?;
     let receiver = c.undefined();
-    op.call(
+    walk.op.call(
         c,
         "reflectApply",
         receiver,
         &[unshift, walk.remaining, expanded],
     )?;
-    let length = get(c, expanded, "length")?;
-    Ok(c.to_number(length)? as usize)
+    Ok(())
 }
 
 fn lone_short(c: &mut Context<'_>, op: Operations, arg: RootId) -> Result<bool, RootedError> {

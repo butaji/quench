@@ -47,8 +47,6 @@ pub(crate) struct Webs {
     pub(crate) sets: quench_runtime::webs::DefSets,
     /// Per leave PC and live register, a definition of the web written back there.
     pub(crate) leaves: std::collections::BTreeMap<(u32, Register), Definition>,
-    /// Whether the value a register holds at entry is read (its web reaches a read).
-    pub(crate) entry_read: Vec<bool>,
 }
 
 impl Webs {
@@ -229,7 +227,6 @@ pub(crate) fn is_truthiness_row(instruction: WideInstruction) -> bool {
     )
 }
 
-
 /// The value register an instruction defines, numeric or tagged.
 pub(crate) fn number_definition(instruction: WideInstruction) -> Option<Register> {
     instruction
@@ -319,9 +316,7 @@ pub(crate) fn webs(region: &LoopRegion) -> Webs {
         written,
         sets: quench_runtime::webs::DefSets::new(bits),
         leaves: BTreeMap::new(),
-        entry_read: vec![false; entries],
     };
-    let mut reads: Vec<Definition> = Vec::new();
     for offset in 0..count {
         if !webs.reachable(offset) {
             continue;
@@ -329,20 +324,13 @@ pub(crate) fn webs(region: &LoopRegion) -> Webs {
         let pc = region.header + offset as u32;
         for (register, _) in value_reads(region, offset) {
             let definitions = webs.reaching(offset, register);
-            unify(&mut webs, definitions, &mut reads);
+            unify(&mut webs, definitions);
         }
         // Native code may leave at any instruction of the region, before its effects, and
         // resumes the lane where a jump leaves the region; each writes back what is live.
-        record_leave(
-            region,
-            &mut webs,
-            (offset, entries),
-            (pc, false),
-            &mut reads,
-        );
-        record_successor_leaves(region, &mut webs, offset, entries, pc, &mut reads);
+        record_leave(region, &mut webs, (offset, entries), (pc, false));
+        record_successor_leaves(region, &mut webs, offset, entries, pc);
     }
-    set_entry_reads(&mut webs, entries, &reads);
     webs
 }
 
@@ -415,15 +403,9 @@ pub(crate) fn solve_flow(
     )
 }
 
-/// Unifies the definitions a read reaches into one web, recording the read in `reads`; `None` where they join no web.
-pub(crate) fn unify(
-    webs: &mut Webs,
-    definitions: Vec<Definition>,
-    reads: &mut Vec<Definition>,
-) -> Option<Definition> {
-    let first = webs.sets.join_all(definitions)?;
-    reads.push(first);
-    Some(first)
+/// Unifies the definitions a read reaches into one web; `None` where they join no web.
+pub(crate) fn unify(webs: &mut Webs, definitions: Vec<Definition>) -> Option<Definition> {
+    webs.sets.join_all(definitions)
 }
 
 /// Records the web written back at a leave: at the PC `at` (`pc_after`: its successor after the instruction at `offset`, else
@@ -433,7 +415,6 @@ pub(crate) fn record_leave(
     webs: &mut Webs,
     (offset, entries): (usize, usize),
     (at, after): (u32, bool),
-    reads: &mut Vec<Definition>,
 ) {
     let instruction = region.instructions[offset];
     for register in region
@@ -449,7 +430,7 @@ pub(crate) fn record_leave(
         if let Some(previous) = webs.leaves.get(&(at, register)) {
             definitions.insert(*previous);
         }
-        if let Some(first) = unify(webs, definitions.into_iter().collect(), reads) {
+        if let Some(first) = unify(webs, definitions.into_iter().collect()) {
             webs.leaves.insert((at, register), first);
         }
     }

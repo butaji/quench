@@ -55,15 +55,24 @@ pub(super) fn decode_program(
     let (functions, ranges, deferred_rewrites) =
         read_function_records(&mut input, region, region_length)?;
     let encoded_records = encoded_records(encoded, input.atoms.clone(), ranges);
-    let tables = read_site_tables(&mut input, functions.len())?;
+    let mut tables = read_site_tables(&mut input, functions.len())?;
     input.finish()?;
-    Ok(assemble_program(
-        head,
-        tables,
+    let records = ProgramRecords {
         functions,
         encoded_records,
-        deferred_rewrites,
-    ))
+        rewrite_ranges: RewriteRanges::new(tables.rewrite_room.is_some(), deferred_rewrites),
+    };
+    let (rewrite_room, chunk_room) = (tables.rewrite_room, tables.chunk_room.take());
+    let mut program = assemble_program(head, tables, records);
+    restore_rooms(&mut program, rewrite_room, chunk_room.as_ref());
+    Ok(program)
+}
+
+/// The function records a decoded program keeps beside its tables.
+struct ProgramRecords {
+    functions: Vec<FunctionSlot>,
+    encoded_records: Option<std::rc::Rc<crate::bytecode::EncodedRecords>>,
+    rewrite_ranges: RewriteRanges,
 }
 
 /// The function records: each function's slot, and for the deferred ones their place in the
@@ -300,26 +309,22 @@ fn read_chunk_room(
 fn assemble_program(
     head: Header,
     tables: SiteTables,
-    functions: Vec<FunctionSlot>,
-    encoded_records: Option<std::rc::Rc<crate::bytecode::EncodedRecords>>,
-    deferred_rewrites: Vec<u32>,
+    records: ProgramRecords,
 ) -> crate::bytecode::ResidualProgram {
-    let mut program = crate::bytecode::ResidualProgram {
+    crate::bytecode::ResidualProgram {
         specialized: head.specialized, kind: head.kind, module_requests: head.module_requests,
         module_imports: head.module_imports, module_link_plan: head.module_link_plan,
         declared_types: head.declared_types, source_name: head.source_name, source: head.source,
-        atoms: head.atoms, constants: head.constants.into(), functions: functions.into(),
+        atoms: head.atoms, constants: head.constants.into(), functions: records.functions.into(),
         cache_sites: tables.cache_sites.into(), method_sites: tables.method_sites.into(),
         method_arguments: tables.method_arguments.into(), field_sites: tables.field_sites.into(),
         object_sites: tables.object_sites.into(), regexp_literal_sites: tables.regexp_literal_sites.into(),
         literal_templates: tables.literal_templates.into(), superinstructions: tables.superinstructions.into(),
-        rewrite_ranges: RewriteRanges::new(tables.rewrite_room.is_some(), deferred_rewrites),
-        replay: None, first_call_scopes: tables.first_call_scopes, encoded_records,
+        rewrite_ranges: records.rewrite_ranges,
+        replay: None, first_call_scopes: tables.first_call_scopes, encoded_records: records.encoded_records,
         validated: Default::default(), undefined_constant: Default::default(),
         load_encoding: Default::default(), closure_reads: tables.closure_reads, wasm_lazy: None,
-    };
-    restore_rooms(&mut program, tables.rewrite_room, tables.chunk_room.as_ref());
-    program
+    }
 }
 
 /// Reserves the rooms a load kept for its deferred rewrites and chunks, which the program appends

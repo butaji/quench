@@ -2,14 +2,14 @@
 use crate::modules::js::{Context, define, get, is_nullish, node_host, node_state};
 use quench_runtime::{RootId, RootedError};
 
+#[path = "util_parse_args_shared_vm/collect.rs"]
+mod collect;
 #[path = "util_parse_args_shared_vm/tokens.rs"]
 mod tokens;
 #[path = "util_parse_args_shared_vm/usage.rs"]
 mod usage;
 #[path = "util_parse_args_shared_vm/validation.rs"]
 mod validation;
-#[path = "util_parse_args_shared_vm/collect.rs"]
-mod collect;
 
 use collect::collect_tokens;
 use tokens::tokenize;
@@ -323,8 +323,7 @@ fn read_settings(
     } else {
         args
     };
-    let (strict, allow_positionals, tokens_requested, allow_negative) =
-        read_flags(c, op, config)?;
+    let (strict, allow_positionals, tokens_requested, allow_negative) = read_flags(c, op, config)?;
     let options = op.named(c, config, "options")?;
     let options = if is_nullish(c, options) {
         c.null_object_rooted()?
