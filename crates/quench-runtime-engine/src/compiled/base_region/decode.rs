@@ -316,9 +316,6 @@ pub(crate) fn heap_row(
 
 /// The heap instructions that name a field or a global: a recorded or cached field read or store, a
 /// membership test, and a global name's access (`globals`).
-// HAND-WRITTEN [Meaning Binary; Operation Binary; Operation GetField; dispatches per opcode or row]
-// Why: matches GetField and tests the Binary meaning and global name access to choose a named row.
-// Delete by: a staged row query for named access replaces this chain, and Binary with a constant gets a staged row.
 fn named_row(
     region: &LoopRegion,
     facts: Facts,

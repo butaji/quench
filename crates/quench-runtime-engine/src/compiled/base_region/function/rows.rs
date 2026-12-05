@@ -70,9 +70,6 @@ pub(crate) fn is_fast(row: &Decoded) -> bool {
 }
 
 /// The typed helper that makes `instruction`'s step, where one does (`Decoded::own_step`).
-// HAND-WRITTEN [Meaning LoadConst; Operation DefineElement]
-// Why: tests the LoadConst and DefineElement meanings by hand to pick the lane helper for the row.
-// Delete by: the staged row's own step should name its helper, so a meaning query replaces these tests.
 fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper> {
     use crate::compiled::LaneHelper;
     use quench_runtime::staged;

@@ -251,9 +251,6 @@ fn reads_receiver(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` is a plain element read of a register (`a[i]`), not returning: the emitter makes it the dense element
 /// row with no entry view (`Heap::Index`), which leaves where the base is no dense array or the index is out of its run.
-// HAND-WRITTEN [Operation ElementRead]
-// Why: matches the ElementRead Operation by hand to decide the plain dense read can inline.
-// Delete by: a query on the staged element row (staged/element_rows.rs) should answer this, replacing the decode match here.
 fn reads_plain_element(instruction: WideInstruction) -> bool {
     instruction.result_flags() == 0
         && !instruction.returns_from_frame()
@@ -339,9 +336,6 @@ impl Emitter<'_> {
 
     /// A depth-0 capture read of the closure's own environment: the slot's address, which the closure's
     /// identity fixes (`Heap::CalleeCapture`). A slot past the run is the interpreter's.
-    // HAND-WRITTEN [Operation LoadCapture]
-    // Why: builds the callee capture Decoded by matching the LoadCapture Operation and the slot bounds itself.
-    // Delete by: an edge fact for the callee's captures minted at publish should replace the bounds check, and the staged row decodes the read.
     fn capture_row(&self, instruction: WideInstruction) -> Option<Decoded> {
         let (values, len) = self.callee.captures;
         let slot = usize::from(instruction.capture_slot());
@@ -522,9 +516,6 @@ impl Emitter<'_> {
     }
     /// Lays out `unfolded`: a parameter copy runs before the callee with only the copies so far live; a completion's move
     /// reads the value its instruction defined, live with the rest.
-    // HAND-WRITTEN [op Return; dispatches per opcode or row]
-    // Why: decides the Return op and call completion by hand while laying out the unfolded body, one instruction at a time.
-    // Delete by: the completion fact should come from a return query on the staged row (staged/control.rs), not an opcode comparison here.
     fn lay_out(&mut self, unfolded: &unfold::Unfolded) -> Result<(), Refused> {
         let mut copied = Vec::new();
         for (index, (instruction, origin)) in unfolded.code.iter().zip(&unfolded.origin).enumerate()

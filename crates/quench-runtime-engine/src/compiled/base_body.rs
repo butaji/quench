@@ -86,9 +86,6 @@ pub(super) unsafe extern "C" fn kernel_step_in_lane(
 /// The `LoadConst` record at `call_pc` of the running body (`LaneHelper::ConstantStep`): the running program's constant as
 /// the VM materialized it (`ProgramStore::constant`), written to the record's register. `LANE_CALL_MISSED` for any other
 /// record, which nothing ran for. A body running as a native callee runs it in its own frame (`in_innermost_frame`).
-// HAND-WRITTEN [Meaning LoadConst]
-// Why: checks by hand that the call row is a LoadConst with no result flags, then fetches the constant word itself.
-// Delete by: the staged LoadConst row should run its own step for the call, so this helper only forwards the row result.
 pub(super) unsafe extern "C" fn constant_step(
     _vm: u64,
     _residual: u64,
@@ -350,9 +347,6 @@ pub(crate) struct ImageBody {
 }
 
 /// The base body of `function` for an AOT image, over the program and its closed-world `facts`.
-// HAND-WRITTEN [Meaning BranchTable]
-// Why: matches the BranchTable meaning and the base row cover by hand to reject Wasm opcodes that have no base row.
-// Delete by: a planned query on the staged BranchTable row should answer coverage, so this per-opcode check in the image builder goes.
 pub(crate) fn image_body(program: &ResidualProgram, function: u32) -> Result<ImageBody, String> {
     let _focus = quench_runtime::fallback::focus(program, function, 0);
     let body = program
