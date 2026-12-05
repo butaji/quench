@@ -40,7 +40,9 @@
 use crate::ext_traits::*;
 pub(crate) mod builtin;
 pub(crate) mod chain;
+mod direct_rows;
 pub(crate) mod inline;
+mod parts;
 pub(crate) mod shape;
 
 /// The most arguments a native call's row computes from (`Math.min(a, b)`, `parseInt(s, radix)`).
@@ -52,6 +54,9 @@ use crate::aot_image::Symbol;
 use builtin::BuiltinCall;
 pub(crate) use chain::ChainRead;
 use chain::chained_reads;
+use direct_rows::direct_part;
+use parts::{helper_part, part, slot};
+pub(crate) use parts::{reload_part, spill_part};
 use quench_bjit::call::{self, CallRow, ThisRow};
 use quench_bjit::call_record::{
     CallRecord, DirectHole, HelperHole, MAX_DIRECT_ARGC, PLACED_ARGUMENTS,
@@ -247,74 +252,6 @@ pub(crate) fn helper_address(helpers: LaneHelpers, helper: LaneHelper) -> Option
     }
 }
 
-fn slot(register: Register) -> u64 {
-    u64::from(register) * SLOT
-}
-
-fn part(stencil: &'static Stencil, holes: [u64; HOLES], exits: Vec<Exit>) -> CallPart {
-    CallPart {
-        stencil,
-        holes,
-        taken: None,
-        exits,
-        symbols: NO_SYMBOLS,
-    }
-}
-
-pub(crate) fn spill_part(place: Place, register: Register) -> Result<CallPart, String> {
-    let row = numeric::Row {
-        kind: Kind::Spill,
-        dst: Place::Mem,
-        a: place,
-        b: Place::Mem,
-        speculate: false,
-    };
-    Ok(part(
-        numeric::stencil(row)?,
-        padded_holes([slot(register)]),
-        Vec::new(),
-    ))
-}
-
-pub(crate) fn reload_part(place: Place, register: Register) -> Result<CallPart, String> {
-    Ok(part(
-        call::stencil(CallRow::Reload(place))?,
-        padded_holes([slot(register)]),
-        Vec::new(),
-    ))
-}
-
-fn helper_part(
-    call_pc: u32,
-    helper: HelperPlace,
-    packed: Option<[u64; 2]>,
-) -> Result<CallPart, String> {
-    let (address, symbols) = match helper {
-        HelperPlace::Address(0) => return Err("call: no helper address".to_string()),
-        HelperPlace::Address(address) => (address as u64, NO_SYMBOLS),
-        HelperPlace::Symbol(helper) => (
-            0,
-            [
-                Some((HelperHole::Helper as u8, Symbol::Helper(helper as u32))),
-                None,
-            ],
-        ),
-    };
-    let exits = vec![Exit::At(call_pc), Exit::Status];
-    let mut holes = [0; HOLES];
-    holes[HelperHole::CallPc as usize] = u64::from(call_pc);
-    holes[HelperHole::Helper as usize] = address;
-    let row = match packed {
-        None => part(call::stencil(CallRow::Helper)?, holes, exits),
-        Some([first, imm]) => {
-            holes[HelperHole::PackedFirst as usize] = first;
-            holes[HelperHole::PackedImm as usize] = imm;
-            part(call::stencil(CallRow::HelperPacked)?, holes, exits)
-        }
-    };
-    Ok(CallPart { symbols, ..row })
-}
-
 /// The pinned register holding argument `k` of the call, where the call passes it by place (the leading
 /// `PLACED_ARGUMENTS` only) and the register is spilled: its place and its window register.
 fn pinned_argument(plan: &CallPlan, k: usize) -> Option<(Place, Register)> {
@@ -335,68 +272,6 @@ fn argument_places(plan: &CallPlan) -> [u8; PLACED_ARGUMENTS] {
     std::array::from_fn(|k| {
         pinned_argument(plan, k).map_or(Place::Mem.code(), |(place, _)| place.code())
     })
-}
-
-/// The call record of a direct call of `facts` at `shape`, with its arguments' places and proven Numbers.
-fn direct_record(
-    shape: &CallShape,
-    facts: &DirectFacts,
-    arguments: [u8; PLACED_ARGUMENTS],
-    proven_args: u64,
-) -> Box<CallRecord> {
-    // The callee's plain header: a native frame (NATIVE, as the u-jit's `push_native` writes it) of `argc`
-    // arguments in the callee's function, which `native_frames::link_header` links by its descriptor.
-    let packed =
-        u64::from(facts.function) | PLAIN_FLAG | NATIVE_FLAG | ((shape.argc as u64) << ARGC_SHIFT);
-    Box::new(CallRecord {
-        proven_args,
-        callee: facts.callee,
-        cell: facts.cell as u64,
-        expected: facts.validity,
-        call: facts.call,
-        caller_base: facts.caller_base,
-        packed,
-        captures: facts.captures,
-        global_this: facts.global_this.unwrap_or_default(),
-        callee_register: shape.callee,
-        this_register: shape.this,
-        args_register: shape.window,
-        result_register: shape.result,
-        argument_places: arguments,
-        descriptor: facts.descriptor,
-        env: facts.env,
-        capture: facts.capture,
-    })
-}
-
-/// The direct row and the record it reads, whose address is its hole 0. `arguments` is the place each leading
-/// argument is passed from (`argument_places`).
-fn direct_part(
-    shape: &CallShape,
-    facts: &DirectFacts,
-    arguments: [u8; PLACED_ARGUMENTS],
-    proven_args: u64,
-) -> Result<(CallPart, Box<CallRecord>), String> {
-    let record = direct_record(shape, facts, arguments, proven_args);
-    let argc = u8::try_from(shape.argc).map_err(|e| e.to_string())?;
-    let this = if facts.lexical {
-        ThisRow::Lexical
-    } else if facts.global_this.is_some() {
-        ThisRow::Sloppy
-    } else {
-        ThisRow::Strict
-    };
-    let pinned = arguments.iter().any(|&place| place != Place::Mem.code());
-    let stencil = call::stencil(CallRow::Direct {
-        argc,
-        this,
-        checked: !facts.held,
-        pinned,
-    })?;
-    let mut holes = [0; HOLES];
-    holes[DirectHole::Record as usize] = std::ptr::from_ref(&*record).addr() as u64;
-    holes[DirectHole::CallPc as usize] = u64::from(shape.call_pc);
-    Ok((part(stencil, holes, vec![Exit::Status]), record))
 }
 
 /// A call of the builtin's arity whose callee is that builtin declines the region: the interpreter runs the call in

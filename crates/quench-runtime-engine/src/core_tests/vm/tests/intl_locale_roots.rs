@@ -146,11 +146,9 @@ fn supported_locales_source(service: &str, kind: &str, phase: &str, abrupt: bool
     )
 }
 
-fn call_global(vm: &mut Vm, program: &ResidualProgram, name: &str, args: &[Value]) -> Value {
+fn global_function(vm: &mut Vm, name: &str) -> Value {
     let atom = vm.intern_atom(name);
-    let function = vm.own_property(vm.realm.globals, atom).unwrap();
-    vm.call_value(program, function, Value::UNDEFINED, args)
-        .unwrap()
+    vm.own_property(vm.realm.globals, atom).unwrap()
 }
 
 fn root_global_factories(
@@ -161,7 +159,10 @@ fn root_global_factories(
     let mut values = Vec::new();
     let mut owners = Vec::new();
     for &name in names {
-        let value = call_global(vm, program, name, &[]);
+        let function = global_function(vm, name);
+        let value = vm
+            .call_value(program, function, Value::UNDEFINED, &[])
+            .unwrap();
         values.push(value);
         owners.push(vm.heap.root(value));
     }
@@ -230,7 +231,10 @@ fn assert_constructor_view(
 ) {
     let owner = vm.heap.root(instance);
     vm.collect_now(program);
-    let output = call_global(vm, program, "inspect", &[instance]);
+    let function = global_function(vm, "inspect");
+    let output = vm
+        .call_value(program, function, Value::UNDEFINED, &[instance])
+        .unwrap();
     assert_eq!(
         vm.to_string(program, output).unwrap(),
         format!("expected:{expected}"),
@@ -267,13 +271,19 @@ fn assert_locale_view_released(
     let weak = vm.heap.weak_handle(instance).unwrap();
     let owner = vm.heap.root(instance);
     vm.collect_now(program);
-    let output = call_global(vm, program, "inspect", &[instance]);
+    let function = global_function(vm, "inspect");
+    let output = vm
+        .call_value(program, function, Value::UNDEFINED, &[instance])
+        .unwrap();
     assert_eq!(
         vm.to_string(program, output).unwrap(),
         "expected|fr-US-u-ca-gregory",
         "{kind}/{phase}"
     );
-    let trace = call_global(vm, program, "traceLog", &[]);
+    let function = global_function(vm, "traceLog");
+    let trace = vm
+        .call_value(program, function, Value::UNDEFINED, &[])
+        .unwrap();
     assert_eq!(
         vm.to_string(program, trace).unwrap(),
         "prototype,tag,language,language-string,region,calendar,calendar-string",
@@ -322,7 +332,10 @@ fn assert_supported_locales_released(
     let weak = vm.heap.weak_handle(value).unwrap();
     let owner = vm.heap.root(value);
     vm.collect_now(program);
-    let output = call_global(vm, program, "inspect", &[value]);
+    let function = global_function(vm, "inspect");
+    let output = vm
+        .call_value(program, function, Value::UNDEFINED, &[value])
+        .unwrap();
     assert_eq!(
         vm.to_string(program, output).unwrap(),
         "en|length,has,index,locale,matcher,matcher-string",

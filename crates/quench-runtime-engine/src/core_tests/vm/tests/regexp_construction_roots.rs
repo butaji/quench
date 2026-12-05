@@ -5,45 +5,80 @@ use super::*;
 type CompileFn =
     fn(&str, &str) -> Result<quench_runtime::ResidualProgram, Vec<quench_runtime::Diagnostic>>;
 
+/// Construction cases with the protocol phases each one observes, in order.
+const CONSTRUCTION_CASES: [(&str, &[&str]); 5] = [
+    ("identity", &["is-regexp", "constructor"]),
+    (
+        "observable-call",
+        &[
+            "is-regexp",
+            "constructor",
+            "source",
+            "flags",
+            "source-string",
+            "flags-string",
+        ],
+    ),
+    (
+        "observable-new",
+        &[
+            "is-regexp",
+            "source",
+            "flags",
+            "prototype",
+            "source-string",
+            "flags-string",
+        ],
+    ),
+    (
+        "raw-new",
+        &["is-regexp", "prototype", "source-string", "flags-string"],
+    ),
+    ("internal-new", &["is-regexp", "prototype", "flags-string"]),
+];
+
+/// Entrypoint cases with the phases at which each one can throw.
+const ENTRYPOINT_CASES: [(&str, &[&str]); 5] = [
+    ("compile", &["input", "flags-string"]),
+    (
+        "format",
+        &["source", "source-string", "flags", "flags-string"],
+    ),
+    (
+        "flags",
+        &[
+            "hasIndices",
+            "global",
+            "ignoreCase",
+            "multiline",
+            "dotAll",
+            "unicode",
+            "unicodeSets",
+            "sticky",
+        ],
+    ),
+    ("exec", &["input", "last-index"]),
+    ("test", &["input", "exec-get", "exec-call"]),
+];
+
+/// Native dispatch cases with the phases at which each one can throw.
+const NATIVE_DISPATCH_CASES: [(Native, &str, &[&str]); 3] = [
+    (
+        Native::StringSubstring,
+        "substring",
+        &["input", "first", "second"],
+    ),
+    (Native::StringConcat, "concat", &["input", "first", "second"]),
+    (Native::StringAnchor, "anchor", &["input", "first"]),
+];
+
 #[test]
 fn regexp_construction_roots_protocol_inputs_and_initialization_projections() {
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        for (kind, phases) in [
-            ("identity", &["is-regexp", "constructor"][..]),
-            (
-                "observable-call",
-                &[
-                    "is-regexp",
-                    "constructor",
-                    "source",
-                    "flags",
-                    "source-string",
-                    "flags-string",
-                ][..],
-            ),
-            (
-                "observable-new",
-                &[
-                    "is-regexp",
-                    "source",
-                    "flags",
-                    "prototype",
-                    "source-string",
-                    "flags-string",
-                ][..],
-            ),
-            (
-                "raw-new",
-                &["is-regexp", "prototype", "source-string", "flags-string"][..],
-            ),
-            (
-                "internal-new",
-                &["is-regexp", "prototype", "flags-string"][..],
-            ),
-        ] {
+        for (kind, phases) in CONSTRUCTION_CASES {
             for phase in phases {
                 for abrupt in [false, true] {
                     check_construction_case(compile, kind, phase, abrupt);

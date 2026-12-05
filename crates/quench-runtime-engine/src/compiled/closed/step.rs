@@ -32,6 +32,20 @@ pub fn step(
     let Some(operation) = decoded_operation(plans, instruction, context) else {
         return Ok(None);
     };
+    let (step, called) = run_row(builder, &mut *homes, plans, miss, context, operation)?;
+    settle(builder, homes, plans, instruction, step, called)
+}
+
+/// The staged row of `operation` emitted into `builder` over the caller's `homes`: its step and the call
+/// site it decoded, or `Err(Residue)` where the row read no word or reached the `miss`.
+fn run_row(
+    builder: &mut FunctionBuilder<'_>,
+    homes: &mut impl Homes,
+    plans: ClosedPlans,
+    miss: ir::Block,
+    context: DecodeContext<'_>,
+    operation: staged::Operation<ir::Value, EmitProof>,
+) -> Result<(staged::Step<ir::Value, Flow>, Option<staged::Invocation>), Residue> {
     let mut stage = Emit {
         builder: &mut *builder,
         property_values: None,
@@ -51,7 +65,7 @@ pub fn step(
     if frame.residue || has_predecessor(builder, miss) {
         return Err(Residue);
     }
-    settle(builder, homes, plans, instruction, step, called)
+    Ok((step, called))
 }
 
 /// Whether the plans admit an instruction of row family `decoder` (`None`: no staged row, so none).

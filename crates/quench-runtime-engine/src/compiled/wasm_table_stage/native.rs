@@ -36,6 +36,31 @@ impl Emitter<'_, '_> {
         self.branch_if(same_signature, (resolve, &[]), (slow, &[]));
         self.enter(resolve);
         let body = self.present_body(address, TableTarget::BODY, slow);
+        let body = self.present_body(address, TableTarget::BODY, slow);
+        self.native_instance_call(
+            (address, body),
+            (instruction, signature),
+            (local, foreign),
+            (slow, done),
+            native_tail,
+        );
+    }
+
+    /// The call of the row's body in the instance it names: the running one (`local`), or another
+    /// through its record (`foreign`).
+    fn native_instance_call(
+        &mut self,
+        (address, body): (
+            ir::Value,
+            quench_runtime::staged::machine::CallTarget<ir::Value>,
+        ),
+        (instruction, signature): (WideInstruction, &quench_runtime::WasmSignature),
+        (local, foreign): (ir::Block, ir::Block),
+        (slow, done): (ir::Block, ir::Block),
+        native_tail: bool,
+    ) {
+        let context = self.body.core.context;
+        let flags = MemFlagsData::trusted();
         let instance = self.load_word(Width::I64, flags, address, TableTarget::INSTANCE);
         // At each use, like `table_words`: not a value living across the loop's calls.
         let running = self.load_word(Width::I64, flags, context, CONTEXT_INSTANCE);

@@ -223,16 +223,7 @@ fn run_iterator_close_case(program: &ResidualProgram, wrapper: &str, phase: &str
             "{wrapper} {phase}"
         );
     }
-    let log = read_close_log(&mut vm, program, &result);
-    assert_eq!(
-        log,
-        if matches!(phase, "success" | "call" | "primitive") {
-            "get:42,call:42"
-        } else {
-            "get:42"
-        },
-        "{wrapper} {phase}"
-    );
+    assert_close_log(&mut vm, program, &result, wrapper, phase);
     let result_handle = assert_close_result(&mut vm, program, result, phase);
     vm.collect_now(program);
     for handle in handles.into_iter().chain(result_handle) {
@@ -260,6 +251,22 @@ fn close_test_iterator(
                 ext: quench_runtime::heap::IteratorExt::default(),
             }),
     }
+}
+
+fn assert_close_log(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    result: &Result<Value, JsError>,
+    wrapper: &str,
+    phase: &str,
+) {
+    let log = read_close_log(vm, program, result);
+    let expected = if matches!(phase, "success" | "call" | "primitive") {
+        "get:42,call:42"
+    } else {
+        "get:42"
+    };
+    assert_eq!(log, expected, "{wrapper} {phase}");
 }
 
 fn read_close_log(

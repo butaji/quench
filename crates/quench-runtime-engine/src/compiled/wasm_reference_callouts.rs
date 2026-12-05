@@ -194,9 +194,8 @@ unsafe fn reference_callout_fallback<const DIAGNOSTICS: bool>(
     vm: &mut Vm,
     context: &CallContext,
     resolved: &ResolvedReference,
-    reference_target_function: Option<usize>,
     (args, out): (*const u64, *mut u64),
-    hits: &mut TargetHits,
+    state: &mut CalloutState,
 ) -> Result<(), JsError> {
     let (program, caller) = (context.program, context.compiled);
     // SAFETY: `args` holds one word per parameter of `params`, as the generated call passes.
@@ -207,12 +206,12 @@ unsafe fn reference_callout_fallback<const DIAGNOSTICS: bool>(
             .and_then(|(target_program, function, env)| {
                 vm.run_compiled(target_program, env, function, &values)
             });
-    hits.native = compiled_result.is_some();
+    state.hits.native = compiled_result.is_some();
     if DIAGNOSTICS
-        && hits.native
-        && let Some(function) = reference_target_function
+        && state.hits.native
+        && let Some(function) = state.reference_target_function
     {
-        hits.same_artifact_native = same_artifact_target(vm, program, caller, function);
+        state.hits.same_artifact_native = same_artifact_target(vm, program, caller, function);
     }
     let result = match compiled_result {
         Some(result) => result?,
@@ -312,14 +311,15 @@ fn note_same_instance_target(context: &CallContext, site: u64, function: Option<
     }
 }
 
-/// Records the same-instance compiled target a call enters: its root, and its counts.
-fn record_direct_target<const DIAGNOSTICS: bool>(
-    vm: &mut Vm,
+/// Notes the same-instance compiled target a call enters: the root that keeps its function cell
+/// alive, its counts, and the native call's hit.
+fn note_direct_target<const DIAGNOSTICS: bool>(
+    vm_pointer: *mut Vm,
     context: &CallContext,
     state: &mut CalloutState,
     (callee, compiled, function): (Value, &Rc<CompiledProgram>, usize),
 ) {
-    state.direct_target_root = Some(vm.hold_root(callee));
+    state.direct_target_root = Some(unsafe { &mut *vm_pointer }.hold_root(callee));
     if DIAGNOSTICS {
         state.reference_target_function = Some(function);
         state.hits.same_artifact_direct =
@@ -344,8 +344,7 @@ unsafe fn run_native_entry(
     context: &CallContext,
     compiled: &Rc<CompiledProgram>,
     (function, entry): (usize, WasmEntry),
-    (base, length): (u64, u64),
-    record: *const InstanceContext,
+    (base, length, record): (u64, u64, *const InstanceContext),
     (args, out): (*const u64, *mut u64),
 ) -> Result<u32, JsError> {
     let native_entry_should_sample = compiled.note_direct_reference_entry(function);
@@ -367,43 +366,69 @@ unsafe fn run_native_entry(
 /// Enters the same-instance compiled body of the resolved target when it has one. `false` leaves
 /// the call to the VM.
 unsafe fn enter_same_instance_target<const DIAGNOSTICS: bool>(
-    vm: &mut Vm,
+    vm_pointer: *mut Vm,
     context: &CallContext,
     resolved: &ResolvedReference,
     (args, out): (*const u64, *mut u64),
     state: &mut CalloutState,
 ) -> Result<bool, JsError> {
-    let Some(function) = resolved.same_instance else {
-        return Ok(false);
-    };
+    // The VM is borrowed only to read the target: the native body re-enters it.
     let Some((compiled, function, entry, (base, length), record)) =
-        compiled_reference_target(vm, context.program, function as usize, context.compiled)
-            .and_then(|compiled| {
-                direct_reference_entry(
-                    vm,
-                    compiled,
-                    function as usize,
-                    (context.env, context.program),
-                    context.memory,
-                    Some((resolved.params.as_slice(), resolved.result_type)),
-                )
-            })
+        resolved.same_instance.and_then(|function| {
+            let vm = unsafe { &mut *vm_pointer };
+            compiled_reference_target(vm, context.program, function as usize, context.compiled)
+                .and_then(|compiled| {
+                    direct_reference_entry(
+                        vm,
+                        compiled,
+                        function as usize,
+                        (context.env, context.program),
+                        context.memory,
+                        Some((resolved.params.as_slice(), resolved.result_type)),
+                    )
+                })
+        })
     else {
         return Ok(false);
     };
-    record_direct_target::<DIAGNOSTICS>(vm, context, state, (resolved.callee, &compiled, function));
+    note_direct_target::<DIAGNOSTICS>(
+        vm_pointer,
+        context,
+        state,
+        (resolved.callee, &compiled, function),
+    );
     let status = unsafe {
         run_native_entry(
             context,
             &compiled,
             (function, entry),
-            (base, length),
-            record,
+            (base, length, record),
             (args, out),
         )
     }?;
     state.direct_status = Some(status);
     Ok(true)
+}
+
+/// Resolves the target of a reference call and notes it: at its site, and as the diagnostic target.
+unsafe fn resolve_callee<const DIAGNOSTICS: bool>(
+    context: &CallContext,
+    (table_slot, index, signature_index, site): (u64, u64, u64, u64),
+    state: &mut CalloutState,
+) -> Result<ResolvedReference, JsError> {
+    // Do all heap/program inspection before entering native code. The
+    // VM is re-entered through callouts, so no `&mut Vm` may live
+    // across that boundary.
+    let vm = unsafe { &mut *context.vm.cast::<Vm>() };
+    let resolved = resolve_reference_target(vm, context, (table_slot, index, signature_index))?;
+    note_same_instance_target(context, site, resolved.same_instance);
+    if DIAGNOSTICS {
+        state.reference_target_function = resolved
+            .same_program_function
+            .as_ref()
+            .map(|(_, function, _)| *function as usize);
+    }
+    Ok(resolved)
 }
 
 /// Runs one reference callout: its target is resolved, then entered natively when it has a
@@ -414,25 +439,12 @@ unsafe fn run_reference_callout<const DIAGNOSTICS: bool>(
     (args, out): (*const u64, *mut u64),
     state: &mut CalloutState,
 ) -> Result<(), JsError> {
-    let vm_pointer = context.vm.cast::<Vm>();
-    // Do all heap/program inspection before entering native code. The
-    // VM is re-entered through callouts, so no `&mut Vm` may live
-    // across that boundary.
-    let resolved = resolve_reference_target(
-        unsafe { &mut *vm_pointer },
-        context,
-        (table_slot, index, signature_index),
-    )?;
-    note_same_instance_target(context, site, resolved.same_instance);
-    if DIAGNOSTICS {
-        state.reference_target_function = resolved
-            .same_program_function
-            .as_ref()
-            .map(|(_, function, _)| *function as usize);
-    }
+    let resolved = unsafe {
+        resolve_callee::<DIAGNOSTICS>(context, (table_slot, index, signature_index, site), state)
+    }?;
     let entered = unsafe {
         enter_same_instance_target::<DIAGNOSTICS>(
-            &mut *vm_pointer,
+            context.vm.cast::<Vm>(),
             context,
             &resolved,
             (args, out),
@@ -442,16 +454,8 @@ unsafe fn run_reference_callout<const DIAGNOSTICS: bool>(
     if entered {
         return Ok(());
     }
-    unsafe {
-        reference_callout_fallback::<DIAGNOSTICS>(
-            &mut *vm_pointer,
-            context,
-            &resolved,
-            state.reference_target_function,
-            (args, out),
-            &mut state.hits,
-        )
-    }
+    let vm = unsafe { &mut *context.vm.cast::<Vm>() };
+    unsafe { reference_callout_fallback::<DIAGNOSTICS>(vm, context, &resolved, (args, out), state) }
 }
 
 /// Shared implementation, monomorphized so ordinary callouts have no
