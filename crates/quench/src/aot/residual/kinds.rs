@@ -800,6 +800,8 @@ pub(super) struct FunctionKinds {
     pub(super) this: Val,
     /// The argument count its calls pass (`enter`): a function reading `arguments` takes a copy per count (`group_by_count`).
     pub(super) argc: Argc,
+    /// Whether a call enters it other than as a construction, so its `this` may be an object made before the call.
+    pub(super) plain: bool,
     pub(super) returns: Val,
     /// What a throw that leaves it may throw: the errors it, or a function it calls, raises and no handler of its
     /// own catches (`Val::Failure`), else `Unset`.
@@ -856,6 +858,7 @@ impl FunctionKinds {
             params,
             this,
             argc: Argc::Unset,
+            plain: false,
             returns: Val::Unset,
             throws: Val::Unset,
             states: Vec::new(),
@@ -1581,8 +1584,9 @@ fn enter(
     }
     let this = known.this.join(&this);
     let argc = known.argc.with(arguments.len());
-    let changed = params != known.params || this != known.this || argc != known.argc;
-    (known.params, known.this, known.argc) = (params, this, argc);
+    let plain = known.plain || !constructs(bodies, site);
+    let changed = (&params, &this, argc, plain) != (&known.params, &known.this, known.argc, known.plain);
+    (known.params, known.this, known.argc, known.plain) = (params, this, argc, plain);
     Ok(changed)
 }
 
@@ -1636,6 +1640,13 @@ fn join_group(
         let kinds = std::iter::once(this.clone()).chain(arguments.iter().cloned()).collect();
         groups.push((callee, count, kinds, site));
         site
+    })
+}
+
+/// Whether the call at `site` constructs: a call with no site (a forwarded or bound one) is taken as plain.
+fn constructs(bodies: &super::bodies::Bodies, site: Option<(u32, u32)>) -> bool {
+    site.is_some_and(|(caller, pc)| {
+        bodies.code(caller).get(pc as usize).is_some_and(|call| quench_runtime::staged::meaning::is_construct(*call))
     })
 }
 
@@ -1961,6 +1972,7 @@ fn solve(
         params: params.to_vec(),
         this: current.this.clone(),
         argc: current.argc,
+        plain: current.plain,
         returns,
         throws,
         states,

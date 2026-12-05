@@ -662,7 +662,7 @@ fn host_value(
 ) -> Result<Val, String> {
     match instruction.op() {
         _ if instruction.op().loads_name() => load_name(cx, instruction),
-        _ if is_get_field_opcode(instruction) => field(cx, instruction, state).map(|value| held(cx, pc, instruction, value)),
+        _ if is_get_field_opcode(instruction) => field(cx, pc, instruction, state).map(|value| held(cx, pc, instruction, value)),
         _ if is_get_index_opcode(instruction) => element(cx, pc, state, rels, instruction),
         _ if quench_runtime::staged::meaning::is_get_async_iterator(instruction) => {
             super::stdin_lines::async_iterator(&register(state, instruction.register_b())?)
@@ -834,8 +834,20 @@ fn load_name(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, Stri
     }
 }
 
+/// A method a constructor's `this` reads before anything may write it (`Bodies::reads_fresh_this`): the object a
+/// construction just made holds no own field, so the read is its prototype chain's closure, Static. Only where every
+/// call constructs (`FunctionKinds::plain`), so `this` is that new object.
+fn fresh_method(cx: &Context<'_>, pc: usize, base: &Val, atom: u32) -> Option<Val> {
+    let Val::Object(class) = base else { return None };
+    let constructed = cx.functions.get(cx.function as usize)?.as_ref().is_some_and(|known| !known.plain);
+    if !constructed || !cx.bodies.reads_fresh_this(cx.function, pc) {
+        return None;
+    }
+    cx.facts.inherited(*class, atom).filter(|kind| matches!(kind, Val::Closure(_))).cloned()
+}
+
 /// The host object or number a field read names.
-fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Result<Val, String> {
+fn field(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Val]) -> Result<Val, String> {
     let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) =
         instruction.field_lookup()
     else {
@@ -853,6 +865,9 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
             None => return Err("a field of no register".into()),
         },
     };
+    if let Some(method) = fresh_method(cx, pc, &base, atom) {
+        return Ok(method);
+    }
     if base.is_pointer() || base == Val::Undefined {
         return super::heap::load_field(cx, &base, atom);
     }

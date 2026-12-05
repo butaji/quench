@@ -211,6 +211,15 @@ impl Facts {
         })
     }
 
+    /// What an object of `class` that holds no own field `atom` reads: the first link of its prototype chain that holds
+    /// it, as a field of a replacing object or a method.
+    pub(super) fn inherited(&self, class: u32, atom: u32) -> Option<&Val> {
+        self.find_link(class, |at, object| {
+            let own = object.then(|| self.field(at, atom)).flatten().map(|(_, kind)| kind);
+            own.or_else(|| self.methods.get(at as usize)?.iter().find(|(method, _)| *method == atom).map(|(_, kind)| kind))
+        })
+    }
+
     /// Whether a link of `class`'s prototype chain holds field `atom` (`field`), which an object of `class` reads.
     pub(super) fn inherits_field(&self, class: u32, atom: u32) -> bool {
         self.find_link(class, |at, _| self.field(at, atom)).is_some()
@@ -890,7 +899,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         {
             match cx.facts.field(*class, atom) {
                 None => Ok(cx.facts.method(*class, atom).cloned().unwrap_or(Val::Unset)),
-                Some(_) => Err("a field that shadows a method".into()),
+                Some(_) => Err(format!("the field {:?} that shadows a method", cx.program.atoms.get(atom as usize))),
             }
         }
         // A null object faults on its first page (fields lie under `NULL_FAULT_BYTES`): the

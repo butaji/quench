@@ -246,6 +246,12 @@ impl Bodies {
         &self.index[function as usize].this_fields
     }
 
+    /// Whether the instruction at `pc` of `function` reads a field of `this` before anything may write it
+    /// (`fresh_this::reads`).
+    pub(super) fn reads_fresh_this(&self, function: u32, pc: usize) -> bool {
+        self.index[function as usize].fresh_this.contains(pc)
+    }
+
     /// Whether control lands on `pc` of `function` other than by falling through (`landed`).
     pub(super) fn lands(&self, function: u32, pc: usize) -> bool {
         self.index[function as usize].landed.contains(pc)
@@ -406,14 +412,18 @@ struct Index {
     reads_arguments: bool,
     /// The closures the code makes, by function index (`MakeClosure`'s immediate).
     made: Vec<u32>,
+    /// Per pc, whether it reads a field of `this` before anything may write it (`fresh_this::reads`).
+    fresh_this: quench_runtime::bitset::BitSet,
 }
 
 impl Index {
     fn of(code: &[WideInstruction]) -> Self {
+        let landed = landed(code);
         Self {
             captures: super::heap::captures(code),
             this_fields: super::heap::this_fields(code),
-            landed: landed(code),
+            fresh_this: super::fresh_this::reads(code, &landed),
+            landed,
             reads_arguments: reads_arguments(code),
             made: code.iter().filter(|instruction| is_make_closure_opcode(**instruction)).map(|instruction| instruction.imm()).collect(),
         }

@@ -150,6 +150,13 @@ fn forwarded_counts_print_what_node_prints() {
     residual_prints("forwarded_counts", "24\n");
 }
 
+/// A constructor reads `this.initialize` before anything stores to it, while objects of its class used as prototypes
+/// hold an `initialize` of their own: the new object reads its prototype chain's (`residual::fresh_this`).
+#[test]
+fn fresh_this_prints_what_node_prints() {
+    residual_prints("fresh_this", "34\n");
+}
+
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);
