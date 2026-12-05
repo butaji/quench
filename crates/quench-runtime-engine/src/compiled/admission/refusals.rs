@@ -4,16 +4,9 @@ use super::*;
 
 impl Refusal {
     /// The report's names, in `slot` order.
-    pub(super) const NAMES: [&'static str; 18] = [
+    pub(super) const NAMES: [&'static str; 11] = [
         "not-amortized",
         "callee-not-eligible",
-        "no-unit",
-        "invalid-bindings",
-        "frame-not-admitted",
-        "no-entry",
-        "compile-bound",
-        "nothing-native",
-        "dependencies",
         "region-too-large",
         "unsupported-instruction",
         "register-limit",
@@ -30,13 +23,6 @@ impl Refusal {
         match self {
             Self::NotAmortized => SLOT_NOT_AMORTIZED,
             Self::CalleeNotEligible => SLOT_CALLEE_NOT_ELIGIBLE,
-            Self::NoUnit => SLOT_NO_UNIT,
-            Self::InvalidBindings => SLOT_INVALID_BINDINGS,
-            Self::FrameNotAdmitted => SLOT_FRAME_NOT_ADMITTED,
-            Self::NoEntry => SLOT_NO_ENTRY,
-            Self::CompileBound => SLOT_COMPILE_BOUND,
-            Self::NothingNative => SLOT_NOTHING_NATIVE,
-            Self::Dependencies => SLOT_DEPENDENCIES,
             _ => self.later_slot(),
         }
     }
@@ -61,13 +47,6 @@ impl Refusal {
     pub(super) fn miss(self) -> Option<Miss> {
         Some(match self {
             Self::NotAmortized => Miss::PlanNotAmortized,
-            Self::NoUnit => Miss::PlanNoUnit,
-            Self::InvalidBindings => Miss::PlanInvalidBindings,
-            Self::FrameNotAdmitted => Miss::PlanFrameNotAdmitted,
-            Self::NoEntry => Miss::PlanNoEntry,
-            Self::CompileBound => Miss::PlanCompileBound,
-            Self::NothingNative => Miss::PlanNothingNative,
-            Self::Dependencies => Miss::PlanDependencies,
             _ => return None,
         })
     }
@@ -76,7 +55,7 @@ impl Refusal {
     /// to compile and could not. The tier model's pricing and the compile bound decide that a
     /// compile does not pay, which is policy, not a fallback.
     pub(super) fn is_fallback(self) -> bool {
-        !matches!(self, Self::NotAmortized | Self::CompileBound)
+        !matches!(self, Self::NotAmortized)
     }
 
     /// The refusal's report name, with the operation an unsupported instruction names.

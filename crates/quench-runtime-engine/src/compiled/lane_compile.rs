@@ -35,29 +35,19 @@ pub(crate) enum LaneBodyWork<'a> {
         /// A loop's body: the loop's span and the iterations it has taken, which weigh its
         /// compile (`loop_model::body_taken`) as `observed` entries weigh a function's.
         looped: Option<(u64, u64)>,
-        /// The activation's array parameters sampled at entry, with their element type (`loop_tier::sample_array`).
-        arrays: &'a [(
-            quench_runtime::bytecode::Register,
-            quench_runtime::typed_ir::Type,
-        )],
     },
     /// Look for the code of the body compiling, for the view that started it (a plan again
     /// after its code was too large starts from it).
-    Poll(Box<dyn std::any::Any>, &'a crate::dispatch_fast::LaneView),
+    Poll(Box<dyn std::any::Any>),
 }
 
 /// What the VM did for it.
 pub(crate) enum LaneBodyOutcome {
-    Compiling(Box<dyn std::any::Any>),
     Published(Rc<PublishedLaneMethod>),
-    /// A collection ran while its code compiled: its proofs no longer hold, and it warms again.
-    Stale,
     /// Its function has not run long enough to pay for the compile, or callees it would call
     /// directly still warm toward their bodies: it counts on.
     Deferred,
-    /// Its function's entries have not yet paid for the compile (`pays_compile`).
-    Unpaid,
-    /// A b-jit body serves its function better than a u-jit body ever would (`tier_model::Pick::Base`):
+    /// A b-jit body serves its function better than a u-jit body ever would:
     /// the entry stitches one (`Vm::base_body_work`), which needs the entry's parameters.
     Base,
     /// Its unit is too short to amortize an entry and no body calls it: declined until a caller's
@@ -151,7 +141,7 @@ impl Vm {
             LaneBodyWork::Start {
                 generic, caller, ..
             } => (generic.to_vec(), caller),
-            LaneBodyWork::Poll(pending, _) => match *crate::compiled::pending_lane(pending) {},
+            LaneBodyWork::Poll(pending) => match *crate::compiled::pending_lane(pending) {},
         };
         let _ = (targets, trips, captures, direct);
         // A function with an ahead-of-time body takes it where a first compile would; every other
@@ -168,20 +158,6 @@ impl Vm {
             return LaneBodyOutcome::Published(published);
         }
         LaneBodyOutcome::Base
-    }
-
-    /// The scalar plan the construction at `pc` of `function` builds its receiver by: that of
-    /// the one callee its site named (`dispatch_fast::scalar_construct_plan`).
-    fn construct_plan_of(
-        &self,
-        targets: &dyn Fn(u32, u32) -> Vec<CallTarget>,
-        function: u32,
-        pc: u32,
-    ) -> Option<ScalarConstructPlan> {
-        targets(function, pc)
-            .first()
-            .and_then(|target| target.identity())
-            .and_then(|callee| crate::dispatch_fast::scalar_construct_plan(self, callee))
     }
 }
 

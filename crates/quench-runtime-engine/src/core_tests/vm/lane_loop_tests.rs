@@ -1,6 +1,5 @@
 use super::*;
 use crate::ext_traits::*;
-use quench_runtime::bytecode::Op;
 use quench_runtime::Engine;
 use quench_runtime::test_host::TestHost;
 use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
@@ -9,53 +8,6 @@ mod environments_and_arguments;
 mod forwarded_and_inlined_calls;
 mod loops_and_warm_up;
 
-/// The source of a program whose `step` calls `add` through `spelling`.
-fn forwarded_call_source(spelling: &str) -> String {
-    format!(
-        r#"
-      function add(x) {{ return this.base + x; }}
-      Function.prototype.via = Function.prototype.call;
-      function step(o, x) {{ return add.{spelling}(o, x); }}
-      const box = {{ base: 1 }};
-      let total = 0;
-      for (let i = 0; i < 2000; i++) total += step(box, i);
-      print(total);
-    "#
-    )
-}
-
-
-/// The id of `step`, its `call` site, and the target that site forwards to `add`.
-fn forwarding_call_target(
-    vm: &mut Vm,
-    program: &ResidualProgram,
-) -> (u32, u32, quench_runtime::vm::engine_types::CallTarget) {
-    let mut global = |name: &str| {
-        let atom = vm.intern_atom(name);
-        vm.own_property(vm.realm.globals, atom).unwrap()
-    };
-    let (add, step) = (global("add"), global("step"));
-    let call = vm.intern_atom("call");
-    let through = vm.own_property(vm.function_proto, call).unwrap();
-    let id = |value| match vm.heap.function(value).unwrap().kind {
-        quench_runtime::heap::FunctionKind::User(_, id) => id,
-        _ => panic!("script"),
-    };
-    let (add_id, step_id) = (id(add), id(step));
-    let site = program
-        .function(step_id as usize)
-        .instructions()
-        .position(|instruction| instruction.op() == Op::Call)
-        .unwrap() as u32;
-    let target = quench_runtime::vm::engine_types::CallTarget {
-        callee: quench_runtime::vm::engine_types::CalleeBinding::Forwarded {
-            through,
-            callee: add,
-        },
-        function: add_id,
-    };
-    (step_id, site, target)
-}
 
 /// What `source`, wrapped in a function, prints when run in `mode`, with lane bodies where
 /// `lane_methods`.

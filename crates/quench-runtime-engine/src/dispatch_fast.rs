@@ -580,15 +580,10 @@ use construct_plan::{
     planned_construction_in_lane, planned_inline_quick_in_lane, record_forwarded_resolution,
     return_constructed_in_lane, watch_construct_plan,
 };
-pub(crate) use construct_plan::{
-    body_construction_in_lane, body_receiver_in_lane, construct_plan_holds,
-    context_constructs_in_lane, scalar_construct_plan,
-};
 pub(crate) mod lane_capture_store;
 pub(crate) mod list_calls;
 pub(crate) mod loop_runs;
 pub(crate) mod unary_values;
-use lane_capture_store::{store_to_capture, store_to_environment};
 use list_calls::{apply_activation_in_lane, list_activation_in_lane, spread_native_call_in_lane};
 use unary_values::{unary_value, unary_values};
 
@@ -4561,8 +4556,8 @@ impl Vm {
         let steps = std::mem::take(&mut self.lane_stack.steps).into_iter();
         let iterators = std::mem::take(&mut self.lane_stack.iterators);
         let scopes = std::mem::take(&mut self.lane_stack.with_objects);
-        // Each frame holds the environment its eval promoted; the records go with the activations.
-        let records = std::mem::take(&mut self.lane_stack.records);
+        // The records the lane's frames were eval-promoted into end with the lane's run.
+        self.lane_stack.records.clear();
         let states = ActivationState::of(activations, cx);
         // A deferred native's caller activations below its callback take the lane's outer
         // pending calls and executing program (`NativeBoundary`).
@@ -4576,7 +4571,6 @@ impl Vm {
                 steps,
                 iterators,
                 scopes,
-                records,
                 boundary,
                 before,
             },
@@ -6941,12 +6935,11 @@ pub(crate) mod value_steps;
 #[cfg_attr(not(feature = "jit"), allow(unreachable_code, unused_variables))]
 pub(crate) mod vm_steps;
 pub(crate) use vm_steps::{
-    body_general_step, body_string_concat, decide_comparison, lane_allocate_step,
+    body_general_step, body_string_concat, lane_allocate_step,
     lane_body_step_packed, owner_step, vm_operation_step,
 };
 pub(crate) mod handler_edges;
 use array_steps::*;
-pub(crate) use handler_edges::handler_edge;
 use native_calls::{math_field_call_handlers, native_call_handler, reflect_get_call_handler};
 pub(crate) mod wasm_gc;
 
@@ -9629,8 +9622,6 @@ struct MaterializeRun {
     steps: std::vec::IntoIter<quench_runtime::vm::engine_types::LaneArrayStep>,
     iterators: Vec<(usize, quench_runtime::vm::ActiveIterator)>,
     scopes: Vec<(usize, Value)>,
-    /// The records the lane's frames were eval-promoted into, which go with the activations.
-    records: Vec<(usize, Box<quench_runtime::vm::activation::FrameRecord>)>,
     boundary: Option<NativeBoundary>,
     before: usize,
 }

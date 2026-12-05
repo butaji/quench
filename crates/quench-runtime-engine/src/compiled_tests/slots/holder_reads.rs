@@ -4,13 +4,6 @@ use super::*;
 
 // SAFETY: this function performs integer address arithmetic only and
 // never dereferences the synthetic arena or returned address.
-fn bound_field_entry(memory: &CodeMemory) -> unsafe extern "C" fn(u64, u64, u64, u64) -> u64 {
-    unsafe {
-        std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64, u64, u64) -> u64>(
-            memory.pointer(),
-        )
-    }
-}
 
 
 #[test]

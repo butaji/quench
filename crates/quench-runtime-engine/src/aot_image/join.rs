@@ -9,7 +9,6 @@
 //! Owner: lane/base join (and the deletion of the per-PC fallback).
 
 use super::{CallSite, ImageTarget, LaneImage, base::BaseImage, symbols::SymbolTable};
-use crate::compiled::ClosedFrozen;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::ResidualProgram;
@@ -20,13 +19,13 @@ use quench_runtime::compile::aot_facts::AotFacts;
 /// (the base body is then the entry).
 pub(crate) fn lower_lane(
     program: &ResidualProgram,
-    (facts, frozen): (&AotFacts, &ClosedFrozen),
+    facts: &AotFacts,
     target: &ImageTarget,
     id: u32,
     (base, calls): (&BaseImage, &[CallSite]),
     symbols: &mut SymbolTable,
 ) -> Result<(Option<LaneImage>, Vec<CallSite>), String> {
     // An engine image's function enters its base body (BaseJIT's rows): no tier lowers a lane body by hand.
-    let _ = (program, facts, frozen, target, id, base, calls, symbols);
+    let _ = (program, facts, target, id, base, calls, symbols);
     Ok((None, Vec::new()))
 }

@@ -618,64 +618,6 @@ pub(crate) fn method_call_region_in_lane(
     .ok()
 }
 
-/// The depth-zero capture slots the running function reads that hold typed arrays now (an observation
-/// the compiled loop's entry checks): a loop indexing such a capture views it as a typed array.
-pub(crate) fn typed_capture_slots(cx: *mut LaneContext) -> Vec<u16> {
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let Some((_, function, _, _)) = loop_tier::loop_function_in_lane(cx, code) else {
-        return Vec::new();
-    };
-    let mut slots: Vec<u16> = function
-        .instructions()
-        .filter(|instruction| {
-            instruction.op() as u16 == quench_runtime::staged::LOAD_CAPTURE_ROW
-                && instruction.capture_depth() == 0
-        })
-        .map(|instruction| {
-            quench_runtime::bytecode::ImmediateLayout::capture_slot(instruction.imm())
-        })
-        .collect();
-    slots.sort_unstable();
-    slots.dedup();
-    slots.retain(|slot| {
-        super::read_capture_value::<true>(cx, 0, *slot).is_some_and(|value| {
-            unsafe { vm(cx) }
-                .typed_array_elements_in_lane(value, false)
-                .is_some()
-        })
-    });
-    slots
-}
-
-/// The depth-zero capture slots the running function reads that hold int32s now (an observation
-/// the compiled loop's entry guard checks): a loop's integer arithmetic on such a capture stays int32.
-pub(crate) fn int_capture_slots(cx: *mut LaneContext) -> Vec<u16> {
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let Some((_, function, _, _)) = loop_function_in_lane(cx, code) else {
-        return Vec::new();
-    };
-    let mut slots: Vec<u16> = function
-        .instructions()
-        .filter(|instruction| {
-            instruction.op() as u16 == quench_runtime::staged::LOAD_CAPTURE_ROW
-                && instruction.capture_depth() == 0
-        })
-        .map(|instruction| {
-            quench_runtime::bytecode::ImmediateLayout::capture_slot(instruction.imm())
-        })
-        .collect();
-    slots.sort_unstable();
-    slots.dedup();
-    slots.retain(|slot| {
-        super::read_capture_value::<true>(cx, 0, *slot)
-            .is_some_and(|value| value.as_int().is_some())
-    });
-    slots
-}
-
-
 /// Whether `site`, inside an admitted loop (`LoopSite::inside_admitted_loop`), leaves the region to it: while
 /// it warms up, counting its back edges as `interprets` does, and from then on only once an enclosing
 /// loop has warmed up too. A hot inner loop whose outer loop runs too few iterations to warm (a

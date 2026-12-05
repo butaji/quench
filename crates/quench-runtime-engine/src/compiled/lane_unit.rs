@@ -26,9 +26,6 @@ pub(crate) use admission::{InlineScope, inlinable};
 use admission::{inline_recovery, returns_or_keeps};
 #[path = "lane_unit/inlining.rs"]
 mod inlining;
-#[cfg(test)]
-#[path = "lane_unit/static_hints.rs"]
-pub(crate) mod static_hints;
 #[path = "lane_unit/weights.rs"]
 pub(crate) mod weights;
 
