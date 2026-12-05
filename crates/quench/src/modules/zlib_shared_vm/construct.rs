@@ -68,9 +68,25 @@ pub(super) fn write_state(c: &mut Context<'_>) -> Outcome {
     c.construct_rooted(class, class, &[slots])
 }
 
+/// One `params` value as the slot it fills: a boolean is 0 or 1, a number is `ToUint32`.
+fn parameter_value(c: &mut Context<'_>, value: RootId) -> Result<u32, RootedError> {
+    match c.rooted_value(value) {
+        Some(value) if value.as_bool().is_some() => Ok(u32::from(value.as_bool() == Some(true))),
+        Some(value) if value.as_number().is_some() => Ok(quench_runtime::units::to_uint32(
+            value.as_number().unwrap_or_default(),
+        )),
+        _ => Err(invalid_type(
+            c,
+            value,
+            "options.params[key]",
+            "of type number",
+        )),
+    }
+}
+
 /// `opts.params` as the `Uint32Array` a Brotli or Zstd handle reads: each slot
 /// `ToUint32(value)`, unset slots all ones.
-pub(super) fn parameters(
+fn parameters(
     c: &mut Context<'_>,
     options: RootId,
     largest: f64,
@@ -93,22 +109,7 @@ pub(super) fn parameters(
                 return Err(thrown(c, built));
             };
             let value = c.get_property_rooted(given, key)?;
-            values[slot] = match c.rooted_value(value) {
-                Some(value) if value.as_bool().is_some() => {
-                    u32::from(value.as_bool() == Some(true))
-                }
-                Some(value) if value.as_number().is_some() => {
-                    quench_runtime::units::to_uint32(value.as_number().unwrap_or_default())
-                }
-                _ => {
-                    return Err(invalid_type(
-                        c,
-                        value,
-                        "options.params[key]",
-                        "of type number",
-                    ));
-                }
-            };
+            values[slot] = parameter_value(c, value)?;
         }
     }
     let bytes: Vec<u8> = values
@@ -146,9 +147,30 @@ pub(super) fn initialize_brotli(
     initialize_base(c, this, options, handle, Family::Brotli)
 }
 
+/// The `pledgedSrcSize` option and the `dictionary` a zstd handle takes, `undefined` when absent.
+fn pledged_and_dictionary(
+    c: &mut Context<'_>,
+    options: RootId,
+) -> Result<(RootId, RootId), RootedError> {
+    let undefined = c.undefined();
+    if !c.truthy_rooted(options)? {
+        return Ok((undefined, undefined));
+    }
+    let pledged = get(c, options, "pledgedSrcSize")?;
+    let pledged = if is_nullish(c, pledged) {
+        undefined
+    } else {
+        pledged
+    };
+    let dictionary = get(c, options, "dictionary")?;
+    let usable =
+        c.truthy_rooted(dictionary)? && brand(c, dictionary, BuiltinBrand::ArrayBufferView)?;
+    Ok((pledged, if usable { dictionary } else { undefined }))
+}
+
 /// `new Zstd(opts, mode, ...)`: `_writeState` is set after the base, as a class's
 /// `super()` must run first.
-pub(super) fn initialize_zstd(
+fn initialize_zstd(
     c: &mut Context<'_>,
     this: RootId,
     options: RootId,
@@ -173,21 +195,7 @@ pub(super) fn initialize_zstd(
         "ZstdDecompress"
     };
     let handle = binding_handle(c, class, mode)?;
-    let undefined = c.undefined();
-    let (pledged, dictionary) = if c.truthy_rooted(options)? {
-        let pledged = get(c, options, "pledgedSrcSize")?;
-        let pledged = if is_nullish(c, pledged) {
-            undefined
-        } else {
-            pledged
-        };
-        let dictionary = get(c, options, "dictionary")?;
-        let usable =
-            c.truthy_rooted(dictionary)? && brand(c, dictionary, BuiltinBrand::ArrayBufferView)?;
-        (pledged, if usable { dictionary } else { undefined })
-    } else {
-        (undefined, undefined)
-    };
+    let (pledged, dictionary) = pledged_and_dictionary(c, options)?;
     let state = write_state(c)?;
     let callback = internal(c, Internal::ProcessCallback)?;
     call_method(

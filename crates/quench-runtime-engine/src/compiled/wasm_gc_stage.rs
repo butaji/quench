@@ -12,23 +12,24 @@
 // change (TOD-1202). Nothing here is a new allow: the lint did not exist when they landed.
 #![allow(dangerous_implicit_autorefs)]
 
-use super::wasm_instance_stage::value_kind;
 use super::wasm_stage::infallible;
-use super::{
-    Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, Slot, Value, Vm, finish_callout,
-};
+use super::{CallContext, Emitter, JsError, Kind, Value, Vm, finish_callout};
 #[path = "wasm_gc_stage/helpers.rs"]
 mod helpers;
 
 #[path = "wasm_gc_stage/records.rs"]
 mod records;
 
+#[path = "wasm_gc_stage/transfer.rs"]
+mod transfer;
+pub(crate) use transfer::{field_kind, field_registers, structure_access};
+
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use cranelift_codegen::ir;
 use cranelift_codegen::ir::MemFlagsData;
 use quench_runtime::WasmTypes;
-use quench_runtime::bytecode::{Function, Op, WideInstruction};
+use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::layout_offsets::NATIVE_WASM_GC_LAYOUT;
 use quench_runtime::staged::machine::{
     Extend, Lane, MachineAccess, MachineFlow, MachineScalar, MachineStage, Relation,
@@ -44,7 +45,7 @@ use quench_runtime::staged::wasm_gc::{
 use quench_runtime::tier_surface::WasmGcRecord;
 use quench_runtime::vm::wasm_gc::stage::HeapStage;
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
-use quench_runtime::wasm::gc::{GcField, GcFieldAccess, GcFieldValue, static_offset};
+use quench_runtime::wasm::gc::{GcField, GcFieldAccess, static_offset};
 use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
 use quench_runtime::wasm::reference::{NonNullCheck, ReferenceTarget};
 use std::convert::Infallible;
@@ -316,129 +317,6 @@ impl Emitter<'_, '_> {
     }
 }
 
-/// The register kind a field's word takes; `None` for a vector, which no tier reads.
-pub(crate) fn field_kind(field: GcField) -> Option<Kind> {
-    match field.value() {
-        GcFieldValue::Narrow => Some(Kind::I32),
-        GcFieldValue::Wide => Some(Kind::I64),
-        GcFieldValue::Reference => Some(Kind::Reference),
-        GcFieldValue::Vector => None,
-    }
-}
-
-/// Whether a field access names a struct's field, whose index its tag holds, rather than an
-/// array element, whose index is a register.
-pub(crate) fn structure_access(op: Op) -> bool {
-    matches!(
-        GcStep::of(op),
-        Some(GcStep::StructGet { .. } | GcStep::StructSet)
-    )
-}
-
-/// The registers of a field access, as the interpreter reads them: the reference, the array index
-/// (`None` for a struct) and the data register, which a write stores and a read writes.
-pub(crate) fn field_registers(
-    instruction: WideInstruction,
-    write: bool,
-    structure: bool,
-) -> (u16, Option<u16>, u16) {
-    match (structure, write) {
-        (true, true) => (instruction.a(), None, instruction.b()),
-        (true, false) => (instruction.b(), None, instruction.a()),
-        (false, true) => (instruction.a(), Some(instruction.b()), instruction.c()),
-        (false, false) => (instruction.b(), Some(instruction.c()), instruction.a()),
-    }
-}
-
-/// Whether `register` holds a word of `kind`: the operand check of a GC step.
-fn operand(state: &AnalysisState, registers: u16, register: u16, kind: Kind) -> Option<()> {
-    (value_kind(state.get(register, registers)?)? == kind).then_some(())
-}
-
-/// A field access's operands and result: its reference, its index where it is an array's, and its
-/// data, which a read gives its result register and a write must hold of the field's kind.
-fn transfer_field(
-    registers: u16,
-    instruction: WideInstruction,
-    state: &mut AnalysisState,
-) -> Option<()> {
-    let field = GcField::from_tag(instruction.imm())?;
-    let scalar = field_kind(field)?;
-    let write = GcStep::of(instruction.op())?.field()?.1 == GcFieldAccess::Write;
-    let (reference, index, data) =
-        field_registers(instruction, write, structure_access(instruction.op()));
-    operand(state, registers, reference, Kind::Reference)?;
-    if let Some(index) = index {
-        operand(state, registers, index, Kind::I32)?;
-    }
-    if write {
-        operand(state, registers, data, scalar)
-    } else {
-        state.set(data, registers, Slot::Value(scalar))
-    }
-}
-
-impl Analysis<'_> {
-    /// Checks a GC step and gives its result the kind its operation returns: references are
-    /// `Reference` words, a reference test's and a length's operands as named, and a field write's
-    /// value the kind of its storage. An allocating operation checks its own operands
-    /// (`transfer_allocating`).
-    pub(crate) fn transfer_gc(
-        &self,
-        function: &Function,
-        instruction: WideInstruction,
-        state: &mut AnalysisState,
-        op: GcOp,
-    ) -> Option<()> {
-        self.callouts.then_some(())?;
-        let registers = function.registers;
-        let reference = |state: &AnalysisState, register: u16| {
-            operand(state, registers, register, Kind::Reference)
-        };
-        match op {
-            GcOp::Field => transfer_field(registers, instruction, state),
-            GcOp::ArrayLength => {
-                reference(state, instruction.b())?;
-                state.set(instruction.a(), registers, Slot::Value(Kind::I32))
-            }
-            GcOp::Null => transfer_null(registers, instruction, state),
-            GcOp::Equal => {
-                reference(state, instruction.b())?;
-                reference(state, instruction.c())?;
-                state.set(instruction.a(), registers, Slot::Value(Kind::I32))
-            }
-            GcOp::Test => {
-                self.vm.programs.wasm_signatures(self.program)?;
-                reference(state, instruction.b())?;
-                state.set(
-                    instruction.a(),
-                    registers,
-                    Slot::Value(Self::test_result(instruction)),
-                )
-            }
-            GcOp::Allocating => self.transfer_allocating(function, instruction, state),
-        }
-    }
-}
-
-/// The register state after a null test or cast (`GcOp::Null`): its result, and the reference it reads.
-fn transfer_null(
-    registers: u16,
-    instruction: WideInstruction,
-    state: &mut AnalysisState,
-) -> Option<()> {
-    operand(state, registers, instruction.b(), Kind::Reference)?;
-    if GcStep::of(instruction.op()) == Some(GcStep::AsNonNull) {
-        NonNullCheck::from_tag(instruction.imm())?;
-    }
-    let result = if GcStep::of(instruction.op()) == Some(GcStep::IsNull) {
-        Kind::I32
-    } else {
-        Kind::Reference
-    };
-    state.set(instruction.a(), registers, Slot::Value(result))
-}
-
 impl Emitter<'_, '_> {
     /// Lowers a GC step as its staged rule, over the frame's registers, or an allocating step as
     /// its callout (`gc_allocate`).
@@ -474,11 +352,6 @@ impl Emitter<'_, '_> {
         let kind = field_kind(field).expect("planned scalar field");
         let write = access == GcFieldAccess::Write;
         let structure = structure_access(op);
-        let offset = if structure && !write {
-            static_offset(instruction.c())
-        } else {
-            None
-        };
         let (reference, index, data) = field_registers(instruction, write, structure);
         let aggregate = if structure {
             Aggregate::Struct
@@ -486,25 +359,18 @@ impl Emitter<'_, '_> {
             Aggregate::Array
         };
         let reference = self.read(reference, Kind::Reference);
-        let index = match index {
-            Some(index) => {
-                let index = self.read(index, Kind::I32);
-                self.zero_extend(index)
-            }
-            None => self.constant(Width::I64, i64::from(field.index())),
-        };
+        let index = self.field_index(index, field);
         if write {
-            let value = match kind {
-                Kind::I32 => {
-                    let value = self.read(data, Kind::I32);
-                    self.zero_extend(value)
-                }
-                Kind::I64 | Kind::Reference => self.read(data, kind),
-            };
+            let value = self.field_store_bits(data, kind);
             infallible(field_write(
-                self, aggregate, reference, index, field, value, offset,
+                self, aggregate, reference, index, field, value, None,
             ));
         } else {
+            let offset = if structure {
+                static_offset(instruction.c())
+            } else {
+                None
+            };
             let word = infallible(field_read(
                 self, aggregate, reference, index, field, access, offset,
             ));
@@ -513,6 +379,29 @@ impl Emitter<'_, '_> {
                 Kind::I64 | Kind::Reference => word,
             };
             self.write(data, kind, value);
+        }
+    }
+
+    /// The index a field access names: a struct's is its field's index, an array's is the index
+    /// register, zero-extended to the word.
+    fn field_index(&mut self, index: Option<u16>, field: GcField) -> ir::Value {
+        match index {
+            Some(index) => {
+                let index = self.read(index, Kind::I32);
+                self.zero_extend(index)
+            }
+            None => self.constant(Width::I64, i64::from(field.index())),
+        }
+    }
+
+    /// The word a field write stores from `data`: an `I32` zero-extended, else the register's bits.
+    fn field_store_bits(&mut self, data: u16, kind: Kind) -> ir::Value {
+        match kind {
+            Kind::I32 => {
+                let value = self.read(data, Kind::I32);
+                self.zero_extend(value)
+            }
+            Kind::I64 | Kind::Reference => self.read(data, kind),
         }
     }
 

@@ -53,27 +53,37 @@ pub(crate) fn rows(
         .collect();
     let mut callable: Vec<bool> = plans.iter().map(Option::is_some).collect();
     loop {
-        let stitched: Vec<Option<WasmImageRows>> = (0..count)
-            .map(|index| {
-                callable[index]
-                    .then(|| {
-                        function_rows(
-                            &analysis,
-                            index,
-                            (&plans, &callable),
-                            memory_slot,
-                            full_plans[index].as_ref()?,
-                        )
-                    })
-                    .flatten()
-            })
-            .collect();
+        let stitched = stitch_callable(&analysis, &full_plans, (&plans, &callable), memory_slot);
         let kept: Vec<bool> = stitched.iter().map(Option::is_some).collect();
         if kept == callable {
             break (memory_slot, stitched);
         }
         callable = kept;
     }
+}
+
+/// The rows of every callable function, stitched over the callable set `(plans, callable)`.
+fn stitch_callable(
+    analysis: &Analysis<'_>,
+    full_plans: &[Option<Plan>],
+    (plans, callable): (&[Option<Plan>], &[bool]),
+    memory_slot: Option<u32>,
+) -> Vec<Option<WasmImageRows>> {
+    (0..callable.len())
+        .map(|index| {
+            callable[index]
+                .then(|| {
+                    function_rows(
+                        analysis,
+                        index,
+                        (plans, callable),
+                        memory_slot,
+                        full_plans[index].as_ref()?,
+                    )
+                })
+                .flatten()
+        })
+        .collect()
 }
 
 /// Function `index`'s rows, its World (`Analysis::with_world`) naming only image symbols.

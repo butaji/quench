@@ -11,10 +11,10 @@ mod iterator_record {
 
 /// `ReadableStream.from(iterable)`.
 pub(crate) fn from(c: &mut Context<'_>, iterable: RootId) -> Outcome {
-    let record = get_async_iterator(c, iterable)?;
+    let iterator = get_async_iterator(c, iterable)?;
     let stream_cell = record(c, &[], &[])?;
-    let pull = function(c, Member::FromPull, "", &[record, stream_cell])?;
-    let cancel = function(c, Member::FromCancel, "", &[record])?;
+    let pull = function(c, Member::FromPull, "", &[iterator, stream_cell])?;
+    let cancel = function(c, Member::FromCancel, "", &[iterator])?;
     let undefined = c.undefined();
     let stream = create_readable(c, undefined, pull, cancel, 0.0, undefined)?;
     put(c, stream_cell, STREAM, stream)?;
@@ -133,4 +133,17 @@ fn from_cancel(c: &mut Context<'_>, iterator: RootId, reason: RootId) -> Outcome
         Err(error) => c.reject_promise_rooted(promise, error)?,
     }
     Ok(promise)
+}
+
+/// The `return()` result a cancel's reaction receives: it must be an object.
+pub(super) fn from_canceled(c: &mut Context<'_>, result: RootId) -> Outcome {
+    if !c.is_object_rooted(result)? || is_nullish(c, result) {
+        return Err(throw(
+            c,
+            WebError::InvalidState(
+                "The promise returned by the iterator.return() method must fulfill with an object",
+            ),
+        ));
+    }
+    Ok(c.undefined())
 }

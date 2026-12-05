@@ -176,7 +176,7 @@ fn enqueue_detached_pull_into(c: &mut Context<'_>, controller: RootId, descripto
 }
 
 /// `readableByteStreamControllerFillPullIntoDescriptorFromQueue(controller, desc)`.
-fn fill_from_queue(
+pub(super) fn fill_from_queue(
     c: &mut Context<'_>,
     controller: RootId,
     descriptor: RootId,
@@ -289,7 +289,7 @@ fn respond_in_readable_state(
 }
 
 /// `readableByteStreamControllerRespondWithNewView(controller, view)`.
-fn respond_with_new_view(c: &mut Context<'_>, controller: RootId, view: RootId) -> Done {
+pub(super) fn respond_with_new_view(c: &mut Context<'_>, controller: RootId, view: RootId) -> Done {
     let stream = stream_of(c, controller)?;
     let descriptor = first_pending(c, controller)?;
     let parts = view_parts(c, view)?.ok_or_else(|| RootedError::host("respond with a non-view"))?;

@@ -55,11 +55,11 @@ fn forward_reader_error(c: &mut Context<'_>, tee: RootId, reader: RootId) -> Don
     .map(drop)
 }
 
-fn branch_controller(c: &mut Context<'_>, tee: RootId, second: bool) -> Outcome {
+pub(super) fn branch_controller(c: &mut Context<'_>, tee: RootId, second: bool) -> Outcome {
     readable::branch_controller(c, tee, if second { tee::BRANCH2 } else { tee::BRANCH1 })
 }
 
-fn canceled(c: &mut Context<'_>, tee: RootId, second: bool) -> Result<bool, RootedError> {
+pub(super) fn canceled(c: &mut Context<'_>, tee: RootId, second: bool) -> Result<bool, RootedError> {
     flag(
         c,
         tee,
@@ -112,7 +112,7 @@ fn pull_with_byob_reader(c: &mut Context<'_>, tee: RootId, view: RootId, second:
     byob_read(c, reader, view, 1, request)
 }
 
-fn tee_pull(c: &mut Context<'_>, tee: RootId, second: bool) -> Outcome {
+pub(super) fn tee_pull(c: &mut Context<'_>, tee: RootId, second: bool) -> Outcome {
     if flag(c, tee, tee::READING)? {
         put_flag(
             c,
@@ -139,7 +139,7 @@ fn tee_pull(c: &mut Context<'_>, tee: RootId, second: bool) -> Outcome {
     resolved_undefined(c)
 }
 
-fn tee_cancel(c: &mut Context<'_>, tee: RootId, reason: RootId, second: bool) -> Outcome {
+pub(super) fn tee_cancel(c: &mut Context<'_>, tee: RootId, reason: RootId, second: bool) -> Outcome {
     let (mine, reason_field, other) = if second {
         (tee::CANCELED2, tee::REASON2, tee::CANCELED1)
     } else {
@@ -172,7 +172,7 @@ fn clone_as_uint8(c: &mut Context<'_>, view: RootId) -> Outcome {
     uint8_view(c, copy, 0, length)
 }
 
-fn tee_chunk_task(c: &mut Context<'_>, request: RootId, chunk: RootId) -> Done {
+pub(super) fn tee_chunk_task(c: &mut Context<'_>, request: RootId, chunk: RootId) -> Done {
     let tee = get(c, request, request::TEE)?;
     put_flag(c, tee, tee::READ_AGAIN1, false)?;
     put_flag(c, tee, tee::READ_AGAIN2, false)?;

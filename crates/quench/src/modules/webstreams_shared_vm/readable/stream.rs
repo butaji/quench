@@ -1,4 +1,5 @@
-//! The stream: its state, its locking, queued requests, cancel, close and error, and its constructor, `getReader`, `values`-free accessors and inspection.
+//! The stream: its state and locking, its queued requests, `cancel`, `close` and `error`, and
+//! its constructor, `getReader` and inspection.
 
 use super::*;
 
@@ -171,50 +172,75 @@ fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let nop = function(c, Member::Nop, "", &[])?;
     set_error_function(c, this, nop)?;
     let size = optional(c, strategy, SIZE)?;
-    let high_water_mark = optional(c, strategy, HIGH_WATER_MARK)?;
+    let high_water = optional(c, strategy, HIGH_WATER_MARK)?;
     let kind = optional(c, source, "type")?;
     let kind_text = c.to_string(kind)?;
     if kind_text == "bytes" {
-        if !is_undefined(c, size) {
-            return Err(throw(c, WebError::ArgValueRange("strategy.size", size)));
-        }
-        let high_water_mark = high_water_mark(c, high_water_mark, 0.0)?;
-        byte::setup_from_source(c, stream, source, high_water_mark)?;
+        setup_byte_source(c, stream, source, size, high_water)?;
     } else {
-        if !is_undefined(c, kind) {
-            return Err(throw(c, WebError::ArgValue("source.type", kind)));
-        }
-        let high_water_mark = high_water_mark(c, high_water_mark, 1.0)?;
-        let size = size_algorithm(c, size)?;
-        let start = optional(c, source, "start")?;
-        let pull = if is_nullish(c, source) {
-            c.undefined()
-        } else {
-            callback(c, source, PULL, "source.pull")?
-        };
-        let cancel = if is_nullish(c, source) {
-            c.undefined()
-        } else {
-            callback(c, source, CANCEL, "source.cancel")?
-        };
-        let algorithms = [(PULL, pull), (CANCEL, cancel), (algorithm::SOURCE, source)];
-        setup_default_controller(
-            c,
-            stream,
-            &algorithms,
-            false,
-            high_water_mark,
-            size,
-            |c, controller| {
-                if c.truthy_rooted(start)? {
-                    c.call_rooted(start, source, &[controller])
-                } else {
-                    Ok(c.undefined())
-                }
-            },
-        )?;
+        setup_default_source(c, stream, source, kind, size, high_water)?;
     }
     Ok(c.undefined())
+}
+
+/// A `bytes` source's controller, which takes no size strategy.
+fn setup_byte_source(
+    c: &mut Context<'_>,
+    stream: RootId,
+    source: RootId,
+    size: RootId,
+    high_water: RootId,
+) -> Done {
+    if !is_undefined(c, size) {
+        return Err(throw(c, WebError::ArgValueRange("strategy.size", size)));
+    }
+    let mark = high_water_mark(c, high_water, 0.0)?;
+    byte::setup_from_source(c, stream, source, mark)
+}
+
+/// A default source's controller: its pull and cancel algorithms, and its `start` run on it.
+fn setup_default_source(
+    c: &mut Context<'_>,
+    stream: RootId,
+    source: RootId,
+    kind: RootId,
+    size: RootId,
+    high_water: RootId,
+) -> Done {
+    if !is_undefined(c, kind) {
+        return Err(throw(c, WebError::ArgValue("source.type", kind)));
+    }
+    let mark = high_water_mark(c, high_water, 1.0)?;
+    let size = size_algorithm(c, size)?;
+    let start = optional(c, source, "start")?;
+    let pull = source_callback(c, source, PULL, "source.pull")?;
+    let cancel = source_callback(c, source, CANCEL, "source.cancel")?;
+    let algorithms = [(PULL, pull), (CANCEL, cancel), (algorithm::SOURCE, source)];
+    setup_default_controller(
+        c,
+        stream,
+        &algorithms,
+        false,
+        mark,
+        size,
+        |c, controller| {
+            if c.truthy_rooted(start)? {
+                c.call_rooted(start, source, &[controller])
+            } else {
+                Ok(c.undefined())
+            }
+        },
+    )?;
+    Ok(())
+}
+
+/// A source's algorithm `member`, or `undefined` when the source is nullish.
+fn source_callback(c: &mut Context<'_>, source: RootId, member: &str, name: &str) -> Outcome {
+    if is_nullish(c, source) {
+        Ok(c.undefined())
+    } else {
+        callback(c, source, member, name)
+    }
 }
 
 fn stream_of(c: &mut Context<'_>, this: RootId) -> Outcome {

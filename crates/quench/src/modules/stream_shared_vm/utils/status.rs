@@ -337,8 +337,10 @@ pub(crate) fn is_disturbed(c: &mut Context<'_>, stream: RootId) -> Result<bool, 
     if !is_nullish(c, marked) {
         return c.truthy_rooted(marked);
     }
-    Ok(truthy_member(c, stream, "readableDidRead")?
-        || truthy_member(c, stream, "readableAborted")?)
+    Ok(
+        truthy_member(c, stream, "readableDidRead")?
+            || truthy_member(c, stream, "readableAborted")?,
+    )
 }
 
 pub(crate) fn is_errored(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {

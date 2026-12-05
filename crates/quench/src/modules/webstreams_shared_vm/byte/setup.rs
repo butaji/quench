@@ -3,7 +3,7 @@
 use super::*;
 
 /// `setupReadableByteStreamController`: `start` produces the start algorithm's result.
-fn setup(
+pub(super) fn setup(
     c: &mut Context<'_>,
     stream: RootId,
     algorithms: &[(&str, RootId)],

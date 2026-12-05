@@ -52,10 +52,12 @@ pub(super) fn wasm_reference_sites(
     full_plans: &[Option<Plan>],
     diagnostics_enabled: bool,
 ) -> Option<ReferenceSites> {
-    let mut site_ids = vec![Vec::new(); count];
-    let mut call_sites = Vec::new();
-    let mut cache_sites = Vec::new();
-    let mut cache_count = 0usize;
+    let mut sites = ReferenceSites {
+        site_ids: vec![Vec::new(); count],
+        call_sites: Vec::new(),
+        cache_sites: Vec::new(),
+        cache_count: 0,
+    };
     // One pass over each callable function's full plan finds what every body's compilation
     // reads first: its indirect reference sites.
     for index in 0..count {
@@ -63,32 +65,37 @@ pub(super) fn wasm_reference_sites(
             continue;
         }
         let full_plan = full_plans[index].as_ref()?;
-        let function = &code.function(index);
-        for (pc, packed) in function.code.iter().enumerate() {
-            let instruction = function.widened(*packed);
-            if Step::of(instruction.op(), instruction.imm())
-                != Some(Step::Call(WasmCall::Reference))
-            {
-                continue;
-            }
-            let Slot::IndirectReference { table, .. } = full_plan.operand(pc) else {
-                continue;
-            };
-            let site_id = cache_count;
-            cache_count += 1;
-            site_ids[index].push((pc, site_id));
-            cache_sites.push((index, pc, table));
-            if diagnostics_enabled {
-                call_sites.push(reference_call_site(index, pc));
-            }
+        number_reference_sites(code, index, full_plan, diagnostics_enabled, &mut sites);
+    }
+    Some(sites)
+}
+
+/// Numbers the indirect reference sites of function `index`, in instruction order, from its full
+/// plan: each takes the next cache site ID.
+fn number_reference_sites(
+    code: &ResidualProgram,
+    index: usize,
+    full_plan: &Plan,
+    diagnostics_enabled: bool,
+    sites: &mut ReferenceSites,
+) {
+    let function = &code.function(index);
+    for (pc, packed) in function.code.iter().enumerate() {
+        let instruction = function.widened(*packed);
+        if Step::of(instruction.op(), instruction.imm()) != Some(Step::Call(WasmCall::Reference)) {
+            continue;
+        }
+        let Slot::IndirectReference { table, .. } = full_plan.operand(pc) else {
+            continue;
+        };
+        let site_id = sites.cache_count;
+        sites.cache_count += 1;
+        sites.site_ids[index].push((pc, site_id));
+        sites.cache_sites.push((index, pc, table));
+        if diagnostics_enabled {
+            sites.call_sites.push(reference_call_site(index, pc));
         }
     }
-    Some(ReferenceSites {
-        site_ids,
-        call_sites,
-        cache_sites,
-        cache_count,
-    })
 }
 
 /// The diagnostics of one indirect reference site, with nothing counted yet.

@@ -2,20 +2,20 @@
 
 use super::*;
 
-fn stream_of(c: &mut Context<'_>, controller: RootId) -> Outcome {
+pub(super) fn stream_of(c: &mut Context<'_>, controller: RootId) -> Outcome {
     get(c, controller, STREAM)
 }
 
-fn pending(c: &mut Context<'_>, controller: RootId) -> Outcome {
+pub(super) fn pending(c: &mut Context<'_>, controller: RootId) -> Outcome {
     get(c, controller, PENDING)
 }
 
-fn pending_count(c: &mut Context<'_>, controller: RootId) -> Result<usize, RootedError> {
+pub(super) fn pending_count(c: &mut Context<'_>, controller: RootId) -> Result<usize, RootedError> {
     let pending = pending(c, controller)?;
     list::len(c, pending)
 }
 
-fn first_pending(c: &mut Context<'_>, controller: RootId) -> Outcome {
+pub(super) fn first_pending(c: &mut Context<'_>, controller: RootId) -> Outcome {
     let pending = pending(c, controller)?;
     list::peek(c, pending)
 }
@@ -47,13 +47,13 @@ pub(crate) fn close(c: &mut Context<'_>, controller: RootId) -> Done {
     readable::close(c, stream)
 }
 
-fn commit(c: &mut Context<'_>, stream: RootId, descriptor: RootId) -> Done {
+pub(super) fn commit(c: &mut Context<'_>, stream: RootId, descriptor: RootId) -> Done {
     let done = state(c, stream)? == State::Closed;
     let view = convert(c, descriptor)?;
     fulfill_request(c, stream, view, done)
 }
 
-fn commit_all(c: &mut Context<'_>, stream: RootId, descriptors: Vec<RootId>) -> Done {
+pub(super) fn commit_all(c: &mut Context<'_>, stream: RootId, descriptors: Vec<RootId>) -> Done {
     for descriptor in descriptors {
         commit(c, stream, descriptor)?;
     }
@@ -86,7 +86,7 @@ fn convert(c: &mut Context<'_>, descriptor: RootId) -> Outcome {
     construct_view(c, constructor, buffer, offset, filled / element)
 }
 
-fn invalidate_byob_request(c: &mut Context<'_>, controller: RootId) -> Done {
+pub(super) fn invalidate_byob_request(c: &mut Context<'_>, controller: RootId) -> Done {
     let current = get(c, controller, BYOB_REQUEST)?;
     if super::super::is_nullish(c, current) {
         return Ok(());
@@ -99,13 +99,13 @@ fn invalidate_byob_request(c: &mut Context<'_>, controller: RootId) -> Done {
     put(c, controller, BYOB_REQUEST, null)
 }
 
-fn clear_algorithms(c: &mut Context<'_>, controller: RootId) -> Done {
+pub(super) fn clear_algorithms(c: &mut Context<'_>, controller: RootId) -> Done {
     let undefined = c.undefined();
     put(c, controller, PULL, undefined)?;
     put(c, controller, CANCEL, undefined)
 }
 
-fn clear_pending(c: &mut Context<'_>, controller: RootId) -> Done {
+pub(super) fn clear_pending(c: &mut Context<'_>, controller: RootId) -> Done {
     invalidate_byob_request(c, controller)?;
     let pending = list::new(c)?;
     put(c, controller, PENDING, pending)
@@ -127,7 +127,7 @@ fn should_call_pull(c: &mut Context<'_>, controller: RootId) -> Result<bool, Roo
     Ok(readable::desired_size(c, controller)?.is_some_and(|size| size > 0.0))
 }
 
-fn handle_queue_drain(c: &mut Context<'_>, controller: RootId) -> Done {
+pub(super) fn handle_queue_drain(c: &mut Context<'_>, controller: RootId) -> Done {
     if num(c, controller, QUEUE_SIZE)? == 0.0 && flag(c, controller, CLOSE_REQUESTED)? {
         clear_algorithms(c, controller)?;
         let stream = stream_of(c, controller)?;
@@ -136,7 +136,7 @@ fn handle_queue_drain(c: &mut Context<'_>, controller: RootId) -> Done {
     call_pull_if_needed(c, controller)
 }
 
-fn call_pull_if_needed(c: &mut Context<'_>, controller: RootId) -> Done {
+pub(super) fn call_pull_if_needed(c: &mut Context<'_>, controller: RootId) -> Done {
     if !should_call_pull(c, controller)? {
         return Ok(());
     }
@@ -173,7 +173,7 @@ fn view_type(
 }
 
 /// `readableByteStreamControllerPullInto(controller, view, min, readIntoRequest)`.
-fn pull_into(
+pub(super) fn pull_into(
     c: &mut Context<'_>,
     controller: RootId,
     view: RootId,
@@ -249,7 +249,7 @@ fn byob_descriptor(
 }
 
 /// The controller's `byobRequest`, made on demand from the first pending pull-into.
-fn byob_request(c: &mut Context<'_>, controller: RootId) -> Outcome {
+pub(super) fn byob_request(c: &mut Context<'_>, controller: RootId) -> Outcome {
     let current = get(c, controller, BYOB_REQUEST)?;
     if super::super::is_nullish(c, current) && pending_count(c, controller)? > 0 {
         let first = first_pending(c, controller)?;

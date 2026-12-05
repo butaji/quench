@@ -24,25 +24,131 @@ pub(super) fn close_handle(c: &mut Context<'_>, engine: RootId) -> Result<(), Ro
     put(c, engine, "_handle", null)
 }
 
-/// `processChunkSync(self, chunk, flushFlag)`: run the handle until it leaves output room,
-/// collecting what it wrote.
-pub(super) fn process_chunk_sync(
-    c: &mut Context<'_>,
+/// The state of one `processChunk` run: the handle, its write state and the cursor it moves.
+struct SyncRun {
     engine: RootId,
     chunk: RootId,
     flush: RootId,
-) -> Outcome {
-    let mut available_in = byte_length(c, chunk)?;
-    let chunk_size = number(c, engine, "_chunkSize")?;
-    let mut offset = number(c, engine, "_outOffset")?;
-    let mut available_out = chunk_size - offset;
-    let mut in_offset = 0.0;
-    let mut buffers = Vec::new();
-    let mut read = 0.0;
-    let mut input_read = 0.0;
-    let state = get(c, engine, "_writeState")?;
-    let handle = get(c, engine, "_handle")?;
-    let mut buffer = get(c, engine, "_outBuffer")?;
+    handle: RootId,
+    state: RootId,
+    seen: RootId,
+    error_key: RootId,
+    chunk_size: f64,
+    buffer: RootId,
+    buffers: Vec<RootId>,
+    available_in: f64,
+    in_offset: f64,
+    offset: f64,
+    available_out: f64,
+    read: f64,
+    input_read: f64,
+}
+
+impl SyncRun {
+    /// The run's start: the engine's window, with the handle's errors routed to `seen`.
+    fn start(
+        c: &mut Context<'_>,
+        engine: RootId,
+        chunk: RootId,
+        flush: RootId,
+    ) -> Result<Self, RootedError> {
+        let available_in = byte_length(c, chunk)?;
+        let chunk_size = number(c, engine, "_chunkSize")?;
+        let offset = number(c, engine, "_outOffset")?;
+        let state = get(c, engine, "_writeState")?;
+        let handle = get(c, engine, "_handle")?;
+        let buffer = get(c, engine, "_outBuffer")?;
+        let seen = listen_for_sync_errors(c, engine)?;
+        let error_key = internal(c, Internal::Error)?;
+        Ok(Self {
+            engine,
+            chunk,
+            flush,
+            handle,
+            state,
+            seen,
+            error_key,
+            chunk_size,
+            buffer,
+            buffers: Vec::new(),
+            available_in,
+            in_offset: 0.0,
+            offset,
+            available_out: chunk_size - offset,
+            read: 0.0,
+            input_read: 0.0,
+        })
+    }
+
+    /// One `writeSync` over the cursor; `false` once the handle has left output room.
+    fn step(&mut self, c: &mut Context<'_>) -> Result<bool, RootedError> {
+        let values = [
+            self.in_offset,
+            self.available_in,
+            self.offset,
+            self.available_out,
+        ]
+        .map(|value| c.number(value));
+        call_method(
+            c,
+            self.handle,
+            "writeSync",
+            &[
+                self.flush,
+                self.chunk,
+                values[0],
+                values[1],
+                self.buffer,
+                values[2],
+                values[3],
+            ],
+        )?;
+        reported_error(c, self.seen, self.engine, self.error_key)?;
+        let out_after = number(c, self.state, "0")?;
+        let in_after = number(c, self.state, "1")?;
+        let in_delta = self.available_in - in_after;
+        self.input_read += in_delta;
+        let have = self.available_out - out_after;
+        if have > 0.0 {
+            self.take_output(c, have)?;
+        }
+        if out_after == 0.0 || self.offset >= self.chunk_size {
+            self.available_out = self.chunk_size;
+            self.offset = 0.0;
+            self.buffer = allocate(c, self.chunk_size)?;
+        }
+        if out_after != 0.0 {
+            return Ok(false);
+        }
+        self.in_offset += in_delta;
+        self.available_in = in_after;
+        Ok(true)
+    }
+
+    /// Keeps the `have` bytes the handle wrote, failing with the buffer limit once they pass it.
+    fn take_output(&mut self, c: &mut Context<'_>, have: f64) -> Result<(), RootedError> {
+        self.buffers
+            .push(slice(c, self.buffer, self.offset, have)?);
+        self.offset += have;
+        self.read += have;
+        let maximum = number(c, self.engine, "_maxOutputLength")?;
+        if self.read > maximum {
+            close_handle(c, self.engine)?;
+            return Err(buffer_too_large(c, maximum));
+        }
+        Ok(())
+    }
+
+    /// The run's end: `bytesWritten`, the handle closed, and the output as one Buffer.
+    fn finish(self, c: &mut Context<'_>) -> Outcome {
+        put_number(c, self.engine, "bytesWritten", self.input_read)?;
+        close_handle(c, self.engine)?;
+        concat(c, &self.buffers, self.read)
+    }
+}
+
+/// Routes the handle's synchronous errors into a fresh `seen` slot, read by `reported_error`.
+fn listen_for_sync_errors(c: &mut Context<'_>, engine: RootId) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let seen = c.array_rooted(&[undefined])?;
     let listener = c.host_function_named_with_data(
@@ -51,55 +157,38 @@ pub(super) fn process_chunk_sync(
         seen,
     )?;
     crate::modules::stream_shared_vm::on(c, engine, "error", listener)?;
-    let error_key = internal(c, Internal::Error)?;
-    loop {
-        let values = [in_offset, available_in, offset, available_out].map(|value| c.number(value));
-        call_method(
-            c,
-            handle,
-            "writeSync",
-            &[
-                flush, chunk, values[0], values[1], buffer, values[2], values[3],
-            ],
-        )?;
-        let error = get(c, seen, "0")?;
-        if c.truthy_rooted(error)? {
-            return Err(c.throw(error));
-        }
-        let error = c.get_property_rooted(engine, error_key)?;
-        if c.truthy_rooted(error)? {
-            return Err(c.throw(error));
-        }
-        let out_after = number(c, state, "0")?;
-        let in_after = number(c, state, "1")?;
-        let in_delta = available_in - in_after;
-        input_read += in_delta;
-        let have = available_out - out_after;
-        if have > 0.0 {
-            let out = slice(c, buffer, offset, have)?;
-            offset += have;
-            buffers.push(out);
-            read += have;
-            let maximum = number(c, engine, "_maxOutputLength")?;
-            if read > maximum {
-                close_handle(c, engine)?;
-                return Err(buffer_too_large(c, maximum));
-            }
-        }
-        if out_after == 0.0 || offset >= chunk_size {
-            available_out = chunk_size;
-            offset = 0.0;
-            buffer = allocate(c, chunk_size)?;
-        }
-        if out_after != 0.0 {
-            break;
-        }
-        in_offset += in_delta;
-        available_in = in_after;
+    Ok(seen)
+}
+
+/// Fails with the error the handle reported to `seen`, or else to the engine's error slot.
+fn reported_error(
+    c: &mut Context<'_>,
+    seen: RootId,
+    engine: RootId,
+    error_key: RootId,
+) -> Result<(), RootedError> {
+    let error = get(c, seen, "0")?;
+    if c.truthy_rooted(error)? {
+        return Err(c.throw(error));
     }
-    put_number(c, engine, "bytesWritten", input_read)?;
-    close_handle(c, engine)?;
-    concat(c, &buffers, read)
+    let error = c.get_property_rooted(engine, error_key)?;
+    if c.truthy_rooted(error)? {
+        return Err(c.throw(error));
+    }
+    Ok(())
+}
+
+/// `processChunkSync(self, chunk, flushFlag)`: run the handle until it leaves output room,
+/// collecting what it wrote.
+fn process_chunk_sync(
+    c: &mut Context<'_>,
+    engine: RootId,
+    chunk: RootId,
+    flush: RootId,
+) -> Outcome {
+    let mut run = SyncRun::start(c, engine, chunk, flush)?;
+    while run.step(c)? {}
+    run.finish(c)
 }
 
 /// The listener `processChunkSync` keeps for the error it reports.
@@ -191,18 +280,34 @@ pub(crate) fn process_callback(c: &mut Context<'_>, handle: RootId, _: &[RootId]
     let written = number(c, engine, "bytesWritten")?;
     put_number(c, engine, "bytesWritten", written + in_delta)?;
     let have = number(c, handle, "availOutBefore")? - out_after;
-    let mut full = false;
-    if have > 0.0 {
-        let buffer = get(c, engine, "_outBuffer")?;
-        let offset = number(c, engine, "_outOffset")?;
-        let out = slice(c, buffer, offset, have)?;
-        put_number(c, engine, "_outOffset", offset + have)?;
-        let pushed = call_method(c, engine, "push", &[out])?;
-        full = !c.truthy_rooted(pushed)?;
-    }
+    let full = have > 0.0 && push_output(c, engine, have)?;
     if crate::modules::stream_shared_vm::truthy_member(c, engine, "destroyed")? {
         return finish_handle_callback(c, handle, &[]);
     }
+    refill_output(c, handle, engine, out_after)?;
+    if out_after == 0.0 {
+        return resume_writes(c, handle, engine, in_after, in_delta, full);
+    }
+    end_of_input(c, handle, engine, in_after, null)
+}
+
+/// Pushes the `have` bytes the handle wrote onto the readable side; `true` when it wants no more.
+fn push_output(c: &mut Context<'_>, engine: RootId, have: f64) -> Result<bool, RootedError> {
+    let buffer = get(c, engine, "_outBuffer")?;
+    let offset = number(c, engine, "_outOffset")?;
+    let out = slice(c, buffer, offset, have)?;
+    put_number(c, engine, "_outOffset", offset + have)?;
+    let pushed = call_method(c, engine, "push", &[out])?;
+    Ok(!c.truthy_rooted(pushed)?)
+}
+
+/// Starts a fresh output window when the handle left none or the current one is full.
+fn refill_output(
+    c: &mut Context<'_>,
+    handle: RootId,
+    engine: RootId,
+    out_after: f64,
+) -> Result<(), RootedError> {
     let chunk_size = number(c, engine, "_chunkSize")?;
     if out_after == 0.0 || number(c, engine, "_outOffset")? >= chunk_size {
         put_number(c, handle, "availOutBefore", chunk_size)?;
@@ -210,24 +315,46 @@ pub(crate) fn process_callback(c: &mut Context<'_>, handle: RootId, _: &[RootId]
         let buffer = allocate(c, chunk_size)?;
         put(c, engine, "_outBuffer", buffer)?;
     }
-    if out_after == 0.0 {
-        let in_offset = number(c, handle, "inOff")?;
-        put_number(c, handle, "inOff", in_offset + in_delta)?;
-        put_number(c, handle, "availInBefore", in_after)?;
-        if full {
-            let old_read = get(c, engine, "_read")?;
-            let resume = closure(
-                c,
-                crate::host::shared_vm::operation!("zlibResumeOnRead"),
-                "",
-                &[engine, handle, old_read],
-            )?;
-            put(c, engine, "_read", resume)?;
-        } else {
-            continue_write(c, handle, engine)?;
-        }
-        return Ok(c.undefined());
+    Ok(())
+}
+
+/// The handle wrote everything it had room for: advance its input, then continue the write,
+/// or wait for the readable side when its window is full.
+fn resume_writes(
+    c: &mut Context<'_>,
+    handle: RootId,
+    engine: RootId,
+    in_after: f64,
+    in_delta: f64,
+    full: bool,
+) -> Outcome {
+    let in_offset = number(c, handle, "inOff")?;
+    put_number(c, handle, "inOff", in_offset + in_delta)?;
+    put_number(c, handle, "availInBefore", in_after)?;
+    if full {
+        let old_read = get(c, engine, "_read")?;
+        let resume = closure(
+            c,
+            crate::host::shared_vm::operation!("zlibResumeOnRead"),
+            "",
+            &[engine, handle, old_read],
+        )?;
+        put(c, engine, "_read", resume)?;
+    } else {
+        continue_write(c, handle, engine)?;
     }
+    Ok(c.undefined())
+}
+
+/// The handle has no more input: report trailing junk when the stream rejects it, else end the
+/// readable side.
+fn end_of_input(
+    c: &mut Context<'_>,
+    handle: RootId,
+    engine: RootId,
+    in_after: f64,
+    null: RootId,
+) -> Outcome {
     if in_after > 0.0 {
         if crate::modules::stream_shared_vm::truthy_member(c, engine, "_rejectGarbageAfterEnd")? {
             let error = plain_error(

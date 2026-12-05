@@ -22,26 +22,11 @@ pub(super) fn constant(dfg: &ir::DataFlowGraph, value: ir::Value) -> Option<u64>
         ir::InstructionData::Binary {
             opcode: ir::Opcode::Band,
             args: [a, b],
-        } => {
-            // A conjunction with a known zero is zero whatever its other side.
-            match (constant(dfg, a), constant(dfg, b)) {
-                (Some(0), _) | (_, Some(0)) => 0,
-                (a, b) => a? & b?,
-            }
-        }
+        } => conjunction(dfg, a, b)?,
         ir::InstructionData::Binary {
             opcode,
             args: [a, b],
-        } => {
-            let (a, b) = (constant(dfg, a)?, constant(dfg, b)?);
-            match opcode {
-                ir::Opcode::Bor => a | b,
-                ir::Opcode::Bxor => a ^ b,
-                ir::Opcode::Iadd => a.wrapping_add(b),
-                ir::Opcode::Isub => a.wrapping_sub(b),
-                _ => return None,
-            }
-        }
+        } => binary(dfg, opcode, a, b)?,
         ir::InstructionData::IntCompare {
             opcode: ir::Opcode::Icmp,
             args: [a, b],
@@ -58,6 +43,26 @@ pub(super) fn constant(dfg: &ir::DataFlowGraph, value: ir::Value) -> Option<u64>
         _ => return None,
     };
     Some(truncate(bits, width))
+}
+
+/// The bits of `a & b`: a conjunction with a known zero is zero whatever its other side.
+fn conjunction(dfg: &ir::DataFlowGraph, a: ir::Value, b: ir::Value) -> Option<u64> {
+    Some(match (constant(dfg, a), constant(dfg, b)) {
+        (Some(0), _) | (_, Some(0)) => 0,
+        (a, b) => a? & b?,
+    })
+}
+
+/// The bits of the integer operation `opcode` over the constants `a` and `b`.
+fn binary(dfg: &ir::DataFlowGraph, opcode: ir::Opcode, a: ir::Value, b: ir::Value) -> Option<u64> {
+    let (a, b) = (constant(dfg, a)?, constant(dfg, b)?);
+    Some(match opcode {
+        ir::Opcode::Bor => a | b,
+        ir::Opcode::Bxor => a ^ b,
+        ir::Opcode::Iadd => a.wrapping_add(b),
+        ir::Opcode::Isub => a.wrapping_sub(b),
+        _ => return None,
+    })
 }
 
 /// `bits` in the low `width` bits.

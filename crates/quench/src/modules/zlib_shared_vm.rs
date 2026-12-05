@@ -182,6 +182,13 @@ fn abstract_class(c: &mut Context<'_>, name: &str, parent: RootId) -> Outcome {
 fn base_class(c: &mut Context<'_>, transform: RootId) -> Outcome {
     let base = abstract_class(c, "ZlibBase", transform)?;
     let prototype = get(c, base, "prototype")?;
+    base_accessors(c, prototype)?;
+    base_methods(c, prototype)?;
+    Ok(base)
+}
+
+/// The `_closed` getter and the deprecated `bytesRead` accessor of `ZlibBase.prototype`.
+fn base_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     let getter = c.host_function_named(crate::host::shared_vm::operation!("zlibClosed"), "get")?;
     accessor(c, prototype, "_closed", getter, None)?;
     let warned = c.boolean(false);
@@ -197,32 +204,24 @@ fn base_class(c: &mut Context<'_>, transform: RootId) -> Outcome {
         "deprecated",
         &[warned],
     )?;
-    accessor(c, prototype, "bytesRead", getter, Some(setter))?;
+    accessor(c, prototype, "bytesRead", getter, Some(setter))
+}
+
+/// The methods of `ZlibBase.prototype`, each bound to its host operation.
+fn base_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     for (name, operation) in [
         ("reset", crate::host::shared_vm::operation!("zlibReset")),
-        (
-            "_flush",
-            crate::host::shared_vm::operation!("zlibFlushLast"),
-        ),
+        ("_flush", crate::host::shared_vm::operation!("zlibFlushLast")),
         ("_final", crate::host::shared_vm::operation!("zlibFinal")),
         ("flush", crate::host::shared_vm::operation!("zlibFlush")),
         ("close", crate::host::shared_vm::operation!("zlibClose")),
-        (
-            "_destroy",
-            crate::host::shared_vm::operation!("zlibDestroy"),
-        ),
-        (
-            "_transform",
-            crate::host::shared_vm::operation!("zlibTransform"),
-        ),
-        (
-            "_processChunk",
-            crate::host::shared_vm::operation!("zlibProcessChunk"),
-        ),
+        ("_destroy", crate::host::shared_vm::operation!("zlibDestroy")),
+        ("_transform", crate::host::shared_vm::operation!("zlibTransform")),
+        ("_processChunk", crate::host::shared_vm::operation!("zlibProcessChunk")),
     ] {
         method(c, prototype, name, operation, "")?;
     }
-    Ok(base)
+    Ok(())
 }
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
@@ -270,6 +269,19 @@ fn build(c: &mut Context<'_>) -> Outcome {
         crate::host::shared_vm::operation!("zlibCrc32"),
         "crc32",
     )?;
+    let classes = public_classes(c, module, [zlib, brotli, zstd])?;
+    convenience_methods(c, module, &classes)?;
+    factory_methods(c, module, &classes)?;
+    exported_constants(c, module)?;
+    Ok(module)
+}
+
+/// The public constructors, each defined on `module` and inheriting from its family's base.
+fn public_classes(
+    c: &mut Context<'_>,
+    module: RootId,
+    [zlib, brotli, zstd]: [RootId; 3],
+) -> Result<Vec<(&'static str, RootId)>, RootedError> {
     let mut classes = Vec::with_capacity(PUBLIC_CLASSES.len());
     for (name, mode) in PUBLIC_CLASSES {
         let mode_value = c.number(mode as i32 as f64);
@@ -291,14 +303,25 @@ fn build(c: &mut Context<'_>) -> Outcome {
         c.define_data_property_rooted(module, key, constructor, true, true, true)?;
         classes.push((name, constructor));
     }
-    let class_named = |name: &str| {
-        classes
-            .iter()
-            .find(|(class, _)| *class == name)
-            .map(|(_, constructor)| *constructor)
-    };
+    Ok(classes)
+}
+
+/// The public class `name` among `classes`.
+fn class_named(classes: &[(&str, RootId)], name: &str) -> Option<RootId> {
+    classes
+        .iter()
+        .find(|(class, _)| *class == name)
+        .map(|(_, constructor)| *constructor)
+}
+
+/// `zlib.deflate` and its synchronous siblings: each wraps its class in a one-shot function.
+fn convenience_methods(
+    c: &mut Context<'_>,
+    module: RootId,
+    classes: &[(&str, RootId)],
+) -> Result<(), RootedError> {
     for (asynchronous, synchronous, class) in CONVENIENCE {
-        let class = class_named(class)
+        let class = class_named(classes, class)
             .ok_or_else(|| RootedError::host("zlib convenience class missing"))?;
         for (name, operation, function_name) in [
             (
@@ -317,9 +340,18 @@ fn build(c: &mut Context<'_>) -> Outcome {
             c.define_data_property_rooted(module, key, function, true, true, true)?;
         }
     }
+    Ok(())
+}
+
+/// The `create*` factories, each constructing its class with the options it is given.
+fn factory_methods(
+    c: &mut Context<'_>,
+    module: RootId,
+    classes: &[(&str, RootId)],
+) -> Result<(), RootedError> {
     for (name, class) in FACTORIES {
         let class =
-            class_named(class).ok_or_else(|| RootedError::host("zlib factory class missing"))?;
+            class_named(classes, class).ok_or_else(|| RootedError::host("zlib factory class missing"))?;
         let function = c.host_function_named_with_data(
             crate::host::shared_vm::operation!("zlibFactory"),
             "value",
@@ -328,6 +360,11 @@ fn build(c: &mut Context<'_>) -> Outcome {
         let key = c.string_rooted(name);
         c.define_data_property_rooted(module, key, function, false, true, true)?;
     }
+    Ok(())
+}
+
+/// `zlib.constants`, `zlib.codes`, and each constant that is not a Brotli one re-exported at the top.
+fn exported_constants(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let constants = constants::constants(c)?;
     let key = c.string_rooted("constants");
     c.define_data_property_rooted(module, key, constants, false, true, false)?;
@@ -343,7 +380,7 @@ fn build(c: &mut Context<'_>) -> Outcome {
         let value = c.get_property_rooted(constants, key)?;
         c.define_data_property_rooted(module, key, value, false, false, false)?;
     }
-    Ok(module)
+    Ok(())
 }
 
 /// `zlib.codes`: each return code by name and each name by code, frozen.

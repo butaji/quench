@@ -39,15 +39,35 @@ pub(crate) fn shape_in_set(
     let (low, high) = (shapes[0], shapes[shapes.len() - 1]);
     let span = u64::from(high - low) + 1;
     if shapes.len() == 1 || span > SHAPE_SET_WORDS as u64 * u64::from(SHAPE_SET_WORD_BITS) {
-        let mut tests = shapes
-            .iter()
-            .map(|&known| emit(builder).raw_compare_imm(Relation::Equal, shape, i64::from(known)));
-        let first = tests.next().expect("a shape set is non-empty");
-        let rest: Vec<_> = tests.collect();
-        return rest.into_iter().fold(first, |any, test| {
-            emit(builder).raw_binary(Binary::Or, any, test)
-        });
+        return any_shape_compare(builder, shape, shapes);
     }
+    bitset_membership(builder, shape, shapes, low, span)
+}
+
+/// `shape` compared equal to each of `shapes` (non-empty), the comparisons or-ed together.
+fn any_shape_compare(
+    builder: &mut FunctionBuilder<'_>,
+    shape: ir::Value,
+    shapes: &[u32],
+) -> ir::Value {
+    let mut tests = shapes
+        .iter()
+        .map(|&known| emit(builder).raw_compare_imm(Relation::Equal, shape, i64::from(known)));
+    let first = tests.next().expect("a shape set is non-empty");
+    let rest: Vec<_> = tests.collect();
+    rest.into_iter()
+        .fold(first, |any, test| emit(builder).raw_binary(Binary::Or, any, test))
+}
+
+/// `shape` within the `span` of shape ids from `low` that `shapes` covers, and a bit of the
+/// constant bitset of those `shapes` at its offset.
+fn bitset_membership(
+    builder: &mut FunctionBuilder<'_>,
+    shape: ir::Value,
+    shapes: &[u32],
+    low: u32,
+    span: u64,
+) -> ir::Value {
     let mut words = [0_u64; SHAPE_SET_WORDS];
     for &known in shapes {
         let offset = known - low;
