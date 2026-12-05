@@ -1,0 +1,171 @@
+//! Property adds: the appends that move an object to its next shape.
+
+use super::*;
+
+impl Heap {
+    /// Whether the arena keeps slot representations, which observe every store (`ValueArena::tracks`).
+    pub fn tracks_slot_representations(&self) -> bool {
+        self.properties.tracks()
+    }
+    /// `record_property_set_flat` with the write barrier for an object in a slot cell (a
+    /// RegExp, Map, Date or any other object without a record) whose exact shape is `shape`:
+    /// one owner lookup; `false` leaves any other value to the caller unchanged.
+    ///
+    /// # Safety
+    /// `shape` is a shape outside dictionary storage holding a property at `slot`.
+    #[inline(always)]
+    pub(crate) unsafe fn cell_property_set_exact(
+        &mut self,
+        object: Value,
+        shape: u32,
+        slot: usize,
+        value: Value,
+        layout: PropertyStoreLayout,
+    ) -> bool {
+        let Some(HeapReference::LegacySlot(index)) = object.heap_reference() else {
+            return false;
+        };
+        let index = index as usize;
+        let Self {
+            slots, properties, ..
+        } = &mut *self;
+        let Some(data) = slots
+            .get_mut(index)
+            .and_then(|slot| slot.cell.as_mut())
+            .and_then(Cell::object_mut)
+        else {
+            return false;
+        };
+        if data.exact_shape() != shape {
+            // Carries the exotic bit: a match proves it ordinary.
+            return false;
+        }
+        let stored = store_exact_slot(data, properties, slot, value, layout);
+        self.settle_widened();
+        if stored && value.heap_index().is_some() {
+            self.remember(index);
+        }
+        stored
+    }
+
+    /// Appends `value` as the next property of `object`, which moves to `shape`, whose
+    /// storage length is one more than the object's: inline while the values fit, otherwise
+    /// in the arena, into which the add that outgrows the inline values moves them. One owner
+    /// lookup, which passes the write barrier only for a stored reference; the arena borrow
+    /// is disjoint from the owner.
+    #[inline(always)]
+    pub fn property_add(&mut self, object: Value, value: Value, shape: u32) {
+        let _slot = if let Some(record_id) = object.direct_object_index() {
+            let Self {
+                object_records,
+                properties,
+                ..
+            } = &mut *self;
+            // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
+            let data = unsafe { object_records.get_live_mut_storing(record_id, value, properties) };
+            let slot = properties.len(data.properties());
+            append_property(data, properties, slot, value, shape, 0);
+            slot
+        } else {
+            let (data, properties) = self
+                .object_and_arena_mut(object)
+                .expect("property owner is an object");
+            let slot = properties.len(data.properties());
+            append_property(data, properties, slot, value, shape, 0);
+            slot
+        };
+        self.settle_widened();
+        #[cfg(feature = "profile-memory")]
+        self.note_object_slots(object, _slot + 1);
+    }
+
+    /// `property_add` to a direct object's record at `slot`, which the caller proved its
+    /// storage length (a cached add's recorded slot), without deriving it again.
+    #[inline(always)]
+    pub(crate) fn record_property_add_at(
+        &mut self,
+        object: Value,
+        slot: usize,
+        value: Value,
+        shape: u32,
+    ) {
+        self.record_property_add_wanting(object, slot, value, shape, 0);
+    }
+
+    /// `record_property_add_at` whose move, if the add makes one, takes the run capacity `want`
+    /// (`ValueArena::grow`); zero takes the next class.
+    #[inline(always)]
+    pub(super) fn record_property_add_wanting(
+        &mut self,
+        object: Value,
+        slot: usize,
+        value: Value,
+        shape: u32,
+        want: usize,
+    ) {
+        let Some(record_id) = object.direct_object_index() else {
+            return self.property_add(object, value, shape);
+        };
+        let Self {
+            object_records,
+            properties,
+            ..
+        } = &mut *self;
+        // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
+        let data = unsafe { object_records.get_live_mut_storing(record_id, value, properties) };
+        debug_assert_eq!(slot, properties.len(data.properties()));
+        append_property(data, properties, slot, value, shape, want);
+        self.settle_widened();
+        #[cfg(feature = "profile-memory")]
+        self.note_object_slots(object, slot + 1);
+    }
+
+    /// `record_property_add_at` out of line, for an add whose storage moves or whose store
+    /// the write barrier logs, so a caller's plain appends keep their code call-free. `want` is
+    /// the arena capacity the moved run reserves (`Vm::predicted_run_capacity`): the run takes
+    /// the size the shape tree predicts for the object instead of only the next class, so an
+    /// object that grows by several properties moves once rather than at each class.
+    #[inline(never)]
+    pub(crate) fn record_property_add_moving(
+        &mut self,
+        object: Value,
+        slot: usize,
+        value: Value,
+        shape: u32,
+        want: usize,
+    ) {
+        self.record_property_add_wanting(object, slot, value, shape, want);
+    }
+
+    /// `record_property_add_at` of an add the record admits as a plain append
+    /// (`Object::admits_plain_append`): the store into storage that does not move. A store
+    /// the write barrier would log is left to the caller (`false`, nothing changed), as for
+    /// `record_property_set_flat`, so this one makes no call.
+    #[inline(always)]
+    pub(crate) fn record_property_append_plain(
+        &mut self,
+        record_id: u32,
+        slot: usize,
+        value: Value,
+        shape: u32,
+    ) -> bool {
+        if self.object_records.store_logs(record_id, value) {
+            return false;
+        }
+        let Self {
+            object_records,
+            properties,
+            ..
+        } = &mut *self;
+        // SAFETY: the caller read the record from a direct-object Value; `&mut self` is
+        // exclusive, and the barrier logs nothing for this store.
+        let data = unsafe { object_records.get_live_mut_unbarriered(record_id) };
+        data.append_plain(properties, slot, value, shape);
+        self.settle_widened();
+        #[cfg(feature = "profile-memory")]
+        self.note_object_slots(Value::direct_object(record_id), slot + 1);
+        true
+    }
+
+}
+

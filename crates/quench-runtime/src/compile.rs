@@ -1874,8 +1874,6 @@ impl<'a> Compiler<'a> {
             return self.compile_plain_function(function, context);
         };
         let names = self.admit_body_declarations(&mut reparsed.declared);
-        #[cfg(test)]
-        REPARSED_BODIES.with(|count| count.set(count.get() + 1));
         let again = reparsed.function().expect("checked above");
         self.with_type_names(names, |this| this.compile_plain_function(again, context))
     }
@@ -1889,6 +1887,8 @@ impl<'a> Compiler<'a> {
     ) -> Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>> {
         let names = declared.type_names.clone();
         self.declared_types.append(std::mem::take(declared));
+        #[cfg(test)]
+        REPARSED_BODIES.with(|count| count.set(count.get() + 1));
         names
     }
 

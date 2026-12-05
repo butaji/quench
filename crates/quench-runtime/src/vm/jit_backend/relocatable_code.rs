@@ -1,7 +1,7 @@
 //! Machine code with relocations: a function compiled with every run-time address a symbol,
 //! linked by patching. Ahead-of-time images (`aot_image`) and lane regions
 //! (`compiled::lane_region::relocs`) both link through `apply_relocation`.
-use cranelift_codegen::{CompiledCode, RelocTarget, binemit::Reloc, ir};
+use cranelift_codegen::{CompiledCode, MachReloc, RelocTarget, binemit::Reloc, ir};
 
 /// AArch64 `b imm26`: the 26-bit word offset of a branch, which `arm64_call_reaches` checks
 /// (the patch itself is `quench_bjit::patch::patch_branch`).
@@ -76,39 +76,15 @@ impl RelocatableCode {
         compiled: &CompiledCode,
         function: &ir::Function,
     ) -> Result<Self, String> {
-        let names = function.params.user_named_funcs();
-        let mut relocations = Vec::with_capacity(compiled.buffer.relocs().len());
-        for relocation in compiled.buffer.relocs() {
-            let RelocTarget::ExternalName(ir::ExternalName::User(name)) = &relocation.target else {
-                return Err(format!(
-                    "relocation {:#x} targets no user symbol ({:?})",
-                    relocation.offset, relocation.target
-                ));
-            };
-            let name = names.get(*name).ok_or_else(|| {
-                format!(
-                    "relocation {:#x} names a symbol the function does not hold",
-                    relocation.offset
-                )
-            })?;
-            if !patchable(relocation.kind) {
-                return Err(format!(
-                    "relocation {:#x} names {:?}, which an image cannot patch",
-                    relocation.offset, relocation.kind
-                ));
-            }
-            relocations.push(Relocation {
-                offset: usize::try_from(relocation.offset)
-                    .map_err(|_| format!("relocation {:#x} is out of range", relocation.offset))?,
-                kind: relocation.kind,
-                namespace: name.namespace,
-                key: name.index,
-                addend: relocation.addend,
-            });
-        }
+        let relocations = compiled
+            .buffer
+            .relocs()
+            .iter()
+            .map(|relocation| image_relocation(relocation, function))
+            .collect::<Result<Box<[Relocation]>, String>>()?;
         Ok(Self {
             code: compiled.code_buffer().into(),
-            relocations: relocations.into_boxed_slice(),
+            relocations,
         })
     }
 
@@ -163,6 +139,40 @@ impl RelocatableCode {
     }
 }
 
+/// The relocation `relocation` of `function`'s compiled code, as an image carries it.
+fn image_relocation(relocation: &MachReloc, function: &ir::Function) -> Result<Relocation, String> {
+    let RelocTarget::ExternalName(ir::ExternalName::User(name)) = &relocation.target else {
+        return Err(format!(
+            "relocation {:#x} targets no user symbol ({:?})",
+            relocation.offset, relocation.target
+        ));
+    };
+    let name = function
+        .params
+        .user_named_funcs()
+        .get(*name)
+        .ok_or_else(|| {
+            format!(
+                "relocation {:#x} names a symbol the function does not hold",
+                relocation.offset
+            )
+        })?;
+    if !patchable(relocation.kind) {
+        return Err(format!(
+            "relocation {:#x} names {:?}, which an image cannot patch",
+            relocation.offset, relocation.kind
+        ));
+    }
+    Ok(Relocation {
+        offset: usize::try_from(relocation.offset)
+            .map_err(|_| format!("relocation {:#x} is out of range", relocation.offset))?,
+        kind: relocation.kind,
+        namespace: name.namespace,
+        key: name.index,
+        addend: relocation.addend,
+    })
+}
+
 /// Whether an `Arm64Call` at `from` reaches `to` directly: an aligned displacement inside the
 /// branch's signed immediate, which a 16-byte veneer stands in for beyond it.
 pub(crate) fn arm64_call_reaches(from: u64, to: u64) -> bool {
@@ -192,76 +202,84 @@ pub(in crate::vm) fn apply_relocation(
     let bytes = code
         .get_mut(offset..)
         .ok_or("relocation is outside its code")?;
+    let target = value.wrapping_add(addend as u64);
     match kind {
-        Reloc::Abs8 => {
-            let word = value.wrapping_add(addend as u64).to_le_bytes();
-            bytes
-                .get_mut(..word.len())
-                .ok_or("relocation is outside its code")?
-                .copy_from_slice(&word);
-        }
-        Reloc::Abs4 => {
-            let word = u32::try_from(value.wrapping_add(addend as u64))
+        Reloc::Abs8 => write_field(bytes, &target.to_le_bytes()),
+        Reloc::Abs4 => write_field(
+            bytes,
+            &u32::try_from(target)
                 .map_err(|_| "relocation is out of 32-bit range")?
-                .to_le_bytes();
-            bytes
-                .get_mut(..word.len())
-                .ok_or("relocation is outside its code")?
-                .copy_from_slice(&word);
-        }
-        Reloc::X86PCRel4 | Reloc::X86CallPCRel4 | Reloc::X86CallPLTRel4 => {
-            let displacement = i32::try_from(relative()?)
+                .to_le_bytes(),
+        ),
+        Reloc::X86PCRel4 | Reloc::X86CallPCRel4 | Reloc::X86CallPLTRel4 => write_field(
+            bytes,
+            &i32::try_from(relative()?)
                 .map_err(|_| "relocation is out of rel32 range")?
-                .to_le_bytes();
-            bytes
-                .get_mut(..displacement.len())
-                .ok_or("relocation is outside its code")?
-                .copy_from_slice(&displacement);
-        }
-        Reloc::Arm64Call => {
-            // A `bl imm26`, patched as the stencils' branches are (`quench_bjit::patch_branch`).
-            let field = bytes
-                .get_mut(..quench_bjit::patch::INSN_BYTES)
-                .ok_or("relocation is outside its code")?;
-            let word = u32::from_le_bytes((&*field).try_into().expect("four-byte instruction"));
-            let patched =
-                quench_bjit::patch::patch_branch(word, quench_bjit::BRANCH26, relative()?)
-                    .map_err(|_| "relocation is out of branch range")?;
-            field.copy_from_slice(&patched.to_le_bytes());
-        }
-        Reloc::Aarch64AdrPrelPgHi21 => {
-            let target = value.wrapping_add(addend as u64);
-            let page = |address: u64| (address >> ARM64_PAGE_BITS) as i64;
-            let imm = page(target).wrapping_sub(page(site));
-            let limit = 1_i64 << (ARM64_ADRP_IMM_BITS - 1);
-            if !(-limit..limit).contains(&imm) {
-                return Err("relocation is out of page range".into());
-            }
-            let field = bytes
-                .get_mut(..ARM64_INSTRUCTION_BYTES)
-                .ok_or("relocation is outside its code")?;
-            let word = u32::from_le_bytes((&*field).try_into().expect("four-byte instruction"));
-            let immlo = (imm as u32 & ((1 << ARM64_ADRP_IMMLO_BITS) - 1)) << ARM64_ADRP_IMMLO_SHIFT;
-            let immhi = ((imm as u32 >> ARM64_ADRP_IMMLO_BITS)
-                & ((1 << ARM64_ADRP_IMMHI_BITS) - 1))
-                << ARM64_ADRP_IMMHI_SHIFT;
-            field.copy_from_slice(&((word & ARM64_ADRP_FIXED_MASK) | immlo | immhi).to_le_bytes());
-        }
-        Reloc::Aarch64AddAbsLo12Nc => {
-            let target = value.wrapping_add(addend as u64);
-            let field = bytes
-                .get_mut(..ARM64_INSTRUCTION_BYTES)
-                .ok_or("relocation is outside its code")?;
-            let word = u32::from_le_bytes((&*field).try_into().expect("four-byte instruction"));
-            if word & ARM64_ADD_OPCODE_MASK != ARM64_ADD_OPCODE {
-                return Err("a page-offset relocation fills an add immediate".into());
-            }
-            let imm12 = (target & ARM64_PAGE_MASK) as u32;
-            field.copy_from_slice(
-                &((word & !ARM64_ADD_IMM12_MASK) | (imm12 << ARM64_ADD_IMM12_SHIFT)).to_le_bytes(),
-            );
-        }
-        _ => return Err("relocation kind is not patchable".into()),
+                .to_le_bytes(),
+        ),
+        Reloc::Arm64Call => patch_arm64_call(bytes, relative),
+        Reloc::Aarch64AdrPrelPgHi21 => patch_arm64_adrp(bytes, target, site),
+        Reloc::Aarch64AddAbsLo12Nc => patch_arm64_add_low12(bytes, target),
+        _ => Err("relocation kind is not patchable".into()),
     }
+}
+
+/// Overwrites the start of `bytes`, the field a relocation fills, with `word`.
+fn write_field(bytes: &mut [u8], word: &[u8]) -> Result<(), String> {
+    bytes
+        .get_mut(..word.len())
+        .ok_or("relocation is outside its code")?
+        .copy_from_slice(word);
+    Ok(())
+}
+
+/// Patches the `bl` at the start of `bytes` to branch `relative()` bytes on, as the stencils' branches are
+/// (`quench_bjit::patch::patch_branch`).
+fn patch_arm64_call(
+    bytes: &mut [u8],
+    relative: impl FnOnce() -> Result<i64, String>,
+) -> Result<(), String> {
+    let field = bytes
+        .get_mut(..quench_bjit::patch::INSN_BYTES)
+        .ok_or("relocation is outside its code")?;
+    let word = u32::from_le_bytes((&*field).try_into().expect("four-byte instruction"));
+    let patched = quench_bjit::patch::patch_branch(word, quench_bjit::BRANCH26, relative()?)
+        .map_err(|_| "relocation is out of branch range")?;
+    field.copy_from_slice(&patched.to_le_bytes());
+    Ok(())
+}
+
+/// Patches the `adrp` at the start of `bytes` to address the page of `target` from the page of `site`.
+fn patch_arm64_adrp(bytes: &mut [u8], target: u64, site: u64) -> Result<(), String> {
+    let page = |address: u64| (address >> ARM64_PAGE_BITS) as i64;
+    let imm = page(target).wrapping_sub(page(site));
+    let limit = 1_i64 << (ARM64_ADRP_IMM_BITS - 1);
+    if !(-limit..limit).contains(&imm) {
+        return Err("relocation is out of page range".into());
+    }
+    let field = bytes
+        .get_mut(..ARM64_INSTRUCTION_BYTES)
+        .ok_or("relocation is outside its code")?;
+    let word = u32::from_le_bytes((&*field).try_into().expect("four-byte instruction"));
+    let immlo = (imm as u32 & ((1 << ARM64_ADRP_IMMLO_BITS) - 1)) << ARM64_ADRP_IMMLO_SHIFT;
+    let immhi = ((imm as u32 >> ARM64_ADRP_IMMLO_BITS) & ((1 << ARM64_ADRP_IMMHI_BITS) - 1))
+        << ARM64_ADRP_IMMHI_SHIFT;
+    field.copy_from_slice(&((word & ARM64_ADRP_FIXED_MASK) | immlo | immhi).to_le_bytes());
+    Ok(())
+}
+
+/// Patches the `add` at the start of `bytes` with the page offset of `target`.
+fn patch_arm64_add_low12(bytes: &mut [u8], target: u64) -> Result<(), String> {
+    let field = bytes
+        .get_mut(..ARM64_INSTRUCTION_BYTES)
+        .ok_or("relocation is outside its code")?;
+    let word = u32::from_le_bytes((&*field).try_into().expect("four-byte instruction"));
+    if word & ARM64_ADD_OPCODE_MASK != ARM64_ADD_OPCODE {
+        return Err("a page-offset relocation fills an add immediate".into());
+    }
+    let imm12 = (target & ARM64_PAGE_MASK) as u32;
+    field.copy_from_slice(
+        &((word & !ARM64_ADD_IMM12_MASK) | (imm12 << ARM64_ADD_IMM12_SHIFT)).to_le_bytes(),
+    );
     Ok(())
 }

@@ -194,9 +194,15 @@ impl Vm {
             &mut executing,
             true,
         );
-        if let Some(outcome) =
-            self.lane_stop_outcome(p, frame, cursor, pc, running, &executing, pending_calls.as_slice())
-        {
+        if let Some(outcome) = self.lane_stop_outcome(
+            p,
+            frame,
+            cursor,
+            pc,
+            running,
+            &executing,
+            pending_calls.as_slice(),
+        ) {
             return Ok(outcome);
         }
         self.frames[running].pc = pc;

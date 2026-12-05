@@ -44,34 +44,15 @@ impl Vm {
             });
         let host = &mut *self.host;
         crate::Engine::static_module_analysis_with(source, name, module.typescript, |analyze| {
-            // Derive the loader's memoized view from its admitted compiler result.
             if let Some(program) = program {
-                return crate::compile::StaticModuleAnalysis {
-                    early_error: None,
-                    plan: Some(crate::compile::StaticModulePlan {
-                        link_plan: program.module_link_plan.clone(),
-                        requests: program.module_requests.clone(),
-                        has_top_level_await: program.function(0).is_async,
-                    }),
-                };
+                return admitted_static_module_analysis(&program);
             }
             let parts = [
                 STATIC_MODULE_ANALYSIS_GOAL,
                 module.compilation_goal(),
                 source,
             ];
-            if let Some(analysis) = host.kept_compiled_program(name, &parts).and_then(|bytes| {
-                crate::bytecode::decode_static_module_analysis((*bytes).as_ref()).ok()
-            }) {
-                return analysis;
-            }
-            let analysis = analyze();
-            host.keep_compiled_program(
-                name,
-                &parts,
-                &crate::bytecode::encode_static_module_analysis(&analysis),
-            );
-            analysis
+            host_compiled_static_module_analysis(host, name, &parts, analyze)
         })
     }
 

@@ -58,27 +58,13 @@ impl Vm {
             return self.store_resolved_global(p, atom, value, strict);
         }
         if object == UNRESOLVABLE_NAME_REFERENCE {
-            return if strict {
-                Err(self.name_not_defined(p, atom))
-            } else {
-                self.set_property_with_program_mode(p, self.realm.globals, atom, value, false)
-            };
+            return self.store_unresolvable_name(p, atom, value, strict);
         }
         if object == GLOBAL_LEXICAL_NAME_REFERENCE {
             return self.store_global_lexical_assignment(p, atom, value);
         }
         if let Some((environment, slot, kind)) = self.binding_reference(object) {
-            self.load_environment_binding(p, environment, slot)?;
-            if !self.check_named_binding_assignment(p, kind, strict)? {
-                return Ok(());
-            }
-            return self.store_environment_binding(
-                p,
-                VarOwner::Frame(self.frames.len() - 1),
-                environment,
-                slot,
-                value,
-            );
+            return self.store_referenced_binding(p, environment, slot, kind, value, strict);
         }
         if let Some(stored) = self.store_dynamic_scope_name(p, object, atom, value, strict) {
             return stored;
@@ -91,6 +77,46 @@ impl Vm {
             return self.store_object_environment_name(p, object, key, atom, value, strict);
         }
         self.store_global_name(p, object, key, atom, value, strict)
+    }
+
+    /// A store to a name no scope declares: a ReferenceError in strict code, else a sloppy
+    /// property of the global object.
+    fn store_unresolvable_name(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
+        if strict {
+            Err(self.name_not_defined(p, atom))
+        } else {
+            self.set_property_with_program_mode(p, self.realm.globals, atom, value, false)
+        }
+    }
+
+    /// A store to the environment binding a binding reference names: its initialization is checked
+    /// (`check_named_binding_assignment`) after its current value loads.
+    fn store_referenced_binding(
+        &mut self,
+        p: &ResidualProgram,
+        environment: Value,
+        slot: u16,
+        kind: crate::bytecode::LexicalBindingKind,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
+        self.load_environment_binding(p, environment, slot)?;
+        if !self.check_named_binding_assignment(p, kind, strict)? {
+            return Ok(());
+        }
+        self.store_environment_binding(
+            p,
+            VarOwner::Frame(self.frames.len() - 1),
+            environment,
+            slot,
+            value,
+        )
     }
 
     pub(super) fn store_environment_binding(
