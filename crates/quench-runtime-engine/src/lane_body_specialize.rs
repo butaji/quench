@@ -1,11 +1,14 @@
 //! A lane body's specialization at its function's entries and loops (`specialize_lane_body`):
 //! the attempt a view makes at its body, and the state each attempt leaves (`body_after`).
 
-use super::*;
 use super::super::Handler;
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::tier_policy::RECURRENT_ENTRIES;
+
+/// A specialization attempt's outcome, with the entries, recompiles and leaves the body carries on with.
+type BodyAttempt = (crate::compiled::LaneBodyOutcome, u32, u8, LaneLeaves);
 
 /// Whether the mode compiles function bodies at all (Cranelift's tiers or `--b-jit`'s stencils): `--no-jit` compiles none.
 fn mode_compiles_bodies() -> bool {
@@ -107,82 +110,11 @@ impl LaneView {
         if awaits_look(body) {
             return true;
         }
-        let (outcome, entries, recompiles, stuck) =
-            match std::mem::replace(body, LaneBody::Declined) {
-                // A looping caller's trips ask for the attempt at once: its entries may not advance (a single call).
-                LaneBody::Unspecialized {
-                    entries,
-                    recompiles,
-                    stuck,
-                } if looped
-                    || self.attempts_at(entries.saturating_add(1))
-                    || self.recurrent(entries.saturating_add(1)) =>
-                {
-                    if !self.affords_compile() {
-                        *body = LaneBody::Unspecialized {
-                            entries,
-                            recompiles,
-                            stuck,
-                        };
-                        return false;
-                    }
-                    crate::compiled::base_region::count(
-                        crate::compiled::base_region::Event::BodyCompile,
-                    );
-                    if !self.attempts_at(entries.saturating_add(1)) {
-                        crate::compiled::base_region::count(
-                            crate::compiled::base_region::Event::BodyRecurrent,
-                        );
-                    }
-                    // A predecessor's few leaves are the specialization's feedback (`stuck`). Every attempt is priced on its entries
-                    // and loop work, a recurrent or looping one too: unpriced, setup functions compiled 8k-30k IR for nothing (TOD-2194).
-                    let generic: Vec<_> = stuck.exits().collect();
-                    (
-                        work(crate::compiled::LaneBodyWork::Start {
-                            generic: &generic,
-                            shrinks: self.tier().history.get().shrinks,
-                            observed: Some(entries.saturating_add(1)),
-                            looped: None,
-                            called: self.called_by_bodies(),
-                            caller: self,
-                        }),
-                        entries,
-                        recompiles,
-                        stuck,
-                    )
-                }
-                LaneBody::Unspecialized {
-                    entries,
-                    recompiles,
-                    stuck,
-                } => {
-                    let ticks = warm_ticks();
-                    if entries == 0 {
-                        self.tier().warm_since.set(ticks);
-                    }
-                    *body = LaneBody::Unspecialized {
-                        entries: entries.saturating_add(1),
-                        recompiles,
-                        stuck,
-                    };
-                    return true;
-                }
-                LaneBody::Compiling {
-                    pending,
-                    recompiles,
-                    stuck,
-                    ..
-                } => (
-                    work(crate::compiled::LaneBodyWork::Poll(pending)),
-                    0,
-                    recompiles,
-                    stuck,
-                ),
-                settled => {
-                    *body = settled;
-                    return !matches!(body, LaneBody::Declined);
-                }
-            };
+        let (outcome, entries, recompiles, stuck) = match self.take_body_attempt(body, looped, work)
+        {
+            Ok(attempt) => attempt,
+            Err(answer) => return answer,
+        };
         *body = self.body_after(
             outcome,
             quench_runtime::vm::tier_policy::body_tier_in_lane(),
@@ -193,10 +125,115 @@ impl LaneView {
         );
         // A state change moves the epoch; a body still warming (its entries counted) does not, so a refused loop backs off.
         if !matches!(body, LaneBody::Unspecialized { .. }) {
-            let epochs = &self.tier().body_epoch;
-            epochs.set(epochs.get().wrapping_add(1));
+            self.bump_body_epoch();
         }
         !matches!(body, LaneBody::Declined)
+    }
+
+    /// Takes the body out of the view for one specialization attempt: `Ok` with the attempt's
+    /// outcome and the state it carries over, or `Err` with the answer the view gives where
+    /// no compile work runs. A body that stays as it was is put back.
+    fn take_body_attempt(
+        &self,
+        body: &mut LaneBody,
+        looped: bool,
+        work: impl FnOnce(crate::compiled::LaneBodyWork) -> crate::compiled::LaneBodyOutcome,
+    ) -> Result<BodyAttempt, bool> {
+        match std::mem::replace(body, LaneBody::Declined) {
+            LaneBody::Unspecialized {
+                entries,
+                recompiles,
+                stuck,
+            } if self.attempt_due(looped, entries) => {
+                self.compile_attempt(body, entries, recompiles, stuck, work)
+            }
+            LaneBody::Unspecialized {
+                entries,
+                recompiles,
+                stuck,
+            } => {
+                self.warm_entry(body, entries, recompiles, stuck);
+                Err(true)
+            }
+            LaneBody::Compiling {
+                pending,
+                recompiles,
+                stuck,
+                ..
+            } => Ok((
+                work(crate::compiled::LaneBodyWork::Poll(pending)),
+                0,
+                recompiles,
+                stuck,
+            )),
+            settled => {
+                *body = settled;
+                Err(!matches!(body, LaneBody::Declined))
+            }
+        }
+    }
+
+    /// Counts an entry of a body still warming: its first entry starts the warm-up clock.
+    fn warm_entry(&self, body: &mut LaneBody, entries: u32, recompiles: u8, stuck: LaneLeaves) {
+        let ticks = warm_ticks();
+        if entries == 0 {
+            self.tier().warm_since.set(ticks);
+        }
+        *body = LaneBody::Unspecialized {
+            entries: entries.saturating_add(1),
+            recompiles,
+            stuck,
+        };
+    }
+
+    /// Whether an unspecialized body with `entries` is due its attempt: a looping caller asks
+    /// at once, and otherwise at the entry counts the view weighs (`attempts_at`, `recurrent`).
+    fn attempt_due(&self, looped: bool, entries: u32) -> bool {
+        looped
+            || self.attempts_at(entries.saturating_add(1))
+            || self.recurrent(entries.saturating_add(1))
+    }
+
+    /// The compile attempt of a body that is due one: its work's outcome, or `Err(false)` with
+    /// the body kept as it was when the mode cannot afford a compile now.
+    fn compile_attempt(
+        &self,
+        body: &mut LaneBody,
+        entries: u32,
+        recompiles: u8,
+        stuck: LaneLeaves,
+        work: impl FnOnce(crate::compiled::LaneBodyWork) -> crate::compiled::LaneBodyOutcome,
+    ) -> Result<BodyAttempt, bool> {
+        if !self.affords_compile() {
+            *body = LaneBody::Unspecialized {
+                entries,
+                recompiles,
+                stuck,
+            };
+            return Err(false);
+        }
+        crate::compiled::base_region::count(crate::compiled::base_region::Event::BodyCompile);
+        if !self.attempts_at(entries.saturating_add(1)) {
+            crate::compiled::base_region::count(crate::compiled::base_region::Event::BodyRecurrent);
+        }
+        // A predecessor's few leaves are the specialization's feedback (`stuck`). Every attempt is priced on its entries
+        // and loop work, a recurrent or looping one too: unpriced, setup functions compiled 8k-30k IR for nothing (TOD-2194).
+        let generic: Vec<_> = stuck.exits().collect();
+        let outcome = work(crate::compiled::LaneBodyWork::Start {
+            generic: &generic,
+            shrinks: self.tier().history.get().shrinks,
+            observed: Some(entries.saturating_add(1)),
+            looped: None,
+            called: self.called_by_bodies(),
+            caller: self,
+        });
+        Ok((outcome, entries, recompiles, stuck))
+    }
+
+    /// Moves the body epoch on: a state change that the view's attempts depend on.
+    fn bump_body_epoch(&self) {
+        let epochs = &self.tier().body_epoch;
+        epochs.set(epochs.get().wrapping_add(1));
     }
 
     /// The body of a function of a program with a loaded AOT image: `install` takes it from the
@@ -222,31 +259,43 @@ impl LaneView {
         match std::mem::replace(body, LaneBody::Declined) {
             LaneBody::Unspecialized {
                 recompiles, stuck, ..
-            } => {
-                let outcome = install().map_or(
-                    crate::compiled::LaneBodyOutcome::Declined,
-                    crate::compiled::LaneBodyOutcome::Published,
-                );
-                let published = matches!(outcome, crate::compiled::LaneBodyOutcome::Published(_));
-                *body = self.body_after(
-                    outcome,
-                    quench_runtime::jit_mode::Tier::Ahead,
-                    entry,
-                    0,
-                    recompiles,
-                    stuck,
-                );
-                // Priced as a quick body only where the mode can compile the optimizing one: under `--no-jit` an image
-                // body is the last body, and a due respecialization would only retire it to the interpreter.
-                if published && mode_compiles_bodies() {
-                    self.note_compile_level(true, quick_ir);
-                }
-                let epochs = &self.tier().body_epoch;
-                epochs.set(epochs.get().wrapping_add(1));
-            }
+            } => self.installed_ahead_body(body, install, entry, quick_ir, recompiles, stuck),
             settled => *body = settled,
         }
         !matches!(body, LaneBody::Declined)
+    }
+
+    /// The state an unspecialized view takes from its image's body, once `install` has run.
+    /// Priced as a quick body only where the mode can compile the optimizing one: under `--no-jit` an image
+    /// body is the last body, and a due respecialization would only retire it to the interpreter.
+    fn installed_ahead_body(
+        &self,
+        body: &mut LaneBody,
+        install: impl FnOnce() -> Option<
+            std::rc::Rc<quench_runtime::vm::engine_types::PublishedLaneMethod>,
+        >,
+        entry: Handler,
+        quick_ir: usize,
+        recompiles: u8,
+        stuck: LaneLeaves,
+    ) {
+        let outcome = install().map_or(
+            crate::compiled::LaneBodyOutcome::Declined,
+            crate::compiled::LaneBodyOutcome::Published,
+        );
+        let published = matches!(outcome, crate::compiled::LaneBodyOutcome::Published(_));
+        *body = self.body_after(
+            outcome,
+            quench_runtime::jit_mode::Tier::Ahead,
+            entry,
+            0,
+            recompiles,
+            stuck,
+        );
+        if published && mode_compiles_bodies() {
+            self.note_compile_level(true, quick_ir);
+        }
+        self.bump_body_epoch();
     }
 
     /// The body a view's compile work came to (`LaneBodyOutcome`) makes of it; a compile in
@@ -266,17 +315,15 @@ impl LaneView {
                 self.respecialize_callers();
                 self.specialized(entry, published, tier, recompiles, stuck)
             }
-            crate::compiled::LaneBodyOutcome::Deferred => LaneBody::Unspecialized {
-                entries: entries.saturating_add(1),
-                recompiles,
-                stuck,
-            },
-            // A b-jit body serves it better: the entry stitches that body (`Vm::base_body_work`), and the u-jit body waits.
-            crate::compiled::LaneBodyOutcome::Base => LaneBody::Unspecialized {
-                entries: entries.saturating_add(1),
-                recompiles,
-                stuck,
-            },
+            // A deferred body waits for its callees' bodies; a b-jit body serves a base one better
+            // (the entry stitches that body, `Vm::base_body_work`), and the u-jit body waits.
+            crate::compiled::LaneBodyOutcome::Deferred | crate::compiled::LaneBodyOutcome::Base => {
+                LaneBody::Unspecialized {
+                    entries: entries.saturating_add(1),
+                    recompiles,
+                    stuck,
+                }
+            }
             crate::compiled::LaneBodyOutcome::Short => {
                 self.tier().history.set(LaneBodyHistory {
                     short: true,
@@ -284,17 +331,21 @@ impl LaneView {
                 });
                 LaneBody::Declined
             }
-            crate::compiled::LaneBodyOutcome::Declined => {
-                if self.tier().history.get().lifetimes > 0 {
-                    crate::dispatch_fast::lane_body_stats::decline("dropped bodies");
-                }
-                self.tier()
-                    .body_stats
-                    .declined
-                    .set(crate::dispatch_fast::lane_body_stats::take_decline());
-                LaneBody::Declined
-            }
+            crate::compiled::LaneBodyOutcome::Declined => self.declined_compile(),
         }
+    }
+
+    /// A compile the view declined: counted as dropped bodies when it had lifetimes, and its
+    /// decline reason taken into the view's stats.
+    fn declined_compile(&self) -> LaneBody {
+        if self.tier().history.get().lifetimes > 0 {
+            crate::dispatch_fast::lane_body_stats::decline("dropped bodies");
+        }
+        self.tier()
+            .body_stats
+            .declined
+            .set(crate::dispatch_fast::lane_body_stats::take_decline());
+        LaneBody::Declined
     }
 
     /// `specialize_lane_body` at once, past the warm-up: a hot loop's backward jump has run

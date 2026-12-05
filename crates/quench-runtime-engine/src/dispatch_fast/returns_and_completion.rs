@@ -210,10 +210,8 @@ fn chain_outer_frame(stack: &LaneStack) -> Option<(ActivationView, u16, usize)> 
     }
 }
 
-/// Complete the innermost lane activation with `value`, which the record at `ip` of that activation returns, as a
-/// return from it does: its caller resumes after the call with the value in the call's result register, or, for a
-/// call that returns its callee's completion, completes in turn. `None` when no activation runs: the running
-/// function is a VM frame.
+/// Completes the innermost lane activation with `value`, which its record at `ip` returns: its caller resumes after
+/// the call, or completes in turn for a returning call. `None` when no activation runs: the running function is a VM frame.
 #[inline(always)]
 pub(super) fn complete_activation_in_lane(
     cx: *mut LaneContext,
@@ -224,17 +222,12 @@ pub(super) fn complete_activation_in_lane(
         return Some(resumed);
     }
     let vm = unsafe { vm(cx) };
-    // The innermost's completion read where it is: a header with its side record or a record.
     let top = vm.lane_stack.top_frame()?;
     let completion = top.completion();
-    if let Some(resumed) = innermost_exit(cx, vm, ip, &top, completion, value) {
-        return Some(resumed);
-    }
-    let mut then = match settling_then(vm, ip, value, completion) {
+    let mut then = match innermost_then(cx, vm, ip, &top, completion, value) {
         Ok(then) => then,
         Err(resumed) => return Some(resumed),
     };
-    // Each frame popped where it is (`ActivationView`): a header's pop builds no record.
     let mut frame = vm.lane_stack.pop_activation()?;
     loop {
         let (caller_memory, this) = restore_caller_in_lane(cx, &frame);

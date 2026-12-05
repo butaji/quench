@@ -1,5 +1,6 @@
 //! dispatch_fast: the window closures a lane makes over its running environment (`window_closure_into`).
 use super::*;
+use crate::dispatch_fast::lane_frames::ActivationView;
 
 /// `ScopeReads::closure` of a window whose names do not resolve through its scope
 /// (`FLAG_WINDOW_CLOSURE`): the closure over the running environment, as `window_closure_value_in_lane` makes it.
@@ -38,33 +39,13 @@ pub(in crate::dispatch_fast) fn window_closure_value_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let parent = unsafe { (*cx).registers }.env();
-    // A module's hoisted declaration is its instance's closure, which the interpreter returns.
-    if owner == quench_runtime::vm::ROOT_FUNCTION_ID
-        && vm.is_module_function(unsafe { (*cx).program }, function)
-    {
-        return None;
-    }
-    // A closure that reads nothing of its environment takes none, so the window is not made.
-    if code.closure_takes_no_environment(function) {
-        let value = closure_in_lane(vm, code, function, Value::NULL);
-        note_allocation(vm);
+    if let Some(value) = unwindowed_closure(vm, cx, code, function, owner) {
         return value;
     }
     // SAFETY: the running environment activation's window, whose function is the
     // innermost activation's and whose environment's parent is the context's.
-    let window = |vm: &mut Vm| unsafe {
-        let bindings = activation.take_record_bindings();
-        window_environment(
-            vm,
-            code,
-            r.0.add(usize::from(registers)),
-            owner,
-            parent,
-            (*cx).program,
-            r.this(),
-            Some(bindings),
-        )
-    };
+    let window =
+        |vm: &mut Vm| unsafe { activation_window(vm, cx, r, registers, activation, code, parent) };
     let value = match vm.closure_template_in_lane(function) {
         // A recorded closure is made from its template once: over another environment where
         // it reads nothing of this activation's (`Vm::maker_free_environment`), so the
@@ -87,4 +68,59 @@ pub(in crate::dispatch_fast) fn window_closure_value_in_lane(
     };
     note_allocation(vm);
     value
+}
+
+/// The closure of `function` that makes no window, `Some` of its value: none for a module's hoisted
+/// declaration, which the interpreter returns, and the closure over no environment for a function that
+/// reads nothing of its environment. `None` for any closure that takes its window.
+fn unwindowed_closure(
+    vm: &mut Vm,
+    cx: *mut LaneContext,
+    code: &ResidualProgram,
+    function: u32,
+    owner: u32,
+) -> Option<Option<Value>> {
+    // A module's hoisted declaration is its instance's closure, which the interpreter returns.
+    if owner == quench_runtime::vm::ROOT_FUNCTION_ID
+        && vm.is_module_function(unsafe { (*cx).program }, function)
+    {
+        return Some(None);
+    }
+    // A closure that reads nothing of its environment takes none, so the window is not made.
+    if !code.closure_takes_no_environment(function) {
+        return None;
+    }
+    let value = closure_in_lane(vm, code, function, Value::NULL);
+    note_allocation(vm);
+    Some(value)
+}
+
+/// The window of the running environment activation `activation`, whose window starts `registers` into the
+/// register file `r`, over the environment `parent` (`window_environment`).
+///
+/// # Safety
+/// `cx` is the running lane's context and `r` its register file, which the activation's window lies in.
+unsafe fn activation_window(
+    vm: &mut Vm,
+    cx: *mut LaneContext,
+    r: Registers,
+    registers: u16,
+    activation: ActivationView,
+    code: &ResidualProgram,
+    parent: Value,
+) -> Value {
+    let owner = activation.function();
+    let bindings = activation.take_record_bindings();
+    unsafe {
+        window_environment(
+            vm,
+            code,
+            r.0.add(usize::from(registers)),
+            owner,
+            parent,
+            (*cx).program,
+            r.this(),
+            Some(bindings),
+        )
+    }
 }
