@@ -153,11 +153,22 @@ const fn class_of() -> [u8; SMALL_MOST / WORD_BYTES + 1] {
 /// read past its mark.
 #[inline(always)]
 pub(super) fn allocate(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
+    let (cell, unwritten) = allocate_unzeroed(bytes, collects, scanned);
+    // SAFETY: the cell's `unwritten` bytes are the caller's.
+    unsafe { clear(cell as usize, unwritten) };
+    cell
+}
+
+/// `allocate`'s memory, not zeroed: the cell and the bytes of it the caller must write before the marking reads it
+/// (a small class's whole cell; a large object's span starts zeroed, so none).
+#[inline(always)]
+pub(super) fn allocate_unzeroed(bytes: usize, collects: bool, scanned: bool) -> (*mut u8, usize) {
     // SAFETY: the run's one thread owns the heap.
     unsafe {
         let heap = &mut *core::ptr::addr_of_mut!(HEAP);
         let Some(class) = small_class(bytes, scanned) else {
-            return heap.large(((bytes + WORD_BYTES - 1) >> WORD_SHIFT) << WORD_SHIFT, collects, scanned);
+            let large = heap.large(((bytes + WORD_BYTES - 1) >> WORD_SHIFT) << WORD_SHIFT, collects, scanned);
+            return (large, 0);
         };
         let cursor = heap.cursor.as_mut_ptr().add(class);
         if *cursor >= *heap.end.as_ptr().add(class) {
@@ -165,8 +176,7 @@ pub(super) fn allocate(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
         }
         let cell = *cursor;
         *cursor = cell + class_bytes(class);
-        clear(cell, class_bytes(class));
-        cell as *mut u8
+        (cell as *mut u8, class_bytes(class))
     }
 }
 
