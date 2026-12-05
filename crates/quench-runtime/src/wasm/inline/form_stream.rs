@@ -25,10 +25,8 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         index: usize,
         budget: Option<usize>,
     ) -> Result<Form, Diagnostic> {
-        // The first pass reads the body as declared; each pass then derives the next form
-        // from the copies its round makes.
-        let (mut form, read) = self.declared_form(index)?;
-        let mut read = Some(read);
+        // The first pass reads the body as declared; each round then copies into its form.
+        let (mut form, mut read) = self.declared_form(index)?;
         for round in 0..rounds.max(1) {
             let mut pass = RoundPass {
                 index,
@@ -40,9 +38,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
                 copied: Copies::default(),
                 nesting: 0,
             };
-            let flow = self.stream(round, index, &form, &mut |operator| {
-                self.scan_operator(&mut pass, operator)
-            });
+            let flow = self.scan_round(&form, &mut pass);
             if let Some(read) = pass.read {
                 adopt_read(&mut form, read);
             }
@@ -54,9 +50,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             if !pass.applies || !(pass.copied.any || pass.copied.later) {
                 break;
             }
-            let later = pass.copied.later;
-            absorb_copies(&mut form, pass.copied);
-            if !later {
+            if !absorb_copies(&mut form, pass.copied) {
                 break;
             }
         }
@@ -89,7 +83,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
 
     /// The body at defined `index` as the frontend declared it, its declared locals and
     /// the read the first pass makes of it.
-    fn declared_form(&self, index: usize) -> Result<(Form, Read), Diagnostic> {
+    fn declared_form(&self, index: usize) -> Result<(Form, Option<Read>), Diagnostic> {
         let params = self.param_count(index)?;
         let params = u16::try_from(params).map_err(|_| self.error("too many Wasm parameters"))?;
         let declared = self.sources.locals(index)?;
@@ -108,7 +102,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             memories: vec![false; self.bindings.memories.len()],
             ..Read::default()
         };
-        Ok((form, read))
+        Ok((form, Some(read)))
     }
 
     /// The number of parameters of the defined function at `index`.
@@ -131,6 +125,13 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             sink(operator.map_err(|error| self.error(&error.to_string()))?)?;
         }
         Ok(())
+    }
+
+    /// Streams the body at `pass.index` as round `pass.round` sees it, through `scan_operator`.
+    fn scan_round(&self, form: &Form, pass: &mut RoundPass<'_>) -> Result<(), Halt> {
+        self.stream(pass.round, pass.index, form, &mut |operator| {
+            self.scan_operator(pass, operator)
+        })
     }
 
     /// Reads `operator` in the first pass and copies the leaf it calls, if any.
@@ -250,8 +251,9 @@ fn adopt_read(form: &mut Form, read: Read) {
 }
 
 /// Adds one round's copies to `form`: the locals, first writes, accesses and length they
-/// bring.
-fn absorb_copies(form: &mut Form, copied: Copies) {
+/// bring. Tells whether a later round may copy into the body.
+fn absorb_copies(form: &mut Form, copied: Copies) -> bool {
+    let later = copied.later;
     // Copies of other functions are call-free; a copy of the body itself
     // brings its own calls along.
     form.calls = copied.kept_calls || (copied.itself && form.calls);
@@ -263,4 +265,5 @@ fn absorb_copies(form: &mut Form, copied: Copies) {
         form.memories[memory] |= *accessed;
     }
     union(&mut form.globals, &copied.globals);
+    later
 }

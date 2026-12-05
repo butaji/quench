@@ -47,10 +47,16 @@ impl ModuleBindings<'_> {
             lowering.operator(operator)
         })?;
         if !lowering.controls.is_empty() {
-            return Err(Diagnostic::unsupported(self.name, "missing Wasm function end"));
+            return Err(Diagnostic::unsupported(
+                self.name,
+                "missing Wasm function end",
+            ));
         }
         let (mut function, lowering_constants) = wasm_function(lowering, params);
-        let returns_wide = matches!(signature.results.as_slice(), [WasmType::I64 | WasmType::F64]);
+        let returns_wide = matches!(
+            signature.results.as_slice(),
+            [WasmType::I64 | WasmType::F64]
+        );
         solve_function(&mut function, &lowering_constants, settled, returns_wide);
         *constants = lowering_constants;
         Ok(function)
@@ -77,7 +83,11 @@ impl ModuleBindings<'_> {
             fusion_floor: 0,
             name: self.name,
             locals: local_count,
-            temporary_base: if frame.local_base.is_some() { 0 } else { local_count },
+            temporary_base: if frame.local_base.is_some() {
+                0
+            } else {
+                local_count
+            },
             temporary_locals: 0,
             memory_registers: frame.memory_registers,
             global_registers: frame.global_registers,
@@ -181,16 +191,17 @@ fn binding_slots(lowering: &Lowering<'_>) -> Vec<(usize, Register)> {
         .global_registers
         .iter()
         .map(|&(global, register)| (global as usize, register));
-    let memory_slots = lowering
-        .memory_registers
-        .iter()
-        .enumerate()
-        .filter_map(|(memory, register)| {
-            Some((
-                lowering.layout.slot(WasmBinding::Memory(memory)),
-                (*register)?,
-            ))
-        });
+    let memory_slots =
+        lowering
+            .memory_registers
+            .iter()
+            .enumerate()
+            .filter_map(|(memory, register)| {
+                Some((
+                    lowering.layout.slot(WasmBinding::Memory(memory)),
+                    (*register)?,
+                ))
+            });
     global_slots.chain(memory_slots).collect()
 }
 

@@ -56,20 +56,30 @@ impl Lowering<'_> {
             self.fusion_floor = self.code.len();
             return Ok(());
         }
-        if self.element_operator(&operator)? {
+        if self.structure_operator(&operator)? || self.value_operator(&operator)? {
             return Ok(());
         }
-        if self.table_operator(&operator)? {
-            return Ok(());
-        }
-        if self.gc_operator(&operator)?
-            || self.reference_operator(&operator)?
-            || self.wide_integer_operator(&operator)?
-            || self.memory_operator(&operator)?
-            || self.simd_operator(&operator)?
-        {
-            return Ok(());
-        }
+        self.scalar_or_shared_operator(operator)
+    }
+
+    /// Lowers the operators of the element, table and GC families; whether one was one.
+    fn structure_operator(&mut self, operator: &Operator<'_>) -> Result<bool, Diagnostic> {
+        Ok(self.element_operator(operator)?
+            || self.table_operator(operator)?
+            || self.gc_operator(operator)?)
+    }
+
+    /// Lowers the operators of the reference, wide integer, memory and SIMD families; whether
+    /// one was one.
+    fn value_operator(&mut self, operator: &Operator<'_>) -> Result<bool, Diagnostic> {
+        Ok(self.reference_operator(operator)?
+            || self.wide_integer_operator(operator)?
+            || self.memory_operator(operator)?
+            || self.simd_operator(operator)?)
+    }
+
+    /// Lowers an i31 or a scalar numeric operator, else one of the shared operators.
+    fn scalar_or_shared_operator(&mut self, operator: Operator<'_>) -> Result<(), Diagnostic> {
         if let Some(op) = i31::I31Operator::from_wasm(&operator) {
             if self.path == Reachability::Live {
                 let input = self.pop()?;
@@ -79,33 +89,80 @@ impl Lowering<'_> {
             return Ok(());
         }
         if let Some(numeric) = numeric_operator(&operator) {
-            if self.path == Reachability::Dead {
-                return Ok(());
-            }
-            let (family, selector) = match numeric {
-                NumericLowering::I32Binary(operator) => return self.i32_binary(operator),
-                NumericLowering::Selector(family, selector) => (family, selector),
-            };
-            if family == SelectorFamily::I64Binary
-                && let Some(value) = self.top_i64_constant()
-            {
-                let position = self.pop_position()?;
-                self.take_alias(position);
-                let left = self.pop()?;
-                let result = self.push()?;
-                self.emit_emission(wasm_emit::i64_binary_immediate(
-                    result, left, value, selector,
-                ))?;
-                self.produced(result);
-                return Ok(());
-            }
-            let right = if family.takes_right() { self.pop()? } else { 0 };
-            let left = self.pop()?;
-            let result = self.push()?;
-            self.emit_emission(family.emit(result, left, right, selector))?;
-            self.produced(result);
+            return self.numeric_lowering(numeric);
+        }
+        self.shared_operator(operator)
+    }
+
+    /// Lowers a scalar numeric operator over the operand stack's values.
+    fn numeric_lowering(&mut self, numeric: NumericLowering) -> Result<(), Diagnostic> {
+        if self.path == Reachability::Dead {
             return Ok(());
         }
+        let (family, selector) = match numeric {
+            NumericLowering::I32Binary(operator) => return self.i32_binary(operator),
+            NumericLowering::Selector(family, selector) => (family, selector),
+        };
+        if family == SelectorFamily::I64Binary
+            && let Some(value) = self.top_i64_constant()
+        {
+            return self.i64_immediate_binary(value, selector);
+        }
+        self.selector_binary(family, selector)
+    }
+
+    /// An i64 binary operator whose right operand is the constant at the operand stack's top.
+    fn i64_immediate_binary(&mut self, value: i16, selector: u32) -> Result<(), Diagnostic> {
+        let position = self.pop_position()?;
+        self.take_alias(position);
+        let left = self.pop()?;
+        let result = self.push()?;
+        self.emit_emission(wasm_emit::i64_binary_immediate(
+            result, left, value, selector,
+        ))?;
+        self.produced(result);
+        Ok(())
+    }
+
+    /// A selector-coded operator over the operands it pops, whose result it pushes.
+    fn selector_binary(&mut self, family: SelectorFamily, selector: u32) -> Result<(), Diagnostic> {
+        let right = if family.takes_right() { self.pop()? } else { 0 };
+        let left = self.pop()?;
+        let result = self.push()?;
+        self.emit_emission(family.emit(result, left, right, selector))?;
+        self.produced(result);
+        Ok(())
+    }
+
+    /// The operators of the families every lowering shares: constants, locals, globals, calls,
+    /// and the drop and nop operators.
+    fn shared_operator(&mut self, operator: Operator<'_>) -> Result<(), Diagnostic> {
+        match operator {
+            Operator::I32Const { .. }
+            | Operator::I64Const { .. }
+            | Operator::F32Const { .. }
+            | Operator::F64Const { .. }
+            | Operator::V128Const { .. } => self.constant_operator(operator),
+            Operator::GlobalGet { global_index } => self.global_get_or_set(global_index, false),
+            Operator::GlobalSet { global_index } => self.global_get_or_set(global_index, true),
+            Operator::LocalGet { local_index }
+            | Operator::LocalSet { local_index }
+            | Operator::LocalTee { local_index } => self.local_operator(&operator, local_index),
+            Operator::Call { function_index } => self.call_operator(function_index, false),
+            Operator::ReturnCall { function_index } => self.call_operator(function_index, true),
+            Operator::Drop if self.path == Reachability::Live => self.pop().map(drop),
+            Operator::Drop => Ok(()),
+            Operator::Nop => Ok(()),
+            operator => Err(Diagnostic::unsupported(
+                self.name,
+                format!("unsupported shared Wasm operator: {operator:?}"),
+            )),
+        }
+    }
+
+    /// A constant: an i32 or an i64 that fits 16 bits is an alias of its value, and any other
+    /// constant is loaded into its operand's register.
+    fn constant_operator(&mut self, operator: Operator<'_>) -> Result<(), Diagnostic> {
         match operator {
             Operator::I32Const { value } => {
                 if self.path == Reachability::Live {
@@ -138,90 +195,99 @@ impl Lowering<'_> {
                 };
                 self.load_scalar(result, value)
             }
-            Operator::GlobalGet { global_index } | Operator::GlobalSet { global_index } => {
-                self.global_get_or_set(global_index, matches!(operator, Operator::GlobalSet { .. }))
-            }
-            Operator::LocalGet { local_index }
-            | Operator::LocalSet { local_index }
-            | Operator::LocalTee { local_index } => {
-                if local_index >= u32::from(self.locals) {
-                    return Err(Diagnostic::unsupported(
-                        self.name,
-                        "Wasm local out of bounds",
-                    ));
-                }
-                if self.path == Reachability::Dead {
-                    return Ok(());
-                }
-                if let Some(base) = self.local_base {
-                    let local = base + local_index as Register;
-                    if !matches!(operator, Operator::LocalGet { .. }) {
-                        self.store_register_local(local)?;
-                    }
-                    if !matches!(operator, Operator::LocalSet { .. }) {
-                        self.push_alias(Alias::Local(local))?;
-                    }
-                    return Ok(());
-                }
-                // The bound above keeps the local index within the local count, a u16.
-                let slot = local_index as u16;
-                let emission = match operator {
-                    Operator::LocalGet { .. } => wasm_emit::load_local(self.push()?, slot),
-                    Operator::LocalSet { .. } => wasm_emit::store_local(self.pop()?, slot),
-                    Operator::LocalTee { .. } => {
-                        let register = self.pop()?;
-                        self.push()?;
-                        wasm_emit::store_local(register, slot)
-                    }
-                    _ => unreachable!(),
-                };
-                self.emit_emission(emission)
-            }
-            Operator::Call { function_index } | Operator::ReturnCall { function_index } => {
-                let signature = self
-                    .signatures
-                    .get(function_index as usize)
-                    .ok_or_else(|| {
-                        Diagnostic::unsupported(self.name, "Wasm call target out of bounds")
-                    })?;
-                let params = u16::try_from(signature.params.len()).map_err(|_| {
-                    Diagnostic::unsupported(self.name, "too many Wasm call parameters")
-                })?;
-                let results = u16::try_from(signature.results.len()).map_err(|_| {
-                    Diagnostic::unsupported(self.name, "too many Wasm call results")
-                })?;
-                if self.path == Reachability::Dead {
-                    return Ok(());
-                }
-                let target = match self.signatures.defined_index(function_index) {
-                    Some(index) => WasmCallTarget::Known(u16::try_from(index).map_err(|_| {
-                        Diagnostic::unsupported(
-                            self.name,
-                            "Wasm call target exceeds function index layout",
-                        )
-                    })?),
-                    None => {
-                        let reference = self.push()?;
-                        self.emit_emission(wasm_emit::ref_func(reference, function_index))?;
-                        // The imported target is scratch, outside the argument window.
-                        self.depth -= 1;
-                        WasmCallTarget::Reference(reference)
-                    }
-                };
-                self.emit_wasm_call(
-                    params,
-                    results,
-                    target,
-                    matches!(operator, Operator::ReturnCall { .. }),
-                )
-            }
-            Operator::Drop if self.path == Reachability::Live => self.pop().map(drop),
-            Operator::Drop => Ok(()),
-            Operator::Nop => Ok(()),
-            operator => Err(Diagnostic::unsupported(
+            _ => unreachable!(),
+        }
+    }
+
+    /// A read or a write of a Wasm local, in its register when the locals live in registers.
+    fn local_operator(
+        &mut self,
+        operator: &Operator<'_>,
+        local_index: u32,
+    ) -> Result<(), Diagnostic> {
+        if local_index >= u32::from(self.locals) {
+            return Err(Diagnostic::unsupported(
                 self.name,
-                format!("unsupported shared Wasm operator: {operator:?}"),
-            )),
+                "Wasm local out of bounds",
+            ));
+        }
+        if self.path == Reachability::Dead {
+            return Ok(());
+        }
+        match self.local_base {
+            Some(base) => self.register_local_access(operator, base + local_index as Register),
+            // The bound above keeps the local index within the local count, a u16.
+            None => self.frame_local_access(operator, local_index as u16),
+        }
+    }
+
+    /// A read or a write of the register local `local`: a write stores the operand stack's top,
+    /// and a read leaves the local as an alias of its register.
+    fn register_local_access(
+        &mut self,
+        operator: &Operator<'_>,
+        local: Register,
+    ) -> Result<(), Diagnostic> {
+        if !matches!(operator, Operator::LocalGet { .. }) {
+            self.store_register_local(local)?;
+        }
+        if !matches!(operator, Operator::LocalSet { .. }) {
+            self.push_alias(Alias::Local(local))?;
+        }
+        Ok(())
+    }
+
+    /// A read or a write of the frame slot `slot`.
+    fn frame_local_access(&mut self, operator: &Operator<'_>, slot: u16) -> Result<(), Diagnostic> {
+        let emission = match operator {
+            Operator::LocalGet { .. } => wasm_emit::load_local(self.push()?, slot),
+            Operator::LocalSet { .. } => wasm_emit::store_local(self.pop()?, slot),
+            Operator::LocalTee { .. } => {
+                let register = self.pop()?;
+                self.push()?;
+                wasm_emit::store_local(register, slot)
+            }
+            _ => unreachable!(),
+        };
+        self.emit_emission(emission)
+    }
+
+    /// A direct or a tail call of the function at `function_index`.
+    fn call_operator(&mut self, function_index: u32, tail: bool) -> Result<(), Diagnostic> {
+        let signature = self
+            .signatures
+            .get(function_index as usize)
+            .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm call target out of bounds"))?;
+        let params = u16::try_from(signature.params.len())
+            .map_err(|_| Diagnostic::unsupported(self.name, "too many Wasm call parameters"))?;
+        let results = u16::try_from(signature.results.len())
+            .map_err(|_| Diagnostic::unsupported(self.name, "too many Wasm call results"))?;
+        if self.path == Reachability::Dead {
+            return Ok(());
+        }
+        let target = self.call_target(function_index)?;
+        self.emit_wasm_call(params, results, target, tail)
+    }
+
+    /// The target of a call to `function_index`: its known body, or a reference loaded from the
+    /// instance for an imported function.
+    fn call_target(&mut self, function_index: u32) -> Result<WasmCallTarget, Diagnostic> {
+        match self.signatures.defined_index(function_index) {
+            Some(index) => Ok(WasmCallTarget::Known(u16::try_from(index).map_err(
+                |_| {
+                    Diagnostic::unsupported(
+                        self.name,
+                        "Wasm call target exceeds function index layout",
+                    )
+                },
+            )?)),
+            None => {
+                let reference = self.push()?;
+                self.emit_emission(wasm_emit::ref_func(reference, function_index))?;
+                // The imported target is scratch, outside the argument window.
+                self.depth -= 1;
+                Ok(WasmCallTarget::Reference(reference))
+            }
         }
     }
 }

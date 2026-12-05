@@ -22,7 +22,7 @@ impl Lowering<'_> {
     /// emitted only for this condition is withdrawn and becomes the jump.
     /// Its operands stay intact: they sit in locals or popped positions,
     /// which later materialization never writes.
-    pub(super) fn pop_condition(&mut self) -> Result<Condition, Diagnostic> {
+    pub(in crate::wasm) fn pop_condition(&mut self) -> Result<Condition, Diagnostic> {
         let condition = self.pop()?;
         let Some(pc) = self.previous_producer(condition) else {
             return Ok(Condition::Value(condition));
@@ -112,7 +112,7 @@ impl Lowering<'_> {
     }
 
     /// Emit a jump taken when `condition` holds (`when`) or fails.
-    pub(super) fn jump_on(
+    pub(in crate::wasm) fn jump_on(
         &mut self,
         condition: Condition,
         when: bool,

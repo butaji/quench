@@ -150,7 +150,10 @@ impl Vm {
 
     /// The TypeError of a Wasm value type that has no JavaScript conversion.
     fn no_javascript_conversion_error(&mut self, p: &ResidualProgram) -> JsError {
-        self.type_error(p, "this Wasm value type has no JavaScript conversion".into())
+        self.type_error(
+            p,
+            "this Wasm value type has no JavaScript conversion".into(),
+        )
     }
 
     /// ToWebAssemblyValue of a BigInt for an `i64`: its two's-complement low 64 bits.

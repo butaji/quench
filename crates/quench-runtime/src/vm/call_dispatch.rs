@@ -328,4 +328,60 @@ impl Vm {
             CallContext::user_function(id, callee),
         )
     }
+
+    /// Counts collections; see `Heap::collection_epoch`.
+    pub(crate) fn collection_epoch(&self) -> u64 {
+        self.heap.collection_epoch()
+    }
+
+    pub fn with_call_roots<R>(
+        &mut self,
+        values: impl IntoIterator<Item = Value>,
+        call: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let start = self.active_call_roots.len();
+        self.active_call_roots.extend(values);
+        let result = call(self);
+        self.active_call_roots.truncate(start);
+        result
+    }
+
+    pub(super) fn call_user_for_construct(
+        &mut self,
+        p: &ResidualProgram,
+        callee: Value,
+        args: &[Value],
+    ) -> Result<(Value, Value), JsError> {
+        let (program_id, id, env, realm) = match self.heap.function(callee) {
+            Some(record) => match record.kind {
+                FunctionKind::User(program_id, id) => {
+                    (program_id, id, record.env, self.record_realm(record))
+                }
+                FunctionKind::Native(_) => {
+                    return Err(self.type_error(p, "constructor is not a user function".into()));
+                }
+            },
+            None => return Err(self.type_error(p, "constructor is not a user function".into())),
+        };
+        let program = self.programs.get(program_id).ok_or_else(|| {
+            self.type_error(p, "function belongs to an unavailable program".into())
+        })?;
+        let previous_program = self.replace_active_program(program_id);
+        let previous_global = self.switch_realm_global(realm);
+        let outcome = self.call_user_construct_frame(
+            &program,
+            id,
+            env,
+            args,
+            CallContext::user_function(id, callee),
+        );
+        self.set_active_program(previous_program);
+        self.switch_realm_global(previous_global);
+        match outcome? {
+            FrameOutcome::ConstructComplete { value, this } => Ok((value, this)),
+            _ => Err(JsError(
+                "constructor activation did not complete synchronously".into(),
+            )),
+        }
+    }
 }

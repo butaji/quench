@@ -16,15 +16,7 @@ impl Lowering<'_> {
         let mut run: Option<(Register, u16, u32)> = None;
         for (index, ty) in locals.iter().copied().enumerate() {
             let register = base + params + index as Register;
-            // Activations start every register at i32 zero (see
-            // `InitialRegister`), which is already the i32 and f32 default.
-            let starts_at_default =
-                matches!(ty, wasmparser::ValType::I32 | wasmparser::ValType::F32);
-            let constant = if ty.is_defaultable() && !assigned_first[index] && !starts_at_default {
-                Some(self.default_constant(ty)?)
-            } else {
-                None
-            };
+            let constant = self.local_default(ty, assigned_first[index])?;
             match (run, constant) {
                 (Some((start, count, value)), Some(constant))
                     if value == constant && start + count == register =>
@@ -43,6 +35,23 @@ impl Lowering<'_> {
             self.emit_emission(wasm_emit::fill_registers(start, count, value))?;
         }
         Ok(())
+    }
+
+    /// The constant a local of type `ty` starts from, when it is defaulted: none when its first
+    /// use is a write, and none when activations already start it at its default.
+    fn local_default(
+        &mut self,
+        ty: wasmparser::ValType,
+        assigned_first: bool,
+    ) -> Result<Option<u32>, Diagnostic> {
+        // Activations start every register at i32 zero (see `InitialRegister`), which is
+        // already the i32 and f32 default.
+        let starts_at_default = matches!(ty, wasmparser::ValType::I32 | wasmparser::ValType::F32);
+        if ty.is_defaultable() && !assigned_first && !starts_at_default {
+            Ok(Some(self.default_constant(ty)?))
+        } else {
+            Ok(None)
+        }
     }
 
     pub(super) fn load_i32(&mut self, result: Register, value: i32) -> Result<(), Diagnostic> {
@@ -64,7 +73,11 @@ impl Lowering<'_> {
         })?)
     }
 
-    pub(super) fn load_scalar(&mut self, result: Register, value: WasmValue) -> Result<(), Diagnostic> {
+    pub(super) fn load_scalar(
+        &mut self,
+        result: Register,
+        value: WasmValue,
+    ) -> Result<(), Diagnostic> {
         let constant = self.scalar_constant(value)?;
         self.emit_emission(wasm_emit::load_constant(result, constant))
     }
@@ -97,13 +110,7 @@ impl Lowering<'_> {
         target: WasmCallTarget,
         tail: bool,
     ) -> Result<(), Diagnostic> {
-        let base = self
-            .depth
-            .checked_sub(params)
-            .filter(|base| *base >= self.control_base())
-            .ok_or_else(|| {
-                Diagnostic::unsupported(self.name, "Wasm call argument stack underflow")
-            })?;
+        let base = self.call_base(params)?;
         let immediate = ImmediateLayout::call_immediate(base, params, false, false);
         if ImmediateLayout::call_window_base(immediate) != base {
             return Err(Diagnostic::unsupported(
@@ -111,15 +118,7 @@ impl Lowering<'_> {
                 "Wasm call exceeds argument window layout",
             ));
         }
-        let receiver = match target {
-            WasmCallTarget::Known(_) => 0,
-            WasmCallTarget::Reference(reference) => {
-                self.depth = self.depth.max(reference + 1);
-                let receiver = self.push()?;
-                self.emit_emission(wasm_emit::load_constant(receiver, VOID_RESULT_CONSTANT))?;
-                receiver
-            }
-        };
+        let receiver = self.call_receiver(target)?;
         self.depth = base;
         let result = self.push()?;
         let destination = if tail {
@@ -141,15 +140,51 @@ impl Lowering<'_> {
             return Ok(());
         }
         self.depth = base;
+        self.push_call_results(base, results, result)
+    }
+
+    /// The base of a call's argument window: its `params` topmost operand positions, which must
+    /// lie above the control's base.
+    fn call_base(&self, params: u16) -> Result<Register, Diagnostic> {
+        self.depth
+            .checked_sub(params)
+            .filter(|base| *base >= self.control_base())
+            .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm call argument stack underflow"))
+    }
+
+    /// The receiver of a call: a reference target's closure, loaded with the void result, or
+    /// zero for a known target.
+    fn call_receiver(&mut self, target: WasmCallTarget) -> Result<Register, Diagnostic> {
+        match target {
+            WasmCallTarget::Known(_) => Ok(0),
+            WasmCallTarget::Reference(reference) => {
+                self.depth = self.depth.max(reference + 1);
+                let receiver = self.push()?;
+                self.emit_emission(wasm_emit::load_constant(receiver, VOID_RESULT_CONSTANT))?;
+                Ok(receiver)
+            }
+        }
+    }
+
+    /// Pushes a call's `results` from `base`, unpacked from the bundle its `result` holds when
+    /// they exceed the scalar arity.
+    fn push_call_results(
+        &mut self,
+        base: Register,
+        results: u16,
+        result: Register,
+    ) -> Result<(), Diagnostic> {
         for _ in 0..results {
             self.push()?;
         }
-        self.unpack_bundled_results(base, results, result)?;
-        Ok(())
+        self.unpack_bundled_results(base, results, result)
     }
-
     /// A read or a write of a Wasm global that is held in the register `binding`.
-    pub(super) fn global_register_access(&mut self, binding: Register, write: bool) -> Result<(), Diagnostic> {
+    pub(super) fn global_register_access(
+        &mut self,
+        binding: Register,
+        write: bool,
+    ) -> Result<(), Diagnostic> {
         if write {
             let value = self.pop()?;
             return self.emit_emission(wasm_emit::global_set(value, binding));
@@ -161,7 +196,11 @@ impl Lowering<'_> {
     }
 
     /// A read or a write of a Wasm global, through its register or its instance.
-    pub(super) fn global_get_or_set(&mut self, global_index: u32, write: bool) -> Result<(), Diagnostic> {
+    pub(super) fn global_get_or_set(
+        &mut self,
+        global_index: u32,
+        write: bool,
+    ) -> Result<(), Diagnostic> {
         let global = self
             .globals
             .get(global_index as usize)

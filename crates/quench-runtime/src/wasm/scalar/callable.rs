@@ -1,6 +1,6 @@
 //! Host and callable signatures and the import and body facts lowering consumes.
 
-use super::*;
+use super::{WasmSignature, WasmSignatures};
 
 /// A host function's signature and, when its types name declarations, the signature pool of
 /// the module whose import it satisfies, which owns them.

@@ -104,6 +104,19 @@ impl std::fmt::Debug for WasmLazy {
 }
 
 impl WasmLazy {
+    /// The module state the functions of this module read, as its compile left it.
+    fn bindings(&self) -> ModuleBindings<'_> {
+        ModuleBindings {
+            name: &self.name,
+            globals: &self.globals,
+            memories: &self.memories,
+            data: &self.data,
+            tables: &self.tables,
+            elements: &self.elements,
+            tags: &self.tags,
+        }
+    }
+
     /// The record of function `index`, lowered as the module's compile lowered it, against
     /// a program that holds `program_constants`.
     pub(crate) fn lower(&self, index: usize, program_constants: &[Constant]) -> Function {
@@ -117,17 +130,9 @@ impl WasmLazy {
             },
             &self.facts,
         );
-        let bindings = ModuleBindings {
-            name: &self.name,
-            globals: &self.globals,
-            memories: &self.memories,
-            data: &self.data,
-            tables: &self.tables,
-            elements: &self.elements,
-            tags: &self.tags,
-        };
         let mut constants = self.constants.borrow_mut();
-        let function = bindings
+        let function = self
+            .bindings()
             .lower_defined(
                 index,
                 &plan,

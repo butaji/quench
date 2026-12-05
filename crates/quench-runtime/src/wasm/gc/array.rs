@@ -88,10 +88,7 @@ impl Lowering<'_> {
     }
 
     /// The array segment initializers, which copy from the module's data or element segments.
-    pub(super) fn array_segment_operator(
-        &mut self,
-        operator: &Operator<'_>,
-    ) -> Result<bool, Diagnostic> {
+    fn array_segment_operator(&mut self, operator: &Operator<'_>) -> Result<bool, Diagnostic> {
         let Some((kind, construct, index, segment)) = segment_initializer(operator) else {
             return Ok(false);
         };
@@ -100,10 +97,7 @@ impl Lowering<'_> {
     }
 
     /// The array fill, copy, constructor and length operators.
-    pub(super) fn array_value_operator(
-        &mut self,
-        operator: &Operator<'_>,
-    ) -> Result<bool, Diagnostic> {
+    fn array_value_operator(&mut self, operator: &Operator<'_>) -> Result<bool, Diagnostic> {
         let result = match *operator {
             Operator::ArrayFill { array_type_index } => self.array_bulk(array_type_index, None),
             Operator::ArrayCopy {

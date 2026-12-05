@@ -1,6 +1,6 @@
 //! The Wasm scalar and reference values a VM slot holds, and their bit views.
 
-use super::*;
+use super::{ScalarBits, WasmReferenceKind, WasmType};
 use crate::bytecode::Constant;
 
 /// Floating-point variants contain IEEE bits, preserving NaN payloads and -0.
@@ -118,7 +118,7 @@ impl WasmValue {
         })
     }
 
-    pub(super) fn constant(self) -> Option<Constant> {
+    pub(in crate::wasm) fn constant(self) -> Option<Constant> {
         match self {
             Self::GcRef(value) if super::super::i31::bits(value).is_some() => Some(
                 Constant::Number(f64::from(super::super::i31::bits(value).unwrap())),

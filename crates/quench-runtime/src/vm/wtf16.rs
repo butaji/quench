@@ -26,15 +26,15 @@ use append_buffer::{APPEND_BUFFER_MIN_UNITS, AppendBuffer};
 use host_text::utf16_lossy;
 pub(crate) use text_hash::{TextHash, str_text_hash, table_hash};
 
+#[path = "wtf16/flat_units.rs"]
+mod flat_units;
 mod host_string_interop;
 mod rope_flattening;
 mod string_concat;
 mod string_constructors;
-mod unit_access;
-#[path = "wtf16/flat_units.rs"]
-mod flat_units;
 #[path = "wtf16/string_inner.rs"]
 mod string_inner;
+mod unit_access;
 #[path = "wtf16/units.rs"]
 mod units;
 pub use units::{Units, UnitsIter};
@@ -296,8 +296,6 @@ pub(crate) const SHORT_ASCII_CAPACITY: usize = 3 * size_of::<usize>() - 2;
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(size_of::<FlatUnits>() == 3 * size_of::<usize>());
 
-
-
 fn is_ascii_unit(unit: u16) -> bool {
     unit < 0x80
 }
@@ -388,7 +386,6 @@ enum Aside {
 fn stored_length(length: usize) -> u32 {
     u32::try_from(length).expect("a string's length is within MAX_STRING_UNITS")
 }
-
 
 /// Ropes at least this long answer their first `ROPE_WALK_READS` unit reads by walking
 /// their halves (`JsString::unit_at`); a shorter one costs less to copy than to walk.
