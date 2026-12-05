@@ -1330,6 +1330,11 @@ fn analyze_bodies(
         let solved = solve_round((program, &bodies), &mut functions, &facts, &mut out, &mut reuse, (splits, round < EXACT_ARGUMENT_ROUNDS))?;
         let calls = std::mem::take(&mut out.calls);
         let entered = enter_calls((program, &bodies, entry, &out.facts), &mut functions, calls, (splits, round < EXACT_ARGUMENT_ROUNDS), &mut reuse)?;
+        // Past the exact rounds, a clash that names a copy the bodies lack decides the retry over copies (`analyze`):
+        // the rounds left would settle kinds it discards.
+        if round >= EXACT_ARGUMENT_ROUNDS && bodies.lacks_copy(splits) {
+            return Err("calls of a function clash: each site takes a copy".into());
+        }
         let mut changed = solved || entered;
         super::union::link_arrays(&functions, &mut out.facts);
         changed |= out.facts != facts;
