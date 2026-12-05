@@ -14,7 +14,8 @@
 //!
 //! Allocation pops its class's free list. A page comes from the pool or the heap's top when the list is empty, and a
 //! collection runs first once the bytes handed out since the last one (its free cells, then pages) reach its budget:
-//! the bytes it found live, at least `LEAST_BUDGET`, so the heap is at most about twice the live objects.
+//! a fraction of the bytes it found live (`LIVE_BUDGET_SHIFT`), at least `LEAST_BUDGET`, so the heap peaks at about
+//! a quarter past the live objects.
 
 /// A page's bytes, as a shift: the unit of a size class's cells and of a large object's span.
 const PAGE_SHIFT: u32 = 16;
@@ -61,6 +62,11 @@ const HEAP_BYTES: usize = 1 << 35;
 const LEAST_HEAP_BYTES: usize = 1 << 26;
 /// The least bytes of pages taken between two collections.
 const LEAST_BUDGET: usize = 1 << 20;
+/// The budget past `LEAST_BUDGET` is the bytes the last collection found live shifted right by this: a quarter, so a
+/// program whose live objects stay (splay's tree) peaks at 1.25 times them, as C that frees each one peaks at about
+/// once them plus its allocator's slack. A collection's work is the live bytes, so allocation pays four times them
+/// per budget: a growing heap still collects a bounded number of times per doubling.
+const LIVE_BUDGET_SHIFT: u32 = 2;
 /// Words of a mark-stack entry: an object's start and its bytes.
 const ENTRY_WORDS: usize = 2;
 /// Words of the mark bitmap that cover one page.
@@ -387,9 +393,9 @@ impl Heap {
             }
             let (region, region_top) = super::arena::live_range();
             self.mark_range(region, region_top);
-            // The next budget is the bytes the marking found live, at least `LEAST_BUDGET`: what lies past it starts
-            // the count negative, and the free cells the sweep leaves count as handed out.
-            self.spent = -(self.live.saturating_sub(LEAST_BUDGET) as isize);
+            // The next budget is a share of the bytes the marking found live (`LIVE_BUDGET_SHIFT`), at least
+            // `LEAST_BUDGET`: what lies past it starts the count negative, and the sweep's free cells count as handed out.
+            self.spent = -((self.live >> LIVE_BUDGET_SHIFT).saturating_sub(LEAST_BUDGET) as isize);
             self.sweep();
         }
     }
