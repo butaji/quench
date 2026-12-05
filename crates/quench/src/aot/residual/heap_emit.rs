@@ -198,7 +198,7 @@ impl Emitter<'_, '_> {
         }
         let words = 1 + facts.env.get(self.index as usize).map_or(0, Vec::len);
         let bound = facts.bound(self.index);
-        let record = self.arena_object(words * super::heap::FIELD_BYTES);
+        let record = self.arena_object(words * super::heap::FIELD_BYTES, 1);
         let maker = match bound {
             true => {
                 let var = self.vars.get(self.b, Key::Environment);
@@ -732,7 +732,7 @@ impl Emitter<'_, '_> {
         // The object is the class of the copy that runs (`heap::construct`), whose origin's prototype holds its defaults.
         let bodies = &self.module.analysis.bodies;
         let body = bodies.callee(self.index, pc, class);
-        let object = self.allocate(pc, self.module.analysis.object_bytes(body));
+        let object = self.allocate(pc, self.module.analysis.object_bytes(body), self.tagged_words(body));
         self.tag(object, body);
         // The fields its prototype holds `null` for start as `null` (`heap::Facts::defaults`).
         let facts = &self.module.analysis.facts;
@@ -828,10 +828,8 @@ impl Emitter<'_, '_> {
         length: ir::Value,
     ) -> ir::Value {
         let pointer = self.module.pointer;
-        let record = self.allocate(
-            pc,
-            super::host::unwind::ERROR_WORDS * super::heap::FIELD_BYTES,
-        );
+        let words = super::host::unwind::ERROR_WORDS;
+        let record = self.allocate(pc, words * super::heap::FIELD_BYTES, words);
         let class = code::constant(self.b, pointer, class as i64);
         for (word, value) in [class, bytes, length].into_iter().enumerate() {
             quench_layers::engine::closed::field_write(
