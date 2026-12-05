@@ -5,6 +5,8 @@ prints a score with no error. The stock program is the one tools/bench-board.py 
 Usage: tools/aot-pure.py QUENCH_BINARY"""
 import importlib.util, os, subprocess, sys, tempfile
 
+sys.dont_write_bytecode = True  # loading bench-board.py leaves no __pycache__ in the tree
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location("bench_board", os.path.join(ROOT, "tools", "bench-board.py"))
 board = importlib.util.module_from_spec(spec)
