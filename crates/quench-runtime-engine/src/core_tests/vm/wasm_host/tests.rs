@@ -46,6 +46,57 @@ fn compiled_js_import_module(name: &str, signature: WasmSignature) -> quench_run
     .unwrap()
 }
 
+/// The calls of the memcpy caller: copy through the import, then load word 0 and drop it.
+fn memcpy_caller_operators() -> [Operator<'static>; 8] {
+    let memarg = wasmparser::MemArg {
+        align: 2,
+        max_align: 2,
+        offset: 0,
+        memory: 0,
+    };
+    [
+        Operator::LocalGet { local_index: 0 },
+        Operator::LocalGet { local_index: 1 },
+        Operator::LocalGet { local_index: 2 },
+        Operator::Call { function_index: 0 },
+        Operator::I32Const { value: 0 },
+        Operator::I32Load { memarg },
+        Operator::Drop,
+        Operator::End,
+    ]
+}
+
+/// The imported memory `env.memory`, one page growable to two.
+fn imported_memory() -> quench_runtime::WasmMemory {
+    quench_runtime::WasmMemory {
+        ty: wasmparser::MemoryType {
+            initial: 1,
+            maximum: Some(2),
+            memory64: false,
+            shared: false,
+            page_size_log2: None,
+        },
+        import: Some(WasmImportName {
+            index: 1,
+            module: "env".into(),
+            name: "memory".into(),
+        }),
+    }
+}
+
+/// The imported `env._emscripten_memcpy_js` with `signature`.
+fn memcpy_import(signature: WasmSignature) -> WasmFunctionImport {
+    WasmFunctionImport {
+        exact: false,
+        ty: quench_runtime::WasmCallableType::Embedded(signature),
+        name: WasmImportName {
+            index: 0,
+            module: "env".into(),
+            name: "_emscripten_memcpy_js".into(),
+        },
+    }
+}
+
 fn compiled_emscripten_memcpy_memory_module(
     name: &str,
     import_results: Vec<WasmType>,
@@ -54,58 +105,20 @@ fn compiled_emscripten_memcpy_memory_module(
         params: vec![WasmType::I32, WasmType::I32, WasmType::I32],
         results: import_results,
     };
-    let memarg = wasmparser::MemArg {
-        align: 2,
-        max_align: 2,
-        offset: 0,
-        memory: 0,
-    };
     Engine::lower_wasm_module_with_imports(
         name,
         [WasmFunctionBody {
             ty: quench_runtime::WasmCallableType::Embedded(signature.clone()),
             locals: vec![],
-            operators: [
-                Operator::LocalGet { local_index: 0 },
-                Operator::LocalGet { local_index: 1 },
-                Operator::LocalGet { local_index: 2 },
-                Operator::Call { function_index: 0 },
-                Operator::I32Const { value: 0 },
-                Operator::I32Load { memarg },
-                Operator::Drop,
-                Operator::End,
-            ]
-            .into_iter()
-            .map(Ok),
+            operators: memcpy_caller_operators().into_iter().map(Ok),
         }],
         &quench_runtime::WasmTypes::default(),
         &[],
-        &[quench_runtime::WasmMemory {
-            ty: wasmparser::MemoryType {
-                initial: 1,
-                maximum: Some(2),
-                memory64: false,
-                shared: false,
-                page_size_log2: None,
-            },
-            import: Some(WasmImportName {
-                index: 1,
-                module: "env".into(),
-                name: "memory".into(),
-            }),
-        }],
+        &[imported_memory()],
         &[],
         &[],
         &[],
-        &[WasmFunctionImport {
-            exact: false,
-            ty: quench_runtime::WasmCallableType::Embedded(signature),
-            name: WasmImportName {
-                index: 0,
-                module: "env".into(),
-                name: "_emscripten_memcpy_js".into(),
-            },
-        }],
+        &[memcpy_import(signature)],
     )
     .unwrap()
 }

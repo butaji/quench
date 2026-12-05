@@ -5,9 +5,15 @@ use crate::ext_traits::*;
 use quench_runtime::staged::plan_fields::{FieldClass, field_value};
 pub(crate) mod adds;
 pub(crate) mod nested;
+#[path = "construct_plan/planned.rs"]
+mod planned;
 pub(crate) mod watch;
 pub(crate) use adds::{add_initializer_fields_in_lane, add_stores_in_lane};
 pub(crate) use nested::{finish_forwarded_in_lane, nested_construction, nested_root_holds};
+pub(crate) use planned::{
+    construct_argument_in_lane, planned_construction, planned_construction_in_lane,
+    planned_inline_quick, planned_inline_quick_in_lane,
+};
 pub(crate) use watch::{record_forwarded_resolution, watch_construct_plan};
 
 pub(crate) use quench_runtime::vm::engine_types::ConstructPlan;
@@ -285,7 +291,6 @@ pub(crate) fn initializer_store_value(
     }
 }
 
-
 /// The construct plan cache entry `callee` owns, when it names a heap cell.
 #[inline]
 pub(crate) fn construct_plan_index(callee: Value) -> Option<usize> {
@@ -329,7 +334,6 @@ pub(crate) fn initialize_stores_in_lane(
         &mut dyn FnMut(&quench_runtime::bytecode::InitializerStore, Value),
     ) -> bool,
 ) -> Option<(Value, bool)> {
-    let plan_index = construct_plan_index(callee);
     let template = vm.inline_construct_template_by(callee, constructor)?;
     let (prototype, source_shape) = (template.proto(), template.shape());
     let this = vm.allocate_object(template);
@@ -344,24 +348,51 @@ pub(crate) fn initialize_stores_in_lane(
             Some(value)
         },
         &mut |store, value| {
-            planned = planned.and_then(|plan| match store.value {
-                quench_runtime::bytecode::InitializerValue::Construct(_) => {
-                    plan.with_nested(nested.take()?)
-                }
-                _ => plan.with_field(store, value),
-            });
+            planned = planned.and_then(|plan| plan_with_store(plan, store, value, &nested));
         },
     );
     if !added {
         return Some((this, false));
     }
-    if let Some(plan) = planned
-        && let Some(index) = plan_index
-        && let Some(layout) = vm.function_prototype_layout(callee)
-    {
-        publish_construct_plan(vm, callee, index, plan, this, source_shape, layout);
-    }
+    publish_added_plan(vm, callee, planned, this, source_shape);
     Some((this, true))
+}
+
+/// `plan` extended by the store `store`, which gives `value`, or for a nested construction
+/// (`InitializerValue::Construct`) by the field `nested` holds (`ConstructPlan::with_nested`).
+fn plan_with_store(
+    plan: ConstructPlan,
+    store: &quench_runtime::bytecode::InitializerStore,
+    value: Value,
+    nested: &std::cell::Cell<Option<quench_runtime::vm::engine_types::NestedField>>,
+) -> Option<ConstructPlan> {
+    match store.value {
+        quench_runtime::bytecode::InitializerValue::Construct(_) => {
+            plan.with_nested(nested.take()?)
+        }
+        _ => plan.with_field(store, value),
+    }
+}
+
+/// Publishes the plan `planned` that the adds of `callee`'s constructor finished, when `callee` still
+/// has a cache entry and a prototype layout to publish it under.
+fn publish_added_plan(
+    vm: &mut Vm,
+    callee: Value,
+    planned: Option<ConstructPlan>,
+    this: Value,
+    source_shape: u32,
+) {
+    let Some(plan) = planned else {
+        return;
+    };
+    let Some(index) = construct_plan_index(callee) else {
+        return;
+    };
+    let Some(layout) = vm.function_prototype_layout(callee) else {
+        return;
+    };
+    publish_construct_plan(vm, callee, index, plan, this, source_shape, layout);
 }
 
 /// The construction plan of `callee` before its stores are known, from the template's prototype and shape.

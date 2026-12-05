@@ -4,6 +4,9 @@ use super::*;
 #[path = "wasm_build/helpers.rs"]
 mod helpers;
 use helpers::*;
+#[path = "wasm_build/body.rs"]
+mod body;
+use body::*;
 
 /// The entry's parameter slots for its length, its argument words and its output.
 const LENGTH_PARAM: usize = 2;
@@ -130,58 +133,6 @@ struct BodyRequest<'a> {
     isa: &'a dyn cranelift_codegen::isa::TargetIsa,
 }
 
-/// Emits `request`'s function body into a Cranelift function, or `None` when it falls off its end.
-fn build_body(request: BodyRequest<'_>) -> Option<ir::Function> {
-    let (analysis, plan, index) = (request.analysis, request.plan, request.index);
-    let function = &analysis.code.function(index);
-    let memory = MemoryArguments::of(request.fixed_base, request.guarded);
-    let mut func = body_function(index, memory, plan);
-    let mut builder_context = quench_runtime::vm::jit_backend::builder::take_context();
-    let mut builder = FunctionBuilder::new(&mut func, &mut builder_context);
-    let (parameters, base, length) = enter_body(&mut builder, memory, request.fixed_base);
-    let (instructions, selectors, unrolled) = body_instructions(function, plan, analysis.unrolls);
-    let mut emitter = body_emitter(BodyEmitterParts {
-        regions: alias_regions(&mut builder),
-        builder,
-        analysis,
-        context: parameters[0],
-        guarded: request.guarded,
-        plan,
-        plans: request.plans,
-        reference_site_ids: request.reference_site_ids,
-        diagnostics_enabled: request.diagnostics_enabled,
-        base,
-        length,
-        grows: function_grows_memory(analysis, index),
-        memory,
-        call_conv: request.isa.default_call_conv(),
-        instructions: &instructions,
-        selectors,
-        unrolled,
-    });
-    if emit_body(&mut emitter, function, &parameters) {
-        return None;
-    }
-    finish_body(emitter, function, request.isa);
-    quench_runtime::vm::jit_backend::builder::keep_context(builder_context);
-    #[cfg(test)]
-    BUILT_BODIES.with(|built| built.borrow_mut().push((index, func.display().to_string())));
-    Some(func)
-}
-
-/// The Cranelift function of `index` with the signature of `plan`, before its body is emitted.
-fn body_function(index: usize, memory: MemoryArguments, plan: &Plan) -> ir::Function {
-    ir::Function::with_name_signature(
-        UserFuncName::User(function_name(index)),
-        internal_signature(memory, &plan.params, plan.result, BODY_CALL_CONV),
-    )
-}
-
-/// Whether function `index` may grow the memory: one past the analysis's bound is taken to.
-fn function_grows_memory(analysis: &Analysis<'_>, index: usize) -> bool {
-    index >= analysis.grows_memory.len() || analysis.grows_memory.contains(index)
-}
-
 /// The parts that an emitter of one function's body is built from.
 struct BodyEmitterParts<'a, 'b> {
     analysis: &'a Analysis<'a>,
@@ -279,15 +230,10 @@ fn body_instructions(
 
 /// Emits the body's parameters, its stack check, its entry jump and blocks, and every reachable
 /// instruction. Returns whether the function falls off its end, which no body may do.
-fn emit_body(
-    emitter: &mut Emitter<'_, '_>,
-    code: &ResidualProgram,
-    context: ir::Value,
-    function: &Function,
-    plan: &Plan,
-    instructions: &[WideInstruction],
-    wasm_parameters: &[ir::Value],
-) -> bool {
+fn emit_body(emitter: &mut Emitter<'_, '_>, function: &Function, parameters: &[ir::Value]) -> bool {
+    let (code, plan, instructions) = (emitter.analysis.code, emitter.plan, emitter.instructions);
+    let context = parameters[0];
+    let wasm_parameters = &parameters[1 + emitter.memory.count()..];
     zero_registers(emitter, code, function);
     write_parameters(emitter, function, plan, wasm_parameters);
     // Each activation that calls checks the stack it may still use and polls for an

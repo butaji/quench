@@ -18,7 +18,7 @@ pub(crate) unsafe extern "C" fn body_construct_helper(
     let cx = context as usize as *mut LaneContext;
     let mut moved = true;
     if quench_runtime::trace::Channel::BodyLeave.on() {
-        super::lane_body_stats::take_decline();
+        crate::dispatch_fast::lane_body_stats::take_decline();
     }
     let status = native_frames::in_innermost_frame(cx, || unsafe {
         body_construct_in_lane(cx, call_pc, &mut moved)
@@ -58,7 +58,9 @@ fn body_construct(cx: *mut LaneContext, call: &BodyCall, moved: &mut bool) -> u6
     }
     // The quick case, as the lane's own record makes it (`planned_construct_miss`): nothing out of
     // line, no base moved where no collection became due.
-    if let Some(this) = super::construct_plan::planned_inline_quick(vm, callee, call.argument()) {
+    if let Some(this) =
+        crate::dispatch_fast::construct_plan::planned_inline_quick(vm, callee, call.argument())
+    {
         call.registers.set(call.site.result, this);
         if vm.collection_due() {
             note_allocation(vm);

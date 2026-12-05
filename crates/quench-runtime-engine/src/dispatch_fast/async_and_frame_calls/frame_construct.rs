@@ -19,37 +19,29 @@ pub(super) fn frame_construct_in_lane(
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if !construct_pushable(cx, vm, callee)
-        || !quench_runtime::staged::call_construct::concrete_admits_construct(
-            unsafe { (*cx).script_calls },
-            unsafe { (*cx).script_constructs },
-            vm.construct_target.is_some(),
-        )
-        || returns && !returning_call_admitted(cx)
-    {
+    if !construct_admitted(cx, vm, callee, returns) {
         return exit(ip);
     }
     vm.materialize_lane_activations(cx);
     // The caller is now the innermost frame, its registers the frame's.
-    let (frame, r) = unsafe { ((*cx).frame(), (*cx).registers) };
-    let Some((program, id, env, this, completion)) =
-        construct_target_in_lane(cx, vm, frame, callee)
-    else {
+    let frame = unsafe { (*cx).frame() };
+    let Some(target) = construct_target_in_lane(cx, vm, frame, callee) else {
         return exit(ip);
     };
-    let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
-    // SAFETY: the construction's window is registers of the caller frame.
-    let arguments = std::ptr::slice_from_raw_parts(unsafe { r.0.add(usize::from(i.c)) }, argc);
-    derived_frames::push_construction_frame(
-        cx,
-        ip,
-        i,
-        frame,
-        (program, id, env),
-        (callee, callee),
-        (this, completion),
-        arguments,
-    )
+    push_construction_in_lane(cx, ip, i, frame, callee, target)
+}
+
+/// Whether the lane makes the construction of `callee` itself: a user constructor the lane pushes
+/// (`construct_pushable`), where the construct and, for a call that completes its caller, the
+/// return are admitted.
+fn construct_admitted(cx: *mut LaneContext, vm: &mut Vm, callee: Value, returns: bool) -> bool {
+    construct_pushable(cx, vm, callee)
+        && quench_runtime::staged::call_construct::concrete_admits_construct(
+            unsafe { (*cx).script_calls },
+            unsafe { (*cx).script_constructs },
+            vm.construct_target.is_some(),
+        )
+        && (!returns || returning_call_admitted(cx))
 }
 
 /// Whether `callee` is a user constructor the lane pushes as a frame: a constructor of the global
@@ -110,4 +102,31 @@ fn construct_target_in_lane(
                 })
         }
     }
+}
+
+/// Pushes the constructor frame of `callee` made by `target`, whose arguments are the construction's
+/// window in the caller frame.
+fn push_construction_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &LaneInstruction,
+    frame: usize,
+    callee: Value,
+    target: (ProgramId, u32, Value, Value, CallCompletion),
+) -> Ip {
+    let (program, id, env, this, completion) = target;
+    let r = unsafe { (*cx).registers };
+    let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
+    // SAFETY: the construction's window is registers of the caller frame.
+    let arguments = std::ptr::slice_from_raw_parts(unsafe { r.0.add(usize::from(i.c)) }, argc);
+    derived_frames::push_construction_frame(
+        cx,
+        ip,
+        i,
+        frame,
+        (program, id, env),
+        (callee, callee),
+        (this, completion),
+        arguments,
+    )
 }

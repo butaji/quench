@@ -5,6 +5,23 @@ use crate::compiled::CompiledProgramOps1 as _;
 use crate::compiled::WasmDriverVm as _;
 use crate::compiled::indirect_profile::CompiledProgramOps2 as _;
 
+/// A body that returns the `i32` constant `value`.
+fn returns_operators(value: i32) -> Vec<Operator<'static>> {
+    vec![Operator::I32Const { value }, Operator::End]
+}
+
+/// A body that calls table 0's entry `index` indirectly, with type 0.
+fn call_table_entry_operators(index: i32) -> Vec<Operator<'static>> {
+    vec![
+        Operator::I32Const { value: index },
+        Operator::CallIndirect {
+            type_index: 0,
+            table_index: 0,
+        },
+        Operator::End,
+    ]
+}
+
 /// Function 0 traps, function 1 calls table entry 0 indirectly, and function 2 returns 9;
 /// table 0 starts with function 0.
 fn hot_target_module() -> quench_runtime::WasmModule {
@@ -15,21 +32,8 @@ fn hot_target_module() -> quench_runtime::WasmModule {
                 i32_result_signature(),
                 vec![Operator::Unreachable, Operator::End],
             ),
-            embedded_body(
-                i32_result_signature(),
-                vec![
-                    Operator::I32Const { value: 0 },
-                    Operator::CallIndirect {
-                        type_index: 0,
-                        table_index: 0,
-                    },
-                    Operator::End,
-                ],
-            ),
-            embedded_body(
-                i32_result_signature(),
-                vec![Operator::I32Const { value: 9 }, Operator::End],
-            ),
+            embedded_body(i32_result_signature(), call_table_entry_operators(0)),
+            embedded_body(i32_result_signature(), returns_operators(9)),
         ],
         &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(
             [],
@@ -38,16 +42,7 @@ fn hot_target_module() -> quench_runtime::WasmModule {
         &[],
         &[],
         &[],
-        &[quench_runtime::WasmTable {
-            ty: wasmparser::TableType {
-                element_type: wasmparser::RefType::FUNCREF,
-                table64: false,
-                initial: 1,
-                maximum: Some(1),
-                shared: false,
-            },
-            initializer: quench_runtime::WasmReferenceInitializer::Function(0).into(),
-        }],
+        &[funcref_table(1)],
     )
     .unwrap()
 }
@@ -92,6 +87,27 @@ fn assert_hot_target_is_promoted(
     assert_eq!(tier.direct_reference_entries(0), Some(2));
 }
 
+/// The targets that the caller's site of `instance` has profiled in its table, hottest first.
+fn caller_profiled_targets(
+    vm: &Vm,
+    module: &quench_runtime::WasmModule,
+    instance: &quench_runtime::WasmInstance,
+) -> Vec<usize> {
+    let program = vm
+        .programs
+        .find_shared(&module.program)
+        .expect("registered Wasm program");
+    let env = vm
+        .root_value(instance.environment)
+        .expect("live Wasm instance environment");
+    let baseline = vm
+        .programs
+        .compiled(program)
+        .flatten()
+        .expect("indirect caller installed the eager artifact");
+    baseline.profiled_indirect_targets(vm, program, env, &[false, true])
+}
+
 /// Asserts that a table write changes the profiled target before native code enters it, and
 /// that a null entry takes the resolver's trap path.
 fn assert_table_writes_retarget_profile(
@@ -99,43 +115,21 @@ fn assert_table_writes_retarget_profile(
     module: &quench_runtime::WasmModule,
     instance: &quench_runtime::WasmInstance,
 ) {
-    let program = vm
-        .programs
-        .find_shared(&module.program)
-        .expect("registered Wasm program");
-    let baseline = vm
-        .programs
-        .compiled(program)
-        .flatten()
-        .expect("indirect caller installed the eager artifact");
     // The caller's site has profiled the exact table target. A write must change the
     // target before native code enters it, and the profile follows the table's rows.
     // Null still takes the authoritative resolver's trap path.
     let table = vm.wasm_table(instance, 0).unwrap();
-    let env = vm.root_value(instance.environment).unwrap();
-    let callers = [false, true];
-    assert_eq!(
-        baseline.profiled_indirect_targets(vm, program, env, &callers),
-        [0]
-    );
+    assert_eq!(caller_profiled_targets(vm, module, instance), [0]);
     let replacement = vm.wasm_function(instance, 2).unwrap();
     vm.wasm_table_fill(table, 0, replacement, 1).unwrap();
-    assert!(
-        baseline
-            .profiled_indirect_targets(vm, program, env, &callers)
-            .is_empty()
-    );
+    assert!(caller_profiled_targets(vm, module, instance).is_empty());
     assert_eq!(
         vm.invoke_wasm(instance, 1, &[]).unwrap(),
         Some(quench_runtime::WasmValue::I32(9))
     );
     // The replacement is compiled in the caller's artifact, so its calls go through the
     // row and none reaches the callout's profile.
-    assert!(
-        baseline
-            .profiled_indirect_targets(vm, program, env, &callers)
-            .is_empty()
-    );
+    assert!(caller_profiled_targets(vm, module, instance).is_empty());
     vm.wasm_table_fill(table, 0, Value::NULL, 1).unwrap();
     assert_eq!(
         vm.invoke_wasm(instance, 1, &[]).unwrap_err().wasm_trap(),
@@ -164,10 +158,7 @@ fn diagnostics_module() -> quench_runtime::WasmModule {
     quench_runtime::Engine::lower_wasm_module_with_elements(
         "compiled-indirect-call-site-diagnostics",
         [
-            embedded_body(
-                i32_result_signature(),
-                vec![Operator::I32Const { value: 42 }, Operator::End],
-            ),
+            embedded_body(i32_result_signature(), returns_operators(42)),
             // TableSize stays interpreter-only, preserving a target
             // that exercises the diagnostic fallback path even when
             // small unconditional traps compile natively.
@@ -180,28 +171,8 @@ fn diagnostics_module() -> quench_runtime::WasmModule {
                     Operator::End,
                 ],
             ),
-            embedded_body(
-                i32_result_signature(),
-                vec![
-                    Operator::I32Const { value: 0 },
-                    Operator::CallIndirect {
-                        type_index: 0,
-                        table_index: 0,
-                    },
-                    Operator::End,
-                ],
-            ),
-            embedded_body(
-                i32_result_signature(),
-                vec![
-                    Operator::I32Const { value: 1 },
-                    Operator::CallIndirect {
-                        type_index: 0,
-                        table_index: 0,
-                    },
-                    Operator::End,
-                ],
-            ),
+            embedded_body(i32_result_signature(), call_table_entry_operators(0)),
+            embedded_body(i32_result_signature(), call_table_entry_operators(1)),
         ],
         &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(
             [],
@@ -220,18 +191,7 @@ fn diagnostics_module() -> quench_runtime::WasmModule {
             },
             initializer: quench_runtime::WasmReferenceInitializer::Null.into(),
         }],
-        &[quench_runtime::WasmElement {
-            mode: quench_runtime::WasmElementMode::Active {
-                table: 0,
-                offset: quench_runtime::WasmValue::I32(0).into(),
-            },
-            element_type: wasmparser::RefType::FUNCREF,
-            items: vec![
-                quench_runtime::WasmReferenceInitializer::Function(0),
-                quench_runtime::WasmReferenceInitializer::Function(1),
-            ]
-            .into(),
-        }],
+        &[active_function_element(&[0, 1])],
     )
     .unwrap()
 }
@@ -321,14 +281,8 @@ fn polymorphic_site_module() -> quench_runtime::WasmModule {
     quench_runtime::Engine::lower_wasm_module_with_elements(
         "compiled-indirect-call-polymorphic-site",
         [
-            embedded_body(
-                i32_result_signature(),
-                vec![Operator::I32Const { value: 21 }, Operator::End],
-            ),
-            embedded_body(
-                i32_result_signature(),
-                vec![Operator::I32Const { value: 4 }, Operator::End],
-            ),
+            embedded_body(i32_result_signature(), returns_operators(21)),
+            embedded_body(i32_result_signature(), returns_operators(4)),
             embedded_body(
                 caller_type,
                 vec![

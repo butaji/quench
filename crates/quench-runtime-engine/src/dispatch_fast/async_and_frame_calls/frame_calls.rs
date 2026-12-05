@@ -1,6 +1,26 @@
 //! dispatch_fast: frame calls of the lane, entered directly or pushed as the general loop pushes them.
 use super::*;
 
+/// One frame call of the lane: `callee`, resolved to the in-loop `target`, with receiver `this`
+/// and the arguments `passed` (the call window's, or a forwarded call's list).
+struct FrameCall<'a> {
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &'a LaneInstruction,
+    target: (ProgramId, u32, Value),
+    callee: Value,
+    this: Value,
+    passed: FrameCallArguments<'a>,
+}
+
+impl FrameCall<'_> {
+    /// Whether the call's result completes its caller (`RETURN_REGISTER`).
+    fn returns(&self) -> bool {
+        self.i.a & quench_runtime::bytecode::RETURN_REGISTER != 0
+    }
+}
+
 /// `frame_call_in_lane`'s call of `callee`, resolved to the in-loop `target`, with receiver
 /// `this` and the call window's values past its first `skip` (a forwarded call's own
 /// arguments, `Vm::forwarded_call`): entered directly when the JavaScript tier promoted it,
@@ -17,60 +37,60 @@ pub(super) fn push_frame_call_in_lane(
     this: Value,
     passed: FrameCallArguments<'_>,
 ) -> Resumed {
-    let vm = unsafe { vm(cx) };
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if !frame_call_admitted(cx, vm, target) {
-        return Resumed::Exit(exit(ip));
-    }
-    // A function the JavaScript tier promoted is entered directly, as the general loop's
-    // in-loop call enters it (`Vm::js_jit_compiled_call`); a guard miss pushes its frame. A
-    // forwarded call is pushed, as the general loop's (`Vm::try_inline_call_apply`).
-    if let Some(arguments) = direct_call_arguments(r, i, passed)
-        && let Some(value) = vm.js_jit_compiled_call(code, (target.0, target.1), returns, arguments)
-    {
-        r.set(i.a, value);
-        return Resumed::At(r, following(ip), Carried::script(cx));
-    }
-    vm.materialize_lane_activations(cx);
-    // The caller is now the innermost frame, its registers the frame's.
-    let (frame, r) = unsafe { ((*cx).frame(), (*cx).registers) };
-    // SAFETY: the call record lies in the running view.
-    let call_pc = unsafe { record_pc(cx, ip) } as usize;
-    let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
-    let arguments = pushed_call_arguments(r, i, passed);
-    // SAFETY: the call's window is registers of the caller frame, which the push neither
-    // moves nor frees before it copies them; a list outlives the push.
-    let pushed = vm.push_in_loop_call(
-        code,
-        frame,
-        call_pc + 1,
+    let call = FrameCall {
+        cx,
+        r,
+        ip,
+        i,
         target,
         callee,
         this,
-        unsafe { &*arguments },
-        destination,
-    );
-    pushed_frame_in_lane(cx, vm, ip, frame, call_pc, target, returns, pushed)
+        passed,
+    };
+    let vm = unsafe { vm(cx) };
+    if !frame_call_admitted(&call, vm) {
+        return Resumed::Exit(exit(ip));
+    }
+    if let Some(resumed) = enter_promoted_call_in_lane(&call, vm) {
+        return resumed;
+    }
+    push_frame_in_lane(&call, vm)
 }
 
-/// Whether the lane runs a frame call to `target` itself. A callee of another program runs in the
+/// Whether the lane runs a frame call to its target itself. A callee of another program runs in the
 /// lane only where the lane admits its program. A callee that has not made its deferred runs takes
 /// the general path, as a lane call's does (`ProgramStore::call_may_derive_in_lane`): entering its
 /// frame here derived its view at its first call, a callee run once included (jiti npm scenario:
 /// -2.1% instructions).
-fn frame_call_admitted(cx: *mut LaneContext, vm: &mut Vm, target: (ProgramId, u32, Value)) -> bool {
-    let same_program = target.0 == unsafe { (*cx).program };
+fn frame_call_admitted(call: &FrameCall, vm: &mut Vm) -> bool {
+    let (program, function, _) = call.target;
+    let same_program = program == unsafe { (*call.cx).program };
     (same_program
         || vm
             .programs
-            .residual(target.0)
-            .is_some_and(|callee_code| vm.admits_in_lane(target.0, callee_code)))
-        && vm.call_may_derive_in_lane(target.0, target.1)
+            .residual(program)
+            .is_some_and(|callee_code| vm.admits_in_lane(program, callee_code)))
+        && vm.call_may_derive_in_lane(program, function)
 }
 
-/// The arguments a promoted callee is entered with directly: the call window's own, or the applied
+/// Enters a callee the JavaScript tier promoted directly, as the general loop's in-loop call enters
+/// it (`Vm::js_jit_compiled_call`). `None` leaves the call to push its frame: a guard miss, or a
+/// forwarded call, which is pushed as the general loop's is (`Vm::try_inline_call_apply`).
+fn enter_promoted_call_in_lane(call: &FrameCall, vm: &mut Vm) -> Option<Resumed> {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*call.cx).code };
+    let arguments = direct_call_arguments(call.r, call.i, call.passed)?;
+    let (program, function, _) = call.target;
+    let value = vm.js_jit_compiled_call(code, (program, function), call.returns(), arguments)?;
+    call.r.set(call.i.a, value);
+    Some(Resumed::At(
+        call.r,
+        following(call.ip),
+        Carried::script(call.cx),
+    ))
+}
+
+/// The values a promoted callee is entered with directly: the call window's own, or the applied
 /// list. `None` pushes the frame instead, as a forwarded call past its first arguments does.
 fn direct_call_arguments<'a>(
     r: Registers,
@@ -86,6 +106,32 @@ fn direct_call_arguments<'a>(
         }),
         FrameCallArguments::List(list) => Some(list),
     }
+}
+
+/// Pushes the callee's frame as the general loop's in-loop call pushes it, after the lane's
+/// activations have become frames.
+fn push_frame_in_lane(call: &FrameCall, vm: &mut Vm) -> Resumed {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*call.cx).code };
+    vm.materialize_lane_activations(call.cx);
+    // The caller is now the innermost frame, its registers the frame's.
+    let (frame, r) = unsafe { ((*call.cx).frame(), (*call.cx).registers) };
+    // SAFETY: the call record lies in the running view.
+    let call_pc = unsafe { record_pc(call.cx, call.ip) } as usize;
+    let arguments = pushed_call_arguments(r, call.i, call.passed);
+    // SAFETY: the call's window is registers of the caller frame, which the push neither
+    // moves nor frees before it copies them; a list outlives the push.
+    let pushed = vm.push_in_loop_call(
+        code,
+        frame,
+        call_pc + 1,
+        call.target,
+        call.callee,
+        call.this,
+        unsafe { &*arguments },
+        call.i.a & quench_runtime::bytecode::REGISTER_MASK,
+    );
+    pushed_frame_in_lane(call, vm, frame, call_pc, pushed)
 }
 
 /// The values a pushed frame copies: the call window's past the forwarded call's `skip` (its own
@@ -106,19 +152,14 @@ fn pushed_call_arguments(
     }
 }
 
-/// The frame a pushed in-loop call makes (`Vm::push_in_loop_call`): its pending call completes the
-/// caller on return, the callee's program runs executing where the callee belongs to another one,
-/// and the callee is entered here. A failed push (the guest call depth) throws at the call, as the
-/// general path's.
-#[allow(clippy::too_many_arguments)]
+/// The frame a pushed in-loop call made (`Vm::push_in_loop_call`) is entered here: its pending call
+/// completes the caller on return, and the callee's program runs executing where the callee belongs
+/// to another one. A failed push (the guest call depth) throws at the call, as the general path's.
 fn pushed_frame_in_lane(
-    cx: *mut LaneContext,
+    call: &FrameCall,
     vm: &mut Vm,
-    ip: Ip,
     frame: usize,
     call_pc: usize,
-    target: (ProgramId, u32, Value),
-    returns: bool,
     pushed: Option<Result<StepResult, JsError>>,
 ) -> Resumed {
     match pushed {
@@ -130,36 +171,40 @@ fn pushed_frame_in_lane(
         })) => {
             // A callee of another program runs in its own, which the push made active
             // and the loop's executing one sets aside as the loop's own push does.
-            let caller_program = (target.0 != unsafe { (*cx).program })
-                .then(|| enter_callee_program_in_lane(cx, vm, target.0));
+            let caller_program = (call.target.0 != unsafe { (*call.cx).program })
+                .then(|| enter_callee_program_in_lane(call.cx, vm, call.target.0));
             // SAFETY: the general loop's pending calls outlive the lane run.
-            unsafe { &mut *(*cx).pending }.push(PendingGeneralCall {
+            unsafe { &mut *(*call.cx).pending }.push(PendingGeneralCall {
                 caller: frame,
                 caller_cursor: None,
                 call_pc: call_pc as u32,
                 destination,
                 completion,
-                returns,
+                returns: call.returns(),
                 call_guard: Some(call_guard),
                 caller_program,
             });
-            // The pushed frame's guard narrows the activations the thread admits.
-            vm.lane_stack.refresh_activation_limit();
-            // The tier observes the frame's entry as the general loop's would, and a
-            // native result continues at the `Return` that completes the frame.
-            let callee_frame = frame + 1;
-            // SAFETY: the context's program, now the callee's, outlives the lane run.
-            if let Some(return_pc) = vm.js_tier_frame_entry(unsafe { &*(*cx).code }, callee_frame) {
-                vm.frames[callee_frame].pc = return_pc;
-            }
-            enter_script_frame_in_lane(cx, callee_frame)
+            enter_pushed_frame_in_lane(call.cx, vm, frame)
         }
         Some(Err(error)) => {
             vm.lane_completion.raise(error);
-            Resumed::Exit(exit(ip))
+            Resumed::Exit(exit(call.ip))
         }
-        _ => Resumed::Exit(exit(ip)),
+        _ => Resumed::Exit(exit(call.ip)),
     }
+}
+
+/// Enters the frame a push made above `caller`: the pushed frame's guard narrows the activations
+/// the thread admits, and the tier observes the frame's entry as the general loop's would.
+fn enter_pushed_frame_in_lane(cx: *mut LaneContext, vm: &mut Vm, caller: usize) -> Resumed {
+    vm.lane_stack.refresh_activation_limit();
+    // A native result continues at the `Return` that completes the frame.
+    let callee_frame = caller + 1;
+    // SAFETY: the context's program, now the callee's, outlives the lane run.
+    if let Some(return_pc) = vm.js_tier_frame_entry(unsafe { &*(*cx).code }, callee_frame) {
+        vm.frames[callee_frame].pc = return_pc;
+    }
+    enter_script_frame_in_lane(cx, callee_frame)
 }
 
 /// Makes `program` the executing program for a frame call into it, returning the caller's program

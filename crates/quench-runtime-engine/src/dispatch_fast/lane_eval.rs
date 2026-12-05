@@ -14,6 +14,7 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::activation::FrameRecord;
+use quench_runtime::vm::engine_types::WindowScope;
 
 #[quench_macros::ext(LaneStackOps10)]
 impl LaneStack {
@@ -76,7 +77,12 @@ fn promote_window(
 
 /// The record a direct eval over the window runs with: the window's own, or, for an activation
 /// with none, a new one the lane stack owns until the activation pops.
-fn eval_record(vm: &mut Vm, scope: &WindowScope, this: Value, env: Value) -> Option<*mut FrameRecord> {
+fn eval_record(
+    vm: &mut Vm,
+    scope: &WindowScope,
+    this: Value,
+    env: Value,
+) -> Option<*mut FrameRecord> {
     if !scope.record.is_null() {
         return Some(scope.record);
     }
@@ -102,7 +108,8 @@ unsafe fn adopt_window_environment(
     code: &ResidualProgram,
     entries: *mut Value,
     scope: &WindowScope,
-    (env, this): (Value, Value),
+    env: Value,
+    this: Value,
     record: *mut FrameRecord,
 ) {
     // SAFETY: the caller's contract.
@@ -183,7 +190,37 @@ fn direct_eval_in_window(
     // the running function.
     let (code, args) = unsafe { (&*(*cx).code, call_window_in_lane(r, i)) };
     let receiver = r.get(i.c);
-    let previous = (
+    let entry = begin_direct_eval(vm, record, parameter_eval, receiver);
+    // SAFETY: the running lane's context.
+    let innermost = unsafe { [(*cx).registers.this(), (*cx).registers.env()] };
+    let result = vm.nested_lane_run(innermost, |vm| vm.call_value(code, callee, receiver, args));
+    // SAFETY: as `promote_window`, the window `entries` belong to.
+    unsafe { end_direct_eval(vm, record, entry, entries) };
+    note_allocation(vm);
+    match result {
+        Ok(value) => Some(value),
+        Err(error) => {
+            vm.lane_completion.raise(error);
+            None
+        }
+    }
+}
+
+/// What a direct eval replaces in the VM and in its record while it runs, and gives back when it ends.
+struct EvalEntry {
+    flags: (bool, bool),
+    previous_this: Option<Value>,
+}
+
+/// Starts a direct eval over `record`: its flags are set, the receiver it replaces is taken, and
+/// the record becomes its caller (`Vm::eval_callers`).
+fn begin_direct_eval(
+    vm: &mut Vm,
+    record: *mut FrameRecord,
+    parameter_eval: bool,
+    receiver: Value,
+) -> EvalEntry {
+    let flags = (
         std::mem::replace(&mut vm.direct_eval, true),
         std::mem::replace(&mut vm.parameter_eval, parameter_eval),
     );
@@ -194,21 +231,27 @@ fn direct_eval_in_window(
         frames: vm.frames.len(),
         record,
     });
-    // SAFETY: the running lane's context.
-    let innermost = unsafe { [(*cx).registers.this(), (*cx).registers.env()] };
-    let result = vm.nested_lane_run(innermost, |vm| vm.call_value(code, callee, receiver, args));
-    vm.eval_callers.pop();
-    (vm.direct_eval, vm.parameter_eval) = previous;
-    // SAFETY: as above.
-    unsafe { settle_eval_record(record, previous_this, entries) };
-    note_allocation(vm);
-    match result {
-        Ok(value) => Some(value),
-        Err(error) => {
-            vm.lane_completion.raise(error);
-            None
-        }
+    EvalEntry {
+        flags,
+        previous_this,
     }
+}
+
+/// Ends the direct eval `begin_direct_eval` started: its caller is popped, the flags restored and
+/// the window handed back.
+///
+/// # Safety
+/// `record` and `entries` are the window `promote_window` made.
+unsafe fn end_direct_eval(
+    vm: &mut Vm,
+    record: *mut FrameRecord,
+    entry: EvalEntry,
+    entries: *mut Value,
+) {
+    vm.eval_callers.pop();
+    (vm.direct_eval, vm.parameter_eval) = entry.flags;
+    // SAFETY: the caller's contract.
+    unsafe { settle_eval_record(record, entry.previous_this, entries) };
 }
 
 script_handler! {

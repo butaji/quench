@@ -29,17 +29,7 @@ script_handler! {
 /// `super_construct_in_frame`'s push, or the general path's `exit`.
 fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Ip {
     let vm = unsafe { vm(cx) };
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    // SAFETY: the running lane's context.
-    let (calls, constructs) = unsafe { ((*cx).script_calls, (*cx).script_constructs) };
-    if vm.lane_stack.has_frames()
-        || !quench_runtime::staged::call_construct::concrete_admits_construct(
-            calls,
-            constructs,
-            vm.construct_target.is_some(),
-        )
-        || returns && !returning_call_admitted(cx)
-    {
+    if !super_construct_admitted(cx, vm, i) {
         return exit(ip);
     }
     let parent = r.get(i.b);
@@ -73,14 +63,25 @@ fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructi
     )
 }
 
-/// A construction of user constructor `callee` pushed in place from frame `frame`, the one the
-/// lane runs, as the general loop's in-loop construction pushes it
-/// (`Vm::push_in_loop_construction`): the construction target bound for the callee's activation
-/// to take (`new_target`), the callee's frame pushed over `this` with the pending call that
-/// completes the construction (`completion`, which `lane_return_script_frame` applies), and the
-/// lane going on in that frame. A constructor of another program runs in its own, which the push
-/// makes active and the loop's executing one sets aside. A failed push (the guest call depth)
-/// throws at the construction, as the general path's.
+/// Whether the lane pushes the `super(...)` construction `i` names in place: no frame of the lane is active, the
+/// construction is admitted, and a returning call is admitted too.
+fn super_construct_admitted(cx: *mut LaneContext, vm: &Vm, i: &LaneInstruction) -> bool {
+    // SAFETY: the running lane's context.
+    let (calls, constructs) = unsafe { ((*cx).script_calls, (*cx).script_constructs) };
+    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    !vm.lane_stack.has_frames()
+        && quench_runtime::staged::call_construct::concrete_admits_construct(
+            calls,
+            constructs,
+            vm.construct_target.is_some(),
+        )
+        && (!returns || returning_call_admitted(cx))
+}
+
+/// A construction of user constructor `callee` pushed in place from frame `frame`, as the general loop's
+/// in-loop construction pushes it (`Vm::push_in_loop_construction`): the construction target for the callee's
+/// activation (`new_target`), its frame over `this` with the pending call that completes it (`completion`), and the
+/// lane going on in that frame. A failed push (the guest call depth) throws at the construction, as the general path's.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn push_construction_frame(
     cx: *mut LaneContext,

@@ -44,6 +44,17 @@ pub(crate) fn admits(
     let Some(operation) = direct_operation(instruction) else {
         return false;
     };
+    operation_admitted(operation, instruction, site, fields)
+}
+
+/// The admission of the staged operation `operation` decoded from `instruction`, by the site's feedback `site`
+/// and the cache sites `fields` filled (`admits`).
+fn operation_admitted(
+    operation: Operation<(), ()>,
+    instruction: WideInstruction,
+    site: Option<OperandKinds>,
+    fields: Option<&dyn Fn(u16) -> bool>,
+) -> bool {
     match operation {
         // HAND-WRITTEN [Operation Binary]
         // Why: matches the Binary operation to admit only sites whose operand class is not Any, instead of asking the row.
@@ -98,13 +109,30 @@ pub(crate) unsafe fn direct(cx: *mut LaneContext, first: u64, imm: u64) -> Optio
     if let Operation::SetField { value, base, .. } = operation {
         return unsafe { set_field(cx, program, instruction, value, base) };
     }
-    if !vm.lane_stack.activations().is_empty() || !unsafe { (*cx).leaf.call }.is_null() {
+    if !frame_is_direct(cx, vm, instruction) {
         return None;
     }
-    if instruction.op().binds_this() || instruction.writes_current_this() {
-        return None;
-    }
-    let done = match operation {
+    run_direct(vm, frame, program, instruction, operation).then_some(LANE_CALL_COMPLETED)
+}
+
+/// Whether the direct run may read the running frame: the lane holds no activation past it, no leaf call is pending,
+/// and the instruction neither binds `this` nor writes the current `this`.
+fn frame_is_direct(cx: *mut LaneContext, vm: &Vm, instruction: WideInstruction) -> bool {
+    // SAFETY: the running lane's context.
+    let leaf_called = !unsafe { (*cx).leaf.call }.is_null();
+    let binds = instruction.op().binds_this() || instruction.writes_current_this();
+    vm.lane_stack.activations().is_empty() && !leaf_called && !binds
+}
+
+/// The arm of the operation `operation` the direct run takes, over the running frame `frame`: whether it completed.
+fn run_direct(
+    vm: &mut Vm,
+    frame: usize,
+    program: &ResidualProgram,
+    instruction: WideInstruction,
+    operation: Operation<(), ()>,
+) -> bool {
+    match operation {
         Operation::Binary {
             left,
             right,
@@ -133,8 +161,7 @@ pub(crate) unsafe fn direct(cx: *mut LaneContext, first: u64, imm: u64) -> Optio
             source,
         } => query(vm, frame, (destination, source), Vm::typeof_index_value),
         _ => false,
-    };
-    done.then_some(LANE_CALL_COMPLETED)
+    }
 }
 
 /// A binary operator on two operands `Vm::number_binary` answers (Numbers, no user code), written by
