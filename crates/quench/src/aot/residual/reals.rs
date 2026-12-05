@@ -1,9 +1,12 @@
 //! Binary64 intervals (`Val::Real`) the residual derives from comparisons, constants and int32 ranges: a Number
 //! narrowed on each edge of a comparison jump, the interval of an int32 range `+`, `-` or `*` a finite constant,
-//! and the int32 range a binary64 interval's ToInt32 lies in (its truncation, with no range test).
-use super::kinds::{self, Context, Val};
+//! the int32 range a binary64 interval's ToInt32 lies in (its truncation, with no range test), and a product by a
+//! factor that is exactly 1, which is its other factor.
+use super::kinds::{self, Context, RANK_INT32, RANK_NUMBER, Val};
 use super::ops;
-use quench_runtime::bytecode::{Operand, WideInstruction};
+use quench_runtime::bytecode::{Operand, Register, WideInstruction};
+use quench_runtime::staged::{Domain, NumberOperation};
+use quench_runtime::vm::operations::NumberUnary;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 
@@ -130,6 +133,34 @@ pub(super) fn scaled(
     let (a, b) = (apply(range.min as f64)?, apply(range.max as f64)?);
     let (low, high) = (a.min(b), a.max(b));
     Some(Val::Real(low, high, low <= 0.0 && high >= 0.0, false))
+}
+
+/// A product with a factor that is exactly 1 (a constant, or a kind that holds 1 alone: a parameter of a copy a site
+/// passed 1, `kinds::constant_splits`) is its other factor, NaN and `-0` included: the identity row `+x` of that
+/// factor in its own domain, of its kind. `None` for any other operation.
+pub(super) fn unit_factor(
+    (operation, destination): (NumberArithmetic, Register),
+    operands: [Operand; 2],
+    kinds: [&Val; 2],
+    constants: [Option<f64>; 2],
+) -> Option<(NumberOperation, Val)> {
+    let one = |at: usize| {
+        constants[at] == Some(1.0)
+            || matches!(kinds[at], Val::Int(range) if range.min == 1 && range.max == 1)
+            || matches!(kinds[at], Val::Real(low, high, false, false) if *low == 1.0 && *high == 1.0)
+    };
+    if operation != NumberArithmetic::Multiply {
+        return None;
+    }
+    let other = [1, 0].into_iter().find(|at| one(1 - at))?;
+    let domain = match kinds[other].rank()? {
+        RANK_INT32 => Domain::Int32,
+        RANK_NUMBER => Domain::Float64,
+        _ => return None,
+    };
+    let source = operands[other];
+    let identity = NumberOperation::Unary { destination, source, operation: NumberUnary::Plus, domain };
+    Some((identity, kinds[other].clone()))
 }
 
 /// The int32 range ToInt32 of a kind lies in: an int32's own range, or the truncations of a binary64 interval's ends

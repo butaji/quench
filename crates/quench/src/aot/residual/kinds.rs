@@ -1216,6 +1216,7 @@ pub(super) fn analyze(
             }
         }
     };
+    let first = with_constant_copies(program, &clones, first);
     // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
     let solved = match super::bodies::Bodies::folded(program, &first) {
         Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
@@ -1225,6 +1226,18 @@ pub(super) fn analyze(
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
     Ok(solved)
+}
+
+/// `first` solved again with the copies its sites that pass constants take (`constant_copies`), beside `clones`;
+/// `first` itself where no site takes one, the copies pass `MOST_COPIES`, or the program with them does not solve.
+fn with_constant_copies(program: &mut ResidualProgram, clones: &[super::bodies::Specialized], first: Analysis) -> Analysis {
+    let splits = super::constant_copies::splits(program, &first);
+    let all: Vec<_> = clones.iter().chain(&splits).copied().collect();
+    if splits.is_empty() || super::bodies::copies_of(&all).len() > MOST_COPIES || exhausted() {
+        return first;
+    }
+    let bodies = super::bodies::Bodies::of(program, &all).unrolled(program);
+    analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)
 }
 
 /// `lower` of the analysis of the program `specialized` makes. Where the lowering declines a union whose classes keep
@@ -1562,7 +1575,7 @@ fn enter(
 
 /// Whether a call of `callee` from `caller` may run as a copy of the callee (`Specialized`): a program function that is
 /// not the caller itself, and may be copied (`Bodies::specializable`).
-fn copyable(
+pub(super) fn copyable(
     (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
     caller: u32,
     callee: u32,
@@ -1623,7 +1636,7 @@ fn makes_clashed_class(bodies: &super::bodies::Bodies, facts: &super::heap::Fact
 
 /// Whether `callee`'s code reads its arguments (`ArgumentsLength`, `ArgumentGet`, a call that forwards them), so its
 /// count is a fact of each copy.
-fn reads_arguments(bodies: &super::bodies::Bodies, callee: u32) -> bool {
+pub(super) fn reads_arguments(bodies: &super::bodies::Bodies, callee: u32) -> bool {
     bodies.code(callee).iter().any(|instruction| {
         is_arguments_length_opcode(*instruction)
             || is_argument_get_opcode(*instruction)

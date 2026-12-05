@@ -8,6 +8,7 @@ mod bodies;
 mod unroll;
 mod capture_slots;
 mod collects;
+mod constant_copies;
 #[path = "residual/emit.rs"]
 mod emit;
 mod field_cache;
