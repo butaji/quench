@@ -121,7 +121,7 @@ impl Driver {
         let last = self.calls - 1;
         let edge = self.switch.saturating_sub(2);
         text.push_str(&format!(
-            "for (let i = 0; i < {calls}; i++) {{\n  let r;\n  try {{ r = show(g{f}({a}, {b})); }} catch (e) {{ r = \"E\" + (e && e.name); }}\n  h = mix(h, r);\n  if (i % 25 === 0 || (i >= {edge} && i <= {top}) || i === {last}) console.log(\"g{f}\", i, r);\n}}\n",
+            "for (let i = 0; i < {calls}; i++) {{\n  let r;\n  try {{ r = show(g{f}({a}, {b})); }} catch (e) {{ r = \"E\" + (e && e.name); }}\n  h = mix(h, r);\n  if (i % 250 === 0 || (i >= {edge} && i <= {top}) || i === {last}) console.log(\"g{f}\", i, r);\n}}\n",
             calls = self.calls, f = self.function, a = argument(0), b = argument(1), top = self.switch + 2,
         ));
     }

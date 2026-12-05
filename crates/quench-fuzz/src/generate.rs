@@ -30,7 +30,7 @@ pub struct Limits {
     pub calls: u16,
 }
 
-pub const LIMITS: Limits = Limits { functions: 4, statements: 6, depth: 2, trip: 32, calls: 400 };
+pub const LIMITS: Limits = Limits { functions: 4, statements: 6, depth: 2, trip: 32, calls: 2500 };
 /// The deepest expression tree a generated operand nests.
 const EXPRESSION_DEPTH: u8 = 3;
 
@@ -39,6 +39,8 @@ const EXPRESSION_DEPTH: u8 = 3;
 struct Scope {
     function: u8,
     loops: u8,
+    /// The statements this one nests in (loops, ifs and trys), bounded by `Limits::depth` like loops.
+    nesting: u8,
 }
 
 pub fn program(seed: u64, limits: &Limits) -> Program {
@@ -50,7 +52,7 @@ pub fn program(seed: u64, limits: &Limits) -> Program {
 }
 
 fn function(rng: &mut Rng, limits: &Limits, index: u8) -> Function {
-    let scope = Scope { function: index, loops: 0 };
+    let scope = Scope { function: index, loops: 0, nesting: 0 };
     Function { body: block(rng, limits, scope), result: expr(rng, scope, EXPRESSION_DEPTH) }
 }
 
@@ -71,18 +73,19 @@ fn block(rng: &mut Rng, limits: &Limits, scope: Scope) -> Vec<Stmt> {
 
 fn stmt(rng: &mut Rng, limits: &Limits, scope: Scope) -> Stmt {
     let e = |rng: &mut Rng| expr(rng, scope, EXPRESSION_DEPTH);
-    let nested = scope.loops < limits.depth;
+    let nested = scope.nesting < limits.depth;
+    let inner = Scope { nesting: scope.nesting + 1, ..scope };
     match rng.below(12) {
         0..=3 => Stmt::Set(rng.below(usize::from(LOCALS)) as u8, e(rng)),
         4 => Stmt::SetField(local(rng), rng.below(usize::from(FIELDS)) as u8, e(rng)),
         5 => Stmt::SetElement(local(rng), e(rng), e(rng)),
         6 => Stmt::Delete(local(rng), rng.below(usize::from(FIELDS)) as u8),
         7 if nested => {
-            let inner = Scope { loops: scope.loops + 1, ..scope };
-            Stmt::Loop(1 + rng.below(usize::from(limits.trip)) as u16, block(rng, limits, inner))
+            let looped = Scope { loops: scope.loops + 1, ..inner };
+            Stmt::Loop(1 + rng.below(usize::from(limits.trip)) as u16, block(rng, limits, looped))
         }
-        8 => Stmt::If(e(rng), block(rng, limits, scope), block(rng, limits, scope)),
-        9 => Stmt::Try(block(rng, limits, scope)),
+        8 if nested => Stmt::If(e(rng), block(rng, limits, inner), block(rng, limits, inner)),
+        9 if nested => Stmt::Try(block(rng, limits, inner)),
         10 if rng.chance(300) => Stmt::Throw(e(rng)),
         11 if rng.chance(300) => Stmt::Return(e(rng)),
         _ => Stmt::Set(rng.below(usize::from(LOCALS)) as u8, e(rng)),
