@@ -10,6 +10,27 @@ use quench_runtime::bytecode::{ConstructArguments, Operand, RegisterWindow, Trai
 use quench_runtime::typed_ir::IntRange;
 use std::borrow::Cow;
 
+std::thread_local! {
+    /// The classes whose fields the solve under way read (`Facts::field`, `Facts::size`): what its reuse depends on
+    /// of the classes (`reuse::Reuse::keep`).
+    static CLASS_READS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Notes that the solve under way read the fields of `class`.
+pub(super) fn note_class_read(class: u32) {
+    CLASS_READS.with(|reads| {
+        let mut reads = reads.borrow_mut();
+        if !reads.contains(&class) {
+            reads.push(class);
+        }
+    });
+}
+
+/// The classes read since the last call, which starts a new log.
+pub(super) fn take_class_reads() -> Vec<u32> {
+    CLASS_READS.with(|reads| std::mem::take(&mut *reads.borrow_mut()))
+}
+
 /// The bytes of an object field: a word, whatever its kind (the sealed record rows' own).
 pub(super) use quench_runtime::staged::sealed::FIELD_BYTES;
 
@@ -341,6 +362,7 @@ impl Facts {
 
     /// The index and kind of field `atom` of `class`.
     pub(super) fn field(&self, class: u32, atom: u32) -> Option<(usize, &Val)> {
+        note_class_read(class);
         self.classes
             .get(class as usize)?
             .iter()
@@ -351,6 +373,7 @@ impl Facts {
 
     /// The bytes of an object of `class`.
     pub(super) fn size(&self, class: u32) -> usize {
+        note_class_read(class);
         self.classes.get(class as usize).map_or(0, Vec::len).max(1) * FIELD_BYTES
     }
 }

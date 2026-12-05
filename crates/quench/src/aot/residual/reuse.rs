@@ -7,7 +7,10 @@
 //!   are still the last solve's;
 //! - the signature (whether it is reached, what it returns and throws) of each function it calls, which its calls
 //!   read: the callees are those of the calls it saw;
-//! - the heap's facts other than the environments, the settled flag and late widening (`shared`);
+//! - the heap's facts other than the environments and the classes' fields, the settled flag and late widening
+//!   (`shared`);
+//! - the fields of each class it read (`heap::note_class_read`): a counter field climbing its widening steps changes one
+//!   class a round, which only the functions reading that class read;
 //! - its own environment, which its locals read where its closures share it, and the slot of each environment out
 //!   from it that one of its captures reads (`heap::scopes`).
 //!
@@ -22,6 +25,7 @@ struct Solved {
     signatures: Vec<(u32, u64)>,
     shared: u64,
     env: Vec<(Slot, u64)>,
+    classes: Vec<(u32, u64)>,
 }
 
 /// An environment a solve reads: a function's, whole (`None`), or one slot of it.
@@ -35,6 +39,7 @@ pub(super) struct Reuse {
     shared: u64,
     env: Vec<u64>,
     slots: Vec<Vec<u64>>,
+    classes: Vec<u64>,
     seen: Option<(Facts, bool)>,
 }
 
@@ -66,13 +71,16 @@ impl Reuse {
                     bump_slots(&mut self.slots[at], old, locals);
                 }
             }
-            // Every fact but the environments: compared with both taken out, then the new ones put back.
+            bump_classes(&mut self.classes, &seen.classes, &now.classes);
+            // Every fact but the environments and the classes: compared with both taken out, then the new ones put back.
             seen.env.clear();
+            seen.classes.clear();
             let env = std::mem::take(&mut now.env);
+            let classes = std::mem::take(&mut now.classes);
             if was_late != late || seen != now {
                 self.shared += 1;
             }
-            now.env = env;
+            (now.env, now.classes) = (env, classes);
         }
         self.seen = Some((now, late));
     }
@@ -95,8 +103,14 @@ impl Reuse {
         let solved = self.solved.get(function)?.as_ref()?;
         let fresh = solved.signatures.iter().all(|(at, epoch)| self.signature(*at) == *epoch)
             && solved.shared == self.shared
-            && solved.env.iter().all(|(slot, epoch)| self.epoch(*slot) == *epoch);
+            && solved.env.iter().all(|(slot, epoch)| self.epoch(*slot) == *epoch)
+            && solved.classes.iter().all(|(class, epoch)| self.class_epoch(*class) == *epoch);
         (fresh && (&solved.entry.0, &solved.entry.1, &solved.entry.2) == (&current.params, &current.this, &current.argc)).then_some(solved.calls.as_slice())
+    }
+
+    /// The epoch of the fields of `class`.
+    fn class_epoch(&self, class: u32) -> u64 {
+        self.classes.get(class as usize).copied().unwrap_or(0)
     }
 
     /// The epoch of the environment `slot` names.
@@ -115,7 +129,7 @@ impl Reuse {
         function: usize,
         (facts, captures): (&Facts, &[(u16, u16)]),
         output: &FunctionKinds,
-        calls: Vec<Call>,
+        (calls, classes): (Vec<Call>, Vec<u32>),
     ) {
         if self.solved.len() <= function {
             self.solved.resize_with(function + 1, || None);
@@ -134,6 +148,7 @@ impl Reuse {
             signatures,
             shared: self.shared,
             env,
+            classes: classes.into_iter().map(|class| (class, self.class_epoch(class))).collect(),
         });
     }
 }
@@ -148,6 +163,19 @@ fn read_slots(facts: &Facts, function: u32, captures: &[(u16, u16)]) -> Vec<Slot
         }
     }
     slots
+}
+
+/// Raises the epoch of each class whose fields differ between `old` and `new`, a class past either's end included.
+fn bump_classes(epochs: &mut Vec<u64>, old: &[Vec<(u32, Val)>], new: &[Vec<(u32, Val)>]) {
+    let len = old.len().max(new.len());
+    if epochs.len() < len {
+        epochs.resize(len, 0);
+    }
+    for (at, epoch) in epochs.iter_mut().enumerate().take(len) {
+        if old.get(at) != new.get(at) {
+            *epoch += 1;
+        }
+    }
 }
 
 /// Raises the epoch of each slot whose value differs between `old` and `new`, a slot past either's end included.
