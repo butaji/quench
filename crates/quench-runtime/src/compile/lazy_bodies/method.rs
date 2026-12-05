@@ -100,14 +100,14 @@ impl Compiler<'_> {
             .filter(|again| again.value.span == method.value.span && !is_released_method(again));
         match again {
             Some(again) => {
-                self.with_type_names(names, |this| this.compile_parsed_again(again, place))
+                self.with_type_names(names, |this| this.compile_method_parsed_alone(again, place))
             }
             None => self.reject_released_method(method, place),
         }
     }
 
     /// `again`, the method parsed again alone, compiled in the place of the released method.
-    fn compile_parsed_again(
+    fn compile_method_parsed_alone(
         &mut self,
         again: &MethodDefinition<'_>,
         place: MethodPlace<'_>,

@@ -352,7 +352,7 @@ impl Drop for CodeReaders {
 
 #[path = "code_dependencies/fuses.rs"]
 mod fuses;
-pub(crate) use fuses::{Fuses, IntactFuse};
+pub(crate) use fuses::{FuseKey, Fuses, IntactFuse};
 mod readers;
 #[cfg(test)]
 mod tests;

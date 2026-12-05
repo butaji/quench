@@ -76,21 +76,19 @@ impl Vm {
             );
         }
         if let Some(words) = elements.narrow_words() {
-            return Some(self.narrow_words_array(&words[range]));
+            let words = &words[range];
+            let (base, len) = (words.as_ptr(), words.len());
+            // SAFETY: as for a wide backing.
+            return Some(
+                self.heap
+                    .alloc_literal_array(self.array_proto, len, |index| {
+                        Value::from_narrow(unsafe { *base.add(index) })
+                    }),
+            );
         }
         let mut values = smallvec::SmallVec::<[Value; 16]>::new();
         self.extend_present_dense(source, range, &mut values)
             .then(|| self.array_of(&values))
-    }
-
-    /// The new array of the narrow `words` of a backing, made from them as they are read.
-    fn narrow_words_array(&mut self, words: &[u32]) -> Value {
-        let (base, len) = (words.as_ptr(), words.len());
-        // SAFETY: as for a wide backing.
-        self.heap
-            .alloc_literal_array(self.array_proto, len, |index| {
-                Value::from_narrow(unsafe { *base.add(index) })
-            })
     }
 
     /// `concat` when no step of it can be observed: ArraySpeciesCreate is this realm's

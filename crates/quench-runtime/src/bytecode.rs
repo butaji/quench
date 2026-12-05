@@ -379,39 +379,33 @@ pub use constant_fields::*;
 
 #[path = "bytecode/activation_shapes.rs"]
 mod activation_shapes;
-pub use activation_shapes::*;
+pub(crate) use activation_shapes::*;
 
 #[path = "bytecode/initializer_scan.rs"]
 mod initializer_scan;
-pub use initializer_scan::*;
+use initializer_scan::*;
 
 #[path = "bytecode/forwarding_shapes.rs"]
 mod forwarding_shapes;
-pub use forwarding_shapes::*;
+use forwarding_shapes::*;
 
 #[path = "bytecode/function_globals.rs"]
 mod function_globals;
-pub use function_globals::*;
 
 #[path = "bytecode/function_locals.rs"]
 mod function_locals;
-pub use function_locals::*;
 
 #[path = "bytecode/function_activation.rs"]
 mod function_activation;
-pub use function_activation::*;
 
 #[path = "bytecode/function_calls.rs"]
 mod function_calls;
-pub use function_calls::*;
 
 #[path = "bytecode/function_forwarding.rs"]
 mod function_forwarding;
-pub use function_forwarding::*;
 
 #[path = "bytecode/function_scopes.rs"]
 mod function_scopes;
-pub use function_scopes::*;
 
 #[path = "bytecode/binding_sites.rs"]
 mod binding_sites;
@@ -439,11 +433,9 @@ pub use residual_program::*;
 
 #[path = "bytecode/residual_records.rs"]
 mod residual_records;
-pub use residual_records::*;
 
 #[path = "bytecode/residual_queries.rs"]
 mod residual_queries;
-pub use residual_queries::*;
 
 #[path = "bytecode/arrow_chains.rs"]
 mod arrow_chains;

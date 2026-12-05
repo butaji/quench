@@ -390,4 +390,4 @@ mod runtime {
     }
 }
 #[cfg(not(stencil_build))]
-pub use runtime::*;
+pub(crate) use runtime::*;

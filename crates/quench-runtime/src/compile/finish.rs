@@ -340,6 +340,7 @@ impl Compiler<'_> {
         &mut self,
         atoms: &crate::bytecode::AtomTable,
         replays: FxHashMap<u32, replay::FunctionReplay>,
+        #[cfg_attr(not(feature = "verify-replay"), allow(unused_variables))]
         released: &ReleasedFunctions,
     ) -> Option<std::rc::Rc<replay::ProgramReplay>> {
         self.first_call.keep_replay(replays.is_empty()).then(|| {

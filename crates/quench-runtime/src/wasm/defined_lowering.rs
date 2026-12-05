@@ -47,24 +47,10 @@ impl ModuleBindings<'_> {
             }
             lowering.operator(operator)
         })?;
-        if !lowering.controls.is_empty() {
-            return Err(Diagnostic::unsupported(
-                self.name,
-                "missing Wasm function end",
-            ));
-        }
-        let (mut function, lowering_constants) = wasm_function(lowering, params);
-        let returns_wide = matches!(
-            signature.results.as_slice(),
-            [WasmType::I64 | WasmType::F64]
-        );
-        solve_function(&mut function, &lowering_constants, settled, returns_wide);
-        *constants = lowering_constants;
-        Ok(function)
+        finish_function(lowering, params, &signature.results, settled, constants)
     }
 
-    /// The lowering of a defined function's body in `frame`, against this module's state, with
-    /// the constants and signatures it interns into.
+    /// The lowering of a defined function's body in `frame`, against this module's state.
     fn lowering<'a>(
         &'a self,
         frame: Frame,
@@ -216,6 +202,28 @@ fn binding_slots(lowering: &Lowering<'_>) -> Vec<(usize, Register)> {
                 ))
             });
     global_slots.chain(memory_slots).collect()
+}
+
+/// The record of a body whose operators are all lowered: its end must have been reached, and its
+/// constants are the lowering's, whose live sets are then solved.
+fn finish_function(
+    lowering: Lowering<'_>,
+    params: u16,
+    results: &[WasmType],
+    settled: &[Constant],
+    constants: &mut ConstantPool,
+) -> Result<Function, Diagnostic> {
+    if !lowering.controls.is_empty() {
+        return Err(Diagnostic::unsupported(
+            lowering.name,
+            "missing Wasm function end",
+        ));
+    }
+    let (mut function, lowering_constants) = wasm_function(lowering, params);
+    let returns_wide = matches!(results, [WasmType::I64 | WasmType::F64]);
+    solve_function(&mut function, &lowering_constants, settled, returns_wide);
+    *constants = lowering_constants;
+    Ok(function)
 }
 
 /// Solves a lowered function's live sets, builds its root masks from them, and records that

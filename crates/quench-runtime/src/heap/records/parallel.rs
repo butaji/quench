@@ -63,7 +63,7 @@ impl<'space, T> ParallelRecordMarks<'space, T> {
                     .add(word_index),
             )
         };
-        super::mark_word_if_new(word, mask)
+        super::super::mark_word_if_new(word, mask)
     }
 
     /// Whether record `id` is occupied.

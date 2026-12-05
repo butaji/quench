@@ -113,6 +113,7 @@ impl Vm {
         self.read_function_values(&mut reader)?;
         self.read_module_functions(&mut reader)?;
         self.read_host_state(&mut reader, read_host)?;
+        reader.finish()?;
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("snapshot_host");
         Ok(())
@@ -236,7 +237,6 @@ impl Vm {
             },
         )
         .map_err(SnapshotError)?;
-        reader.finish()?;
         Ok(())
     }
 

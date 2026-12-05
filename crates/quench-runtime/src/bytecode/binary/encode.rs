@@ -209,7 +209,7 @@ fn write_function_entry(
     sink: &mut RecordSink,
 ) -> bool {
     let deferred = index != ROOT_FUNCTION;
-    let unlowered = unlowered_record(program, index, function, &sink.load_records);
+    let unlowered = unlowered_record(index, function, &sink.load_records);
     let rewrites_pending = program.rewrite_ranges.defers(index);
     out.u8(match (deferred, unlowered.is_some(), rewrites_pending) {
         (false, _, _) => 0,
@@ -237,7 +237,6 @@ fn write_function_entry(
 /// The unlowered record of function `index`, when it is encoded so: a function that no load
 /// encoded, of a dynamic execution, whose record is not yet lowered.
 fn unlowered_record(
-    program: &crate::bytecode::ResidualProgram,
     index: usize,
     function: &crate::bytecode::FunctionSlot,
     load_records: &RecordRanges,

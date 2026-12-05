@@ -315,7 +315,7 @@ mod shape_attributes;
 pub use shape_attributes::*;
 #[path = "vm/shape_record.rs"]
 mod shape_record;
-pub use shape_record::*;
+pub(crate) use shape_record::*;
 #[path = "vm/vm_records.rs"]
 mod vm_records;
 pub use vm_records::*;
@@ -325,7 +325,7 @@ mod execution;
 mod realm_switch;
 #[path = "vm/program_cache.rs"]
 mod program_cache;
-pub use program_cache::*;
+use program_cache::*;
 #[path = "vm/call_dispatch.rs"]
 mod call_dispatch;
 

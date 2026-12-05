@@ -251,7 +251,8 @@ pub fn tagged_truthiness<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S:
                 |stage| int32_truth(stage, bits),
                 #[inline(always)]
                 |stage| {
-                    let tagged = stage.not(is_double(stage, bits));
+                    let past = is_double(stage, bits);
+                    let tagged = stage.not(past);
                     let (null, undefined, deleted, false_word) = immediate_absence(stage, bits);
                     let nullish = stage.any(null, undefined);
                     let absent = stage.any(deleted, false_word);

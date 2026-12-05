@@ -189,7 +189,7 @@ fn admit_double_hole<S: super::super::NumericStage>(
     backing: Backing<S::Word>,
     value: S::Word,
     miss: S::Miss,
-) -> Option<(S::Word, S::Word)> {
+) -> Option<(S::Cond, S::Word)> {
     let (double, int) = super::super::value::number_classes(stage, value);
     let number = stage.either(double, int);
     let holes = stage.load_u32(

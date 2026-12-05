@@ -1,5 +1,4 @@
 //! The name-shared cache sites the chunks of one program give out, so a name's loads share a site.
-use super::*;
 
 /// The name-shared cache sites (`NAME_SHARED_CACHE_SITES`) the chunks of one program gave out
 /// after its load's, by access and atom, so a name's loads share one site across chunks.

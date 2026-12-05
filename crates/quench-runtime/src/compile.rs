@@ -1846,13 +1846,14 @@ impl<'a> Compiler<'a> {
         function: &oxc_ast::ast::Function<'_>,
         context: replay::PlainFunctionContext,
     ) -> u32 {
+        let source_type = self.source_type;
         let (saved_names, nesting) = self.reparse_nesting();
         let Some(mut reparsed) = (match lazy_bodies::reparse(
             allocator,
             text,
             offset,
             function.span.start.wrapping_sub(offset),
-            self.source_type,
+            source_type,
             nesting,
             saved_names,
         ) {
