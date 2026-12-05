@@ -125,7 +125,7 @@ pub(super) fn tier_prologue_resumed(
     {
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
-    tier_prologue_entry(cx, r, view, (function, params), own, base)
+    tier_prologue_entry(cx, r, view, function, params, own, base)
 }
 
 /// `tier_prologue_resumed` past its counted hit: a function of a program with a loaded AOT image enters the
@@ -136,7 +136,8 @@ fn tier_prologue_entry(
     cx: *mut LaneContext,
     r: Registers,
     view: Carried,
-    (function, params): (u32, usize),
+    function: u32,
+    params: usize,
     own: Option<&LaneView>,
     base: Ip,
 ) -> Resumed {

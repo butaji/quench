@@ -52,50 +52,83 @@ pub(super) unsafe fn binary_values_classified(
 ) -> Option<Value> {
     match unsafe { vm(cx) }.number_binary_classified(operator, left, right, pair) {
         Some(value) => Some(value),
-        // Two strings ordered (`a < b` over string keys, a sort's comparator): their texts decide it
-        // before the BigInt, immediate and relation probes, which would only decline them.
-        None if left.is_heap()
-            && right.is_heap()
-            && (STRICT_INEQUALITY_OPERATOR + 1
-                ..=quench_runtime::vm::operations::LAST_COMPARISON_OPERATOR)
-                .contains(&operator)
-            && let Some(holds) = unsafe { vm(cx) }.string_relation(operator, left, right) =>
-        {
-            Some(if holds { Value::TRUE } else { Value::FALSE })
-        }
-        // Two BigInts ordered (`a < b` over BigInt keys): their cells decide it before the string and
-        // immediate probes, which would only decline them.
-        None if left.is_heap()
-            && right.is_heap()
-            && let Some(holds) = unsafe { vm(cx) }.bigint_relation(operator, left, right) =>
-        {
-            Some(if holds { Value::TRUE } else { Value::FALSE })
-        }
-        // `undefined`, `null` or a Boolean among Numbers, as Sunspider's `x | 0` of a missing
-        // element or an emulator's `flag & mask`; a string key's `"k" + i` first.
-        None if let Some(value) = concat_or_immediate(cx, operator, left, right) => Some(value),
-        None if operator == quench_runtime::vm::operations::ADDITION => {
-            concat_value(cx, left, right).or_else(|| bigint_value(cx, operator, left, right))
-        }
-        // A comparison, `instanceof`, or an ordinary-object `in` (`relation_other`),
-        // decides from the operands; any other operator past Numbers may be a BigInt's.
-        None if operator <= quench_runtime::vm::operations::LAST_COMPARISON_OPERATOR
-            || operator == INSTANCEOF_OPERATOR
-            || operator == IN_OPERATOR =>
-        {
-            relation_outcome(operator, left, right)
-                .map(|holds| if holds { Value::TRUE } else { Value::FALSE })
-        }
-        // `**` of two Numbers (raytrace's `x ** 2`), which `number_binary` leaves.
-        None if operator == oxc_ast::ast::BinaryOperator::Exponential as u32
-            && let (Some(base), Some(exponent)) = (left.as_number(), right.as_number()) =>
-        {
-            Some(Value::number(quench_runtime::vm::operations::exponentiate(
-                base, exponent,
-            )))
-        }
-        None => bigint_value(cx, operator, left, right),
+        None => unsafe { binary_values_declined(cx, operator, left, right) },
     }
+}
+
+/// `binary_values_classified` of operands the Number path declines, in the order their probes
+/// decide them. Out of line and cold: the lane's Number operations never reach it.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+#[cold]
+#[inline(never)]
+unsafe fn binary_values_declined(
+    cx: *mut LaneContext,
+    operator: u32,
+    left: Value,
+    right: Value,
+) -> Option<Value> {
+    if let Some(value) = unsafe { heap_relation_value(cx, operator, left, right) } {
+        return Some(value);
+    }
+    // `undefined`, `null` or a Boolean among Numbers, as Sunspider's `x | 0` of a missing
+    // element or an emulator's `flag & mask`; a string key's `"k" + i` first.
+    if let Some(value) = concat_or_immediate(cx, operator, left, right) {
+        return Some(value);
+    }
+    if operator == quench_runtime::vm::operations::ADDITION {
+        return concat_value(cx, left, right).or_else(|| bigint_value(cx, operator, left, right));
+    }
+    // A comparison, `instanceof`, or an ordinary-object `in` (`relation_other`),
+    // decides from the operands; any other operator past Numbers may be a BigInt's.
+    if operator <= quench_runtime::vm::operations::LAST_COMPARISON_OPERATOR
+        || operator == INSTANCEOF_OPERATOR
+        || operator == IN_OPERATOR
+    {
+        return relation_outcome(operator, left, right).map(Value::boolean);
+    }
+    if let Some(value) = exponent_value(operator, left, right) {
+        return Some(value);
+    }
+    bigint_value(cx, operator, left, right)
+}
+
+/// The relation of two heap operands: two strings ordered (`a < b` over string keys, a sort's
+/// comparator) decide by their texts, then two BigInts ordered (`a < b` over BigInt keys) by their
+/// cells, before the immediate probes, which would only decline them. `None` for other operands.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn heap_relation_value(
+    cx: *mut LaneContext,
+    operator: u32,
+    left: Value,
+    right: Value,
+) -> Option<Value> {
+    if !(left.is_heap() && right.is_heap()) {
+        return None;
+    }
+    let vm = unsafe { vm(cx) };
+    let ordered_strings = (STRICT_INEQUALITY_OPERATOR + 1
+        ..=quench_runtime::vm::operations::LAST_COMPARISON_OPERATOR)
+        .contains(&operator);
+    let holds = ordered_strings
+        .then(|| vm.string_relation(operator, left, right))
+        .flatten()
+        .or_else(|| vm.bigint_relation(operator, left, right))?;
+    Some(Value::boolean(holds))
+}
+
+/// `**` of two Numbers (raytrace's `x ** 2`), which `number_binary` leaves.
+fn exponent_value(operator: u32, left: Value, right: Value) -> Option<Value> {
+    if operator != oxc_ast::ast::BinaryOperator::Exponential as u32 {
+        return None;
+    }
+    let (base, exponent) = (left.as_number()?, right.as_number()?);
+    Some(Value::number(quench_runtime::vm::operations::exponentiate(
+        base, exponent,
+    )))
 }
 
 /// `+` of a string operand (`concat_value`), as a key built as `"k" + i`, before the

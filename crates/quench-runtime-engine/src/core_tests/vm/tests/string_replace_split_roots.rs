@@ -62,13 +62,13 @@ fn check_after_collection(
     vm.heap.release_root(owner);
 }
 
-/// Checks that the thrown value's `kind` names the phase that threw.
-fn assert_thrown_phase(vm: &mut Vm, program: &ResidualProgram, error: &JsError, phase: &str) {
+/// The `kind` of the value `error` threw: the name of the phase that threw it.
+fn thrown_kind(vm: &mut Vm, program: &ResidualProgram, error: &JsError) -> String {
     let atom = vm.intern_atom("kind");
     let value = vm
         .own_property(error.thrown_value().unwrap(), atom)
         .unwrap();
-    assert_eq!(vm.to_string(program, value).unwrap(), phase);
+    vm.to_string(program, value).unwrap()
 }
 
 /// After the call, every handle must be dead once the values are unreachable.
@@ -138,7 +138,7 @@ fn replace_protocol_case(compile: Compile, all: bool, phase: &str, abrupt: bool)
                 assert_eq!(vm.own_property(value, atom), Some(*expected));
             }
         }),
-        Err(error) => assert_thrown_phase(&mut vm, &program, &error, phase),
+        Err(error) => assert_eq!(thrown_kind(&mut vm, &program, &error), phase),
     }
     assert_handles_collected(&mut vm, &program, handles);
 }
@@ -194,7 +194,7 @@ fn replace_fallback_case(compile: Compile, all: bool, kind: &str, phase: &str, a
             fallback_replacement(all, kind),
             "{all}/{kind}/{phase}"
         ),
-        Err(error) => assert_thrown_phase(&mut vm, &program, &error, phase),
+        Err(error) => assert_eq!(thrown_kind(&mut vm, &program, &error), phase),
     }
     assert_handles_collected(&mut vm, &program, handles);
 }
@@ -251,7 +251,7 @@ fn split_case(compile: Compile, custom: bool, phase: &str, abrupt: bool) {
                 assert_eq!(vm.to_string(&program, joined).unwrap(), "a,a");
             }
         }),
-        Err(error) => assert_thrown_phase(&mut vm, &program, &error, phase),
+        Err(error) => assert_eq!(thrown_kind(&mut vm, &program, &error), phase),
     }
     assert_handles_collected(&mut vm, &program, handles);
 }

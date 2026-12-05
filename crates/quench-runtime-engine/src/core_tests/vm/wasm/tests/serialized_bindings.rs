@@ -225,7 +225,8 @@ fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
     assert!(vm.heap.is_live(first_memory));
     assert!(vm.heap.is_live(second_memory));
     assert!(vm.release_root(third.environment));
-    assert_first_instance_stores_and_grows_its_own_memory(
+    assert_first_instance_stores_to_its_own_memory(&mut vm, &module, &first, second_memory);
+    assert_first_instance_grows_its_own_memory(
         &mut vm,
         &module,
         &first,
@@ -243,11 +244,10 @@ fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
 
 /// Asserts that the first instance's store and grow change its own memory only, and
 /// that the second instance's bytes stay as they were.
-fn assert_first_instance_stores_and_grows_its_own_memory(
+fn assert_first_instance_stores_to_its_own_memory(
     vm: &mut Vm,
     module: &quench_runtime::WasmModule,
     first: &quench_runtime::WasmInstance,
-    first_memory: Value,
     second_memory: Value,
 ) {
     assert!(
@@ -267,6 +267,17 @@ fn assert_first_instance_stores_and_grows_its_own_memory(
         vm.wasm_memory_bytes(second_memory).unwrap()[..std::mem::size_of::<u64>()],
         TAG_COLLISION_TEST_BITS.to_le_bytes()
     );
+}
+
+/// Asserts that the first instance's grow extends its own memory only, and that the
+/// second instance keeps one page.
+fn assert_first_instance_grows_its_own_memory(
+    vm: &mut Vm,
+    module: &quench_runtime::WasmModule,
+    first: &quench_runtime::WasmInstance,
+    first_memory: Value,
+    second_memory: Value,
+) {
     assert_eq!(
         vm.invoke_wasm(first, 1, &[quench_runtime::WasmValue::I64(1)])
             .unwrap(),
@@ -382,22 +393,7 @@ fn serialized_bulk_bindings_share_immutable_facts_and_drop_only_the_instance_own
         vm.wasm_memory_mut(data).is_err(),
         "immutable segment bytes cannot become mutable memory"
     );
-    let length = std::mem::size_of::<u64>() as i32;
-    vm.invoke_wasm(
-        &first,
-        0,
-        &[
-            quench_runtime::WasmValue::I32(0),
-            quench_runtime::WasmValue::I32(0),
-            quench_runtime::WasmValue::I32(length),
-        ],
-    )
-    .unwrap();
-    vm.collect_now(module.residual());
-    assert_eq!(
-        vm.wasm_memory_bytes(memory).unwrap()[..length as usize],
-        TAG_COLLISION_TEST_BITS.to_le_bytes()
-    );
+    assert_segment_init_copies_bytes(&mut vm, &module, &first, memory);
     vm.invoke_wasm(&first, 1, &[]).unwrap();
     vm.collect_now(module.residual());
     assert_eq!(Rc::strong_count(&module.data[0].bytes), 2);
@@ -406,19 +402,36 @@ fn serialized_bulk_bindings_share_immutable_facts_and_drop_only_the_instance_own
             .environment_slot(instance_environment(&vm, &first), 1),
         Some(Value::UNDEFINED)
     );
-    vm.invoke_wasm(
-        &second,
-        0,
-        &[
-            quench_runtime::WasmValue::I32(0),
-            quench_runtime::WasmValue::I32(0),
-            quench_runtime::WasmValue::I32(length),
-        ],
-    )
-    .unwrap();
+    vm.invoke_wasm(&second, 0, &segment_init_args()).unwrap();
     assert!(vm.frames.is_empty());
     assert!(vm.release_root(first.environment));
     assert!(vm.release_root(second.environment));
     vm.collect_now(module.residual());
     assert_eq!(Rc::strong_count(&module.data[0].bytes), 1);
+}
+
+/// The `memory.init` arguments: copy the first eight bytes of the segment to offset 0.
+fn segment_init_args() -> [quench_runtime::WasmValue; 3] {
+    let length = std::mem::size_of::<u64>() as i32;
+    [
+        quench_runtime::WasmValue::I32(0),
+        quench_runtime::WasmValue::I32(0),
+        quench_runtime::WasmValue::I32(length),
+    ]
+}
+
+/// Asserts that `memory.init` of the first instance copies the segment's first eight
+/// bytes into `memory`.
+fn assert_segment_init_copies_bytes(
+    vm: &mut Vm,
+    module: &quench_runtime::WasmModule,
+    first: &quench_runtime::WasmInstance,
+    memory: Value,
+) {
+    vm.invoke_wasm(first, 0, &segment_init_args()).unwrap();
+    vm.collect_now(module.residual());
+    assert_eq!(
+        vm.wasm_memory_bytes(memory).unwrap()[..std::mem::size_of::<u64>()],
+        TAG_COLLISION_TEST_BITS.to_le_bytes()
+    );
 }

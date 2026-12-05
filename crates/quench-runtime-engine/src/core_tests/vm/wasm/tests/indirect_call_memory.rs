@@ -3,164 +3,195 @@
 use super::*;
 use crate::compiled::CompiledProgramOps1 as _;
 
+type OperatorStream = std::iter::Map<
+    std::vec::IntoIter<Operator<'static>>,
+    fn(Operator<'static>) -> Result<Operator<'static>, wasmparser::BinaryReaderError>,
+>;
+
+/// A function body with the given signature whose operators are supplied as a list.
+fn module_body(
+    signature: quench_runtime::WasmSignature,
+    operators: Vec<Operator<'static>>,
+) -> quench_runtime::WasmFunctionBody<OperatorStream> {
+    let read: fn(Operator<'static>) -> Result<Operator<'static>, wasmparser::BinaryReaderError> =
+        Ok;
+    quench_runtime::WasmFunctionBody {
+        ty: quench_runtime::WasmCallableType::Embedded(signature),
+        locals: vec![],
+        operators: operators.into_iter().map(read),
+    }
+}
+
+fn unit_signature() -> quench_runtime::WasmSignature {
+    quench_runtime::WasmSignature {
+        params: vec![],
+        results: vec![],
+    }
+}
+
+fn word_memarg() -> wasmparser::MemArg {
+    wasmparser::MemArg {
+        align: 2,
+        max_align: 2,
+        offset: 0,
+        memory: 0,
+    }
+}
+
+fn vector_memarg() -> wasmparser::MemArg {
+    wasmparser::MemArg {
+        align: 0,
+        max_align: 4,
+        offset: 0,
+        memory: 0,
+    }
+}
+
+/// A single-page memory that may grow to `maximum` pages.
+fn one_page_memory(maximum: u64) -> quench_runtime::WasmMemory {
+    quench_runtime::WasmMemory {
+        ty: wasmparser::MemoryType {
+            initial: 1,
+            maximum: Some(maximum),
+            memory64: false,
+            shared: false,
+            page_size_log2: None,
+        },
+        import: None,
+    }
+}
+
 #[test]
 fn compiled_wasm_indirect_call_refreshes_guarded_memory_after_growth() {
     for indirect in [false, true] {
-        let signature = quench_runtime::WasmSignature {
-            params: vec![],
-            results: vec![quench_runtime::WasmType::I32],
-        };
-        let memarg = wasmparser::MemArg {
-            align: 2,
-            max_align: 2,
-            offset: 0,
-            memory: 0,
-        };
-        let vector = wasmparser::MemArg {
-            align: 0,
-            max_align: 4,
-            offset: 0,
-            memory: 0,
-        };
-        // The first vector bounds check reads the old length. The second must see
-        // growth across the call, before any fill/helper can refresh or clobber it.
-        let mut caller = vec![
-            Operator::I32Const { value: 0 },
-            Operator::V128Load { memarg: vector },
-            Operator::Drop,
-        ];
-        if indirect {
-            caller.extend([
-                Operator::I32Const { value: 0 },
-                Operator::CallIndirect {
-                    type_index: 0,
-                    table_index: 0,
-                },
-            ]);
-        } else {
-            // A native callee may grow via its supported indirect VM callout.
-            // A direct call to the unsupported memory.grow body itself is not admitted.
-            caller.push(Operator::Call { function_index: 3 });
-        }
-        caller.extend([
-            Operator::Drop,
-            Operator::I32Const { value: 65_536 },
-            Operator::V128Load { memarg: vector },
-            Operator::Drop,
-            Operator::I32Const { value: 65_536 },
-            Operator::I32Const { value: 0x5a },
-            Operator::I32Const { value: 1 },
-            Operator::MemoryFill { mem: 0 },
-            Operator::I32Const { value: 65_536 },
-            Operator::I32Load { memarg },
-            Operator::End,
-        ]);
-        // This regression tests invalidation across actual compiled calls, not
-        // inlining of the growth helper into an interpreted caller.
-        let kept_before = quench_runtime::wasm::COMPILED_CALLS_KEPT_FOR_TEST.with(|kept| kept.replace(true));
-        let module = quench_runtime::Engine::lower_wasm_module_for(
-            quench_runtime::ExecutionMode::Compiled,
-            "compiled-call-growth",
-            [
-                quench_runtime::WasmFunctionBody {
-                    ty: quench_runtime::WasmCallableType::Embedded(signature.clone()),
-                    locals: vec![],
-                    operators: vec![
-                        Operator::I32Const { value: 1 },
-                        Operator::MemoryGrow { mem: 0 },
-                        Operator::Drop,
-                        Operator::I32Const { value: 73 },
-                        Operator::End,
-                    ]
-                    .into_iter()
-                    .map(Ok),
-                },
-                quench_runtime::WasmFunctionBody {
-                    ty: quench_runtime::WasmCallableType::Embedded(signature.clone()),
-                    locals: vec![],
-                    operators: caller.into_iter().map(Ok),
-                },
-                quench_runtime::WasmFunctionBody {
-                    ty: quench_runtime::WasmCallableType::Embedded(signature.clone()),
-                    locals: vec![],
-                    operators: vec![Operator::MemorySize { mem: 0 }, Operator::End]
-                        .into_iter()
-                        .map(Ok),
-                },
-                quench_runtime::WasmFunctionBody {
-                    ty: quench_runtime::WasmCallableType::Embedded(signature),
-                    locals: vec![],
-                    operators: vec![
-                        Operator::I32Const { value: 0 },
-                        Operator::CallIndirect {
-                            type_index: 0,
-                            table_index: 0,
-                        },
-                        Operator::End,
-                    ]
-                    .into_iter()
-                    .map(Ok),
-                },
-            ],
-            &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(
-                [],
-                [wasmparser::ValType::I32],
-            )]),
-            &[],
-            &[quench_runtime::WasmMemory {
-                ty: wasmparser::MemoryType {
-                    initial: 1,
-                    maximum: Some(2),
-                    memory64: false,
-                    shared: false,
-                    page_size_log2: None,
-                },
-                import: None,
-            }],
-            &[],
-            &[quench_runtime::WasmTable {
-                ty: wasmparser::TableType {
-                    element_type: wasmparser::RefType::FUNCREF,
-                    table64: false,
-                    initial: 1,
-                    maximum: Some(1),
-                    shared: false,
-                },
-                initializer: quench_runtime::WasmReferenceInitializer::Function(0).into(),
-            }],
-            &[],
-            &[],
-            &[],
-        );
-        quench_runtime::wasm::COMPILED_CALLS_KEPT_FOR_TEST.with(|kept| kept.set(kept_before));
-        let module = module.unwrap();
-        let mut vm = Vm::new(quench_runtime::SystemHost);
-        vm.programs.compile_wasm_modules_at_first_entry();
-        vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        let instance = vm.instantiate_wasm_module(&module).unwrap();
-
-        assert_eq!(
-            vm.invoke_wasm(&instance, 1, &[]).unwrap(),
-            Some(quench_runtime::WasmValue::I32(0x5a))
-        );
-        assert_eq!(
-            vm.invoke_wasm(&instance, 2, &[]).unwrap(),
-            Some(quench_runtime::WasmValue::I32(2))
-        );
-        let program = vm
-            .programs
-            .find_shared(&module.program)
-            .expect("registered Wasm program");
-        let compiled = vm
-            .programs
-            .compiled(program)
-            .flatten()
-            .expect("caller compiled");
-        assert_eq!(compiled.native_entries(1), Some(1));
-        assert_eq!(compiled.native_entries(2), Some(1));
-        // native_entries counts entry-ABI requests. The direct body call to
-        // function 3 stays native without crossing that entry ABI.
+        assert_guarded_memory_refreshes_after_growth(indirect);
     }
+}
+
+fn assert_guarded_memory_refreshes_after_growth(indirect: bool) {
+    let module = lower_growth_module(growth_caller_operators(indirect));
+    let mut vm = Vm::new(quench_runtime::SystemHost);
+    vm.programs.compile_wasm_modules_at_first_entry();
+    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    let instance = vm.instantiate_wasm_module(&module).unwrap();
+
+    assert_eq!(
+        vm.invoke_wasm(&instance, 1, &[]).unwrap(),
+        Some(quench_runtime::WasmValue::I32(0x5a))
+    );
+    assert_eq!(
+        vm.invoke_wasm(&instance, 2, &[]).unwrap(),
+        Some(quench_runtime::WasmValue::I32(2))
+    );
+    let program = vm
+        .programs
+        .find_shared(&module.program)
+        .expect("registered Wasm program");
+    let compiled = vm
+        .programs
+        .compiled(program)
+        .flatten()
+        .expect("caller compiled");
+    assert_eq!(compiled.native_entries(1), Some(1));
+    assert_eq!(compiled.native_entries(2), Some(1));
+    // native_entries counts entry-ABI requests. The direct body call to
+    // function 3 stays native without crossing that entry ABI.
+}
+
+/// The operators of the caller that loads, grows through a call and reloads.
+fn growth_caller_operators(indirect: bool) -> Vec<Operator<'static>> {
+    let vector = vector_memarg();
+    // The first vector bounds check reads the old length. The second must see
+    // growth across the call, before any fill/helper can refresh or clobber it.
+    let mut caller = vec![
+        Operator::I32Const { value: 0 },
+        Operator::V128Load { memarg: vector },
+        Operator::Drop,
+    ];
+    if indirect {
+        caller.extend([
+            Operator::I32Const { value: 0 },
+            Operator::CallIndirect {
+                type_index: 0,
+                table_index: 0,
+            },
+        ]);
+    } else {
+        // A native callee may grow via its supported indirect VM callout.
+        // A direct call to the unsupported memory.grow body itself is not admitted.
+        caller.push(Operator::Call { function_index: 3 });
+    }
+    caller.extend([
+        Operator::Drop,
+        Operator::I32Const { value: 65_536 },
+        Operator::V128Load { memarg: vector },
+        Operator::Drop,
+        Operator::I32Const { value: 65_536 },
+        Operator::I32Const { value: 0x5a },
+        Operator::I32Const { value: 1 },
+        Operator::MemoryFill { mem: 0 },
+        Operator::I32Const { value: 65_536 },
+        Operator::I32Load {
+            memarg: word_memarg(),
+        },
+        Operator::End,
+    ]);
+    caller
+}
+
+/// The growth fixture: a growing helper, the given caller, a memory-size probe and
+/// an indirect call to the helper.
+fn lower_growth_module(caller: Vec<Operator<'static>>) -> quench_runtime::WasmModule {
+    let i32_signature = i32_result_signature();
+    // This regression tests invalidation across actual compiled calls, not
+    // inlining of the growth helper into an interpreted caller.
+    let kept_before =
+        quench_runtime::wasm::COMPILED_CALLS_KEPT_FOR_TEST.with(|kept| kept.replace(true));
+    let module = quench_runtime::Engine::lower_wasm_module_for(
+        quench_runtime::ExecutionMode::Compiled,
+        "compiled-call-growth",
+        [
+            module_body(
+                i32_signature.clone(),
+                vec![
+                    Operator::I32Const { value: 1 },
+                    Operator::MemoryGrow { mem: 0 },
+                    Operator::Drop,
+                    Operator::I32Const { value: 73 },
+                    Operator::End,
+                ],
+            ),
+            module_body(i32_signature.clone(), caller),
+            module_body(
+                i32_signature.clone(),
+                vec![Operator::MemorySize { mem: 0 }, Operator::End],
+            ),
+            module_body(
+                i32_signature,
+                vec![
+                    Operator::I32Const { value: 0 },
+                    Operator::CallIndirect {
+                        type_index: 0,
+                        table_index: 0,
+                    },
+                    Operator::End,
+                ],
+            ),
+        ],
+        &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(
+            [],
+            [wasmparser::ValType::I32],
+        )]),
+        &[],
+        &[one_page_memory(2)],
+        &[],
+        &[funcref_table(1)],
+        &[],
+        &[],
+        &[],
+    );
+    quench_runtime::wasm::COMPILED_CALLS_KEPT_FOR_TEST.with(|kept| kept.set(kept_before));
+    module.unwrap()
 }
 
 /// Two instances of `module` keep their own environments and memories; a table entry that borrows
@@ -212,73 +243,7 @@ fn assert_indirect_targets_compiled(vm: &Vm, module: &quench_runtime::WasmModule
 
 #[test]
 fn compiled_wasm_indirect_call_uses_foreign_instance_memory() {
-    let signature = quench_runtime::WasmSignature {
-        params: vec![],
-        results: vec![quench_runtime::WasmType::I32],
-    };
-    let memarg = wasmparser::MemArg {
-        align: 2,
-        max_align: 2,
-        offset: 0,
-        memory: 0,
-    };
-    let module = quench_runtime::Engine::lower_wasm_module_with_tables(
-        "compiled-indirect-foreign-instance-memory",
-        [
-            quench_runtime::WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Embedded(signature.clone()),
-                locals: vec![],
-                operators: vec![
-                    Operator::I32Const { value: 0 },
-                    Operator::I32Load { memarg },
-                    Operator::End,
-                ]
-                .into_iter()
-                .map(Ok),
-            },
-            quench_runtime::WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Embedded(signature),
-                locals: vec![],
-                operators: vec![
-                    Operator::I32Const { value: 0 },
-                    Operator::CallIndirect {
-                        type_index: 0,
-                        table_index: 0,
-                    },
-                    Operator::End,
-                ]
-                .into_iter()
-                .map(Ok),
-            },
-        ],
-        &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(
-            [],
-            [wasmparser::ValType::I32],
-        )]),
-        &[],
-        &[quench_runtime::WasmMemory {
-            ty: wasmparser::MemoryType {
-                initial: 1,
-                maximum: Some(1),
-                memory64: false,
-                shared: false,
-                page_size_log2: None,
-            },
-            import: None,
-        }],
-        &[],
-        &[quench_runtime::WasmTable {
-            ty: wasmparser::TableType {
-                element_type: wasmparser::RefType::FUNCREF,
-                table64: false,
-                initial: 1,
-                maximum: Some(1),
-                shared: false,
-            },
-            initializer: quench_runtime::WasmReferenceInitializer::Function(0).into(),
-        }],
-    )
-    .unwrap();
+    let module = lower_foreign_memory_module();
     let mut vm = Vm::new(quench_runtime::SystemHost);
     vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
@@ -286,102 +251,53 @@ fn compiled_wasm_indirect_call_uses_foreign_instance_memory() {
     assert_indirect_targets_compiled(&vm, &module);
 }
 
-#[test]
-fn unguarded_memory_indirect_growth_stays_on_the_vm_fallback() {
-    let callee_signature = quench_runtime::WasmSignature {
-        params: vec![],
-        results: vec![],
-    };
-    let caller_signature = quench_runtime::WasmSignature {
-        params: vec![],
-        results: vec![quench_runtime::WasmType::I32],
-    };
-    let memarg = wasmparser::MemArg {
-        align: 2,
-        max_align: 2,
-        offset: 0,
-        memory: 0,
-    };
-    let module = quench_runtime::Engine::lower_wasm_module_with_tables(
-        "unguarded-indirect-memory-growth",
+/// A loader and an indirect caller of it over one page of memory.
+fn lower_foreign_memory_module() -> quench_runtime::WasmModule {
+    quench_runtime::Engine::lower_wasm_module_with_tables(
+        "compiled-indirect-foreign-instance-memory",
         [
-            quench_runtime::WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Embedded(callee_signature),
-                locals: vec![],
-                operators: vec![
-                    Operator::I32Const { value: 1 },
-                    Operator::MemoryGrow { mem: 0 },
-                    Operator::Drop,
+            module_body(
+                i32_result_signature(),
+                vec![
+                    Operator::I32Const { value: 0 },
+                    Operator::I32Load {
+                        memarg: word_memarg(),
+                    },
                     Operator::End,
-                ]
-                .into_iter()
-                .map(Ok),
-            },
-            quench_runtime::WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Embedded(caller_signature),
-                locals: vec![],
-                operators: vec![
+                ],
+            ),
+            module_body(
+                i32_result_signature(),
+                vec![
                     Operator::I32Const { value: 0 },
                     Operator::CallIndirect {
                         type_index: 0,
                         table_index: 0,
                     },
-                    Operator::I32Const { value: 65_536 },
-                    Operator::I32Const { value: 0x5a },
-                    Operator::I32Const { value: 1 },
-                    Operator::MemoryFill { mem: 0 },
-                    Operator::I32Const { value: 65_536 },
-                    Operator::I32Load { memarg },
                     Operator::End,
-                ]
-                .into_iter()
-                .map(Ok),
-            },
+                ],
+            ),
         ],
-        &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new([], [])]),
+        &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(
+            [],
+            [wasmparser::ValType::I32],
+        )]),
         &[],
-        &[quench_runtime::WasmMemory {
-            ty: wasmparser::MemoryType {
-                initial: 1,
-                maximum: Some(2),
-                memory64: false,
-                shared: false,
-                page_size_log2: None,
-            },
-            import: None,
-        }],
+        &[one_page_memory(1)],
         &[],
-        &[quench_runtime::WasmTable {
-            ty: wasmparser::TableType {
-                element_type: wasmparser::RefType::FUNCREF,
-                table64: false,
-                initial: 1,
-                maximum: Some(1),
-                shared: false,
-            },
-            initializer: quench_runtime::WasmReferenceInitializer::Function(0).into(),
-        }],
+        &[funcref_table(1)],
     )
-    .unwrap();
+    .unwrap()
+}
 
+#[test]
+fn unguarded_memory_indirect_growth_stays_on_the_vm_fallback() {
+    let module = lower_unguarded_growth_module();
     let mut vm = Vm::new(quench_runtime::SystemHost);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     let instance = vm.instantiate_wasm_module(&module).unwrap();
     let memory = vm.wasm_memory(&instance, 0).unwrap();
-    let Cell::WasmMemory { bytes, .. } = vm.heap.get_mut(memory).unwrap() else {
-        panic!("memory binding must name a Wasm memory");
-    };
-    *bytes = std::rc::Rc::new(quench_runtime::wasm::memory::MemoryStorage::new(
-        quench_runtime::wasm::memory::LinearBytes::heap(vec![0; 65_536]),
-        false,
-    ));
-    let Cell::WasmMemory { bytes, .. } = vm.heap.get(memory).unwrap() else {
-        unreachable!("memory binding was just checked");
-    };
-    let quench_runtime::wasm::memory::MemoryStorage::Unshared(state) = &**bytes else {
-        unreachable!("memory is unshared");
-    };
-    assert!(state.borrow().guard().is_none());
+    replace_memory_with_unguarded_heap(&mut vm, memory);
 
     assert_eq!(
         vm.invoke_wasm(&instance, 1, &[]).unwrap(),
@@ -397,4 +313,67 @@ fn unguarded_memory_indirect_growth_stays_on_the_vm_fallback() {
             .flatten()
             .is_none_or(|compiled| compiled.native_entries(1).is_none())
     );
+}
+
+/// A callee that grows memory and a caller that grows it through an indirect call, then
+/// fills and loads the new pages.
+fn lower_unguarded_growth_module() -> quench_runtime::WasmModule {
+    quench_runtime::Engine::lower_wasm_module_with_tables(
+        "unguarded-indirect-memory-growth",
+        [
+            module_body(
+                unit_signature(),
+                vec![
+                    Operator::I32Const { value: 1 },
+                    Operator::MemoryGrow { mem: 0 },
+                    Operator::Drop,
+                    Operator::End,
+                ],
+            ),
+            module_body(
+                i32_result_signature(),
+                vec![
+                    Operator::I32Const { value: 0 },
+                    Operator::CallIndirect {
+                        type_index: 0,
+                        table_index: 0,
+                    },
+                    Operator::I32Const { value: 65_536 },
+                    Operator::I32Const { value: 0x5a },
+                    Operator::I32Const { value: 1 },
+                    Operator::MemoryFill { mem: 0 },
+                    Operator::I32Const { value: 65_536 },
+                    Operator::I32Load {
+                        memarg: word_memarg(),
+                    },
+                    Operator::End,
+                ],
+            ),
+        ],
+        &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new([], [])]),
+        &[],
+        &[one_page_memory(2)],
+        &[],
+        &[funcref_table(1)],
+    )
+    .unwrap()
+}
+
+/// Swaps the memory's storage for an unshared heap buffer without a guard, so that
+/// indirect growth cannot be handled by the guarded native path.
+fn replace_memory_with_unguarded_heap(vm: &mut Vm, memory: Value) {
+    let Cell::WasmMemory { bytes, .. } = vm.heap.get_mut(memory).unwrap() else {
+        panic!("memory binding must name a Wasm memory");
+    };
+    *bytes = std::rc::Rc::new(quench_runtime::wasm::memory::MemoryStorage::new(
+        quench_runtime::wasm::memory::LinearBytes::heap(vec![0; 65_536]),
+        false,
+    ));
+    let Cell::WasmMemory { bytes, .. } = vm.heap.get(memory).unwrap() else {
+        unreachable!("memory binding was just checked");
+    };
+    let quench_runtime::wasm::memory::MemoryStorage::Unshared(state) = &**bytes else {
+        unreachable!("memory is unshared");
+    };
+    assert!(state.borrow().guard().is_none());
 }

@@ -69,13 +69,13 @@ fn assert_echoed_inputs(
 }
 
 /// Checks a fallback result after a collection: the intrinsic matcher over the converted input,
-/// with the given flags when a case pins them. Returns the matcher for further checks.
+/// with the given flags when a case pins them.
 fn assert_fallback_result(
     vm: &mut Vm,
     program: &quench_runtime::ResidualProgram,
     value: Value,
     flags: Option<&str>,
-) -> Value {
+) {
     let owner = vm.heap.root(value);
     vm.collect_now(program);
     let atom = vm.intern_atom("matcher");
@@ -96,7 +96,6 @@ fn assert_fallback_result(
             .is_some_and(|text| text.units() == [0xd800, 97])
     );
     vm.heap.release_root(owner);
-    matcher
 }
 
 /// Checks that a thrown error carries the `kind` of the phase that threw it.
@@ -149,12 +148,9 @@ fn string_match_search_custom_dispatch_roots_original_inputs() {
                     inputs.assert_kept(&vm);
                     match outcome {
                         Ok(value) => assert_echoed_inputs(&mut vm, &program, value, inputs.values),
-                        Err(error) => assert_thrown_kind(
-                            &mut vm,
-                            &program,
-                            error.thrown_value().unwrap(),
-                            phase,
-                        ),
+                        Err(error) => {
+                            assert_thrown_kind(&mut vm, &program, error.thrown_value(), phase)
+                        }
                     }
                     assert_collected(&mut vm, &program, inputs.handles);
                 }
@@ -200,12 +196,9 @@ fn string_match_search_fallback_roots_converted_input_and_fresh_matcher() {
                     inputs.assert_kept(&vm);
                     match outcome {
                         Ok(value) => assert_fallback_result(&mut vm, &program, value, None),
-                        Err(error) => assert_thrown_kind(
-                            &mut vm,
-                            &program,
-                            error.thrown_value().unwrap(),
-                            phase,
-                        ),
+                        Err(error) => {
+                            assert_thrown_kind(&mut vm, &program, error.thrown_value(), phase)
+                        }
                     }
                     assert_collected(&mut vm, &program, inputs.handles);
                 }
@@ -247,7 +240,7 @@ fn string_match_all_custom_dispatch_roots_flags_and_original_receiver() {
                 match outcome {
                     Ok(value) => assert_echoed_inputs(&mut vm, &program, value, inputs.values),
                     Err(error) => {
-                        assert_thrown_kind(&mut vm, &program, error.thrown_value().unwrap(), phase)
+                        assert_thrown_kind(&mut vm, &program, error.thrown_value(), phase)
                     }
                 }
                 assert_collected(&mut vm, &program, inputs.handles);

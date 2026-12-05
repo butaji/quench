@@ -20,9 +20,9 @@ mod construct;
 mod published_entry;
 
 pub(crate) use activation::activation_form;
+use activation::body_activate_in_lane;
 pub(crate) use construct::body_construct_helper;
 pub(crate) use published_entry::{enter_frame_body, enter_published_body};
-use activation::body_activate_in_lane;
 
 /// The end of a nested run at the return with `value` of `frame` (its return words), popped with its
 /// caller's state restored: a native's callback's (`Completion::ReturnsToNative`), whose

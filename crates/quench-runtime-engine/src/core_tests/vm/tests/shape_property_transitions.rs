@@ -46,6 +46,7 @@ fn shape_compaction_clears_own_field_hints() {
     }
 }
 
+#[cfg(not(quench_profiled))]
 fn held_field_hints(vm: &Vm) -> usize {
     vm.programs
         .views_in_lane(super::super::program_store::ProgramId::MAIN)

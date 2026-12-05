@@ -1,9 +1,9 @@
 //! The activation a lane body's call pushes for its target: the form the activation row chooses
 //! (`activation_form`), the push of it (`body_activate_in_lane`) and the warming of a constructor it enters.
 use super::*;
+use crate::dispatch_fast::body_forms::Gathered;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use crate::dispatch_fast::body_forms::Gathered;
 use quench_runtime::staged::call_body::CallActivation;
 
 /// How the lane activates a call of `target` passed `argc` values, the activation row's three

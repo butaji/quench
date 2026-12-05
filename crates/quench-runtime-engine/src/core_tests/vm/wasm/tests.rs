@@ -91,9 +91,33 @@ fn compiled_instance(module: &quench_runtime::WasmModule) -> (Vm, quench_runtime
     (vm, instance)
 }
 
-/// The root of the root-first hot fallback fixture: a counted loop calling function 1.
-fn root_hot_loop_operators() -> Vec<Operator<'static>> {
-    vec![
+/// The callee bodies of the root-first hot fallback fixture: `(params, locals, result, operators)`.
+fn hot_fallback_callees() -> [(u16, u16, bool, Vec<Operator<'static>>); 3] {
+    [
+        (
+            0,
+            0,
+            true,
+            vec![Operator::Call { function_index: 2 }, Operator::End],
+        ),
+        (
+            0,
+            0,
+            true,
+            vec![Operator::Call { function_index: 3 }, Operator::End],
+        ),
+        (
+            0,
+            0,
+            true,
+            vec![Operator::I32Const { value: 42 }, Operator::End],
+        ),
+    ]
+}
+
+fn root_first_hot_fallback_fixture() -> quench_runtime::WasmI32Function {
+    // A counted loop calling function 1 with the root running hot first.
+    let root = vec![
         Operator::I32Const { value: 40 },
         Operator::LocalSet { local_index: 0 },
         Operator::I32Const { value: 0 },
@@ -113,36 +137,13 @@ fn root_hot_loop_operators() -> Vec<Operator<'static>> {
         Operator::End,
         Operator::LocalGet { local_index: 1 },
         Operator::End,
-    ]
-}
-
-fn root_first_hot_fallback_fixture() -> quench_runtime::WasmI32Function {
+    ];
+    let bodies = std::iter::once((0, 2, true, root)).chain(hot_fallback_callees());
     quench_runtime::Engine::lower_wasm_i32_module(
         "compiled-wasm-root-first-hot-callee",
         0,
-        [
-            (0, 2, true, root_hot_loop_operators()),
-            (
-                0,
-                0,
-                true,
-                vec![Operator::Call { function_index: 2 }, Operator::End],
-            ),
-            (
-                0,
-                0,
-                true,
-                vec![Operator::Call { function_index: 3 }, Operator::End],
-            ),
-            (
-                0,
-                0,
-                true,
-                vec![Operator::I32Const { value: 42 }, Operator::End],
-            ),
-        ]
-        .into_iter()
-        .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
+        bodies
+            .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
     )
     .unwrap()
 }

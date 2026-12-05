@@ -143,7 +143,7 @@ fn check_introspection_roots(
     assert_eq!(vm.heap.root_count_for_test(), roots);
     assert_eq!(vm.active_call_roots.len(), calls);
     let result_handle = match result {
-        Ok(result) => assert_introspection_result(&mut vm, program, operation, phase, result),
+        Ok(result) => assert_introspection_result(&mut vm, operation, phase, result),
         Err(error) => {
             assert_introspection_error(&mut vm, program, phase, &error);
             None
@@ -173,7 +173,6 @@ fn introspection_result(
 
 fn assert_introspection_result(
     vm: &mut Vm,
-    program: &quench_runtime::ResidualProgram,
     operation: &str,
     phase: &str,
     result: Value,
