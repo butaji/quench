@@ -31,7 +31,7 @@ pub(crate) use promises::{
     scheduler_yield,
 };
 pub(super) use schedule::schedule_timer;
-pub(crate) use schedule::{TimerDurationWarnings, set_interval, set_timeout, set_unref_timeout};
+pub(crate) use schedule::{TimerDurationWarnings, set_interval, set_timeout};
 
 pub(crate) const TIMER_DESTROYED: &str = "_destroyed";
 pub(crate) const TIMER_REPEAT: &str = "_repeat";

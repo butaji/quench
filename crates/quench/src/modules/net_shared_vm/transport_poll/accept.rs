@@ -1,6 +1,6 @@
 //! Accepted TCP connections: a new socket goes to its listener's `net` server, or to the native
 //! listener's `onconnection` resource.
-use super::net_queue::{NetDelivery, queue_net_method_completion};
+use super::net_queue::{NetDelivery, queue_net_method_completion, retained_root};
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::native_async_wrap::Resource;
 use crate::modules::net_shared_vm;

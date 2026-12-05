@@ -46,6 +46,13 @@ impl Heap {
             );
             return true;
         }
+        self.profile_direct_function_like_records(identity)
+    }
+
+    /// Profiles a direct function, promise or iterator record: each holds an `object` whose
+    /// properties its slots count.
+    #[cfg(feature = "profile-memory")]
+    fn profile_direct_function_like_records(&mut self, identity: Value) -> bool {
         if let Some(record_id) = identity.direct_function_index() {
             // SAFETY: profile runs immediately after inserting this function.
             let function = unsafe { self.function_records.get_live(record_id) };

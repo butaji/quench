@@ -210,7 +210,7 @@ fn current_directory() -> String {
         .unwrap_or_default()
 }
 
-fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
+pub(super) fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
         .borrow()
         .process_module

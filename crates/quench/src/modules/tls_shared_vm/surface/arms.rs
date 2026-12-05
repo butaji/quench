@@ -71,7 +71,8 @@ pub(super) fn handle_timeout(c: &mut Context<'_>, this: RootId) -> Outcome {
 }
 
 pub(super) fn keylog_new_listener(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    if c.string_text(arg(c, args, 0))?.as_deref() == Some("keylog") {
+    let name = arg(c, args, 0);
+    if c.string_text(name)?.as_deref() == Some("keylog") {
         crate::modules::tls_shared_vm::socket::enable_keylog(c, this)?;
         let event = c.string_rooted("newListener");
         let listener = get_api(c, KEYLOG_NEW_LISTENER)?;
@@ -84,7 +85,8 @@ pub(super) fn server_socket_keylog(c: &mut Context<'_>, this: RootId, args: &[Ro
     let options = get(c, this, "_tlsOptions")?;
     let server = get(c, options, "server")?;
     let event = c.string_rooted("keylog");
-    call_method(c, server, "emit", &[event, arg(c, args, 0), this])?;
+    let line = arg(c, args, 0);
+    call_method(c, server, "emit", &[event, line, this])?;
     Ok(c.undefined())
 }
 
@@ -137,7 +139,8 @@ pub(super) fn ticket_keys(
         return Err(c.throw(error));
     }
     if surface == Surface::SetTicketKeys {
-        call_method(c, inner, "setTicketKeys", &[arg(c, args, 0)])
+        let keys = arg(c, args, 0);
+        call_method(c, inner, "setTicketKeys", &[keys])
     } else {
         call_method(c, inner, "getTicketKeys", &[])
     }

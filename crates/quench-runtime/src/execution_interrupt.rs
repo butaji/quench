@@ -81,6 +81,23 @@ impl PollPage {
     #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
     const HINT: usize = 1 << 29;
 
+    /// Where the host is asked to place the page, and the mapping flags for it. Code addresses
+    /// the page by a 32-bit displacement: every VM's must lie low, also once the hint is taken
+    /// (`MAP_32BIT`).
+    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    fn placement() -> (*mut libc::c_void, libc::c_int) {
+        (Self::HINT as *mut libc::c_void, libc::MAP_32BIT)
+    }
+
+    /// Elsewhere the kernel places the page, with no flag.
+    #[cfg(any(
+        all(target_arch = "aarch64", target_os = "linux"),
+        all(target_arch = "aarch64", target_os = "macos")
+    ))]
+    fn placement() -> (*mut libc::c_void, libc::c_int) {
+        (std::ptr::null_mut(), 0)
+    }
+
     #[cfg(any(
         all(target_arch = "x86_64", target_os = "linux"),
         all(target_arch = "aarch64", target_os = "linux"),
@@ -92,16 +109,7 @@ impl PollPage {
         if bytes == 0 {
             return None;
         }
-        #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-        let hint = Self::HINT as *mut libc::c_void;
-        #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
-        let hint = std::ptr::null_mut();
-        // Code addresses the page by a 32-bit displacement: every VM's must lie low, also once
-        // the hint is taken (`MAP_32BIT`).
-        #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-        let low = libc::MAP_32BIT;
-        #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
-        let low = 0;
+        let (hint, low) = Self::placement();
         // SAFETY: an anonymous private read-only page; the result is checked.
         let pointer = unsafe {
             libc::mmap(
@@ -116,10 +124,7 @@ impl PollPage {
         if pointer == libc::MAP_FAILED {
             return None;
         }
-        let page = Self {
-            address: pointer as usize,
-            bytes,
-        };
+        let page = Self { address: pointer as usize, bytes };
         #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
         if page.address + page.bytes > i32::MAX as usize {
             return None;

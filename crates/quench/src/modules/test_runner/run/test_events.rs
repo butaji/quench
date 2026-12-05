@@ -4,7 +4,7 @@ use super::super::report::{self, Counters, Directive, TestReport};
 use super::*;
 
 /// The `test:pass`/`test:fail` events of a report and its subtree, children first.
-pub(super) fn events(
+pub(in crate::modules::test_runner) fn events(
     c: &mut Context<'_>,
     test: &TestReport,
     file: &str,
@@ -76,7 +76,7 @@ fn directive_field(
     define(c, data, field, value)
 }
 
-pub(super) fn summary_event(
+pub(in crate::modules::test_runner) fn summary_event(
     c: &mut Context<'_>,
     counters: &Counters,
 ) -> Result<RootId, RootedError> {

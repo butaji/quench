@@ -231,6 +231,30 @@ fn assert_loop_root_calls_known_callee_one(module: &quench_runtime::WasmI32Funct
     );
 }
 
+fn root_hot_loop_operators() -> Vec<Operator<'static>> {
+    vec![
+        Operator::I32Const { value: 40 },
+        Operator::LocalSet { local_index: 0 },
+        Operator::I32Const { value: 0 },
+        Operator::LocalSet { local_index: 1 },
+        Operator::Loop {
+            blockty: wasmparser::BlockType::Empty,
+        },
+        Operator::LocalGet { local_index: 1 },
+        Operator::Call { function_index: 1 },
+        Operator::I32Add,
+        Operator::LocalSet { local_index: 1 },
+        Operator::LocalGet { local_index: 0 },
+        Operator::I32Const { value: -1 },
+        Operator::I32Add,
+        Operator::LocalTee { local_index: 0 },
+        Operator::BrIf { relative_depth: 0 },
+        Operator::End,
+        Operator::LocalGet { local_index: 1 },
+        Operator::End,
+    ]
+}
+
 fn lower_fast_call_known_module(root: Vec<Operator<'static>>) -> quench_runtime::WasmI32Function {
     let module = quench_runtime::Engine::lower_wasm_i32_module(
         "compiled-wasm-selective-fast-call-known",

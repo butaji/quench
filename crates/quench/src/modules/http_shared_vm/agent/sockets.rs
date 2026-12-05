@@ -365,6 +365,7 @@ pub(super) fn reuse_socket(c: &mut Context<'_>, socket: RootId, request: RootId)
 /// The `keylog` forwarder of an agent: emits `keylog` on the agent for each socket line.
 pub(super) fn on_keylog(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let [agent] = captured(c)?;
-    emit(c, agent, "keylog", &[arg(c, args, 0), this])?;
+    let line = arg(c, args, 0);
+    emit(c, agent, "keylog", &[line, this])?;
     Ok(c.undefined())
 }

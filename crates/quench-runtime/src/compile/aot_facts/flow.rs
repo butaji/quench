@@ -98,9 +98,13 @@ pub(super) fn analyze_function(
             solver.replay(block, state, &mut record);
         }
     }
-    let arity =
-        (!function.rest && !function.is_generator && !function.is_async).then_some(function.params);
-    record.finish(arity)
+    record.finish(arity_of(function))
+}
+
+/// The parameter count the calls type one to one: none for a rest, generator or async function, whose
+/// parameters the calls do not type (`types::parameters`).
+fn arity_of(function: &Function) -> Option<u16> {
+    (!function.rest && !function.is_generator && !function.is_async).then_some(function.params)
 }
 
 impl Dataflow for Solver<'_> {
@@ -212,6 +216,22 @@ impl Record {
                 self.unsafe_reads[usize::from(register)] = true;
             }
         }
+        self.note_field_owner(ctx, instruction, pc, state);
+        // Every call form the staged decoder reads (`staged::Invocation`): a register call, a known
+        // function's, a method site's, a construction; not an eval, `super(...)` or an array of arguments.
+        if let Some(invocation) = crate::staged::Invocation::of(instruction, ctx.decode) {
+            self.note_call(ctx, instruction, pc, invocation, state);
+        }
+    }
+
+    /// Notes the class of the object a named field read or store at `pc` reads or stores.
+    fn note_field_owner(
+        &mut self,
+        ctx: &Ctx<'_>,
+        instruction: WideInstruction,
+        pc: usize,
+        state: &[Fact],
+    ) {
         if let Some(owner) = super::effects::field_owner(ctx, instruction, state) {
             let joined = self
                 .field_owners
@@ -219,57 +239,33 @@ impl Record {
                 .or_insert(super::value::Class::Never);
             *joined = joined.join(owner.class);
         }
-        let traits = instruction.op().traits();
-        let construct = traits.has(Traits::CONSTRUCTION);
-        // Every call form the staged decoder reads (`staged::Invocation`): a register call, a known
-        // function's, a method site's, a construction; not an eval, `super(...)` or an array of arguments.
-        if let Some(invocation) = crate::staged::Invocation::of(instruction, ctx.decode) {
-            let (target, callee) = match invocation.callee {
-                crate::staged::Callee::Register(register) => {
-                    (Target::Register, state[usize::from(register)])
-                }
-                crate::staged::Callee::Known(function) => {
-                    (Target::Known(u32::from(function)), Fact::UNKNOWN)
-                }
-                crate::staged::Callee::Method { atom, .. } => (Target::Method(atom), Fact::UNKNOWN),
-            };
-            let arguments = invocation
-                .arguments
-                .registers(ctx.records)
-                .map(|register| state[usize::from(register)])
-                .collect();
-            let this = || ctx.types.map_or(Type::ANY, |types| types.this(ctx.id));
-            let receiver = match invocation.receiver {
-                crate::staged::Receiver::Register(register) => state[usize::from(register)],
-                crate::staged::Receiver::This { path: None } if !ctx.is_root => Fact::of_class(
-                    this(),
-                    ctx.types
-                        .map_or(super::value::Class::Many, |types| types.this_class(ctx.id)),
-                ),
-                crate::staged::Receiver::This {
-                    path: Some((atom, _)),
-                } => ctx.types.map_or(Fact::UNKNOWN, |types| {
-                    Fact::of_class(
-                        types.field(atom),
-                        types.class(super::value::Key::Member(atom)),
-                    )
-                }),
-                // A construction's receiver is the object it allocates: an instance of the class it constructs.
-                crate::staged::Receiver::Allocated => match callee.ty.body_index() {
-                    Some(class) if construct => Fact::instance(class),
-                    _ => Fact::of(Type::DIRECT_OBJECT_FAMILY),
-                },
-                _ => Fact::UNKNOWN,
-            };
-            self.calls.push(Call {
-                pc: pc as u32,
-                callee,
-                target,
-                construct,
-                receiver,
-                arguments,
-            });
-        }
+    }
+
+    /// Notes the call (or `new`) `invocation` makes at `pc`, with its callee, receiver and arguments.
+    fn note_call(
+        &mut self,
+        ctx: &Ctx<'_>,
+        instruction: WideInstruction,
+        pc: usize,
+        invocation: crate::staged::Invocation,
+        state: &[Fact],
+    ) {
+        let construct = instruction.op().traits().has(Traits::CONSTRUCTION);
+        let (target, callee) = call_target(invocation.callee, state);
+        let arguments = invocation
+            .arguments
+            .registers(ctx.records)
+            .map(|register| state[usize::from(register)])
+            .collect();
+        let receiver = receiver_fact(ctx, invocation.receiver, callee, construct, state);
+        self.calls.push(Call {
+            pc: pc as u32,
+            callee,
+            target,
+            construct,
+            receiver,
+            arguments,
+        });
     }
 
     /// Notes the writes `instruction` made and the facts it defined, from the facts after it.
@@ -310,5 +306,53 @@ impl Record {
             field_owners: self.field_owners,
             arity,
         }
+    }
+}
+
+/// The target a call names (`staged::Callee`), with the fact of its callee register: unknown unless the call
+/// names a register.
+fn call_target(callee: crate::staged::Callee, state: &[Fact]) -> (Target, Fact) {
+    match callee {
+        crate::staged::Callee::Register(register) => {
+            (Target::Register, state[usize::from(register)])
+        }
+        crate::staged::Callee::Known(function) => {
+            (Target::Known(u32::from(function)), Fact::UNKNOWN)
+        }
+        crate::staged::Callee::Method { atom, .. } => (Target::Method(atom), Fact::UNKNOWN),
+    }
+}
+
+/// The fact of the `this` a call passes (`staged::Receiver`): a register's, the caller's own `this` or a field
+/// of it, an allocated object's; unknown for any other receiver.
+fn receiver_fact(
+    ctx: &Ctx<'_>,
+    receiver: crate::staged::Receiver,
+    callee: Fact,
+    construct: bool,
+    state: &[Fact],
+) -> Fact {
+    let this = || ctx.types.map_or(Type::ANY, |types| types.this(ctx.id));
+    match receiver {
+        crate::staged::Receiver::Register(register) => state[usize::from(register)],
+        crate::staged::Receiver::This { path: None } if !ctx.is_root => Fact::of_class(
+            this(),
+            ctx.types
+                .map_or(super::value::Class::Many, |types| types.this_class(ctx.id)),
+        ),
+        crate::staged::Receiver::This {
+            path: Some((atom, _)),
+        } => ctx.types.map_or(Fact::UNKNOWN, |types| {
+            Fact::of_class(
+                types.field(atom),
+                types.class(super::value::Key::Member(atom)),
+            )
+        }),
+        // A construction's receiver is the object it allocates: an instance of the class it constructs.
+        crate::staged::Receiver::Allocated => match callee.ty.body_index() {
+            Some(class) if construct => Fact::instance(class),
+            _ => Fact::of(Type::DIRECT_OBJECT_FAMILY),
+        },
+        _ => Fact::UNKNOWN,
     }
 }

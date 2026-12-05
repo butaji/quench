@@ -7,7 +7,7 @@ pub(crate) fn bind(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     let handle = running_handle(c, this)?;
     let state = state(c, this)?;
     if phase::<BindState>(c, state)? != BindState::Unbound {
-        return Err(super::node_errors_shared_vm::throw_coded_error(
+        return Err(crate::modules::node_errors_shared_vm::throw_coded_error(
             c,
             crate::modules::codes::SOCKET_ALREADY_BOUND,
             "Socket is already bound",

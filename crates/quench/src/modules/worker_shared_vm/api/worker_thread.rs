@@ -233,7 +233,7 @@ pub(super) fn worker_launch(
     options: RootId,
     entry: String,
     is_eval: bool,
-) -> Result<super::super::WorkerStart, RootedError> {
+) -> Result<super::super::workers::WorkerStart, RootedError> {
     let argv = string_list(c, options, "argv")?.unwrap_or_default();
     let exec_argv = string_list(c, options, "execArgv")?;
     let env = worker_env(c, options)?;
@@ -242,7 +242,7 @@ pub(super) fn worker_launch(
     let transfers = split_transfers(c, items)?;
     let data = get(c, options, "workerData")?;
     let environment = member(c, member::ENVIRONMENT)?;
-    Ok(super::super::WorkerStart {
+    Ok(super::super::workers::WorkerStart {
         entry,
         is_eval,
         argv,

@@ -468,7 +468,7 @@ pub use tier_entry_api::*;
 
 #[cfg(test)]
 #[path = "compiled_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 /// The stencils' layout numbers (`quench-bjit/stencils/layout.rs`), mounted once for the layout tests
 /// (`base_rows::tests`, `base_region::call_plan::tests`): the file mounts `staged/value_encoding.rs`,

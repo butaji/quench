@@ -132,7 +132,7 @@ impl WideInstruction {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bytecode::Operand;
+    use crate::bytecode::{Class, Operand};
 
     type Row = Operation<u64, ()>;
 
@@ -170,86 +170,86 @@ mod tests {
         assert_eq!(Row::Jump.registers(), None);
     }
 
+    /// The opcode families the loop-admission questions are answered by.
+    struct LoopFamilies {
+        allocations: &'static [Class],
+        defining: &'static [Class],
+        lowered: &'static [Class],
+        reading: &'static [Class],
+        boxed: &'static [Class],
+    }
+
+    fn loop_families() -> LoopFamilies {
+        use crate::bytecode::Class::*;
+        LoopFamilies {
+            allocations: &[
+                MakeObject,
+                MakeObject2,
+                MakeObjectLiteral,
+                MakeArray,
+                Construct,
+            ],
+            defining: &[
+                LoadConst,
+                Move,
+                LoadCapture,
+                Binary,
+                NumericAdd,
+                NumericMultiply,
+                IncDec,
+                Unary,
+                ToNumeric,
+                GetIndex,
+                GetField,
+                LoadEnvLocal,
+                LoadName,
+            ],
+            lowered: &[
+                StoreCapture,
+                RequireObjectCoercible,
+                SetIndex,
+                DefineArrayElement,
+                Return,
+                Jump,
+                JumpFalse,
+                JumpTrue,
+                WasmBranchTable,
+                LoadThis,
+            ],
+            reading: &[
+                Move,
+                IncDec,
+                Unary,
+                ToNumeric,
+                Binary,
+                NumericAdd,
+                NumericMultiply,
+                JumpBinaryFalse,
+                JumpFalse,
+                JumpTrue,
+                GetIndex,
+                SetIndex,
+            ],
+            boxed: &[
+                GetIndex,
+                GetField,
+                Move,
+                LoadCapture,
+                LoadEnvLocal,
+                LoadName,
+                LoadThis,
+            ],
+        }
+    }
+
     /// Every opcode's loop-admission metadata, against the opcode families spelled out once
     /// here: a table over the whole catalog, so a new opcode answers by its family or not at all.
     #[test]
     fn every_opcode_answers_the_loop_admission_questions_by_its_family() {
-        use crate::bytecode::Class::{self, *};
-        let allocations: &[Class] = &[
-            MakeObject,
-            MakeObject2,
-            MakeObjectLiteral,
-            MakeArray,
-            Construct,
-        ];
-        let defining: &[Class] = &[
-            LoadConst,
-            Move,
-            LoadCapture,
-            Binary,
-            NumericAdd,
-            NumericMultiply,
-            IncDec,
-            Unary,
-            ToNumeric,
-            GetIndex,
-            GetField,
-            LoadEnvLocal,
-            LoadName,
-        ];
-        let lowered: &[Class] = &[
-            StoreCapture,
-            RequireObjectCoercible,
-            SetIndex,
-            DefineArrayElement,
-            Return,
-            Jump,
-            JumpFalse,
-            JumpTrue,
-            WasmBranchTable,
-            LoadThis,
-        ];
-        let reading: &[Class] = &[
-            Move,
-            IncDec,
-            Unary,
-            ToNumeric,
-            Binary,
-            NumericAdd,
-            NumericMultiply,
-            JumpBinaryFalse,
-            JumpFalse,
-            JumpTrue,
-            GetIndex,
-            SetIndex,
-        ];
-        let boxed: &[Class] = &[
-            GetIndex,
-            GetField,
-            Move,
-            LoadCapture,
-            LoadEnvLocal,
-            LoadName,
-            LoadThis,
-        ];
+        let families = loop_families();
         for index in 0..Op::COUNT {
             let op = Op::from_index(index).expect("every catalog index is an opcode");
-            let class = op.class();
-            let allocates = allocations.contains(&class);
-            let defines = allocates || defining.contains(&class);
-            assert_eq!(op.allocates(), allocates, "{op:?}");
-            assert_eq!(op.defines_loop_result(), defines, "{op:?}");
-            assert_eq!(
-                op.lowers_in_loop(),
-                defines || lowered.contains(&class),
-                "{op:?}"
-            );
-            assert_eq!(op.reads_values(), reading.contains(&class), "{op:?}");
-            assert_eq!(
-                op.carries_boxed_value(),
-                allocates || boxed.contains(&class),
-                "{op:?}"
-            );
+            assert_loop_admission(op, &families);
         }
         assert!(
             !Op::JumpBinaryFalse.lowers_in_loop(),
@@ -257,48 +257,67 @@ mod tests {
         );
     }
 
+    fn assert_loop_admission(op: Op, families: &LoopFamilies) {
+        let class = op.class();
+        let allocates = families.allocations.contains(&class);
+        let defines = allocates || families.defining.contains(&class);
+        assert_eq!(op.allocates(), allocates, "{op:?}");
+        assert_eq!(op.defines_loop_result(), defines, "{op:?}");
+        assert_eq!(
+            op.lowers_in_loop(),
+            defines || families.lowered.contains(&class),
+            "{op:?}"
+        );
+        assert_eq!(
+            op.reads_values(),
+            families.reading.contains(&class),
+            "{op:?}"
+        );
+        assert_eq!(
+            op.carries_boxed_value(),
+            allocates || families.boxed.contains(&class),
+            "{op:?}"
+        );
+    }
+
+    fn value_reads(instruction: WideInstruction) -> Vec<Register> {
+        instruction.value_registers().collect()
+    }
+
+    fn register_operand(index: Register) -> u16 {
+        Operand::register(index).0
+    }
+
     /// The registers a value-reading instruction reads come from its field layouts: register
     /// fields and register operands, never an indexed access's receiver or a constant.
     #[test]
     fn value_registers_follow_the_field_layouts() {
-        let reads =
-            |instruction: WideInstruction| instruction.value_registers().collect::<Vec<_>>();
-        let register = |index| Operand::register(index).0;
-        let constant = Operand::constant(3).expect("a small pool index fits").0;
-        assert_eq!(reads(WideInstruction::new(Op::Move, 1, 2, 0, 0)), [2]);
-        assert_eq!(reads(WideInstruction::new(Op::JumpFalse, 6, 0, 0, 0)), [6]);
+        assert_eq!(value_reads(WideInstruction::new(Op::Move, 1, 2, 0, 0)), [2]);
         assert_eq!(
-            reads(WideInstruction::new(Op::SetIndex, 3, 4, 5, 0)),
+            value_reads(WideInstruction::new(Op::JumpFalse, 6, 0, 0, 0)),
+            [6]
+        );
+        assert_eq!(
+            value_reads(WideInstruction::new(Op::SetIndex, 3, 4, 5, 0)),
             [3, 5]
         );
+        let (receiver, index) = (register_operand(2), register_operand(7));
         assert_eq!(
-            reads(WideInstruction::new(
-                Op::GetIndex,
-                1,
-                register(2),
-                register(7),
-                0
-            )),
+            value_reads(WideInstruction::new(Op::GetIndex, 1, receiver, index, 0)),
             [7]
         );
+    }
+
+    #[test]
+    fn value_registers_of_numeric_operands_skip_constants() {
+        let constant = Operand::constant(3).expect("a small pool index fits").0;
+        let (left, right) = (register_operand(8), register_operand(9));
         assert_eq!(
-            reads(WideInstruction::new(
-                Op::NumericAdd,
-                1,
-                register(8),
-                register(9),
-                0
-            )),
+            value_reads(WideInstruction::new(Op::NumericAdd, 1, left, right, 0)),
             [8, 9]
         );
         assert_eq!(
-            reads(WideInstruction::new(
-                Op::NumericAdd,
-                1,
-                register(8),
-                constant,
-                0
-            )),
+            value_reads(WideInstruction::new(Op::NumericAdd, 1, left, constant, 0)),
             [8]
         );
     }

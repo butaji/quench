@@ -1,4 +1,5 @@
 //! The native `net` module object and the IP address predicates.
+use super::super::net_class_shared_vm::Operations;
 use super::*;
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {

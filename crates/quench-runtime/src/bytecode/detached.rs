@@ -46,12 +46,52 @@ impl Function {
     }
 }
 
+/// The table of copies of `table`'s entries, each copied by `copy`.
+fn copy_table<T, U>(table: &append_vec::AppendVec<T>, copy: impl Fn(&T) -> U) -> append_vec::AppendVec<U> {
+    table.iter().map(copy).collect::<Vec<_>>().into()
+}
+
 impl ResidualProgram {
     /// A copy of the program for a lowering that reads the functions `functions` (and any
     /// header): see `DetachedProgram`.
     pub fn detached(&self, functions: &[u32]) -> DetachedProgram {
         let names: Vec<std::rc::Rc<str>> = self.atoms.iter().map(std::rc::Rc::from).collect();
-        let slots: Vec<FunctionSlot> = (0..self.functions.len())
+        DetachedProgram(ResidualProgram {
+            specialized: self.specialized,
+            kind: self.kind,
+            module_requests: Vec::new(),
+            module_imports: Vec::new(),
+            module_link_plan: None,
+            declared_types: None,
+            source_name: String::new(),
+            source: None,
+            atoms: AtomTable::from_rcs(&names),
+            constants: copy_table(&self.constants, Constant::detached),
+            functions: self.detached_functions(functions).into(),
+            cache_sites: self.cache_sites.clone(),
+            method_sites: copy_table(&self.method_sites, Clone::clone),
+            method_arguments: copy_table(&self.method_arguments, Clone::clone),
+            field_sites: copy_table(&self.field_sites, Clone::clone),
+            object_sites: copy_table(&self.object_sites, Clone::clone),
+            regexp_literal_sites: Vec::new().into(),
+            literal_templates: copy_table(&self.literal_templates, Clone::clone),
+            superinstructions: copy_table(&self.superinstructions, Clone::clone),
+            rewrite_ranges: Default::default(),
+            replay: None,
+            first_call_scopes: Default::default(),
+            encoded_records: None,
+            validated: Default::default(),
+            undefined_constant: Default::default(),
+            closure_reads: None,
+            wasm_lazy: None,
+            load_encoding: Default::default(),
+        })
+    }
+
+    /// The function slots of a detached copy: those `functions` names copied whole, the rest
+    /// released to their headers.
+    fn detached_functions(&self, functions: &[u32]) -> Vec<FunctionSlot> {
+        (0..self.functions.len())
             .map(|index| {
                 let slot = &self.functions[index];
                 match functions
@@ -63,56 +103,6 @@ impl ResidualProgram {
                     None => FunctionSlot::released(slot.header()),
                 }
             })
-            .collect();
-        DetachedProgram(ResidualProgram {
-            specialized: self.specialized,
-            kind: self.kind,
-            module_requests: Vec::new(),
-            module_imports: Vec::new(),
-            module_link_plan: None,
-            declared_types: None,
-            source_name: String::new(),
-            source: None,
-            atoms: AtomTable::from_rcs(&names),
-            constants: self
-                .constants
-                .iter()
-                .map(Constant::detached)
-                .collect::<Vec<_>>()
-                .into(),
-            functions: slots.into(),
-            cache_sites: self.cache_sites.clone(),
-            method_sites: self.method_sites.iter().cloned().collect::<Vec<_>>().into(),
-            method_arguments: self
-                .method_arguments
-                .iter()
-                .copied()
-                .collect::<Vec<_>>()
-                .into(),
-            field_sites: self.field_sites.iter().cloned().collect::<Vec<_>>().into(),
-            object_sites: self.object_sites.iter().cloned().collect::<Vec<_>>().into(),
-            regexp_literal_sites: Vec::new().into(),
-            literal_templates: self
-                .literal_templates
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>()
-                .into(),
-            superinstructions: self
-                .superinstructions
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>()
-                .into(),
-            rewrite_ranges: Default::default(),
-            replay: None,
-            first_call_scopes: Default::default(),
-            encoded_records: None,
-            validated: Default::default(),
-            undefined_constant: Default::default(),
-            closure_reads: None,
-            wasm_lazy: None,
-            load_encoding: Default::default(),
-        })
+            .collect()
     }
 }

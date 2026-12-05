@@ -165,40 +165,57 @@ fn promotions_die_old(
     pacing.plan(state, full_after_promoting(live, promoted, 0));
 }
 
-#[test]
-fn promotions_dying_old_turn_aging_on_until_aged_survivors_outlive_their_second_minor() {
-    let pacing = aging_on_evidence();
-    let mut state = PacingState::default();
-    let live = 1 << 20;
-    let promoted = 1 << 16;
-    turn_aging_on(&pacing, &mut state, live, promoted);
-    // Aged survivors that their second minor frees keep aging on.
+/// Turns aging on, then runs the server case: aged survivors that their second minor frees
+/// keep aging on through full collections that find little promoted garbage, because aging
+/// freed it young.
+fn aging_on_through_server_fulls(
+    pacing: &GenerationalPacing,
+    state: &mut PacingState,
+    live: usize,
+    promoted: usize,
+) {
+    turn_aging_on(pacing, state, live, promoted);
     let freed = AgedFates {
         died: 9,
         promoted: 1,
     };
     pacing.plan(
-        &mut state,
+        state,
         CollectionOutcome {
             aged: freed,
             ..minor(live, live, promoted)
         },
     );
-    assert_eq!(state.promotion_age(&pacing), PromotionAge::OLDEST);
-    // Full collections that find little promoted garbage, because aging freed it young,
-    // leave it on: the server case.
+    assert_eq!(state.promotion_age(pacing), PromotionAge::OLDEST);
     for _ in 0..=pacing.aging_interval {
-        pacing.plan(&mut state, full_after_promoting(live, promoted, promoted));
+        pacing.plan(state, full_after_promoting(live, promoted, promoted));
         pacing.plan(
-            &mut state,
+            state,
             CollectionOutcome {
                 aged: freed,
                 ..minor(live, live, promoted)
             },
         );
-        assert_eq!(state.promotion_age(&pacing), PromotionAge::OLDEST);
+        assert_eq!(state.promotion_age(pacing), PromotionAge::OLDEST);
     }
-    // Aged survivors that outlive it turn aging off, for the aging interval of fulls.
+}
+
+#[test]
+fn promotions_dying_old_keep_aging_on_while_aged_survivors_die_young() {
+    let pacing = aging_on_evidence();
+    let mut state = PacingState::default();
+    aging_on_through_server_fulls(&pacing, &mut state, 1 << 20, 1 << 16);
+}
+
+#[test]
+fn aged_survivors_outliving_their_second_minor_turn_aging_off() {
+    let pacing = aging_on_evidence();
+    let mut state = PacingState::default();
+    let live = 1 << 20;
+    let promoted = 1 << 16;
+    aging_on_through_server_fulls(&pacing, &mut state, live, promoted);
+    // Aged survivors that outlive their second minor turn aging off, for the aging interval
+    // of fulls.
     let outliving = AgedFates {
         died: 1,
         promoted: 9,

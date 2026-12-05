@@ -171,7 +171,7 @@ pub(crate) fn destroy_receiver(c: &mut Context<'_>, this: RootId, _: &[RootId]) 
 /// Complete a stream write or final through `callback` once the host has taken it.
 fn complete(c: &mut Context<'_>, result: Result<RootId, RootedError>, callback: RootId) -> Outcome {
     let undefined = c.undefined();
-    match super::stream_shared_vm::attempt(result)? {
+    match super::super::stream_shared_vm::attempt(result)? {
         Ok(completed) => {
             if c.truthy_rooted(completed)? {
                 c.call_rooted(callback, undefined, &[])?;

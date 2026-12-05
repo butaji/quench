@@ -1,6 +1,7 @@
 //! Tests of the residual validator: each rule rejects the malformed program it names.
 
-use crate::bytecode::{AtomTable, DispatchClass, Function, Instr, Op, ResidualProgram};
+use crate::bytecode::tests::one_function;
+use crate::bytecode::{AtomTable, Function, Instr, Op, ResidualProgram};
 
 #[test]
 fn for_of_pattern_marks_are_validated() {
@@ -187,62 +188,13 @@ fn environment_clone_domains_are_validated() {
 }
 
 fn function(code: Vec<Instr>, registers: u16, root: u32) -> Function {
-    Function {
-        parent: None,
-        name: None,
-        inferred_name: None,
-        is_arrow: false,
-        self_binding_slot: None,
-        source_span: None,
-        params: 0,
-        length: 0,
-        parameter_end_pc: 0,
-        parameter_atoms: vec![].into(),
-        rare: None,
-        rest: false,
-        is_async: false,
-        is_generator: false,
-        is_class_constructor: false,
-        derived_constructor: false,
-        constant_fields: Default::default(),
-        super_home_atom: None,
-        constructible: true,
-        class_initializer: false,
-        parameter_eval_arguments_error: false,
-        unaliased_arguments: false,
-        rest_alias: false,
-        prototype_unobservable: false,
-        arguments_slot: None,
-        simple_parameters: true,
-        strict: false,
-        locals: 0,
-        local_atoms: vec![].into(),
-        environment_atoms: vec![].into(),
-        selective_capture_slots: None,
-        declared_functions: Default::default(),
-        declared_captures: Default::default(),
-        local_registers: vec![].into(),
-        inherited_with_scope: false,
-        lexical_atoms: vec![].into(),
-        name_bindings: Default::default(),
-        binding_sites: vec![].into(),
-        source_positions: Default::default(),
-        environment_clones: vec![].into(),
+    one_function!(
         code,
-        wide: vec![],
+        Default::default(),
+        0,
         registers,
-        dispatch: DispatchClass::General,
-        decoded: Default::default(),
-        plain_locals: Default::default(),
-        caches: Default::default(),
-        lazy_flags: Default::default(),
-        call_plan: Default::default(),
-        handlers: vec![].into(),
-        register_roots: crate::bytecode::RegisterRoots::new(root != u32::MAX),
-        undefined_register: None,
-        parameter_registers: None,
-        initial_register: Default::default(),
-    }
+        crate::bytecode::RegisterRoots::new(root != u32::MAX)
+    )
 }
 
 fn program(function: Function) -> ResidualProgram {

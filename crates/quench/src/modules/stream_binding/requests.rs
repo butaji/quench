@@ -18,7 +18,7 @@ pub(crate) fn shutdown_wrap(
     register_request(c, receiver, RequestKind::Shutdown)
 }
 pub(super) fn active_parent(c: &mut Context<'_>, handle: RootId) -> Result<Resource, RootedError> {
-    match super::native_async_wrap::view(c, handle)? {
+    match crate::modules::native_async_wrap::view(c, handle)? {
         View::Active(resource) => Ok(resource),
         _ => {
             let error = c.type_error_rooted("Native stream has no active AsyncWrap resource")?;
@@ -80,7 +80,7 @@ fn connect(
     args: &[RootId],
     ipv6: bool,
 ) -> Result<RootId, RootedError> {
-    let socket = super::net_reference_shared_vm::handle_id(c, receiver)?;
+    let socket = crate::modules::net_reference_shared_vm::handle_id(c, receiver)?;
     let request = args.first().copied().unwrap_or_else(|| c.undefined());
     let input = args.get(1).copied().unwrap_or_else(|| c.undefined());
     let text = c.to_string(input)?;
@@ -139,7 +139,7 @@ pub(crate) fn shutdown(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let socket = super::net_reference_shared_vm::handle_id(c, receiver)?;
+    let socket = crate::modules::net_reference_shared_vm::handle_id(c, receiver)?;
     let request = args.first().copied().unwrap_or_else(|| c.undefined());
     let parent = active_parent(c, receiver)?;
     let (request, handle) = retain_request(c, receiver, request, RequestKind::Shutdown)?;
@@ -205,13 +205,16 @@ pub(crate) fn activate_request(
         RequestKind::Shutdown => Provider::Shutdown,
     };
     let shared = node_state(c);
-    let _scope = super::async_hooks_shared_vm::enter_default_trigger(&shared, parent.id as f64);
-    let id = super::async_hooks_shared_vm::create_context(&shared);
+    let _scope =
+        crate::modules::async_hooks_shared_vm::enter_default_trigger(&shared, parent.id as f64);
+    let id = crate::modules::async_hooks_shared_vm::create_context(&shared);
     lease.0.set(Some(Resource { id, provider }));
-    if let Err(error) = super::async_hooks_shared_vm::emit_init(c, request, provider.name(), id) {
+    if let Err(error) =
+        crate::modules::async_hooks_shared_vm::emit_init(c, request, provider.name(), id)
+    {
         lease.0.set(None);
         // No native dispatch occurred; release the admitted store snapshot.
-        let _ = super::async_hooks_shared_vm::complete_callback_context(c, id);
+        let _ = crate::modules::async_hooks_shared_vm::complete_callback_context(c, id);
         return Err(error);
     }
     Ok(lease)
@@ -223,7 +226,7 @@ pub(crate) fn retire_unqueued_request(
     lease: RequestLease,
 ) -> Result<(), RootedError> {
     if let Some(resource) = lease.0.take() {
-        super::async_hooks_shared_vm::complete_callback_context(c, resource.id)?;
+        crate::modules::async_hooks_shared_vm::complete_callback_context(c, resource.id)?;
     }
     Ok(())
 }

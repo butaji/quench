@@ -14,7 +14,7 @@ mod request_head;
 mod response_head;
 
 pub(super) use request_head::{RequestHead, request};
-pub(super) use response_head::{ResponseHead, response, response_object};
+pub(super) use response_head::{response, response_object};
 
 /// A flat header list holds each field as a name then a value.
 pub(super) const PAIR: usize = 2;

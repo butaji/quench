@@ -19,6 +19,19 @@ impl Profile {
             self.last_locations.resize(frame + 1, None);
             self.prior_locations.resize(frame + 1, None);
         }
+        self.record_adjacency(frame, program, function, pc, opcode);
+        self.prior_locations[frame] = self.last_locations[frame];
+        self.last_locations[frame] = Some((program, function, pc, opcode));
+        #[cfg(feature = "profile-trace")]
+        if self.trace.len() < 4_000_000 {
+            self.trace.extend_from_slice(&(opcode as u32).to_le_bytes());
+        }
+    }
+
+    /// Counts the opcode pair and the opcode triple that end at this dispatch of frame `frame`, when the
+    /// frame's previous dispatches are physically adjacent in the same function.
+    #[cfg(feature = "profile-aggregate")]
+    fn record_adjacency(&mut self, frame: usize, program: u32, function: u32, pc: usize, opcode: usize) {
         if let (
             Some((prior_program, prior_function, prior_pc, _)),
             Some((last_program, last_function, last_pc, _)),
@@ -47,12 +60,6 @@ impl Profile {
                 .pair_sites
                 .entry((program, function, last_pc as u32))
                 .or_default() += 1;
-        }
-        self.prior_locations[frame] = self.last_locations[frame];
-        self.last_locations[frame] = Some((program, function, pc, opcode));
-        #[cfg(feature = "profile-trace")]
-        if self.trace.len() < 4_000_000 {
-            self.trace.extend_from_slice(&(opcode as u32).to_le_bytes());
         }
     }
 

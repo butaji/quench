@@ -179,13 +179,14 @@ pub fn fill_keeping<S: Stage>(
         keep_passed(stage, kept, arguments, argc);
     }
     if window.gathers {
-        stage.store_u64(
-            Region::Frame.mutable(),
-            top,
-            word_offset(window.params - 1),
-            rest,
-        );
+        store_rest(stage, top, window.params, rest);
     }
+}
+
+/// The rest parameter's register `params - 1` holds the word `rest` (`fill_keeping`).
+#[inline(always)]
+fn store_rest<S: Stage>(stage: &mut S, top: S::Word, params: u16, rest: S::Word) {
+    stage.store_u64(Region::Frame.mutable(), top, word_offset(params - 1), rest);
 }
 
 /// The context words of a window the call enters (`frame::CONTEXT_THIS`, `CONTEXT_ENV`,

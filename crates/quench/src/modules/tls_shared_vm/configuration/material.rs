@@ -1,6 +1,6 @@
 //! Certificate, private key, PKCS#12 and engine-backed key operations of a `SecureContext`.
 use super::*;
-use foreign_types::{ForeignType, ForeignTypeRef};
+use foreign_types::ForeignTypeRef;
 
 /// `setClientCertEngine` and `setEngineKey`: selects an engine-backed client certificate or key.
 pub(super) fn set_client_cert_engine(

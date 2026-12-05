@@ -1,6 +1,20 @@
 const HEX_ESCAPE_DIGITS: usize = 2;
 use quench_regexp::UNICODE_ESCAPE_DIGITS;
 const MAX_UNICODE_CODEPOINT: u32 = char::MAX as u32;
+#[path = "regexp/classes.rs"]
+mod classes;
+#[path = "regexp/groups.rs"]
+mod groups;
+#[path = "regexp/quantifiers.rs"]
+mod quantifiers;
+use classes::{is_character_class_escape, validate_unicode_class_ranges};
+use groups::{
+    GroupAlternative, GroupOccurrence, find_close_bracket, group_name_at, validate_named_groups,
+};
+use quantifiers::{
+    is_atom_terminator, is_closed_decimal_quantifier, is_decimal_quantifier,
+    validate_initial_quantifier,
+};
 
 /// A pattern's early errors: those its parse finds (`quench_regexp::validate_property_escapes`)
 /// and those of its text (`validate_pattern_text`).
@@ -26,7 +40,7 @@ pub(crate) fn validate_pattern_text(pattern: &str, flags: &str) -> Result<(), St
 }
 
 fn validate_unicode_escapes(pattern: &str, unicode_sets: bool) -> Result<(), String> {
-    let chars: Vec<char> = pattern.chars().collect();  // AUDIT(TOD-2545 #11) open work order (do it, then delete this comment; never delete it unfixed): move the escape-width and offset literals (2,3,4, escape prefixes) into one named const table in this file and use it at each site.
+    let chars: Vec<char> = pattern.chars().collect(); // AUDIT(TOD-2545 #11) open work order (do it, then delete this comment; never delete it unfixed): move the escape-width and offset literals (2,3,4, escape prefixes) into one named const table in this file and use it at each site.
     let capture_count = pattern_capture_count(pattern);
     let mut index = 0;
     while index < chars.len() {
@@ -133,17 +147,6 @@ fn skip_delimited_escape(chars: &[char], start: usize, open: char, close: char) 
         .map_or(chars.len(), |offset| start + 2 + offset)
 }
 
-fn validate_initial_quantifier(pattern: &str) -> Result<(), String> {
-    if pattern
-        .chars()
-        .next()
-        .is_some_and(|character| matches!(character, '?' | '*' | '+'))
-    {
-        return Err(invalid_pattern());
-    }
-    Ok(())
-}
-
 fn validate_braced_quantifier(pattern: &str) -> Result<(), String> {
     let bytes = pattern.as_bytes();
     let mut index = 0;
@@ -163,31 +166,6 @@ fn validate_braced_quantifier(pattern: &str) -> Result<(), String> {
         index = brace + 1;
     }
     Ok(())
-}
-
-fn is_decimal_quantifier(suffix: &str) -> bool {
-    let bytes = suffix.as_bytes();
-    if bytes.first().copied() != Some(b'{') {
-        return false;
-    }
-    let mut cursor = 1;
-    while bytes.get(cursor).is_some_and(u8::is_ascii_digit) {
-        cursor += 1;
-    }
-    if cursor == 1 {
-        return false;
-    }
-    if bytes.get(cursor) == Some(&b',') {
-        cursor += 1;
-        while bytes.get(cursor).is_some_and(u8::is_ascii_digit) {
-            cursor += 1;
-        }
-    }
-    matches!(bytes.get(cursor), Some(b'}') | None)
-}
-
-fn is_atom_terminator(byte: u8) -> bool {
-    matches!(byte, b'^' | b'$' | b'|' | b'(' | b'\\')
 }
 
 fn validate_quantified_assertions(pattern: &str, unicode: bool) -> Result<(), String> {
@@ -256,34 +234,6 @@ fn matching_group_end(pattern: &str, start: usize) -> Option<usize> {
 
 fn invalid_pattern() -> String {
     "SyntaxError: invalid regular expression".into()
-}
-
-#[derive(Clone)]
-struct GroupAlternative {
-    id: usize,
-    branch: usize,
-}
-
-type GroupPath = Vec<(usize, usize)>;
-type GroupOccurrence = (String, GroupPath);
-
-fn validate_named_groups(pattern: &str, unicode: bool) -> Result<(), String> {
-    let occurrences = named_group_occurrences(pattern)?;
-    for (index, (name, path)) in occurrences.iter().enumerate() {
-        if occurrences[index + 1..]
-            .iter()
-            .any(|(other, other_path)| name == other && paths_can_coexist(path, other_path))
-        {
-            return Err(invalid_pattern());
-        }
-    }
-    let Some(names) = collect_group_names(pattern)? else {
-        return Ok(());
-    };
-    if unicode && names.is_empty() && has_named_backreference_escape(pattern) {
-        return Err(invalid_pattern());
-    }
-    validate_group_references(pattern, &names)
 }
 
 fn has_named_backreference_escape(pattern: &str) -> bool {
@@ -386,47 +336,6 @@ fn validate_unicode_quantifier_braces(pattern: &str, unicode_sets: bool) -> Resu
     Ok(())
 }
 
-fn is_closed_decimal_quantifier(suffix: &str) -> bool {
-    is_decimal_quantifier(suffix) && suffix.as_bytes().contains(&b'}')
-}
-
-fn validate_unicode_class_ranges(pattern: &str, unicode_sets: bool) -> Result<(), String> {
-    let bytes = pattern.as_bytes();
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] != b'[' {
-            index += usize::from(bytes[index] == b'\\').saturating_add(1);
-            continue;
-        }
-        let start = index + 1;
-        let end = character_class_end(bytes, start);
-        for dash in start..end {
-            if bytes[dash] == b'-'
-                && dash > start
-                && dash + 1 < end
-                && !is_unicode_sets_subtraction(bytes, dash, start, end, unicode_sets)
-                && (set_escape_ends_at(bytes, dash) || set_escape_starts_at(bytes, dash + 1))
-            {
-                return Err(invalid_pattern());
-            }
-        }
-        index = end.saturating_add(1);
-    }
-    Ok(())
-}
-
-fn is_unicode_sets_subtraction(
-    bytes: &[u8],
-    dash: usize,
-    start: usize,
-    end: usize,
-    unicode_sets: bool,
-) -> bool {
-    unicode_sets
-        && (bytes.get(dash + 1) == Some(&b'-') && dash + 1 < end
-            || dash > start && bytes[dash - 1] == b'-')
-}
-
 fn character_class_end(bytes: &[u8], mut index: usize) -> usize {
     while index < bytes.len() {
         match bytes[index] {
@@ -440,17 +349,6 @@ fn character_class_end(bytes: &[u8], mut index: usize) -> usize {
 
 fn set_escape_ends_at(bytes: &[u8], end: usize) -> bool {
     end >= 2 && bytes[end - 2] == b'\\' && is_character_class_escape(bytes[end - 1])
-}
-
-fn set_escape_starts_at(bytes: &[u8], start: usize) -> bool {
-    start + 1 < bytes.len() && bytes[start] == b'\\' && is_character_class_escape(bytes[start + 1])
-}
-
-fn is_character_class_escape(escaped: u8) -> bool {
-    matches!(
-        escaped,
-        b'd' | b'D' | b's' | b'S' | b'w' | b'W' | b'p' | b'P'
-    )
 }
 
 fn named_group_occurrences(pattern: &str) -> Result<Vec<GroupOccurrence>, String> {
@@ -527,15 +425,6 @@ fn skip_character_class(bytes: &[u8], mut index: usize) -> usize {
     index
 }
 
-fn paths_can_coexist(left: &[(usize, usize)], right: &[(usize, usize)]) -> bool {
-    left.iter().all(|(id, branch)| {
-        right
-            .iter()
-            .find(|(other_id, _)| other_id == id)
-            .is_none_or(|(_, other_branch)| other_branch == branch)
-    })
-}
-
 fn collect_group_names(pattern: &str) -> Result<Option<Vec<String>>, String> {
     let mut index = 0;
     let mut names = Vec::new();
@@ -553,15 +442,6 @@ fn collect_group_names(pattern: &str) -> Result<Option<Vec<String>>, String> {
         index = find_close_bracket(pattern, start).ok_or_else(invalid_pattern)? + 1;
     }
     Ok(Some(names))
-}
-
-fn group_name_at(pattern: &str, start: usize) -> Result<&str, String> {
-    let close = find_close_bracket(pattern, start).ok_or_else(invalid_pattern)?;
-    let name = &pattern[start..close];
-    if name.is_empty() || !is_valid_group_name(name) {
-        return Err(invalid_pattern());
-    }
-    Ok(name)
 }
 
 fn validate_group_references(pattern: &str, names: &[String]) -> Result<(), String> {
@@ -583,30 +463,4 @@ fn validate_group_references(pattern: &str, names: &[String]) -> Result<(), Stri
         cursor = find_close_bracket(pattern, start).ok_or_else(invalid_pattern)? + 1;
     }
     Ok(())
-}
-
-fn find_close_bracket(pattern: &str, start: usize) -> Option<usize> {
-    pattern.as_bytes()[start..]
-        .iter()
-        .position(|byte| *byte == b'>')
-        .map(|offset| start + offset)
-}
-
-fn is_valid_group_name(name: &str) -> bool {
-    let Some(decoded) = quench_regexp::decode_identifier_escapes(name) else {
-        return false;
-    };
-    let mut chars = decoded.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    is_id_start(first) && chars.all(is_id_continue)
-}
-
-fn is_id_start(character: char) -> bool {
-    character.is_alphabetic() || matches!(character, '_' | '$')
-}
-
-fn is_id_continue(character: char) -> bool {
-    is_id_start(character) || character.is_numeric() || matches!(character, '\u{200C}' | '\u{200D}')
 }

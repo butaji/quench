@@ -20,12 +20,12 @@ fn arguments_and_options(
     }
     if strict {
         if !c.is_object_rooted(args)? {
-            return Err(super::util_shared_vm::argument_type_error(
+            return Err(super::super::util_shared_vm::argument_type_error(
                 c, args, "args", "Object",
             )?);
         }
         if !is_undefined(c, options) {
-            return Err(super::util_shared_vm::argument_type_error(
+            return Err(super::super::util_shared_vm::argument_type_error(
                 c, options, "options", "Object",
             )?);
         }
@@ -194,7 +194,7 @@ fn check_null_free_arguments(c: &mut Context<'_>, arguments: RootId) -> Done {
         .enumerate()
     {
         if c.string_text(word)?.is_some_and(|text| text.contains('\0')) {
-            return Err(super::node_errors_shared_vm::throw_coded_type_error(
+            return Err(super::super::node_errors_shared_vm::throw_coded_type_error(
                 c,
                 crate::modules::codes::INVALID_ARG_VALUE,
                 &format!("The argument 'args[{index}]' must be a string without null bytes."),

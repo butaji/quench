@@ -131,6 +131,14 @@ fn slot_widening_and_census_reset_retire_owner_readers() {
         !newer.is_published(),
         "raw-writer admission retires before exposing storage"
     );
+    census_reset_retires_old_readers(&mut arena, dependency);
+}
+
+/// A fresh census cannot retain the readers that the previous census observed.
+fn census_reset_retires_old_readers(
+    arena: &mut crate::value_vec::ValueArena,
+    dependency: SlotDependency,
+) {
     let reset: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     assert!(arena.subscribe_slot(
         SlotDependency {

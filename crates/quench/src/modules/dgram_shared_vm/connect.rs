@@ -12,13 +12,13 @@ pub(crate) fn connect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
         address = c.string_rooted("");
     }
     if c.string_text(address)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(
+        return Err(crate::modules::util_shared_vm::argument_type_error(
             c, address, "address", "string",
         )?);
     }
     let state = state(c, this)?;
     if phase::<ConnectState>(c, state)? != ConnectState::Disconnected {
-        return Err(super::node_errors_shared_vm::throw_coded_error(
+        return Err(crate::modules::node_errors_shared_vm::throw_coded_error(
             c,
             crate::modules::codes::SOCKET_DGRAM_IS_CONNECTED,
             "Already connected",
@@ -119,7 +119,7 @@ pub(crate) fn emit_event(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcom
 pub(crate) fn disconnect(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let state = state(c, this)?;
     if phase::<ConnectState>(c, state)? != ConnectState::Connected {
-        return Err(super::node_errors_shared_vm::throw_coded_error(
+        return Err(crate::modules::node_errors_shared_vm::throw_coded_error(
             c,
             crate::modules::codes::SOCKET_DGRAM_NOT_CONNECTED,
             "Not connected",

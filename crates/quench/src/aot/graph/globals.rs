@@ -61,7 +61,7 @@ pub(super) const INTL_METHODS: &[&str] = &[
 ];
 
 /// The globals that name the global object itself: Node's, then a web host's (`WEB_GLOBAL_OBJECT_NAMES`).
-pub(super) const GLOBAL_OBJECT_NAMES: [&str; 7] = [
+pub(crate) const GLOBAL_OBJECT_NAMES: [&str; 7] = [
     "globalThis",
     "global",
     WEB_GLOBAL_OBJECT_NAMES[0],

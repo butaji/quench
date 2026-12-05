@@ -133,13 +133,14 @@ fn fuses_binary_condition_only_when_branch_consumes_result() {
     );
 }
 
+fn branch_ops(code: &[Instr]) -> Vec<(Op, u16, u32)> {
+    code.iter()
+        .map(|instruction| (instruction.op(), instruction.a(), instruction.imm()))
+        .collect()
+}
+
 #[test]
 fn inverts_a_branch_only_over_an_unreachable_forward_jump() {
-    let ops = |code: &[Instr]| {
-        code.iter()
-            .map(|instruction| (instruction.op(), instruction.a(), instruction.imm()))
-            .collect::<Vec<_>>()
-    };
     let mut program = Engine::specialize_unspecialized("", "invert-branch.js").unwrap();
     let function = &mut program.functions[0];
     let move_ = Instr::new(Op::Move, 1, 0, 0, 0);
@@ -153,7 +154,7 @@ fn inverts_a_branch_only_over_an_unreachable_forward_jump() {
     ];
     invert_branches_over_jumps(function);
     assert_eq!(
-        ops(&function.code),
+        branch_ops(&function.code),
         [
             (Op::JumpFalse, 0, 4),
             (Op::Nop, 0, 0),
@@ -164,17 +165,21 @@ fn inverts_a_branch_only_over_an_unreachable_forward_jump() {
             (Op::Move, 1, 0),
         ]
     );
+    shared_jump_stays(function);
+}
 
-    // A jump some other branch also reaches stays.
+/// A jump some other branch also reaches stays, so its branch is not inverted over it.
+fn shared_jump_stays(function: &mut crate::bytecode::Function) {
+    let move_ = Instr::new(Op::Move, 1, 0, 0, 0);
     function.code = vec![
         Instr::new(Op::JumpFalse, 0, 0, 0, 2),
         Instr::new(Op::Jump, 0, 0, 0, 3),
         Instr::new(Op::JumpTrue, 0, 0, 0, 1),
         move_,
     ];
-    let before = ops(&function.code);
+    let before = branch_ops(&function.code);
     invert_branches_over_jumps(function);
-    assert_eq!(ops(&function.code), before);
+    assert_eq!(branch_ops(&function.code), before);
 }
 
 fn coalesce_fixture(code: Vec<Instr>, registers: u16, storage: &[Register]) -> Vec<(Op, Register)> {

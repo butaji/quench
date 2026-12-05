@@ -1,4 +1,5 @@
 use super::*;
+use crate::bytecode::SourceOffset;
 
 #[test]
 fn producers_return_through_a_shared_return_inside_one_region() {
@@ -141,10 +142,12 @@ fn role_constants_name_the_rows_they_derive() {
     assert_eq!(STRICT_VARIANTS[Op::Move as usize], None);
 }
 
+fn recipes(first: Op, second: Op) -> Vec<Recipe> {
+    rules_for(first, second).iter().copied().collect()
+}
+
 #[test]
 fn derived_rules_follow_row_properties_in_recipe_order() {
-    let recipes =
-        |first: Op, second: Op| rules_for(first, second).iter().copied().collect::<Vec<_>>();
     // A constant producer fuses into any op with operand B and C slots, left before right.
     for second in [
         Op::Binary,
@@ -176,6 +179,12 @@ fn derived_rules_follow_row_properties_in_recipe_order() {
         recipes(Op::Binary, Op::Return).as_slice(),
         [Recipe::ReturnResult]
     ));
+    // An untagged first op keeps its pair with a local load.
+    assert!(recipes(Op::Nop, Op::LoadLocal).is_empty());
+}
+
+#[test]
+fn derived_rules_fuse_locals_branches_and_field_sinks_only_in_their_rows() {
     // A frame local store fuses into a frame local load of the same slot, plain or not. Env stores and
     // env loads name another slot space, so they keep their pair.
     assert!(matches!(
@@ -207,14 +216,10 @@ fn derived_rules_follow_row_properties_in_recipe_order() {
     ));
     assert!(recipes(Op::GetField, Op::SetThisFieldStrict).is_empty());
     assert!(recipes(Op::Binary, Op::SetThisField).is_empty());
-    // An untagged first op keeps its pair with a local load.
-    assert!(recipes(Op::Nop, Op::LoadLocal).is_empty());
 }
 
 #[test]
 fn source_positions_follow_compaction_and_skip_removed_instructions() {
-    use crate::bytecode::SourceOffset;
-
     let mut code = vec![Instr::new(Op::Return, 0, 0, 0, 0); 2];
     let old_code = vec![
         Instr::new(Op::Binary, 0, 0, 0, 0),
@@ -256,7 +261,6 @@ fn source_positions_follow_compaction_and_skip_removed_instructions() {
 
 #[test]
 fn wide_call_source_anchors_survive_later_argument_move_removal() {
-    use crate::bytecode::SourceOffset;
     let wide = [WideInstruction::new(Op::Call, 0, 0, 0, 0)];
     let load = Instr::new(Op::LoadConst, 0, 0, 0, 0);
     let call = Instr::wide(0).unwrap();

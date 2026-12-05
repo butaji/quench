@@ -1,5 +1,6 @@
 //! `node:domain` emitters: `EventEmitter.init` adopts an emitter into the active domain, and
 //! `emit` runs an emitter's events inside its domain.
+use super::members::run_in;
 use super::*;
 
 /// The domain-aware `EventEmitter.init`: an emitter made in a domain (other than a domain)

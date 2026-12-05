@@ -351,47 +351,76 @@ fn div_rem_digits<const M: usize, const N: usize>(
         normalize(b, shift, v);
         let v = &v[..n];
         if n == 1 {
-            let divisor = Divisor::new(v[0]);
-            // The shift's carry digit is below the shifted divisor.
-            let mut rest = u[m];
-            for index in (0..m).rev() {
-                (quotient[index], rest) = divisor.div(rest, u[index]);
-            }
-            remainder[0] = rest >> shift;
-            return (
-                normalized_len(&quotient[..m]),
-                usize::from(remainder[0] != 0),
-            );
+            return divide_by_digit(u, m, shift, v[0], quotient, remainder);
         }
         let divisor = DoubleDivisor::new(v[n - 1], v[n - 2]);
-        // Each step divides the window's top digits, below the divisor times the digit base,
-        // and leaves the window's remainder in its low `n` digits, the next window's top.
-        for j in (0..=m - n).rev() {
-            let window = &mut u[j..=j + n];
-            if window[n] == divisor.high && window[n - 1] == divisor.low {
-                // The quotient digit is B − 1, which the three-by-two division cannot give.
-                sub_mul(&mut window[..n], v, Digit::MAX);
-                quotient[j] = Digit::MAX;
-                continue;
-            }
-            let (mut estimate, rest) = divisor.div(window[n], window[n - 1], window[n - 2]);
-            let borrow = sub_mul(&mut window[..n - 2], &v[..n - 2], estimate);
-            let (rest, borrowed) = rest.overflowing_sub(Wide::from(borrow));
-            (window[n - 2], window[n - 1]) = split(rest);
-            if borrowed {
-                // The estimate was one too large: add the divisor back once.
-                let carry = add_into(&mut window[..n], v);
-                debug_assert!(carry);
-                estimate -= 1;
-            }
-            quotient[j] = estimate;
-        }
+        divide_by_divisor(u, v, m, divisor, quotient);
         denormalize(&u[..n], shift, remainder);
         (
             normalized_len(&quotient[..=m - n]),
             normalized_len(&remainder[..n]),
         )
     })
+}
+
+/// Divides the normalized `m + 1`-digit dividend `u` by one normalized digit: the quotient
+/// goes to `quotient[..m]`, the remainder, unshifted, to `remainder[0]`.
+#[inline]
+fn divide_by_digit(
+    u: &[Digit],
+    m: usize,
+    shift: u32,
+    divisor: Digit,
+    quotient: &mut [Digit],
+    remainder: &mut [Digit],
+) -> (usize, usize) {
+    let divisor = Divisor::new(divisor);
+    // The shift's carry digit is below the shifted divisor.
+    let mut rest = u[m];
+    for index in (0..m).rev() {
+        (quotient[index], rest) = divisor.div(rest, u[index]);
+    }
+    remainder[0] = rest >> shift;
+    (
+        normalized_len(&quotient[..m]),
+        usize::from(remainder[0] != 0),
+    )
+}
+
+/// Algorithm D's quotient loop over the normalized dividend `u` and the `n`-digit normalized
+/// divisor `v` (`n >= 2`): the quotient goes to `quotient[..=m - n]`, the remainder stays in
+/// the low `n` digits of `u`.
+#[inline]
+fn divide_by_divisor(
+    u: &mut [Digit],
+    v: &[Digit],
+    m: usize,
+    divisor: DoubleDivisor,
+    quotient: &mut [Digit],
+) {
+    let n = v.len();
+    // Each step divides the window's top digits, below the divisor times the digit base,
+    // and leaves the window's remainder in its low `n` digits, the next window's top.
+    for j in (0..=m - n).rev() {
+        let window = &mut u[j..=j + n];
+        if window[n] == divisor.high && window[n - 1] == divisor.low {
+            // The quotient digit is B − 1, which the three-by-two division cannot give.
+            sub_mul(&mut window[..n], v, Digit::MAX);
+            quotient[j] = Digit::MAX;
+            continue;
+        }
+        let (mut estimate, rest) = divisor.div(window[n], window[n - 1], window[n - 2]);
+        let borrow = sub_mul(&mut window[..n - 2], &v[..n - 2], estimate);
+        let (rest, borrowed) = rest.overflowing_sub(Wide::from(borrow));
+        (window[n - 2], window[n - 1]) = split(rest);
+        if borrowed {
+            // The estimate was one too large: add the divisor back once.
+            let carry = add_into(&mut window[..n], v);
+            debug_assert!(carry);
+            estimate -= 1;
+        }
+        quotient[j] = estimate;
+    }
 }
 
 /// `a << shift` into `out[..=a.len()]`, `shift < DIGIT_BITS`: Algorithm D's normalization.

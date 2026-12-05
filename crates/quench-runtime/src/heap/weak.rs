@@ -1,6 +1,13 @@
 use super::root::WeakHandle;
 use super::*;
 
+/// The cell in slot `index`, if the slot holds one.
+fn live_cell_mut(slots: &mut SlotArena, index: u32) -> Option<&mut Cell> {
+    slots
+        .get_mut(index as usize)
+        .and_then(|slot| slot.cell.as_mut())
+}
+
 impl Heap {
     pub(crate) fn weak_reference_value(&self, reference: RootId) -> Option<Value> {
         match self.get(self.root_value(reference)?)? {
@@ -128,31 +135,10 @@ impl Heap {
         let mut finalization_jobs = Vec::new();
         let is_marked = |value: Value| mark_bits.is_marked(value);
         if full {
-            // A marked index stays, once, while its cell still has weak entries; the sweep
-            // frees the rest. Indices a reused slot repeats are pruned once.
-            weak_cells.sort_unstable();
-            weak_cells.dedup();
-            weak_cells.retain(|&index| {
-                if !is_marked(Value::heap(index)) {
-                    return false;
-                }
-                match slots
-                    .get_mut(index as usize)
-                    .and_then(|slot| slot.cell.as_mut())
-                {
-                    Some(cell) if cell.has_weak_entries() => {
-                        Self::prune_weak_cell(cell, &is_marked, &mut finalization_jobs);
-                        true
-                    }
-                    _ => false,
-                }
-            });
+            Self::prune_full_weak_cells(weak_cells, slots, &is_marked, &mut finalization_jobs);
         } else {
             for index in young_weak.iter().chain(remembered.iter()).copied() {
-                if let Some(cell) = slots
-                    .get_mut(index as usize)
-                    .and_then(|slot| slot.cell.as_mut())
-                {
+                if let Some(cell) = live_cell_mut(slots, index) {
                     Self::prune_weak_cell(cell, &is_marked, &mut finalization_jobs);
                 }
             }
@@ -166,6 +152,31 @@ impl Heap {
             });
         }
         finalization_jobs
+    }
+
+    /// A full collection prunes the cells with weak entries it knows of: a marked index stays,
+    /// once, while its cell still has weak entries; the sweep frees the rest. Indices a reused
+    /// slot repeats are pruned once.
+    fn prune_full_weak_cells(
+        weak_cells: &mut Vec<u32>,
+        slots: &mut SlotArena,
+        is_marked: &impl Fn(Value) -> bool,
+        finalization_jobs: &mut Vec<(Value, Value)>,
+    ) {
+        weak_cells.sort_unstable();
+        weak_cells.dedup();
+        weak_cells.retain(|&index| {
+            if !is_marked(Value::heap(index)) {
+                return false;
+            }
+            match live_cell_mut(slots, index) {
+                Some(cell) if cell.has_weak_entries() => {
+                    Self::prune_weak_cell(cell, is_marked, finalization_jobs);
+                    true
+                }
+                _ => false,
+            }
+        });
     }
 
     fn prune_weak_cell(

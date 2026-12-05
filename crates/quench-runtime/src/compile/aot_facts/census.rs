@@ -8,6 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The most closures a method read's closed set may hold (`candidates`): a test per arm.
 pub(crate) const MAX_CANDIDATES: usize = 8;
 
+/// The fewest closures a method read's closed set holds (`candidates`): one is a proof (`target`), not a set.
+const MIN_CANDIDATES: usize = 2;
+
 /// Every binding write of the program, counted.
 pub(super) struct Census {
     /// Per binding: its number of writes, and the fact of its last write.
@@ -32,8 +35,21 @@ impl Census {
             entry.0 += 1;
             entry.1 = fact;
         }
-        let mut members: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
-        let mut members_on: BTreeMap<(u32, bool, u32), Option<u32>> = BTreeMap::new();
+        let mut census = Self {
+            member_wild: flows.iter().any(|flow| flow.member_wild),
+            members: BTreeMap::new(),
+            members_on: BTreeMap::new(),
+            writes,
+            global_wild: flows.iter().any(|flow| flow.global_wild),
+            wild_owner: flows.iter().map(|flow| flow.wild_owner).collect(),
+        };
+        census.record_method_stores(flows);
+        census
+    }
+
+    /// Fills `members` (the closures each named property's stores write) and `members_on` (the one closure
+    /// every store of a class's static or prototype property writes, `None` where the stores disagree).
+    fn record_method_stores(&mut self, flows: &[FunctionFlow]) {
         for &(key, fact) in flows.iter().flat_map(|flow| &flow.writes) {
             let stored = fact.ty.body_index();
             match key {
@@ -42,7 +58,7 @@ impl Census {
                 // call's record guards the callee it does reach (`target`).
                 Key::Member(atom) => {
                     if let Some(closure) = stored {
-                        members.entry(atom).or_default().insert(closure);
+                        self.members.entry(atom).or_default().insert(closure);
                     }
                 }
                 Key::MemberOn {
@@ -50,21 +66,16 @@ impl Census {
                     instance,
                     atom,
                 } => {
-                    let entry = members_on.entry((class, instance, atom)).or_insert(stored);
+                    let entry = self
+                        .members_on
+                        .entry((class, instance, atom))
+                        .or_insert(stored);
                     if *entry != stored {
                         *entry = None;
                     }
                 }
                 _ => {}
             }
-        }
-        Self {
-            member_wild: flows.iter().any(|flow| flow.member_wild),
-            members,
-            members_on,
-            writes,
-            global_wild: flows.iter().any(|flow| flow.global_wild),
-            wild_owner: flows.iter().map(|flow| flow.wild_owner).collect(),
         }
     }
 
@@ -163,7 +174,7 @@ impl Census {
         };
         self.members
             .get(&atom)
-            .filter(|set| (2..=MAX_CANDIDATES).contains(&set.len()))
+            .filter(|set| (MIN_CANDIDATES..=MAX_CANDIDATES).contains(&set.len()))
     }
 
     /// The function whose `prototype` a `prototype` read off `base` takes.

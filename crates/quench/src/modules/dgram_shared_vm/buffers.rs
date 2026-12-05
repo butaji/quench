@@ -35,7 +35,7 @@ fn check_slice_bounds(
     for (name, end) in [("offset", offset), ("length", offset + length)] {
         if end > size {
             let error = c.range_error_rooted(&format!("\"{name}\" is outside of buffer bounds"))?;
-            super::node_errors_shared_vm::decorate_range_error(
+            crate::modules::node_errors_shared_vm::decorate_range_error(
                 c,
                 error,
                 crate::modules::codes::BUFFER_OUT_OF_BOUNDS,
@@ -59,12 +59,14 @@ pub(super) fn slice_buffer(
     } else if is_view(c, buffer) {
         buffer
     } else {
-        return Err(super::util_shared_vm::argument_type_error_with_expected(
-            c,
-            buffer,
-            "buffer",
-            BUFFER_TYPES,
-        )?);
+        return Err(
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                buffer,
+                "buffer",
+                BUFFER_TYPES,
+            )?,
+        );
     };
     let offset = f64::from(quench_runtime::units::to_uint32(c.to_number(offset)?));
     let length = f64::from(quench_runtime::units::to_uint32(c.to_number(length)?));
@@ -91,12 +93,14 @@ pub(super) fn buffer_list(
             return Ok(Some(vec![call_method(c, class, "from", &[buffer])?]));
         }
         if !is_view(c, buffer) {
-            return Err(super::util_shared_vm::argument_type_error_with_expected(
-                c,
-                buffer,
-                "buffer",
-                BUFFER_TYPES,
-            )?);
+            return Err(
+                crate::modules::util_shared_vm::argument_type_error_with_expected(
+                    c,
+                    buffer,
+                    "buffer",
+                    BUFFER_TYPES,
+                )?,
+            );
         }
         return Ok(Some(vec![buffer]));
     }

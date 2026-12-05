@@ -3,7 +3,7 @@
 use super::slot::Slot;
 use super::{slot, text};
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, Outcome, get, node_state};
+use crate::modules::js::{Context, Outcome, node_state};
 use crate::modules::stream_shared_vm::{Class, inherit};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 

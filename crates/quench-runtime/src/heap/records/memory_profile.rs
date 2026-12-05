@@ -39,19 +39,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
                 return;
             }
             let (start, occupied) = self.page_coverage(page_bytes);
-            let mut residency = vec![0u8; occupied.len()];
-            // The low residency bit is the mincore ABI's resident-page flag on both hosts.
-            const MINCORE_RESIDENT: u8 = 1;
-            // SAFETY: each queried full page lies inside the live arena allocation; mincore
-            // writes one byte per page to the equally sized output vector and reads no T.
-            let available = occupied.is_empty()
-                || unsafe {
-                    libc::mincore(
-                        start as *mut libc::c_void,
-                        occupied.len() * page_bytes,
-                        residency.as_mut_ptr().cast(),
-                    ) == 0
-                };
+            let (available, residency) = page_residency(start, page_bytes, occupied.len());
             let empty = occupied.iter().filter(|&&live| !live).count();
             let resident = available.then(|| {
                 residency
@@ -78,6 +66,27 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         let _ = (family, phase);
     }
+}
+
+/// The low bit of a residency byte: the mincore ABI's resident-page flag on both hosts.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const MINCORE_RESIDENT: u8 = 1;
+
+/// The residency bytes of `pages` full pages from `start`, and whether the query succeeded.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn page_residency(start: usize, page_bytes: usize, pages: usize) -> (bool, Vec<u8>) {
+    let mut residency = vec![0u8; pages];
+    // SAFETY: each queried full page lies inside the live arena allocation; mincore writes one
+    // byte per page to the equally sized output vector and reads no T.
+    let available = pages == 0
+        || unsafe {
+            libc::mincore(
+                start as *mut libc::c_void,
+                pages * page_bytes,
+                residency.as_mut_ptr().cast(),
+            ) == 0
+        };
+    (available, residency)
 }
 
 #[cfg(test)]

@@ -177,7 +177,7 @@ fn stream_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcom
         Member::TextDecode => text_decode(c, args),
         Member::BytesView => bytes_view(c, args),
         Member::StreamStart => stream_start(c, args),
-        Member::StreamPull => stream_pull(c, args),
+        Member::StreamPull => stream_pull(c),
         Member::StreamCancel => stream_cancel(c, args),
         Member::StreamStep => stream_step_member(c),
         _ => unreachable!("only the stream members route to stream_member"),

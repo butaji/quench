@@ -110,6 +110,13 @@ fn discovered_function_graph_is_deduplicated_and_defers_invalid_source() {
         ))
     );
     let entry = compiler.finish(entry).unwrap();
+    assert_discovered_programs_share_entry_atoms(&sources, &entry);
+}
+
+fn assert_discovered_programs_share_entry_atoms(
+    sources: &BTreeMap<NativeSourceKey, NativeSourceCompilation>,
+    entry: &ResidualProgram,
+) {
     for source in sources.values() {
         if let NativeSourceCompilation::Program(program) = source {
             assert!(

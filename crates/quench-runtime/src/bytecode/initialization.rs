@@ -101,6 +101,45 @@ pub(crate) fn initialized_before_reads(
     // States are kept per basic block, not per instruction: a row per instruction grows with
     // code length times candidates (lucide-react's 1.2 MB bundle: tens of MiB, TOD-140).
     let mut maybe_uninitialized = crate::bitset::BitRows::new(blocks.count, count);
+    maybe_uninitialized.join(0, &entry_bits(&dense, uninitialized_at_entry, words));
+    let inputs = SweepInputs {
+        decoded: &decoded,
+        blocks,
+        dense: &dense,
+        superinstructions,
+        uninitialized_at_entry,
+    };
+    let mut state = vec![0; words];
+    let mut abrupt = vec![0; words];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for (block, &start) in blocks.starts.iter().enumerate() {
+            changed |= sweep_block(
+                &inputs,
+                block,
+                start,
+                &mut maybe_uninitialized,
+                &mut proven,
+                &mut state,
+                &mut abrupt,
+            );
+        }
+    }
+    proven
+}
+
+/// The read-only facts of one sweep over a function's blocks.
+struct SweepInputs<'a> {
+    decoded: &'a [WideInstruction],
+    blocks: &'a BasicBlocks,
+    dense: &'a [Option<usize>],
+    superinstructions: &'a [Superinstruction],
+    uninitialized_at_entry: &'a BitSet,
+}
+
+/// The candidates uninitialized on entry, as bits over their dense indices.
+fn entry_bits(dense: &[Option<usize>], uninitialized_at_entry: &BitSet, words: usize) -> Vec<u64> {
     let mut entry = vec![0; words];
     let entering = dense
         .iter()
@@ -109,72 +148,102 @@ pub(crate) fn initialized_before_reads(
     for index in entering.filter_map(|(_, index)| *index) {
         entry[index / u64::BITS as usize] |= 1 << (index % u64::BITS as usize);
     }
-    maybe_uninitialized.join(0, &entry);
-    let mut state = vec![0; words];
-    let mut abrupt = vec![0; words];
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for (block, &start) in blocks.starts.iter().enumerate() {
-            state.copy_from_slice(maybe_uninitialized.row(block));
-            let mut pc = start;
-            while let Some(&instruction) = decoded.get(pc) {
-                if blocks.interruptible(pc) {
-                    abrupt.copy_from_slice(&state);
-                }
-                let mut apply =
-                    |slot: usize, access: Access, state: &mut [u64], abrupt: &mut [u64]| {
-                        let Some(Some(index)) = dense.get(slot).copied() else {
-                            return;
-                        };
-                        let (word, bit) = (
-                            index / u64::BITS as usize,
-                            1 << (index % u64::BITS as usize),
-                        );
-                        match access {
-                            Access::Uninitialize => state[word] |= bit,
-                            Access::Initialize => state[word] &= !bit,
-                            Access::Read if state[word] & bit != 0 => proven.remove(slot),
-                            Access::Read => {}
-                            Access::Opaque => proven.remove(slot),
-                        }
-                        abrupt[word] |= state[word];
-                    };
-                match instruction.op().immediate_role() {
-                    ImmediateRole::SuperinstructionIndex => {
-                        for member in superinstructions[instruction.superinstruction_index()].wide {
-                            accesses(member, uninitialized_at_entry, |slot, access| {
-                                apply(slot, access, &mut state, &mut abrupt)
-                            });
-                        }
-                    }
-                    _ => accesses(instruction, uninitialized_at_entry, |slot, access| {
-                        apply(slot, access, &mut state, &mut abrupt)
-                    }),
-                }
-                let mut falls_through = false;
-                blocks.successors.at(pc).for_each(|(successor, edge)| {
-                    if blocks.continues(pc, successor, edge) {
-                        falls_through = true;
-                        return;
-                    }
-                    let incoming = match edge {
-                        ControlEdge::Normal => &state,
-                        ControlEdge::Handler => &abrupt,
-                    };
-                    // A later block takes its gain in this sweep; only a loop asks for another.
-                    if let Some(target) = blocks.at(successor) {
-                        changed |= maybe_uninitialized.join(target, incoming) & (target <= block);
-                    }
+    entry
+}
+
+/// One pass over the block at `(block, start)`: its instructions' accesses to the states, and
+/// the candidates they prove read-initialized. Returns whether a block gained uninitialized
+/// bits that a later sweep must propagate.
+fn sweep_block(
+    inputs: &SweepInputs,
+    block: usize,
+    start: usize,
+    maybe_uninitialized: &mut crate::bitset::BitRows,
+    proven: &mut BitSet,
+    state: &mut [u64],
+    abrupt: &mut [u64],
+) -> bool {
+    let blocks = inputs.blocks;
+    let mut changed = false;
+    state.copy_from_slice(maybe_uninitialized.row(block));
+    let mut pc = start;
+    while let Some(&instruction) = inputs.decoded.get(pc) {
+        if blocks.interruptible(pc) {
+            abrupt.copy_from_slice(state);
+        }
+        apply_instruction(inputs, instruction, proven, state, abrupt);
+        let mut falls_through = false;
+        blocks.successors.at(pc).for_each(|(successor, edge)| {
+            if blocks.continues(pc, successor, edge) {
+                falls_through = true;
+                return;
+            }
+            let incoming = match edge {
+                ControlEdge::Normal => &*state,
+                ControlEdge::Handler => &*abrupt,
+            };
+            // A later block takes its gain in this sweep; only a loop asks for another.
+            if let Some(target) = blocks.at(successor) {
+                changed |= maybe_uninitialized.join(target, incoming) & (target <= block);
+            }
+        });
+        if !falls_through {
+            break;
+        }
+        pc += 1;
+    }
+    changed
+}
+
+/// Applies the slot accesses of one instruction, of each member when it is a superinstruction.
+fn apply_instruction(
+    inputs: &SweepInputs,
+    instruction: WideInstruction,
+    proven: &mut BitSet,
+    state: &mut [u64],
+    abrupt: &mut [u64],
+) {
+    let uninitialized_at_entry = inputs.uninitialized_at_entry;
+    match instruction.op().immediate_role() {
+        ImmediateRole::SuperinstructionIndex => {
+            for member in inputs.superinstructions[instruction.superinstruction_index()].wide {
+                accesses(member, uninitialized_at_entry, |slot, access| {
+                    apply_access(inputs.dense, slot, access, proven, state, abrupt)
                 });
-                if !falls_through {
-                    break;
-                }
-                pc += 1;
             }
         }
+        _ => accesses(instruction, uninitialized_at_entry, |slot, access| {
+            apply_access(inputs.dense, slot, access, proven, state, abrupt)
+        }),
     }
-    proven
+}
+
+/// Applies one access to candidate `slot`: an uninitialize opens its dead zone, an initialize
+/// closes it, and a read of an open one, or any opaque access, unproves the candidate. The
+/// abrupt state takes what the access leaves open.
+fn apply_access(
+    dense: &[Option<usize>],
+    slot: usize,
+    access: Access,
+    proven: &mut BitSet,
+    state: &mut [u64],
+    abrupt: &mut [u64],
+) {
+    let Some(Some(index)) = dense.get(slot).copied() else {
+        return;
+    };
+    let (word, bit) = (
+        index / u64::BITS as usize,
+        1 << (index % u64::BITS as usize),
+    );
+    match access {
+        Access::Uninitialize => state[word] |= bit,
+        Access::Initialize => state[word] &= !bit,
+        Access::Read if state[word] & bit != 0 => proven.remove(slot),
+        Access::Read => {}
+        Access::Opaque => proven.remove(slot),
+    }
+    abrupt[word] |= state[word];
 }
 
 /// Each candidate slot's index among the candidates.

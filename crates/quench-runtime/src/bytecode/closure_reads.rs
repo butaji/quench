@@ -317,32 +317,10 @@ impl ClosureReads {
         let Some(reads) = closure.reads.as_deref() else {
             return EnvironmentDemand::Whole;
         };
-        // An arrow resolves `this` through its chain up to the first enclosing non-arrow,
-        // whose activation binds it (`Function::activation_bindings_observable`).
-        let mut owner = function;
-        let mut lexical_this = closure.is_arrow;
-        for level in 0..distance {
-            if level != 0 {
-                lexical_this &= self
-                    .functions
-                    .get(owner as usize)
-                    .is_some_and(|function| function.is_arrow);
-            }
-            match self
-                .functions
-                .get(owner as usize)
-                .and_then(FunctionReads::enclosing)
-            {
-                Some(parent) => owner = parent,
-                None => return EnvironmentDemand::Whole,
-            }
-        }
-        let Some(owner_reads) = self.functions.get(owner as usize) else {
+        let Some((owner, owner_reads, lexical_this)) = self.demand_owner(function, distance)
+        else {
             return EnvironmentDemand::Whole;
         };
-        if owner_reads.enclosing().is_none() {
-            return EnvironmentDemand::Whole;
-        }
         let start = reads.partition_point(|&(at, _)| at < distance);
         let end = reads.partition_point(|&(at, _)| at <= distance);
         EnvironmentDemand::Slots {
@@ -351,6 +329,32 @@ impl ClosureReads {
             named_slots: &owner_reads.named_slots,
             lexical_this,
         }
+    }
+
+    /// The activation `distance` environments out from `function` that binds its variables,
+    /// with its reads and whether `this` resolves lexically through the arrows between them.
+    /// An arrow resolves `this` through its chain up to the first enclosing non-arrow,
+    /// whose activation binds it (`Function::activation_bindings_observable`).
+    fn demand_owner(&self, function: u32, distance: u32) -> Option<(u32, &FunctionReads, bool)> {
+        let mut owner = function;
+        let mut lexical_this = self.functions.get(function as usize)?.is_arrow;
+        for level in 0..distance {
+            if level != 0 {
+                lexical_this &= self
+                    .functions
+                    .get(owner as usize)
+                    .is_some_and(|function| function.is_arrow);
+            }
+            owner = self
+                .functions
+                .get(owner as usize)
+                .and_then(FunctionReads::enclosing)?;
+        }
+        let owner_reads = self.functions.get(owner as usize)?;
+        owner_reads
+            .enclosing()
+            .is_some()
+            .then_some((owner, owner_reads, lexical_this))
     }
 }
 

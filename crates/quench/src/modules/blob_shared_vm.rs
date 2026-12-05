@@ -75,10 +75,10 @@ mod member_bodies;
 mod object_urls;
 #[path = "blob_shared_vm/reads.rs"]
 mod reads;
-pub(crate) use construction::*;
+use construction::*;
 pub(crate) use member_bodies::member;
 pub(crate) use object_urls::*;
-pub(crate) use reads::*;
+use reads::*;
 
 /// The `endings` values Blob accepts.
 const TRANSPARENT: &str = "transparent";

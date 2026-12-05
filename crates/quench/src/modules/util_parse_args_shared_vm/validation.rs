@@ -16,21 +16,33 @@ fn type_error(
     )
 }
 
-fn validate_object(c: &mut Context<'_>, value: RootId, name: &[u16]) -> Result<(), RootedError> {
+pub(super) fn validate_object(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &[u16],
+) -> Result<(), RootedError> {
     if is_nullish(c, value) || !c.is_object_rooted(value)? || c.is_array_rooted(value)? {
         return Err(type_error(c, value, name, "object")?);
     }
     Ok(())
 }
 
-fn validate_boolean(c: &mut Context<'_>, value: RootId, name: &[u16]) -> Result<bool, RootedError> {
+pub(super) fn validate_boolean(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &[u16],
+) -> Result<bool, RootedError> {
     match c.rooted_value(value).and_then(|v| v.as_bool()) {
         Some(value) => Ok(value),
         None => Err(type_error(c, value, name, "boolean")?),
     }
 }
 
-fn validate_array(c: &mut Context<'_>, value: RootId, name: &[u16]) -> Result<(), RootedError> {
+pub(super) fn validate_array(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &[u16],
+) -> Result<(), RootedError> {
     if !c.is_array_rooted(value)? {
         return Err(type_error(c, value, name, "Array")?);
     }

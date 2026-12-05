@@ -34,7 +34,7 @@ mod tcp_socket;
 mod tls;
 mod types;
 
-pub(crate) use connection_poll::*;
+use connection_poll::*;
 pub(crate) use delivery::*;
 pub(crate) use exports::*;
 pub(crate) use handles::*;

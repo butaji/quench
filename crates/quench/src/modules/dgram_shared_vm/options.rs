@@ -11,11 +11,13 @@ pub(super) fn buffer_size(
     let valid = number_option(c, size)
         .is_some_and(|value| value >= 0.0 && value.fract() == 0.0 && value <= f64::from(u32::MAX));
     if !valid {
-        return Err(super::node_errors_shared_vm::throw_coded_type_error(
-            c,
-            crate::modules::codes::SOCKET_BAD_BUFFER_SIZE,
-            "Buffer size must be a positive integer",
-        ));
+        return Err(
+            crate::modules::node_errors_shared_vm::throw_coded_type_error(
+                c,
+                crate::modules::codes::SOCKET_BAD_BUFFER_SIZE,
+                "Buffer size must be a positive integer",
+            ),
+        );
     }
     let state = state(c, socket)?;
     let handle = handle(c, state)?;
@@ -23,12 +25,14 @@ pub(super) fn buffer_size(
     let receive = c.boolean(receive);
     let result = call_method(c, handle, "bufferSize", &[size, receive, context])?;
     if is_undefined(c, result) {
-        return Err(super::util_system_error_shared_vm::coded_system_error(
-            c,
-            context,
-            crate::modules::codes::SOCKET_BUFFER_SIZE,
-            "Could not get or set buffer size",
-        )?);
+        return Err(
+            crate::modules::util_system_error_shared_vm::coded_system_error(
+                c,
+                context,
+                crate::modules::codes::SOCKET_BUFFER_SIZE,
+                "Could not get or set buffer size",
+            )?,
+        );
     }
     Ok(result)
 }
@@ -67,7 +71,7 @@ pub(crate) fn set_multicast_loopback(
 fn ttl(c: &mut Context<'_>, socket: RootId, method: &str, args: &[RootId]) -> Outcome {
     let value = arg(c, args, 0);
     if number_option(c, value).is_none() {
-        return Err(super::util_shared_vm::argument_type_error(
+        return Err(crate::modules::util_shared_vm::argument_type_error(
             c, value, "ttl", "number",
         )?);
     }
@@ -94,7 +98,7 @@ pub(crate) fn set_multicast_interface(
     let handle = running_handle(c, this)?;
     let address = arg(c, args, 0);
     if c.string_text(address)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(
+        return Err(crate::modules::util_shared_vm::argument_type_error(
             c,
             address,
             "interfaceAddress",
@@ -110,11 +114,13 @@ fn membership(c: &mut Context<'_>, socket: RootId, method: &str, args: &[RootId]
     let handle = running_handle(c, socket)?;
     let (group, interface) = (arg(c, args, 0), arg(c, args, 1));
     if !c.truthy_rooted(group)? {
-        return Err(super::node_errors_shared_vm::throw_coded_type_error(
-            c,
-            crate::modules::codes::MISSING_ARGS,
-            "The \"multicastAddress\" argument must be specified",
-        ));
+        return Err(
+            crate::modules::node_errors_shared_vm::throw_coded_type_error(
+                c,
+                crate::modules::codes::MISSING_ARGS,
+                "The \"multicastAddress\" argument must be specified",
+            ),
+        );
     }
     let status = call_method(c, handle, method, &[group, interface])?;
     check(c, status, method)?;
@@ -139,7 +145,7 @@ fn source_membership(
     let [source, group, interface] = args_of(c, args);
     for (value, name) in [(source, "sourceAddress"), (group, "groupAddress")] {
         if c.string_text(value)?.is_none() {
-            return Err(super::util_shared_vm::argument_type_error(
+            return Err(crate::modules::util_shared_vm::argument_type_error(
                 c, value, name, "string",
             )?);
         }
@@ -230,7 +236,7 @@ pub(crate) fn remote_address(c: &mut Context<'_>, this: RootId, _: &[RootId]) ->
     running_handle(c, this)?;
     let state = state(c, this)?;
     if phase::<ConnectState>(c, state)? != ConnectState::Connected {
-        return Err(super::node_errors_shared_vm::throw_coded_error(
+        return Err(crate::modules::node_errors_shared_vm::throw_coded_error(
             c,
             crate::modules::codes::SOCKET_DGRAM_NOT_CONNECTED,
             "Not connected",

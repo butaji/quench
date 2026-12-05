@@ -1,7 +1,7 @@
 //! Closing and destroying a stream: RST_STREAM policy, the `close` and `destroy` paths, and
 //! the stream's end-of-life bookkeeping.
 
-use super::state::{closed, destroyed, drive, is_server, live, pending, with_connection};
+use super::state::{closed, destroyed, is_server, live, pending, with_connection};
 use super::*;
 
 /// `closeStream(stream, code, rstStreamStatus)`.

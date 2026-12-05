@@ -2213,6 +2213,52 @@ pub(crate) fn wide_entry_mut(wide: &mut [WideInstruction], packed: Instr) -> &mu
 }
 
 /// Whether `record` has no result flags.
+/// One initializer scan's state: the fallback number of each defaulted parameter, the stores
+/// found so far and the temporaries they read.
+struct InitializerScan {
+    fallbacks: SmallVec<[Option<f64>; 4]>,
+    stores: Vec<InitializerStore>,
+    temporaries: initializer_stores::Temporaries,
+}
+
+/// Removes the window copy a forwarding call's parent makes: the `Move` right before the
+/// call, returning its source and its window register.
+fn take_window_copy(records: &mut SmallVec<[WideInstruction; 16]>) -> Option<(Register, Register)> {
+    records
+        .iter()
+        .position(|record| record.op() == Op::Call)
+        .and_then(|call| {
+            let moved = *records.get(call.checked_sub(1)?)?;
+            (moved.op() == Op::Move && moved.result_flags() == 0).then(|| {
+                records.remove(call - 1);
+                (moved.register_b(), moved.result_register())
+            })
+        })
+}
+
+/// The check that a forwarding body's `super` construction is the parent's base call, its
+/// window as the window copy `copied` leaves it.
+fn parent_construction_check<'a>(
+    atoms: &'a AtomTable,
+    constants: &'a [Constant],
+    copied: Option<(Register, Register)>,
+) -> impl Fn(&WideInstruction, &WideInstruction, &WideInstruction, &WideInstruction) -> bool + 'a {
+    move |active, base, receiver, call| {
+        let window = match copied {
+            None => Some(active.result_register()),
+            Some((source, window)) => (source == active.result_register()).then_some(window),
+        };
+        super_initializer::calls_super_base(atoms, constants, [active, base, receiver, call], window)
+    }
+}
+
+/// Whether `record` addresses local `slot` as one of its operands.
+fn addresses_local_slot(record: &WideInstruction, slot: u16) -> bool {
+    record
+        .addressed_local_slots()
+        .any(|addressed| addressed == slot)
+}
+
 fn has_plain_result(record: &WideInstruction) -> bool {
     record.result_flags() == 0
 }
@@ -3438,99 +3484,141 @@ impl Function {
             return None;
         }
         let instructions = self.instructions().collect::<Vec<_>>();
+        let mut scan = InitializerScan {
+            fallbacks: smallvec::smallvec![None; usize::from(self.params)],
+            stores: Vec::new(),
+            temporaries: initializer_stores::Temporaries::default(),
+        };
+        let mut pc = 0;
+        loop {
+            match self.initializer_step(&instructions, pc, constants, &mut scan)? {
+                Some(length) => pc += length,
+                None => break,
+            }
+        }
+        let completes = self.completes_with_undefined(&instructions[pc..], constants, &scan);
+        // A defaulted parameter none of the stores reads is a store the model leaves out.
+        let all_read = scan.fallbacks.iter().enumerate().all(|(p, fallback)| {
+            fallback.is_none()
+                || scan
+                    .stores
+                    .iter()
+                    .any(|stored: &InitializerStore| stored.parameter().map(usize::from) == Some(p))
+        });
+        (completes && all_read && !scan.stores.is_empty())
+            .then(|| scan.stores.into_boxed_slice())
+    }
+
+    /// One step of the initializer scan at `pc`: the records it consumed, or `None` where the
+    /// body's initializer stores end. The outer `None` is a `pc` past the last record.
+    fn initializer_step(
+        &self,
+        instructions: &[WideInstruction],
+        pc: usize,
+        constants: &[Constant],
+        scan: &mut InitializerScan,
+    ) -> Option<Option<usize>> {
         let number = |load: &WideInstruction| match constants.get(load.constant_index()) {
             Some(Constant::Number(number)) if load.op() == Op::LoadConst => Some(*number),
             _ => None,
         };
         let parameter = |register: Register| (register < self.params).then_some(register);
-        let mut fallbacks: SmallVec<[Option<f64>; 4]> =
-            smallvec::smallvec![None; usize::from(self.params)];
-        let mut stores = Vec::new();
-        let mut temporaries = initializer_stores::Temporaries::default();
-        let mut pc = 0;
         let store = |instruction: &WideInstruction| instruction.stores_to_this().then_some(());
-        loop {
-            let at = |offset: usize| instructions.get(pc + offset);
-            let target = |offset: usize| (pc + offset) as u32;
-            match at(0)? {
-                // `if (!p) p = k`, before any store of `p`.
-                jump if jump.op() == Op::JumpTrue
-                    && let Some(p) = parameter(jump.register_a())
-                    && jump.jump_target() == target(2)
-                    && let Some(load) = at(1)
-                    && load.result_register() == p
-                    && let Some(k) = number(load)
-                    && fallbacks[usize::from(p)].is_none()
-                    && !stores
-                        .iter()
-                        .any(|stored: &InitializerStore| stored.parameter() == Some(p)) =>
-                {
-                    fallbacks[usize::from(p)] = Some(k);
-                    pc += 2;
-                }
-                // `this.f = (p ? p : k)`.
-                jump if jump.op() == Op::JumpFalse
-                    && let Some(p) = parameter(jump.register_a())
-                    && jump.jump_target() == target(3)
-                    && let (Some(copy), Some(skip), Some(load), Some(set)) =
-                        (at(1), at(2), at(3), at(4))
-                    && copy.op() == Op::Move
-                    && copy.register_b() == p
-                    && copy.result_register() >= self.params
-                    && skip.op() == Op::Jump
-                    && skip.jump_target() == target(4)
-                    && load.result_register() == copy.result_register()
-                    && let Some(k) = number(load)
-                    && store(set).is_some()
-                    && set.register_a() == copy.result_register()
-                    && fallbacks[usize::from(p)].is_none() =>
-                {
-                    stores.push(InitializerStore {
-                        atom: set.imm(),
-                        site: set.c(),
-                        value: InitializerValue::Parameter {
-                            parameter: p,
-                            fallback: Some(k),
-                        },
-                    });
-                    pc += 5;
-                }
-                set if store(set).is_some()
-                    && let Some(p) = parameter(set.register_a()) =>
-                {
-                    stores.push(InitializerStore {
-                        atom: set.imm(),
-                        site: set.c(),
-                        value: InitializerValue::Parameter {
-                            parameter: p,
-                            fallback: fallbacks[usize::from(p)],
-                        },
-                    });
-                    pc += 1;
-                }
-                // `this.f = k` or `this.f = p op k` of a temporary (`Temporaries::value`).
-                set if store(set).is_some()
-                    && let Some(value) = temporaries.value(set.register_a()) =>
-                {
-                    stores.push(InitializerStore {
-                        atom: set.imm(),
-                        site: set.c(),
-                        value,
-                    });
-                    pc += 1;
-                }
-                _ if let Some(length) = temporaries.consume(
-                    &instructions,
-                    pc,
-                    (self.params, &fallbacks, constants),
-                    &mut stores,
-                ) =>
-                {
-                    pc += length
-                }
-                _ => break,
+        let at = |offset: usize| instructions.get(pc + offset);
+        let target = |offset: usize| (pc + offset) as u32;
+        let InitializerScan {
+            fallbacks,
+            stores,
+            temporaries,
+        } = scan;
+        Some(match at(0)? {
+            // `if (!p) p = k`, before any store of `p`.
+            jump if jump.op() == Op::JumpTrue
+                && let Some(p) = parameter(jump.register_a())
+                && jump.jump_target() == target(2)
+                && let Some(load) = at(1)
+                && load.result_register() == p
+                && let Some(k) = number(load)
+                && fallbacks[usize::from(p)].is_none()
+                && !stores
+                    .iter()
+                    .any(|stored: &InitializerStore| stored.parameter() == Some(p)) =>
+            {
+                fallbacks[usize::from(p)] = Some(k);
+                Some(2)
             }
-        }
+            // `this.f = (p ? p : k)`.
+            jump if jump.op() == Op::JumpFalse
+                && let Some(p) = parameter(jump.register_a())
+                && jump.jump_target() == target(3)
+                && let (Some(copy), Some(skip), Some(load), Some(set)) =
+                    (at(1), at(2), at(3), at(4))
+                && copy.op() == Op::Move
+                && copy.register_b() == p
+                && copy.result_register() >= self.params
+                && skip.op() == Op::Jump
+                && skip.jump_target() == target(4)
+                && load.result_register() == copy.result_register()
+                && let Some(k) = number(load)
+                && store(set).is_some()
+                && set.register_a() == copy.result_register()
+                && fallbacks[usize::from(p)].is_none() =>
+            {
+                stores.push(InitializerStore {
+                    atom: set.imm(),
+                    site: set.c(),
+                    value: InitializerValue::Parameter {
+                        parameter: p,
+                        fallback: Some(k),
+                    },
+                });
+                Some(5)
+            }
+            set if store(set).is_some()
+                && let Some(p) = parameter(set.register_a()) =>
+            {
+                stores.push(InitializerStore {
+                    atom: set.imm(),
+                    site: set.c(),
+                    value: InitializerValue::Parameter {
+                        parameter: p,
+                        fallback: fallbacks[usize::from(p)],
+                    },
+                });
+                Some(1)
+            }
+            // `this.f = k` or `this.f = p op k` of a temporary (`Temporaries::value`).
+            set if store(set).is_some()
+                && let Some(value) = temporaries.value(set.register_a()) =>
+            {
+                stores.push(InitializerStore {
+                    atom: set.imm(),
+                    site: set.c(),
+                    value,
+                });
+                Some(1)
+            }
+            _ if let Some(length) = temporaries.consume(
+                instructions,
+                pc,
+                (self.params, &*fallbacks, constants),
+                stores,
+            ) =>
+            {
+                Some(length)
+            }
+            _ => None,
+        })
+    }
+
+    /// Whether the records from the end of the initializer stores return `undefined` from the
+    /// body, through a constant load or a temporary `scan` holds one in.
+    fn completes_with_undefined(
+        &self,
+        tail: &[WideInstruction],
+        constants: &[Constant],
+        scan: &InitializerScan,
+    ) -> bool {
         let undefined_load = |load: &WideInstruction| {
             load.op() == Op::LoadConst
                 && matches!(
@@ -3538,12 +3626,12 @@ impl Function {
                     Some(Constant::Undefined)
                 )
         };
-        let completes = match &instructions[pc..] {
+        match tail {
             [completion] => {
                 (undefined_load(completion) && completion.returns_from_frame())
                     || (completion.op() == Op::Return
                         && completion.register_a() >= self.params
-                        && match temporaries.value(completion.register_a()) {
+                        && match scan.temporaries.value(completion.register_a()) {
                             Some(value) => {
                                 value == InitializerValue::Constant(InitializerConstant::Undefined)
                             }
@@ -3557,15 +3645,7 @@ impl Function {
                     && completion.register_a() == load.result_register()
             }
             _ => false,
-        };
-        // A defaulted parameter none of the stores reads is a store the model leaves out.
-        let all_read = fallbacks.iter().enumerate().all(|(p, fallback)| {
-            fallback.is_none()
-                || stores
-                    .iter()
-                    .any(|stored: &InitializerStore| stored.parameter().map(usize::from) == Some(p))
-        });
-        (completes && all_read && !stores.is_empty()).then(|| stores.into_boxed_slice())
+        }
     }
 
     /// Whether the body reaches its `arguments` binding only by reading its length or an
@@ -3608,13 +3688,7 @@ impl Function {
         atoms: &AtomTable,
         constants: &[Constant],
     ) -> Option<SuperForwarded> {
-        if !self.derived_constructor
-            || !self.handlers.is_empty()
-            || self.arguments_slot.is_some()
-            || self.instance_initializer().is_some()
-            || self.is_async
-            || self.is_generator
-        {
+        if !self.may_forward_super() {
             return None;
         }
         // Each shape has a fixed number of records, so the record count rejects any other
@@ -3628,6 +3702,37 @@ impl Function {
         } else {
             FORWARDED_PARAMETERS_FRAME + usize::from(self.params)
         };
+        let (records, copied) = self.forwarding_records(shaped_records)?;
+        let parent_of = parent_construction_check(atoms, constants, copied);
+        if self.rest {
+            let shaped = self.rest_forwarding_shaped(&records, &parent_of);
+            return shaped.then_some(SuperForwarded::Passed);
+        }
+        if !self.simple_parameters {
+            return None;
+        }
+        let shaped = self.parameter_forwarding_shaped(&records, constants, &parent_of);
+        shaped.then_some(SuperForwarded::Parameters(self.params))
+    }
+
+    /// Whether the body can be a forwarding constructor at all: a derived constructor with no
+    /// handlers, no `arguments` binding, no instance initializer, and neither async nor a
+    /// generator.
+    fn may_forward_super(&self) -> bool {
+        self.derived_constructor
+            && self.handlers.is_empty()
+            && self.arguments_slot.is_none()
+            && self.instance_initializer().is_none()
+            && !self.is_async
+            && !self.is_generator
+    }
+
+    /// The first `shaped_records` records of a body whose record count fits its forwarding
+    /// shape, without the window copy `take_window_copy` removes, which is returned with them.
+    fn forwarding_records(
+        &self,
+        shaped_records: usize,
+    ) -> Option<(SmallVec<[WideInstruction; 16]>, Option<(Register, Register)>)> {
         let fits = |count: usize| {
             if self.rest {
                 count >= shaped_records
@@ -3642,47 +3747,14 @@ impl Function {
             .instructions()
             .take(shaped_records + FORWARDED_WINDOW_COPY)
             .collect::<SmallVec<[WideInstruction; 16]>>();
-        // The copy, dropped here: the call's window is that copy.
-        let copied = records
-            .iter()
-            .position(|record| record.op() == Op::Call)
-            .and_then(|call| {
-                let moved = *records.get(call.checked_sub(1)?)?;
-                (moved.op() == Op::Move && moved.result_flags() == 0).then(|| {
-                    records.remove(call - 1);
-                    (moved.register_b(), moved.result_register())
-                })
-            });
+        let copied = take_window_copy(&mut records);
         // A parameter form's every record is read: one longer only by the dropped copy.
         let read = self.code.len() - usize::from(copied.is_some());
         if records.len() < shaped_records || (!self.rest && read != shaped_records) {
             return None;
         }
         records.truncate(shaped_records);
-        let window_of = |active: &WideInstruction| match copied {
-            None => Some(active.result_register()),
-            Some((source, window)) => (source == active.result_register()).then_some(window),
-        };
-        let parent_of = |active: &WideInstruction,
-                         base: &WideInstruction,
-                         receiver: &WideInstruction,
-                         call: &WideInstruction| {
-            super_initializer::calls_super_base(
-                atoms,
-                constants,
-                [active, base, receiver, call],
-                window_of(active),
-            )
-        };
-        if self.rest {
-            let shaped = self.rest_forwarding_shaped(&records, &parent_of);
-            return shaped.then_some(SuperForwarded::Passed);
-        }
-        if !self.simple_parameters {
-            return None;
-        }
-        let shaped = self.parameter_forwarding_shaped(&records, constants, &parent_of);
-        shaped.then_some(SuperForwarded::Parameters(self.params))
+        Some((records, copied))
     }
 
     /// The implicit constructor's records: its rest list spread into `super(...)`, then the
@@ -3752,17 +3824,15 @@ impl Function {
         let Some(window) = parameter_forwarding_window(construct) else {
             return false;
         };
-        let forwards_parameters = parameter_loads_forward(loads, window, count);
-        let shaped = parent_of(active, base, receiver, parent)
+        parent_of(active, base, receiver, parent)
             && undefined_const_load(spare, constants)
             && construct.is_super_construct()
             && construct.result_flags() == 0
             && construct.b() == parent.result_register()
-            && forwards_parameters
+            && parameter_loads_forward(loads, window, count)
             && check.op() == Op::SuperCallCheck
             && binds_this(binds, construct)
-            && returns_undefined(undefined, completion, constants);
-        shaped
+            && returns_undefined(undefined, completion, constants)
     }
 
     /// The method a constructor body forwards its construction to, when the body is exactly
@@ -3890,9 +3960,7 @@ impl Function {
         };
         let mut reached = crate::bitset::BitSet::new(instructions.len());
         let mut work = Vec::new();
-        for &pass in passes {
-            successors_of(pass, &mut work);
-        }
+        passes.iter().for_each(|&pass| successors_of(pass, &mut work));
         while let Some(pc) = work.pop() {
             let Some(instruction) = instructions.get(pc) else {
                 continue;
@@ -3900,10 +3968,7 @@ impl Function {
             if !reached.insert(pc) {
                 continue;
             }
-            if instruction
-                .addressed_local_slots()
-                .any(|addressed| addressed == slot)
-            {
+            if addresses_local_slot(instruction, slot) {
                 return false;
             }
             successors_of(pc, &mut work);
@@ -5267,14 +5332,6 @@ impl ResidualProgram {
         if rewrites_pending {
             crate::compile::settle_deferred_rewrite(self, index as u32, &mut function);
         }
-        let undefined_constant = *self.undefined_constant.get_or_init(|| {
-            let index = self
-                .constants
-                .iter()
-                .position(|constant| matches!(constant, Constant::Undefined))
-                .expect("a program with an unlowered record holds the `undefined` constant");
-            u32::try_from(index).expect("constant index fits u32")
-        });
         let solved = crate::compile::lower_settled(
             &mut function,
             &crate::compile::LoweringTables {
@@ -5283,7 +5340,7 @@ impl ResidualProgram {
                 field_sites: &self.field_sites,
                 superinstructions: &self.superinstructions,
                 specialized: self.specialized,
-                undefined_constant,
+                undefined_constant: self.undefined_constant_index(),
             },
             |atom| self.atoms.get(atom),
             &mut crate::compile::CompileScratch::default(),
@@ -5297,6 +5354,18 @@ impl ResidualProgram {
         );
         function.shrink_to_fit();
         function
+    }
+
+    /// The index of this program's `undefined` constant, found on first use.
+    fn undefined_constant_index(&self) -> u32 {
+        *self.undefined_constant.get_or_init(|| {
+            let index = self
+                .constants
+                .iter()
+                .position(|constant| matches!(constant, Constant::Undefined))
+                .expect("a program with an unlowered record holds the `undefined` constant");
+            u32::try_from(index).expect("constant index fits u32")
+        })
     }
 
     /// Compiles every released record again. // AUDIT(TOD-2540 #70) open work order (do it, then delete this comment; never delete it unfixed): Remove this recompile pass; released records load from their stored header and are not compiled again in validation.

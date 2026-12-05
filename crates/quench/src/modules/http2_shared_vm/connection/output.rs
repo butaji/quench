@@ -6,7 +6,7 @@ use super::*;
 impl Connection {
     /// A connection whose client preface, if it is a client, is already queued; its first
     /// frame must be the SETTINGS frame `submit_settings` queues (RFC 9113 §3.4).
-    pub(super) fn new(role: Role) -> Self {
+    pub(in crate::modules::http2_shared_vm) fn new(role: Role) -> Self {
         let mut connection = Self {
             role,
             local: Settings::INITIAL,
@@ -46,26 +46,26 @@ impl Connection {
     /// The bytes to send: the frames queued so far, then the DATA the windows allow, in the
     /// order the streams opened. Framing DATA only here lets a reset submitted meanwhile
     /// discard what its stream still queued, as nghttp2 does.
-    pub(super) fn take_output(&mut self) -> Vec<u8> {
+    pub(in crate::modules::http2_shared_vm) fn take_output(&mut self) -> Vec<u8> {
         self.flush();
         std::mem::take(&mut self.output)
     }
 
-    pub(super) fn take_events(&mut self) -> Vec<Event> {
+    pub(in crate::modules::http2_shared_vm) fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
     }
 
-    pub(super) fn has_events(&self) -> bool {
+    pub(in crate::modules::http2_shared_vm) fn has_events(&self) -> bool {
         !self.events.is_empty()
     }
 
     /// Whether frames or stream data still wait to be sent.
-    pub(super) fn has_pending_data(&self) -> bool {
+    pub(in crate::modules::http2_shared_vm) fn has_pending_data(&self) -> bool {
         !self.output.is_empty() || self.streams.values().any(|stream| !stream.queue.is_empty())
     }
 
     /// Whether `take_output` would yield bytes: queued frames, or DATA the windows allow.
-    pub(super) fn wants_write(&self) -> bool {
+    pub(in crate::modules::http2_shared_vm) fn wants_write(&self) -> bool {
         !self.terminated
             && (!self.output.is_empty()
                 || self
@@ -74,7 +74,10 @@ impl Connection {
                     .any(|stream| stream.sendable(self.send_window)))
     }
 
-    pub(super) fn submit_settings(&mut self, entries: Vec<(u16, u32)>) -> Result<(), Refusal> {
+    pub(in crate::modules::http2_shared_vm) fn submit_settings(
+        &mut self,
+        entries: Vec<(u16, u32)>,
+    ) -> Result<(), Refusal> {
         if self.sent_settings.len() >= MAX_OUTSTANDING {
             return Err(Refusal::TooManyPending);
         }
@@ -89,7 +92,10 @@ impl Connection {
         Ok(())
     }
 
-    pub(super) fn ping(&mut self, payload: [u8; frame::PING_LENGTH]) -> Result<(), Refusal> {
+    pub(in crate::modules::http2_shared_vm) fn ping(
+        &mut self,
+        payload: [u8; frame::PING_LENGTH],
+    ) -> Result<(), Refusal> {
         if self.pings.len() >= MAX_OUTSTANDING {
             return Err(Refusal::TooManyPending);
         }
@@ -99,7 +105,12 @@ impl Connection {
     }
 
     /// A GOAWAY naming `last_stream`, or the last stream the peer opened when it is zero.
-    pub(super) fn goaway(&mut self, code: u32, last_stream: u32, data: &[u8]) {
+    pub(in crate::modules::http2_shared_vm) fn goaway(
+        &mut self,
+        code: u32,
+        last_stream: u32,
+        data: &[u8],
+    ) {
         if self.terminated {
             return;
         }
@@ -118,7 +129,7 @@ impl Connection {
 
     /// End the connection with a final GOAWAY. Like nghttp2's terminating GOAWAY it is sent
     /// ahead of the frames still queued, which are then never sent.
-    pub(super) fn terminate(&mut self, code: u32) {
+    pub(in crate::modules::http2_shared_vm) fn terminate(&mut self, code: u32) {
         if self.terminated {
             return;
         }
@@ -127,12 +138,12 @@ impl Connection {
         self.terminated = true;
     }
 
-    pub(super) fn set_next_stream_id(&mut self, id: u32) {
+    pub(in crate::modules::http2_shared_vm) fn set_next_stream_id(&mut self, id: u32) {
         self.next_stream_id = id;
     }
 
     /// Grow or shrink the connection's receive window to `size` (`setLocalWindowSize`).
-    pub(super) fn set_local_window_size(&mut self, size: i64) {
+    pub(in crate::modules::http2_shared_vm) fn set_local_window_size(&mut self, size: i64) {
         let delta = size - self.recv_window;
         self.recv_window = size;
         if delta > 0 {
@@ -140,7 +151,11 @@ impl Connection {
         }
     }
 
-    pub(super) fn window_update(&mut self, stream: u32, increment: i64) {
+    pub(in crate::modules::http2_shared_vm) fn window_update(
+        &mut self,
+        stream: u32,
+        increment: i64,
+    ) {
         frame::write(
             &mut self.output,
             Kind::WindowUpdate,
@@ -150,14 +165,19 @@ impl Connection {
         );
     }
 
-    pub(super) fn altsvc(&mut self, stream: u32, origin: &[u8], value: &[u8]) {
+    pub(in crate::modules::http2_shared_vm) fn altsvc(
+        &mut self,
+        stream: u32,
+        origin: &[u8],
+        value: &[u8],
+    ) {
         let mut payload = (origin.len() as u16).to_be_bytes().to_vec();
         payload.extend_from_slice(origin);
         payload.extend_from_slice(value);
         frame::write(&mut self.output, Kind::AltSvc, 0, stream, &payload);
     }
 
-    pub(super) fn origin(&mut self, origins: &[Vec<u8>]) {
+    pub(in crate::modules::http2_shared_vm) fn origin(&mut self, origins: &[Vec<u8>]) {
         let mut payload = Vec::new();
         for origin in origins {
             payload.extend_from_slice(&(origin.len() as u16).to_be_bytes());
@@ -166,7 +186,7 @@ impl Connection {
         frame::write(&mut self.output, Kind::Origin, 0, 0, &payload);
     }
 
-    pub(super) fn connection_error(&mut self, code: ErrorCode) {
+    pub(in crate::modules::http2_shared_vm) fn connection_error(&mut self, code: ErrorCode) {
         if self.terminated {
             return;
         }

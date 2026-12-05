@@ -211,11 +211,8 @@ pub(crate) fn decoded(magnitude: u64) -> (u64, i64) {
     }
 }
 
-/// Computes the exact decimal expansion of a positive finite binary64 given its bits without the sign.
-fn exact_decimal(magnitude: u64) -> Exact {
-    let (significand, exponent) = decoded(magnitude);
-
-    // value = significand * 2^exponent; scale it to an integer N / 10^scale exactly.
+/// The big integer N with value = N * 10^(-scale) for `significand * 2^exponent`, and that scale.
+fn scale_to_integer(significand: u64, exponent: i64) -> ([u32; LIMBS], i64) {
     let mut big = [0u32; LIMBS];
     if let Some(low) = big.get_mut(0) {
         *low = significand as u32;
@@ -231,18 +228,24 @@ fn exact_decimal(magnitude: u64) -> Exact {
         mul_power(&mut big, QUINARY, exponent.unsigned_abs() as u32);
         -exponent
     };
+    (big, scale)
+}
 
-    // Split N into 9-digit chunks, least significant first.
-    let mut chunks = [0u32; CHUNKS_MAX];
+/// Splits `big` into 9-digit chunks, least significant first, and returns how many there are.
+fn split_chunks(big: &mut [u32; LIMBS], chunks: &mut [u32; CHUNKS_MAX]) -> usize {
     let mut count = 0usize;
     while count < CHUNKS_MAX && big.iter().any(|&limb| limb != 0) {
-        let rem = div_small(&mut big, CHUNK_BASE);
+        let rem = div_small(big, CHUNK_BASE);
         if let Some(slot) = chunks.get_mut(count) {
             *slot = rem;
         }
         count += 1;
     }
+    count
+}
 
+/// The decimal digits of the first `count` chunks (least significant first), most significant first, with `scale`.
+fn digits_of_chunks(chunks: &[u32; CHUNKS_MAX], count: usize, scale: i64) -> Exact {
     let mut value = Exact {
         digits: [0u8; DIGITS_MAX],
         len: 0,
@@ -263,6 +266,15 @@ fn exact_decimal(magnitude: u64) -> Exact {
     value
 }
 
+/// Computes the exact decimal expansion of a positive finite binary64 given its bits without the sign.
+fn exact_decimal(magnitude: u64) -> Exact {
+    let (significand, exponent) = decoded(magnitude);
+    let (mut big, scale) = scale_to_integer(significand, exponent);
+    let mut chunks = [0u32; CHUNKS_MAX];
+    let count = split_chunks(&mut big, &mut chunks);
+    digits_of_chunks(&chunks, count, scale)
+}
+
 /// Keeps the leading `kept` digits of `value` (zeros past its end, none when `kept` is not
 /// positive), adds one when the first dropped digit is five or more (round half up), and writes
 /// the digits into `out`. Returns how many were written; the result is never empty.
@@ -281,32 +293,8 @@ fn round_leading(value: &Exact, kept: i64, out: &mut [u8; ROUND_MAX]) -> usize {
         0
     };
 
-    let mut carry = dropped >= HALF_DIGIT;
-    let mut index = count;
-    while carry && index > 0 {
-        index -= 1;
-        if let Some(slot) = out.get_mut(index) {
-            if *slot == NINE {
-                *slot = 0;
-            } else {
-                *slot += 1;
-                carry = false;
-            }
-        }
-    }
-
-    if carry {
-        // Every kept digit was a nine: the result is a one followed by zeros.
-        for index in (0..count).rev() {
-            let prev = byte_at(out, index);
-            if let Some(slot) = out.get_mut(index + 1) {
-                *slot = prev;
-            }
-        }
-        if let Some(slot) = out.get_mut(0) {
-            *slot = 1;
-        }
-        return count + 1;
+    if dropped >= HALF_DIGIT && increment_kept(out, count) {
+        return one_followed_by_zeros(out, count);
     }
     if count == 0 {
         if let Some(slot) = out.get_mut(0) {
@@ -315,6 +303,34 @@ fn round_leading(value: &Exact, kept: i64, out: &mut [u8; ROUND_MAX]) -> usize {
         return 1;
     }
     count
+}
+
+/// Adds one to the first `count` digits of `out`, carrying through nines; true when every digit was a nine.
+fn increment_kept(out: &mut [u8; ROUND_MAX], count: usize) -> bool {
+    for index in (0..count).rev() {
+        if let Some(slot) = out.get_mut(index) {
+            if *slot != NINE {
+                *slot += 1;
+                return false;
+            }
+            *slot = 0;
+        }
+    }
+    true
+}
+
+/// Turns the `count` cleared digits of `out` into a one followed by zeros, and returns the new length.
+fn one_followed_by_zeros(out: &mut [u8; ROUND_MAX], count: usize) -> usize {
+    for index in (0..count).rev() {
+        let prev = byte_at(out, index);
+        if let Some(slot) = out.get_mut(index + 1) {
+            *slot = prev;
+        }
+    }
+    if let Some(slot) = out.get_mut(0) {
+        *slot = 1;
+    }
+    count + 1
 }
 
 /// Index of the first nonzero digit among the first `len` digits, or the last one when all are zero.
@@ -327,14 +343,44 @@ fn first_nonzero(digits: &[u8], len: usize) -> usize {
 }
 
 /// `Number.prototype.toFixed(digits)` of a finite `number` with |number| < 1e21 and `digits` <= 100: writes the text into `out`, returns its length.
+/// Writes the minus sign of a value; -0 is not less than zero, so only a nonzero value with the sign bit gets one.
+fn put_sign(writer: &mut Writer<'_>, bits: u64, magnitude: u64) {
+    if (bits & SIGN_MASK) != 0 && magnitude != 0 {
+        writer.put(b'-');
+    }
+}
+
+/// Writes the `significant` digits at `start` of `rounded` with `digits` places after the point, padded with
+/// leading zeros so there is at least one integer digit before the point.
+fn put_fixed_digits(
+    writer: &mut Writer<'_>,
+    rounded: &[u8; ROUND_MAX],
+    start: usize,
+    significant: usize,
+    digits: usize,
+) {
+    let total = significant.max(digits + 1);
+    let pad = total - significant;
+    let point_at = total - digits;
+    for index in 0..total {
+        if digits > 0 && index == point_at {
+            writer.put(b'.');
+        }
+        let byte = if index < pad {
+            b'0'
+        } else {
+            b'0' + byte_at(rounded, start + (index - pad))
+        };
+        writer.put(byte);
+    }
+}
+
+/// `Number.prototype.toFixed(digits)` of a finite `number` with |number| < 1e21 and `digits` <= 100: writes the text into `out`, returns its length.
 pub(crate) fn fixed(number: f64, digits: usize, out: &mut [u8; FORMAT_BYTES]) -> usize {
     let mut writer = Writer::new(out);
     let bits = number.to_bits();
     let magnitude = bits & !SIGN_MASK;
-    // -0 is not less than zero, so only a nonzero value with the sign bit gets a minus sign.
-    if (bits & SIGN_MASK) != 0 && magnitude != 0 {
-        writer.put(b'-');
-    }
+    put_sign(&mut writer, bits, magnitude);
 
     let value = if magnitude == 0 {
         Exact {
@@ -350,24 +396,62 @@ pub(crate) fn fixed(number: f64, digits: usize, out: &mut [u8; FORMAT_BYTES]) ->
     let mut rounded = [0u8; ROUND_MAX];
     let rlen = round_leading(&value, kept, &mut rounded);
     let start = first_nonzero(&rounded, rlen);
-    let significant = rlen - start;
+    put_fixed_digits(&mut writer, &rounded, start, rlen - start, digits);
+    writer.finish()
+}
 
-    // Pad with leading zeros so there is at least one integer digit before the point.
-    let total = significant.max(digits + 1);
-    let pad = total - significant;
-    let point_at = total - digits;
-    for index in 0..total {
-        if digits > 0 && index == point_at {
+/// Writes `0` (and `.` with `digits - 1` further zeros when `digits` is above one): the text of a zero precision.
+fn put_zero_precision(writer: &mut Writer<'_>, digits: usize) {
+    writer.put(b'0');
+    if digits > 1 {
+        writer.put(b'.');
+        for _ in 1..digits {
+            writer.put(b'0');
+        }
+    }
+}
+
+/// Writes the exponential form `d.ddd e+x` of `significant` rounded digits with `digits` of precision.
+fn put_exponential_form(
+    writer: &mut Writer<'_>,
+    rounded: &[u8; ROUND_MAX],
+    significant: usize,
+    exponent: i64,
+    digits: usize,
+) {
+    writer.put(b'0' + byte_at(rounded, 0));
+    if digits > 1 {
+        writer.put(b'.');
+        for index in 1..significant {
+            writer.put(b'0' + byte_at(rounded, index));
+        }
+    }
+    writer.put(b'e');
+    writer.put(if exponent < 0 { b'-' } else { b'+' });
+    writer.put_decimal(exponent.unsigned_abs());
+}
+
+/// Writes the `significant` rounded digits with the point after the first `exponent + 1` of them (`exponent` >= 0).
+fn put_digits_with_point(writer: &mut Writer<'_>, rounded: &[u8; ROUND_MAX], significant: usize, exponent: i64) {
+    let integer_digits = exponent as usize + 1;
+    for index in 0..significant {
+        if index == integer_digits {
             writer.put(b'.');
         }
-        let byte = if index < pad {
-            b'0'
-        } else {
-            b'0' + byte_at(&rounded, start + (index - pad))
-        };
-        writer.put(byte);
+        writer.put(b'0' + byte_at(rounded, index));
     }
-    writer.finish()
+}
+
+/// Writes a value below one as `0.` followed by its leading zeros and then its rounded digits.
+fn put_leading_zeros_fraction(writer: &mut Writer<'_>, rounded: &[u8; ROUND_MAX], significant: usize, exponent: i64) {
+    writer.put(b'0');
+    writer.put(b'.');
+    for _ in 0..(-exponent - 1) {
+        writer.put(b'0');
+    }
+    for index in 0..significant {
+        writer.put(b'0' + byte_at(rounded, index));
+    }
 }
 
 /// `Number.prototype.toPrecision(digits)` of a finite `number` with 1 <= `digits` <= 100: writes the text into `out`, returns its length.
@@ -376,18 +460,9 @@ pub(crate) fn precision(number: f64, digits: usize, out: &mut [u8; FORMAT_BYTES]
     let mut writer = Writer::new(out);
     let bits = number.to_bits();
     let magnitude = bits & !SIGN_MASK;
-    if (bits & SIGN_MASK) != 0 && magnitude != 0 {
-        writer.put(b'-');
-    }
-
+    put_sign(&mut writer, bits, magnitude);
     if magnitude == 0 {
-        writer.put(b'0');
-        if digits > 1 {
-            writer.put(b'.');
-            for _ in 1..digits {
-                writer.put(b'0');
-            }
-        }
+        put_zero_precision(&mut writer, digits);
         return writer.finish();
     }
 
@@ -405,33 +480,11 @@ pub(crate) fn precision(number: f64, digits: usize, out: &mut [u8; FORMAT_BYTES]
 
     let exponential = exponent < MIN_FIXED_EXPONENT || exponent >= digits as i64;
     if exponential {
-        writer.put(b'0' + byte_at(&rounded, 0));
-        if digits > 1 {
-            writer.put(b'.');
-            for index in 1..significant {
-                writer.put(b'0' + byte_at(&rounded, index));
-            }
-        }
-        writer.put(b'e');
-        writer.put(if exponent < 0 { b'-' } else { b'+' });
-        writer.put_decimal(exponent.unsigned_abs());
+        put_exponential_form(&mut writer, &rounded, significant, exponent, digits);
     } else if exponent >= 0 {
-        let integer_digits = exponent as usize + 1;
-        for index in 0..significant {
-            if index == integer_digits {
-                writer.put(b'.');
-            }
-            writer.put(b'0' + byte_at(&rounded, index));
-        }
+        put_digits_with_point(&mut writer, &rounded, significant, exponent);
     } else {
-        writer.put(b'0');
-        writer.put(b'.');
-        for _ in 0..(-exponent - 1) {
-            writer.put(b'0');
-        }
-        for index in 0..significant {
-            writer.put(b'0' + byte_at(&rounded, index));
-        }
+        put_leading_zeros_fraction(&mut writer, &rounded, significant, exponent);
     }
     writer.finish()
 }

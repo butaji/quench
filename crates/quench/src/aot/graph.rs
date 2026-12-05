@@ -15,16 +15,14 @@ use std::{
 };
 
 mod builtins;
-use builtins::*;
 mod loader_bindings;
 use loader_bindings::{Base, LoaderBindings};
 mod discovery;
 mod globals;
 mod requirement;
 pub(super) use discovery::discover;
-use globals::{
-    BINDING_LOADERS, GLOBAL_OBJECT_NAMES, HOST_ONLY_GLOBALS, INTL_GLOBALS, INTL_METHODS,
-};
+pub(crate) use globals::GLOBAL_OBJECT_NAMES;
+use globals::{BINDING_LOADERS, HOST_ONLY_GLOBALS, INTL_GLOBALS, INTL_METHODS};
 pub use requirement::GraphRequirement;
 
 #[derive(Clone, Copy)]

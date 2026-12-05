@@ -84,7 +84,8 @@ fn median<T: Copy + Ord>(values: &[T]) -> Option<T> {
     sorted.get(sorted.len() / 2).copied()
 }
 
-fn measure() -> Result<(), String> {
+/// The script path and the number of measured rounds from the command line.
+fn parse_arguments() -> Result<(String, usize), String> {
     let mut args = std::env::args().skip(1);
     let path = args
         .next()
@@ -94,6 +95,11 @@ fn measure() -> Result<(), String> {
         .map(|rounds| rounds.parse::<usize>().map_err(|error| error.to_string()))
         .transpose()?
         .unwrap_or(DEFAULT_ROUNDS);
+    Ok((path, rounds))
+}
+
+fn measure() -> Result<(), String> {
+    let (path, rounds) = parse_arguments()?;
     let source = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
     let program =
         Engine::specialize_unspecialized(&source, &path).map_err(|errors| format!("{errors:?}"))?;
@@ -109,11 +115,16 @@ fn measure() -> Result<(), String> {
         "script {path}: {} functions, {rounds} rounds",
         program.function_count()
     );
+    print_samples(order, &samples);
+    Ok(())
+}
+
+fn print_samples(order: [Subject; 2], samples: &[Samples; 2]) {
     println!(
         "{:<12} {:>12} {:>14} {:>12}",
         "subject", "compile ms", "mapped KiB", "execute ms"
     );
-    for (subject, samples) in order.iter().zip(&samples) {
+    for (subject, samples) in order.iter().zip(samples) {
         let compile = median(&samples.compile).map_or_else(
             || "-".into(),
             |value| format!("{:.3}", value.as_secs_f64() * 1e3),
@@ -131,7 +142,6 @@ fn measure() -> Result<(), String> {
             format!("{subject:?}")
         );
     }
-    Ok(())
 }
 
 fn main() {

@@ -21,7 +21,7 @@ mod handshake;
 #[path = "websocket_shared_vm/messages.rs"]
 mod messages;
 
-pub(crate) use class_setup::{class, initialize_global};
+pub(crate) use class_setup::initialize_global;
 use constructor::construct;
 use frames::{
     BINARY, CLOSE, CONTINUATION, PING, PONG, TEXT, close_payload, encode_frame, parse_frame,
@@ -321,8 +321,9 @@ fn close_reason(c: &mut Context<'_>, value: RootId) -> Result<String, RootedErro
 }
 
 fn close(c: &mut Context<'_>, state: RootId, args: &[RootId]) -> Result<(), RootedError> {
-    let code = close_code(c, arg(c, args, 0))?;
-    let reason = close_reason(c, arg(c, args, 1))?;
+    let (code_arg, reason_arg) = (arg(c, args, 0), arg(c, args, 1));
+    let code = close_code(c, code_arg)?;
+    let reason = close_reason(c, reason_arg)?;
     let ready_state = num(c, state, STATE)?;
     if ready_state == CLOSING || ready_state == CLOSED {
         return Ok(());
@@ -435,7 +436,10 @@ fn socket_event(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome
             };
             fail(c, state, &message)?;
         }
-        Member::OnData => on_data(c, state, arg(c, args, 0))?,
+        Member::OnData => {
+            let data = arg(c, args, 0);
+            on_data(c, state, data)?
+        }
         _ => on_socket_close(c, state)?,
     }
     Ok(c.undefined())

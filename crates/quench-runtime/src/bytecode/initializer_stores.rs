@@ -216,36 +216,55 @@ fn nested_store(
         constructor_chain(instructions, at + 1, load.result_register(), params);
     (depth > 0).then_some(())?;
     let pc = at + 1 + depth;
-    // `this.f = <capture>.<chain>`: the read itself.
-    if let Some(set) = instructions
+    let base = NestedConstruct {
+        capture: load.imm(),
+        chain,
+        depth: depth as u8,
+        arguments: [InitializerConstant::Undefined; NESTED_ARGUMENTS],
+        count: 0,
+        constructs: false,
+    };
+    nested_read_store(instructions, pc, register, base)
+        .or_else(|| nested_construct_store(instructions, pc, register, params, constants, base))
+        .map(|(store, end)| (store, end - at))
+}
+
+/// `this.f = <capture>.<chain>`: the read itself, stored from the register `register` holds.
+/// Returns the store and the pc after it.
+fn nested_read_store(
+    instructions: &[WideInstruction],
+    pc: usize,
+    register: Register,
+    read: NestedConstruct,
+) -> Option<(InitializerStore, usize)> {
+    let set = instructions
         .get(pc)
-        .filter(|set| set.stores_to_this() && set.register_a() == register)
-    {
-        let read = NestedConstruct {
-            capture: load.imm(),
-            chain,
-            depth: depth as u8,
-            arguments: [InitializerConstant::Undefined; NESTED_ARGUMENTS],
-            count: 0,
-            constructs: false,
-        };
-        return Some((
-            InitializerStore {
-                atom: set.imm(),
-                site: set.c(),
-                value: InitializerValue::Construct(read),
-            },
-            pc + 1 - at,
-        ));
-    }
-    let (arguments, loaded) = constant_arguments(instructions, pc, params, constants)?;
-    let pc = pc + loaded.len();
-    let construct = instructions.get(pc).filter(|construct| {
-        construct.op().traits().has(Traits::CONSTRUCTION)
-            && construct.register_b() == register
-            && construct.result_flags() == 0
-            && !construct.returns_from_frame()
-    })?;
+        .filter(|set| set.stores_to_this() && set.register_a() == register)?;
+    Some((
+        InitializerStore {
+            atom: set.imm(),
+            site: set.c(),
+            value: InitializerValue::Construct(read),
+        },
+        pc + 1,
+    ))
+}
+
+/// The constant arguments loaded at pc `at`, the construct call on them and the store of its
+/// result into `this`. Returns the store and the pc after it.
+fn nested_construct_store(
+    instructions: &[WideInstruction],
+    at: usize,
+    register: Register,
+    params: u16,
+    constants: &[Constant],
+    base: NestedConstruct,
+) -> Option<(InitializerStore, usize)> {
+    let (arguments, loaded) = constant_arguments(instructions, at, params, constants)?;
+    let construct_pc = at + loaded.len();
+    let construct = instructions
+        .get(construct_pc)
+        .filter(|construct| constructs_nested(construct, register))?;
     let super::ConstructArguments::Registers(window) = construct.construct_arguments() else {
         return None;
     };
@@ -256,17 +275,15 @@ fn nested_store(
             .enumerate()
             .all(|(index, loaded)| *loaded == window.base + index as Register))
     .then_some(())?;
-    let store = pc + 1;
+    let store = construct_pc + 1;
     let set = instructions
         .get(store)
         .filter(|set| set.stores_to_this() && set.register_a() == construct.result_register())?;
     let construct = NestedConstruct {
-        capture: load.imm(),
-        chain,
-        depth: depth as u8,
         arguments,
         count: loaded.len() as u8,
         constructs: true,
+        ..base
     };
     Some((
         InitializerStore {
@@ -274,8 +291,17 @@ fn nested_store(
             site: set.c(),
             value: InitializerValue::Construct(construct),
         },
-        store + 1 - at,
+        store + 1,
     ))
+}
+
+/// Whether `instruction` is a construction that takes its callee from `register`, with no
+/// flags and no return from the frame.
+fn constructs_nested(instruction: &WideInstruction, register: Register) -> bool {
+    instruction.op().traits().has(Traits::CONSTRUCTION)
+        && instruction.register_b() == register
+        && instruction.result_flags() == 0
+        && !instruction.returns_from_frame()
 }
 
 /// Whether `instruction` writes a temporary: a register above the parameters, no flags.

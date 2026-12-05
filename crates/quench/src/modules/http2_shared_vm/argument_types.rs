@@ -30,7 +30,7 @@ const PRIMITIVE_TYPES: [&str; 9] = [
 
 /// The phrase `ERR_INVALID_ARG_TYPE` describes a comma-separated list of accepted types
 /// with (`invalidArgTypeHelper`): primitive types, then classes, `Object` last among them.
-fn types_expectation(types: &str) -> String {
+pub(super) fn types_expectation(types: &str) -> String {
     let (mut primitives, mut classes) = partition_types(types);
     if !classes.is_empty() {
         if let Some(position) = primitives.iter().position(|kind| kind == "object") {

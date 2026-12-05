@@ -1,6 +1,6 @@
 //! Directories: listing, creating, removing and the recursive forms of each.
 
-use super::reply::{completed, nothing, value};
+use super::reply::{completed, nothing, status, value};
 use super::*;
 use crate::modules::fs_directory_shared_vm::Entry;
 

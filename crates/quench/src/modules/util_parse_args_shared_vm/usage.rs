@@ -172,7 +172,11 @@ pub(super) fn check_usage(
     Ok(())
 }
 
-fn check_ambiguous(c: &mut Context<'_>, op: Operations, token: RootId) -> Result<(), RootedError> {
+pub(super) fn check_ambiguous(
+    c: &mut Context<'_>,
+    op: Operations,
+    token: RootId,
+) -> Result<(), RootedError> {
     let inline = get(c, token, "inlineValue")?;
     if c.truthy_rooted(inline)? {
         return Ok(());
@@ -213,7 +217,7 @@ fn check_ambiguous(c: &mut Context<'_>, op: Operations, token: RootId) -> Result
     )?)
 }
 
-fn store_option(
+pub(super) fn store_option(
     c: &mut Context<'_>,
     op: Operations,
     token: RootId,

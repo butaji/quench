@@ -57,7 +57,7 @@ pub(super) const INLINE_INSTRUCTION_WORDS: usize = 2;
 
 pub(super) const INSTRUCTION_WORD_BITS: usize = u64::BITS as usize;
 
-pub(super) struct InstructionSet(SmallVec<[u64; INLINE_INSTRUCTION_WORDS]>);
+pub(super) struct InstructionSet(pub(super) SmallVec<[u64; INLINE_INSTRUCTION_WORDS]>);
 
 impl InstructionSet {
     pub(super) fn new(count: usize) -> Self {

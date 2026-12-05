@@ -18,45 +18,104 @@ const COMPACT_ENCODING_NAMES_EVERY_ATOM_BY_ITS_TEXT_SOURCE: &str = r#"
         function* sequence() { yield shared; }
     "#;
 
-/// A compact encoding names every atom by its text: decoded under ids its reader's VM gives,
-/// here each original id shifted past names the reader already holds, the program encodes
-/// to the same bytes. The shift keeps the atoms' order, so atom-sorted bindings keep theirs,
-/// and a field the encoding misses would be written with its shifted id instead.
-#[test]
-fn compact_encoding_names_every_atom_by_its_text() {
-    let source = COMPACT_ENCODING_NAMES_EVERY_ATOM_BY_ITS_TEXT_SOURCE;
-    let program = crate::Engine::specialize(source, "compact-atoms.js").unwrap();
+/// The shift that places each atom past the names the reader already holds.
+const ATOM_SHIFT: u32 = 1 << 12;
+/// The shift of a widened fixture: atom ids past a narrow immediate.
+const WIDE_ATOM_SHIFT: u32 = 1 << 17;
+
+/// The compact encoding of the source, with the atom order it names atoms by and each
+/// original atom id by text.
+struct CompactFixture {
+    program: ResidualProgram,
+    bytes: Vec<u8>,
+    order: Vec<u32>,
+    original: std::collections::HashMap<std::rc::Rc<str>, u32>,
+}
+
+fn compact_fixture() -> CompactFixture {
+    let program = crate::Engine::specialize(
+        COMPACT_ENCODING_NAMES_EVERY_ATOM_BY_ITS_TEXT_SOURCE,
+        "compact-atoms.js",
+    )
+    .unwrap();
     // Encoding builds a released record only for the time it writes it; the comparisons
     // below read the original's records.
     program.compile_released();
     let (bytes, order) = program.encode_compact();
-    let names: Vec<std::rc::Rc<str>> = order
+    let original: std::collections::HashMap<std::rc::Rc<str>, u32> = order
         .iter()
-        .map(|&atom| std::rc::Rc::from(&program.atoms[atom as usize]))
-        .collect();
-    let original: std::collections::HashMap<&str, u32> = names
-        .iter()
-        .map(|name| &**name)
-        .zip(order.iter().copied())
+        .map(|&atom| (std::rc::Rc::from(&program.atoms[atom as usize]), atom))
         .collect();
     assert_eq!(
         original.len(),
         order.len(),
         "the test source names each atom once"
     );
-    const SHIFT: u32 = 1 << 12;
-    let mut table = vec![std::rc::Rc::<str>::from(""); (SHIFT as usize) + program.atoms.len()];
-    for (name, &atom) in names.iter().zip(&order) {
-        table[(atom + SHIFT) as usize] = name.clone();
+    CompactFixture {
+        program,
+        bytes,
+        order,
+        original,
     }
-    let text = super::super::SourceText::Shared(std::sync::Arc::from(source));
-    let mut decoded = ResidualProgram::decode_compact(
-        std::rc::Rc::new(bytes.clone()),
-        &mut |name| original[name] + SHIFT,
+}
+
+/// The fixture's encoding decoded with every original atom id shifted by `shift`.
+fn decode_shifted(
+    bytes: &[u8],
+    original: &std::collections::HashMap<std::rc::Rc<str>, u32>,
+    shift: u32,
+) -> Result<ResidualProgram, String> {
+    let text = super::super::SourceText::Shared(std::sync::Arc::from(
+        COMPACT_ENCODING_NAMES_EVERY_ATOM_BY_ITS_TEXT_SOURCE,
+    ));
+    ResidualProgram::decode_compact(
+        std::rc::Rc::new(bytes.to_vec()),
+        &mut |name| original[name] + shift,
         text,
     )
-    .unwrap();
-    decoded.atoms = super::super::AtomTable::from_rcs(&table);
+}
+
+/// The fixture's atoms at their ids shifted by `shift`, each named by its text.
+fn shifted_atom_table(fixture: &CompactFixture, shift: u32) -> super::super::AtomTable {
+    let mut table =
+        vec![std::rc::Rc::<str>::from(""); (shift as usize) + fixture.program.atoms.len()];
+    for &atom in &fixture.order {
+        table[(atom + shift) as usize] = std::rc::Rc::from(&fixture.program.atoms[atom as usize]);
+    }
+    super::super::AtomTable::from_rcs(&table)
+}
+
+/// Each instruction of `program`'s functions, with the atom its immediate names (shifted
+/// back by `shift`) where it names one.
+fn named_instructions(program: &ResidualProgram, shift: u32) -> Vec<(Op, Option<u32>)> {
+    program
+        .functions
+        .iter()
+        .flat_map(|function| {
+            function.code.iter().map(move |instruction| {
+                let instruction =
+                    super::super::control_flow::instruction_at(function, *instruction).unwrap();
+                (
+                    instruction.op(),
+                    instruction
+                        .op()
+                        .immediate_names_atom(instruction.b())
+                        .then(|| instruction.imm() - shift),
+                )
+            })
+        })
+        .collect()
+}
+
+/// A compact encoding names every atom by its text: decoded under ids its reader's VM gives,
+/// here each original id shifted past names the reader already holds, the program encodes
+/// to the same bytes. The shift keeps the atoms' order, so atom-sorted bindings keep theirs,
+/// and a field the encoding misses would be written with its shifted id instead.
+#[test]
+fn compact_encoding_names_every_atom_by_its_text() {
+    let fixture = compact_fixture();
+    let mut decoded = decode_shifted(&fixture.bytes, &fixture.original, ATOM_SHIFT).unwrap();
+    decoded.atoms = shifted_atom_table(&fixture, ATOM_SHIFT);
     // Every record but the root's stays encoded until its first read; validation reads all.
     assert!(decoded.functions[0].record().is_some());
     assert!(
@@ -65,83 +124,7 @@ fn compact_encoding_names_every_atom_by_its_text() {
             .all(|slot| slot.record().is_none())
     );
     decoded.validate().unwrap();
-    assert_eq!(decoded.encode_compact().0, bytes);
-    // Ids past a narrow immediate widen the instructions naming them, as compiling does.
-    const WIDE_SHIFT: u32 = 1 << 17;
-    let text = super::super::SourceText::Shared(std::sync::Arc::from(source));
-    let widened = ResidualProgram::decode_compact(
-        std::rc::Rc::new(bytes.clone()),
-        &mut |name| original[name] + WIDE_SHIFT,
-        text,
-    )
-    .unwrap();
-    widened.compile_released();
-    let narrow: usize = decoded
-        .functions
-        .iter()
-        .map(|function| function.wide.len())
-        .sum();
-    let wide: usize = widened
-        .functions
-        .iter()
-        .map(|function| function.wide.len())
-        .sum();
-    assert!(
-        wide > narrow,
-        "atom ids past a narrow immediate are widened"
-    );
-    let names = |program: &ResidualProgram, shift: u32| {
-        program
-            .functions
-            .iter()
-            .flat_map(|function| {
-                function.code.iter().map(move |instruction| {
-                    let instruction =
-                        super::super::control_flow::instruction_at(function, *instruction).unwrap();
-                    (
-                        instruction.op(),
-                        instruction
-                            .op()
-                            .immediate_names_atom(instruction.b())
-                            .then(|| instruction.imm() - shift),
-                    )
-                })
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(names(&decoded, SHIFT), names(&widened, WIDE_SHIFT));
-    // The load checks the body; each deferred record is checked as it decodes.
-    let encoding = &bytes[..bytes.len() - size_of::<u64>()];
-    let region = super::super::binary::region_start(encoding).unwrap();
-    let mut corrupted = bytes.clone();
-    corrupted[region / 2] ^= 1;
-    let text = super::super::SourceText::Shared(std::sync::Arc::from(source));
-    assert!(
-        ResidualProgram::decode_compact(
-            std::rc::Rc::new(corrupted),
-            &mut |name| original[name],
-            text
-        )
-        .is_err()
-    );
-    let mut corrupted = bytes.clone();
-    corrupted[region] ^= 1;
-    let text = super::super::SourceText::Shared(std::sync::Arc::from(source));
-    let lazy = ResidualProgram::decode_compact(
-        std::rc::Rc::new(corrupted),
-        &mut |name| original[name] + SHIFT,
-        text,
-    )
-    .expect("a deferred record is not read at load");
-    let records = lazy.encoded_records.as_deref().unwrap();
-    let first_deferred = (0..lazy.functions.len())
-        .find(|&index| records.ranges[index].is_some_and(|record| record.start as usize == region))
-        .unwrap();
-    assert!(
-        super::super::binary::decode_deferred_function(records, first_deferred)
-            .unwrap()
-            .is_err()
-    );
+    assert_eq!(decoded.encode_compact().0, fixture.bytes);
     let shifted = |program: &ResidualProgram| {
         program
             .functions
@@ -151,42 +134,101 @@ fn compact_encoding_names_every_atom_by_its_text() {
     };
     assert_eq!(
         shifted(&decoded),
-        shifted(&program)
+        shifted(&fixture.program)
             .iter()
-            .map(|atom| atom + SHIFT)
+            .map(|atom| atom + ATOM_SHIFT)
             .collect::<Vec<_>>()
     );
+}
+
+/// Ids past a narrow immediate widen the instructions naming them, as compiling does.
+#[test]
+fn compact_encoding_widens_atom_ids_past_narrow_immediates() {
+    let fixture = compact_fixture();
+    let mut narrow = decode_shifted(&fixture.bytes, &fixture.original, ATOM_SHIFT).unwrap();
+    narrow.atoms = shifted_atom_table(&fixture, ATOM_SHIFT);
+    narrow.validate().unwrap();
+    let widened = decode_shifted(&fixture.bytes, &fixture.original, WIDE_ATOM_SHIFT).unwrap();
+    widened.compile_released();
+    let wide_count = |program: &ResidualProgram| -> usize {
+        program
+            .functions
+            .iter()
+            .map(|function| function.wide.len())
+            .sum()
+    };
+    assert!(
+        wide_count(&widened) > wide_count(&narrow),
+        "atom ids past a narrow immediate are widened"
+    );
+    assert_eq!(
+        named_instructions(&narrow, ATOM_SHIFT),
+        named_instructions(&widened, WIDE_ATOM_SHIFT)
+    );
+}
+
+/// The load checks the body; each deferred record is checked as it decodes.
+#[test]
+fn compact_encoding_checks_the_body_at_load() {
+    let fixture = compact_fixture();
+    let encoding = &fixture.bytes[..fixture.bytes.len() - size_of::<u64>()];
+    let region = super::super::binary::region_start(encoding).unwrap();
+    let mut corrupted = fixture.bytes.clone();
+    corrupted[region / 2] ^= 1;
+    assert!(decode_shifted(&corrupted, &fixture.original, 0).is_err());
+}
+
+#[test]
+fn compact_encoding_checks_each_deferred_record_as_it_decodes() {
+    let fixture = compact_fixture();
+    let encoding = &fixture.bytes[..fixture.bytes.len() - size_of::<u64>()];
+    let region = super::super::binary::region_start(encoding).unwrap();
+    let mut corrupted = fixture.bytes.clone();
+    corrupted[region] ^= 1;
+    let lazy = decode_shifted(&corrupted, &fixture.original, ATOM_SHIFT)
+        .expect("a deferred record is not read at load");
+    let records = lazy.encoded_records.as_deref().unwrap();
+    let first_deferred = (0..lazy.functions.len())
+        .find(|&index| records.ranges[index].is_some_and(|record| record.start as usize == region))
+        .unwrap();
+    assert!(
+        super::super::binary::decode_deferred_function(records, first_deferred)
+            .unwrap()
+            .is_err()
+    );
+}
+
+/// The `Call` instructions of `function` whose results are dead, by pc.
+fn dead_call_sites(program: &ResidualProgram, function: &Function, index: usize) -> Vec<u32> {
+    let Some(masks) = program.register_root_masks(index as u32) else {
+        return Vec::new();
+    };
+    function
+        .instructions()
+        .enumerate()
+        .filter(|(pc, instruction)| {
+            instruction.op() == Op::Call
+                && crate::compile::liveness::call_result_dead(*instruction, *pc, masks)
+        })
+        .map(|(pc, _)| pc as u32)
+        .collect()
 }
 
 #[test]
 fn derived_function_facts_round_trip_and_match_their_derivation() {
     let source = "function g() { return 1; }\nfunction f(x) { g(); const kept = g(); x(); return kept + x(); }\nf(() => 2);";
     let program = crate::Engine::specialize(source, "dead-call-results.js").unwrap();
-    let dead_calls = |program: &ResidualProgram, function: &Function, index: usize| -> Vec<u32> {
-        let Some(masks) = program.register_root_masks(index as u32) else {
-            return Vec::new();
-        };
-        function
-            .instructions()
-            .enumerate()
-            .filter(|(pc, instruction)| {
-                instruction.op() == Op::Call
-                    && crate::compile::liveness::call_result_dead(*instruction, *pc, masks)
-            })
-            .map(|(pc, _)| pc as u32)
-            .collect()
-    };
     let mut claimed = 0;
     for index in 0..program.function_count() {
-        claimed += dead_calls(&program, program.function(index), index).len();
+        claimed += dead_call_sites(&program, program.function(index), index).len();
     }
     assert!(claimed > 0, "the unused `g()` and `x()` results are dead");
     let decoded = residual_round_trip(&program, "dead-call-results").unwrap();
     for index in 0..program.function_count() {
         let (original, decoded_function) = (program.function(index), decoded.function(index));
         assert_eq!(
-            dead_calls(&program, original, index),
-            dead_calls(&decoded, decoded_function, index)
+            dead_call_sites(&program, original, index),
+            dead_call_sites(&decoded, decoded_function, index)
         );
         assert_eq!(
             program.entry_fill(original),

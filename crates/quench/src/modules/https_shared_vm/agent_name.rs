@@ -4,6 +4,7 @@
 use super::*;
 
 /// How a TLS option enters an agent's origin name (`Agent.prototype.getName`).
+#[derive(Clone, Copy)]
 enum NamePart {
     /// The value when truthy.
     Truthy,

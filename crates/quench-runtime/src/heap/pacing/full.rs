@@ -1,4 +1,33 @@
+//! What a full collection measures and what the next collection plans from it.
+
 use super::*;
+
+impl PacingState {
+    /// Smooths the resident bytes per allocation weight that the interval since the last full
+    /// collection cost, and keeps what this one left.
+    fn record_resident(&mut self, outcome: CollectionOutcome) {
+        if self.resident_after_full > 0 && outcome.since_previous_full > 0 {
+            let growth = outcome
+                .resident_at_start
+                .saturating_sub(self.resident_after_full);
+            let sample = growth.saturating_mul(RESIDENT_SCALE) / outcome.since_previous_full;
+            self.resident_per_weight = if self.resident_per_weight == 0 {
+                sample
+            } else {
+                (self.resident_per_weight + sample) >> 1
+            };
+        }
+        self.resident_after_full = outcome.resident_live;
+    }
+}
+
+/// What a minor collection would have kept: the previous live weight and this cycle's expected
+/// survivors.
+fn expected_live_weight(state: &PacingState, outcome: CollectionOutcome) -> usize {
+    let survivors = (outcome.allocated as u64 * u64::from(state.survival)
+        / u64::from(SURVIVAL_SCALE)) as usize;
+    outcome.previous_live_weight.saturating_add(survivors)
+}
 
 impl GenerationalPacing {
     /// Records what a full collection measured: the resident sample, the promoted garbage
@@ -8,26 +37,12 @@ impl GenerationalPacing {
         state: &mut PacingState,
         outcome: CollectionOutcome,
     ) {
-        if state.resident_after_full > 0 && outcome.since_previous_full > 0 {
-            let growth = outcome
-                .resident_at_start
-                .saturating_sub(state.resident_after_full);
-            let sample = growth.saturating_mul(RESIDENT_SCALE) / outcome.since_previous_full;
-            state.resident_per_weight = if state.resident_per_weight == 0 {
-                sample
-            } else {
-                (state.resident_per_weight + sample) >> 1
-            };
-        }
-        state.resident_after_full = outcome.resident_live;
-        // What a minor collection would have kept: the previous live weight and this
-        // cycle's expected survivors. A full collection pays when it reclaims old garbage
-        // beyond that. Past the survival limit the estimate measures nothing minor
+        state.record_resident(outcome);
+        // A full collection pays when it reclaims old garbage beyond what a minor collection
+        // would have kept. Past the survival limit the estimate measures nothing minor
         // collections could keep, and full collections are the only ones (`Regime`), so
         // the cap stays as set.
-        let survivors = (outcome.allocated as u64 * u64::from(state.survival)
-            / u64::from(SURVIVAL_SCALE)) as usize;
-        let expected = outcome.previous_live_weight.saturating_add(survivors);
+        let expected = expected_live_weight(state, outcome);
         let reclaimed = expected.saturating_sub(outcome.live_weight);
         let promoted_garbage = self.promoted_garbage_aging.numerator > 0
             && state.promoted_since_full > 0
@@ -38,21 +53,39 @@ impl GenerationalPacing {
         state.aging.after_full(promoted_garbage);
         state.promotions_die_old = promoted_garbage;
         state.promoted_since_full = 0;
-        state.steady = state.live_after_last_full != 0
-            && outcome.live
-                <= state
-                    .live_after_last_full
-                    .saturating_add(self.steady_live_growth.of(state.live_after_last_full));
+        state.steady = self.steady_after(state.live_after_last_full, outcome.live);
         state.live_after_last_full = outcome.live;
-        state.cap_backoff = if state.regime(self) == Regime::FullOnly
+        state.cap_backoff = self.cap_backoff_after(state, reclaimed, expected, aging_just_off);
+    }
+
+    /// Whether `live` is no more than the last full collection's `live_after_last_full` grown by
+    /// `steady_live_growth`: the live set has stopped growing.
+    fn steady_after(&self, live_after_last_full: usize, live: usize) -> bool {
+        live_after_last_full != 0
+            && live
+                <= live_after_last_full
+                    .saturating_add(self.steady_live_growth.of(live_after_last_full))
+    }
+
+    /// The allocation cap's back-off after a full collection that reclaimed `reclaimed` of
+    /// `expected`: unproductive ones double it, up to `maximum_cap_backoff`.
+    fn cap_backoff_after(
+        &self,
+        state: &PacingState,
+        reclaimed: usize,
+        expected: usize,
+        aging_just_off: bool,
+    ) -> u32 {
+        if state.regime(self) == Regime::FullOnly
             || reclaimed >= self.productive_full.of(expected)
             || aging_just_off
         {
             0
         } else {
             (state.cap_backoff + 1).min(self.maximum_cap_backoff)
-        };
+        }
     }
+
     /// Records what a minor collection measured: the promotions it made and the survival
     /// it observed, and whether aging turned off.
     pub(super) fn record_minor_collection(

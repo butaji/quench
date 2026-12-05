@@ -116,7 +116,7 @@ fn generation_params(
     c: &mut Context<'_>,
     normalized: &Normalized,
     algorithm: &mut KeyAlgorithm,
-) -> Result<Generation, RootedError> {
+) -> Result<Generation<'static>, RootedError> {
     let kind = normalized.algorithm;
     if kind.is_rsa() {
         return rsa_generation(c, normalized, algorithm);
@@ -136,7 +136,7 @@ fn rsa_generation(
     c: &mut Context<'_>,
     normalized: &Normalized,
     algorithm: &mut KeyAlgorithm,
-) -> Result<Generation, RootedError> {
+) -> Result<Generation<'static>, RootedError> {
     let modulus = number_member(c, normalized, "RsaHashedKeyGenParams", "modulusLength")? as u32;
     let exponent = bytes_member(c, normalized, "RsaHashedKeyGenParams", "publicExponent")?;
     let hash = hash_member(c, normalized, "RsaHashedKeyGenParams")?;

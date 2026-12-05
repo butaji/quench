@@ -99,7 +99,9 @@ pub(crate) fn attach(
             .borrow()
             .crypto
             .dead(|owner| c.host_weak_root_is_live(owner));
-        release_each(&shared, dead, |owner| c.release_host_weak_root(owner));
+        release_each(&shared, dead, |owner| {
+            c.release_host_weak_root(owner);
+        });
         let live = shared.borrow().crypto.live();
         shared.borrow_mut().crypto.live_after_sweep = live;
     }
@@ -176,6 +178,8 @@ impl crate::host::Teardown for State {
             .borrow()
             .crypto
             .dead(|owner| runtime.host_weak_root_is_live(owner));
-        release_each(&shared, dead, |owner| runtime.release_host_weak_root(owner));
+        release_each(&shared, dead, |owner| {
+            runtime.release_host_weak_root(owner);
+        });
     }
 }

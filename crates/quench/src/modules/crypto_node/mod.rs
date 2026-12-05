@@ -29,7 +29,7 @@ mod handles;
 pub(crate) use args::{
     accepts, binary_like, buffer_bytes, callback_argument, canonical_encoding, encode_output,
     integer_argument, is_any_buffer, is_view, object_argument, option, string_argument,
-    string_bytes, update_data, validate_encoding,
+    string_bytes, update_data,
 };
 pub(crate) use globals::{
     get_fips, get_random_values_getter, install_global, secure_heap_used, set_engine, set_fips,

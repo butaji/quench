@@ -160,7 +160,7 @@ fn checked_width(c: &mut Context<'_>, width: RootId) -> Result<usize, RootedErro
 /// The range text of `checkInt`'s `ERR_OUT_OF_RANGE`.
 fn integer_range(width: usize, signed: bool, big: bool) -> String {
     let suffix = if big { "n" } else { "" };
-    let bits = width * usize::from(u8::BITS);
+    let bits = width * u8::BITS as usize;
     if width > INT32_BYTES {
         if signed {
             format!(
@@ -178,7 +178,7 @@ fn integer_range(width: usize, signed: bool, big: bool) -> String {
 }
 
 fn integer_limits(width: usize, signed: bool) -> (i128, i128) {
-    let bits = (width * usize::from(u8::BITS)) as u32;
+    let bits = (width * u8::BITS as usize) as u32;
     if signed {
         (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1)
     } else {
@@ -190,7 +190,7 @@ fn read_bytes(bytes: &[u8], little: bool) -> u128 {
     let mut value = 0u128;
     if little {
         for (index, byte) in bytes.iter().enumerate() {
-            value |= u128::from(*byte) << (usize::from(u8::BITS) * index);
+            value |= u128::from(*byte) << (u8::BITS as usize * index);
         }
     } else {
         for byte in bytes {
@@ -203,7 +203,7 @@ fn read_bytes(bytes: &[u8], little: bool) -> u128 {
 fn write_bytes(bytes: &mut [u8], value: u128, little: bool) {
     let count = bytes.len();
     for index in 0..count {
-        let byte = (value >> (usize::from(u8::BITS) * index)) as u8;
+        let byte = (value >> (u8::BITS as usize * index)) as u8;
         if little {
             bytes[index] = byte
         } else {
@@ -238,7 +238,7 @@ pub(super) fn read_accessor(
     let offset = checked_offset(c, offset, width, length, spec.width != 0)?;
     let bytes = c.view_bytes_rooted(this).unwrap_or_default();
     let raw = read_bytes(&bytes[offset..offset + width], spec.little);
-    let bits = (width * usize::from(u8::BITS)) as u32;
+    let bits = (width * u8::BITS as usize) as u32;
     Ok(match spec.kind {
         Number::Unsigned => c.number(raw as f64),
         Number::Signed => {

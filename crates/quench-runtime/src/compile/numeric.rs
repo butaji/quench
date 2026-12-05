@@ -276,14 +276,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn binary_store_compaction_requires_a_dead_temporary() {
-        let code = vec![
-            Instr::new(Op::Binary, 2, 0, 1, 8),
-            Instr::new(Op::StoreLocal, 2, 0, 0, 3),
-            Instr::new(Op::Return, 0, 0, 0, 0),
-        ];
-        let make_function = || Function {
+    fn numeric_test_function(code: &[Instr]) -> Function {
+        Function {
             parent: None,
             name: None,
             inferred_name: None,
@@ -324,7 +318,7 @@ mod tests {
             binding_sites: vec![].into(),
             source_positions: Default::default(),
             environment_clones: vec![].into(),
-            code: code.clone(),
+            code: code.to_vec(),
             wide: vec![],
             registers: 3,
             dispatch: crate::bytecode::DispatchClass::Numeric,
@@ -338,146 +332,77 @@ mod tests {
             undefined_register: None,
             parameter_registers: None,
             initial_register: Default::default(),
-        };
-        let mut dead = make_function();
-        compact_binary_stores(
-            &mut dead,
-            &[crate::compile::liveness::RegisterSet::default(); 4],
-            NUMERIC_COMPACT_RULES,
-            TRIPLE_COMPACT_RULES,
-        );
+        }
+    }
+
+    fn compact_and_remove_nops(function: &mut Function, live: &[RegisterSet]) {
+        compact_binary_stores(function, live, NUMERIC_COMPACT_RULES, TRIPLE_COMPACT_RULES);
         crate::compile::rewrite::remove_nops(
-            &mut dead,
+            function,
             &mut None,
             &mut crate::compile::CompileScratch::default(),
         );
+    }
+
+    #[test]
+    fn binary_store_compaction_requires_a_dead_temporary() {
+        let code = [
+            Instr::new(Op::Binary, 2, 0, 1, 8),
+            Instr::new(Op::StoreLocal, 2, 0, 0, 3),
+            Instr::new(Op::Return, 0, 0, 0, 0),
+        ];
+        let mut dead = numeric_test_function(&code);
+        compact_and_remove_nops(&mut dead, &[RegisterSet::default(); 4]);
         assert_eq!(dead.code.len(), 2);
         assert_eq!(dead.code[0].a(), NUMERIC_LOCAL_TARGET | 3);
 
-        let mut live = make_function();
-        compact_binary_stores(
+        let mut live = numeric_test_function(&code);
+        compact_and_remove_nops(
             &mut live,
             &[
-                crate::compile::liveness::RegisterSet::default(),
-                crate::compile::liveness::RegisterSet::default(),
+                RegisterSet::default(),
+                RegisterSet::default(),
                 crate::compile::liveness::register_bit(2),
-                crate::compile::liveness::RegisterSet::default(),
+                RegisterSet::default(),
             ],
-            NUMERIC_COMPACT_RULES,
-            TRIPLE_COMPACT_RULES,
-        );
-        crate::compile::rewrite::remove_nops(
-            &mut live,
-            &mut None,
-            &mut crate::compile::CompileScratch::default(),
         );
         assert_eq!(live.code.len(), 3);
     }
 
     #[test]
     fn local_index_compaction_requires_both_temporaries_dead() {
-        let code = vec![
+        let code = [
             Instr::new(Op::LoadLocal, 0, 0, 0, 2),
             Instr::new(Op::LoadLocal, 1, 0, 0, 3),
             Instr::new(Op::GetIndex, 2, 0, 1, 0),
             Instr::new(Op::Return, 2, 0, 0, 0),
         ];
-        let make_function = || Function {
-            parent: None,
-            name: None,
-            inferred_name: None,
-            is_arrow: false,
-            self_binding_slot: None,
-            source_span: None,
-            params: 0,
-            length: 0,
-            parameter_end_pc: 0,
-            parameter_atoms: vec![].into(),
-            rare: None,
-            rest: false,
-            is_async: false,
-            is_generator: false,
-            is_class_constructor: false,
-            derived_constructor: false,
-            constant_fields: Default::default(),
-            super_home_atom: None,
-            constructible: true,
-            class_initializer: false,
-            parameter_eval_arguments_error: false,
-            unaliased_arguments: false,
-            rest_alias: false,
-            prototype_unobservable: false,
-            arguments_slot: None,
-            simple_parameters: true,
-            strict: false,
-            locals: 4,
-            local_atoms: vec![].into(),
-            environment_atoms: vec![].into(),
-            selective_capture_slots: None,
-            declared_functions: Default::default(),
-            declared_captures: Default::default(),
-            local_registers: Vec::new().into(),
-            inherited_with_scope: false,
-            lexical_atoms: vec![].into(),
-            name_bindings: Default::default(),
-            binding_sites: vec![].into(),
-            source_positions: Default::default(),
-            environment_clones: vec![].into(),
-            code: code.clone(),
-            wide: vec![],
-            registers: 3,
-            dispatch: crate::bytecode::DispatchClass::Numeric,
-            decoded: Default::default(),
-            plain_locals: Default::default(),
-            caches: Default::default(),
-            lazy_flags: Default::default(),
-            call_plan: Default::default(),
-            handlers: vec![].into(),
-            register_roots: Default::default(),
-            undefined_register: None,
-            parameter_registers: None,
-            initial_register: Default::default(),
-        };
-        let mut dead = make_function();
-        compact_binary_stores(
+        let mut dead = numeric_test_function(&code);
+        compact_and_remove_nops(
             &mut dead,
             &[
-                crate::compile::liveness::RegisterSet::default(),
-                crate::compile::liveness::RegisterSet::default(),
-                crate::compile::liveness::RegisterSet::default(),
+                RegisterSet::default(),
+                RegisterSet::default(),
+                RegisterSet::default(),
                 crate::compile::liveness::register_bit(2),
-                crate::compile::liveness::RegisterSet::default(),
+                RegisterSet::default(),
             ],
-            NUMERIC_COMPACT_RULES,
-            TRIPLE_COMPACT_RULES,
-        );
-        crate::compile::rewrite::remove_nops(
-            &mut dead,
-            &mut None,
-            &mut crate::compile::CompileScratch::default(),
         );
         assert_eq!(dead.code.len(), 2);
         assert_eq!(crate::bytecode::Operand(dead.code[0].b()).tag(), 3);
         assert_eq!(crate::bytecode::Operand(dead.code[0].c()).tag(), 3);
 
-        let mut live = make_function();
-        compact_binary_stores(
+        let mut live = numeric_test_function(&code);
+        compact_and_remove_nops(
             &mut live,
             &[
-                crate::compile::liveness::RegisterSet::default(),
-                crate::compile::liveness::RegisterSet::default(),
-                crate::compile::liveness::RegisterSet::default(),
+                RegisterSet::default(),
+                RegisterSet::default(),
+                RegisterSet::default(),
                 crate::compile::liveness::register_bit(0)
                     | crate::compile::liveness::register_bit(2),
-                crate::compile::liveness::RegisterSet::default(),
+                RegisterSet::default(),
             ],
-            NUMERIC_COMPACT_RULES,
-            TRIPLE_COMPACT_RULES,
-        );
-        crate::compile::rewrite::remove_nops(
-            &mut live,
-            &mut None,
-            &mut crate::compile::CompileScratch::default(),
         );
         assert_eq!(live.code.len(), 4);
     }

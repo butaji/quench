@@ -31,7 +31,7 @@ use crate::modules::buffer_codec;
 use crate::modules::host_members::{current, function, members};
 use crate::modules::js::{Context, Outcome, call_method, get, is_undefined, node_state, put};
 use crate::modules::util_shared_vm::{validate_boolean, validate_function, validate_number};
-use argument_types::assert_is_object;
+use argument_types::{assert_is_object, types_expectation};
 use connection::Connection;
 use faults::Fault;
 use intrinsics::{Class, Intrinsics, Slot};

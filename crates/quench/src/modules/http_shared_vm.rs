@@ -178,7 +178,8 @@ fn entry_member(c: &mut Context<'_>, member: Module, this: RootId, args: &[RootI
         Module::Get => client::get_request(c, args),
         Module::Request => client::request(c, args),
         Module::ReadStart => {
-            incoming::read_start(c, arg(c, args, 0))?;
+            let value = arg(c, args, 0);
+            incoming::read_start(c, value)?;
             Ok(c.undefined())
         }
         Module::ReadStop => {
@@ -189,7 +190,8 @@ fn entry_member(c: &mut Context<'_>, member: Module, this: RootId, args: &[RootI
             Ok(c.undefined())
         }
         Module::PreClose => {
-            server::pre_close(c, arg(c, args, 0))?;
+            let value = arg(c, args, 0);
+            server::pre_close(c, value)?;
             Ok(c.undefined())
         }
         _ => unreachable!("only the entry members route to entry_member"),
@@ -273,7 +275,8 @@ fn setting_member(c: &mut Context<'_>, member: Module, args: &[RootId]) -> Outco
         }
         Module::GlobalAgent => class(c, Class::GlobalAgent),
         Module::SetGlobalAgent => {
-            set_class(c, Class::GlobalAgent, arg(c, args, 0))?;
+            let value = arg(c, args, 0);
+            set_class(c, Class::GlobalAgent, value)?;
             Ok(c.undefined())
         }
         _ => unreachable!("only the settings members route to setting_member"),

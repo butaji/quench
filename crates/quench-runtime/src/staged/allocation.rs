@@ -194,12 +194,24 @@ mod tests {
         );
     }
 
+    /// Decodes `op` with destination register 3 and the operands `b`, `c` and `imm`.
+    fn decode_into_three(
+        op: Op,
+        b: Register,
+        c: Register,
+        imm: u32,
+    ) -> Option<(Register, Allocation)> {
+        Allocation::decode(WideInstruction::new(op, 3, b, c, imm), &[])
+    }
+
     #[test]
-    fn the_empty_object_pair_and_constant_array_decode_to_rows() {
-        let make = |op, b, c, imm| Allocation::decode(WideInstruction::new(op, 3, b, c, imm), &[]);
-        assert_eq!(make(Op::MakeObject, 0, 0, 0), Some((3, Allocation::Empty)));
+    fn the_empty_object_and_object_pair_decode_to_rows() {
         assert_eq!(
-            make(Op::MakeObject2, 1, 2, 5),
+            decode_into_three(Op::MakeObject, 0, 0, 0),
+            Some((3, Allocation::Empty))
+        );
+        assert_eq!(
+            decode_into_three(Op::MakeObject2, 1, 2, 5),
             Some((
                 3,
                 Allocation::ObjectPair {
@@ -209,8 +221,12 @@ mod tests {
                 }
             ))
         );
+    }
+
+    #[test]
+    fn constant_and_literal_arrays_regexps_and_concat_decode_to_rows() {
         assert_eq!(
-            make(Op::MakeConstArray, 2, 0, 5),
+            decode_into_three(Op::MakeConstArray, 2, 0, 5),
             Some((
                 3,
                 Allocation::ConstArray {
@@ -220,7 +236,7 @@ mod tests {
             ))
         );
         assert_eq!(
-            make(Op::MakeArray, 0, 0, 4),
+            decode_into_three(Op::MakeArray, 0, 0, 4),
             Some((
                 3,
                 Allocation::Array {
@@ -230,7 +246,7 @@ mod tests {
             ))
         );
         assert_eq!(
-            make(Op::CreateRegExpLiteral, 0, 0, 6),
+            decode_into_three(Op::CreateRegExpLiteral, 0, 0, 6),
             Some((
                 3,
                 Allocation::RegExp {
@@ -239,7 +255,7 @@ mod tests {
                 }
             ))
         );
-        let argument = make(
+        let argument = decode_into_three(
             Op::CreateRegExpLiteral,
             5 + crate::bytecode::OPTIONAL_REGISTER_BIAS,
             0,
@@ -257,25 +273,58 @@ mod tests {
             "field B names the call's callee"
         );
         assert!(matches!(
-            make(Op::StringConcat, 1, 1, 0),
+            decode_into_three(Op::StringConcat, 1, 1, 0),
             Some((3, Allocation::Concat { .. }))
         ));
-        assert!(make(Op::Jump, 0, 0, 0).is_none());
+        assert!(decode_into_three(Op::Jump, 0, 0, 0).is_none());
+    }
+
+    /// The `MakeArray` of `length` elements, whose definitions follow it.
+    fn array_literal(length: u32) -> WideInstruction {
+        WideInstruction::new(Op::MakeArray, 4, 0, 0, length)
+    }
+
+    /// The definition of element `index` of the array in register 4, holding `value`.
+    fn define_element(value: Register, index: u32) -> WideInstruction {
+        WideInstruction::new(Op::DefineArrayElement, value, 4, 0, index)
     }
 
     /// A `MakeArray` whose definitions follow it in order is the `ArrayOf` row over their
-    /// registers, which need not be contiguous; a missing, misordered or self-referencing
-    /// definition leaves the array of holes, and a literal past the window does too.
+    /// registers, which need not be contiguous.
     #[test]
     fn an_array_literal_decodes_to_its_element_registers() {
-        let make = |length| WideInstruction::new(Op::MakeArray, 4, 0, 0, length);
-        let define =
-            |value, index| WideInstruction::new(Op::DefineArrayElement, value, 4, 0, index);
-        let rows = [define(9, 0), define(2, 1), define(7, 2)];
-        let Some((4, Allocation::ArrayOf { elements })) = Allocation::decode(make(3), &rows) else {
+        let rows = [
+            define_element(9, 0),
+            define_element(2, 1),
+            define_element(7, 2),
+        ];
+        let Some((4, Allocation::ArrayOf { elements })) =
+            Allocation::decode(array_literal(3), &rows)
+        else {
             panic!("fused")
         };
         assert_eq!(elements.registers(), &[9, 2, 7]);
+        assert_eq!(
+            Allocation::decode(array_literal(0), &rows),
+            Some((
+                4,
+                Allocation::Array {
+                    length: 0,
+                    numbers: false
+                }
+            ))
+        );
+    }
+
+    /// A missing, misordered or self-referencing definition, or another array's, leaves the
+    /// array of holes.
+    #[test]
+    fn a_literal_with_a_definition_out_of_place_stays_an_array_of_holes() {
+        let rows = [
+            define_element(9, 0),
+            define_element(2, 1),
+            define_element(7, 2),
+        ];
         let holes = Some((
             4,
             Allocation::Array {
@@ -284,23 +333,23 @@ mod tests {
             },
         ));
         assert_eq!(
-            Allocation::decode(make(3), &rows[..2]),
+            Allocation::decode(array_literal(3), &rows[..2]),
             holes,
             "a definition is missing"
         );
         assert_eq!(
-            Allocation::decode(make(3), &[rows[1], rows[0], rows[2]]),
+            Allocation::decode(array_literal(3), &[rows[1], rows[0], rows[2]]),
             holes,
             "out of order"
         );
         assert_eq!(
-            Allocation::decode(make(3), &[rows[0], define(4, 1), rows[2]]),
+            Allocation::decode(array_literal(3), &[rows[0], define_element(4, 1), rows[2]]),
             holes,
             "the array is its own element"
         );
         assert_eq!(
             Allocation::decode(
-                make(3),
+                array_literal(3),
                 &[
                     rows[0],
                     WideInstruction::new(Op::DefineArrayElement, 2, 5, 0, 1),
@@ -310,21 +359,15 @@ mod tests {
             holes,
             "another array's definition"
         );
-        assert_eq!(
-            Allocation::decode(make(0), &rows),
-            Some((
-                4,
-                Allocation::Array {
-                    length: 0,
-                    numbers: false
-                }
-            ))
-        );
+    }
+
+    #[test]
+    fn a_literal_past_the_window_stays_an_array_of_holes() {
         let long: Vec<_> = (0..=crate::bytecode::ARRAY_LITERAL_WINDOW as u32)
-            .map(|index| define(index as u16 + 8, index))
+            .map(|index| define_element(index as u16 + 8, index))
             .collect();
         assert_eq!(
-            Allocation::decode(make(long.len() as u32), &long),
+            Allocation::decode(array_literal(long.len() as u32), &long),
             Some((
                 4,
                 Allocation::Array {

@@ -204,6 +204,56 @@ pub(crate) fn eval_context_source(
     format!("(class{heritage} {{\n{declarations}\n{method}() {{\n{source}\n}}\n}})")
 }
 
+/// The text an eval compiles and its source type: wrapped in its method (`eval_method_source`)
+/// where its context needs one, else as it is.
+fn eval_text_and_type<'s>(
+    source: &'s str,
+    inherited_strict: bool,
+    private_names: &[(String, String)],
+    context: &EvalContext,
+    ordinary_private_context: bool,
+) -> (std::borrow::Cow<'s, str>, SourceType) {
+    if context.home_atom.is_some() || ordinary_private_context {
+        let method = eval_method_source(
+            source,
+            inherited_strict,
+            private_names,
+            context.super_calls,
+            ordinary_private_context,
+        );
+        (std::borrow::Cow::Owned(method), SourceType::script())
+    } else {
+        let source_type = if context.in_function {
+            SourceType::cjs()
+        } else {
+            SourceType::script()
+        };
+        (std::borrow::Cow::Borrowed(source), source_type)
+    }
+}
+
+/// The span of an eval's body inside the method wrapper `wrapped` (`eval_text_and_type`).
+fn eval_body_span(
+    wrapped: &str,
+    raw_source_len: usize,
+    private_names: &[(String, String)],
+    super_calls: bool,
+    ordinary_private_context: bool,
+) -> Span {
+    let suffix = if ordinary_private_context {
+        "\n});\n}\n})"
+    } else if private_names.is_empty() && !super_calls {
+        "\n}})"
+    } else {
+        "\n}\n})"
+    };
+    let body_start = wrapped.len() - suffix.len() - raw_source_len - "{\n".len();
+    Span::new(
+        body_start as u32,
+        (body_start + "{\n".len() + raw_source_len + "\n}".len()) as u32,
+    )
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DiagnosticKind {
     Syntax,
@@ -425,48 +475,27 @@ impl Engine {
         provided_text: Option<crate::bytecode::SourceText>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         let normalized = early::normalize_hashbang(source);
-        let source = normalized.as_ref();
-        let method_source;
-        let raw_source_len = source.len();
+        let raw_source_len = normalized.len();
         let ordinary_private_context =
             context.home_atom.is_none() && context.in_function && !private_names.is_empty();
-        let (source, source_type) = if context.home_atom.is_some() || ordinary_private_context {
-            method_source = eval_method_source(
-                source,
-                inherited_strict,
+        let (text, source_type) = eval_text_and_type(
+            &normalized,
+            inherited_strict,
+            private_names,
+            &context,
+            ordinary_private_context,
+        );
+        let body_span = (context.home_atom.is_some() || ordinary_private_context).then(|| {
+            eval_body_span(
+                text.as_ref(),
+                raw_source_len,
                 private_names,
                 context.super_calls,
                 ordinary_private_context,
-            );
-            (method_source.as_str(), SourceType::script())
-        } else {
-            (
-                source,
-                if context.in_function {
-                    SourceType::cjs()
-                } else {
-                    SourceType::script()
-                },
             )
-        };
-        let body_span = if context.home_atom.is_some() || ordinary_private_context {
-            let suffix = if ordinary_private_context {
-                "\n});\n}\n})"
-            } else if private_names.is_empty() && !context.super_calls {
-                "\n}})"
-            } else {
-                "\n}\n})"
-            };
-            let body_start = source.len() - suffix.len() - raw_source_len - "{\n".len();
-            Some(Span::new(
-                body_start as u32,
-                (body_start + "{\n".len() + raw_source_len + "\n}".len()) as u32,
-            ))
-        } else {
-            None
-        };
+        });
         Self::specialize_with_mode_and_private_names(
-            source,
+            text.as_ref(),
             name,
             SpecializationMode::of(atom_prefix),
             atom_prefix,

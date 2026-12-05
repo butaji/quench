@@ -110,10 +110,10 @@ pub(super) fn build(c: &mut Context<'_>) -> Outcome {
     let holder = c.null_object_rooted()?;
     let slot = c.private_symbol_rooted(Some("state symbol"));
     put(c, holder, "stateSlot", slot)?;
-    let symbols = super::util_shared_vm::symbols_binding(c)?;
+    let symbols = crate::modules::util_shared_vm::symbols_binding(c)?;
     let owner = get(c, symbols, "owner_symbol")?;
     put(c, holder, "owner", owner)?;
-    let binding = super::udp_binding::binding(c)?;
+    let binding = crate::modules::udp_binding::binding(c)?;
     put(c, holder, "binding", binding)?;
     let emitter_api = node_state(c)
         .borrow()
@@ -134,8 +134,11 @@ pub(super) fn build(c: &mut Context<'_>) -> Outcome {
         crate::host::shared_vm::operation!("dgramAsyncDispose"),
         "[Symbol.asyncDispose]",
     )?;
-    let key =
-        super::fs_shared_vm::classes::well_known_symbol(c, "asyncDispose", "nodejs.asyncDispose")?;
+    let key = crate::modules::fs_shared_vm::classes::well_known_symbol(
+        c,
+        "asyncDispose",
+        "nodejs.asyncDispose",
+    )?;
     c.define_data_property_rooted(prototype, key, dispose, true, false, true)?;
     put(c, holder, "Socket", socket)?;
     Ok(holder)

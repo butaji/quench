@@ -35,6 +35,7 @@ pub(super) fn loose_equality(
     args: &[RootId],
 ) -> Result<(), RootedError> {
     let (actual, expected) = comparison_operands(c, args)?;
+    let message = arg(c, args, MESSAGE_ARG);
     let equal = c.equal_rooted(actual, expected)?
         || (is_not_a_number(c, actual) && is_not_a_number(c, expected));
     let expect_equal = call.assertion == Assertion::Equal;
@@ -47,7 +48,7 @@ pub(super) fn loose_equality(
         actual,
         expected,
         operator,
-        arg(c, args, MESSAGE_ARG),
+        message,
         call,
     )?)
 }
@@ -59,13 +60,14 @@ pub(super) fn strict_equality(
     args: &[RootId],
 ) -> Result<(), RootedError> {
     let (actual, expected) = comparison_operands(c, args)?;
+    let message = arg(c, args, MESSAGE_ARG);
     if c.same_value_rooted(actual, expected)? != (call.assertion == Assertion::StrictEqual) {
         return Err(fail_with(
             c,
             actual,
             expected,
             call.assertion.name(),
-            arg(c, args, MESSAGE_ARG),
+            message,
             call,
         )?);
     }
@@ -79,6 +81,7 @@ pub(super) fn deep_equality(
     args: &[RootId],
 ) -> Result<(), RootedError> {
     let (actual, expected) = comparison_operands(c, args)?;
+    let message = arg(c, args, MESSAGE_ARG);
     let mode = match call.assertion {
         Assertion::DeepStrictEqual | Assertion::NotDeepStrictEqual => Mode::Strict,
         Assertion::PartialDeepStrictEqual => Mode::Partial,
@@ -94,7 +97,7 @@ pub(super) fn deep_equality(
             actual,
             expected,
             call.assertion.name(),
-            arg(c, args, MESSAGE_ARG),
+            message,
             call,
         )?);
     }

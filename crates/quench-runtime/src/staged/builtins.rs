@@ -200,36 +200,46 @@ pub(crate) fn pop_last<S: Stage>(
         #[inline(always)]
         |stage| Some(stage.constant(Value::UNDEFINED.to_bits())),
         #[inline(always)]
-        |stage| {
-            let one = stage.constant(1);
-            let last = stage.sub(length, one);
-            let offset = stage.mul_imm(last, size_of::<Value>() as u64);
-            let address = stage.add(values, offset);
-            let value = stage.load_u64(Region::Elements.mutable(), address, 0);
-            let present = stage.ne_imm(value, Value::DELETED.to_bits());
-            stage.guard(present, miss)?;
-            let others = stage.load_u32(
-                Region::Elements.mutable(),
-                values,
-                crate::heap::OTHERS_FROM_VALUES,
-            );
-            let (added, removed) = (stage.constant(0), other(stage, value));
-            let others = recount(stage, others, added, removed);
-            stage.store_u32(
-                Region::Elements.mutable(),
-                values,
-                crate::heap::OTHERS_FROM_VALUES,
-                others,
-            );
-            stage.store_u32(
-                Region::Elements.mutable(),
-                values,
-                crate::heap::LENGTH_FROM_VALUES,
-                last,
-            );
-            Some(value)
-        },
+        |stage| pop_present(stage, values, length, miss),
     )
+}
+
+/// The pop of a non-empty dense backing: its last element is read (a hole misses), and the
+/// backing's others count and its length drop past it.
+#[inline(always)]
+fn pop_present<S: Stage>(
+    stage: &mut S,
+    values: S::Word,
+    length: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let one = stage.constant(1);
+    let last = stage.sub(length, one);
+    let offset = stage.mul_imm(last, size_of::<Value>() as u64);
+    let address = stage.add(values, offset);
+    let value = stage.load_u64(Region::Elements.mutable(), address, 0);
+    let present = stage.ne_imm(value, Value::DELETED.to_bits());
+    stage.guard(present, miss)?;
+    let others = stage.load_u32(
+        Region::Elements.mutable(),
+        values,
+        crate::heap::OTHERS_FROM_VALUES,
+    );
+    let (added, removed) = (stage.constant(0), other(stage, value));
+    let others = recount(stage, others, added, removed);
+    stage.store_u32(
+        Region::Elements.mutable(),
+        values,
+        crate::heap::OTHERS_FROM_VALUES,
+        others,
+    );
+    stage.store_u32(
+        Region::Elements.mutable(),
+        values,
+        crate::heap::LENGTH_FROM_VALUES,
+        last,
+    );
+    Some(value)
 }
 
 /// `pop()` of the dense array `backing` (`pop_last`), where its backing is resizable

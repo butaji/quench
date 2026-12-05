@@ -4,7 +4,7 @@
 //! body, leaving to the per-PC fallback where the body does not lower), and the three must agree
 //! on how it ended and what it printed.
 use super::*;
-use crate::compiled_tests::entries::started;
+use crate::compiled::tests::entries::started;
 use crate::native_program::NativeJsProgramOps1 as _;
 use crate::ext_traits::*;
 use quench_runtime::{Engine, ExecutionMode, ResidualProgram, test_host::TestHost};

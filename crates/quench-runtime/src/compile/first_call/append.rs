@@ -47,81 +47,128 @@ impl Engine {
         let header = program.functions.get(function as usize)?.header();
         let span = header.source_span?;
         let chunk = ChunkText::of(source, span, super::stub_is_method(&header))?;
-        let stubs = &program.first_call_scopes;
-        let outer = stubs
-            .binary_search_by_key(&function, |(stub, _)| *stub)
-            .ok()
-            .map(|at| (span.start, &stubs[at].1));
-        let checked = replay.checked_at_load(span.start);
-        let window = ChunkWindow {
-            source,
-            start: chunk.start,
-            function: span.start,
-            outer,
-            run: None,
-            checked,
-            program_declared: program.declared_types.as_deref(),
-            end: span.end,
-        };
+        let window = first_call_window(program, function, span, source, chunk.start, None);
         let allocator = lazy_bodies::sized_arena(&chunk.text);
-        let mut free_names = FreeNames::default();
-        let nested = replay.direct_stubs;
-        let mut admitted = crate::bytecode::DeclaredTypes {
-            type_names: window.saved_names(),
-            ..Default::default()
-        };
-        let mut parsed = parse_text(
+        let mut appended = parse_appended(
             &allocator,
             &window,
             &chunk,
             span.start,
-            nested.then_some(&mut free_names),
+            replay.direct_stubs,
             source.typescript,
-            &mut admitted,
         );
         let name = program.source_name.as_str();
         let method = super::stub_is_method(&header);
-        let mut prototype_unobservable = chunk_analysis(
-            &parsed,
+        let prototype_unobservable = chunk_analysis(
+            &appended.parsed,
             name,
-            nested.then_some((&chunk.text, usize::from(!header.is_arrow && !method))),
+            appended
+                .nested
+                .then_some((&chunk.text, usize::from(!header.is_arrow && !method))),
             window.checked(),
         )?;
         // What the chunk's admission declared, at the chunk's positions: an appended chunk has no room in
         // the program for it, so a chunk that declares compiles as a program of its own (`Vm::call_first_chunk`).
-        admitted.shift(chunk.start);
-        if admitted.has_declarations() {
+        appended.admitted.shift(chunk.start);
+        if appended.admitted.has_declarations() {
             return None;
         }
-        let declared = window.declared();
-        let mut compiler = window.compiler(
-            name,
-            SpecializationMode::of(atom_prefix),
+        compile_appended(
+            program,
+            &window,
+            &header,
+            method,
+            prototype_unobservable,
             atom_prefix,
-            &mut parsed.program,
-            Default::default(),
-            &mut Default::default(),
-            &mut prototype_unobservable,
-        );
-        compiler.declared_types = declared;
-        compiler.type_names = admitted.type_names.clone();
-        compiler.prototype_unobservable = prototype_unobservable;
-        compiler.source_comments = parsed
-            .program
-            .comments
-            .iter()
-            .map(|comment| comment.span)
-            .collect();
-        compiler.source_type = SourceType::script().with_typescript(source.typescript);
-        compiler.first_call.free_names = free_names;
-        compiler.first_call.nested_allowed = nested;
-        compiler.first_call.direct = nested;
-        compiler.follow(program, replay);
-        let base = program.table_lengths();
-        (compiler.compile_chunk(&parsed.program, &header, method)? == base.functions as u32)
-            .then_some(())?;
-        compiler.finish_chunk(base)
+            appended,
+        )
     }
+}
+
+/// A first-call chunk parsed to be appended: its parse, the free names it found for the stub's
+/// nested functions (`nested`), and the declarations its parse admitted.
+struct ParsedChunk<'a> {
+    parsed: oxc_parser::ParserReturn<'a>,
+    free_names: FreeNames,
+    nested: bool,
+    admitted: crate::bytecode::DeclaredTypes,
+}
+
+/// The chunk's text parsed for appending (`parse_text`), with its nested functions' free names
+/// collected where `nested`.
+fn parse_appended<'a>(
+    allocator: &'a oxc_allocator::Allocator,
+    window: &ChunkWindow<'_>,
+    chunk: &'a ChunkText<'_>,
+    function_start: u32,
+    nested: bool,
+    typescript: bool,
+) -> ParsedChunk<'a> {
+    let mut free_names = FreeNames::default();
+    let mut admitted = crate::bytecode::DeclaredTypes {
+        type_names: window.saved_names(),
+        ..Default::default()
+    };
+    let parsed = parse_text(
+        allocator,
+        window,
+        chunk,
+        function_start,
+        nested.then_some(&mut free_names),
+        typescript,
+        &mut admitted,
+    );
+    ParsedChunk {
+        parsed,
+        free_names,
+        nested,
+        admitted,
+    }
+}
+
+/// Compiles the parsed chunk `appended` into the tables of `program`, its function's `header`
+/// (a class method's when `method`) with its `prototype_unobservable` facts, or `None` when it
+/// compiles as a program of its own (`finish_chunk`).
+fn compile_appended(
+    program: &ResidualProgram,
+    window: &ChunkWindow<'_>,
+    header: &crate::bytecode::FunctionHeader,
+    method: bool,
+    mut prototype_unobservable: FxHashSet<u32>,
+    atom_prefix: &dyn AtomPrefix,
+    mut appended: ParsedChunk<'_>,
+) -> Option<ChunkDelta> {
+    let replay = program.replay.as_deref()?;
+    let name = program.source_name.as_str();
+    let declared = window.declared();
+    let mut compiler = window.compiler(
+        name,
+        SpecializationMode::of(atom_prefix),
+        atom_prefix,
+        &mut appended.parsed.program,
+        Default::default(),
+        &mut Default::default(),
+        &mut prototype_unobservable,
+    );
+    compiler.declared_types = declared;
+    compiler.type_names = appended.admitted.type_names.clone();
+    compiler.prototype_unobservable = prototype_unobservable;
+    compiler.source_comments = appended
+        .parsed
+        .program
+        .comments
+        .iter()
+        .map(|comment| comment.span)
+        .collect();
+    compiler.source_type = SourceType::script().with_typescript(window.source.typescript);
+    compiler.first_call.free_names = appended.free_names;
+    compiler.first_call.nested_allowed = appended.nested;
+    compiler.first_call.direct = appended.nested;
+    compiler.follow(program, replay);
+    let base = program.table_lengths();
+    (compiler.compile_chunk(&appended.parsed.program, header, method)? == base.functions as u32)
+        .then_some(())?;
+    compiler.finish_chunk(base)
 }
 
 /// The method, getter or setter a class method's first-call chunk text is, as the one

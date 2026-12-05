@@ -1,6 +1,5 @@
 //! Cipher, protocol version, Diffie-Hellman, session and ticket-key settings of a `SecureContext`.
 use super::*;
-use foreign_types::ForeignType;
 
 /// `SSL_CTRL_GET_TLSEXT_TICKET_KEYS` from OpenSSL's `ssl.h`.
 const SSL_CTRL_GET_TLSEXT_TICKET_KEYS: i32 = 58;

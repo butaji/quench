@@ -57,31 +57,7 @@ fn read_closure_reads(
     if input.u8()? == 0 {
         return Ok(None);
     }
-    let functions = input.list(|input| {
-        let parent = match input.option_u32()? {
-            Some(crate::bytecode::closure_reads::FunctionReads::NO_PARENT) => {
-                return Err("invalid residual closure reads parent".into());
-            }
-            parent => parent,
-        };
-        let is_arrow = input.u8()? != 0;
-        let reads = if input.u8()? != 0 {
-            Some(
-                input
-                    .list(|input| Ok((input.u32()?, input.u16()?)))?
-                    .into_boxed_slice(),
-            )
-        } else {
-            None
-        };
-        let named_slots = input.u16s()?.into_boxed_slice();
-        Ok(crate::bytecode::closure_reads::FunctionReads::new(
-            parent,
-            is_arrow,
-            reads,
-            named_slots,
-        ))
-    })?;
+    let functions = input.list(read_closure_function)?;
     if functions.iter().any(|function| {
         function
             .enclosing()
@@ -93,6 +69,35 @@ fn read_closure_reads(
         functions: functions.into_boxed_slice(),
         environment_elision: Default::default(),
     })))
+}
+
+/// One function's closure reads, as `write_closure_reads` wrote them.
+fn read_closure_function(
+    input: &mut BinaryReader<'_>,
+) -> Result<crate::bytecode::closure_reads::FunctionReads, String> {
+    let parent = match input.option_u32()? {
+        Some(crate::bytecode::closure_reads::FunctionReads::NO_PARENT) => {
+            return Err("invalid residual closure reads parent".into());
+        }
+        parent => parent,
+    };
+    let is_arrow = input.u8()? != 0;
+    let reads = if input.u8()? != 0 {
+        Some(
+            input
+                .list(|input| Ok((input.u32()?, input.u16()?)))?
+                .into_boxed_slice(),
+        )
+    } else {
+        None
+    };
+    let named_slots = input.u16s()?.into_boxed_slice();
+    Ok(crate::bytecode::closure_reads::FunctionReads::new(
+        parent,
+        is_arrow,
+        reads,
+        named_slots,
+    ))
 }
 
 /// The scopes of a program's nested first-call stubs (`ResidualProgram::first_call_scopes`):

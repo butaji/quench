@@ -25,7 +25,9 @@ impl<T> Endpoint<T> {
         if self.socket.is_some() {
             return Err(io::Error::from_raw_os_error(libc::EBUSY));
         }
-        if super::fd_handle_type::guess(fd.as_raw_fd()) != super::fd_handle_type::Kind::Udp {
+        if crate::modules::fd_handle_type::guess(fd.as_raw_fd())
+            != crate::modules::fd_handle_type::Kind::Udp
+        {
             return Err(io::Error::from_raw_os_error(libc::EINVAL));
         }
         let socket = UdpSocket::from(fd);

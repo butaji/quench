@@ -5,7 +5,7 @@ use super::*;
 
 impl Connection {
     /// Read `bytes` from the peer.
-    pub(super) fn receive(&mut self, bytes: &[u8]) {
+    pub(in crate::modules::http2_shared_vm) fn receive(&mut self, bytes: &[u8]) {
         if self.terminated {
             return;
         }
@@ -44,7 +44,7 @@ impl Connection {
     }
 
     /// Whether `id` names a stream the peer may still open or that we opened and closed.
-    pub(super) fn idle(&self, id: u32) -> bool {
+    pub(in crate::modules::http2_shared_vm) fn idle(&self, id: u32) -> bool {
         if initiator(id) != self.role {
             id > self.last_peer_stream
         } else {

@@ -93,7 +93,7 @@ fn connected_arguments(
         callback = offset;
     }
     if c.truthy_rooted(port)? || c.truthy_rooted(address)? {
-        return Err(super::node_errors_shared_vm::throw_coded_error(
+        return Err(crate::modules::node_errors_shared_vm::throw_coded_error(
             c,
             crate::modules::codes::SOCKET_DGRAM_IS_CONNECTED,
             "Already connected",
@@ -105,12 +105,14 @@ fn connected_arguments(
 /// The buffers of a `send` argument, or ERR_INVALID_ARG_TYPE for a value that is not bytes.
 fn datagram_buffers(c: &mut Context<'_>, buffer: RootId) -> Result<Vec<RootId>, RootedError> {
     let Some(list) = buffer_list(c, buffer)? else {
-        return Err(super::util_shared_vm::argument_type_error_with_expected(
-            c,
-            buffer,
-            "buffer list arguments",
-            BUFFER_TYPES,
-        )?);
+        return Err(
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                buffer,
+                "buffer list arguments",
+                BUFFER_TYPES,
+            )?,
+        );
     };
     Ok(list)
 }
@@ -136,7 +138,7 @@ fn destination(
         callback = address;
         address = c.undefined();
     } else if !is_nullish(c, address) && c.string_text(address)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(
+        return Err(crate::modules::util_shared_vm::argument_type_error(
             c, address, "address", "string",
         )?);
     }
@@ -159,13 +161,13 @@ pub(crate) fn send_to(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
     let [_, offset, length, port, address] = args_of(c, args);
     for (value, name) in [(offset, "offset"), (length, "length"), (port, "port")] {
         if number_option(c, value).is_none() {
-            return Err(super::util_shared_vm::argument_type_error(
+            return Err(crate::modules::util_shared_vm::argument_type_error(
                 c, value, name, "number",
             )?);
         }
     }
     if c.string_text(address)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(
+        return Err(crate::modules::util_shared_vm::argument_type_error(
             c, address, "address", "string",
         )?);
     }

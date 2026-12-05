@@ -29,77 +29,88 @@ const SAMPLE_OPERANDS: [(u16, u16, u16); 3] = [(1, 2, 3), (0, 1, 0), (1, 0, 0)];
 type Row = Operation<u64, ()>;
 type Is = fn(&Row) -> bool;
 
+/// The pinned aliases: each name, its opcode test and the operations its opcodes must decode to.
+const ALIASES: [(&str, fn(Op) -> bool, Is); ALIAS_CASES] = [
+    ("wasm_branch_table", super::wasm_branch_table, |o| {
+        matches!(o, Operation::BranchTable(_))
+    }),
+    ("wasm_simd", super::wasm_simd, |o| {
+        matches!(o, Operation::WasmVector(VectorOperation::Operator { .. }))
+    }),
+    ("wasm_simd_shuffle", super::wasm_simd_shuffle, |o| {
+        matches!(o, Operation::WasmVector(VectorOperation::Shuffle { .. }))
+    }),
+    ("wasm_memory_address", super::wasm_memory_address, |o| {
+        matches!(
+            o,
+            Operation::WasmAccess(WasmAccessOperation::EffectiveAddress { .. })
+        )
+    }),
+    ("wasm_memory_load", super::wasm_memory_load, |o| {
+        matches!(
+            o,
+            Operation::WasmAccess(WasmAccessOperation::GenericLoad { .. })
+        )
+    }),
+    ("wasm_memory_store", super::wasm_memory_store, |o| {
+        matches!(
+            o,
+            Operation::WasmAccess(WasmAccessOperation::GenericStore { .. })
+        )
+    }),
+    ("wasm_f64_unary", super::wasm_f64_unary, |o| {
+        matches!(o, Operation::WasmFloat(WasmFloatOperation::Unary { .. }))
+    }),
+    ("wasm_instance_binding", super::wasm_instance_binding, |o| {
+        matches!(
+            o,
+            Operation::WasmState(WasmStateOperation::InstanceBinding { .. })
+        )
+    }),
+    ("wasm_fill_registers", super::wasm_fill_registers, |o| {
+        matches!(o, Operation::WasmState(WasmStateOperation::Fill { .. }))
+    }),
+    (
+        "wasm_array_new_defaulted",
+        super::wasm_array_new_defaulted,
+        |_| true,
+    ),
+    ("wasm_array_new_fixed", super::wasm_array_new_fixed, |_| {
+        true
+    }),
+];
+
+/// The decode contexts each operand triple is sampled under: no constants, the undefined table,
+/// and the offset table.
+fn sample_contexts<'a>(
+    constants: &'a [Constant],
+    offsets: &'a [Constant],
+) -> [DecodeContext<'a>; 3] {
+    [
+        DecodeContext::EMPTY,
+        DecodeContext {
+            constants,
+            constant_at: None,
+            method_sites: &[],
+        },
+        DecodeContext {
+            constants: offsets,
+            constant_at: None,
+            method_sites: &[],
+        },
+    ]
+}
+
 /// The names of the pinned aliases, in order, and every way one fails its pin.
 #[doc(hidden)]
 // HAND-WRITTEN [Operation BranchTable; Operation WasmAccess; Operation WasmFloat; Operation WasmState; Operation WasmVector; dispatches per opcode or row]
 // Why: maps each wasm operation to its alias check by hand, deciding which operations each alias pins.
 // Delete by: the staged rows for the wasm operations should carry their alias pins, so this table of matches becomes a row query.
 pub fn crate_alias_failures() -> (Vec<&'static str>, Vec<String>) {
-    let aliases: [(&str, fn(Op) -> bool, Is); ALIAS_CASES] = [
-        ("wasm_branch_table", super::wasm_branch_table, |o| {
-            matches!(o, Operation::BranchTable(_))
-        }),
-        ("wasm_simd", super::wasm_simd, |o| {
-            matches!(o, Operation::WasmVector(VectorOperation::Operator { .. }))
-        }),
-        ("wasm_simd_shuffle", super::wasm_simd_shuffle, |o| {
-            matches!(o, Operation::WasmVector(VectorOperation::Shuffle { .. }))
-        }),
-        ("wasm_memory_address", super::wasm_memory_address, |o| {
-            matches!(
-                o,
-                Operation::WasmAccess(WasmAccessOperation::EffectiveAddress { .. })
-            )
-        }),
-        ("wasm_memory_load", super::wasm_memory_load, |o| {
-            matches!(
-                o,
-                Operation::WasmAccess(WasmAccessOperation::GenericLoad { .. })
-            )
-        }),
-        ("wasm_memory_store", super::wasm_memory_store, |o| {
-            matches!(
-                o,
-                Operation::WasmAccess(WasmAccessOperation::GenericStore { .. })
-            )
-        }),
-        ("wasm_f64_unary", super::wasm_f64_unary, |o| {
-            matches!(o, Operation::WasmFloat(WasmFloatOperation::Unary { .. }))
-        }),
-        ("wasm_instance_binding", super::wasm_instance_binding, |o| {
-            matches!(
-                o,
-                Operation::WasmState(WasmStateOperation::InstanceBinding { .. })
-            )
-        }),
-        ("wasm_fill_registers", super::wasm_fill_registers, |o| {
-            matches!(o, Operation::WasmState(WasmStateOperation::Fill { .. }))
-        }),
-        (
-            "wasm_array_new_defaulted",
-            super::wasm_array_new_defaulted,
-            |_| true,
-        ),
-        ("wasm_array_new_fixed", super::wasm_array_new_fixed, |_| {
-            true
-        }),
-    ];
     let constants = [Constant::untyped(crate::Value::UNDEFINED); DECODE_CONTEXT_SLOTS];
     // A generic access's offset is a raw 64-bit constant: a double's bits, which no tag claims.
     let offsets = [Constant::untyped(crate::Value::number(SAMPLE_OFFSET)); DECODE_CONTEXT_SLOTS];
-    let contexts = [
-        DecodeContext::EMPTY,
-        DecodeContext {
-            constants: &constants,
-            constant_at: None,
-            method_sites: &[],
-        },
-        DecodeContext {
-            constants: &offsets,
-            constant_at: None,
-            method_sites: &[],
-        },
-    ];
+    let contexts = sample_contexts(&constants, &offsets);
     let decodes = |op: Op, is: Is| {
         (0..IMMEDIATE_SAMPLES).any(|imm| {
             SAMPLE_OPERANDS.iter().any(|&(a, b, c)| {
@@ -112,7 +123,7 @@ pub fn crate_alias_failures() -> (Vec<&'static str>, Vec<String>) {
         })
     };
     let mut failures = Vec::new();
-    for &(name, alias, is) in &aliases {
+    for &(name, alias, is) in &ALIASES {
         let ops: Vec<Op> = (0..Op::COUNT)
             .map(|index| Op::from_index(index).unwrap())
             .filter(|&op| alias(op))
@@ -128,5 +139,5 @@ pub fn crate_alias_failures() -> (Vec<&'static str>, Vec<String>) {
             _ => failures.push(format!("{name}: true for {} opcodes, not one", ops.len())),
         }
     }
-    (aliases.iter().map(|(name, ..)| *name).collect(), failures)
+    (ALIASES.iter().map(|(name, ..)| *name).collect(), failures)
 }

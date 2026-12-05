@@ -33,7 +33,7 @@ fn write(c: &mut Context<'_>, text: &str) -> Result<(), RootedError> {
     if text.is_empty() {
         return Ok(());
     }
-    let process = super::super::process(c)?;
+    let process = super::super::exports::process(c)?;
     let stdout = get(c, process, "stdout")?;
     let write = get(c, stdout, "write")?;
     let text = c.string_rooted(text);
@@ -82,7 +82,7 @@ pub(super) fn summarize(c: &mut Context<'_>) -> Result<(), RootedError> {
     });
     write(c, &text)?;
     if !success {
-        let process = super::super::process(c)?;
+        let process = super::super::exports::process(c)?;
         let code = c.number(FAILURE_EXIT_CODE);
         let key = c.string_rooted("exitCode");
         c.set_property_rooted(process, key, code, process)?;

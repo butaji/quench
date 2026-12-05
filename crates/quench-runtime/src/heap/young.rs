@@ -134,28 +134,53 @@ impl YoungSlots {
                 age.ages(),
             );
             sweep.add(*young, &fates);
-            if age.ages() {
-                promoted_cells.extend(
-                    word_members(word, fates.promoted).map(|index| Value::heap(index as u32)),
-                );
-            }
+            Self::promote_word(age, word, fates.promoted, promoted_cells);
             let now_aged = (was_aged & !*young) | fates.stays;
             if now_aged != was_aged {
                 aged.resize(aged.len().max(marks.len()), 0);
                 aged[word] = now_aged;
             }
-            if fates.stays != 0 {
-                marks[word].fetch_and(!fates.stays, Ordering::Relaxed);
-            }
-            *young = fates.stays;
-            let freed = word_members(word, fates.dead)
-                .filter(|&index| release(index))
-                .fold(0, |bits, index| bits | 1_u64 << (index % WORD_BITS));
-            if freed != 0 {
-                free(word, freed);
-            }
+            Self::keep_survivors(young, &marks[word], fates.stays);
+            Self::release_dead_word(word, fates.dead, &mut release, &mut free);
         }
         sweep
+    }
+
+    /// Lists the promoted slots of one word when `age` ages them.
+    fn promote_word(
+        age: PromotionAge,
+        word: usize,
+        promoted: u64,
+        promoted_cells: &mut Vec<Value>,
+    ) {
+        if age.ages() {
+            promoted_cells
+                .extend(word_members(word, promoted).map(|index| Value::heap(index as u32)));
+        }
+    }
+
+    /// Keeps the survivors of one word young, clearing their marks for the next collection.
+    fn keep_survivors(young: &mut u64, mark: &AtomicU64, stays: u64) {
+        if stays != 0 {
+            mark.fetch_and(!stays, Ordering::Relaxed);
+        }
+        *young = stays;
+    }
+
+    /// Releases the dead slots of one word: each the caller's `release` accepts is listed in
+    /// the freed bits that `free` receives for the word.
+    fn release_dead_word(
+        word: usize,
+        dead: u64,
+        release: &mut impl FnMut(usize) -> bool,
+        free: &mut impl FnMut(usize, u64),
+    ) {
+        let freed = word_members(word, dead)
+            .filter(|&index| release(index))
+            .fold(0, |bits, index| bits | 1_u64 << (index % WORD_BITS));
+        if freed != 0 {
+            free(word, freed);
+        }
     }
 }
 

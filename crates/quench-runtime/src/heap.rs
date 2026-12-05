@@ -3509,104 +3509,144 @@ impl Heap {
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
         if let Some(record_id) = value.direct_object_index() {
-            if !self.object_records.mark(record_id) {
-                return;
-            }
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[CellKind::Object as usize] += 1;
-            }
-            if self.rc_marking && self.object_records.is_aged(record_id) {
-                self.push_aged_object_children(value, record_id, ctx.work, ctx.trace_kind);
-            } else {
-                // SAFETY: the direct handle is live and its mark bit was newly set.
-                let object = unsafe { self.object_records.get_live(record_id) };
-                Self::object_children(
-                    value,
-                    object,
-                    &self.properties,
-                    ctx.work,
-                    ctx.object_roots,
-                    ctx.trace_kind,
-                    &mut ctx.last_proto,
-                );
-            }
-            self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+            self.mark_direct_object(value, record_id, ctx);
         } else if let Some(record_id) = value.direct_array_index() {
-            if !self.array_records.mark(record_id) {
-                return;
-            }
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[CellKind::Array as usize] += 1;
-            }
-            if self.rc_marking && self.array_records.is_aged(record_id) {
-                self.push_aged_array_children(value, record_id, ctx.work, ctx.trace_kind);
-            } else {
-                // SAFETY: a direct Array Value names an initialized record.
-                let array = unsafe { self.array_records.get_live(record_id) };
-                let string_records = &mut self.string_records;
-                Self::array_children(
-                    value,
-                    array,
-                    &self.properties,
-                    |string| string_parts::mark_flat(string_records, string),
-                    ctx.work,
-                    ctx.object_roots,
-                    ctx.trace_kind,
-                    &mut ctx.last_proto,
-                );
-            }
-            if let Some(arrays) = self.sparse_arrays.as_ref()
-                && let Some(elements) = arrays.get(&value)
-            {
-                ctx.work.extend(elements.values.values().copied());
-            }
-            self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+            self.mark_direct_array(value, record_id, ctx);
         } else if let Some(record_id) = value.direct_function_index() {
-            if !self.function_records.mark(record_id) {
-                return;
-            }
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[CellKind::Function as usize] += 1;
-            }
-            // SAFETY: a direct function Value names an initialized record.
-            let function = unsafe { self.function_records.get_live(record_id) };
-            Self::function_children(
+            self.mark_direct_function(value, record_id, ctx);
+        } else if let Some(record_id) = value.direct_string_index() {
+            self.mark_direct_string(record_id, ctx.work);
+        } else {
+            self.mark_rare_value(value, ctx);
+        }
+    }
+
+    /// The visit of a direct object (`mark_value`): a newly marked object pushes its children,
+    /// or, under the reference-counting mark, its aged ones; then its ephemerons are notified.
+    #[inline]
+    fn mark_direct_object<R>(&mut self, value: Value, record_id: u32, ctx: &mut MarkCtx<'_, '_, R>)
+    where
+        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+    {
+        if !self.object_records.mark(record_id) {
+            return;
+        }
+        #[cfg(feature = "profile-aggregate")]
+        {
+            self.gc_profile.marked += 1;
+            self.gc_profile.marked_kinds[CellKind::Object as usize] += 1;
+        }
+        if self.rc_marking && self.object_records.is_aged(record_id) {
+            self.push_aged_object_children(value, record_id, ctx.work, ctx.trace_kind);
+        } else {
+            // SAFETY: the direct handle is live and its mark bit was newly set.
+            let object = unsafe { self.object_records.get_live(record_id) };
+            Self::object_children(
                 value,
-                function,
+                object,
                 &self.properties,
                 ctx.work,
                 ctx.object_roots,
                 ctx.trace_kind,
                 &mut ctx.last_proto,
             );
-            ctx.environments
-                .closure(function.env, &function.kind, ctx.work);
-            self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
-        } else if let Some(record_id) = value.direct_string_index() {
-            if let Some(local) = small_strings::small_string_local(record_id) {
-                self.mark_small_string(local, ctx.work);
-                return;
-            }
-            // A string holds no edges but its parts': marking it and tracing them is the visit.
-            if self.string_records.mark(record_id) {
-                string_parts::trace_parts(&mut self.string_records, record_id, ctx.work);
-                if self.rc_marking && self.string_records.is_aged(record_id) {
-                    self.count_flat_string_parts(record_id);
-                }
-                #[cfg(feature = "profile-aggregate")]
-                {
-                    self.gc_profile.marked += 1;
-                    self.gc_profile.marked_kinds[CellKind::String as usize] += 1;
-                }
-            }
+        }
+        self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+    }
+
+    /// The visit of a direct array (`mark_value`): its children (or its aged ones), its sparse
+    /// entries, then its ephemerons.
+    #[inline]
+    fn mark_direct_array<R>(&mut self, value: Value, record_id: u32, ctx: &mut MarkCtx<'_, '_, R>)
+    where
+        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+    {
+        if !self.array_records.mark(record_id) {
+            return;
+        }
+        #[cfg(feature = "profile-aggregate")]
+        {
+            self.gc_profile.marked += 1;
+            self.gc_profile.marked_kinds[CellKind::Array as usize] += 1;
+        }
+        if self.rc_marking && self.array_records.is_aged(record_id) {
+            self.push_aged_array_children(value, record_id, ctx.work, ctx.trace_kind);
         } else {
-            self.mark_rare_value(value, ctx);
+            // SAFETY: a direct Array Value names an initialized record.
+            let array = unsafe { self.array_records.get_live(record_id) };
+            let string_records = &mut self.string_records;
+            Self::array_children(
+                value,
+                array,
+                &self.properties,
+                |string| string_parts::mark_flat(string_records, string),
+                ctx.work,
+                ctx.object_roots,
+                ctx.trace_kind,
+                &mut ctx.last_proto,
+            );
+        }
+        if let Some(arrays) = self.sparse_arrays.as_ref()
+            && let Some(elements) = arrays.get(&value)
+        {
+            ctx.work.extend(elements.values.values().copied());
+        }
+        self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+    }
+
+    /// The visit of a direct function (`mark_value`): its children, its closure environment,
+    /// then its ephemerons.
+    #[inline]
+    fn mark_direct_function<R>(
+        &mut self,
+        value: Value,
+        record_id: u32,
+        ctx: &mut MarkCtx<'_, '_, R>,
+    ) where
+        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+    {
+        if !self.function_records.mark(record_id) {
+            return;
+        }
+        #[cfg(feature = "profile-aggregate")]
+        {
+            self.gc_profile.marked += 1;
+            self.gc_profile.marked_kinds[CellKind::Function as usize] += 1;
+        }
+        // SAFETY: a direct function Value names an initialized record.
+        let function = unsafe { self.function_records.get_live(record_id) };
+        Self::function_children(
+            value,
+            function,
+            &self.properties,
+            ctx.work,
+            ctx.object_roots,
+            ctx.trace_kind,
+            &mut ctx.last_proto,
+        );
+        ctx.environments
+            .closure(function.env, &function.kind, ctx.work);
+        self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+    }
+
+    /// The visit of a direct string (`mark_value`): a small string marks its local record; any
+    /// other string holds no edges but its parts', so marking it and tracing them is the visit.
+    #[inline]
+    fn mark_direct_string(&mut self, record_id: u32, work: &mut Vec<Value>) {
+        if let Some(local) = small_strings::small_string_local(record_id) {
+            self.mark_small_string(local, work);
+            return;
+        }
+        if self.string_records.mark(record_id) {
+            string_parts::trace_parts(&mut self.string_records, record_id, work);
+            if self.rc_marking && self.string_records.is_aged(record_id) {
+                self.count_flat_string_parts(record_id);
+            }
+            #[cfg(feature = "profile-aggregate")]
+            {
+                self.gc_profile.marked += 1;
+                self.gc_profile.marked_kinds[CellKind::String as usize] += 1;
+            }
         }
     }
 
@@ -4630,13 +4670,10 @@ impl Heap {
         }
         let stored = store_exact_slot(data, properties, slot, value, layout);
         self.settle_widened();
-        if !stored {
-            return false;
-        }
-        if value.heap_index().is_some() {
+        if stored && value.heap_index().is_some() {
             self.remember(index);
         }
-        true
+        stored
     }
 
     /// Appends `value` as the next property of `object`, which moves to `shape`, whose
@@ -4813,9 +4850,8 @@ impl Heap {
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {
-        // The common object: inline values, no extras. Its prototype is tested by link first,
-        // and its values by narrow code, before anything is decoded. One loop takes either
-        // kind of inline values, so `mark_leaf` stays inlined at a single site.
+        // The common object: inline values, no extras, tested by link and narrow code before any
+        // decoding. One loop takes either kind of inline values, so `mark_leaf` is inlined once.
         let inline = if let Some((link, narrows)) = object.plain_inline_trace() {
             if last_proto.first_link(link) {
                 Self::push_fresh_prototype(last_proto, link.prototype(), work);
@@ -4829,15 +4865,7 @@ impl Heap {
                 }
             }))
         } else {
-            Self::push_fresh_prototype(last_proto, object.proto(), work);
-            object_roots(
-                trace_kind,
-                owner,
-                object.shape(),
-                object.was_used_as_prototype(),
-                work,
-            );
-            object.visit_extras_roots(|value| work.push(value));
+            Self::push_extras_roots(owner, object, work, object_roots, trace_kind, last_proto);
             object.inline_properties()
         };
         if let Some(values) = inline {
@@ -4845,6 +4873,27 @@ impl Heap {
         } else {
             properties.append_heap_references(object.properties(), work);
         }
+    }
+
+    /// The roots of an object the inline walk does not take: its prototype, its shape roots and
+    /// the values its extras hold (`object_children_marking`'s extras branch).
+    fn push_extras_roots(
+        owner: Value,
+        object: &Object,
+        work: &mut Vec<Value>,
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        trace_kind: GcTraceKind,
+        last_proto: &mut PushedProtos,
+    ) {
+        Self::push_fresh_prototype(last_proto, object.proto(), work);
+        object_roots(
+            trace_kind,
+            owner,
+            object.shape(),
+            object.was_used_as_prototype(),
+            work,
+        );
+        object.visit_extras_roots(|value| work.push(value));
     }
 
     /// Pushes a prototype the walk did not push last (`PushedProtos::first_push`), when it is a heap value.
@@ -5082,16 +5131,27 @@ fn append_property(
             widen_inline_storage(data, properties, shape, slot + 1, slot, value);
         }
     } else {
-        debug_assert_eq!(slot, INLINE_PROPERTY_COUNT);
-        // One arena range sized for the grown shape, not one for the inline values that the
-        // add then outgrows at once.
-        let inline = data.inline_properties().expect("inline storage");
-        let mut grown = [value; INLINE_PROPERTY_COUNT + 1];
-        grown[..INLINE_PROPERTY_COUNT].copy_from_slice(&inline);
-        let moved = properties.with_values(shape, &grown);
-        data.replace_property_storage(moved, [Value::UNDEFINED; INLINE_PROPERTY_COUNT], properties);
+        outgrow_inline_storage(data, properties, slot, shape, value);
     }
     data.set_shape(shape, properties);
+}
+
+/// The add that outgrows the inline values (`append_property` at `INLINE_PROPERTY_COUNT`): one
+/// arena range sized for the grown shape, not one for the inline values that the add then
+/// outgrows at once.
+fn outgrow_inline_storage(
+    data: &mut Object,
+    properties: &mut ValueArena,
+    slot: usize,
+    shape: u32,
+    value: Value,
+) {
+    debug_assert_eq!(slot, INLINE_PROPERTY_COUNT);
+    let inline = data.inline_properties().expect("inline storage");
+    let mut grown = [value; INLINE_PROPERTY_COUNT + 1];
+    grown[..INLINE_PROPERTY_COUNT].copy_from_slice(&inline);
+    let moved = properties.with_values(shape, &grown);
+    data.replace_property_storage(moved, [Value::UNDEFINED; INLINE_PROPERTY_COUNT], properties);
 }
 
 /// Join an initialized object's contents at publication or a new live-heap census.
@@ -5379,27 +5439,9 @@ impl Heap {
     #[cold]
     #[inline(never)]
     fn trace_storage_census(&self) {
-        let StorageCensus {
-            own,
-            elements,
-            maps,
-            sets,
-            environments,
-            runs_narrow,
-            reasons,
-            objects,
-            arrays,
-            functions,
-            cells,
-            map_bytes,
-        } = self.census_containers();
+        let census = self.census_containers();
         let (strings, string_bytes) = self.census_strings();
-        let kinds = self.census_cell_kinds();
-        let kinds = kinds
-            .iter()
-            .map(|(kind, (count, bytes))| format!("{kind}:{count}/{}KB", bytes / 1024))
-            .collect::<Vec<_>>()
-            .join(",");
+        let kinds = self.census_kinds_text();
         eprintln!(
             "storage census strings={strings} string_bytes={}KB slot_bytes={} cells[{kinds}]",
             string_bytes / 1024,
@@ -5407,27 +5449,46 @@ impl Heap {
         );
         eprintln!(
             "storage census reasons: wide={:?} eligible={:?} same_class={:?}",
-            reasons[0], reasons[1], reasons[2]
+            census.reasons[0], census.reasons[1], census.reasons[2]
         );
+        self.print_census_records(&census);
+    }
+
+    /// The live cells per kind as `kind:count/KB` entries, joined by commas.
+    fn census_kinds_text(&self) -> String {
+        self.census_cell_kinds()
+            .iter()
+            .map(|(kind, (count, bytes))| format!("{kind}:{count}/{}KB", bytes / 1024))
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
+    /// The record counts, arena words and container tallies of `trace_storage_census`.
+    fn print_census_records(&self, census: &StorageCensus) {
         let rss_kb = std::fs::read_to_string("/proc/self/statm")
             .ok()
             .and_then(|statm| statm.split_whitespace().nth(1)?.parse::<usize>().ok())
             .map_or(0, |pages| pages * RSS_PAGE_KB);
-        let total = own.narrow_savings()
-            + elements.narrow_savings()
-            + maps.narrow_savings()
-            + sets.narrow_savings();
+        let total = census.own.narrow_savings()
+            + census.elements.narrow_savings()
+            + census.maps.narrow_savings()
+            + census.sets.narrow_savings();
         eprintln!(
             "storage census: rss_kb={rss_kb} records objects={objects} arrays={arrays} functions={functions} cells={cells} arena_words={} {} narrow_runs={runs_narrow} {} {} {} envs={}/{}c map_set_payload={}KB save_total={}KB",
             self.properties.resident_words(),
-            own.line("own"),
-            elements.line("elements"),
-            maps.line("map"),
-            sets.line("set"),
-            environments.values,
-            environments.containers,
-            map_bytes / 1024,
+            census.own.line("own"),
+            census.elements.line("elements"),
+            census.maps.line("map"),
+            census.sets.line("set"),
+            census.environments.values,
+            census.environments.containers,
+            census.map_bytes / 1024,
             total / 1024,
+            objects = census.objects,
+            arrays = census.arrays,
+            functions = census.functions,
+            cells = census.cells,
+            runs_narrow = census.runs_narrow,
         );
     }
 

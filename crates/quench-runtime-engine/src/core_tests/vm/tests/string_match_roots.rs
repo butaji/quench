@@ -318,7 +318,7 @@ fn all_fallback_source(phase: &str, abrupt: bool) -> String {
 /// The pattern of a matchAll fallback: an object built by the program, or the one-unit string `a`.
 fn pattern_value(vm: &mut Vm, program: &quench_runtime::ResidualProgram, kind: &str) -> Value {
     if kind == "object" {
-        call_global_factory(vm, program, "pattern")
+        call_global(vm, program, "pattern")
     } else {
         vm.heap.alloc_string("a".into())
     }

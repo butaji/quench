@@ -281,7 +281,8 @@ fn define_fd_getter(
         ..quench_runtime::DescriptorFields::default()
     };
     let key = context.string_rooted("fd");
-    context.define_property_fields_rooted(control, key, fields)
+    context.define_property_fields_rooted(control, key, fields)?;
+    Ok(())
 }
 
 /// A forked child's `process` channel: the surface, and listener counting that keeps the

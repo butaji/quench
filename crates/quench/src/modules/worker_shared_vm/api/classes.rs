@@ -188,7 +188,8 @@ pub(super) fn install_inspect_hook(
         crate::host::shared_vm::operation!("messagingBroadcastInspect"),
         &format!("[{INSPECT_CUSTOM}]"),
     )?;
-    c.define_data_property_rooted(prototype, inspect_key, inspect, true, false, true)
+    c.define_data_property_rooted(prototype, inspect_key, inspect, true, false, true)?;
+    Ok(())
 }
 
 /// `Worker`: an `EventEmitter` whose accessors read the worker's record.

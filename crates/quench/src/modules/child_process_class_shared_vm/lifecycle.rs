@@ -27,7 +27,7 @@ fn signal_number(c: &mut Context<'_>, signal: RootId) -> Result<RootId, RootedEr
         }
     }
     let shown = c.to_string(signal)?;
-    Err(super::node_errors_shared_vm::throw_coded_type_error(
+    Err(super::super::node_errors_shared_vm::throw_coded_type_error(
         c,
         crate::modules::codes::UNKNOWN_SIGNAL,
         &format!("Unknown signal: {shown}"),
@@ -48,7 +48,8 @@ pub(crate) fn kill(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     }
     let pid = get(c, this, "pid")?;
     let process = process(c)?;
-    match super::stream_shared_vm::attempt(call_method(c, process, "kill", &[pid, number]))? {
+    match super::super::stream_shared_vm::attempt(call_method(c, process, "kill", &[pid, number]))?
+    {
         Ok(result) => {
             let yes = c.boolean(true);
             put(c, this, "killed", yes)?;

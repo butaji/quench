@@ -97,9 +97,13 @@ pub(crate) fn global(c: &mut Context<'_>, agent: RootId) -> Outcome {
 
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     match current::<Member>(c)? {
-        Member::Construct => construct::construct(c, this, arg(c, args, 0)),
+        Member::Construct => {
+            let value = arg(c, args, 0);
+            construct::construct(c, this, value)
+        }
         Member::GetName => {
-            let name = pools::name_of(c, arg(c, args, 0))?;
+            let value = arg(c, args, 0);
+            let name = pools::name_of(c, value)?;
             Ok(c.string_rooted(&name))
         }
         member @ (Member::AddRequest
@@ -140,10 +144,14 @@ fn method_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[Root
             Ok(c.undefined())
         }
         Member::KeepSocketAlive => {
-            let alive = sockets::keep_socket_alive(c, this, arg(c, args, 0))?;
+            let value = arg(c, args, 0);
+            let alive = sockets::keep_socket_alive(c, this, value)?;
             Ok(c.boolean(alive))
         }
-        Member::ReuseSocket => sockets::reuse_socket(c, arg(c, args, 0), arg(c, args, 1)),
+        Member::ReuseSocket => {
+            let (first, second) = (arg(c, args, 0), arg(c, args, 1));
+            sockets::reuse_socket(c, first, second)
+        }
         Member::Destroy => pools::destroy_sockets(c, this),
         _ => unreachable!("only the agent methods route to method_member"),
     }
@@ -169,7 +177,8 @@ fn socket_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[Root
         Member::SocketTimeout => sockets::socket_timeout(c),
         Member::SocketRemove => sockets::socket_remove(c),
         Member::MaybeEnableKeylog => {
-            sockets::maybe_enable_keylog(c, this, arg(c, args, 0))?;
+            let value = arg(c, args, 0);
+            sockets::maybe_enable_keylog(c, this, value)?;
             Ok(c.undefined())
         }
         Member::OnKeylog => sockets::on_keylog(c, this, args),

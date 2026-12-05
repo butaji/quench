@@ -344,7 +344,7 @@ pub(crate) fn swap(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<Ro
     if !length.is_multiple_of(width) {
         let error = c.range_error_rooted(&format!(
             "Buffer size must be a multiple of {}-bits",
-            width * usize::from(u8::BITS)
+            width * u8::BITS as usize
         ))?;
         return Err(throw_with_code(
             c,

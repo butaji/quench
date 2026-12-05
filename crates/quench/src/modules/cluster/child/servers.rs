@@ -162,7 +162,7 @@ pub(super) fn listen_on_reply(
     set(c, server, "_handle", fake)?;
     let emit = get(c, server, "emit")?;
     let event = c.string_rooted("listening");
-    super::next_tick(c, emit, server, &[event])?;
+    next_tick(c, emit, server, &[event])?;
     Ok(())
 }
 
@@ -293,7 +293,7 @@ pub(crate) fn server_address(
         return Ok(None);
     }
     let copy = c.object_rooted()?;
-    super::assign(c, copy, address)?;
+    assign(c, copy, address)?;
     Ok(Some(copy))
 }
 /// `server.close()` of a server shared through the primary: the primary forgets this worker.

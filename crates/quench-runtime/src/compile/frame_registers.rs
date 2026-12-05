@@ -13,8 +13,8 @@ const ARGUMENTS_NAME: &str = "arguments"; // AUDIT(TOD-2540 #36) open work order
 use crate::bytecode::initialization;
 use crate::bytecode::{
     EvalBindingLocation, Function, ImmediateRole, Instr, InstructionField, Op, Operand,
-    OperandKind, REGISTER_MASK, REGISTER_MOVE, Superinstruction, ThrownValueSlot, Traits,
-    WITH_ENTER_BINDING, WideInstruction, the_op,
+    OperandKind, REGISTER_MASK, REGISTER_MOVE, Register, Superinstruction, ThrownValueSlot,
+    Traits, WITH_ENTER_BINDING, WideInstruction, the_op,
 };
 
 const LOAD_CONST_OP: Op = the_op(Traits::CONSTANT_LOAD);
@@ -171,6 +171,33 @@ pub(super) fn promote<'a>(
         }
     }
     exclude_named_slots(function, superinstructions, &mut eligible);
+    exclude_unpromotable_slots(function, superinstructions, &mut eligible, scratch);
+    let mut registers = std::mem::take(&mut scratch.registers);
+    let next = number_promoted_slots(function, &eligible, scratch, &mut registers);
+    if next == function.registers {
+        scratch.registers = registers;
+        return;
+    }
+    function.registers = next;
+    rewrite_promoted_frame(
+        function,
+        superinstructions,
+        &registers,
+        undefined_constant,
+        flow,
+        scratch,
+    );
+    scratch.registers = registers;
+}
+
+/// Drops from `eligible` the slots that by-name accesses resolve (`names_binding`) and the slots
+/// of accesses no register can keep (`promotable_local_access`).
+fn exclude_unpromotable_slots(
+    function: &Function,
+    superinstructions: &[Superinstruction],
+    eligible: &mut crate::bitset::BitSet,
+    scratch: &mut CompileScratch,
+) {
     let mut exclude = |slot: usize| eligible.remove(slot);
     // The atoms by-name accesses resolve; a local of one of them keeps its slot.
     let mut by_name = std::mem::take(&mut scratch.by_name);
@@ -190,24 +217,10 @@ pub(super) fn promote<'a>(
         if let Some(target) = instruction.numeric_local_target() {
             exclude(usize::from(target));
         }
-        if instruction.op().immediate_role() != ImmediateRole::LocalSlot {
-            continue;
-        }
-        let slot = instruction.local_slot();
-        let op = instruction.op();
-        let promotable = if op.traits().has(Traits::TDZ_INITIALIZE) {
-            true
-        // The move keeps the load's result flags.
-        } else if op.traits().has(Traits::PLAIN_LOCAL_LOAD) {
-            instruction.numeric_local_target().is_none()
-                && instruction.numeric_local_store_target().is_none()
-                && WideInstruction::new(REGISTER_MOVE, instruction.a(), 0, 0, 0)
-                    .result_flags_valid()
-        } else {
-            op.traits().has(Traits::PLAIN_LOCAL_STORE)
-        };
-        if !promotable {
-            exclude(slot);
+        if instruction.op().immediate_role() == ImmediateRole::LocalSlot
+            && !promotable_local_access(instruction)
+        {
+            exclude(instruction.local_slot());
         }
     }
     by_name.sort_unstable();
@@ -219,11 +232,36 @@ pub(super) fn promote<'a>(
         .filter(|(_, local)| by_name.binary_search(local).is_ok())
         .for_each(|(slot, _)| exclude(slot));
     scratch.by_name = by_name;
-    // New registers follow the existing ones while liveness still covers the function and
-    // operands can name them. A function whose registers already outnumber what liveness
-    // covers has no root map to keep (`ROOT_MAP_REGISTERS`), so only the operand domain
-    // bounds it: React SSR's `pushStartInstance` (188 registers) keeps its switch and
-    // iteration slots in registers and runs without a frame.
+}
+
+/// Whether the local access `instruction` may move its slot into a register: a dead-zone opening,
+/// or a plain load or store, whose effects a register keeps.
+fn promotable_local_access(instruction: WideInstruction) -> bool {
+    let op = instruction.op();
+    if op.traits().has(Traits::TDZ_INITIALIZE) {
+        true
+    // The move keeps the load's result flags.
+    } else if op.traits().has(Traits::PLAIN_LOCAL_LOAD) {
+        instruction.numeric_local_target().is_none()
+            && instruction.numeric_local_store_target().is_none()
+            && WideInstruction::new(REGISTER_MOVE, instruction.a(), 0, 0, 0).result_flags_valid()
+    } else {
+        op.traits().has(Traits::PLAIN_LOCAL_STORE)
+    }
+}
+
+/// Gives each slot of `eligible` that the code accesses a register, numbered from the function's
+/// registers on, into `registers`, and returns the function's new register count. New registers
+/// follow the existing ones while liveness still covers the function and operands can name them.
+/// A function whose registers already outnumber what liveness covers has no root map to keep
+/// (`ROOT_MAP_REGISTERS`), so only the operand domain bounds it: React SSR's `pushStartInstance`
+/// (188 registers) keeps its switch and iteration slots in registers and runs without a frame.
+fn number_promoted_slots(
+    function: &Function,
+    eligible: &crate::bitset::BitSet,
+    scratch: &mut CompileScratch,
+    registers: &mut Vec<Option<Register>>,
+) -> Register {
     let uncovered = function.registers >= ROOT_MAP_REGISTERS;
     // A slot no instruction or handler names (a local compilation already promoted) needs no
     // register: nothing reads or writes it, and each register costs every activation a fill.
@@ -243,7 +281,6 @@ pub(super) fn promote<'a>(
         }
     }
     let mut next = function.registers;
-    let mut registers = std::mem::take(&mut scratch.registers);
     registers.clear();
     registers.resize(eligible.len(), None);
     for (slot, register) in registers.iter_mut().enumerate() {
@@ -258,108 +295,41 @@ pub(super) fn promote<'a>(
         }
     }
     scratch.accessed = accessed;
-    if next == function.registers {
-        scratch.registers = registers;
-        return;
-    }
-    function.registers = next;
-    let register = |slot: usize| registers.get(slot).copied().flatten();
-    // A frame slot starts undefined, a register only once written (`prepare_registers_for`):
-    // a promoted slot some read can reach before any store gets `undefined` on entry.
-    let promoted =
-        crate::bitset::BitSet::from_fn(registers.len(), |slot| registers[slot].is_some());
-    let written_first = initialization::initialized_before_reads(
-        function,
-        superinstructions,
-        &promoted,
-        &promoted,
-        flow,
-    );
+    next
+}
+
+/// Rewrites `function`'s code with its promoted slots in `registers`: the entry loads of
+/// `undefined`, each access as a register access, and the handlers' thrown values.
+fn rewrite_promoted_frame(
+    function: &mut Function,
+    superinstructions: &[Superinstruction],
+    registers: &[Option<Register>],
+    undefined_constant: u32,
+    flow: &initialization::FlowCell,
+    scratch: &mut CompileScratch,
+) {
+    let written_first = written_before_reads(function, superinstructions, registers, flow);
     // The code is moved out, not copied: nothing below reads `function.code` before it is set back.
     let old = std::mem::take(&mut function.code);
     let mut code = scratch.code_buffer(old.len());
-    for (slot, target) in registers.iter().enumerate() {
-        if let Some(target) = *target
-            && !written_first.contains(slot)
-        {
-            let load = WideInstruction::new(LOAD_CONST_OP, target, 0, 0, undefined_constant);
-            code.push(encode(
-                load,
-                Instr::new(NOP_OP, 0, 0, 0, 0),
-                &mut function.wide,
-            ));
-        }
-    }
+    push_entry_loads(
+        &mut code,
+        &mut function.wide,
+        registers,
+        &written_first,
+        undefined_constant,
+    );
+    let register = |slot: usize| registers.get(slot).copied().flatten();
     let map = scratch.remap(old.len());
     for (pc, &packed) in old.iter().enumerate() {
         map[pc] = code.len();
-        let mut instruction = function.widened(packed);
-        let promoted = (instruction.op().immediate_role() == ImmediateRole::LocalSlot)
-            .then(|| register(instruction.local_slot()))
-            .flatten();
-        match (instruction.op(), promoted) {
-            (op, Some(_)) if op.traits().has(Traits::TDZ_INITIALIZE) => continue,
-            (op, Some(source)) if op.traits().has(Traits::PLAIN_LOCAL_LOAD) => {
-                instruction = WideInstruction::new(REGISTER_MOVE, instruction.a(), source, 0, 0);
-            }
-            (op, Some(target)) if op.traits().has(Traits::PLAIN_LOCAL_STORE) => {
-                let source = instruction.register_a();
-                // A store that also keeps its value in a register becomes two moves. The copy
-                // reads the local, not the stored value, so the value's register is dead after
-                // the store and its producer can compute straight into the local
-                // (`coalesce_distant_producer_moves`); copy propagation then lets the copy's
-                // reader read the local (`forward_move_sources`). A copy into the stored
-                // value's own register already holds the value and needs no move.
-                if let Some(copy) = instruction
-                    .optional_register_b()
-                    .filter(|&copy| copy != source)
-                {
-                    let store = WideInstruction::new(REGISTER_MOVE, target, source, 0, 0);
-                    code.push(encode(
-                        store,
-                        Instr::new(NOP_OP, 0, 0, 0, 0),
-                        &mut function.wide,
-                    ));
-                    instruction = WideInstruction::new(REGISTER_MOVE, copy, target, 0, 0);
-                } else {
-                    instruction = WideInstruction::new(REGISTER_MOVE, target, source, 0, 0);
-                }
-            }
-            _ => {
-                let mut changed = false;
-                // A field read fused onto a local (`rewrite::LocalField`) reads the register
-                // the local now lives in, as the load it absorbed would have.
-                if let Some(target) = instruction
-                    .local_field_base()
-                    .and_then(|local| register(usize::from(local)))
-                {
-                    instruction.set_b(crate::bytecode::FieldBase::register(target).0);
-                    changed = true;
-                }
-                for field in [InstructionField::B, InstructionField::C] {
-                    if !instruction.op().field_layout(field).holds_operand() {
-                        continue;
-                    }
-                    let operand = Operand(instruction.field_value(field));
-                    if operand.kind() == Some(OperandKind::Local)
-                        && let Some(target) = register(usize::from(operand.payload()))
-                    {
-                        let operand = Operand::register(target);
-                        if field == InstructionField::B {
-                            instruction.set_operand_b(operand);
-                        } else {
-                            instruction.set_operand_c(operand);
-                        }
-                        changed = true;
-                    }
-                }
-                if !changed {
-                    code.push(packed);
-                    continue;
-                }
+        match rewrite_promoted(function.widened(packed), &register, &mut code, &mut function.wide) {
+            Rewritten::Dropped => {}
+            Rewritten::Kept => code.push(packed),
+            Rewritten::Changed(instruction) => {
+                code.push(encode(instruction, packed, &mut function.wide));
             }
         }
-        code.push(encode(instruction, packed, &mut function.wide));
     }
     map[old.len()] = code.len();
     relocate(
@@ -372,16 +342,55 @@ pub(super) fn promote<'a>(
         &mut function.source_positions,
         &old,
     );
-    for handler in function.handlers.iter_mut() {
+    retarget_handler_slots(&mut function.handlers, &register);
+    function.code = code;
+    scratch.recycle_code(old);
+}
+
+/// The promoted slots a read can reach before any store (`prepare_registers_for`). A frame slot
+/// starts undefined, a register only once written, so these need an `undefined` on entry. Computed
+/// before the code is moved out, since the analysis reads it.
+fn written_before_reads(
+    function: &Function,
+    superinstructions: &[Superinstruction],
+    registers: &[Option<Register>],
+    flow: &initialization::FlowCell,
+) -> crate::bitset::BitSet {
+    let promoted =
+        crate::bitset::BitSet::from_fn(registers.len(), |slot| registers[slot].is_some());
+    initialization::initialized_before_reads(function, superinstructions, &promoted, &promoted, flow)
+}
+
+/// Loads `undefined` into each promoted register not in `written_first`, at the entry of `code`.
+fn push_entry_loads(
+    code: &mut Vec<Instr>,
+    wide: &mut Vec<WideInstruction>,
+    registers: &[Option<Register>],
+    written_first: &crate::bitset::BitSet,
+    undefined_constant: u32,
+) {
+    for (slot, target) in registers.iter().enumerate() {
+        if let Some(target) = *target
+            && !written_first.contains(slot)
+        {
+            let load = WideInstruction::new(LOAD_CONST_OP, target, 0, 0, undefined_constant);
+            code.push(encode(load, Instr::new(NOP_OP, 0, 0, 0, 0), wide));
+        }
+    }
+}
+
+/// Points the handlers' thrown values at the registers their slots took.
+fn retarget_handler_slots(
+    handlers: &mut crate::heap::ThinBoxSlice<crate::bytecode::Handler>,
+    register: &impl Fn(usize) -> Option<Register>,
+) {
+    for handler in handlers.iter_mut() {
         if let Some(ThrownValueSlot::Local(slot)) = handler.slot
             && let Some(target) = register(usize::from(slot))
         {
             handler.slot = Some(ThrownValueSlot::Register(target));
         }
     }
-    function.code = code;
-    scratch.recycle_code(old);
-    scratch.registers = registers;
 }
 
 /// `instruction` in the slot `packed` held: packed when it fits, else in the wide table,
@@ -404,95 +413,10 @@ fn encode(instruction: WideInstruction, packed: Instr, wide: &mut Vec<WideInstru
     })
 }
 
+#[path = "frame_registers/instructions.rs"]
+mod instructions;
+use instructions::{Rewritten, rewrite_promoted};
+
 #[cfg(test)]
-mod role_tests {
-    use super::*;
-
-    /// The catalog's ops, in row order, that a predicate selects.
-    fn selected(predicate: impl Fn(Op) -> bool) -> Vec<Op> {
-        (0..Op::COUNT)
-            .filter_map(Op::from_index)
-            .filter(|&op| predicate(op))
-            .collect()
-    }
-
-    /// Each role selects exactly the ops its emitters and matches replaced.
-    #[test]
-    fn roles_select_the_ops_they_replaced() {
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::LOCAL_BINDING_LOAD)),
-            [Op::LoadLocal]
-        );
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::LOCAL_BINDING_STORE)),
-            [Op::StoreLocal]
-        );
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::PLAIN_LOCAL_LOAD)),
-            [Op::LoadLocalPlain]
-        );
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::PLAIN_LOCAL_STORE)),
-            [Op::StoreLocalPlain]
-        );
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::INCREMENT_UPDATE)),
-            [Op::IncDec]
-        );
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::BINARY_RESULT)),
-            [Op::Binary]
-        );
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::PAIR_LITERAL_MAKE)),
-            [Op::MakeObject2]
-        );
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::WINDOW_LITERAL_MAKE)),
-            [Op::MakeObjectLiteral]
-        );
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::NAMED_FIELD_WRITE)),
-            [Op::SetField, Op::SetFieldStrict]
-        );
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::FRAME_SLOT_READ)),
-            [Op::LoadLocal, Op::ArgumentsLength, Op::ArgumentGet],
-        );
-        assert_eq!(
-            selected(|op| op.traits().has(ENVIRONMENT_REACHING)),
-            [
-                Op::CloneEnv,
-                Op::LoadEnvLocal,
-                Op::StoreEnvLocal,
-                Op::MakeClosure
-            ],
-        );
-        assert_eq!(
-            selected(names_binding),
-            [
-                Op::LoadName,
-                Op::LoadNameCall,
-                Op::LoadNameTypeof,
-                Op::ResolveName,
-                Op::LoadResolvedName,
-                Op::DeleteName,
-                Op::StoreName,
-                Op::StoreResolvedName,
-            ],
-        );
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::CONSTANT_LOAD)),
-            [Op::LoadConst]
-        );
-        assert_eq!(selected(|op| op.traits().has(Traits::NO_OP)), [Op::Nop]);
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::TDZ_INITIALIZE)),
-            [Op::InitializeTdz]
-        );
-        assert_eq!(
-            selected(|op| op.traits().has(Traits::REGISTER_COPY)),
-            [Op::Move]
-        );
-    }
-}
+#[path = "frame_registers/role_tests.rs"]
+mod role_tests;

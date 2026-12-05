@@ -4,7 +4,7 @@ use super::*;
 use crate::compiled::CompiledProgramOps1 as _;
 
 use super::indirect_call_memory::{
-    OperatorStream, module_body, one_page_memory, unit_signature, word_memarg,
+    module_body, one_page_memory, unit_signature, word_memarg,
 };
 
 /// The operators of the nine-parameter callee: it sums its parameters.

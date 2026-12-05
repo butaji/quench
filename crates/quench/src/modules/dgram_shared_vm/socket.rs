@@ -41,11 +41,13 @@ fn socket_family(c: &mut Context<'_>, kind: RootId) -> Result<Family, RootedErro
             .find(|(name, _)| *name == text)
             .map(|(_, family)| *family)
     }) else {
-        return Err(super::node_errors_shared_vm::throw_coded_type_error(
-            c,
-            crate::modules::codes::SOCKET_BAD_TYPE,
-            "Bad socket type specified. Valid types are: udp4, udp6",
-        ));
+        return Err(
+            crate::modules::node_errors_shared_vm::throw_coded_type_error(
+                c,
+                crate::modules::codes::SOCKET_BAD_TYPE,
+                "Bad socket type specified. Valid types are: udp4, udp6",
+            ),
+        );
     };
     Ok(family)
 }
@@ -57,7 +59,7 @@ fn socket_lookup(c: &mut Context<'_>, lookup: RootId) -> Result<RootId, RootedEr
         return get(c, dns, "lookup");
     }
     if !c.is_callable_rooted(lookup)? {
-        return Err(super::util_shared_vm::argument_type_error(
+        return Err(crate::modules::util_shared_vm::argument_type_error(
             c, lookup, "lookup", "function",
         )?);
     }
@@ -119,7 +121,7 @@ fn copy_socket_options(
         let value = get(c, options, name)?;
         if BUFFER_SIZE_OPTIONS.contains(&name) && c.truthy_rooted(value)? {
             let maximum = c.number(f64::from(u32::MAX));
-            super::util_shared_vm::validate_integer(
+            crate::modules::util_shared_vm::validate_integer(
                 c,
                 value,
                 &format!("options.{name}"),
@@ -151,12 +153,14 @@ fn copy_block_list(
     let valid = call_method(c, class, "isBlockList", &[list])?;
     if !c.truthy_rooted(valid)? {
         let name = format!("options.{}", option.name());
-        return Err(super::util_shared_vm::argument_type_error_with_expected(
-            c,
-            list,
-            &name,
-            "an net.BlockList",
-        )?);
+        return Err(
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                list,
+                &name,
+                "an net.BlockList",
+            )?,
+        );
     }
     put(c, state, option.name(), list)
 }
@@ -167,7 +171,7 @@ fn close_on_signal(c: &mut Context<'_>, this: RootId, options: RootId) -> Result
     if is_undefined(c, signal) {
         return Ok(());
     }
-    super::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
+    crate::modules::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
     let close = closure(
         c,
         crate::host::shared_vm::operation!("dgramCloseOnAbort"),
