@@ -170,7 +170,11 @@ impl Vm {
         Ok((buffer, length))
     }
 
-    fn ensure_array_buffer_mutable(&mut self, p: &ResidualProgram, buffer: Value) -> Result<(), JsError> {
+    fn ensure_array_buffer_mutable(
+        &mut self,
+        p: &ResidualProgram,
+        buffer: Value,
+    ) -> Result<(), JsError> {
         if matches!(
             self.heap.get(buffer),
             Some(Cell::ArrayBuffer {

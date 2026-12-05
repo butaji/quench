@@ -27,15 +27,12 @@ impl Vm {
                 argument
             });
         }
-        let result = match self.call_value(p, target, Value::UNDEFINED, &wrapped_args) {
-            Ok(result) => result,
-            Err(_) => {
-                return self.with_realm_type_error(
-                    p,
-                    caller,
-                    "ShadowRealm wrapped function threw an exception",
-                );
-            }
+        let Ok(result) = self.call_value(p, target, Value::UNDEFINED, &wrapped_args) else {
+            return self.with_realm_type_error(
+                p,
+                caller,
+                "ShadowRealm wrapped function threw an exception",
+            );
         };
         self.cross_shadow_value(
             p,

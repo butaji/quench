@@ -2,6 +2,7 @@
 //! escapes JSON writes, and the SSE2 blocks that scan them.
 
 use super::*;
+use crate::bitset::{ConstBitSet, words_for};
 
 /// Whether byte runs `a` and `b` are equal, compared inline a word at a time: the runs a
 /// parse compares, keys and repeated strings, are mostly a few words long.
@@ -249,12 +250,15 @@ pub(super) const fn ends_string_run(unit: u16) -> bool {
     unit == JSON_QUOTE || unit == JSON_ESCAPE || unit < JSON_UNESCAPED_START
 }
 
-/// `ends_string_run` of every byte, so a byte source's run is scanned one load per unit.
-pub(super) const STRING_RUN_ENDS: [bool; 1 << u8::BITS] = {
-    let mut ends = [false; 1 << u8::BITS];
+/// `ends_string_run` of every byte, as a bitset, so a byte source's run is scanned one bit test
+/// per unit.
+pub(super) const STRING_RUN_ENDS: ConstBitSet<{ words_for(1 << u8::BITS) }> = {
+    let mut ends = ConstBitSet::empty();
     let mut unit = 0;
-    while unit < ends.len() {
-        ends[unit] = ends_string_run(unit as u16);
+    while unit < 1 << u8::BITS {
+        if ends_string_run(unit as u16) {
+            ends.insert(unit);
+        }
         unit += 1;
     }
     ends

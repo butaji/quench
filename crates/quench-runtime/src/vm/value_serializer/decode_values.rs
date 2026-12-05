@@ -226,9 +226,7 @@ impl Vm {
     ) -> Read<Value> {
         match tag {
             tag::BEGIN_JS_OBJECT => self.wire_read_plain_object(program, deserializer, hooks),
-            tag::BEGIN_SPARSE_JS_ARRAY => {
-                self.wire_read_sparse_array(program, deserializer, hooks)
-            }
+            tag::BEGIN_SPARSE_JS_ARRAY => self.wire_read_sparse_array(program, deserializer, hooks),
             tag::BEGIN_DENSE_JS_ARRAY => self.wire_read_dense_array(program, deserializer, hooks),
             tag::BEGIN_JS_MAP | tag::BEGIN_JS_SET => {
                 self.wire_read_collection(program, deserializer, hooks, tag)

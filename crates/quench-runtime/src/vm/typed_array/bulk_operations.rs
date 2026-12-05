@@ -97,7 +97,12 @@ impl Vm {
             offset_root,
             &mut object_root,
         );
-        self.release_optional_roots([Some(target_root), Some(source_root), offset_root, object_root]);
+        self.release_optional_roots([
+            Some(target_root),
+            Some(source_root),
+            offset_root,
+            object_root,
+        ]);
         outcome
     }
 

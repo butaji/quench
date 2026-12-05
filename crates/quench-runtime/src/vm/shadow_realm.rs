@@ -179,9 +179,7 @@ impl Vm {
         let source = source.host_string().to_owned();
         self.require_source_compilation(p)?;
         let source_is_invalid = self.shadow_source_is_invalid(&source);
-        let prior_global = self.switch_realm_global(realm_global);
-        let result = self.eval_global_script(p, &source, false);
-        self.switch_realm_global(prior_global);
+        let result = self.eval_in_shadow_realm(p, realm_global, &source);
         self.settle_shadow_evaluation(
             p,
             result,
@@ -189,6 +187,19 @@ impl Vm {
             evaluation_caller,
             source_is_invalid,
         )
+    }
+
+    /// Evaluates `source` as a script of the realm `realm_global`.
+    fn eval_in_shadow_realm(
+        &mut self,
+        p: &ResidualProgram,
+        realm_global: Value,
+        source: &str,
+    ) -> Result<Value, JsError> {
+        let prior_global = self.switch_realm_global(realm_global);
+        let result = self.eval_global_script(p, source, false);
+        self.switch_realm_global(prior_global);
+        result
     }
 
     /// Whether `source` does not compile as a ShadowRealm script.

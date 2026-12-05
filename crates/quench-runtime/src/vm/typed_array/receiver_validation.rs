@@ -31,17 +31,19 @@ impl Vm {
             super::super::native_rows::Holder::TypedArrayPrototype,
             native,
         );
-        Ok(if matches!(native, Native::Uint8ArrayJoin | Native::Uint8ArraySlice) {
-            let receiver = self.typed_array_receiver_diagnostic(p, this)?;
-            format!(
-                "Method %TypedArray%.prototype.{} called on incompatible receiver {receiver}",
-                method.expect("installed typed method")
-            )
-        } else if method.is_some() {
-            "this is not a typed array.".to_owned()
-        } else {
-            "typed array receiver is invalid".to_owned()
-        })
+        Ok(
+            if matches!(native, Native::Uint8ArrayJoin | Native::Uint8ArraySlice) {
+                let receiver = self.typed_array_receiver_diagnostic(p, this)?;
+                format!(
+                    "Method %TypedArray%.prototype.{} called on incompatible receiver {receiver}",
+                    method.expect("installed typed method")
+                )
+            } else if method.is_some() {
+                "this is not a typed array.".to_owned()
+            } else {
+                "typed array receiver is invalid".to_owned()
+            },
+        )
     }
 
     pub(super) fn typed_array_receiver_diagnostic(

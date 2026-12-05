@@ -110,13 +110,7 @@ impl Vm {
         }
         if !src.kind.is_bigint()
             && self.typed_array_convert_numbers(
-                src.buffer,
-                src.offset,
-                src.kind,
-                dst.buffer,
-                dst_start,
-                dst.kind,
-                length,
+                src.buffer, src.offset, src.kind, dst.buffer, dst_start, dst.kind, length,
             )
         {
             return Ok(());

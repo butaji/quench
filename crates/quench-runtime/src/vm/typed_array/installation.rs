@@ -43,7 +43,12 @@ impl Vm {
         program: &ResidualProgram,
         uint8_array: Value,
     ) -> Result<(), JsError> {
-        self.set_named_constant(program, uint8_array, "BYTES_PER_ELEMENT", Value::number(1.0))?;
+        self.set_named_constant(
+            program,
+            uint8_array,
+            "BYTES_PER_ELEMENT",
+            Value::number(1.0),
+        )?;
         self.set_named_constant(
             program,
             self.typed_array_protos[TypedArrayKind::Uint8 as usize],
