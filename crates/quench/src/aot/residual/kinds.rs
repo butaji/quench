@@ -1087,6 +1087,12 @@ const MOST_ROUNDS: usize = 64;
 const EXACT_ARGUMENT_ROUNDS: usize = 4;
 
 std::thread_local! {
+    /// The state values `analyze`'s solves may still visit before the compile declines
+    /// (`tier_policy::RESIDUAL_WORK_PER_INSTRUCTION`).
+    static WORK_LEFT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+    /// The most state values one function's solve may hold, a value per slot per pc
+    /// (`tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION`).
+    static STATE_LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
     /// The thresholds a widening bound stops at (`widened`), sorted, set by `analyze` for its run: every int32
     /// constant of the program, and the ones it compares a value with (`compared_constants`), which the late rounds of
     /// a solve keep (`LATE_WIDENING`).
@@ -1155,6 +1161,15 @@ pub(super) fn analyze(
 ) -> Result<Analysis, String> {
     super::stdin_lines::begin(stdin_alone);
     set_thresholds(program);
+    let instructions: usize = (0..program.function_count())
+        .map(|index| program.function(index).instructions().count())
+        .sum();
+    WORK_LEFT.with(|left| {
+        left.set(instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION)
+    });
+    STATE_LIMIT.with(|limit| {
+        limit.set(instructions as u64 * quench_runtime::vm::tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION)
+    });
     // The names the program reads that the residual does not hold (`ops::host_name`): the engine's realm, asked once
     // at this edge, proves which of them no binding holds.
     let mut read: Vec<u32> = (0..program.function_count())
@@ -1190,6 +1205,7 @@ pub(super) fn analyze(
         let bodies = super::bodies::Bodies::of(program, &clones).unrolled(program);
         match analyze_bodies(program, bodies, &mut splits) {
             Ok(analysis) => break analysis,
+            Err(reason) if exhausted() => return Err(reason),
             Err(reason) => {
                 splits.retain(|split| !clones.contains(split));
                 let copies = super::bodies::copies_of(&clones).len() + super::bodies::copies_of(&splits).len();
@@ -1337,6 +1353,22 @@ fn analyze_bodies(
     Err("the kinds did not settle".into())
 }
 
+/// Takes `values` from the analysis's work budget, or declines the compile once it is spent.
+fn spend(values: usize) -> Result<(), String> {
+    WORK_LEFT.with(|left| match left.get().checked_sub(values as u64) {
+        Some(rest) => Ok(left.set(rest)),
+        None => {
+            left.set(0);
+            Err("the analysis spent its work budget".into())
+        }
+    })
+}
+
+/// Whether the analysis has spent its work budget (`spend`).
+fn exhausted() -> bool {
+    WORK_LEFT.with(std::cell::Cell::get) == 0
+}
+
 /// Every refusal of the settled `functions` at once (`FunctionKinds::refusals`), so one compile names each blocker.
 fn refused(functions: &[Option<FunctionKinds>]) -> Result<(), String> {
     let refusals: Vec<&str> =
@@ -1380,7 +1412,7 @@ fn enter_calls(
 }
 
 /// Solves each reached function once, in order, over the round's `facts`: a function none of whose inputs changed
-/// since its last solve takes that solve's kinds and calls (`reuse::Reuse`).
+/// since its last solve takes that solve's kinds and calls (`reuse::Reuse`). Whether any solve changed its function.
 fn solve_round(
     (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
     functions: &mut [Option<FunctionKinds>],
@@ -1792,6 +1824,11 @@ fn solve(
                 .store_env(index as u32, usize::from(argument), param);
         }
     }
+    let held = (code.len() * entry.len()) as u64;
+    if held > STATE_LIMIT.with(std::cell::Cell::get) {
+        WORK_LEFT.with(|left| left.set(0));
+        return Err(format!("function {index}'s states would hold {held} values, past the program's budget"));
+    }
     let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
     let mut tables = vec![LeTable::default(); code.len()];
     let mut heads = trails::Heads::new(code, trails::indexed_keys(&cx, code));
@@ -1804,6 +1841,7 @@ fn solve(
     let (mut state, mut before) = (Vec::new(), Vec::new());
     while let Some(pc) = work.pop() {
         state.clone_from(states[pc].as_ref().ok_or("an unreached instruction was queued")?);
+        spend(state.len())?;
         // What the instruction may raise goes to the handler that protects it, with the state before it, or leaves
         // the function.
         // The staged operation the record performs, decoded once for the step (`Operation::of`).

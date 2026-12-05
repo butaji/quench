@@ -68,6 +68,9 @@ const PAGE_MARK_WORDS: usize = PAGE_BYTES / WORD_BYTES / BITMAP_WORD_BITS;
 
 /// The sweep: free runs and the pool rebuilt from the marks.
 mod sweep;
+/// The cells of a page: how many, and which one holds an address.
+mod cells;
+use cells::{KIND_CELLS, KIND_RECIPROCALS, RECIPROCAL_SHIFT, cells};
 
 /// The collector's state: the reservation and its tables, the free lists and the roots. One thread owns it.
 struct Heap {
@@ -448,9 +451,11 @@ impl Heap {
                     Some((page_start, (*self.spans.add(page) as usize) << PAGE_SHIFT, kind == PAGE_LARGE))
                 }
                 class => {
-                    let size = class_bytes(usize::from(class));
-                    let cell = (address - page_start).checked_div(size)?;
-                    (cell < cells(size)).then_some((page_start + cell * size, size, usize::from(class) < CLASSES))
+                    let kind = usize::from(class);
+                    let offset = (address - page_start) as u64;
+                    let cell = (offset * KIND_RECIPROCALS.get(kind)? >> RECIPROCAL_SHIFT) as usize;
+                    let size = class_bytes(kind);
+                    (cell < *KIND_CELLS.get(kind)?).then_some((page_start + cell * size, size, kind < CLASSES))
                 }
             }
         }
@@ -473,9 +478,4 @@ pub(super) unsafe fn clear(cell: usize, size: usize) {
 /// The cell bytes of class `class`, a class index (either half of `KINDS`).
 pub(super) fn class_bytes(class: usize) -> usize {
     KIND_BYTES.get(class).copied().unwrap_or(SMALL_MOST)
-}
-
-/// The cells of `size` bytes a page holds.
-fn cells(size: usize) -> usize {
-    PAGE_BYTES.checked_div(size).unwrap_or(0)
 }
