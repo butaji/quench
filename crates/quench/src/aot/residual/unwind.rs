@@ -24,8 +24,8 @@ pub(crate) const ERROR_WORDS: usize = 3;
 /// One entry: a function's span (`first` is `SPAN`: `second` its code's bytes, `third` 1 where it keeps a frame
 /// record, 0 for a leaf that runs on its caller's), or a call site (`first` its return address's offset, `second`
 /// its handler's offset or `NO_HANDLER`, `third` the stack pointer's distance below the frame pointer there, `fourth`
-/// the count of root entries after it), or a root (`function` 0, so it names no pc; `second` a frame slot's offset from
-/// the stack pointer at the call site before it).
+/// the count of its roots, which follow the entries in the sites' order: each a frame slot's offset from the stack
+/// pointer at the call, `jit_backend::code_sites`).
 #[repr(C)]
 pub(crate) struct Entry {
     pub(crate) function: usize,
@@ -45,6 +45,8 @@ pub(crate) struct Resume {
 /// The image's site table.
 pub(crate) struct Table {
     entries: &'static [Entry],
+    /// Each site's roots, in the sites' order.
+    roots: &'static [u32],
 }
 
 impl Table {
@@ -54,15 +56,15 @@ impl Table {
     /// A non-zero `address` must be a site table the build wrote, live for the run.
     pub(crate) unsafe fn at(address: usize) -> Self {
         if address == 0 {
-            return Self { entries: &[] };
+            return Self { entries: &[], roots: &[] };
         }
-        // SAFETY: the caller's contract: a count word, then that many entries.
+        // SAFETY: the caller's contract: a count word, then that many entries, then their sites' roots.
         unsafe {
             let count = *(address as *const u64) as usize;
             let first = (address + HEADER_BYTES) as *const Entry;
-            Self {
-                entries: core::slice::from_raw_parts(first, count),
-            }
+            let entries = core::slice::from_raw_parts(first, count);
+            let roots = entries.iter().filter(|entry| entry.first != SPAN).map(|entry| entry.fourth as usize).sum();
+            Self { entries, roots: core::slice::from_raw_parts(first.add(count) as *const u32, roots) }
         }
     }
 
@@ -81,15 +83,17 @@ impl Table {
     }
 
     /// The call site whose return address is `pc`: the stack pointer's distance below the frame pointer there, and
-    /// its root entries; `None` for a call no site entry names.
-    pub(crate) fn roots(&self, pc: usize) -> Option<(usize, &[Entry])> {
-        let at = self
-            .entries
-            .iter()
-            .position(|entry| entry.first != SPAN && entry.function + entry.first as usize == pc)?;
-        let site = self.entries.get(at)?;
-        let roots = self.entries.get(at + 1..at + 1 + site.fourth as usize)?;
-        Some((site.third as usize, roots))
+    /// its roots' frame slots; `None` for a call no site entry names.
+    pub(crate) fn roots(&self, pc: usize) -> Option<(usize, &[u32])> {
+        let mut start = 0;
+        for entry in self.entries.iter().filter(|entry| entry.first != SPAN) {
+            let end = start + entry.fourth as usize;
+            if entry.function + entry.first as usize == pc {
+                return Some((entry.third as usize, self.roots.get(start..end)?));
+            }
+            start = end;
+        }
+        None
     }
 
     /// Where a throw from the call whose return address is `pc`, in the frame whose frame pointer is `fp`, resumes:
