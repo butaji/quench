@@ -372,12 +372,15 @@ pub(super) fn handler(ip: Ip) -> Handler {
 }
 
 /// The lane context record `OP`'s row runs in: the view's bytes, which `MemoryView::script` makes
-/// that context, for a JavaScript record; the thread's for a Wasm one, whose view's bytes carry
-/// no context (`Traits::WASM_OPCODE`). A JavaScript view's bytes are the assertion.
+/// that context, for a JavaScript record; the thread's for a record a Wasm view may dispatch, whose
+/// bytes are its linear memory and carry no context: a Wasm op (`Traits::WASM_OPCODE`) or a
+/// JavaScript op Wasm lowering also emits (`Traits::WASM_LOWERED`, such as `br`'s `Jump`). A
+/// JavaScript view's bytes are the assertion.
 #[inline(always)]
 pub(super) fn row_context<const OP: u16>(view: *mut LaneContext) -> *mut LaneContext {
+    use quench_runtime::bytecode::Traits;
     if const {
-        matches!(Op::from_index(OP as usize), Some(op) if op.traits().has(quench_runtime::bytecode::Traits::WASM_OPCODE))
+        matches!(Op::from_index(OP as usize), Some(op) if op.traits().has(Traits::WASM_OPCODE.union(Traits::WASM_LOWERED)))
     } {
         context_in_lane()
     } else {

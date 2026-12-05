@@ -2618,6 +2618,73 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
         // SAFETY: the store was made for the lane context this frame runs in.
         unsafe { store(cx, hint, atom, Value::from_bits(value)) }.then_some(())
     }
+
+    /// `LoadGlobalLexical`'s read in the lane context (`global_lexical_in_lane`).
+    #[inline]
+    fn global_lexical_declared(
+        &mut self,
+        _stage: &mut Concrete,
+        declaration: u32,
+    ) -> Option<(u64, Boxing)> {
+        let host = self.host?;
+        // SAFETY: the host's context is the running lane's.
+        let value = unsafe { global_lexical_in_lane(host.cx.cast(), declaration) }?;
+        Some((value.to_bits(), Boxing::Value))
+    }
+
+    /// A non-initializing `StoreGlobalLexical`'s write in the lane context (`global_lexical_assign_in_lane`).
+    #[inline]
+    fn global_lexical_assign(
+        &mut self,
+        _stage: &mut Concrete,
+        declaration: u32,
+        source: Register,
+    ) -> Option<u64> {
+        let host = self.host?;
+        let value = self.read_value(source);
+        // SAFETY: the host's context is the running lane's.
+        unsafe { global_lexical_assign_in_lane(host.cx.cast(), declaration, value) }
+            .then_some(value.to_bits())
+    }
+}
+
+/// Whether the lane's running activation resolves its names statically to the global scope
+/// (`Vm::names_resolve_globally`): the running function of the run's program, which every inline call stays within.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn names_resolve_globally_in_lane(cx: *mut LaneContext) -> bool {
+    // SAFETY: the context's program outlives the lane run.
+    let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
+    unsafe { vm(cx) }.names_resolve_globally(code, program, super::running_function_in_lane(cx))
+}
+
+/// The initialized binding of global lexical `declaration` (`Vm::global_lexical_declared`, the interpreter's
+/// own fast read), under the running activation's resolution; `None` leaves the read to the row's miss.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn global_lexical_in_lane(cx: *mut LaneContext, declaration: u32) -> Option<Value> {
+    let statics = unsafe { names_resolve_globally_in_lane(cx) };
+    // SAFETY: as `names_resolve_globally_in_lane`.
+    let code = unsafe { &*(*cx).code };
+    unsafe { vm(cx) }.global_lexical_declared(code, declaration, statics)
+}
+
+/// The write of `value` to the initialized, mutable binding of global lexical `declaration`
+/// (`Vm::global_lexical_assign_declared`); `false` leaves the store to the row's miss.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn global_lexical_assign_in_lane(
+    cx: *mut LaneContext,
+    declaration: u32,
+    value: Value,
+) -> bool {
+    let statics = unsafe { names_resolve_globally_in_lane(cx) };
+    // SAFETY: as `names_resolve_globally_in_lane`.
+    let code = unsafe { &*(*cx).code };
+    unsafe { vm(cx) }.global_lexical_assign_declared(code, declaration, statics, value)
 }
 
 /// The store of `value` to the global object's own writable data field `atom` that `hint` names
@@ -4948,6 +5015,31 @@ const fn proven_compare_flag(flag: u8) -> bool {
         && ((flag - FLAG_COMPARE_PROVEN) as usize) < OPERAND_FORMS_INDEX * FORMED_COMPARISONS.len()
 }
 
+/// Whether a comparison jump row `OP` of `flag` notes the operand pair of a comparison it decides
+/// (`row_jump`): the generic and operator instances of the equalities and relations, not the proven
+/// instances (int32s), the nullish and Boolean tests (one tag), nor `in` and `instanceof`.
+const fn notes_compare_operands(op: u16, flag: u8) -> bool {
+    if op != quench_runtime::staged::COMPARE_JUMP_ROW || proven_compare_flag(flag) {
+        return false;
+    }
+    match compare_flag(flag) {
+        Some(operator) => matches!(compare_slot(operator), Some(slot) if slot < IN_SLOT),
+        None => flag == FLAG_UNREAD,
+    }
+}
+
+/// The operand pair of comparison jump instance `FLAG`'s record (`row_operands`), its constant from
+/// the record's `mode` where the instance fixes a register and a constant (`compare_operands`).
+#[inline(always)]
+fn compare_jump_operands<const FLAG: u8>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> (Value, Value) {
+    let unread = Value::integer(0);
+    let left = crate::dispatch_fast::operand_value_in_lane(cx, r, i.b).unwrap_or(unread);
+    match const { compare_operands(FLAG) } {
+        Some(true) => (left, Value::from_bits(i.mode)),
+        _ => (left, crate::dispatch_fast::operand_value_in_lane(cx, r, i.c).unwrap_or(unread)),
+    }
+}
+
 /// The proven instance of a comparison jump at `2 * entry + form` (`proven_compare_flag`), for the record's direction.
 fn proven_compare_row<const BACKWARD: bool>(offset: usize) -> Option<Handler> {
     macro_rules! row {
@@ -5351,7 +5443,15 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         // A proven instance's operands are int32s the view's kinds prove (`proven_compare_jump`), which the staged
         // comparison reads untagged, as `operator_row`'s proven forms do.
         if const { proven_compare_flag(FLAG) } { frame.operands_int = true; }
-        match row_step!(LaneFields::<OP>::OPCODE, &mut stage, &mut frame, operation) {
+        let step = row_step!(LaneFields::<OP>::OPCODE, &mut stage, &mut frame, operation);
+        // A Number relation decides a double itself, so no miss sees it: it notes its operand pair where
+        // either is no int32 (`note_unless_int32`). A proven, nullish or Boolean instance tests none.
+        if const { notes_compare_operands(OP, FLAG) } && !matches!(step, Step::Unresolved) {
+            let operands = compare_jump_operands::<FLAG>(cx, r, i);
+            // SAFETY: the record is this comparison record of the running view.
+            unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, operands.0) };
+        }
+        match step {
             Step::Control(LaneControl::Edge(Edge::Target)) => {
                 if const { TEST != quench_runtime::staged::NO_LINK } {
                     target_run!(cx, r, ip, carried, PREFIX, COPY, TEST)
@@ -6174,8 +6274,22 @@ script_handler! {
         // The view's int32 kinds proved each register operand an int32 (`int_kinds`), which an
         // overflowing update of a speculative one retires before it writes a double.
         if const { FORM == OPERANDS_PROVEN || FORM == OPERANDS_PROVEN_INT32 } { frame.operands_int = true; }
+        // A Number form completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it notes its
+        // operand pair where the step left int32 (`note_unless_int32`), read before the step writes its register.
+        // An int32 or proven form completes int32s only.
+        let notes = const { FORM == OPERANDS_REGISTERS || FORM == OPERANDS_REGISTER_CONSTANT || FORM == OPERANDS_ANY };
+        let operands = if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
         match quench_runtime::staged::step_number(&mut stage, &mut frame, Operation::Number(number)) {
-            Step::Value(value) => next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }),
+            Step::Value(value) => {
+                if notes {
+                    // A relation's result is a Boolean, which only its operands' tags decide.
+                    let relation = const { binary_number_kind(OPERATOR as u32) == quench_runtime::staged::numeric::kind::RELATION_VALUE };
+                    let result = if relation { operands.0 } else { Value::from_bits(value) };
+                    // SAFETY: the record is this arithmetic record of the running view.
+                    unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, result) };
+                }
+                next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
+            }
             Step::Control(_) | Step::Unresolved => {
                 // An int32 form whose result left int32 (`h * 31` overflowing, a fraction) widens to
                 // its Number form over the same operands, not to the generic row: only a pair the

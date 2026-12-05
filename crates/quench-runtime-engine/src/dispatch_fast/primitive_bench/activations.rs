@@ -14,7 +14,18 @@ enum Kinds {
     Mixed,
 }
 
-fn activation(kinds: Kinds, index: usize) -> Activation {
+/// The window of activation `index`: each past the context words its header takes below it
+/// (`staged::protocol`), and past the previous window's registers.
+fn window(stack: &mut LaneStack, index: usize) -> *mut Value {
+    let context = quench_runtime::vm::lane_values::CONTEXT;
+    stack
+        .values
+        .as_mut_ptr()
+        .wrapping_add(context + index * (WASM_REGISTERS + context))
+}
+
+/// Activation `index` of a batch of `kinds`, called from the window `caller` (null for the first).
+fn activation(kinds: Kinds, index: usize, caller: *mut Value) -> Activation {
     let wasm = match kinds {
         Kinds::Script => false,
         Kinds::Wasm => true,
@@ -28,7 +39,7 @@ fn activation(kinds: Kinds, index: usize) -> Activation {
         function: index as u32,
         call: std::ptr::null(),
         caller_base: std::ptr::null(),
-        caller_registers: Registers(std::ptr::null_mut()),
+        caller_registers: Registers(caller),
         caller_program: ProgramId::MAIN,
         kind: if wasm {
             ActivationKind::Wasm {
@@ -67,7 +78,12 @@ fn activation_storage_tracks_mixed_push_pop_and_empty_stack() {
         stack.activations_mut().reserve(ACTIVATIONS);
         let mut expected = 0;
         for index in 0..ACTIVATIONS {
-            let entry = activation(kinds, index);
+            let caller = if index == 0 {
+                std::ptr::null_mut()
+            } else {
+                window(&mut stack, index - 1)
+            };
+            let entry = activation(kinds, index, caller);
             let bytes = if entry.script().is_some() {
                 0
             } else {
@@ -75,23 +91,14 @@ fn activation_storage_tracks_mixed_push_pop_and_empty_stack() {
             };
             expected += bytes;
             // SAFETY: capacity was reserved for the complete batch.
-            let at = stack
-                .values
-                .as_mut_ptr()
-                .wrapping_add(index * WASM_REGISTERS);
+            let at = window(&mut stack, index);
             unsafe { stack.push_activation(entry, at) };
             assert_eq!(stack.wasm_storage_bytes, expected);
         }
         for index in (0..ACTIVATIONS).rev() {
             let entry = stack.pop_activation().unwrap();
             assert_eq!(entry.function(), index as u32);
-            assert_eq!(
-                entry.window_ptr(),
-                stack
-                    .values
-                    .as_mut_ptr()
-                    .wrapping_add(index * WASM_REGISTERS)
-            );
+            assert_eq!(entry.window_ptr(), window(&mut stack, index));
             assert_eq!(entry.caller_program(), ProgramId::MAIN);
             let bytes = if entry.completion().is_some() {
                 0
@@ -103,49 +110,5 @@ fn activation_storage_tracks_mixed_push_pop_and_empty_stack() {
         }
         assert!(stack.pop_activation().is_none());
         assert_eq!(stack.wasm_storage_bytes, 0);
-    }
-}
-
-#[cfg(feature = "bench-primitives")]
-mod measurements {
-    extern crate test;
-    use super::*;
-    use std::hint::black_box;
-    use test::Bencher;
-
-    fn batch(b: &mut Bencher, kinds: Kinds) {
-        let mut stack = LaneStack::default();
-        stack.activations_mut().reserve(ACTIVATIONS);
-        b.iter(|| {
-            let stack = black_box(&mut stack);
-            for index in 0..ACTIVATIONS {
-                // SAFETY: each iteration starts empty and capacity holds this batch.
-                let at = stack
-                    .values
-                    .as_mut_ptr()
-                    .wrapping_add(index * WASM_REGISTERS);
-                unsafe { stack.push_activation(activation(kinds, index), at) };
-            }
-            black_box(&stack.activations()[..]);
-            black_box(stack.wasm_storage_bytes);
-            for _ in 0..ACTIVATIONS {
-                black_box(stack.pop_activation().unwrap());
-            }
-        });
-        assert!(stack.activations().is_empty());
-        assert_eq!(stack.wasm_storage_bytes, 0);
-    }
-
-    #[bench]
-    fn primitive_activation_script_storage_batch(b: &mut Bencher) {
-        batch(b, Kinds::Script);
-    }
-    #[bench]
-    fn primitive_activation_wasm_storage_batch(b: &mut Bencher) {
-        batch(b, Kinds::Wasm);
-    }
-    #[bench]
-    fn primitive_activation_mixed_storage_batch(b: &mut Bencher) {
-        batch(b, Kinds::Mixed);
     }
 }

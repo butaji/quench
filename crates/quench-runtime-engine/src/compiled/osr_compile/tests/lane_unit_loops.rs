@@ -2,8 +2,6 @@
 
 use super::*;
 
-/// A `Return` inside the loop completes the activation through the lane unit, not an
-/// exit: the loop's native run count stays above its exits and the result matches.
 /// The index of the function named `name` in `program`.
 fn function_index_named(program: &quench_runtime::bytecode::ResidualProgram, name: &str) -> usize {
     program
@@ -18,8 +16,11 @@ fn function_index_named(program: &quench_runtime::bytecode::ResidualProgram, nam
         .unwrap()
 }
 
+/// A `Return` inside a region's loop leaves at that `Return`: a loop region creates no
+/// activation, so the interpreter completes the return. Each native run leaves once at
+/// most, and the result matches the interpreter's.
 #[test]
-fn a_return_inside_a_loop_completes_through_the_lane_unit() {
+fn a_return_inside_a_regions_loop_leaves_at_its_return() {
     crate::compiled::tier_policy::force_admission();
     let program = quench_runtime::Engine::specialize(
         "function cmp(a, b) { var i = a.length; while (--i >= 0) { var r = a[i] - b[i]; if (r != 0) return r; } return 0; }
@@ -41,9 +42,9 @@ fn a_return_inside_a_loop_completes_through_the_lane_unit() {
         osr.native_region_runs > 0,
         "the return loop ran natively: {osr:?}"
     );
-    assert_eq!(
-        osr.exits, 0,
-        "a return inside the loop is a completion, not an exit: {osr:?}"
+    assert!(
+        osr.exits <= osr.native_region_runs,
+        "each run leaves at most once, at the return or the loop's end: {osr:?}"
     );
 }
 

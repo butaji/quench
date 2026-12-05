@@ -48,7 +48,7 @@ unsafe fn stepped(context: u64, step: impl FnOnce(*mut LaneContext) -> u64) -> u
 /// # Safety
 /// As `vm_operation_step`.
 unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
-    use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_MISSED};
+    use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_HOLDS};
     let (r, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc as usize)) };
     let function = running_function_in_lane(cx);
     // SAFETY: the context's program outlives the lane run.
@@ -74,7 +74,7 @@ unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
         };
         vm.call_out(code, site, operation, operands)
     }) else {
-        return LANE_CALL_MISSED;
+        return raised_step_status(cx, r, ip);
     };
     // Guest code the step ran may have made the activations frames, whose registers these are.
     let after = unsafe { (*cx).registers };
@@ -219,6 +219,21 @@ unsafe fn frames_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruc
         None => exit(ip),
     };
     left_at(cx, resume, Value::UNDEFINED)
+}
+
+/// The status of a step whose operation raised at the record `ip` (`in_place_in_lane`), made over the
+/// registers `before`: `LANE_CALL_MISSED`, the body leaving at the record, where the activation it ran in is
+/// still the lane's; else the raise made the activations frames, native frames of callees a body or region
+/// entered included, and the body leaves for the innermost frame's record (`LANE_CALL_LEFT`), which runs it
+/// again from there. A leave at the record of an activation that is no longer the lane's would resume its
+/// PC in the caller's records.
+pub(crate) fn raised_step_status(cx: *mut LaneContext, before: Registers, ip: Ip) -> u64 {
+    // SAFETY: the running lane's context.
+    if unsafe { (*cx).registers }.0 == before.0 {
+        return crate::compiled::LANE_CALL_MISSED;
+    }
+    // SAFETY: as above.
+    left_at(cx, ip, Value::UNDEFINED)
 }
 
 /// The record `record` at `call_pc` (`Op::steps_on_owner`: a local, capture or name step) of an activation that

@@ -1,6 +1,6 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use crate::test_oracle::{Expect, Tier, assert_tier_agrees_after};
+use crate::test_oracle::{Expect, Run, Tier, assert_tier_agrees_after};
 use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::tier_events::Event;
 use quench_runtime::{Engine, JitMode};
@@ -41,19 +41,24 @@ pub(crate) fn run_after(
     (run.outcome.printed.clone(), run.outcome.printed, runs)
 }
 
-/// A loop function entered many times runs as a whole-function body, which completes its
-/// activations, and prints what the interpreter does.
+/// A loop function entered many times runs compiled and completes its activations there: as a
+/// whole-function body, or inlined into the region of the top-level loop that calls it, which then
+/// runs whole; it prints what the interpreter does.
 #[test]
 fn a_loop_function_runs_as_a_body() {
-    let (interpreted, compiled, [runs, returns]) = run_both(
+    let run = assert_tier_agrees_after(
+        &[],
         "function f(a, b) { let s = 0; for (let i = 0; i < b; i++) s = s + a * i; return s; }
          let t = 0; for (let k = 0; k < 300; k++) t = (t + f(k, 20)) | 0;
          print(t); print(f(3, 5)); print(f(0.5, 8)); print(f(2147483647, 3)); print(f('3', 4));",
+        Tier::BJit,
+        Expect::ENGAGED,
     );
-    assert_eq!(interpreted, compiled);
+    let [runs, returns] = [Event::Entered, Event::Returned].map(|event| run.events.count(event));
     assert!(
-        runs > 100 && returns > 100,
-        "the body ran {runs} times and completed {returns}"
+        (runs > 100 && returns > 100) || ran_whole_in_a_region(&run),
+        "the body ran {runs} times and completed {returns}, and no region ran whole: {:?}",
+        run.events
     );
 }
 
@@ -108,18 +113,30 @@ fn recursion_prints_what_the_interpreter_prints() {
     assert_eq!(interpreted, compiled);
 }
 
-/// Runs `source` and checks that every activation a body ran completed in it: the interpreter's
-/// output, no leave, and enough runs to show bodies ran at all.
+/// Whether the b-jit ran the hot loop of `run` whole as a region: a top-level loop runs as a region
+/// that inlines its small callees (the tiering design), so their bodies need not run at all; it
+/// was entered and no run of it left.
+pub(crate) fn ran_whole_in_a_region(run: &Run) -> bool {
+    run.events.count(Event::OsrEntered) > 0
+        && run.events.count(Event::OsrLeft) == 0
+        && run.events.leaves() == 0
+}
+
+/// Runs `source` and checks that every activation the tier ran completed in it: the interpreter's
+/// output, no leave, and enough work to show the tier ran: bodies that ran many times, or the
+/// driving loop as a region that inlined the callees and never left (`ran_whole_in_a_region`).
 fn assert_bodies_never_leave(source: &str) {
-    let (interpreted, compiled, [runs, returns]) = run_both(source);
-    assert_eq!(interpreted, compiled);
+    let run = assert_tier_agrees_after(&[], source, Tier::BJit, Expect::ENGAGED);
+    let [runs, returns] = [Event::Entered, Event::Returned].map(|event| run.events.count(event));
+    assert_eq!(returns, runs, "a body run left: {:?}", run.events);
     assert!(
-        runs > 100 && returns == runs,
-        "the body ran {runs} times and completed {returns}"
+        runs > 100 || ran_whole_in_a_region(&run),
+        "neither did bodies run (only {runs}) nor a region run the loop whole: {:?}",
+        run.events
     );
 }
 
-/// The same loop as `capture_reads_run_in_a_body` in a Script's root runs whole in the root's
+/// The same loop as `capture_reads_run_in_a_region` in a Script's root runs whole in the root's
 /// loop region: the root's block bindings are registers, its global declarations environment
 /// slots, and nothing leaves.
 #[test]
@@ -156,16 +173,23 @@ fn loops_and_to_numeric_run_in_a_body() {
 }
 
 /// Branches back that are conditional (`continue`, `do`-`while`) poll the interrupt flag and
-/// print what the interpreter prints.
+/// print what the interpreter prints, in the callee's body or inlined into the caller's region.
 #[test]
 fn conditional_branches_back_print_what_the_interpreter_prints() {
-    let (interpreted, compiled, [runs, _]) = run_both(
+    let run = assert_tier_agrees_after(
+        &[],
         "function odds(n) { let i = 0, c = 0; do { i = i + 1; if (i < 3) continue; c = c + i; } while (i < n); return c; }
          let t = 0; for (let k = 0; k < 300; k++) t = (t + odds(k % 11 + 1)) | 0;
          print(t); print(odds(40));",
+        Tier::BJit,
+        Expect::ENGAGED,
     );
-    assert_eq!(interpreted, compiled);
-    assert!(runs > 100, "the body ran {runs} times");
+    let runs = run.events.count(Event::Entered);
+    assert!(
+        runs > 100 || ran_whole_in_a_region(&run),
+        "the body ran {runs} times and no region ran whole: {:?}",
+        run.events
+    );
 }
 
 /// A parameter dead at entry gets no entry guard: it may hold anything, and the body still runs.
@@ -291,10 +315,12 @@ fn block_scopes_with_closures_run_in_a_body() {
 
 /// A class's construction (the constructor's own body, `super`, heritage validation and a method
 /// that reads `super`) prints what the interpreter prints; the constructions leave their callers'
-/// bodies (`Construct` is the interpreter's).
+/// bodies (`Construct` of a class constructor is the interpreter's), so a caller whose every run
+/// constructs never completes one and runs in the lane again (`verdict`).
 #[test]
 fn class_construction_and_super_print_what_the_interpreter_prints() {
-    let (interpreted, compiled, [runs, _]) = run_both(
+    let run = assert_tier_agrees_after(
+        &[],
         "class A { constructor(v) { this.v = v; } get() { return this.v; } }
          class B extends A { constructor(v) { super(v + 1); this.w = 2; } get() { return super.get() * this.w; } }
          function make(v) { return new B(v).get(); }
@@ -302,9 +328,19 @@ fn class_construction_and_super_print_what_the_interpreter_prints() {
          print(t);
          try { class Bad extends 5 {} } catch (e) { print(e.constructor.name); }
          try { new (class C extends A { constructor() { this.x = 1; } })(); } catch (e) { print(e.constructor.name); }",
+        Tier::BJit,
+        Expect::ENGAGED,
     );
-    assert_eq!(interpreted, compiled);
-    assert!(runs > 100, "the bodies ran {runs} times");
+    let events = &run.events;
+    assert!(
+        events.count(Event::Entered) > 0 && events.count(Event::LeftAt) > 0,
+        "no body left at a construction: {events:?}"
+    );
+    assert_eq!(
+        events.count(Event::Returned),
+        0,
+        "a run completed past a construction the interpreter makes: {events:?}"
+    );
 }
 
 /// A callee of the realm active when a body is compiled may be inlined; once another realm is active

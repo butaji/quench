@@ -129,7 +129,8 @@ pub(super) unsafe extern "C" fn constant_step(
 
 /// The `throw` at `call_pc` of the running body (`LaneHelper::ThrowStep`): the error of the value in its register
 /// (`Vm::thrown_error`), raised where the record runs (`in_place_in_lane` stashes it for the general path, which the row
-/// then leaves to at the record); `LANE_CALL_MISSED` always, as for any raise.
+/// then leaves to at the record); `LANE_CALL_MISSED`, or `LANE_CALL_LEFT` for the innermost frame where the raise
+/// made the activations frames (`raised_step_status`), as for any raise.
 // HAND-WRITTEN [Operation Throw]
 // Why: decodes the Throw operation by hand from the call pc to raise the thrown source for the lane.
 // Delete by: decode the Throw row from the instruction with Operation decode and run its staged step, leaving this helper to forward.
@@ -149,15 +150,12 @@ pub(super) unsafe extern "C" fn throw_step(
             super::decoded(instruction)
         {
             // SAFETY: the running lane's context and a record of its body.
-            let (value, ip) = unsafe {
-                (
-                    (*cx).registers.get(source),
-                    (*cx).base.add(call_pc as usize),
-                )
-            };
+            let (registers, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc as usize)) };
+            let value = registers.get(source);
             crate::dispatch_fast::in_place_in_lane(cx, ip, |vm, _| {
                 Err::<(), _>(vm.thrown_error(value))
             });
+            return crate::dispatch_fast::vm_steps::raised_step_status(cx, registers, ip);
         }
         super::LANE_CALL_MISSED
     })

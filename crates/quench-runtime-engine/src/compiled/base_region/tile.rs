@@ -125,16 +125,25 @@ fn branch_targets(layout: &Layout, decoded: &[Decoded]) -> BitSet {
     targets
 }
 
-/// Whether the second row `node` may take the first row's result at its operand `fed`: one of the supernode's
-/// `feeds`, or either operand of a commutative row. The library holds a commutative row in its canonical operand
-/// order (`library::canonical`), as the plan holds the node and its holes (`plan::numbers`), so the other feed is
-/// the same node with the same holes.
-fn admits(node: Node, fed: Operand, feeds: &[Operand]) -> bool {
-    feeds.contains(&fed)
-        || matches!(node, Node::Number((kind, ..)) if supernodes::commutative(kind) && feeds.contains(&fed.other()))
+/// Whether the second row's node `node` meets the supernode's `feeds`: its fed operand (`fed`, in the
+/// instruction's order) is among them, or the row is commutative and its other operand is. A planned
+/// node is the library's canonical row (`numeric::library::canonical`), which orders a commutative
+/// row's operands itself and carries their holes in that order (`plan::numbers`), and the supernode's
+/// variants are those canonical rows for every feed (`supernode_rules::rows_of`): the node and its
+/// holes are taken as planned, never exchanged.
+fn meets_feeds(node: Node, fed: Operand, feeds: &[Operand]) -> bool {
+    if feeds.contains(&fed) {
+        return true;
+    }
+    let Node::Number((kind, ..)) = node else {
+        return false;
+    };
+    supernodes::commutative(kind) && feeds.contains(&fed.other())
 }
 
-/// The tile's holes: each role from the first row where it reads through the role, else from the second.
+/// The tile's holes: each role from the first row where it reads through the role, else from the
+/// second, both in their canonical rows' operand order. A library supernode's rows read through
+/// disjoint roles (`supernode_rules::rows_of`), so no hole of the second row is lost.
 fn joined(first: &Planned, second: &Planned, first_roles: u8) -> [u64; HOLES] {
     std::array::from_fn(|role| {
         if first_roles >> role & 1 == 1 {
@@ -161,7 +170,7 @@ fn fuse(
         return None;
     }
     let (head, tail) = (first.node?, second.node?);
-    if !admits(tail, fed, supernode.feeds) {
+    if !meets_feeds(tail, fed, supernode.feeds) {
         return None;
     }
     let stencil = numeric::supernode_stencil([head, tail])?;

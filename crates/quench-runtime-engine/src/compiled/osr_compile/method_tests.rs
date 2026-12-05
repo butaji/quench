@@ -14,8 +14,9 @@ fn a_replaced_prototype_method_is_called_after_the_region_was_built() {
          Proto.prototype.m = function (x) { return x + 1; };
          function run(n) {
            var o = new Proto(), s = 0;
+           var repl = function (x) { return x + 2; };
            for (var i = 0; i < n; i++) {
-             if (i === 150000) Proto.prototype.m = function (x) { return x + 2; };
+             if (i === 150000) Proto.prototype.m = repl;
              s = (s + o.m(i & 1023)) | 0;
            }
            return s;

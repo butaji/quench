@@ -580,7 +580,8 @@ fn planned_row(
 }
 
 /// The operands of a number row. A double row reads an int32 constant as the double it converts to: a constant word, which no
-/// code folds. Applies where a register operand is a pinned double and the row is no heap row.
+/// code folds. Applies where a register operand is a pinned double, or the row's kind computes in f64 only, and the row is
+/// no heap row.
 fn double_operands(
     decoded: &Decoded,
     dst: Place,
@@ -594,9 +595,10 @@ fn double_operands(
             (place, hole)
         }
     };
-    let floats = [dst, a, b]
+    let floats = ([dst, a, b]
         .iter()
         .any(|place| matches!(place, Place::PinF(_)))
+        || decoded.kind.is_float_only())
         && decoded.heap.is_none();
     if floats {
         (double(a, a_hole), double(b, b_hole))

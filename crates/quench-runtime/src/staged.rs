@@ -95,7 +95,7 @@ mod operation;
 pub mod protocol_owned;
 pub(crate) mod protocol_wasm;
 mod spread;
-pub use operation::Operation;
+pub use operation::{CheckedLocal, Operation};
 pub mod c_twins;
 pub use c_twins::{CKernel, CTwin};
 pub use operation::kind as op_kind;
@@ -125,6 +125,8 @@ pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
 pub use global::{GlobalBinding, GlobalFrame, lexical_read};
 pub use names::Protocol;
+#[cfg(not(stencil_build))]
+pub use names::{GlobalLexicalAccess, global_lexical_access};
 #[allow(unused_imports)]
 pub use numeric::{Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow};
 pub use spread::Passing;

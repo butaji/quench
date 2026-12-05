@@ -8,13 +8,15 @@ use quench_runtime::bytecode::index as opc;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::{Engine, ExecutionMode, JitMode};
 
-/// The loop's `**` has no region row (`osr_loop::arithmetic`): its site is rejected, and retires at its first hot jump.
+/// The loop makes a closure each trip, which no region holds and no loop kernel models: its site is
+/// declined, and retires at its first hot jump.
 const SOURCE: &str =
-    "function f(n) { let s = 0; for (let i = 0; i < n; i++) { s = (s + i ** 2) | 0; } return s; }
+    "function f(n) { let s = 0; for (let i = 0; i < n; i++) { const g = () => i; s = (s + i) | 0; } return s; }
     let t = 0; for (let k = 0; k < 64; k++) { t = (t + f(500)) | 0; } globalThis.answer = t;";
 
-/// `f`'s loop sites, and the handlers of its updates, after the program ran under `mode`.
-fn after_run(mode: JitMode) -> (usize, Vec<*const ()>) {
+/// `f`'s loop sites, how many of them retired, and the handlers of its updates, after the program ran
+/// under `mode`.
+fn after_run(mode: JitMode) -> (usize, usize, Vec<*const ()>) {
     let program = Engine::specialize(SOURCE, "update-fusion.js").unwrap();
     let function = program
         .functions
@@ -48,6 +50,10 @@ fn after_run(mode: JitMode) -> (usize, Vec<*const ()>) {
     // SAFETY: each update's PC is inside the view's records.
     (
         view.loops.len(),
+        view.loops
+            .iter()
+            .filter(|site| site.header_handler.get() == RETIRED_HEADER)
+            .count(),
         updates
             .map(|pc| unsafe { (*view.records().add(pc)).handler })
             .collect(),
@@ -56,12 +62,13 @@ fn after_run(mode: JitMode) -> (usize, Vec<*const ()>) {
 
 #[test]
 fn a_retired_loop_site_fuses_its_update_as_the_interpreter_does() {
-    let (no_sites, interpreted) = after_run(JitMode::Interp);
-    let (sites, retired) = after_run(JitMode::Full);
+    let (no_sites, _, interpreted) = after_run(JitMode::Interp);
+    let (sites, retired_sites, retired) = after_run(JitMode::Full);
     assert!(
         no_sites == 0 && sites > 0,
         "only a jit run installs loop sites: {no_sites} and {sites}"
     );
+    assert!(retired_sites > 0, "the loop's site retired: {retired_sites} of {sites}");
     assert!(!interpreted.is_empty(), "the loop has an update");
     assert_eq!(
         retired, interpreted,

@@ -73,10 +73,7 @@ impl Vm {
                 )
             })
             .filter(|(pc, instruction)| {
-                let function = match unit.origins[*pc] {
-                    lane_unit::Origin::Caller(_) => function,
-                    lane_unit::Origin::Inlined { frame, .. } => unit.frames[frame].target.function,
-                };
+                let function = unit_function(unit, function, *pc);
                 self.reads_global_scope(program, function, instruction.atom_index())
             })
             .map(|(pc, instruction)| (pc, instruction.atom_index(), instruction.cache_site_index()))
@@ -105,6 +102,7 @@ impl Vm {
                 .collect(),
             GlobalTable::Base => {
                 let stores = self.lexical_stores(program, function, unit);
+                let lexical = lexical_loads(self, program, function, unit);
                 let held = held_objects(&loads);
                 loads
                     .into_iter()
@@ -117,6 +115,7 @@ impl Vm {
                         (pc, self.native_slot(pc, unit, read))
                     })
                     .chain(stores)
+                    .chain(lexical)
                     .collect()
             }
         }
@@ -219,16 +218,17 @@ impl Vm {
         }
     }
 
-    /// The `StoreName`s of `unit` (not a declaration's) of a global lexical binding that is assignable and that no code holds the value of
-    /// (`Vm::global_lexical_slot`), each with the binding's word, which its row writes live; a binding not `Mutable` yet is held
-    /// (`GlobalRead::Held`) until its writes make it so.
+    /// The stores of `unit` (not a declaration's) of a global lexical binding, by name (`StoreName`) or by declaration index
+    /// (`global_lexical_sites`), that is assignable and that no code holds the value of (`Vm::global_lexical_slot`), each with the
+    /// binding's word, which its row writes live; a binding not `Mutable` yet is held (`GlobalRead::Held`) until its writes make it so.
     fn lexical_stores(
         &mut self,
         program: &ResidualProgram,
         function: u32,
         unit: &lane_unit::Unit,
     ) -> Vec<(usize, GlobalRead)> {
-        let sites = self.global_store_sites(program, function, unit);
+        let mut sites = self.global_store_sites(program, function, unit);
+        sites.extend(global_lexical_sites(self, program, function, unit));
         sites
             .into_iter()
             .filter(|(_, _, store)| *store)
@@ -562,15 +562,8 @@ impl Vm {
                 // A strict code's reference (`strict_reference_step`): its store (no register defined) holds the slot as a
                 // `StoreName` does, its resolution reads it.
                 let store = global_store_flag(*instruction)?;
-                let function = match unit.origins[pc] {
-                    lane_unit::Origin::Caller(_) => function,
-                    lane_unit::Origin::Inlined { frame, .. } => unit.frames[frame].target.function,
-                };
-                let statically_global = program
-                    .function_get(function as usize)
-                    .is_some_and(|body| body.names_resolve_statically(program))
-                    && self.programs.names_are_global(self.active_program);
-                (statically_global
+                let function = unit_function(unit, function, pc);
+                (self.names_resolve_globally(program, self.active_program, function)
                     && !self
                         .atom_class(instruction.atom_index())
                         .contains(quench_runtime::vm::object::AtomClass::INTERNAL))

@@ -10,97 +10,38 @@ mod tests {
     use quench_runtime::test_host::TestHost;
     use quench_runtime::test_support::on_compile_stack;
 
+    /// An ahead image of a sum and a field read serves the loading VM: the program prints what
+    /// the interpreter prints, and the image's base body of `add` has records control enters.
     #[test]
     fn an_ahead_lane_body_runs_as_the_interpreter_does() {
         on_compile_stack(|| {
-            let program = quench_runtime::Engine::specialize(
-                "var o = {x: 7}; function get(p){return p.x;} function add(a,b){return a+b;}",
-                "ahead-body.js",
-            )
-            .unwrap();
-            let mut vm = quench_runtime::test_support::vm(TestHost::default());
-            quench_runtime::test_support::execute(&mut vm, &program).unwrap();
-            let find = |name: &str| {
-                program
-                    .functions
-                    .iter()
-                    .position(|body| {
-                        body.header()
-                            .name
-                            .is_some_and(|atom| &program.atoms[atom as usize] == name)
-                    })
-                    .unwrap()
-            };
-            let (get, add) = (find("get"), find("add"));
-            let (get_body, add_body) = (program.function(get), program.function(add));
-            let file = AheadImages::compile(&program).unwrap().to_bytes();
-            vm.load_ahead_images(AheadImages::from_bytes(&file).unwrap());
-            let sum = vm
-                .install_ahead_body(
-                    crate::compiled::admission::ahead_unit(add as u32).unwrap(),
-                    &program,
-                    add as u32,
-                    None,
-                    &[],
-                )
-                .expect("an ahead body for add");
-            let sum = sum.lease().expect("published");
-            let mut registers = vec![Value::UNDEFINED; usize::from(add_body.registers)];
-            registers[0] = Value::number(2.0);
-            registers[1] = Value::number(3.5);
-            let pc = vm
-                .run_lane_method(
-                    &*sum,
-                    false,
-                    quench_runtime::vm::program_store::ProgramId::MAIN,
-                    &program,
-                    registers.as_mut_ptr(),
-                    Value::UNDEFINED,
-                    std::ptr::null(),
-                    std::ptr::null_mut(),
-                )
-                .caller_pc()
-                .expect("caller exit");
-            let instruction = add_body.instructions().nth(pc).unwrap();
-            assert_eq!(instruction.op(), quench_runtime::bytecode::Op::Return);
-            assert_eq!(
-                registers[usize::from(instruction.register_a())],
-                Value::number(5.5)
+            let source = "var o = {x: 7}; function get(p){return p.x;} function add(a,b){return a+b;}\n\
+                print(add(2,3.5)); print(get(o));";
+            let program = quench_runtime::Engine::specialize(source, "ahead-body.js").unwrap();
+            let images = AheadImages::compile(&program).unwrap();
+            let add = program
+                .functions
+                .iter()
+                .position(|body| {
+                    body.header()
+                        .name
+                        .is_some_and(|atom| &program.atoms[atom as usize] == "add")
+                })
+                .unwrap();
+            let base = &images
+                .image
+                .functions
+                .iter()
+                .find(|function| function.id as usize == add)
+                .expect("an image function for add")
+                .base;
+            assert!(
+                base.pc_offsets.iter().any(|offset| *offset != u32::MAX),
+                "the base body of add has an entry at some pc"
             );
-            let read = vm
-                .install_ahead_body(
-                    crate::compiled::admission::ahead_unit(get as u32).unwrap(),
-                    &program,
-                    get as u32,
-                    None,
-                    &[],
-                )
-                .expect("an ahead body for get");
-            let read = read.lease().expect("published");
-            let atom = vm.intern_atom("o");
-            let receiver = vm.own_property(vm.realm.globals, atom).unwrap();
-            let mut registers = vec![Value::UNDEFINED; usize::from(get_body.registers)];
-            registers[0] = receiver;
-            let pc = vm
-                .run_lane_method(
-                    &*read,
-                    false,
-                    quench_runtime::vm::program_store::ProgramId::MAIN,
-                    &program,
-                    registers.as_mut_ptr(),
-                    Value::UNDEFINED,
-                    std::ptr::null(),
-                    std::ptr::null_mut(),
-                )
-                .caller_pc()
-                .expect("caller exit");
-            // No run observed `p`'s shape, so an ahead body has no field record to read it by: it
-            // leaves at the read, with its inputs intact, and the interpreter finishes the call.
-            assert_eq!(
-                get_body.instructions().nth(pc).unwrap().op(),
-                quench_runtime::bytecode::Op::GetField
-            );
-            assert_eq!(registers[0], receiver);
+            let expected = output_with(source, None);
+            assert_eq!(expected, ["5.5", "7"]);
+            assert_eq!(output_with(source, Some(&images.to_bytes())), expected);
         });
     }
 
@@ -141,6 +82,7 @@ mod tests {
         });
     }
 
+    /// A VM keeps the loaded images only for the program they were compiled from.
     #[test]
     fn ahead_images_serve_only_the_program_they_were_compiled_from() {
         on_compile_stack(|| {
@@ -155,14 +97,9 @@ mod tests {
                 let mut vm = quench_runtime::test_support::vm(TestHost::default());
                 vm.load_ahead_images(AheadImages::from_bytes(&file).unwrap());
                 assert_eq!(
-                    vm.install_ahead_body(
-                        crate::compiled::admission::ahead_unit(1).unwrap(),
-                        served,
-                        1,
-                        None,
-                        &[]
-                    )
-                    .is_some(),
+                    vm.programs
+                        .ahead_images(quench_runtime::vm::program_store::ProgramId::MAIN, served)
+                        .is_some(),
                     expected
                 );
             }
@@ -184,61 +121,17 @@ mod tests {
     }
 
     /// A body that names atoms (a store) names them by symbol: the loading VM
-    /// numbers them itself.
+    /// numbers them itself, so the program prints what the interpreter prints.
     #[test]
     fn an_ahead_body_resolves_the_atoms_it_names_in_the_loading_vm() {
         on_compile_stack(|| {
-            let source = "globalThis.o = {}; function put(p){p.value = 6; return p.value;}";
+            let source = "globalThis.o = {}; function put(p){p.value = 6; return p.value;}\n\
+                for (var i = 0; i < 3000; i++) put(o); print(put(o)); print(o.value);";
             let program = quench_runtime::Engine::specialize(source, "ahead-atoms.js").unwrap();
-            let images = AheadImages::compile(&program).unwrap();
-            let file = images.to_bytes();
-            let mut vm = quench_runtime::test_support::vm(TestHost::default());
-            quench_runtime::test_support::execute(&mut vm, &program).unwrap();
-            vm.load_ahead_images(AheadImages::from_bytes(&file).unwrap());
-            let put = program
-                .functions
-                .iter()
-                .position(|body| {
-                    body.header()
-                        .name
-                        .is_some_and(|atom| &program.atoms[atom as usize] == "put")
-                })
-                .unwrap();
-            let method = vm
-                .install_ahead_body(
-                    crate::compiled::admission::ahead_unit(put as u32).unwrap(),
-                    &program,
-                    put as u32,
-                    None,
-                    &[],
-                )
-                .expect("an ahead body for put");
-            let method = method.lease().expect("published");
-            let atom = vm.intern_atom("o");
-            let receiver = vm.own_property(vm.realm.globals, atom).unwrap();
-            let mut registers =
-                vec![Value::UNDEFINED; usize::from(program.function(put).registers)];
-            registers[0] = receiver;
-            let pc = vm
-                .run_lane_method(
-                    &*method,
-                    false,
-                    quench_runtime::vm::program_store::ProgramId::MAIN,
-                    &program,
-                    registers.as_mut_ptr(),
-                    Value::UNDEFINED,
-                    std::ptr::null(),
-                    std::ptr::null_mut(),
-                )
-                .caller_pc()
-                .expect("caller exit");
-            // Whether it ran to the return or left for the interpreter, the stored word is not corrupt.
-            let value = vm.intern_atom("value");
-            let stored = vm.own_property(receiver, value);
-            assert!(
-                stored.is_none() || stored == Some(Value::number(6.0)),
-                "pc {pc}: {stored:?}"
-            );
+            let file = AheadImages::compile(&program).unwrap().to_bytes();
+            let expected = output_with(source, None);
+            assert_eq!(expected, ["6", "6"]);
+            assert_eq!(output_with(source, Some(&file)), expected);
         });
     }
 }

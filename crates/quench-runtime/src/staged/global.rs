@@ -84,6 +84,31 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
         None
     }
 
+    /// The word and fact of the initialized script-top-level binding `declaration` names
+    /// (`LoadGlobalLexical`), where the frame proves that only that binding answers the name
+    /// (`Vm::global_lexical_declared`); `None` calls out, which settles a dead zone or a shadowing scope.
+    #[inline]
+    fn global_lexical_declared(
+        &mut self,
+        _stage: &mut S,
+        _declaration: u32,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// Store register `source` to the initialized, mutable script-top-level binding `declaration` names
+    /// (a `StoreGlobalLexical` that is no declaration's), under the guard of `global_lexical_declared`,
+    /// answering the word written; `None` calls out, which raises for a dead zone or a constant.
+    #[inline]
+    fn global_lexical_assign(
+        &mut self,
+        _stage: &mut S,
+        _declaration: u32,
+        _source: Register,
+    ) -> Option<S::Word> {
+        None
+    }
+
     /// Define `destination` as the `value` of type `ty` a dependency holds.
     #[inline(always)]
     fn global_held(

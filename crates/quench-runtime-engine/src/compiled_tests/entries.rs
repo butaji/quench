@@ -164,7 +164,7 @@ fn enter_nested_under_poll_page(
 const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[test]
-fn numeric_jit_shared_entry_observes_live_termination() {
+fn compiled_shared_entry_observes_live_termination() {
     let (ready, entered) = mpsc::channel::<()>();
     let (send_handle, receive_handle) = mpsc::channel();
     let (complete, finished) = mpsc::channel();
@@ -190,7 +190,7 @@ fn numeric_jit_shared_entry_observes_live_termination() {
             let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
             assert!(error.is_execution_terminated(), "{error}");
             assert_eq!(quench_runtime::stack::GuestCallGuard::remaining(), budget);
-            assert_numeric_compiled(&vm);
+            assert_spin_ran_compiled(&vm);
             complete.send(()).unwrap();
         })
         .unwrap();
@@ -200,11 +200,11 @@ fn numeric_jit_shared_entry_observes_live_termination() {
     handle.request_termination();
     finished
         .recv_timeout(TIMEOUT)
-        .expect("shared numeric JIT loop must observe live cancellation");
+        .expect("shared compiled loop must observe live cancellation");
     worker.join().unwrap();
 }
 
-/// The `started` native of the numeric JIT test: it signals `ready` once the guest starts.
+/// The `started` native of the termination test: it signals `ready` once the guest starts.
 fn started(
     context: &mut quench_runtime::NativeContext<'_>,
     _: quench_runtime::RootId,
@@ -218,15 +218,15 @@ fn started(
     Ok(context.undefined())
 }
 
-/// Checks that `vm` compiled the numeric function, and that its native code has entries.
-fn assert_numeric_compiled(vm: &quench_runtime::vm::Vm) {
-    let Some(quench_runtime::vm::program_store::JsTierState::Compiled(native)) =
-        vm.programs.js_tier(ProgramId::MAIN, 1)
-    else {
-        panic!("numeric function must compile");
-    };
-    #[cfg(not(quench_profiled))]
-    assert!(native.native_entries() > 0);
+/// Checks that `vm` ran the spinning function compiled: its lane body was entered, or its loop's
+/// region ran.
+fn assert_spin_ran_compiled(vm: &quench_runtime::vm::Vm) {
+    use quench_runtime::vm::tier_events::Event;
+    let events = vm.tier_events();
+    assert!(
+        events.count(Event::Entered) + events.count(Event::OsrRun) > 0,
+        "the spinning function must run compiled"
+    );
 }
 
 fn reset_realm_binding(vm: &mut Vm, other: &mut Vm, other_base: usize) {

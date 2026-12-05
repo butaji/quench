@@ -5,10 +5,11 @@
 //! A site is the record of a `Binary` or `JumpBinaryFalse` instruction, and its feedback one byte
 //! of the view's feedback bytes, which lie in front of the records (`Records`): a handler finds
 //! its byte from its record alone, `ip - base` bytes before the first record. A byte is written
-//! only where a quickened handler declined (its first miss, and the out-of-line handlers that
-//! run past it), and only ever gains bits, so a path that records nothing costs nothing and a
-//! site that never declined holds `OperandKinds::NONE`: all int32, or never run. Readers combine
-//! it with what they sampled (`Vm::site_operand_kinds`).
+//! only where a step left int32: a quickened handler's miss and the out-of-line handlers that run
+//! past it (`note_operands`), and a Number row that completed a double, an int32 overflow or a
+//! `% 0` itself (`note_unless_int32`, whose int32 path is one tag test). It only ever gains bits,
+//! and a site that stayed int32 holds `OperandKinds::NONE`: all int32, or never run. Readers
+//! combine it with what they sampled (`Vm::site_operand_kinds`).
 
 use super::*;
 #[allow(unused_imports)]
@@ -174,6 +175,62 @@ pub(crate) unsafe fn note_operands(cx: *mut LaneContext, ip: Ip, left: Value, ri
     if kinds != seen {
         cell.set(kinds.0);
     }
+}
+
+/// Whether opcode `op`'s rows note the operand pair of a step they complete past int32
+/// (`note_unless_int32`): the arithmetic records (`Binary`, `NumericAdd`, `NumericMultiply`), whose
+/// Number rows complete doubles, int32 overflow and `% 0` themselves, so their misses never see them.
+/// The element records' byte holds element kinds instead (`note_element`).
+pub(crate) const fn notes_number_operands(op: Op) -> bool {
+    quench_runtime::staged::meaning::records_number_operands(op)
+}
+
+/// The operand pair of an arithmetic or comparison record as `note_unless_int32` reads it, before
+/// the step writes its register: a register, a constant or a plain local; an int32 for any other
+/// operand, which notes nothing of it.
+#[inline(always)]
+pub(crate) fn row_operands(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> (Value, Value) {
+    let unread = Value::integer(0);
+    (
+        operand_value_in_lane(cx, r, i.b).unwrap_or(unread),
+        operand_value_in_lane(cx, r, i.c).unwrap_or(unread),
+    )
+}
+
+/// Whether `left`, `right` and `result` are all int32 words: the value's own pair tag test (`Value::int_pair`).
+#[inline(always)]
+pub(crate) fn int32_words(left: Value, right: Value, result: Value) -> bool {
+    Value::int_pair(left, right).is_some() && Value::int_pair(result, result).is_some()
+}
+
+/// Notes the operands of a step a quickened row completed at the record `ip`, unless the step stayed
+/// int32 (`int32_words`): the int32 path pays the one tag test, and the rest notes out of line.
+/// A row whose result is no number (a comparison) passes an operand as `result`.
+///
+/// # Safety
+/// As `note_operands`.
+#[inline(always)]
+pub(crate) unsafe fn note_unless_int32(
+    cx: *mut LaneContext,
+    ip: Ip,
+    (left, right): (Value, Value),
+    result: Value,
+) {
+    if !int32_words(left, right, result) {
+        // SAFETY: the caller's contract.
+        unsafe { note_completed(cx, ip, left, right, result) }
+    }
+}
+
+/// `note_unless_int32`'s note: a relation's Boolean of two int32s stayed int32 and notes nothing.
+#[cold]
+#[inline(never)]
+unsafe fn note_completed(cx: *mut LaneContext, ip: Ip, left: Value, right: Value, result: Value) {
+    if result.as_bool().is_some() && Value::int_pair(left, right).is_some() {
+        return;
+    }
+    // SAFETY: the caller's contract.
+    unsafe { note_operands(cx, ip, left, right) }
 }
 
 pub(crate) use quench_runtime::vm::engine_types::Records;

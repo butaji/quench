@@ -326,8 +326,9 @@ impl<'a, 'live> Lane<'a, 'live> {
             specialize_proved_arrays(&self.decoded, &mut self.records);
         }
         // Loop kernels take their test records last, keeping each record's final handler.
-        // Every mode runs them: a loop a kernel takes keeps no tier site (`loop_sites`), since the
-        // compiled tiers project the interpreter's fastest form of the loop, its kernel.
+        // Every mode runs them: a loop a kernel takes parks its tier site (`install_loop_sites`), since
+        // the compiled tiers project the interpreter's fastest form of the loop, its kernel; the kernel
+        // places the site where it stands down (`LoopKernel::stand_down`).
         self.loop_kernels = if self.wasm {
             Box::default()
         } else {
@@ -337,7 +338,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 self.constants,
                 self.function,
                 &self.exits,
-                &mut self.records,
+                (&mut *self.records, &*self.loops),
                 masks,
             )
         };

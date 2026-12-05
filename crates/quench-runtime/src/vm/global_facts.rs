@@ -400,11 +400,12 @@ impl Vm {
 
     /// The code holding the value of the active realm's global lexical binding at `index` retires:
     /// an assignment to an initialized binding (`bind_global_lexical`, `assign_global_lexical_at`).
-    fn note_global_lexical_write(&self, index: usize) {
-        if let Some(table) = self.active_global_values()
-            && let Ok(index) = u32::try_from(index)
+    /// The write is noted whether or not code read the global scope yet (`Object::note_global_binding_write`).
+    fn note_global_lexical_write(&mut self, index: usize) {
+        if let Ok(index) = u32::try_from(index)
+            && let Some(globals) = self.heap.object_mut(self.realm.globals)
         {
-            crate::heap::note_global_write(table, GlobalCell::Binding(index));
+            globals.note_global_binding_write(index);
         }
     }
 

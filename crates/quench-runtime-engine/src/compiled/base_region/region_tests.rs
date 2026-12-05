@@ -62,17 +62,18 @@ fn a_guard_failing_inside_an_inlined_callee_resumes_in_the_callee() {
          print(run(32000));",
     );
     assert_eq!(ran.interpreted, ran.compiled);
-    // The load of the callee by its global name has a row, so `run`'s loop is a region that inlines
-    // `walk`, and the overflow leaves inside it (`Event::OsrInlined`).
+    // The callee is loaded by its global name, a row of `run`'s loop (`LoadNameCall`), so that loop is a
+    // region with `walk` inlined, and the failing guard leaves inside the inlined callee (`Event::OsrInlined`).
     assert!(
         ran.kinds.count(Event::OsrInlined) > 0,
-        "the guard leaves inside the inlined callee: {:?}",
+        "the region leaves inside its inlined callee: {:?}",
         ran.kinds
     );
 }
 
 /// A callee too large or too varied to inline, whose body is published, is called by its entry from the
-/// region, which lends it its frame (`Event::OsrLent`); the output is the interpreter's.
+/// region: a call keeps its call row (`planning::interprets`), so the loop that calls it runs as a region and
+/// lends its frame to the callee (`Event::OsrLent`), and the output is the interpreter's.
 #[test]
 fn a_loop_calling_a_published_body_runs_as_a_region_that_lends_its_frame() {
     let ran = run_regions(
@@ -84,7 +85,7 @@ fn a_loop_calling_a_published_body_runs_as_a_region_that_lends_its_frame() {
     assert_eq!(ran.interpreted, ran.compiled);
     assert!(
         ran.kinds.count(Event::OsrLent) > 0,
-        "the region calls the published body: {:?}",
+        "the region lends its frame to the callee: {:?}",
         ran.kinds
     );
 }

@@ -440,7 +440,7 @@ impl Vm {
                 .copied()
                 .flatten()
                 .and_then(|constructor| {
-                    self.instanceof_fact(constructor)
+                    self.held_instanceof_fact(constructor)
                         .map(|fact| (constructor, fact))
                 })
         };

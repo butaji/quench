@@ -99,7 +99,7 @@ pub(super) fn install_loop_sites<'live>(
         diagnostics,
         tiers,
     };
-    let mut sites: Vec<(usize, LoopSite)> = (0..records.len())
+    let sites: Vec<(usize, LoopSite)> = (0..records.len())
         .filter(|pc| {
             records[*pc].handler == backward
                 && quench_runtime::staged::meaning_facts::is_jump_operation(
@@ -114,17 +114,21 @@ pub(super) fn install_loop_sites<'live>(
         .map(|pc| (pc, site_record(&ctx, &live, pc, &mut rejections)))
         .collect();
     // The tiers run a loop the interpreter's kernel takes slower than the kernel does (`Recurrence::beats_rows`): in
-    // every mode that loop keeps no site, so its kernel runs it (`install_loop_kernels`).
-    sites.retain(|(pc, site)| {
-        !loop_kernel::LoopKernel::beats_rows(
-            decoded,
-            constants,
-            function,
-            (site.header as usize, *pc),
-            live().map(|masks| &**masks),
-        )
-    });
-    let sites = finish_sites(records, sites);
+    // every mode that loop's site is parked, its jump a plain jump, so its kernel runs it (`install_loop_kernels`).
+    // The kernel places the site where it stands down (`LoopKernel::stand_down`), and the tiers take the loop from there.
+    let parked: Vec<bool> = sites
+        .iter()
+        .map(|(pc, site)| {
+            loop_kernel::LoopKernel::beats_rows(
+                decoded,
+                constants,
+                function,
+                (site.header as usize, *pc),
+                live().map(|masks| &**masks),
+            )
+        })
+        .collect();
+    let sites = finish_sites(records, sites, &parked);
     (sites, rejections)
 }
 
@@ -142,16 +146,23 @@ fn fused_into(records: &[LaneInstruction], table_entries: &InstructionSet, pc: u
 }
 
 /// Settles the sites' hookable flags, encloses each in the admitted loops around it and places
-/// them in `records` (`place_sites`).
+/// each in `records` (`place_loop_site`), those `parked` parked (`park_loop_site`).
 fn finish_sites(
     records: &mut [LaneInstruction],
     mut sites: Vec<(usize, LoopSite)>,
+    parked: &[bool],
 ) -> Box<[LoopSite]> {
     settle_hookable(&mut sites);
-    let pcs: Vec<usize> = sites.iter().map(|(pc, _)| *pc).collect();
     let sites: Box<[LoopSite]> = sites.into_iter().map(|(_, site)| site).collect();
     set_enclosing(&sites);
-    place_sites(records, pcs, &sites);
+    for (site, &parked) in sites.iter().zip(parked) {
+        let (head, tail) = records.split_at_mut(site.backedge as usize);
+        if parked {
+            park_loop_site(&mut tail[0], site);
+        } else {
+            place_loop_site(&mut tail[0], &head[site.header as usize], site);
+        }
+    }
     sites
 }
 
@@ -330,17 +341,46 @@ fn set_enclosing(sites: &[LoopSite]) {
     }
 }
 
-/// Places each site at its jump's record: the loop jump row, the site's address, and the header's
-/// `call_link` where the site is hookable.
-fn place_sites(records: &mut [LaneInstruction], pcs: Vec<usize>, sites: &[LoopSite]) {
-    for (pc, site) in pcs.into_iter().zip(sites.iter()) {
-        records[pc].handler = loop_jump_row() as *const ();
-        let placed = records[pc].set_loop_site(site);
-        debug_assert!(placed, "the site's address fits 48 bits");
-        if site.hookable {
-            records[site.header as usize]
-                .call_link
-                .set((pc - site.header as usize) as u16);
-        }
+/// Places `site` at its jump's record `jump`: the loop jump row and the site's address, and the
+/// header's `call_link` where the site is hookable.
+fn place_loop_site(jump: &mut LaneInstruction, header: &LaneInstruction, site: &LoopSite) {
+    jump.handler = loop_jump_row() as *const ();
+    let placed = jump.set_loop_site(site);
+    debug_assert!(placed, "the site's address fits 48 bits");
+    hook_header(header, site);
+}
+
+/// The header's `call_link` names the jump where `site` is hookable.
+fn hook_header(header: &LaneInstruction, site: &LoopSite) {
+    if site.hookable {
+        header.call_link.set((site.backedge - site.header) as u16);
     }
+}
+
+/// `LoopSite::needed` of a parked site: its warm-up never ends, so its jump row takes the jump.
+const PARKED: u32 = u32::MAX;
+
+/// Parks `site` at its jump's record `jump` (`install_loop_sites`): the loop jump row and the site's
+/// address, as a placed site's, so no fusion runs the jump from another record, but a warm-up that
+/// never ends, and the header's `call_link` left to the loop's kernel (`install_loop_kernels`). The
+/// jump row takes the jump until the site is unparked (`unpark_loop_site`).
+fn park_loop_site(jump: &mut LaneInstruction, site: &LoopSite) {
+    jump.handler = loop_jump_row() as *const ();
+    let placed = jump.set_loop_site(site);
+    debug_assert!(placed, "the site's address fits 48 bits");
+    site.needed.set(PARKED);
+}
+
+/// Unparks `site`, whose loop's header record is `header`: its warm-up starts now, and the header
+/// names its jump where it is hookable. The tiers take the loop from here on.
+pub(super) fn unpark_loop_site(header: &LaneInstruction, site: &LoopSite) {
+    site.taken.set(0);
+    site.needed.set(site.tiers.loops.warmup_taken);
+    hook_header(header, site);
+}
+
+/// Whether `site` is parked (`park_loop_site`): its loop's kernel runs it, and its jump takes the jump
+/// until the kernel stands down (`LoopKernel::stand_down`) or no kernel takes the loop.
+pub(super) fn site_parked(site: &LoopSite) -> bool {
+    site.needed.get() == PARKED
 }

@@ -25,17 +25,23 @@ fn element_reads_and_stores_run_in_a_body() {
     );
 }
 
-/// A depth-0 capture read runs in the body, the captures word the entry gets unpacked into the
-/// payload for the run.
+/// A depth-0 capture read runs compiled: `drive`'s loop is a region with the closure inlined, whose
+/// capture read is a row over the captures word the region reads, and nothing leaves.
 #[test]
-fn capture_reads_run_in_a_body() {
-    assert_bodies_never_leave(
+fn capture_reads_run_in_a_region() {
+    let run = assert_tier_agrees_after(
+        &[],
         "function make(k) { return function (x) { return x * k + 1; }; }
          function drive() { const f = make(3); let t = 0;
          for (let i = 0; i < 300; i++) t = (t + f(i)) | 0;
          return t; }
          print(drive());",
+        Tier::BJit,
+        Expect::ENGAGED,
     );
+    assert_eq!(run.events.count(Event::OsrLeft), 0);
+    assert_eq!(run.events.count(Event::LeftAt), 0);
+    assert!(run.events.count(Event::OsrEntered) >= 1);
 }
 
 /// An array's `length` is read from its record in the body, at each test of the loop; the

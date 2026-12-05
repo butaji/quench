@@ -297,18 +297,20 @@ fn a_capture_loop_keeps_its_capture_value() {
 }
 
 /// A loop storing a captured binding stores through the lane's own store, and its reads of
-/// the binding see each store; another closure reads the value after the loop.
+/// the binding see each store; another closure reads the value after the loop. Its sums stay
+/// int32 (`seen` is masked), so the region's int32 rows, which speculate from the few iterations
+/// before the compile, have no overflow to leave at: any exit would be the capture's.
 #[test]
 fn a_capture_store_loop_keeps_its_capture_value() {
     crate::compiled::tier_policy::force_admission();
     let (output, osr) = osr_run(
         "function make(){ var c = 0; var peek = function(){ return c; };
-           function add(n){ var seen = 0; for (var i = 0; i < n; i++) { c = (c + i) | 0; seen = (seen + c) | 0; } return seen; }
+           function add(n){ var seen = 0; for (var i = 0; i < n; i++) { c = (c + i) | 0; seen = (seen + c) & 1048575; } return seen; }
            return [add, peek]; }
          var pair = make(), seen = 0;
          for (var k = 0; k < 20; k++) seen = (seen + pair[0](5000)) | 0;
          print(seen + ',' + pair[1]());", "add");
-    assert_eq!(output, ["1390216144,249950000"]);
+    assert_eq!(output, ["10290128,249950000"]);
     assert_eq!(osr.exits, 0, "the capture store is no exit: {osr:?}");
 }
 
@@ -329,7 +331,7 @@ fn a_typeof_test_loop_runs_through_the_lane_unit() {
 fn a_global_read_loop_reads_the_current_binding() {
     let (output, _) = osr_run(
         "var G = 3;
-         function sum(n){ var acc = 0; for (var i = 0; i < n; i++) acc = (acc + G + i) | 0; return acc; }
+         function sum(n){ var acc = 0; for (var i = 0; i < n; i++) { if (acc === -1) print(acc); acc = (acc + G + i) | 0; } return acc; }
          var total = 0; for (var k = 0; k < 10; k++) { total = (total + sum(5000)) | 0; if (k === 4) G = 11; }
          print(total);", "sum");
     assert_eq!(output, ["125325000"]);
