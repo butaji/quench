@@ -425,6 +425,7 @@ impl Emitter<'_, '_> {
         let word = match (held, field.held_rank()) {
             (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
             (Held::Pointer(value), None) if field.is_pointer() => value,
+            (Held::Boolean(byte), None) if field == Val::Boolean => byte,
             _ => return Err(format!("a literal's {kind:?} in a field of {field:?}")),
         };
         closed::field_write(self.b, allocated, place, word);
@@ -732,6 +733,11 @@ impl Emitter<'_, '_> {
             // element does.
             Val::Optional(..) | Val::NumberOptional(_) if element.held_rank() == result.held_rank() => {
                 Some(absent_word(element)?)
+            }
+            // An int32 element read where its key may name none is the int32-or-absent word: the read sign-extends the
+            // int32 it loads (`closed::Absent::widens`).
+            Val::Optional(..) if element.held_rank() == Some(RANK_INT32) => {
+                Some(closed::Absent::Word(ir::types::I64, code::ABSENT_INT32))
             }
             _ => None,
         })

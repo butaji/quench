@@ -364,6 +364,12 @@ fn concat(a: &[Piece], b: &[Piece]) -> Val {
 }
 
 impl Val {
+    /// Whether an object kind holds `undefined` apart from `null`, as its own word (`register_emit::UNDEFINED_WORD`):
+    /// a maybe-null object or a union that joins `undefined`.
+    pub(super) fn holds_undefined(&self) -> bool {
+        matches!(self, Val::Nullish(_) | Val::Union(_, true))
+    }
+
     /// The numeric kinds, in widening order.
     pub(super) fn rank(&self) -> Option<u8> {
         match self {

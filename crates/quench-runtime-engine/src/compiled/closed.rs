@@ -184,6 +184,17 @@ impl Absent {
         }
     }
 
+    /// Whether a read of an int32 `element` that holds this word where its key names no element defines the
+    /// int32-or-absent word (`Rep::Optional`): the int32 sign-extended where it reads one, this absent word else.
+    fn widens(self, element: staged::sealed::Place) -> bool {
+        element.held == staged::sealed::Held::Int32 && matches!(self, Absent::Word(ty, _) if ty == ir::types::I64)
+    }
+
+    /// The word a read of `element` loaded, as the read defines it (`widens`).
+    fn conformed(self, builder: &mut FunctionBuilder<'_>, element: staged::sealed::Place, word: ir::Value) -> ir::Value {
+        if self.widens(element) { closed_code::sign_extended(builder, word) } else { word }
+    }
+
     fn materialize(self, builder: &mut FunctionBuilder<'_>) -> ir::Value {
         match self {
             Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
@@ -348,11 +359,14 @@ impl ClosedPlans {
                 | ElementAt::Indexed(place)
                 | ElementAt::Offset { element: place, .. }
                 | ElementAt::Through { element: place, .. }
-                | ElementAt::Stepped { element: place, .. }
-                | ElementAt::Optional { element: place, .. },
+                | ElementAt::Stepped { element: place, .. },
             ) => {
                 return Some((word, held_rep(place.held)));
             }
+            Some(ElementAt::Optional { element, absent, .. }) if absent.widens(element) => {
+                return Some((word, Rep::Optional));
+            }
+            Some(ElementAt::Optional { element: place, .. }) => return Some((word, held_rep(place.held))),
             Some(ElementAt::Known(_, rep)) => return Some((word, rep)),
             None => {}
         }
@@ -832,12 +846,14 @@ fn optional_element(
     let Some(values) = through else {
         let address = staged::sealed::element(stage, array, index);
         let word = staged::sealed::read_element(stage, address, element);
+        let word = absent.conformed(stage.builder, element, word);
         let absent = absent.materialize(stage.builder);
         return stage.select(present, word, absent);
     };
     element_or_absent(stage, present, absent, |stage| {
         let address = staged::sealed::element(stage, values, index);
-        staged::sealed::read_element(stage, address, element)
+        let word = staged::sealed::read_element(stage, address, element);
+        absent.conformed(stage.builder, element, word)
     })
 }
 /// The word a planned read takes where `present` holds, else `absent`: one branch on `present`, the element loaded

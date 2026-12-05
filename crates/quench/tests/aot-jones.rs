@@ -157,6 +157,13 @@ fn fresh_this_prints_what_node_prints() {
     residual_prints("fresh_this", "34\n");
 }
 
+/// A literal's `false` written into a field that other stores make a boolean, and `undefined` stored over an object
+/// in a field that keeps `undefined` apart from `null`.
+#[test]
+fn absent_fields_print_what_node_prints() {
+    residual_prints("absent_fields", "222 2\n");
+}
+
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);
