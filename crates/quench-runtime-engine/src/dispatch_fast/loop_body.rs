@@ -464,7 +464,11 @@ fn run_loop_body(
     );
     unsafe { (*cx).callee_warming = false };
     // A failed entry contract resumes at the loop's header, not at the function's first record.
-    let resume = if exit.entered_nothing() {
+    let run = crate::compiled::RegionRun {
+        exit,
+        nested: vm.lane_stack.native_depth() != 0,
+    };
+    let resume = if run.entered_nothing() {
         LaneExit::At(site.header as usize)
     } else {
         exit

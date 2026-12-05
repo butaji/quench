@@ -144,6 +144,13 @@ impl RegionRun {
         }
     }
 
+    /// Whether the run entered nothing: its own entry contract failed, so the registers are as it found them. An
+    /// entry leave inside a callee's native frame (the callee's contract failed after the run pushed its frame) is
+    /// a leave in that frame at its first record, which the lane resumes there.
+    pub(crate) fn entered_nothing(&self) -> bool {
+        !self.nested && self.exit.entered_nothing()
+    }
+
     /// Whether the run left the region before its loop was done: a guard inside the loop, a leave
     /// in an inlined or entered callee, or a call that made its callee's activation.
     pub(crate) fn left(&self, region: &LoopRegion) -> bool {

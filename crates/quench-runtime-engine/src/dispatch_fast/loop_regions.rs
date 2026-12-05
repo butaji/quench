@@ -113,7 +113,7 @@ pub(super) fn loop_run_in_lane(
         loop_diagnose_in_lane(cx, r, site, region, run, program);
     }
     let RegionRun { exit, nested } = run;
-    if exit.entered_nothing() {
+    if run.entered_nothing() {
         // An entry guard missed: registers are untouched, so the backward jump runs in the interpreter.
         site.tier.borrow_mut().missed_entry(site.tiers);
         return crate::compiled::fallback_sites::entry_refused(
