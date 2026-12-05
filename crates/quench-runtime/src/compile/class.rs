@@ -23,8 +23,7 @@ const CLOSURE_MAKER: Op = the_op(Traits::MAKES_CLOSURE);
 const FIELD_READ: Op = the_op(Traits::FIELD_LEAF);
 /// The op that marks a private name onto a home object.
 const PRIVATE_NAME_MARK: Op = the_op(Traits::PRIVATE_NAME_MARK);
-/// The op that always jumps.
-const JUMP: Op = the_op(Traits::UNCONDITIONAL_JUMP);
+use super::rewrite::JUMP;
 /// The op that converts a computed key to a property key.
 const PROPERTY_KEY_CONVERT: Op = the_op(Traits::PROPERTY_KEY_CONVERT);
 /// The op that sets a function name from a computed key.

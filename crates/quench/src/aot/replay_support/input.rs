@@ -6,8 +6,6 @@
 //! it; the residual program proves no line outlives its step.
 use super::{arena::OUT_OF_MEMORY, readline_rules, utf8::Utf8};
 
-/// The standard input's descriptor.
-const STANDARD_INPUT: i32 = 0;
 /// The bytes one `read` asks for: a pipe's whole buffer.
 const READ_BYTES: usize = 1 << 16;
 /// The units a chunk decodes to beyond one per byte: a sequence the last chunk cut, which this
@@ -19,8 +17,7 @@ const MOST_UNITS: usize = 1 << 31;
 const LEAST_UNITS: usize = READ_BYTES * 2;
 /// The factor a refused reservation shrinks by.
 const HALVED: usize = 2;
-const LINE_FEED: u16 = b'\n' as u16;
-const CARRIAGE_RETURN: u16 = b'\r' as u16;
+use super::line_terminators::{CARRIAGE_RETURN, LINE_FEED};
 
 /// A step's line: its units' address and count; a null address once the input has ended.
 #[repr(C)]
@@ -130,7 +127,7 @@ impl Input {
         // SAFETY: the run's one thread owns the byte buffer.
         let bytes = unsafe { &mut *core::ptr::addr_of_mut!(BYTES) };
         // SAFETY: the buffer holds `READ_BYTES` writable bytes.
-        let read = unsafe { super::system::read(STANDARD_INPUT, bytes.as_mut_ptr(), READ_BYTES) };
+        let read = unsafe { super::system::read(super::STANDARD_INPUT, bytes.as_mut_ptr(), READ_BYTES) };
         // SAFETY: `compact` left room for a chunk's units past `length`.
         let out = unsafe { self.units.add(self.length) };
         if read <= 0 {

@@ -2,22 +2,6 @@
 
 use super::*;
 
-/// A `Return` inside the loop completes the activation through the lane unit, not an
-/// exit: the loop's native run count stays above its exits and the result matches.
-/// The index of the function named `name` in `program`.
-fn function_index_named(program: &quench_runtime::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
-
 #[test]
 fn a_return_inside_a_loop_completes_through_the_lane_unit() {
     crate::compiled::tier_policy::force_admission();
@@ -62,7 +46,7 @@ fn immediate_constants(program: &quench_runtime::ResidualProgram) -> Vec<quench_
 
 /// The id of the function named `name` in `program`, as the lane units address functions.
 fn function_id_named(program: &quench_runtime::ResidualProgram, name: &str) -> u32 {
-    function_index_named(program, name) as u32
+    quench_runtime::test_support::function_named(program, name) as u32
 }
 
 /// The header and the back edge of the loop of the caller function `caller_id`.

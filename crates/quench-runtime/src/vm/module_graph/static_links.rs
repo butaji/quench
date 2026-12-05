@@ -98,20 +98,9 @@ impl Vm {
         if !valid {
             return Ok(Some(StaticModuleGraph::LinkError));
         }
-        let mut exports = Vec::new();
-        for name in names {
-            match self.resolve_static_module_export(
-                p,
-                &module,
-                &name,
-                nodes,
-                &mut StaticModuleResolveSet::default(),
-            )? {
-                StaticModuleResolution::Binding(value) => exports.push((name, value)),
-                StaticModuleResolution::Missing | StaticModuleResolution::Ambiguous => {}
-                StaticModuleResolution::Unsupported => return Ok(None),
-            }
-        }
+        let Some(exports) = self.namespace_export_values(p, &module, names, nodes)? else {
+            return Ok(None);
+        };
         Ok(Some(StaticModuleGraph::Linked {
             name: module.name,
             exports,
@@ -228,19 +217,7 @@ impl Vm {
         &mut self,
         module: &ModuleSource,
     ) -> Option<Vec<(String, StaticModuleValue)>> {
-        let key = module_cache_key(&module.name, "javascript");
-        let namespace =
-            self.realm
-                .promise
-                .modules
-                .get(&key)
-                .and_then(|record| match record.outcome {
-                    ModuleOutcome::Evaluated(namespace) | ModuleOutcome::Deferred(namespace) => {
-                        Some(namespace)
-                    }
-                    ModuleOutcome::Pending(_) => record.pending_namespace(),
-                    ModuleOutcome::Errored(_) => None,
-                })?;
+        let namespace = self.cached_dependency_namespace(module)?;
         let exports = self.cached_static_exports(namespace)?;
         (!exports.is_empty()).then_some(exports)
     }

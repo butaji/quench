@@ -65,14 +65,8 @@ enum HandleRefState {
 
 impl HandleRefState {
     fn from_rooted(context: &NativeContext<'_>, value: RootId) -> Self {
-        match context
-            .rooted_value(value)
-            .and_then(|value| value.as_bool())
-        {
-            Some(true) => Self::Refed,
-            Some(false) => Self::Unrefed,
-            None => Self::Settled,
-        }
+        let refed = context.rooted_value(value).and_then(|value| value.as_bool());
+        refed.map_or(Self::Settled, |refed| if refed { Self::Refed } else { Self::Unrefed })
     }
 
     fn transition(self, refed: bool) -> Option<bool> {

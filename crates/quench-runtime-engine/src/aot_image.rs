@@ -290,7 +290,7 @@ fn interpreted_functions(program: &ResidualProgram) -> Vec<AotFunction> {
             };
             let base = base::BaseImage {
                 code,
-                pc_offsets: vec![base::NO_ENTRY; records as usize].into(),
+                pc_offsets: vec![base::NOT_ENTERED; records as usize].into(),
                 generic: (0..records).collect(),
                 scratch: 0,
             };

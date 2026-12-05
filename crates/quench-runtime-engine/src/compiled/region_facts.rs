@@ -113,7 +113,7 @@ pub(crate) enum RelocKind {
     Shape,
     /// The shape numbered `key` of the image's recipes as a field read guards it
     /// (`ic::SYMBOLIC_SHAPE`): where the VM that loads the code builds no such shape yet, an id no
-    /// record has (`symbols::NO_SHAPE`), so the guard misses and the read asks the VM's caches.
+    /// record has (`symbols::UNBUILT_SHAPE`), so the guard misses and the read asks the VM's caches.
     GuardShape,
     /// The prototype link of the holder a prototype method read names by its guard key
     /// (`staged::ImageWord::HolderLink`): a link no receiver has where the holder does not resolve.

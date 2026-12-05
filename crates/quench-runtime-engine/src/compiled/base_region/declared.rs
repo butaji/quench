@@ -28,9 +28,9 @@ const fn language(kind: ValueType) -> u16 {
     1 << kind as u16
 }
 
-/// The stencil's language bits (`quench_bjit::shared_words::language`) are these types' bits.
+/// The stencil's language bits (`staged::value::language`) are these types' bits.
 const _: () = {
-    use quench_bjit::shared_words::language as bits;
+    use quench_runtime::staged::value::language as bits;
     assert!(
         language(ValueType::Undefined) == bits::UNDEFINED
             && language(ValueType::Null) == bits::NULL

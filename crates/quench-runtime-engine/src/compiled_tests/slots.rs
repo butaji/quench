@@ -76,18 +76,6 @@ enum Edge {
     Pointer,
 }
 
-fn function_named(program: &ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
-
 /// The widening program of `native_widening_edges_retire_readers_before_guest_store`, run once.
 fn widening_program_and_vm() -> (ResidualProgram, Vm) {
     let program = quench_runtime::Engine::specialize(

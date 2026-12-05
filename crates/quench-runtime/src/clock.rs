@@ -25,9 +25,9 @@ static VIRTUAL_NS: AtomicU64 = AtomicU64::new(0);
 /// Nanoseconds in a millisecond, as the float clock readings count them.
 const NANOSECONDS_PER_MILLISECOND: f64 = 1e6;
 /// Nanoseconds in a second, as the float clock readings count them.
-const NANOSECONDS_PER_SECOND: f64 = 1_000_000_000.0;
+use crate::units::NANOSECONDS_PER_SECOND_F64;
 /// Where the monotonic clock's virtual origin sits: a day of nanoseconds past zero.
-const VIRTUAL_MONOTONIC_ORIGIN_NS: f64 = 86_400.0 * NANOSECONDS_PER_SECOND;
+const VIRTUAL_MONOTONIC_ORIGIN_NS: f64 = 86_400.0 * NANOSECONDS_PER_SECOND_F64;
 
 /// Whether a build-time evaluation watches the program's inputs from its environment
 /// (`watch_inputs`): strict AOT runs an entry at build time, and a run that read the clock
@@ -149,7 +149,7 @@ pub fn monotonic_ns() -> Option<f64> {
         if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } != 0 {
             return None;
         }
-        Some(time.tv_sec as f64 * NANOSECONDS_PER_SECOND + time.tv_nsec as f64)
+        Some(time.tv_sec as f64 * NANOSECONDS_PER_SECOND_F64 + time.tv_nsec as f64)
     }
     #[cfg(not(unix))]
     {

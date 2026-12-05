@@ -64,7 +64,7 @@ impl<'a> Emit<'a> {
         Expression::new_conditional_expression(self.span, test, consequent, alternate, &self.ast)
     }
 
-    pub(super) fn member(&self, object: Expression<'a>, property: &str) -> Expression<'a> {
+    pub(in crate::compile::typescript) fn member(&self, object: Expression<'a>, property: &str) -> Expression<'a> {
         let property = IdentifierName::new(self.span, self.text(property), &self.ast);
         Expression::new_static_member_expression(self.span, object, property, false, &self.ast)
     }

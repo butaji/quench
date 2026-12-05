@@ -38,11 +38,11 @@ const PAGE: usize = 4096;
 const ARENA_BASE: u64 = quench_alloc::DUMP_BASE as u64;
 /// The bytes of a word of the dump: its header's fields and its patches' and foreign names'
 /// lengths are little-endian words of this size.
-const WORD_BYTES: usize = 8;
+const DUMP_WORD_BYTES: usize = 8;
 /// The bytes of a dump's prefix: its magic and its header's length.
-const HEADER_PREFIX_BYTES: usize = 2 * WORD_BYTES;
+const HEADER_PREFIX_BYTES: usize = 2 * DUMP_WORD_BYTES;
 /// Where the header's length lies, after the magic.
-const HEADER_LENGTH_FIELD: std::ops::Range<usize> = WORD_BYTES..HEADER_PREFIX_BYTES;
+const HEADER_LENGTH_FIELD: std::ops::Range<usize> = DUMP_WORD_BYTES..HEADER_PREFIX_BYTES;
 /// The bit of a run's address that marks it as mapped from the file.
 const MAPPED_FLAG_BIT: u32 = 63;
 /// The bit a run's packed word shifts its length to; the page index of its place lies below.
@@ -55,9 +55,9 @@ const WORDS_PER_RUN: usize = 2;
 /// depend on the dump's own place.
 const UNPLACED_DATA: u64 = 1 << 62;
 /// The bytes of a trailer's footer: its length and its magic.
-const TRAILER_FOOTER_BYTES: usize = 2 * WORD_BYTES;
+const TRAILER_FOOTER_BYTES: usize = 2 * DUMP_WORD_BYTES;
 /// The bytes of one saved run's entry in a trailer: its dump's offset and length.
-const TRAILER_ENTRY_BYTES: usize = 2 * WORD_BYTES;
+const TRAILER_ENTRY_BYTES: usize = 2 * DUMP_WORD_BYTES;
 
 /// A dump: as the dumping run writes it (`write`), its statics and thread-local block whole;
 /// as the build appends it (`finish`), only the runtime's own words the run changed.
@@ -88,9 +88,9 @@ fn put(out: &mut Vec<u8>, value: u64) {
 
 fn take(bytes: &[u8], at: &mut usize) -> Result<u64, String> {
     let word = bytes
-        .get(*at..*at + WORD_BYTES)
+        .get(*at..*at + DUMP_WORD_BYTES)
         .ok_or("truncated image dump")?;
-    *at += WORD_BYTES;
+    *at += DUMP_WORD_BYTES;
     Ok(u64::from_le_bytes(
         word.try_into().map_err(|_| "truncated image dump")?,
     ))

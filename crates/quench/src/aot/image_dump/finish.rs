@@ -135,11 +135,11 @@ fn count_stray_words(
     kept: &dyn Fn(u64) -> bool,
 ) {
     for (index, (x, y)) in a
-        .chunks_exact(WORD_BYTES)
-        .zip(b.chunks_exact(WORD_BYTES))
+        .chunks_exact(DUMP_WORD_BYTES)
+        .zip(b.chunks_exact(DUMP_WORD_BYTES))
         .enumerate()
     {
-        if x == y || !kept(base + WORD_BYTES as u64 * index as u64) {
+        if x == y || !kept(base + DUMP_WORD_BYTES as u64 * index as u64) {
             continue;
         }
         let word = u64::from_le_bytes(x.try_into().unwrap_or_default());
@@ -174,7 +174,7 @@ fn changed_words(
         // cost of adopting it, would differ from one build to the next.
         let mut at = start;
         while at < stop {
-            let next = (at + 1).next_multiple_of(WORD_BYTES as u64).min(stop);
+            let next = (at + 1).next_multiple_of(DUMP_WORD_BYTES as u64).min(stop);
             let range = (at - start) as usize..(next - start) as usize;
             if now[range.clone()] != then[range.clone()] {
                 match patches.last_mut() {

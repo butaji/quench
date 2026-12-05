@@ -269,7 +269,7 @@ macro_rules! catalog {
     IC_KNOWN_SET_FLAT_ADMITTED_ROW: uses(Unread, Src, Unread, Kept) twin: kernel(field_store) = Heap::IcKnownSetFlat { int: false, admitted: true },
     IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW: uses(Unread, Src, Unread, Kept) twin: kernel(field_store) = Heap::IcKnownSetFlat { int: true, admitted: true },
     /// A declared parameter's entry test (`base_region::link::entry_rows`): the frame slot at hole 0 holds a word
-    /// whose language its tag alone decides, in the mask of hole 1 (`shared_words::language`), where the mask
+    /// whose language its tag alone decides, in the mask of hole 1 (`staged::value::language`), where the mask
     /// is the declared set. A hit continues at NEXT; a miss leaves through EXIT0 with nothing written.
     DECLARED_ROW: uses(Unread, Unread, Unread, Never) twin: none("entry guard: its cost is the guarded operation's, no kernel isolates it") = Heap::Declared,
     /// A captured declaration's entry test (`base_region::link::entry_rows`): the depth-0 capture at the slot of hole 0

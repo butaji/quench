@@ -168,7 +168,4 @@ fn top_level_call_sites(
     found
 }
 
-/// The statements, and the arena bytes, of one run of `top_level_call_sites`, and its arena.
-const RUN_STATEMENTS: usize = 4096;
-const RUN_BYTES: usize = 1 << 20;
-const STREAM_ARENA: usize = 2 << 20;
+use crate::compile::statement_stream::{RUN_BYTES, RUN_STATEMENTS, STREAM_ARENA};

@@ -157,16 +157,3 @@ fn global_bindings_changed_under_compiled_bodies_read_as_the_interpreter_reads()
         );
     }
 }
-/// The id of the function named `name` in `program`.
-fn function_named_id(program: &quench_runtime::ResidualProgram, name: &str) -> u32 {
-    program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap() as u32
-}
-

@@ -52,10 +52,7 @@ const LOWERING_FRAGMENTS: &[&str] = &["lower", "region"];
 const RUNTIME: &str = "crates/quench-runtime/src";
 const ENGINE: &str = "crates/quench-runtime-engine/src";
 /// The expensive fallbacks the corpus reaches (quench-gate step `fallbacks`), one `kind operation (reason)` per line.
-const FALLBACKS: &str = "crates/quench-tier-corpus/fallbacks.txt";
-const TIER_ORDER: &str = "crates/quench-tier-corpus/tier_order.txt";
-const TIER_INVERSIONS: &str = "crates/quench-tier-corpus/tier_inversions.txt";
-const DEFAULT_INVERSIONS: &str = "crates/quench-tier-corpus/tier_inversions_default.txt";
+use quench_tier_corpus::ledgers::{DEFAULT_INVERSIONS, FALLBACKS, TIER_INVERSIONS, TIER_ORDER};
 const LANE_DISPATCH: &str = "crates/quench-runtime-engine/src/dispatch_fast";
 
 const METRICS: &[Metric] = &[

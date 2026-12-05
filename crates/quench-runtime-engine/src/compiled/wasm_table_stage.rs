@@ -554,4 +554,4 @@ impl Emitter<'_, '_> {
 }
 
 /// The bytes of a word of a spilled argument, a result or a status.
-const WORD: usize = size_of::<u64>();
+pub(super) const WORD: usize = size_of::<u64>();

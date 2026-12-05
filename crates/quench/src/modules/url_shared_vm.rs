@@ -297,7 +297,7 @@ fn file_url_path(c: &mut Context<'_>, args: &[RootId]) -> Result<String, RootedE
 }
 
 /// `decodeURIComponent`.
-fn percent_decode(c: &mut Context<'_>, text: &str) -> Result<String, RootedError> {
+pub(crate) fn percent_decode(c: &mut Context<'_>, text: &str) -> Result<String, RootedError> {
     let global = c.global_root()?;
     let decode = get(c, global, "decodeURIComponent")?;
     let text = c.string_rooted(text);

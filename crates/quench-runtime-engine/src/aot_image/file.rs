@@ -21,7 +21,7 @@ use quench_runtime::vm::jit_backend::relocatable_code::{PATCHABLE, RelocatableCo
 
 const MAGIC: &[u8; 8] = b"QAOT\0\0\0\x09";
 /// The memory slot of Wasm rows whose entry reads no memory.
-const NO_SLOT: u32 = u32::MAX;
+const NO_MEMORY_SLOT: u32 = u32::MAX;
 /// The shape prototype a shape with none names.
 const NO_PROTOTYPE: u32 = u32::MAX;
 const RECIPE_INTRINSIC: u8 = 0;
@@ -249,12 +249,12 @@ fn reloc_of(tag: u8) -> Result<Reloc, String> {
 
 type Recipes = (Vec<ShapeRecipe>, Vec<HeapValueRecipe>, Vec<Box<str>>);
 
-/// The Wasm rows, behind a byte that says whether there are any: the memory slot (`NO_SLOT` for none),
+/// The Wasm rows, behind a byte that says whether there are any: the memory slot (`NO_MEMORY_SLOT` for none),
 /// then per function a byte for whether it has rows, and its rows.
 fn put_wasm(out: &mut Vec<u8>, wasm: Option<&WasmRows>) {
     let Some(wasm) = wasm else { return out.push(0) };
     out.push(1);
-    out.extend(wasm.memory_slot.unwrap_or(NO_SLOT).to_le_bytes());
+    out.extend(wasm.memory_slot.unwrap_or(NO_MEMORY_SLOT).to_le_bytes());
     put_count(out, wasm.functions.len());
     for rows in &wasm.functions {
         match rows {

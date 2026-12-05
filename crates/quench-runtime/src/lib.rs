@@ -34,9 +34,8 @@ pub mod units {
     pub const HEXADECIMAL_RADIX: u32 = 16;
     /// A fraction's scale as a percentage.
     pub const PERCENT: f64 = 100.0;
-    /// The UTF-16 code units of the line terminators text readers split on.
-    pub const LINE_FEED: u16 = b'\n' as u16;
-    pub const CARRIAGE_RETURN: u16 = b'\r' as u16;
+    pub use crate::line_terminators::{CARRIAGE_RETURN, LINE_FEED};
+    pub use crate::number_format::HALF_DIGIT;
     /// English month and weekday abbreviations (`Date.prototype.toString`, `util.log`, Intl's
     /// fallback locale), January and Sunday first.
     pub const MONTH_ABBREVIATIONS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -106,6 +105,7 @@ pub mod module_identity;
 #[doc(hidden)]
 pub mod number_to_string;
 /// `toFixed` and `toPrecision` text, shared with the AOT image.
+mod line_terminators;
 mod number_format;
 /// Number::toString's layout, shared with the AOT image, and the image's shortest digits, which the VM writes by
 /// Ryu instead (faster, and a crate the image cannot link): its tests check the two agree.

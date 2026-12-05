@@ -97,7 +97,7 @@ const PERCENTILE_RANGE: &str = "> 0 && <= 100";
 /// A `Map` preview's entry: the key, then the value.
 const MAP_ENTRY_WIDTH: usize = 2;
 /// The base of a bigint's decimal digits, which `BigInt.asIntN(64, value)` reads.
-const DECIMAL_BASE: u64 = 10;
+const DECIMAL_BASE: u64 = quench_runtime::units::DECIMAL_RADIX as u64;
 
 /// The histogram classes and the module's factories.
 pub(super) fn build(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {

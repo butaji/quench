@@ -24,9 +24,7 @@ const TABLE_ARROW: &str = " => ";
 /// The prefix of a family line, and the separator of an entry's fields.
 const FAMILY_PREFIX: &str = "opcode ";
 const FIELD_SEPARATOR: char = '|';
-/// The separator of a pattern's labels, and the mark before its links.
-const LABEL_SEPARATOR: &str = " ; ";
-const LINKS_OPEN: &str = " [";
+use crate::supernode_rules::{LABEL_SEPARATOR, LINKS_OPEN};
 
 /// The list as the build reads it.
 pub struct Listed {

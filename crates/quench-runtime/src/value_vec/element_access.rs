@@ -244,7 +244,7 @@ impl ValueArena {
                 } else {
                     (high, low)
                 };
-                Value::from_bits(u64::from(first) | u64::from(second) << HALF_WORD_BITS)
+                Value::from_bits(u64::from(first) | u64::from(second) << u32::BITS)
             })
             .collect()
     }

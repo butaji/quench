@@ -5,12 +5,10 @@
 //! call (Cranelift's stack map), which the collector reads (`collector`).
 use cranelift_codegen::{CompiledCode, MachExceptionHandler};
 
-/// The first word of a span entry (`unwind::SPAN`), and a site's handler where it catches nothing.
-pub const SPAN: u32 = u32::MAX;
+pub use super::site_table::{HEADER_BYTES, SPAN};
 /// The first word of a root entry (`unwind::ROOT`): its second is a frame slot's offset from the call's stack pointer.
 pub const ROOT: u32 = u32::MAX - 1;
-/// The bytes of the table's header (the entry count) and of one entry (a function's address and four words).
-pub const HEADER_BYTES: usize = 8;
+/// The bytes of one entry (a function's address and four words).
 pub const ENTRY_BYTES: usize = 24;
 
 /// What a function's compiled code says of its frames.

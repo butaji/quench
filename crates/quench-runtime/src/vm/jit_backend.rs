@@ -12,6 +12,7 @@ use std::sync::{Mutex, OnceLock};
 mod isa;
 pub mod relocatable_code;
 pub mod code_sites;
+mod site_table;
 #[cfg(feature = "jit")]
 mod select;
 mod worker;

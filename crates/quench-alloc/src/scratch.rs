@@ -34,8 +34,7 @@ const MAX_SHIFT: u32 = 20;
 const CLASSES: usize = (MAX_SHIFT - MIN_SHIFT + 1) as usize;
 /// The largest request served: its alignment is the smallest class's, which every block has.
 const MAX_ALIGN: usize = 1 << MIN_SHIFT;
-/// The system page, the unit `release` returns.
-const PAGE_BYTES: usize = 4096;
+use crate::PAGE_BYTES;
 /// Address space reserved for the arena, faulted by first touch: a compile's scratch peaked
 /// near 100 MB on the largest bodies; past this the system allocator serves the rest.
 const ARENA_BYTES: usize = 1 << 30;

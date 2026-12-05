@@ -31,8 +31,7 @@ use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::gc::ArraySegmentInput;
 use quench_runtime::wasm::i31::I31Operator;
 
-/// The bytes of one word of an operand block or a result.
-const WORD: usize = size_of::<u64>();
+use super::wasm_table_stage::WORD;
 
 /// The bits of one field of a packed instruction: its opcode and its three registers.
 const FIELD_BITS: u32 = 16;

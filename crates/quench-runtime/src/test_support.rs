@@ -58,3 +58,17 @@ pub fn execute_after_scripts(
 ) -> Result<Value, JsError> {
     vm.execute_after_scripts(scripts, program)
 }
+
+/// The index of the function named `name` in `program`.
+pub fn function_named(program: &ResidualProgram, name: &str) -> usize {
+    program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .expect("the program defines a function of that name")
+}

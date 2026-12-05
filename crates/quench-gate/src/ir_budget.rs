@@ -74,11 +74,10 @@ mod tier_faults;
 
 const BUDGETS: &str = "crates/quench-tier-corpus/ir_budget.txt";
 const HANDLERS: &str = "crates/quench-tier-corpus/ir_budget_handlers.txt";
+use quench_tier_corpus::ledgers::{DEFAULT_INVERSIONS, TIER_INVERSIONS};
 /// The shrink-only debt lists: each op whose b-jit count is past no-jit's (`op b-jit`), each op
 /// whose default count is past b-jit's (`op default`), each default count past its budget, each
 /// interpreter count past its budget.
-const TIER_INVERSIONS: &str = "crates/quench-tier-corpus/tier_inversions.txt";
-const DEFAULT_INVERSIONS: &str = "crates/quench-tier-corpus/tier_inversions_default.txt";
 const DEFAULT_OVER: &str = "crates/quench-tier-corpus/default_over_budget.txt";
 const INTERPRETER_OVER: &str = "crates/quench-tier-corpus/interpreter_over_budget.txt";
 /// Node's optimizing JIT (TurboFan, node 22, after warm-up) per op, in the same Ir per iteration:
@@ -87,10 +86,8 @@ const INTERPRETER_OVER: &str = "crates/quench-tier-corpus/interpreter_over_budge
 const NODE_JIT: &str = "crates/quench-tier-corpus/node_jit.txt";
 /// The shrink-only debt list of ops whose default-mode count is past Node JIT's.
 const DEFAULT_OVER_NODE: &str = "crates/quench-tier-corpus/default_over_node_jit.txt";
-/// The shipped mode: no tier flag, every tier on.
-const DEFAULT: &str = "default";
-/// `1` rewrites the debt lists from the measured values instead of failing on them (a full run).
-const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
+use crate::tiers::DEFAULT_MODE;
+use crate::ratchet::DEBT_WRITE;
 /// A handler share under this many instructions per iteration is left out of the split.
 const SHARE_FLOOR: f64 = 0.5;
 /// Handlers the report's ranking lists.
@@ -142,7 +139,7 @@ const LINE_PREFIX: &str = "IRBUDGET ";
 pub(crate) const SAME_COUNT: f64 = 0.5;
 /// ...or within this fraction of it: ops that run library code (`parseInt`, string builders)
 /// drift by an instruction or so with code layout, which is not a regression.
-const SAME_FRACTION: f64 = 0.001;
+pub(crate) const SAME_FRACTION: f64 = 0.001;
 
 /// The count difference that still counts as the same at `ceiling`.
 pub(crate) fn tolerance(ceiling: f64) -> f64 {
@@ -280,7 +277,7 @@ fn c_floor(
     if let Some(jit) =
         jit.filter(|_| ops.is_empty() && env::var(TIERS_VARIABLE).as_deref() != Ok("off"))
     {
-        for (index, (mode, tier)) in ["--b-jit", DEFAULT].into_iter().zip(jit).enumerate() {
+        for (index, (mode, tier)) in ["--b-jit", DEFAULT_MODE].into_iter().zip(jit).enumerate() {
             let shares: Vec<(String, f64, &[(String, f64)])> = tier
                 .iter()
                 .map(|(name, count, split, _)| (name.clone(), *count, split.as_slice()))

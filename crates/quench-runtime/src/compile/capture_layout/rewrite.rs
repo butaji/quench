@@ -48,7 +48,7 @@ pub(super) fn remove_unobservable_clones(function: &mut Function, captured: &[u1
             && (!observable(&function.environment_clones[instruction.environment_clone_index()])
                 || (!may_repeat(&backward, pc) && first_closure > pc))
         {
-            *instruction = crate::bytecode::Instr::new(NOP_OP, 0, 0, 0, 0);
+            *instruction = crate::bytecode::Instr::new(NOP, 0, 0, 0, 0);
         }
     }
 }

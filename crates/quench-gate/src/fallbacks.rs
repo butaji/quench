@@ -16,16 +16,15 @@ use std::{collections::BTreeSet, env, fs, path::PathBuf};
 use crate::{build::NODE, config::Config, process, step::Verdict};
 
 /// The offender list, one `kind operation (reason)` per line, sorted.
-pub const LIST: &str = "crates/quench-tier-corpus/fallbacks.txt";
-const KERNELS: &str = "crates/quench-tier-corpus/cparity/js";
+pub use quench_tier_corpus::ledgers::FALLBACKS as LIST;
+use crate::cparity::KERNELS;
 const EXTRA_CORPUS: &str = "QUENCH_FALLBACK_CORPUS";
-const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
+use crate::ratchet::DEBT_WRITE;
 /// The modes that compile; `--no-jit` runs no compiled code, so it has no fallback.
 const MODES: [Option<&str>; 4] = [None, Some("--b-jit"), Some("--q-jit"), Some("--u-jit")];
 const DEV: &str = "strict-fallback=report,sync-compile";
 const REPORT_PREFIX: &str = "QUENCH_FALLBACK ";
-/// A corpus run longer than this fails the step.
-const RUN_SECONDS: u32 = 300;
+use crate::cparity::RUN_SECONDS;
 const HEADER: &str = "# Expensive fallbacks the corpus reaches (quench-gate step `fallbacks`, QUENCH_DEV=strict-fallback=report).\n\
 # One `kind operation (reason)` per line. The list may only shrink; quench-lint --census counts it per kind.\n";
 

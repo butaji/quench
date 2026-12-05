@@ -42,13 +42,27 @@ pub(super) fn grow_allocate(bytes: usize, scanned: bool) -> *mut u8 {
     allocate_in(bytes, false, scanned)
 }
 
+/// How a system's `grow` extends memory. Each build's one system names one variant.
+#[allow(dead_code)]
+pub(super) enum Growth {
+    /// The program break moves, and nothing else moves it.
+    ProgramBreak,
+    /// Within one reservation the process holds.
+    Reservation,
+    /// The C library's `sbrk`, which another allocator may also move.
+    SharedBreak,
+}
+
+/// Whether memory `grow` adds stays next to what came before, so the region arena can bump.
+const CONTIGUOUS: bool = !matches!(super::system::GROWTH, Growth::SharedBreak);
+
 /// `bytes` of memory, aligned, the collected heap's collecting first where `collects` and its budget is spent.
 #[inline(always)]
 fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
     let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !super::system::CONTIGUOUS || OPEN == 0 {
+        if !CONTIGUOUS || OPEN == 0 {
             return super::collector::allocate(size, collects, scanned);
         }
         if TOP + size > END {
@@ -68,7 +82,7 @@ fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
 pub extern "C" fn quench_arena_bump(bytes: usize, class: usize) -> *mut u8 {
     // SAFETY: the run's one thread owns the arena.
     unsafe {
-        if !super::system::CONTIGUOUS || OPEN == 0 {
+        if !CONTIGUOUS || OPEN == 0 {
             return super::collector::bump(class);
         }
         let size = (bytes + ALIGNMENT - 1) & !(ALIGNMENT - 1);

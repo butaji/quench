@@ -62,7 +62,7 @@ fn compile_command_preserves_filesystem_watch_delivery_and_lifecycle() {
         for (mode, oracle) in oracles {
             assert_watch_native_matches(&binary, &directory, extension, mode, oracle);
         }
-        assert_watch_report(report, &binary);
+        assert_report(report, &binary);
         eprintln!(
             "Filesystem watch delivery/lifecycle ({extension}) matched Node in interpreter, JIT and source-deleted native image: {}",
             binary.display()
@@ -153,8 +153,3 @@ fn assert_watch_native_matches(
     fs::remove_dir_all(data).unwrap();
 }
 
-fn assert_watch_report(report: std::path::PathBuf, binary: &std::path::PathBuf) {
-    use std::fs;
-    let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-    assert_reduced_payload(&report, &binary);
-}

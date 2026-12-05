@@ -18,7 +18,7 @@ use crate::bytecode::{
 };
 
 const LOAD_CONST_OP: Op = the_op(Traits::CONSTANT_LOAD);
-const NOP_OP: Op = the_op(Traits::NO_OP);
+use super::rewrite::NOP;
 /// The ops that reach a closure's or an environment's slots, which a frame's own accesses do not see.
 const ENVIRONMENT_REACHING: Traits = Traits::MAKES_CLOSURE
     .union(Traits::ENV_LOCAL_LOAD)
@@ -285,7 +285,7 @@ pub(super) fn promote<'a>(
             let load = WideInstruction::new(LOAD_CONST_OP, target, 0, 0, undefined_constant);
             code.push(encode(
                 load,
-                Instr::new(NOP_OP, 0, 0, 0, 0),
+                Instr::new(NOP, 0, 0, 0, 0),
                 &mut function.wide,
             ));
         }
@@ -317,7 +317,7 @@ pub(super) fn promote<'a>(
                     let store = WideInstruction::new(REGISTER_MOVE, target, source, 0, 0);
                     code.push(encode(
                         store,
-                        Instr::new(NOP_OP, 0, 0, 0, 0),
+                        Instr::new(NOP, 0, 0, 0, 0),
                         &mut function.wide,
                     ));
                     instruction = WideInstruction::new(REGISTER_MOVE, copy, target, 0, 0);

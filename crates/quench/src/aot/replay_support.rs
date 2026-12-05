@@ -50,6 +50,12 @@ mod input;
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
+#[path = "../../../quench-runtime/src/line_terminators.rs"]
+mod line_terminators;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[path = "replay_support/utf8.rs"]
 mod utf8;
 
@@ -76,6 +82,10 @@ const TIMESPEC_WORDS: usize = 2;
 const MILLISECONDS_PER_SECOND: f64 = 1000.0;
 /// Nanoseconds in a millisecond, as the `timespec` counts them.
 const NANOSECONDS_PER_MILLISECOND: i64 = 1_000_000;
+/// The disposition that ignores a signal (`SIG_IGN`).
+const SIG_IGN: usize = 1;
+/// Standard input's descriptor.
+const STANDARD_INPUT: i32 = 0;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -96,8 +106,6 @@ pub extern "C" fn quench_ignore_sigpipe() {
 const NULL_PAGE: usize = 4096;
 /// Where the faulting address lies in the kernel's `siginfo_t`: after three `i32`s and padding.
 const SIGINFO_ADDRESS: usize = 16;
-/// The status of a run an uncaught error ends.
-const UNCAUGHT_STATUS: i32 = 1;
 /// Standard error.
 const STDERR: i32 = 2;
 
@@ -131,7 +139,7 @@ fn uncaught(error: usize) -> ! {
         }
         quench_put(STDERR, b"\n".as_ptr(), 1);
     }
-    system::exit(UNCAUGHT_STATUS)
+    system::exit(unwind::UNCAUGHT_STATUS)
 }
 
 /// What separates an error's class name from its message where the run prints it.

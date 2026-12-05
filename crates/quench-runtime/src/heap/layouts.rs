@@ -25,8 +25,7 @@ use std::cell::UnsafeCell;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// Distinct headers the table holds: 32 MiB of address space, resident only where written.
-pub const LAYOUT_CAPACITY: usize = 1 << 22;
+pub use crate::staged::layout_offsets::LAYOUT_CAPACITY;
 
 /// On x86-64 Linux the table sits at a fixed low address, mapped before `main`
 /// (`map_fixed_table`), so a read of an entry is one instruction with the address as its
@@ -34,10 +33,10 @@ pub const LAYOUT_CAPACITY: usize = 1 << 22;
 /// the range the kernel randomizes a non-PIE program's break into (up to 1 GiB past the image)
 /// and below 2 GiB, the reach of a sign-extended 32-bit displacement; a break that grows into
 /// it only sends `malloc` to `mmap`.
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-const FIXED_TABLE: usize = crate::staged::layout_offsets::LAYOUT_TABLE_BASE as usize;
-
-#[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+#[cfg(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_vendor = "apple")
+))]
 const FIXED_TABLE: usize = crate::staged::layout_offsets::LAYOUT_TABLE_BASE as usize;
 
 /// The table's fixed address is what compiled code reads (`staged::Table::Layouts`), so it is
@@ -80,14 +79,13 @@ pub fn fixed_table_range() -> Option<(usize, usize)> {
 
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 extern "C" fn map_fixed_table() {
-    const MAP_FIXED_NOREPLACE: libc::c_int = 0x100000;
     // SAFETY: an anonymous private mapping at an address nothing else may hold (NOREPLACE).
     let mapped = unsafe {
         libc::mmap(
             FIXED_TABLE as *mut libc::c_void,
             LAYOUT_CAPACITY * size_of::<u64>(),
             libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | MAP_FIXED_NOREPLACE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | libc::MAP_FIXED_NOREPLACE,
             -1,
             0,
         )

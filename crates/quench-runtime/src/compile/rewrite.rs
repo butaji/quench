@@ -24,7 +24,7 @@ use once::{rewrite_once, rewrite_super_window};
 pub(super) const NOP: Op = the_op(Traits::NO_OP);
 const MOVE: Op = the_op(Traits::REGISTER_COPY);
 const RETURN: Op = the_op(Traits::RETURN_VALUE);
-const JUMP: Op = the_op(Traits::UNCONDITIONAL_JUMP);
+pub(super) const JUMP: Op = the_op(Traits::UNCONDITIONAL_JUMP);
 const JUMP_BINARY_FALSE: Op = the_op(Traits::FUSED_BINARY_JUMP);
 const SUPER_CONST_ARRAY_OBJECT2: Op = the_op(Traits::FUSED_CONST_ARRAY_OBJECT2);
 /// The `[MakeConstArray, Binary, Binary, MakeObject2]` window `SUPER_CONST_ARRAY_OBJECT2` fuses,

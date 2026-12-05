@@ -43,8 +43,8 @@ pub(super) fn reserve(bytes: usize) -> *mut u8 {
     }
 }
 
-/// Whether `grow` extends one region: `sbrk` may hand out memory past another allocator's.
-pub(super) const CONTIGUOUS: bool = false;
+/// How `grow` extends memory: `sbrk` may hand out memory past another allocator's.
+pub(super) const GROWTH: super::arena::Growth = super::arena::Growth::SharedBreak;
 
 /// Moves the program break to `end`, `0` asking where it is: the break then.
 pub(super) fn grow(end: usize) -> usize {
@@ -58,9 +58,9 @@ pub(super) fn grow(end: usize) -> usize {
     }
 }
 
-/// `SIGPIPE` and `SIG_IGN`.
+/// `SIGPIPE`.
 const SIGPIPE: i32 = 13;
-const SIG_IGN: usize = 1;
+use super::SIG_IGN;
 
 /// The longest variable name `variable` reads, with its NUL: every name the support reads is shorter.
 const LONGEST_NAME: usize = 32;

@@ -29,7 +29,7 @@ const OPENSSL_MINOR_SHIFT: u32 = 20;
 const OPENSSL_PATCH_SHIFT: u32 = 4;
 const OPENSSL_FIELD_MASK: u64 = 0xff;
 /// The radix of `DEP_OPENSSL_VERSION_NUMBER`, which the `openssl` build script writes in hexadecimal.
-const HEX_RADIX: u32 = 16;
+const OPENSSL_VERSION_RADIX: u32 = 16;
 /// The first OpenSSL version number with the provider interface (OpenSSL 3.0.0).
 const OPENSSL_PROVIDER_VERSION_NUMBER: u64 = 0x3000_0000;
 
@@ -58,7 +58,7 @@ fn configure_openssl_version() {
     println!("cargo:rerun-if-env-changed=DEP_OPENSSL_VERSION_NUMBER");
     let version_number = std::env::var("DEP_OPENSSL_VERSION_NUMBER")
         .ok()
-        .and_then(|v| u64::from_str_radix(&v, HEX_RADIX).ok());
+        .and_then(|v| u64::from_str_radix(&v, OPENSSL_VERSION_RADIX).ok());
     let provider = version_number.is_some_and(|v| v >= OPENSSL_PROVIDER_VERSION_NUMBER);
     if provider {
         println!("cargo:rustc-cfg=quench_openssl_provider");
@@ -269,6 +269,8 @@ fn build_replay_support() {
     println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/number_format.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/number_shortest.rs");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/line_terminators.rs");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/vm/jit_backend/site_table.rs");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let status = compile_replay_support(&out);
     assert!(

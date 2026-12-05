@@ -10,10 +10,10 @@ use std::{collections::BTreeMap, fs, path::Path};
 use crate::{build::NODE, config::Config, cparity, process, step::Verdict, tiers::INTERPRETER};
 
 const RATCHET: &str = "crates/quench-tier-corpus/no_jit_ir.txt";
-const VALGRIND: &str = "valgrind";
+pub(crate) const VALGRIND: &str = "valgrind";
 const CALLGRIND: [&str; 2] = ["--tool=callgrind", "--callgrind-out-file=/dev/null"];
 /// The line callgrind ends its report with, before the total.
-const COLLECTED: &str = "Collected : ";
+pub(crate) const COLLECTED: &str = "Collected : ";
 /// Cold runs: no on-disk compile cache, no startup snapshot.
 const COLD: [(&str, &str); 2] = [
     ("QUENCH_COMPILE_CACHE", ""),
@@ -21,7 +21,7 @@ const COLD: [(&str, &str); 2] = [
 ];
 /// The share of a ceiling under which a change is the same count (about 0.3%): callgrind
 /// repeats to about 0.01%.
-const SAME_COUNT_DIVISOR: u64 = 333;
+pub(crate) const SAME_COUNT_DIVISOR: u64 = 333;
 
 /// The total Ir of `kernel` run by the interpreter.
 fn instructions(config: &Config, host: &Path, kernel: &Path) -> Result<u64, String> {

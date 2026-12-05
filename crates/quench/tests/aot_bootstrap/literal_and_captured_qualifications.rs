@@ -318,7 +318,7 @@ pub(super) fn qualify_literal_function_constructors(profile: &str, support: Opti
         compile_function_entry(&entry, &sdk, &binary, &report, &support, profile);
         fs::remove_dir_all(sources).unwrap();
         let native = run_native_binary(&binary, &directory);
-        assert_function_native_matches(&native, &oracle);
+        assert_native_matches(&native, &oracle);
         let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
         assert_eq!(report["deferred_syntax_errors"], 2);
         assert_eq!(report["source_support_selection"], "static");
@@ -359,17 +359,6 @@ fn compile_function_entry(
         "{}",
         String::from_utf8_lossy(&compiled.stderr)
     );
-}
-
-fn assert_function_native_matches(native: &std::process::Output, oracle: &std::process::Output) {
-    assert_eq!(
-        native.status.code(),
-        oracle.status.code(),
-        "{}",
-        String::from_utf8_lossy(&native.stderr)
-    );
-    assert_eq!(native.stdout, oracle.stdout);
-    assert_eq!(native.stderr, oracle.stderr);
 }
 
 fn write_function_entry(entry: &std::path::PathBuf) {

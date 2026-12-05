@@ -14,25 +14,24 @@ use crate::{
     process,
 };
 
-const TEST262_ROOT: &str = "tests/test262";
-const WASM_ROOT: &str = "crates/quench-wasm-test/testsuite";
+use crate::conformance::TEST262_ROOT;
+use crate::conformance::WASM_ROOT;
 const RATCHET_DIRECTORY: &str = "crates/quench-tier-corpus";
 const TEST262_RATCHET: &str = "aot-test262.txt";
 const WASM_RATCHET: &str = "aot-wasm.txt";
 const AOT_OPTION: &str = "--aot";
 const REPORT_OPTION: &str = "--report";
-const REPORT_DIRECTORY: &str = "quench-gate";
-const COMMENT: char = '#';
+use crate::conformance::REPORT_DIRECTORY;
+use crate::ratchet::COMMENT;
 const PASSED_KEY: &str = "passed";
-const TEST262_ROOT_VARIABLE: &str = "TEST262_DIR";
-const TEST262_REPORT_VARIABLE: &str = "TEST262_REPORT";
+use crate::conformance::TEST262_ROOT_VARIABLE;
+use crate::conformance::TEST262_REPORT_VARIABLE;
 const TEST262_CASE_VARIABLE: &str = "TEST262_CASE_REPORT_DIR";
-const TEST262_RATCHET_VARIABLE: &str = "TEST262_RATCHET";
-const TEST262_TIMEOUT_VARIABLE: &str = "TEST262_TEST_TIMEOUT_MS";
-const WASM_TIMEOUT_VARIABLE: &str = "WASM_FILE_TIMEOUT_MS";
-/// The deadline of one test262 test and of one Wasm file, as the conformance step sets them.
-const TEST262_TIMEOUT_MS: &str = "10000";
-const WASM_TIMEOUT_MS: &str = "60000";
+use crate::conformance::TEST262_RATCHET_VARIABLE;
+use crate::conformance::TEST262_TIMEOUT_VARIABLE;
+use crate::conformance::WASM_TIMEOUT_VARIABLE;
+use crate::conformance::TEST262_TIMEOUT_MS;
+use crate::conformance::WASM_TIMEOUT_MS;
 
 /// A file under the gate's report directory in the target directory.  // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): move to one quench-gate common report_path shared with conformance.rs:35 and delete both copies.
 fn report_path(config: &Config, name: &str) -> PathBuf {

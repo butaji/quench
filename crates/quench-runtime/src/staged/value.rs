@@ -116,7 +116,7 @@ pub fn is_heap<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
     stage.eq_imm(tag, ValueLayout::HEAP_TAG)
 }
 
-/// The language bits of a declared parameter's mask (`quench_bjit::shared_words::language`, the
+/// The language bits of a declared parameter's mask (the
 /// order of `ValueType`'s discriminants; the runtime's `vm/compiled/base_region/declared.rs` asserts
 /// they are these types' bits).
 pub mod language {

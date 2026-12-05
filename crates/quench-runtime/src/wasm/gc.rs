@@ -3,7 +3,7 @@ use crate::staged::wasm_gc::{Aggregate, ArrayConstruction, GcStep};
 use wasmparser::{FieldType, StorageType};
 
 mod field;
-mod layout;
+pub(crate) mod layout;
 mod storage;
 pub use field::{GcField, GcFieldValue, NO_STATIC_OFFSET, static_offset};
 pub(crate) use layout::ObjectLayout;
