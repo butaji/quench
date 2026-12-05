@@ -14,6 +14,11 @@ Q=$1; MODE=$2; ROOT=$(cd "$(dirname "$0")/.." && pwd); BASE=${IR_GATE_AGAINST:-$
 case "$Q" in */experiment/quench) ;; *) echo "NOT CANONICAL: $Q is not <target>/experiment/quench (build with cargo quench)"; exit 7;; esac
 for b in base richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do
   [ -s "$ROOT/quench-bench/js-engine-benchmark/v8-v7/$b.js" ] || { echo "MISSING V8 SOURCE v8-v7/$b.js: git submodule update --init quench-bench/js-engine-benchmark"; exit 6; }; done
+# A tree with merge-conflict markers never reaches v2-merged (19b61ba did, 2026-12-05): refuse any tracked file
+# holding a conflict marker line, and any uncommitted merge.
+if git -C "$ROOT" grep -nE '^(<<<<<<<|>>>>>>>)( |$)|^=======$' -- . ':!vendor' ':!quench-bench/js-engine-benchmark' >&2; then
+  echo "CONFLICT MARKERS in tracked files (above): resolve them before pushing"; exit 8; fi
+if [ -n "$(git -C "$ROOT" diff --name-only --diff-filter=U)" ]; then echo "UNMERGED PATHS: finish the merge first"; exit 8; fi
 P=$ROOT/quench-bench/primitives; RN=${RN_JS:-$P/../richards-ir.js}
 FIXTURES="richards:$RN p3_mono_call:$P/p3_mono_call.js p4_poly_dispatch:$P/p4_poly_dispatch.js p5_fixed_array:$P/p5_fixed_array.js p1_int_loop:$P/p1_int_loop.js p2_struct_fields:$P/p2_struct_fields.js"
 OUT=$(mktemp)

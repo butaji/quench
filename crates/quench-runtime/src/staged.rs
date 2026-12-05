@@ -56,6 +56,12 @@ pub mod typed_array_catalog;
 pub(crate) mod typed_array_catalog;
 /// The value encoding (tags, handle bits, narrow layout), shared with the stencils.
 pub mod value_encoding;
+/// The narrow decode's upper-word table, exported by name (`value_encoding::NARROW_UPPER_WORDS_SYMBOL`): an AOT
+/// executable's base bodies decode narrow values through it. It is defined here, not in `value_encoding.rs`, because
+/// the stencil crate and the engine's layout tests mount that file, and a `#[no_mangle]` static is defined once per
+/// link (the engine's library test links this crate beside its mount).
+#[unsafe(no_mangle)]
+pub static QUENCH_NARROW_UPPER_WORDS: [u64; value_encoding::NARROW_LOOKUP_CODES] = value_encoding::NARROW_UPPER_WORDS;
 /// The b-jit's shared words, as the stencils take them.
 pub(crate) use quench_bjit::shared_words;
 #[cfg_attr(not(feature = "jit"), allow(dead_code))] // a specializer's composition

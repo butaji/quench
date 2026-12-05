@@ -20,7 +20,7 @@ impl ProgramStore {
             let facts = crate::vm::engine_types::JsEntryFacts::of(
                 &entry.residual,
                 body,
-                !(self.tiers.stress || cfg!(test)),
+                !(self.tiers.stress || cfg!(any(test, feature = "test-support"))),
             ); // tests pin tiny fixtures
             #[cfg(any(test, feature = "test-support"))]
             let facts = if self.js_entry_specializations_enabled {
