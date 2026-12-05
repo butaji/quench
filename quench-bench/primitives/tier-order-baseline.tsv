@@ -20,3 +20,4 @@ p79_startup_once	1000000	1.00	1.01	1.01
 p80_accessor_site	3	1.00	1.00	1.00
 p81_eval_island	4	1.00	1.05	1.00
 p82_imul_wrap_promoted	60	1.00	1.00	1.00
+p83_repeated_field_guard	2	1.078	0.132	0.143
