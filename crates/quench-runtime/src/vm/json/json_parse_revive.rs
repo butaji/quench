@@ -179,17 +179,10 @@ impl Vm {
             if let Some(source) = source_text {
                 self.json_set_source_context(context_root, source)?;
             }
-            self.json_call_reviver(
-                p,
-                reviver_root,
-                holder_root,
-                value_root,
-                key_root,
-                context_root,
-            )
+            let roots = [value_root, key_root, context_root];
+            self.json_call_reviver(p, reviver_root, holder_root, roots)
         })();
-        let held = [Some(holder_root), value_held, key_held, context_held];
-        for root in held.into_iter().flatten() {
+        for root in [Some(holder_root), value_held, key_held, context_held].into_iter().flatten() {
             self.heap.release_root(root);
         }
         result
@@ -275,27 +268,26 @@ impl Vm {
         Ok(())
     }
 
-    /// Calls the reviver with the key, the value and the context of the walk's `holder[key]`.
+    /// Calls the reviver with the key, the value and the context of the walk's `holder[key]`,
+    /// held as `[value, key, context]`.
     fn json_call_reviver(
         &mut self,
         p: &ResidualProgram,
         reviver_root: RootId,
         holder_root: RootId,
-        value_handle: RootId,
-        key_handle: RootId,
-        context_handle: RootId,
+        [value_root, key_root, context_root]: [RootId; 3],
     ) -> Result<Value, JsError> {
         let reviver = self.heap.root_value(reviver_root).unwrap();
         let holder = self.heap.root_value(holder_root).unwrap();
-        let value = self.heap.root_value(value_handle).unwrap();
+        let value = self.heap.root_value(value_root).unwrap();
         self.call_value(
             p,
             reviver,
             holder,
             &[
-                self.heap.root_value(key_handle).unwrap(),
+                self.heap.root_value(key_root).unwrap(),
                 value,
-                self.heap.root_value(context_handle).unwrap(),
+                self.heap.root_value(context_root).unwrap(),
             ],
         )
     }

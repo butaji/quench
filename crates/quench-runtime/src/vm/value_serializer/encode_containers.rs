@@ -292,13 +292,11 @@ impl Vm {
                 Err(error) => outcome = Err(error),
             }
         }
-        match outcome {
-            Ok(()) => Ok(selected),
-            Err(error) => {
-                self.release_wire_roots(&mut selected);
-                Err(error)
-            }
+        if let Err(error) = outcome {
+            self.release_wire_roots(&mut selected);
+            return Err(error);
         }
+        Ok(selected)
     }
 
     /// `WriteJSObjectPropertiesSlow`: each key still present, then its value; the count
