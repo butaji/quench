@@ -31,7 +31,17 @@ enum Source {
     File(&'static str),
     /// Every Rust file under a directory, outside test paths, whose name contains one of the fragments (any when empty).
     Tree(&'static str, &'static [&'static str]),
+    /// Every Rust file under a directory, outside test paths, but the files at the listed paths.
+    Outside(&'static str, &'static [&'static str]),
 }
+
+/// The tier policy's own files: the one home that may read the mode (TOD-2456).
+const MODE_POLICY: &[&str] = &[
+    "crates/quench-runtime/src/jit_mode.rs",
+    "crates/quench-runtime/src/vm/tier_policy.rs",
+    "crates/quench-runtime/src/vm/tier_machine.rs",
+    "crates/quench-runtime-engine/src/compiled/admission.rs",
+];
 
 /// How a source file yields its count.
 #[derive(Clone, Copy)]
@@ -72,10 +82,9 @@ const METRICS: &[Metric] = &[
     Metric {
         name: "hand_lowerings",
         direction: Direction::Down,
-        sources: &[
-            Source::File("crates/quench-runtime-engine/src/compiled/lane_region.rs"),
-            Source::Tree("crates/quench-runtime-engine/src/compiled/lane_region", &[]),
-        ],
+        // The lane-region lowering it counted is deleted; the residual compiler reports its own hand share
+        // (`aot::residual` provenance), so this stays at 0 until a hand lowering returns here.
+        sources: &[],
         extract: Extract::Text(extract::hand_lowerings),
     },
     // TOD-2417 step 2: a second row for one fact (`char_code_at_within` beside `char_code_at`) restates a row; the
@@ -125,7 +134,6 @@ const METRICS: &[Metric] = &[
         name: "tier_opcode_arms",
         direction: Direction::Down,
         sources: &[
-            Source::File("crates/quench-runtime-engine/src/compiled/lane_region.rs"),
             Source::File("crates/quench-runtime-engine/src/compiled/lane_unit.rs"),
             Source::File("crates/quench-runtime-engine/src/compiled/osr_loop.rs"),
             Source::File("crates/quench-runtime-engine/src/compiled.rs"),
@@ -205,6 +213,12 @@ const METRICS: &[Metric] = &[
         direction: Direction::Down,
         sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[])],
         extract: Extract::Syntax(extract::wall_clock_reads),
+    },
+    Metric {
+        name: "mode_reads_outside_policy",
+        direction: Direction::Down,
+        sources: &[Source::Outside(RUNTIME, MODE_POLICY), Source::Outside(ENGINE, MODE_POLICY)],
+        extract: Extract::Syntax(extract::mode_reads),
     },
     Metric {
         name: "stable_epoch_reads",
@@ -342,6 +356,11 @@ fn source_files(sources: &[Source]) -> Result<Vec<PathBuf>, String> {
             Source::File(path) => found.push(PathBuf::from(path)),
             Source::Tree(directory, fragments) => {
                 rust_files_under(Path::new(directory), fragments, &mut found)?
+            }
+            Source::Outside(directory, excluded) => {
+                let mut under = Vec::new();
+                rust_files_under(Path::new(directory), &[], &mut under)?;
+                found.extend(under.into_iter().filter(|path| !excluded.iter().any(|home| path == Path::new(home))));
             }
         }
     }

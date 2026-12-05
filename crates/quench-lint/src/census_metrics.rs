@@ -31,6 +31,9 @@ const FACT_HOME_SUFFIXES: &[&str] = &["Memo", "Memos", "Cache", "Hint", "Hints",
 const EPOCH_SUFFIX: &str = "epoch";
 const GUEST_REENTRY: &str = "call_value";
 const WALL_CLOCK: [&str; 2] = ["Instant", "now"];
+/// The calls that read the process's JIT mode, by their path's last segments.
+const MODE_READERS: [&[&str]; 2] = [&["JitMode", "process"], &["tiers_allowed"]];
+const EXECUTION_MODE: &str = "ExecutionMode";
 const STABLE_EPOCH_READS: [&str; 2] = ["prototype_layout_epoch", "intrinsic_epoch"];  // AUDIT(TOD-2538 #54) open work order (do it, then delete this comment; never delete it unfixed): remove this allowlist entry for intrinsic_epoch once the promise species and reaction memos subscribe via code_dependencies.
 
 /// The items of a module tree, nested inline modules flattened, test modules left out.
@@ -541,6 +544,30 @@ pub fn wall_clock_reads(file: &syn::File) -> usize {
             if callee.path.segments.iter().rev().take(WALL_CLOCK.len()).map(|segment| segment.ident.to_string())
                 .eq(WALL_CLOCK.iter().rev().map(|name| name.to_string()))))
     })
+}
+
+/// Reads of the mode a process runs in: a call of a mode reader (`MODE_READERS`) or a comparison with an
+/// `ExecutionMode` variant. Outside the tier policy each is a mode gate, which plan rule 3 (TOD-2456) forbids:
+/// a fact holds in every tier or in none.
+pub fn mode_reads(file: &syn::File) -> usize {
+    count_calls(file, |expr| match expr {
+        syn::Expr::Call(call) => {
+            matches!(&*call.func, syn::Expr::Path(callee) if MODE_READERS.iter().any(|reader| ends_with(&callee.path, reader)))
+        }
+        syn::Expr::Binary(binary) if matches!(binary.op, syn::BinOp::Eq(_) | syn::BinOp::Ne(_)) => {
+            [&*binary.left, &*binary.right].into_iter().any(names_execution_mode)
+        }
+        _ => false,
+    })
+}
+
+fn ends_with(path: &syn::Path, tail: &[&str]) -> bool {
+    path.segments.len() >= tail.len()
+        && path.segments.iter().rev().zip(tail.iter().rev()).all(|(segment, name)| segment.ident == name)
+}
+
+fn names_execution_mode(expr: &syn::Expr) -> bool {
+    matches!(expr, syn::Expr::Path(path) if path.path.segments.iter().any(|segment| segment.ident == EXECUTION_MODE))
 }
 
 /// Reads of a stable-fact epoch: a per-use re-check that a code dependency replaces (P1).
