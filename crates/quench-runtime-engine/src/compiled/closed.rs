@@ -934,12 +934,12 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         if let Some(step) = store.step {
             return self.stepped_store(stage, step, store.place, word);
         }
-        let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
-            return None;
-        };
         match store.grow {
-            Some(grow) => store_past_length(stage, self.homes, grow, index, store.place, word),
+            Some(grow) => store_past_length(stage, self.homes, grow, store.place, word),
             None => {
+                let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
+                    return None;
+                };
                 let elements = match store.through {
                     Some(register) => self.homes.grown_values(stage.builder, register),
                     None => array,

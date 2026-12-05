@@ -669,16 +669,16 @@ impl Val {
     }
 }
 
-/// The join of two integer values one of which is an `Integer`: their hull, widened as the int32 joins are, as an `Integer`
-/// while it stays within `IntRange::EXACT` (past it, a Number). `None` unless both are integers and one is an `Integer`.
+/// The join of two integer values one of which is an `Integer`: their hull, widened as the int32 joins are, as an `Integer`.
+/// Both lie within `IntRange::EXACT` (an `Integer` does, and an int32), so their join does too: a widening past it is
+/// clamped there, which bounds the chain of joins. `None` unless both are integers and one is an `Integer`.
 fn integer_hull(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
     let integral = matches!(left, Val::Integer(_)) || matches!(right, Val::Integer(_));
     let (a, b) = (left.integer()?, right.integer()?);
     if !integral {
         return None;
     }
-    let hull = widen(a, b);
-    Some(if IntRange::EXACT.contains(hull) { Val::Integer(hull) } else { Val::Number })
+    Some(widen(a, b).intersect(IntRange::EXACT).map_or(Val::Number, Val::Integer))
 }
 
 /// The lesser of two binary64s in the total order, where `-0` is below `+0` (`f64::min` leaves the zeros' order open).

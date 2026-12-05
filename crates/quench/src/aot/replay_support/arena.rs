@@ -211,6 +211,11 @@ pub extern "C" fn quench_array_pop(array: *mut usize, absent: u64) -> u64 {
 /// `new Array(n)` takes its `n` holes in one block, and a run of stores past the end doubles.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64) {
+    // A growing array's length is an int32 word: a key past it (an `Integer` key's 64 bits) needs more room than the
+    // image's arrays hold, as an allocation past the arena does.
+    if key >= i32::MAX as u64 {
+        super::system::exit(OUT_OF_MEMORY);
+    }
     let key = key as usize;
     // SAFETY: as `move_values`'s; the run's one thread owns the arena.
     unsafe {

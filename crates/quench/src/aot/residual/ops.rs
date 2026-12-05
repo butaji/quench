@@ -1057,6 +1057,8 @@ fn narrow_int32(
         kind if kind.rank() == Some(RANK_INT32) => kind
             .range()
             .and_then(|range| range.intersect(IntRange::FULL)),
+        // An integer past int32 compares exactly too (no NaN): its range narrows as an int32's does.
+        Val::Integer(range) => Some(range),
         _ => None,
     };
     let (Some(below), Some(above)) = (int32(&state, low), int32(&state, high)) else {
@@ -1086,6 +1088,8 @@ fn narrow_int32(
 /// compared with, where it is at least 0, else an int32 (or an index of its own array) in the range.
 fn narrowed_int32(kind: Option<Val>, range: IntRange, length: Option<(u32, u32)>) -> Option<Val> {
     Some(match (kind, length) {
+        // An integer past int32 keeps its binary64 word: it narrows to an `Integer`, never to an int32 index.
+        (Some(Val::Integer(_)), _) => Val::Integer(range),
         (_, Some(site)) if range.min >= 0 => Val::Below(site, range),
         (Some(Val::Int(_) | Val::Optional(..)), _) => Val::Int(range),
         (Some(Val::Below(site, _)), _) => Val::Below(site, range),
@@ -1225,13 +1229,25 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
                 }
             } {
                 Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
-                _ => Val::Number,
+                stepped => integer_step(stepped),
             },
-            (Val::Number | Val::Real(..) | Val::Integer(_), Some(_)) => Val::Number,
+            (Val::Integer(range), Some(decrement)) => {
+                integer_step(if decrement { range.subtract(one) } else { range.add(one) })
+            }
+            (Val::Number | Val::Real(..), Some(_)) => Val::Number,
             (Val::Unset, _) => Val::Unset,
             (other, _) => return Err(format!("an update of {other:?}")),
         },
     )
+}
+
+/// An update's integer result past int32, as an `Integer`: a binary64 step of an integer within `IntRange::EXACT` rounds
+/// to an integer within it (2^53 + 1 is 2^53), so the range is the stepped one clamped there, and a counter's range
+/// settles at its end instead of leaving the integers.
+fn integer_step(stepped: Option<IntRange>) -> Val {
+    stepped
+        .and_then(|range| range.intersect(IntRange::EXACT))
+        .map_or(Val::Number, Val::Integer)
 }
 
 fn unary(operator: u32, operand: Val) -> Result<Val, String> {

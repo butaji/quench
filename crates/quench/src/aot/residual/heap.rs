@@ -971,7 +971,7 @@ pub(super) fn store_element(
         let past = match register(state, key)? {
             Val::Unset => return Ok(()),
             _ if !shared && trails::in_bounds(state, rels, key, site) => false,
-            Val::Int(range) if range.min >= 0 => true,
+            Val::Int(range) | Val::Integer(range) if range.min >= 0 => true,
             other => {
                 return Err(format!(
                     "an element store into a growing array at {other:?}"
