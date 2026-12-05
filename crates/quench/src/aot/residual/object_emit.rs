@@ -55,6 +55,12 @@ impl Emitter<'_, '_> {
     /// size's fact, read when the site compiles, so the run neither computes it nor enters the collecting stub.
     pub(super) fn arena_object(&mut self, bytes: usize) -> ir::Value {
         let pointer = self.module.pointer;
+        // A function whose objects die when it returns has its region open (`regions::mark_regions`): its objects
+        // bump the region arena, which never fails or collects (`arena::quench_region_allocate`).
+        if self.kinds.region {
+            let size = code::constant(self.b, pointer, bytes.next_multiple_of(FIELD_BYTES) as i64);
+            return self.edge_call(Edge::RegionAllocate, &[size])[0];
+        }
         let size = code::constant(self.b, pointer, bytes as i64);
         let Some(class) = super::host::allocation_class(bytes) else {
             return self.edge_call(Edge::ArenaAllocate, &[size])[0];

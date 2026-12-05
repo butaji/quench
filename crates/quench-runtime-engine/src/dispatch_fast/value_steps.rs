@@ -116,6 +116,7 @@ pub(crate) unsafe fn activation_value_step(
     };
     unsafe {
         (*cx).callee_resume = resume;
+        (*cx).callee_entry = (*cx).callee_resume;
         (*cx).callee_acc = Value::UNDEFINED;
     }
     Some(LANE_CALL_LEFT)
@@ -170,6 +171,7 @@ unsafe fn activation_field_read(
     }
     unsafe {
         (*cx).callee_resume = following(ip);
+        (*cx).callee_entry = (*cx).callee_resume;
         (*cx).callee_acc = Value::UNDEFINED;
     }
     Some(LANE_CALL_LEFT)
@@ -235,6 +237,7 @@ unsafe fn activation_field_write(
     }
     unsafe {
         (*cx).callee_resume = following(ip);
+        (*cx).callee_entry = (*cx).callee_resume;
         (*cx).callee_acc = Value::UNDEFINED;
     }
     Some(LANE_CALL_LEFT)
@@ -361,6 +364,7 @@ unsafe fn activation_element_step(
     }
     unsafe {
         (*cx).callee_resume = following(ip);
+        (*cx).callee_entry = (*cx).callee_resume;
         (*cx).callee_acc = Value::UNDEFINED;
     }
     Some(LANE_CALL_LEFT)

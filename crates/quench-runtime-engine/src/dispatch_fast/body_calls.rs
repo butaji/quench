@@ -1,18 +1,16 @@
-//! A lane body's call of a callee that does not complete in a body of its own: the callee's
-//! activation runs in the lane, nested under the body, and its return comes back to the
-//! body's call, so the caller's specialized code keeps running (V8's and JSC's baseline
-//! callers return into compiled code whatever tier the callee ran in).
+//! A lane body's call: the callee's activation is pushed and the body leaves for the lane at the
+//! callee's first record (`LaneExit::Callee`), so no native frame nests under the body. The
+//! callee's return completes the call in the interpreter, as an interpreted call's does
+//! (`tiering-model` 2.4, `architecture/bjit-trampoline.md`). Array iteration still runs its
+//! callbacks nested (`finish_array_iteration`).
 use super::body_forms::{BodyCall, Gathered};
 use super::lane_body_stats::{Miss, miss};
 use super::*;
-use crate::compiled::{
-    LANE_CALL_COMPLETED, LANE_CALL_LEFT, LANE_CALL_MISSED, LANE_CALL_RAISED, LANE_CALL_TERMINATED,
-};
+use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_LEFT, LANE_CALL_MISSED};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::staged::Arguments;
 use quench_runtime::staged::call_body::{CallActivation, concrete_admits_target_program};
-use quench_runtime::staged::call_complete::{concrete_call_result, concrete_write_call_result};
 
 /// The end of a nested run at the return with `value` of `frame` (its return words), popped with its
 /// caller's state restored: a native's callback's (`Completion::ReturnsToNative`), whose
@@ -74,53 +72,15 @@ pub(crate) fn left_lane(resume: Ip) -> bool {
     resume.addr() & EXIT_TAG != 0
 }
 
-/// Changes the completion of the lane's `depth`th activation `from` one `to` another, where it
-/// is (`LaneStack::recomplete_at`: a header's side record, or a record); false, changing
-/// nothing, where it holds another or is no script activation.
-fn recomplete(cx: *mut LaneContext, depth: usize, from: Completion, to: Completion) -> bool {
-    unsafe { vm(cx) }.lane_stack.recomplete_at(depth, from, to)
-}
-
 /// Leaves the body for the lane at `resume`, the callee's activation's record
 /// (`LaneExit::Callee`).
 fn leave(cx: *mut LaneContext, resume: Ip, acc: Value) -> u64 {
     unsafe {
         (*cx).callee_resume = resume;
+        (*cx).callee_entry = resume;
         (*cx).callee_acc = acc;
     }
     LANE_CALL_LEFT
-}
-
-/// The rest of the activation a body's call made, the lane's `depth`th, from its record
-/// `resume` with accumulator `acc`: run in the lane to its return, which completes the call
-/// (`LANE_CALL_COMPLETED`). A run that leaves the lane for the general path leaves the body
-/// too, at the record the lane left at (`left_lane`), as does a call no nested run takes:
-/// one below such a leave, or without native stack.
-pub(crate) fn finish(
-    cx: *mut LaneContext,
-    depth: usize,
-    resume: Ip,
-    acc: Value,
-    constructs: bool,
-) -> u64 {
-    // Execution-only support runs no record: the body's call leaves it for the general loop.
-    if !cfg!(feature = "jit") {
-        return leave(cx, resume, acc);
-    }
-    let (plain, nested) = if constructs {
-        (Completion::Constructs, Completion::ConstructsToBody)
-    } else {
-        (Completion::Plain, Completion::ReturnsToBody)
-    };
-    let Ok(_stack) = quench_runtime::stack::StackGuard::enter() else {
-        return leave(cx, resume, acc);
-    };
-    if left_lane(resume) || !recomplete(cx, depth, plain, nested) {
-        return leave(cx, resume, acc);
-    }
-    let left = run_nested(cx, resume, acc);
-    recomplete(cx, depth, nested, plain);
-    ended(cx, left)
 }
 
 /// The status of a body's call whose nested run ended as `run_nested` says.
@@ -715,15 +675,44 @@ fn body_activate_in_lane(
     if record_late_call(cx, call.ip, target, call.argc()) {
         return miss(unsafe { vm(cx) }, Miss::Callee);
     }
-    let registers = if how.plain {
+    let pushed = if how.plain {
         call.push_plain(cx, target, this, constructs)
     } else {
         match activate_form_in_lane(cx, call, target, this, constructs, how) {
-            Some(registers) => registers,
+            Some(pushed) => pushed,
             None => return miss(unsafe { vm(cx) }, Miss::NoActivationRoom),
         }
     };
-    body_run_in_lane(cx, call, target, this, constructs, registers)
+    // SAFETY: the push made `cx.base` the callee's window.
+    let start = unsafe { (*cx).base };
+    if constructs {
+        warm_constructor_in_lane(cx, target);
+    }
+    // The callee's activation is pending, nothing nests under this body (tiering-model 2.4,
+    // `architecture/bjit-trampoline.md`). The lane driver enters it at the record an interpreted call
+    // continues at (`pushed.1`, the tier prologue of a plain call), so its body runs from the driver; a
+    // loop region's leave continues at the callee's records (`start`). A construction's frame returns as
+    // an interpreted `new`'s does: its completion applies the construct rule.
+    let status = leave(cx, start, Value::UNDEFINED);
+    unsafe { (*cx).callee_entry = pushed.1 };
+    status
+}
+
+/// Warms a constructor toward its body before a body's construction leaves for it (`specialize_in_lane`): nothing
+/// else enters a constructor that only `new` sites reach, so the construction is its warming. A callee with a body
+/// it has not respecialized is left as it is.
+fn warm_constructor_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget) {
+    // SAFETY: the program's views outlive the lane run.
+    let Some(own) = unsafe { &*(*cx).views }
+        .get(target.function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)
+    else {
+        return;
+    };
+    let respecializes = own.respecializes();
+    if respecializes || own.body_view_in_lane().is_none() {
+        specialize_in_lane(cx, own, target.function, respecializes, &[], None);
+    }
 }
 
 /// `body_activate_in_lane`'s keeping and environment forms, outlined so that the plain form, which every
@@ -737,7 +726,7 @@ fn activate_form_in_lane(
     this: Value,
     constructs: bool,
     how: CallActivation<bool>,
-) -> Option<Registers> {
+) -> Option<(Registers, Ip)> {
     if how.keeping {
         // The activation the lane's own call makes where values are kept or gathered.
         let mut gathered = Gathered::new();
@@ -752,8 +741,7 @@ fn activate_form_in_lane(
             constructs,
             None,
         )
-        .ok()
-        .map(|pushed| pushed.0);
+        .ok();
     }
     debug_assert!(
         how.environment,
@@ -770,234 +758,6 @@ fn activate_form_in_lane(
         (this, constructs),
     )
     .ok()
-    .map(|pushed| pushed.0)
-}
-
-/// The run of the activation a body's call pushed at `registers` by the target's own body, warmed
-/// toward one first where it has none, as the lane's own calls warm it (`specialize_in_lane`: a
-/// constructor only body code constructs is entered by nothing else): its completion writes the
-/// call's register (`LANE_CALL_COMPLETED`), and any other end leaves the lane in the activation
-/// (`LANE_CALL_LEFT`). Its words are the entered `this` (`body_this_in_lane`, `call_body::body_this`)
-/// and the return to the call (`body_returned_in_lane`).
-fn body_run_in_lane(
-    cx: *mut LaneContext,
-    call: &BodyCall,
-    target: &ScriptCallTarget,
-    this: Value,
-    constructs: bool,
-    registers: Registers,
-) -> u64 {
-    let vm = unsafe { vm(cx) };
-    // A leave resumes at a record of the callee's view, never at its tier prologue, which
-    // lies outside its records: a loop region's `Callee` exit (`loop_native_in_lane`) leaves the
-    // lane there and needs its PC. The warming below takes the prologue's step.
-    let start = unsafe { (*cx).base };
-    // The activation's index among every frame, which `finish` finds it at where it is.
-    let depth = vm.lane_stack.activation_count() - 1;
-    let leave = move |resume: Ip, acc: Value| finish(cx, depth, resume, acc, constructs);
-    // SAFETY: the program's views outlive the lane run.
-    let own = unsafe { &*(*cx).views }
-        .get(target.function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view);
-    let Some(own) = own else {
-        if quench_runtime::trace::Channel::BodyLeave.on() {
-            eprintln!("QUENCH_CALLEE_LEAVE callee={} why=no-view", target.function);
-        }
-        return leave(start, Value::UNDEFINED);
-    };
-    // A plain call leaves the body with the callee's activation pending, at its first record (not its
-    // tier prologue, which the general loop cannot run): no native frame nests under this body
-    // (tiering-model 2.4, `architecture/bjit-trampoline.md`). Constructions keep the nested run.
-    if !constructs {
-        return self::leave(cx, start, Value::UNDEFINED);
-    }
-    let respecializes = own.respecializes();
-    if respecializes || own.body_view_in_lane().is_none() {
-        specialize_in_lane(cx, own, target.function, respecializes, &[], None);
-    }
-    let Some(method) = own
-        .body_view_in_lane()
-        .filter(|method| body_admits_in_lane(cx, method, NO_PENDING_ACTIVATIONS))
-    else {
-        note_unadmitted_body(cx, own, target.function);
-        return leave(start, Value::UNDEFINED);
-    };
-    let (program, code) = unsafe { ((*cx).program, &*(*cx).code) };
-    let exit = run_callee_body(
-        cx,
-        vm,
-        &method,
-        (program, code),
-        registers,
-        body_this_in_lane(target, this),
-    );
-    // The common end: the body returned and left no native frame, so there is nothing to
-    // resume, link or feed back (`body_left_in_lane` of a return), only the completion to count.
-    if let crate::compiled::LaneExit::Returned { value, .. } = exit
-        && !native_frames::left_native_frames(cx)
-    {
-        return finish_returned_body(cx, call, own, method, exit, value, constructs);
-    }
-    let resumed = left_callee_body(cx, registers, own, method, exit, target.function);
-    resumed_call(cx, call, constructs, resumed, &leave)
-}
-
-/// The lane's leave of callee body `method` of `function` with `exit`: the body is dropped and its
-/// leave noted, and the resumption it takes (`body_run_in_lane`).
-fn left_callee_body(
-    cx: *mut LaneContext,
-    registers: Registers,
-    own: &LaneView,
-    method: std::rc::Rc<crate::compiled::LaneMethod>,
-    exit: crate::compiled::LaneExit,
-    function: u32,
-) -> LaneBodyLeft {
-    if quench_runtime::trace::Channel::BodyLeave.on() {
-        eprintln!("QUENCH_CALLEE_EXIT callee={} exit={exit:?}", function);
-    }
-    let (resumed, feedback) = body_left_in_lane(cx, registers, own, &method, exit);
-    drop(method);
-    note_body_left(cx, own, exit, feedback, function);
-    resumed
-}
-
-/// The run of callee `method` over `registers` with `this`, from the lane's captures.
-fn run_callee_body(
-    cx: *mut LaneContext,
-    vm: &mut Vm,
-    method: &crate::compiled::LaneMethod,
-    (program, code): (ProgramId, &ResidualProgram),
-    registers: Registers,
-    this: Value,
-) -> crate::compiled::LaneExit {
-    // The callee's capture word keeps its stores tag (`Vm::target_capture` took the barrier at the push): its body's
-    // capture stores run as rows (`capture_set_row`), not a general step per store. The run collects nothing.
-    let captures = unsafe { (*cx).registers.capture() };
-    vm.run_nested_lane_method(
-        method,
-        program,
-        code,
-        registers.0,
-        this,
-        captures,
-        cx.cast(),
-    )
-}
-
-/// The completion of a callee body that returned and left no native frame: its end is noted and the
-/// call returns `value` (`body_run_in_lane`).
-fn finish_returned_body(
-    cx: *mut LaneContext,
-    call: &BodyCall,
-    own: &LaneView,
-    method: std::rc::Rc<crate::compiled::LaneMethod>,
-    exit: crate::compiled::LaneExit,
-    value: Value,
-    constructs: bool,
-) -> u64 {
-    record_end_in_lane(cx, own, &method, exit);
-    drop(method);
-    super::note_body_end_in_lane(cx, own, exit, |_| {});
-    body_returned_in_lane(cx, call, Some(value), constructs)
-}
-
-/// The call's result once its callee body left the lane (`body_run_in_lane`): the lane's own leave
-/// resumes at a record, or the call completes.
-fn resumed_call(
-    cx: *mut LaneContext,
-    call: &BodyCall,
-    constructs: bool,
-    resumed: LaneBodyLeft,
-    leave: &dyn Fn(Ip, Value) -> u64,
-) -> u64 {
-    match resumed {
-        LaneBodyLeft::Terminated => LANE_CALL_TERMINATED,
-        LaneBodyLeft::Resume(_, resume, carried) => leave(resume, unsafe { carried.acc.get() }),
-        LaneBodyLeft::Raised(_) => body_returned_in_lane(cx, call, None, constructs),
-        LaneBodyLeft::Completed(_, value) => {
-            body_returned_in_lane(cx, call, Some(value), constructs)
-        }
-    }
-}
-
-/// A call of `function` from native code that finds no admitted body: the callee warms, and its
-/// caller notes the native call until it has a body (`note_native_caller`).
-fn note_unadmitted_body(cx: *mut LaneContext, own: &LaneView, function: u32) {
-    unsafe { (*cx).callee_warming = own.warming() };
-    // Each call of it from native code leaves that code until it has a body (`note_native_caller`).
-    // Not a rest view yet (TOD-2052): its body, entered from a region's call, spreads its kept rest values
-    // with no frame of its own to read them from.
-    let rest_view = unsafe { &*(*cx).code }
-        .function_get(function as usize)
-        .is_some_and(|function| function.rest_view());
-    // A caller with a body of its own planned this call already (`bind_callees`); a loop region did not.
-    let caller_body = calling_body_in_lane(cx);
-    if own.body_view_in_lane().is_none() && !rest_view && !caller_body {
-        own.note_native_caller();
-    }
-    if quench_runtime::trace::Channel::BodyLeave.on() {
-        let why = if own.body_view_in_lane().is_some() {
-            "not-admitted"
-        } else if own.warming() {
-            "warming"
-        } else {
-            "no-body"
-        };
-        eprintln!(
-            "QUENCH_CALLEE_LEAVE callee={} why={why} tier={}",
-            function,
-            own.tier_note()
-        );
-    }
-}
-
-/// Notes the end of a body's run that left the lane, to its callee's warming or counts (`note_leave_in_lane`).
-fn note_body_left(
-    cx: *mut LaneContext,
-    own: &LaneView,
-    exit: crate::compiled::LaneExit,
-    feedback: crate::compiled::LaneExit,
-    function: u32,
-) {
-    if leave_counts_in_lane(cx, exit) {
-        super::note_body_end_in_lane(cx, own, feedback, |left| {
-            note_leave_in_lane(cx, function, left)
-        });
-    } else {
-        super::note_warming_leave_in_lane(cx, own);
-    }
-}
-
-/// The return of the activation a body's call made to that call, popped through the lane's
-/// return (`complete_activation_in_lane` for a construction, `return_to_body_in_lane`): with
-/// `Some(value)`, its completion, a construction's yielding its returned object or the receiver
-/// (`LANE_CALL_COMPLETED`); with `None`, its body raised (`LaneBodyLeft::Raised`): the pop returns
-/// `undefined` and the call's register keeps its value across it
-/// (`staged::call_complete::call_result`, then `write_call_result`), which a handler of the
-/// caller may read, the exception waiting in `Vm::lane_raised` for the caller's body
-/// (`LANE_CALL_RAISED`).
-fn body_returned_in_lane(
-    cx: *mut LaneContext,
-    call: &BodyCall,
-    completed: Option<Value>,
-    constructs: bool,
-) -> u64 {
-    let registers = call.registers.0.expose_provenance() as u64;
-    let kept = completed
-        .is_none()
-        .then(|| concrete_call_result(registers, call.site.result));
-    let value = completed.unwrap_or(Value::UNDEFINED);
-    let popped = if constructs {
-        complete_activation_in_lane(cx, call.ip, value).is_some()
-    } else {
-        return_to_body_in_lane(cx, value).is_some()
-    };
-    debug_assert!(popped, "the call made the activation it returns from");
-    let Some(kept) = kept else {
-        return LANE_CALL_COMPLETED;
-    };
-    concrete_write_call_result(registers, call.site.result, kept);
-    LANE_CALL_RAISED
 }
 
 /// The one entry of `function`'s published body, from a prologue record `ip` or a frame's first instruction

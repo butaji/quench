@@ -74,6 +74,26 @@ fn allocate_in(bytes: usize, collects: bool, scanned: bool) -> *mut u8 {
     }
 }
 
+/// `size` bytes (a multiple of the alignment: the site's compile rounded its static size) for a new object of a
+/// function whose objects die when it returns (`residual::regions`). That function opened its region at entry, so
+/// they are the region arena's next bytes, growing it, which never collects; where the break does not move
+/// contiguously, the collected heap's, without collecting (`grow_allocate`). Never null, and no safepoint.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_region_allocate(size: usize) -> *mut u8 {
+    if !super::system::CONTIGUOUS {
+        return grow_allocate(size, true);
+    }
+    // SAFETY: the run's one thread owns the arena.
+    unsafe {
+        if TOP + size > END {
+            refill(size);
+        }
+        let object = TOP;
+        TOP += size;
+        object as *mut u8
+    }
+}
+
 /// `bytes` of memory for a new object of the collected heap's class `class` (`collector::small_class`, which the
 /// site's compile read off its static size), where neither arena must grow: the region arena's next bytes inside an
 /// open region, else the class's next free cell. Null where the arena or the class's run is spent: the site then
