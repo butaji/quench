@@ -194,6 +194,7 @@ impl Vm {
     }
 }
 
+<<<<<<< Updated upstream
 fn call_kind(instruction: WideInstruction) -> Option<bool> {
     // merge: HEAD's named_callee_is_construction is replaced by the derivation's construction and makes_call tests.
     if crate::staged::Operation::<u64, ()>::is_construction(instruction)
@@ -206,6 +207,15 @@ fn call_kind(instruction: WideInstruction) -> Option<bool> {
         Some(false)
     } else {
         None
+=======
+/// The printer's view of a call-family record: `Some(true)` for a plain construction (the staged call row's
+/// `named_callee_is_construction`; a `super(...)` prints as a call), `Some(false)` for any other record that makes a
+/// call, `None` otherwise.
+fn call_kind(instruction: WideInstruction) -> Option<bool> {
+    match crate::staged::meaning_dispatch::named_callee_is_construction(instruction) {
+        Some(true) => Some(true),
+        _ => crate::staged::makes_call(instruction.op()).then_some(false),
+>>>>>>> Stashed changes
     }
 }
 
