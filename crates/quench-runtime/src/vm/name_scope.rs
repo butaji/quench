@@ -250,13 +250,7 @@ impl Vm {
     ) -> Option<NameLocation> {
         let view = self.owner_view(owner);
         let function = view.function();
-        if (self.function_environment_binding(p, function, atom)
-            || p.function(function as usize)
-                .global_lexical_atoms()
-                .contains(&atom)
-            || self.root_local_var_binding(p, function, atom))
-            && let Some(slot) = self.local_binding_slot(p, function, atom)
-        {
+        if let Some(slot) = self.own_binding_slot(p, function, atom) {
             return Some(if view.owns_environment() {
                 NameLocation::EnvironmentSlot(view.environment(), slot)
             } else {

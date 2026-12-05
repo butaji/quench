@@ -45,8 +45,7 @@ impl Vm {
         atom: Atom,
     ) -> Option<bool> {
         let activation = self.frames.get(frame)?;
-        let metadata = p.function_get(activation.function as usize)?;
-        if self.declares_local_binding(p, activation.function, metadata, atom) {
+        if self.own_binding_slot(p, activation.function, atom).is_some() {
             return Some(false);
         }
         let caller = self.frame_caller(frame);
@@ -68,21 +67,6 @@ impl Vm {
             .outer_environment_binding(env, atom)
             .map(|(env, _)| env);
         self.delete_chain_dynamic_binding(env, atom, static_owner)
-    }
-
-    /// Whether frame function `function`'s metadata declares `atom` as a local slot, which a deletion
-    /// fails on.
-    fn declares_local_binding(
-        &self,
-        p: &ResidualProgram,
-        function: u32,
-        metadata: &crate::bytecode::Function,
-        atom: Atom,
-    ) -> bool {
-        (metadata.declares_environment_atom(atom)
-            || metadata.declares_global_lexical(atom)
-            || self.root_local_var_binding(p, function, atom))
-            && self.local_binding_slot(p, function, atom).is_some()
     }
 
     /// Deletes `atom` from the dynamic bindings of the environment chain from `env`, stopping at the

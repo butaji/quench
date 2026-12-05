@@ -347,13 +347,7 @@ impl Vm {
         value: Value,
         initializing: bool,
     ) -> Result<bool, JsError> {
-        if (function != 0
-            || p.function(function as usize)
-                .global_lexical_atoms()
-                .contains(&atom)
-            || self.root_local_var_binding(p, function, atom))
-            && let Some(slot) = self.local_binding_slot(p, function, atom)
-        {
+        if let Some(slot) = self.own_binding_slot(p, function, atom) {
             if p.function(function as usize)
                 .global_immutable_atoms()
                 .contains(&atom)
