@@ -479,6 +479,14 @@ fn forget_captures(cx: &Context<'_>, state: &mut [Val]) {
 /// A call or construction leaves this activation: what it wrote of `this` is published first (`publish`), as the
 /// callee may read it, and what it knew of its captures and `this`'s fields is what the heap holds after it.
 pub(super) fn called_out(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts) {
+    // A call may pop any array a `pop` shrinks (`Facts::popped`): no bound of one holds past it.
+    for kind in state.iter_mut() {
+        let holder = match kind {
+            Val::Below(bound, _) | Val::Length(bound) if facts.popped.contains(&bound.site) => bound.holder,
+            _ => continue,
+        };
+        super::kinds::unbind(std::slice::from_mut(kind), usize::from(holder));
+    }
     publish(cx, state, facts);
     forget_captures(cx, state);
     let Some(class) = this_class(cx) else {

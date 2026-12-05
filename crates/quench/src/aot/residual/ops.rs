@@ -1121,7 +1121,7 @@ fn narrow_int32(
     let high_range =
         IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound))?;
     let length = match operand(cx, &state, high) {
-        Ok(Val::Length(bound)) if strict && !cx.facts.popped.contains(&bound.site) => Some(bound),
+        Ok(Val::Length(bound)) if strict => Some(bound),
         _ => None,
     };
     for (side, range, length) in [(low, low_range, length), (high, high_range, None)] {
