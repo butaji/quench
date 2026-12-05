@@ -19,7 +19,7 @@ fn callees(program: &ResidualProgram, analysis: &Analysis, index: u32, kinds: &F
     let mut callees = Vec::new();
     for (pc, instruction) in analysis.bodies.code(index).iter().enumerate() {
         if let Some(Some(state)) = kinds.states.get(pc) {
-            callees.extend(super::kinds::called(&cx, state, pc, *instruction)?);
+            callees.extend(super::kinds::called(&cx, &state.to_vec(), pc, *instruction)?);
         }
     }
     Some(callees)

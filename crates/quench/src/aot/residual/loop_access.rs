@@ -140,7 +140,7 @@ pub(super) fn summarize(
     cx: &Context<'_>,
     function: &Function,
     code: &[WideInstruction],
-    states: &[Option<Vec<Val>>],
+    states: &[Option<super::state::State>],
 ) -> Table {
     let mut table: Table = vec![None; code.len()];
     for (head, latch) in loops(code) {
@@ -180,7 +180,7 @@ fn summary(
     cx: &Context<'_>,
     function: &Function,
     code: &[WideInstruction],
-    states: &[Option<Vec<Val>>],
+    states: &[Option<super::state::State>],
     (head, latch): (usize, usize),
 ) -> Option<Summary> {
     if !enters_at_head(function, code, (head, latch)) || calls((head, latch), code) {
@@ -250,7 +250,7 @@ fn enters_at_head(
 fn counter(
     cx: &Context<'_>,
     code: &[WideInstruction],
-    states: &[Option<Vec<Val>>],
+    states: &[Option<super::state::State>],
     (head, latch): (usize, usize),
 ) -> Option<Counter> {
     let test = (head..=latch).find(|&pc| !meaning::is_load_capture(code[pc]))?;
@@ -270,7 +270,7 @@ fn counter(
         return None;
     }
     let reload = head_loads(cx, code, (head, test, latch))?;
-    let state = states.get(test)?.as_deref()?;
+    let state = &states.get(test)?.as_ref()?.to_vec();
     state.get(usize::from(register))?.range()?;
     let bound = bound_of(cx, code, state, test)?;
     Some(Counter {
@@ -383,7 +383,7 @@ fn singleton(value: &Val) -> Option<i64> {
 /// array is not such a form makes the loop have no summary; a read that is not one is left to its own check.
 fn accesses(
     code: &[WideInstruction],
-    states: &[Option<Vec<Val>>],
+    states: &[Option<super::state::State>],
     body: &Body,
     latch: usize,
 ) -> Option<Vec<Access>> {
@@ -419,13 +419,13 @@ fn index_registers(instruction: WideInstruction) -> Option<(Register, Register)>
 /// The access of `instruction` at `pc` to an array the body holds unchanged, at an int key that is a form of a head
 /// advancing by 0 or 1 per iteration.
 fn access(
-    states: &[Option<Vec<Val>>],
+    states: &[Option<super::state::State>],
     body: &Body,
     pc: usize,
     instruction: WideInstruction,
 ) -> Option<Access> {
     let forms = body.at(pc)?;
-    let state = states.get(pc)?.as_deref()?;
+    let state = states.get(pc)?.as_ref()?;
     let (array, key) = index_registers(instruction)?;
     if !matches!(
         state.get(usize::from(array)),
@@ -442,7 +442,7 @@ fn access(
         return None;
     }
     let Form { head: base, delta } = loop_forms::form_of(forms, key)?;
-    let head_state = states.get(body.head)?.as_deref()?;
+    let head_state = states.get(body.head)?.as_ref()?;
     head_state.get(usize::from(base))?.range()?;
     let stride = body.stride_of(base)?;
     matches!(stride, 0 | 1).then_some(Access {

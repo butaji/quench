@@ -17,7 +17,7 @@ impl Emitter<'_, '_> {
             .rev()
             .take_while(|pc| !self.module.analysis.bodies.lands(self.index, pc + 1))
             .find(|pc| code[*pc].defined_register() == Some(key))?;
-        let state = self.kinds.states.get(def)?.as_ref()?;
+        let state = &self.kinds.state_at(def)?;
         let (source, constant) = self.sum_of(state, code[def], key)?;
         let cx = self.context();
         let kept = (def + 1..at)
@@ -25,7 +25,7 @@ impl Emitter<'_, '_> {
         let range = kinds::register(state, source).ok()?.range()?;
         let exact = range.min >= 0 && range.max + i64::from(constant) <= i64::from(i32::MAX);
         let held = matches!(
-            kinds::register(self.kinds.states.get(at)?.as_ref()?, source),
+            kinds::register(&self.kinds.state_at(at)?, source),
             Ok(Val::Int(_) | Val::Below(..))
         );
         (kept && exact && held).then_some((source, constant))

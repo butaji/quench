@@ -3,7 +3,7 @@
 //! dynamic edge value (an argument's bytes). Solved forward per function, then across
 //! functions until call sites and returns agree. An instruction outside the forms below
 //! makes the program not residual, and the compile keeps its engine image.
-use super::points::{join_into, propagate, Worklist};
+use super::points::{propagate, Worklist};
 use super::trails::{self, LeTable};
 use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
@@ -17,7 +17,6 @@ use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::ResidualProgram;
 use std::rc::Rc;
-use std::borrow::Cow;
 
 /// The one array a `Length` and a `Below` hold to: its literal's site, and the frame slot (a register or a local) that
 /// held it where its length was read (`ops::holder`). Two arrays of one site are told apart by the slot, which keeps
@@ -813,7 +812,7 @@ pub(super) struct FunctionKinds {
     /// What a throw that leaves it may throw: the errors it, or a function it calls, raises and no handler of its
     /// own catches (`Val::Failure`), else `Unset`.
     pub(super) throws: Val,
-    pub(super) states: Vec<Option<Vec<Val>>>,
+    pub(super) states: Vec<Option<super::state::State>>,
     /// The relations between int registers that hold at each pc, beside its `states` (`trails::LeTable`).
     pub(super) relations: Vec<LeTable>,
     /// Whether the objects it allocates die when it returns (`heap::owns_region`).
@@ -846,6 +845,11 @@ impl Argc {
 }
 
 impl FunctionKinds {
+    /// The kinds before the instruction at `pc` as one list, where it is reached.
+    pub(super) fn state_at(&self, pc: usize) -> Option<Vec<Val>> {
+        self.states.get(pc)?.as_ref().map(super::state::State::to_vec)
+    }
+
     fn called(params: Vec<Val>, this: Val) -> Self {
         Self {
             params,
@@ -1683,18 +1687,19 @@ fn solve(
                 .store_env(index as u32, usize::from(argument), param);
         }
     }
-    let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
+    let mut states: Vec<Option<super::state::State>> = vec![None; code.len()];
     let mut tables = vec![LeTable::default(); code.len()];
     let mut heads = trails::Heads::new(code, trails::indexed_keys(&cx, code));
     let mut returns = Val::Unset;
     let mut throws = Val::Unset;
     let mut work = Worklist::starting(code.len());
     let mut refusals = super::refusals::Refusals::default();
-    states[0] = Some(entry);
+    states[0] = Some(super::state::State::sharing(&entry, None));
     while let Some(pc) = work.pop() {
         let mut state = states[pc]
-            .clone()
-            .ok_or("an unreached instruction was queued")?;
+            .as_ref()
+            .ok_or("an unreached instruction was queued")?
+            .to_vec();
         // What the instruction may raise goes to the handler that protects it, with the state before it, or leaves
         // the function.
         let thrown = match raised(&cx, &state, pc, code[pc]) {
@@ -1729,17 +1734,8 @@ fn solve(
                             .get_mut(slot)
                             .ok_or("a thrown value past the frame")? = thrown;
                     }
-                    let target = handler.target as usize;
-                    let changed = join_into(
-                        states.get_mut(target).ok_or("a handler past the function")?,
-                        Cow::Owned(caught),
-                        Val::join,
-                    );
-                    // A handler is entered from any point its range raises at, so it holds no relation.
-                    if changed || !tables[target].is_empty() {
-                        tables[target] = LeTable::default();
-                        work.push(target);
-                    }
+                    let points = (&mut work, &mut states[..], &mut tables[..]);
+                    super::points::catch(points, (pc, handler.target as usize), &caught)?;
                 }
                 // A throw leaves the activation as a return does: its stores are published (`heap::publish`).
                 None => {
@@ -1782,7 +1778,7 @@ fn solve(
                 &cx,
                 (&mut work, &mut states, &mut tables, &mut heads),
                 (pc, code[pc]),
-                (state, &rels),
+                (&state, &rels),
             )?,
         }
     }

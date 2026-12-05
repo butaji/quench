@@ -577,7 +577,7 @@ fn splice(
         let Some(state) = kinds.states.get(pc).and_then(Option::as_ref) else {
             continue;
         };
-        let Some(planned) = call_site(facts, state, *instruction, top) else {
+        let Some(planned) = call_site(facts, &state.to_vec(), *instruction, top) else {
             continue;
         };
         if let Some(done) = unfold_planned(program, analysis, function, &planned) {

@@ -2,9 +2,9 @@
 //! which an instruction's successors receive from it.
 
 use super::kinds::{Context, Val};
+use super::state::State;
 use super::trails::{self, LeTable};
 use quench_runtime::bytecode::WideInstruction;
-use std::borrow::Cow;
 
 /// The instructions waiting to be transferred: a stack, and a bitset with one bit per pc that
 /// is set while the pc is on the stack.
@@ -49,17 +49,16 @@ fn bit(pc: usize) -> (usize, u64) {
 }
 
 /// Joins `state`, the kinds after the instruction at `pc`, into each successor's kinds, queueing
-/// every successor whose kinds changed.
+/// every successor whose kinds changed. Each successor shares the chunks it agrees on with `pc`'s kinds.
 pub(super) fn propagate(
     cx: &Context<'_>,
     (work, states, tables, heads): Points<'_>,
     (pc, instruction): (usize, WideInstruction),
-    (mut state, rels): (Vec<Val>, &LeTable),
+    (state, rels): (&[Val], &LeTable),
 ) -> Result<(), String> {
-    let targets = successors(pc, instruction);
-    let last = targets.len().saturating_sub(1);
-    for (edge, next) in targets.into_iter().enumerate() {
-        let Some(narrowed) = super::heap::narrowed(cx, &state, (pc, instruction), next != pc + 1)
+    let source = states[pc].clone();
+    for next in successors(pc, instruction) {
+        let Some(narrowed) = super::heap::narrowed(cx, state, (pc, instruction), next != pc + 1)
         else {
             continue;
         };
@@ -76,35 +75,21 @@ pub(super) fn propagate(
             (pc, next),
             previous.as_ref().map(|_| &tables[next]),
         );
-        let narrowing = owned(arriving)
-            .or_else(|| owned(bounded))
-            .or_else(|| owned(narrowed));
-        let arriving = carried(narrowing, &mut state, edge == last);
         arrive(
             (&mut *work, &mut *states, &mut *tables),
             (pc, next),
-            (arriving, table),
+            ((&arriving, source.as_ref()), table),
         );
     }
     Ok(())
 }
 
-/// The state an edge carries: its own narrowing, if one made it; else the state itself, which the last edge takes
-/// whole.
-fn carried(narrowing: Option<Vec<Val>>, state: &mut Vec<Val>, last: bool) -> Cow<'_, [Val]> {
-    match narrowing {
-        Some(narrowed) => Cow::Owned(narrowed),
-        None if last => Cow::Owned(std::mem::take(state)),
-        None => Cow::Borrowed(state.as_slice()),
-    }
-}
-
 /// Joins `arriving`, the kinds an edge from `pc` carries with the relations `table`, into `next`'s, queueing `next`
 /// where either changed.
 fn arrive(
-    (work, states, tables): (&mut Worklist, &mut [Option<Vec<Val>>], &mut [LeTable]),
+    (work, states, tables): (&mut Worklist, &mut [Option<State>], &mut [LeTable]),
     (pc, next): (usize, usize),
-    (arriving, table): (Cow<'_, [Val]>, LeTable),
+    (arriving, table): ((&[Val], Option<&State>), LeTable),
 ) {
     // Only a back edge widens (a loop's head); a forward one keeps the hull, so a comparison's narrowing holds.
     let combine: fn(&Val, &Val) -> Val = if next <= pc { Val::join } else { Val::hull };
@@ -113,6 +98,25 @@ fn arrive(
         tables[next] = table;
         work.push(next);
     }
+}
+
+/// Joins `caught`, the kinds a throw at `pc` carries, into the handler at `target`, queueing it where they
+/// changed.
+pub(super) fn catch(
+    (work, states, tables): (&mut Worklist, &mut [Option<State>], &mut [LeTable]),
+    (pc, target): (usize, usize),
+    caught: &[Val],
+) -> Result<(), String> {
+    let source = states[pc].clone();
+    let slot = states
+        .get_mut(target)
+        .ok_or("a handler past the function")?;
+    // A handler is entered from any point its range raises at, so it holds no relation.
+    if join_into(slot, (caught, source.as_ref()), Val::join) || !tables[target].is_empty() {
+        tables[target] = LeTable::default();
+        work.push(target);
+    }
+    Ok(())
 }
 
 /// The instructions control reaches from `instruction` at `pc`.
@@ -124,44 +128,27 @@ fn successors(pc: usize, instruction: WideInstruction) -> Vec<usize> {
     targets
 }
 
-/// The state a narrowing built, or `None` where it kept the one it read.
-fn owned(state: Cow<'_, [Val]>) -> Option<Vec<Val>> {
-    match state {
-        Cow::Owned(state) => Some(state),
-        Cow::Borrowed(_) => None,
-    }
-}
-
 /// What a solve keeps per point: the worklist, each pc's register values and relations, and the loop heads.
 pub(super) type Points<'a> = (
     &'a mut Worklist,
-    &'a mut [Option<Vec<Val>>],
+    &'a mut [Option<State>],
     &'a mut [LeTable],
     &'a trails::Heads,
 );
 
-/// Joins `state` into the values a point holds (`slot`) in place, each register by `combine` (`Val::join` widens a
-/// back edge, `Val::hull` keeps a forward one). An empty point takes `state`. Returns whether the point changed.
-pub(super) fn join_into(
-    slot: &mut Option<Vec<Val>>,
-    state: Cow<'_, [Val]>,
+/// Joins `state` into the values a point holds (`slot`), each register by `combine` (`Val::join` widens a back
+/// edge, `Val::hull` keeps a forward one). An empty point takes `state`, sharing the chunks it agrees on with
+/// `source`, the state of the point the edge leaves. Returns whether the point changed.
+fn join_into(
+    slot: &mut Option<State>,
+    (state, source): (&[Val], Option<&State>),
     combine: fn(&Val, &Val) -> Val,
 ) -> bool {
-    let Some(old) = slot else {
-        *slot = Some(state.into_owned());
-        return true;
-    };
-    let mut changed = false;
-    for (kept, incoming) in old.iter_mut().zip(state.iter()) {
-        // Both joins are idempotent: a register that arrives as it is kept stays.
-        if kept == incoming {
-            continue;
-        }
-        let joined = combine(kept, incoming);
-        if joined != *kept {
-            *kept = joined;
-            changed = true;
+    match slot {
+        Some(old) => old.join(state, combine),
+        None => {
+            *slot = Some(State::sharing(state, source));
+            true
         }
     }
-    changed
 }

@@ -32,7 +32,7 @@ impl FieldCache {
     /// that catches or branches by table is not forwarded: its successors are not all known here.
     pub(super) fn of(
         code: &[WideInstruction],
-        states: &[Option<Vec<Val>>],
+        states: &[Option<super::state::State>],
         this_object: bool,
         catches: bool,
     ) -> Self {
@@ -126,7 +126,7 @@ fn marks(stores: &[Option<Store>]) -> (Vec<u32>, Vec<Option<usize>>, Vec<Option<
 }
 
 /// The named field store at `pc`, if it is one: its atom, and whether it stores an object pointer to `this`.
-fn store(code: &[WideInstruction], states: &[Option<Vec<Val>>], pc: usize) -> Option<Store> {
+fn store(code: &[WideInstruction], states: &[Option<super::state::State>], pc: usize) -> Option<Store> {
     let instruction = code[pc];
     let traits = instruction.op().traits();
     if !(traits.has(Traits::THIS_FIELD_STORE) || traits.has(Traits::NAMED_FIELD_WRITE)) {
@@ -136,7 +136,7 @@ fn store(code: &[WideInstruction], states: &[Option<Vec<Val>>], pc: usize) -> Op
     // A `this` store names its object by its op (its base is unused).
     let this_store = traits.has(Traits::THIS_FIELD_STORE);
     let kind = states[pc]
-        .as_deref()?
+        .as_ref()?
         .get(usize::from(instruction.register_a()))?;
     Some(Store {
         atom,
@@ -148,7 +148,7 @@ fn store(code: &[WideInstruction], states: &[Option<Vec<Val>>], pc: usize) -> Op
 /// and intersecting its reached predecessors' outputs until nothing changes.
 fn must_available(
     code: &[WideInstruction],
-    states: &[Option<Vec<Val>>],
+    states: &[Option<super::state::State>],
     keys: usize,
     effects: &Effects<'_>,
 ) -> Vec<BitSet> {
@@ -180,7 +180,7 @@ fn must_available(
 }
 
 /// The reached predecessors of each pc.
-fn predecessors(code: &[WideInstruction], states: &[Option<Vec<Val>>]) -> Vec<Vec<usize>> {
+fn predecessors(code: &[WideInstruction], states: &[Option<super::state::State>]) -> Vec<Vec<usize>> {
     let mut preds: Vec<Vec<usize>> = vec![Vec::new(); code.len()];
     for pc in (0..code.len()).filter(|pc| states[*pc].is_some()) {
         for next in successors(code, pc) {

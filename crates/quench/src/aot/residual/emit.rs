@@ -185,9 +185,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     pub(super) fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
-        self.kinds.states[pc]
-            .clone()
-            .ok_or_else(|| "an unreached instruction".into())
+        Ok(self.kinds.state_at(pc).ok_or("an unreached instruction")?)
     }
 
     /// What `kinds` reads beside an instruction of this function.
@@ -326,18 +324,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// Writes the registers and locals of `after` as the kinds the instruction at `to` holds them (`enter` without the
     /// jump), so a conditional at `to` may be emitted in place.
     pub(super) fn convert(&mut self, after: &[Val], to: usize) -> Result<(), String> {
-        let target = self
-            .kinds
-            .states
-            .get(to)
-            .cloned()
-            .flatten()
-            .ok_or_else(|| {
-                format!(
-                    "a jump to the unreached instruction {to} of function {}",
-                    self.index
-                )
-            })?;
+        let target = self.kinds.state_at(to).ok_or_else(|| {
+            format!("a jump to the unreached instruction {to} of function {}", self.index)
+        })?;
         // The frame's registers and locals; the analysis's own entries past them (`heap::capture_home`) hold no word.
         let frame = self.registers
             + usize::from(
@@ -656,7 +645,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     pub(super) fn reload_headers_at(&mut self, pc: usize) {
         let kinds = self.kinds;
         if let Some(Some(state)) = kinds.states.get(pc) {
-            super::register_emit::reload_headers(self.b, &mut self.vars, state);
+            super::register_emit::reload_headers(self.b, &mut self.vars, &state.to_vec());
         }
     }
 
@@ -902,7 +891,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// The answer of the comparison a jump at `pc` makes, where its operands' kinds decide it (`ops::decided_comparison`).
     fn decided_comparison(&self, pc: usize, instruction: WideInstruction) -> Option<bool> {
         let cx = self.context();
-        let state = self.kinds.states.get(pc)?.as_ref()?;
+        let state = &self.kinds.state_at(pc)?;
         let left = kinds::operand(&cx, state, instruction.operand_b()).ok()?;
         let right = kinds::operand(&cx, state, instruction.operand_c()).ok()?;
         ops::decided_comparison(instruction.binary_operator_field(), &left, &right)

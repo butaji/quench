@@ -3,6 +3,7 @@
 //! (`replay_support::arena`), or keeps an object it builds once in its frame (`Emitter::allocate`).
 use super::heap::{Facts, written_object};
 use super::kinds::{FunctionKinds, Val};
+use super::state::State;
 use quench_runtime::bytecode::{ImmediateRole, Traits, WideInstruction};
 
 /// Marks each function that owns the objects it and its callees allocate: one that constructs,
@@ -41,7 +42,7 @@ pub(super) fn mark_regions(
 /// Whether `instruction` makes arena memory that outlives the activation, which an arena release at the return
 /// would free under it: an error's text in a concatenation (`Emitter::error_text`), an object stored where it
 /// outlives the activation (`stored_outside`), or an object read from there (`reaches_outside`).
-fn outlives(instruction: WideInstruction, state: &[Val], after: Option<&Option<Vec<Val>>>, facts: &Facts) -> bool {
+fn outlives(instruction: WideInstruction, state: &State, after: Option<&Option<State>>, facts: &Facts) -> bool {
     let failure_text = instruction.op().immediate_role() == ImmediateRole::BinaryOperator
         && [instruction.operand_b(), instruction.operand_c()].iter().any(|operand| {
             operand.register_index().is_some_and(|register| state.get(usize::from(register)) == Some(&Val::Failure))
@@ -51,7 +52,7 @@ fn outlives(instruction: WideInstruction, state: &[Val], after: Option<&Option<V
 
 /// Whether `instruction` stores an object where it outlives the activation: an environment a capture writes, a
 /// closure's or an intrinsic's own field.
-fn stored_outside(instruction: WideInstruction, state: &[Val], facts: &Facts) -> bool {
+fn stored_outside(instruction: WideInstruction, state: &State, facts: &Facts) -> bool {
     let stores_outside = instruction.op().traits().has(Traits::CAPTURE_STORE)
         || (instruction.op().field_store().is_some()
             && written_object(instruction)
@@ -68,8 +69,8 @@ fn stored_outside(instruction: WideInstruction, state: &[Val], facts: &Facts) ->
 /// after the return, so a function that reads one owns nothing.
 fn reaches_outside(
     instruction: WideInstruction,
-    state: &[Val],
-    after: Option<&Option<Vec<Val>>>,
+    state: &State,
+    after: Option<&Option<State>>,
     facts: &Facts,
 ) -> bool {
     let reads_record = matches!(

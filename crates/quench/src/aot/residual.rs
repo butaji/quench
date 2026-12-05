@@ -54,6 +54,8 @@ mod reuse;
 #[path = "residual/print.rs"]
 mod print;
 mod register_emit;
+/// A function's register values at one instruction, in chunks the instructions that agree on them share.
+mod state;
 mod stdin_lines;
 mod trails;
 mod union;
