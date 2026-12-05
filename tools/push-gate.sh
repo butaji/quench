@@ -1,0 +1,46 @@
+#!/bin/bash
+# Push gate for v2-merged (R-cq, R-cu): every check a push needs, run in order, with nothing cut off.
+# Builds take turns through one lock (/tmp/quench-build.lock), so concurrent agent builds cannot OOM each other.
+# Exits non-zero on the first failure: a build error, a staged_guards run without "test result: ok", any
+# ir-gate failure or RISE line, or a V8 v7 fixture that does not print "ok N" in every mode.
+# Usage: tools/push-gate.sh [--engine-lib]   (--engine-lib also builds and runs the engine lib test, one process per test)
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT" || exit 2
+LOCK=/tmp/quench-build.lock
+LOG=$(mktemp -d)
+fail() { echo "PUSH GATE FAIL: $*"; exit 1; }
+
+flock "$LOCK" cargo build --profile experiment -p quench -j3 > "$LOG/build.log" 2>&1 || { cat "$LOG/build.log"; fail "quench build"; }
+grep -E "^(warning|error)" "$LOG/build.log" && fail "quench build warnings"
+
+flock "$LOCK" cargo test --profile test-cycle -j3 -p quench-runtime --test staged_guards > "$LOG/guards.log" 2>&1
+grep -q "test result: ok" "$LOG/guards.log" || { cat "$LOG/guards.log"; fail "staged_guards"; }
+echo "staged_guards ok; $(grep '# total' crates/quench-runtime/src/staged/derivation_debt.txt)"
+
+tools/ir-gate.sh target/experiment/quench > "$LOG/ir.log" 2>&1; ir=$?
+cat "$LOG/ir.log"
+{ [ $ir -eq 0 ] && ! grep -q "^RISE" "$LOG/ir.log"; } || fail "ir-gate (exit $ir)"
+
+V8=$ROOT/quench-bench/js-engine-benchmark/v8-v7
+FOOT='var n=0; BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { b.Setup(); for (var i = 0; i < 20; i++) b.run(); b.TearDown(); n++; }); }); print("ok " + n);'
+bad=0
+for b in richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do
+  { cat "$V8/base.js" "$V8/$b.js"; echo "$FOOT"; } > "$LOG/$b.js"
+  for m in "" --no-jit --b-jit --u-jit; do
+    out=$(timeout 600 target/experiment/quench $m "$LOG/$b.js" 2>&1 | tail -1)
+    echo "v8 $b ${m:-default} $out"
+    case $out in "ok "[0-9]*) ;; *) bad=$((bad + 1)) ;; esac
+  done
+done
+[ $bad -eq 0 ] || fail "$bad V8 fixture runs did not finish ok"
+echo "v8 32/32"
+
+if [ "${1:-}" = --engine-lib ]; then
+  flock "$LOCK" cargo test --profile test-cycle -j3 -p quench-runtime-engine --lib --no-run > "$LOG/engine.log" 2>&1 || { cat "$LOG/engine.log"; fail "engine lib test build"; }
+  B=$(ls -t target/test-cycle/deps/quench_runtime_engine-* | grep -v '\.d$' | head -1)
+  (cd crates/quench-runtime-engine && "$ROOT/$B" --list 2>/dev/null | sed -n 's/: test$//p' \
+    | xargs -P3 -I{} sh -c "timeout 600 '$ROOT/$B' --exact '{}' --test-threads=1 >/dev/null 2>&1 && echo 'ok {}' || echo 'FAIL {}'") > "$LOG/engine.results"
+  grep '^FAIL' "$LOG/engine.results"
+  echo "engine lib: $(grep -c '^ok' "$LOG/engine.results") ok, $(grep -c '^FAIL' "$LOG/engine.results") fail"
+fi
+echo "push gate ok (logs: $LOG)"

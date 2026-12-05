@@ -51,6 +51,51 @@ pub fn is_to_numeric_operation<W, P>(operation: Option<&Operation<W, P>>) -> boo
     )
 }
 
+/// The register a Number conversion to a numeric value reads (`ToNumeric`), where `operation` is one.
+pub fn to_numeric_source<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(Operation::Number(NumberOperation::ToNumeric { source, .. })) => Some(*source),
+        _ => None,
+    }
+}
+
+/// Whether the decoded `operation` throws its operand (`Throw`).
+pub fn is_throw_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::Throw { .. }))
+}
+
+/// The register an iterator result check reads (`RequireIteratorResult`), where `operation` is one.
+pub fn iterator_result_checked<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(Operation::RequireIteratorResult { register }) => Some(*register),
+        _ => None,
+    }
+}
+
+/// The iterator a loop's cleanup entry holds (`IteratorCleanupPush`), where `operation` is one.
+pub fn iterator_cleanup_pushed<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(Operation::IteratorCleanupPush { iterator, .. }) => Some(*iterator),
+        _ => None,
+    }
+}
+
+/// Whether the decoded `operation` suspends its activation on an `await`.
+pub fn is_await_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(
+        operation,
+        Some(Operation::Suspend {
+            kind: super::Suspension::Await,
+            ..
+        })
+    )
+}
+
+/// Whether the decoded `operation` drops a loop's iterator cleanup entry (`IteratorCleanupPop`).
+pub fn is_iterator_cleanup_pop_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::IteratorCleanupPop))
+}
+
 /// Whether the decoded `operation` checks a register is not `null` or `undefined` (`RequireObjectCoercible`).
 pub fn is_require_object_coercible_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(operation, Some(Operation::RequireObjectCoercible { .. }))

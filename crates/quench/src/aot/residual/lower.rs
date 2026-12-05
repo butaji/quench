@@ -230,6 +230,9 @@ pub(super) fn object(
     target: &NativeTarget,
 ) -> Result<(Vec<u8>, Provenance), String> {
     let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
+    // A call that may throw names its callee from the source (`throw_not_function`): the source's call sites are
+    // parsed once here, not each function's text once per such call.
+    program.freeze_native_diagnostics();
     let (functions, records, sites, provenance) = functions(program, analysis, entry_path, &*isa)?;
     Ok((
         emit_native_module_with_sites("quench_residual_image", functions, records, target, sites)?,
