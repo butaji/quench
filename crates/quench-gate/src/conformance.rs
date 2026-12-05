@@ -14,25 +14,25 @@ use crate::{
     tiers,
 };
 
-const TEST262_ROOT: &str = "tests/test262";
-const TEST262_ROOT_VARIABLE: &str = "TEST262_DIR";
-const TEST262_REPORT_VARIABLE: &str = "TEST262_REPORT";
-const TEST262_RATCHET_VARIABLE: &str = "TEST262_RATCHET";
+pub(crate) const TEST262_ROOT: &str = "tests/test262";
+pub(crate) const TEST262_ROOT_VARIABLE: &str = "TEST262_DIR";
+pub(crate) const TEST262_REPORT_VARIABLE: &str = "TEST262_REPORT";
+pub(crate) const TEST262_RATCHET_VARIABLE: &str = "TEST262_RATCHET";
 const TEST262_TESTS: &str = "test";
-const WASM_ROOT: &str = "crates/quench-wasm-test/testsuite";
-const TEST262_TIMEOUT_VARIABLE: &str = "TEST262_TEST_TIMEOUT_MS";
-const WASM_TIMEOUT_VARIABLE: &str = "WASM_FILE_TIMEOUT_MS";
+pub(crate) const WASM_ROOT: &str = "crates/quench-wasm-test/testsuite";
+pub(crate) const TEST262_TIMEOUT_VARIABLE: &str = "TEST262_TEST_TIMEOUT_MS";
+pub(crate) const WASM_TIMEOUT_VARIABLE: &str = "WASM_FILE_TIMEOUT_MS";
 /// The deadline of one test262 test and of one Wasm file under the whole suite's load.
-const TEST262_TIMEOUT_MS: &str = "10000";
-const WASM_TIMEOUT_MS: &str = "60000";
+pub(crate) const TEST262_TIMEOUT_MS: &str = "10000";
+pub(crate) const WASM_TIMEOUT_MS: &str = "60000";
 const REPORT: &str = "--report";
-const REPORT_DIRECTORY: &str = "quench-gate";
+pub(crate) const REPORT_DIRECTORY: &str = "quench-gate";
 /// The prefix of a test262 failure's reason when the test ran past its deadline.
 const TIMED_OUT: &str = "timed_out";
 /// The Wasm runner's summary of a run with no failure.
 const WASM_CLEAN: &str = " 0 failed";
 
-fn report_path(config: &Config, name: &str) -> PathBuf {
+pub(crate) fn report_path(config: &Config, name: &str) -> PathBuf {
     config.target.join(REPORT_DIRECTORY).join(name)
 }
 

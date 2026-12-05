@@ -34,7 +34,7 @@ const CALLGRIND: [&str; 4] = [
     "--callgrind-out-file=/dev/null",
 ];
 /// The line callgrind ends its report with, before the total.
-const COLLECTED: &str = "Collected : ";
+pub(crate) const COLLECTED: &str = "Collected : ";
 /// Cold runs, every compile on the running thread.
 const ENVIRONMENT: [(&str, &str); 3] = [
     ("QUENCH_COMPILE_CACHE", ""),
@@ -55,7 +55,7 @@ const ORDER: [(&str, &str); 3] = [
     ("default", "b-jit"),
 ];
 /// The share of the lower count under which the higher one is the same count (about 0.3%).
-const SAME_COUNT_DIVISOR: u64 = 333;
+pub(crate) const SAME_COUNT_DIVISOR: u64 = 333;
 const HEADER: &str = "# Programs a higher tier runs in more instructions than the tier under it (quench-gate step `tier-order`).\n\
 # One `program higher>lower` per line. The list may only shrink; quench-lint --census counts it.\n";
 

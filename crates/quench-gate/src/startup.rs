@@ -31,6 +31,7 @@ use std::{
     process::{Command, ExitStatus},
 };
 
+use crate::suite_budgets::DEBT_WRITE;
 use crate::{build::NODE, config::Config, process, step::Verdict, tiers::INTERPRETER};
 use probes::*;
 use scripts::*;
@@ -77,8 +78,6 @@ const V8_MEDIAN_INDEX: usize = V8_RUNS / 2;
 const NOT_FOUND_EXIT: u8 = 127;
 /// Exit status of a `--measure-rss` child that cannot be waited for or its peak written (the shell's 126).
 const WAIT_FAILED_EXIT: u8 = 126;
-/// `1` rewrites the budget file from the measurements instead of failing on them.
-const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
 
 /// One measurement's name: case, mode, metric.
 type Key = (String, String, String);
@@ -383,7 +382,7 @@ pub fn run(config: &Config) -> Verdict {
     let before =
         fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     let ceilings = parse_budgets(&before)?;
-    let write = env::var(DEBT_WRITE).as_deref() == Ok("1");
+    let write = crate::suite_budgets::debt_write();
     let settled = settle(&measured, &ceilings, write);
     let table = table(&measured, &ceilings);
     if !settled.failures.is_empty() {

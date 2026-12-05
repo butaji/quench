@@ -20,6 +20,7 @@
 //! - the design target: the default mode within its budget, C parity: max(C + 1, 1.25x C), and
 //!   no costlier than Node JIT, on every op. The default mode is the headline: a forced `--u-jit`
 //!   run is not what users run, so it never decides the gate (TOD-2068 flaw 9).
+//!
 //! The interpreter's budget is checked too. Each b-jit inversion is held by `tier_inversions.txt`,
 //! each default inversion by `tier_inversions_default.txt`, each default count past its budget by
 //! `default_over_budget.txt`, past Node JIT by `default_over_node_jit.txt`, and each interpreter
@@ -86,8 +87,6 @@ const NODE_JIT: &str = "crates/quench-tier-corpus/node_jit.txt";
 const DEFAULT_OVER_NODE: &str = "crates/quench-tier-corpus/default_over_node_jit.txt";
 /// The shipped mode: no tier flag, every tier on.
 const DEFAULT: &str = "default";
-/// `1` rewrites the debt lists from the measured values instead of failing on them (a full run).
-const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
 /// A handler share under this many instructions per iteration is left out of the split.
 const SHARE_FLOOR: f64 = 0.5;
 /// Handlers the report's ranking lists.
@@ -139,7 +138,7 @@ const LINE_PREFIX: &str = "IRBUDGET ";
 pub(crate) const SAME_COUNT: f64 = 0.5;
 /// ...or within this fraction of it: ops that run library code (`parseInt`, string builders)
 /// drift by an instruction or so with code layout, which is not a regression.
-const SAME_FRACTION: f64 = 0.001;
+pub(crate) const SAME_FRACTION: f64 = 0.001;
 
 /// The count difference that still counts as the same at `ceiling`.
 pub(crate) fn tolerance(ceiling: f64) -> f64 {

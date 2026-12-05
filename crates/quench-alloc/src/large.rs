@@ -95,7 +95,7 @@ impl Drop for Slot {
 }
 
 thread_local! {
-    static KEPT: [Slot; SLOTS] = [const { Slot::empty() }; SLOTS];
+    static KEPT: [Slot; SLOTS] = const { [const { Slot::empty() }; SLOTS] };
     /// Whether this thread's collections age its kept blocks (`age`). A thread that never
     /// collects (a code generator's) would keep its blocks for good, so it keeps none.
     static AGES: Cell<bool> = const { Cell::new(false) };

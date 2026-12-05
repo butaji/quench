@@ -35,7 +35,7 @@ use classes::Fields;
 use stats::{Dump, Hot, Site};
 use table::{Measured, Table, Tally};
 
-pub const KERNELS: &str = "crates/quench-tier-corpus/cparity/js";
+pub(crate) const KERNELS: &str = "crates/quench-tier-corpus/cparity/js";
 const RATCHET: &str = "crates/quench-tier-corpus/cparity.txt";
 const DUMPS: [&str; 2] = ["quench-gate", "cparity"];
 const JAVASCRIPT: &str = "js";
@@ -44,7 +44,7 @@ const TRACE_CHANNELS: &str = "js-jit,loop-kernel,jit-dump=";
 const DEV_VARIABLE: &str = "QUENCH_DEV";
 const SYNCHRONOUS_COMPILE: &str = "sync-compile";
 /// The longest one kernel run may take before it counts as hung.
-const RUN_SECONDS: u32 = 300;
+pub(crate) const RUN_SECONDS: u32 = 300;
 
 /// The kernel sources, in name order.
 pub fn kernels(directory: &Path) -> io::Result<Vec<PathBuf>> {

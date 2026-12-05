@@ -48,8 +48,8 @@ use judge::*;
 use parse::{
     finished, header, parse_comparators, parse_debt, parse_ir, parse_sweep_scores, render_debt,
 };
-use report::*;
 pub use report::run_js3;
+use report::*;
 
 mod bench;
 mod judge;
@@ -95,7 +95,7 @@ pub const DS: Suite = Suite {
 };
 
 /// `1` rewrites the debt list shrink-only (seeds it when it is header-only) instead of judging.
-const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
+pub(crate) const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
 
 impl Suite {
     /// The header a seeded debt list starts with.
@@ -253,22 +253,30 @@ fn run(config: &Config, suite: &Suite) -> Verdict {
     }
 }
 
+/// Whether this run rewrites the debt lists (`QUENCH_DEBT_WRITE=1`).
+pub(crate) fn debt_write() -> bool {
+    env::var(DEBT_WRITE).as_deref() == Ok("1")
+}
+
+/// A debt list's text; a missing list reads empty only when the run seeds it.
+fn debt_before(path: &Path, write: bool) -> Result<String, String> {
+    match read(path) {
+        Ok(text) => Ok(text),
+        Err(_) if write => Ok(String::new()),
+        Err(error) => Err(format!(
+            "{error}; seed it with {DEBT_WRITE}=1 on a finished sweep"
+        )),
+    }
+}
+
 /// The tier order of the suite's sweep against its debt list (`suite_order`), shrink-only under
 /// `QUENCH_DEBT_WRITE=1` like the score list. The outer error is an input error.
 fn order(config: &Config, step: &str, file: &str, sweep: &Path) -> Result<Verdict, String> {
     let cells =
         suite_order::parse_cells(&finished(&read(&sweep.join("order.txt"))?, "order.txt")?)?;
     let path = config.root.join(file);
-    let write = env::var(DEBT_WRITE).as_deref() == Ok("1");
-    let before = match read(&path) {
-        Ok(text) => text,
-        Err(_) if write => String::new(),
-        Err(error) => {
-            return Err(format!(
-                "{error}; seed it with {DEBT_WRITE}=1 on a finished sweep"
-            ));
-        }
-    };
+    let write = debt_write();
+    let before = debt_before(&path, write)?;
     let recorded = suite_order::parse_debt(file, &before)?;
     let mut judged = suite_order::judge(file, &cells, &recorded);
     if write {
@@ -302,16 +310,8 @@ fn budgets(config: &Config, suite: &Suite) -> Verdict {
     let comparators = parse_comparators(&read(&comparators)?)?;
 
     let debt_path = config.root.join(suite.debt);
-    let write = env::var(DEBT_WRITE).as_deref() == Ok("1");
-    let before = match read(&debt_path) {
-        Ok(text) => text,
-        Err(_) if write => String::new(),
-        Err(error) => {
-            return Err(format!(
-                "{error}; seed it with {DEBT_WRITE}=1 on a finished sweep"
-            ));
-        }
-    };
+    let write = debt_write();
+    let before = debt_before(&debt_path, write)?;
     let recorded = parse_debt(suite, &before)?;
     let judgement = judge(suite, &scores, &ir, &comparators, &recorded);
     if !write {

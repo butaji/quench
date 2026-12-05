@@ -15,17 +15,14 @@ use std::{collections::BTreeSet, env, fs, path::PathBuf};
 
 use quench_tier_corpus::paths::FALLBACKS;
 
+use crate::cparity::{KERNELS, RUN_SECONDS};
 use crate::{build::NODE, config::Config, process, step::Verdict};
 
-const KERNELS: &str = "crates/quench-tier-corpus/cparity/js";
 const EXTRA_CORPUS: &str = "QUENCH_FALLBACK_CORPUS";
-const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
 /// The modes that compile; `--no-jit` runs no compiled code, so it has no fallback.
 const MODES: [Option<&str>; 4] = [None, Some("--b-jit"), Some("--q-jit"), Some("--u-jit")];
 const DEV: &str = "strict-fallback=report,sync-compile";
 const REPORT_PREFIX: &str = "QUENCH_FALLBACK ";
-/// A corpus run longer than this fails the step.
-const RUN_SECONDS: u32 = 300;
 const HEADER: &str = "# Expensive fallbacks the corpus reaches (quench-gate step `fallbacks`, QUENCH_DEV=strict-fallback=report).\n\
 # One `kind operation (reason)` per line. The list may only shrink; quench-lint --census counts it per kind.\n";
 
@@ -100,9 +97,7 @@ fn compare_with_list(config: &Config, found: BTreeSet<String>) -> Verdict {
     let recorded = listed(&fs::read_to_string(&path).unwrap_or_default());
     let new: Vec<_> = found.difference(&recorded).collect();
     let gone: Vec<_> = recorded.difference(&found).collect();
-    if env::var_os(DEBT_WRITE).is_some_and(|value| value == "1")
-        && (new.is_empty() || recorded.is_empty())
-    {
+    if crate::suite_budgets::debt_write() && (new.is_empty() || recorded.is_empty()) {
         let body: String = found.iter().map(|line| format!("{line}\n")).collect();
         fs::write(&path, format!("{HEADER}{body}"))
             .map_err(|error| format!("{}: {error}", path.display()))?;

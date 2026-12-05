@@ -91,7 +91,7 @@ fn resolve(token: &str, jetstream: &Path) -> String {
 /// `jetstream`. A path after `-include` is a header of the analogue's own directory, so it
 /// resolves there.
 fn compile_inputs(analogue: &Analogue, jetstream: &Path) -> Vec<String> {
-    let directory = analogue.source.parent().unwrap_or(Path::new("."));
+    let directory = analogue.source.parent().unwrap_or_else(|| Path::new("."));
     let mut inputs = vec![analogue.source.display().to_string()];
     let mut included = false;
     for token in &analogue.c_sources {

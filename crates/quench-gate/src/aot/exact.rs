@@ -2,10 +2,10 @@
 //! the records that no ahead lane body lowers, so AOT trampolines hand them to the per-PC
 //! fallback. It must be all zero under `--strict`; its total is reported otherwise.
 
+use crate::COMMENT;
 use crate::config::Config;
 
 const BUDGET: &str = "crates/quench-runtime/aot-exact-steps.txt";
-const COMMENT: char = '#';
 
 /// The total of the budget's counts: each data line starts with its count.
 fn total(text: &str) -> Result<u64, String> {

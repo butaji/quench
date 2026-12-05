@@ -93,7 +93,7 @@ impl Driver {
                 "group" => driver.per_file = value == "file",
                 "namespace" => driver.namespaces = namespaces(value)?,
                 "worker" => driver.worker = value == "true",
-                "runner" => driver.runner = value.to_owned(),
+                "runner" => value.clone_into(&mut driver.runner),
                 other => return Err(format!("unknown driver field `{other}`")),
             }
         }

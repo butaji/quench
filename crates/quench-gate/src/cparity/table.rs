@@ -15,7 +15,7 @@ const UNRECORDED: &str = "-";
 const LOOPLESS: &str = "none";
 /// A row for a kernel whose hot loop the interpreter's loop kernel runs: the tier compiles none.
 const KERNEL: &str = "kernel";
-const COMMENT: char = '#';
+use crate::COMMENT;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Row {

@@ -6,7 +6,7 @@ use super::*;
 /// Whether this run shrinks the debt lists from its measurements instead of failing on them:
 /// `QUENCH_DEBT_WRITE=1` on a full run (a subset would drop the entries of the ops it skipped).
 pub(super) fn debt_write(ops: &[String]) -> bool {
-    ops.is_empty() && env::var(DEBT_WRITE).as_deref() == Ok("1")
+    ops.is_empty() && crate::suite_budgets::debt_write()
 }
 
 /// A debt list's entries: its lines past the header, whitespace-normalised (`op` or `op tier`).

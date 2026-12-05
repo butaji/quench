@@ -14,6 +14,8 @@
 use std::{collections::BTreeMap, fs};
 
 use crate::config::Config;
+use crate::ir_budget::SAME_COUNT;
+use crate::ir_budget::SAME_FRACTION;
 
 pub const FLOORS: &str = "crates/quench-tier-corpus/ir_floor.txt";
 /// Instructions per dispatched record the interpreter may add to C: the next record's handler
@@ -21,8 +23,6 @@ pub const FLOORS: &str = "crates/quench-tier-corpus/ir_floor.txt";
 pub const DISPATCH_ALLOWANCE: f64 = 6.0;
 /// A records count within this of its recorded value is the same count.
 const SAME_RECORDS: f64 = 0.5;
-const SAME_COUNT: f64 = 0.5;
-const SAME_FRACTION: f64 = 0.001;
 /// The scale a ratcheted count rounds to: one decimal place.
 const TENTHS: f64 = 10.0;
 /// The columns of a floor row after the op's name: its records, then the b-jit and default ceilings.

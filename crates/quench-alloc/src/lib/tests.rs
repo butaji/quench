@@ -17,7 +17,7 @@ fn a_dump_serves_every_request_and_never_frees() {
     }
     let layout = Layout::from_size_align(5000, 64).unwrap();
     let block = unsafe { allocator.alloc(layout) };
-    assert!(owns_dump(block) && block as usize % 64 == 0);
+    assert!(owns_dump(block) && (block as usize).is_multiple_of(64));
     let grown = unsafe { allocator.realloc(block, layout, 9000) };
     assert!(owns_dump(grown) && grown != block);
     let (base, used) = end_dump();
