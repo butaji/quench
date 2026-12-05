@@ -2,6 +2,34 @@
 
 use super::*;
 
+/// The back-edge counter of a JavaScript activation the lane admits but gave no view yet: a loop that turns
+/// hot derives its function's view (`note_back_edge`). `None` for a Wasm body or an activation that has one.
+fn deferred_back_edges(
+    admitted: bool,
+    view: *const crate::vm::engine_types::LaneView,
+    program: &ResidualProgram,
+    function_code: &crate::bytecode::Function,
+) -> Option<HotLoop> {
+    (admitted && view.is_null() && program.kind != crate::bytecode::ProgramKind::Wasm)
+        .then(|| HotLoop::of(function_code))
+}
+
+/// Binds a Wasm activation's locals: the parameters where the function keeps them, every other local
+/// undefined. Each slot is written once.
+#[inline]
+fn bind_wasm_locals(frame: &mut Frame, function: &crate::bytecode::Function, arguments: &[Value]) {
+    let local_arguments = &arguments[..arguments
+        .len()
+        .min(usize::from(function.local_parameter_count()))];
+    frame.locals.clear();
+    if function.locals != 0 {
+        frame.locals.extend_from_slice(local_arguments);
+        frame
+            .locals
+            .resize(usize::from(function.locals), Value::UNDEFINED);
+    }
+}
+
 impl Vm {
     /// A code cursor for `function`, with its lane view where the lane runs.
     #[quench_macros::test_visible]
@@ -39,11 +67,7 @@ impl Vm {
             wide: function_code.wide.as_ptr(),
             decoded: decoded.map_or(std::ptr::null(), <[WideInstruction]>::as_ptr),
             lane: view,
-            // A JavaScript activation deferred its view; a loop that turns hot derives it.
-            back_edges: (admitted
-                && view.is_null()
-                && program.kind != crate::bytecode::ProgramKind::Wasm)
-                .then(|| HotLoop::of(function_code)),
+            back_edges: deferred_back_edges(admitted, view, program, function_code),
         }
     }
 
@@ -163,24 +187,11 @@ impl Vm {
         let frame_storage_bytes = (usize::from(function.locals) + usize::from(function.registers))
             .saturating_mul(std::mem::size_of::<Value>());
         let call_guard = crate::stack::GuestCallGuard::enter_with_storage(frame_storage_bytes)
-            .map_err(|crate::stack::StackExhausted| {
-                JsError::wasm_trap_error(crate::WasmTrap::CallStackExhausted)
-            })?;
+            .map_err(|crate::stack::StackExhausted| Self::wasm_call_stack_exhausted())?;
         let program = self.active_program;
         let with_base = self.with_stack.len();
         let mut frame = self.pooled_frame();
-        // Each slot is written once: parameters land where the function
-        // keeps them, every other local and register takes its default.
-        let local_arguments = &arguments[..arguments
-            .len()
-            .min(usize::from(function.local_parameter_count()))];
-        frame.locals.clear();
-        if function.locals != 0 {
-            frame.locals.extend_from_slice(local_arguments);
-            frame
-                .locals
-                .resize(usize::from(function.locals), Value::UNDEFINED);
-        }
+        bind_wasm_locals(&mut frame, function, arguments);
         frame.prepare_wasm_registers(function, arguments);
         frame.place(id, program, env, Value::UNDEFINED, with_base);
         frame.context = CallContext::Internal;
@@ -342,12 +353,7 @@ impl Vm {
                 self.pool_frame(frame);
                 Ok(outcome)
             }
-            FrameOutcome::ConstructComplete { .. } => {
-                self.pool_frame(frame);
-                Err(JsError(
-                    "nested constructor completion escaped its activation".into(),
-                ))
-            }
+            FrameOutcome::ConstructComplete { .. } => Err(self.escaped_construct_frame(frame)),
             FrameOutcome::Suspend(suspended @ Suspended::Await { .. }, _) => {
                 Ok(FrameOutcome::Suspend(suspended, Some(frame)))
             }
@@ -358,6 +364,14 @@ impl Vm {
                 "unexpected generator parameter initialization boundary".into(),
             )),
         }
+    }
+
+    /// Pools the frame of a constructor completion that escaped its activation, and yields the error for it.
+    #[cold]
+    #[inline(never)]
+    fn escaped_construct_frame(&mut self, frame: Box<Frame>) -> JsError {
+        self.pool_frame(frame);
+        JsError("nested constructor completion escaped its activation".into())
     }
 
     /// The frame of an activation of `id` bound and left unrun, off the frame stack, as a suspension
@@ -445,22 +459,39 @@ impl Vm {
             .lexical_activation_this(function, env, this)
             .expect("a frameless activation's receiver binds");
         let mut frame = self.pooled_frame();
+        self.bind_detached_frame(p, &mut frame, id, function, (env, this), context, passed);
+        frame.adopt_registers(function, registers);
+        Some(frame)
+    }
+
+    /// Binds the frame of a detached plain activation of `function` (`id`) as `activate_plain_frame` binds
+    /// one: its locals and invocation, its placement at `(env, this)`, the `with` objects it inherits and
+    /// its construction target.
+    #[allow(clippy::too_many_arguments)]
+    fn bind_detached_frame(
+        &mut self,
+        p: &ResidualProgram,
+        frame: &mut Frame,
+        id: u32,
+        function: &crate::bytecode::Function,
+        (env, this): (Value, Value),
+        context: CallContext,
+        passed: &[Value],
+    ) {
         let local_count = if function.call_plan(p).addresses_locals {
             usize::from(function.locals)
         } else {
             0
         };
         frame.reset_locals_undefined(local_count);
-        self.initialize_frame_invocation(p, &mut frame, function, context, passed);
-        self.place_plain_frame(&mut frame, id, (env, this));
+        self.initialize_frame_invocation(p, frame, function, context, passed);
+        self.place_plain_frame(frame, id, (env, this));
         frame.with_objects =
             self.captured_with_objects_for_function(env, function.inherited_with_scope, p.kind);
         // A `new.target` set for this activation has no observable binding to land in.
         if self.take_construction_target(context).is_some() {
             frame.context = frame.context.constructed();
         }
-        frame.adopt_registers(function, registers);
-        Some(frame)
     }
 
     /// Places a plain activation's frame of `id` at its function's start in the active program,

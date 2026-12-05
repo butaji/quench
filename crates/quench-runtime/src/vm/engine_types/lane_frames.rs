@@ -299,48 +299,11 @@ impl Iterator for Walk<'_> {
     fn next(&mut self) -> Option<(ActivationView, Walked)> {
         loop {
             if self.headers != 0 {
-                self.headers -= 1;
-                let (window, program) = (self.window, self.program);
-                let side = header_sided(window).then(|| self.take_side());
-                // Each caller's window and program as the return reads them (an array step's
-                // header names the trampoline's result window, its step the real one).
-                let frame = self.stack.plain_frame(window, side, program);
-                (self.window, self.program) = (frame.caller_registers(), frame.caller_program());
-                return Some((
-                    frame,
-                    Walked::Header {
-                        window,
-                        program,
-                        side,
-                        side_at: self.left,
-                    },
-                ));
+                return Some(self.next_header());
             }
-            let sealed = self
-                .next_segment
-                .checked_sub(1)
-                .map(|at| self.segments[at])
-                .filter(|segment| segment.records == self.next_record);
-            if let Some(segment) = sealed {
-                self.next_segment -= 1;
-                (self.headers, self.window, self.program) =
-                    (segment.depth, Registers(segment.registers), segment.program);
-                continue;
+            if !self.enter_sealed_segment() {
+                return self.next_record_frame();
             }
-            self.next_record = self.next_record.checked_sub(1)?;
-            let records = self.records;
-            let record = &records[self.next_record];
-            let payload = if LaneStack::record_sided(record) {
-                self.take_side().payload
-            } else {
-                SidePayload::None
-            };
-            return Some((
-                ActivationView::of_record(record, payload),
-                Walked::Record {
-                    index: self.next_record,
-                },
-            ));
         }
     }
 }
@@ -385,40 +348,15 @@ impl LaneStack {
         let (call, caller_registers, caller_base) = window.plain_caller();
         let (call, caller_registers, caller_base, completion) = if let Some(side) = side {
             (call, caller_registers, caller_base, side.completion)
-        } else if let Some((call, registers)) = self.callback_return.returns(call) {
-            (call, registers, caller_base, Completion::ReturnsToNative)
-        } else if self.callback_return.steps_return(call) {
-            let step = &self.steps[caller_base.addr()];
-            let header = step
-                .header
-                .expect("an array step's plain callback has its header");
-            (
-                header.call,
-                header.caller_registers,
-                step.caller_base,
-                Completion::ArrayStep,
-            )
         } else {
-            (call, caller_registers, caller_base, Completion::Plain)
+            self.unsided_completion(call, caller_registers, caller_base)
         };
-        // SAFETY: the window's header was written at its push (`push_plain`).
-        let (packed, callee) = unsafe {
-            (
-                *window.0.sub(CONTEXT_PACKED).cast::<u64>(),
-                *window.0.sub(CONTEXT_CALLEE),
-            )
-        };
+        let (packed, callee) = Self::plain_header_words(window);
         let (forwards, kept, environment, record) = side
             .map_or((false, 0, false, std::ptr::null_mut()), |side| {
                 (side.forwards, side.kept, side.environment, side.record)
             });
-        let (callee_at, body) = match side {
-            Some(side) if side.native != NO_NATIVE => (
-                self.native_table[side.native] as *const DirectCallee,
-                self.body_table[side.native],
-            ),
-            _ => (std::ptr::null(), 0),
-        };
+        let (callee_at, body) = self.native_callee(side);
         ActivationView {
             callee: callee_at,
             this: 0,
@@ -461,5 +399,62 @@ impl Walk<'_> {
     pub fn take_side(&mut self) -> Side {
         self.left -= 1;
         self.sides[self.left]
+    }
+
+    /// The next plain header's frame, below the window the walk is at.
+    #[inline]
+    fn next_header(&mut self) -> (ActivationView, Walked) {
+        self.headers -= 1;
+        let (window, program) = (self.window, self.program);
+        let side = header_sided(window).then(|| self.take_side());
+        // Each caller's window and program as the return reads them (an array step's
+        // header names the trampoline's result window, its step the real one).
+        let frame = self.stack.plain_frame(window, side, program);
+        (self.window, self.program) = (frame.caller_registers(), frame.caller_program());
+        (
+            frame,
+            Walked::Header {
+                window,
+                program,
+                side,
+                side_at: self.left,
+            },
+        )
+    }
+
+    /// Enters the next sealed segment when every record above it is walked; whether it did.
+    #[inline]
+    fn enter_sealed_segment(&mut self) -> bool {
+        let sealed = self
+            .next_segment
+            .checked_sub(1)
+            .map(|at| self.segments[at])
+            .filter(|segment| segment.records == self.next_record);
+        let Some(segment) = sealed else {
+            return false;
+        };
+        self.next_segment -= 1;
+        (self.headers, self.window, self.program) =
+            (segment.depth, Registers(segment.registers), segment.program);
+        true
+    }
+
+    /// The next record down, with the side payload it owns, or `None` when the walk is done.
+    #[inline]
+    fn next_record_frame(&mut self) -> Option<(ActivationView, Walked)> {
+        self.next_record = self.next_record.checked_sub(1)?;
+        let records = self.records;
+        let record = &records[self.next_record];
+        let payload = if LaneStack::record_sided(record) {
+            self.take_side().payload
+        } else {
+            SidePayload::None
+        };
+        Some((
+            ActivationView::of_record(record, payload),
+            Walked::Record {
+                index: self.next_record,
+            },
+        ))
     }
 }

@@ -1,6 +1,7 @@
 //! Interpreter frames: general loop unwind.
 
 use super::*;
+use std::ops::ControlFlow;
 
 impl Vm {
     /// Share the ordinary loop across direct entry and lane exits. Parameter initialization
@@ -96,7 +97,7 @@ impl Vm {
             // The clone keeps the residual alive for the whole iteration, past any switch of `executing`.
             let retained = executing.retained.clone();
             let p = retained.as_deref().unwrap_or(entry_program);
-            match self.exception_handler_target(
+            let unhandled = match self.exception_handler_target(
                 p,
                 frame,
                 self.frames[frame].function as usize,
@@ -104,35 +105,61 @@ impl Vm {
                 error,
             ) {
                 Ok(target) => return Ok((frame, target)),
-                Err(unhandled) => {
-                    self.frames[frame].pc = pc;
-                    self.frames[frame].pc_is_resume = true;
-                    let (mut pending, unhandled) =
-                        Self::pop_abandoned_call(pending_calls, frame, unhandled)?;
-                    error = self.abandon_failed_frame(unhandled);
-                    (frame, pc, throwing_pc) = self.resume_abandoned_caller(
-                        entry_program,
-                        &mut pending,
-                        executing,
-                        cursor,
-                        fast_lane,
-                    );
-                    // An async callee's or in-place request's abrupt completion settles its
-                    // promise, which the call yields; the caller resumes after the call.
-                    match self.settle_abandoned_pending(
-                        entry_program,
-                        executing,
-                        frame,
-                        pending.destination,
-                        &mut pending.completion,
-                        error,
-                    ) {
-                        Ok(()) => return Ok((frame, pc)),
-                        Err(next) => error = next,
-                    }
+                Err(unhandled) => unhandled,
+            };
+            self.frames[frame].pc = pc;
+            self.frames[frame].pc_is_resume = true;
+            match self.unwind_unhandled_frame(
+                entry_program,
+                frame,
+                pending_calls,
+                unhandled,
+                executing,
+                cursor,
+                fast_lane,
+            )? {
+                ControlFlow::Break(resumed) => return Ok(resumed),
+                ControlFlow::Continue((next_frame, next_pc, next_throwing, next_error)) => {
+                    (frame, pc, throwing_pc, error) =
+                        (next_frame, next_pc, next_throwing, next_error);
                 }
             }
         }
+    }
+
+    /// Abandons the frame `frame` that `unhandled` escaped, with its pending call: its caller resumes as the
+    /// call records it, and the abandoned call's completion settles. `Break` where the settled promise lets the
+    /// caller resume at `(frame, pc)`; `Continue` gives the caller's frame, throwing pc and the error to unwind on.
+    #[allow(clippy::too_many_arguments)]
+    fn unwind_unhandled_frame(
+        &mut self,
+        entry_program: &ResidualProgram,
+        frame: usize,
+        pending_calls: &mut Vec<PendingGeneralCall>,
+        unhandled: JsError,
+        executing: &mut ExecutingProgram,
+        cursor: &mut GeneralCodeCursor,
+        fast_lane: bool,
+    ) -> Result<ControlFlow<(usize, usize), (usize, usize, u32, JsError)>, JsError> {
+        let (mut pending, unhandled) = Self::pop_abandoned_call(pending_calls, frame, unhandled)?;
+        let error = self.abandon_failed_frame(unhandled);
+        let (frame, pc, throwing_pc) =
+            self.resume_abandoned_caller(entry_program, &mut pending, executing, cursor, fast_lane);
+        // An async callee's or in-place request's abrupt completion settles its
+        // promise, which the call yields; the caller resumes after the call.
+        Ok(
+            match self.settle_abandoned_pending(
+                entry_program,
+                executing,
+                frame,
+                pending.destination,
+                &mut pending.completion,
+                error,
+            ) {
+                Ok(()) => ControlFlow::Break((frame, pc)),
+                Err(next) => ControlFlow::Continue((frame, pc, throwing_pc, next)),
+            },
+        )
     }
 
     /// The pending call that the frame `frame` returns to, popped: `Err(unhandled)` when there is none.

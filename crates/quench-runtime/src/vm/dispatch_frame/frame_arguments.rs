@@ -302,7 +302,11 @@ impl Vm {
     }
 
     /// Defines the own `@@iterator` of an arguments object `arguments`: the realm's `Array.prototype.values`.
-    fn define_iterator_property(&mut self, arguments: Value, iterator: Value) -> Result<(), JsError> {
+    fn define_iterator_property(
+        &mut self,
+        arguments: Value,
+        iterator: Value,
+    ) -> Result<(), JsError> {
         let iterator_method = self.native_value(Native::ArrayValues);
         self.set_symbol_property(arguments, iterator, iterator_method)?;
         self.set_property_attributes(
@@ -405,11 +409,9 @@ impl Vm {
             return;
         };
         let proto = object.proto();
-        let Some(properties) = self.arguments_template_values(
-            object,
-            (callee_slot, iterator_slot),
-            key.1,
-        ) else {
+        let Some(properties) =
+            self.arguments_template_values(object, (callee_slot, iterator_slot), key.1)
+        else {
             return;
         };
         let anchor = self

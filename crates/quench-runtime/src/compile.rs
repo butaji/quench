@@ -1948,6 +1948,26 @@ impl<'a> Compiler<'a> {
         predicted.dedup();
         let id = id as usize;
         let exit = self.function_exits.at(id as u32).functions as usize;
+        let actual = self.actual_captures(id, exit);
+        let verdict = capture_verdict(&predicted, &actual);
+        let unpredicted = self.unpredicted_capture_names(&actual, &predicted, &chain);
+        let unasked = self.unasked_free_names(scopes, names);
+        let verdict = if unasked.is_empty() {
+            verdict
+        } else {
+            "unasked"
+        };
+        eprintln!(
+            "lazy-facts {verdict} source={} start={start} functions={} unpredicted={unpredicted:?} unasked={unasked:?} predicted={predicted:?} actual={actual:?}",
+            self.source,
+            exit - id
+        );
+    }
+
+    /// The captures the functions `id` (below `exit`) made of bindings outside each, by their
+    /// distance from `id`'s own scopes.
+    #[cfg(feature = "verify-replay")]
+    fn actual_captures(&self, id: usize, exit: usize) -> Vec<(u32, u16)> {
         let depth_below = |mut function: usize| {
             let mut depth = 0u32;
             while function != id {
@@ -1973,15 +1993,18 @@ impl<'a> Compiler<'a> {
             .collect();
         actual.sort_unstable();
         actual.dedup();
-        let verdict = if predicted == actual {
-            "same"
-        } else if actual.iter().all(|capture| predicted.contains(capture)) {
-            "superset"
-        } else {
-            "missing"
-        };
-        // The names of captures the prediction lacks, from the scope level holding each slot.
-        let unpredicted: Vec<String> = actual
+        actual
+    }
+
+    /// The names of the captures the prediction lacks, from the scope level holding each slot.
+    #[cfg(feature = "verify-replay")]
+    fn unpredicted_capture_names(
+        &self,
+        actual: &[(u32, u16)],
+        predicted: &[(u32, u16)],
+        chain: &capture_scope::ScopeChain,
+    ) -> Vec<String> {
+        actual
             .iter()
             .filter(|capture| !predicted.contains(capture))
             .map(|&(distance, slot)| {
@@ -1996,32 +2019,31 @@ impl<'a> Compiler<'a> {
                     })
                     .unwrap_or_else(|| format!("?{distance}:{slot}"))
             })
-            .collect();
-        // Bindings the compilation found that the free names do not name: a memo built
-        // from the free names would answer such a lookup "unbound".
-        // A capture marker (`capture_marker`) is asked for by the name it marks.
+            .collect()
+    }
+
+    /// The free names the compilation asked for that its scopes do not record, and the other way
+    /// round. Bindings the compilation found that the free names do not name: a memo built from
+    /// the free names would answer such a lookup "unbound". A capture marker (`capture_marker`)
+    /// is asked for by the name it marks.
+    #[cfg(feature = "verify-replay")]
+    fn unasked_free_names(
+        &self,
+        scopes: &capture_scope::ScopeChain,
+        names: &[String],
+    ) -> Vec<String> {
         let source_of = |atom: Atom| {
             self.capture_markers
                 .iter()
                 .find_map(|(&(_, source), &marker)| (marker == atom).then_some(source))
                 .unwrap_or(atom)
         };
-        let unasked: Vec<String> = scopes
+        scopes
             .recorded_atoms()
             .into_iter()
             .map(|atom| self.atoms[source_of(atom) as usize].to_string())
             .filter(|name| !names.iter().any(|free| **free == **name))
-            .collect();
-        let verdict = if unasked.is_empty() {
-            verdict
-        } else {
-            "unasked"
-        };
-        eprintln!(
-            "lazy-facts {verdict} source={} start={start} functions={} unpredicted={unpredicted:?} unasked={unasked:?} predicted={predicted:?} actual={actual:?}",
-            self.source,
-            exit - id
-        );
+            .collect()
     }
 
     /// A method of an object literal, compiled from its syntax and `context`.
@@ -3419,3 +3441,16 @@ impl<'a> Compiler<'a> {
 }
 #[cfg(test)]
 mod tests;
+
+/// How a lazily compiled function's predicted captures compare with the captures it made
+/// (`verify_predicted_captures`): `same`, a `superset` of the prediction, or `missing` from it.
+#[cfg(feature = "verify-replay")]
+fn capture_verdict(predicted: &[(u32, u16)], actual: &[(u32, u16)]) -> &'static str {
+    if predicted == actual {
+        "same"
+    } else if actual.iter().all(|capture| predicted.contains(capture)) {
+        "superset"
+    } else {
+        "missing"
+    }
+}
