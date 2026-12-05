@@ -102,14 +102,3 @@ var str=o.join(","), hh=0; for (var c=0;c<str.length;c++) hh=(hh*31+str.charCode
 }
 
 
-
-/// Calling `exposed` through its function object still observes the parameter as 123.
-fn call_exposed_through_its_object(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
-    let atom = vm.intern_atom("exposed");
-    let function = vm.own_property(vm.realm.globals, atom).unwrap();
-    assert_eq!(
-        vm.call_value(program, function, Value::UNDEFINED, &[Value::integer(111)])
-            .unwrap(),
-        Value::integer(123)
-    );
-}

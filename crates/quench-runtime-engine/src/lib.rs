@@ -2,7 +2,7 @@
 //! `js_compiled`, `jit_backend`): a layer crate above the VM core (`quench_runtime::vm::layer_hooks`).
 //! They hold most of the runtime's generated code, so they build in their own crate.
 #![deny(warnings)]
-#![allow(dead_code, private_interfaces, private_bounds)]
+#![allow(private_interfaces, private_bounds)]
 #![feature(rust_preserve_none_cc)]
 #![cfg_attr(quench_lane_tail_calls, feature(explicit_tail_calls))]
 #![cfg_attr(quench_lane_tail_calls, allow(incomplete_features))]

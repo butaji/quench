@@ -46,43 +46,6 @@ fn handler_home(cx: *mut LaneContext, vm: &Vm) -> (u32, HandlerHome, bool) {
     }
 }
 
-/// The entry of the handler covering record `call_pc` of the running function, for the thrown
-/// `value`: the `with` scopes past the handler's unwound and, for a binding in a local, the local
-/// stored where the running function keeps it (`Vm::bind_thrown_value`), a captured one getting a
-/// fresh environment per entry, whose copy replaces the one the lane's caches name in a frame.
-/// A promoted binding is the body's own register. The running function is the innermost
-/// activation's, else the frame's.
-pub(crate) unsafe extern "C" fn handler_edge(
-    _vm: u64,
-    _residual: u64,
-    context: u64,
-    call_pc: u64,
-    value: Value,
-) -> u64 {
-    let cx = context as usize as *mut LaneContext;
-    let (call_pc, value) = (call_pc as u32, value);
-    let vm = unsafe { vm(cx) };
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let (function, home, keeps_locals) = handler_home(cx, vm);
-    let handler = code
-        .function(function as usize)
-        .handler_at(call_pc)
-        .expect("a native catch's record has its handler");
-    vm.unwind_handler_scopes(home, handler);
-    if let Some(slot @ ThrownValueSlot::Local(_)) = handler.slot
-        && keeps_locals
-    {
-        vm.bind_thrown_value(code, home, slot, value)
-            .expect("a handler's binding is valid");
-        note_allocation(vm);
-        if matches!(home, HandlerHome::Frame(_)) {
-            drop_environment_caches(cx);
-        }
-    }
-    crate::compiled::LANE_CALL_COMPLETED
-}
-
 script_handler! {
     /// `throw` (the catalog's raising record, `Op::raises`): the exception of the thrown value,
     /// made as the general step makes it, raised at this record, where a handler of the running

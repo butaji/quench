@@ -29,29 +29,6 @@ pub(super) unsafe fn kept_arguments_in_lane(cx: *mut LaneContext) -> Option<Acti
     Some(ActivationArguments::Kept(values, usize::from(script.argc)))
 }
 
-/// The values the running function kept for its unmaterialized `arguments` binding, in the
-/// local slot `slot` (`kept_arguments_in_lane`): `None` where a frame's binding was
-/// materialized, which the general path then reads.
-///
-/// # Safety
-/// `cx` is the running lane's context, and `slot` its function's validated local slot.
-#[inline(always)]
-pub(super) unsafe fn unmaterialized_arguments_in_lane(
-    cx: *mut LaneContext,
-    slot: usize,
-) -> Option<(*const Value, usize)> {
-    if unsafe { (*cx).registers }.env().is_deleted()
-        && unsafe { vm(cx).read_validated_local((*cx).frame(), slot) }
-            != Value::UNMATERIALIZED_ARGUMENTS
-    {
-        return None;
-    }
-    match unsafe { kept_arguments_in_lane(cx) }? {
-        ActivationArguments::Kept(values, count) => Some((values, count)),
-        ActivationArguments::Window(_) => None,
-    }
-}
-
 /// The running keeping activation's kept-value count and its function, when the lane runs
 /// one (`ScriptActivation::forwards`): its values follow its registers in its window, which
 /// `r` names. `None` for a frame or any other activation.

@@ -112,56 +112,11 @@ pub(super) fn emit_js_guard(
 
 
 
-/// A dense own array's elements as one access proved them: the backing's first value and
-/// its length. Holds until something changes the array's storage (`ArrayElements`): only
-/// element reads and in-place replacements may run in between.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct DenseArrayView {
-    pub(crate) values: ir::Value,
-    /// The backing's `u32` length, as `i32`.
-    pub(crate) length: ir::Value,
-    /// Whether a store may replace a present element in place: the array owns its backing
-    /// alone, is not frozen and has no extras (indexed descriptors, an arguments map or a
-    /// prototype watch), as `Vm::try_replace_record_element` requires.
-    pub(crate) writable: bool,
-    /// Whether its backing counts no values (`emit_dense_array_uncounted` ran on the edge
-    /// that proved the view): a store through it then writes the element alone.
-    pub(crate) uncounted: bool,
-    /// The double flag of a backing the staged row's proof admitted double
-    /// (`staged::elements::DenseView::double`); `None` where the view proved it wide.
-    pub(crate) double: Option<ir::Value>,
-}
-
-/// The emission proofs a staged value operation carries: a dense array view with the cold
-/// block a hole or miss continues at.
+/// The emission proof a staged value operation carries: the decoder it was decoded under.
 #[derive(Clone, Copy)]
 pub(crate) enum EmitProof {
-    /// `in_bounds`: the index is proved below the view's length, so only a hole leaves at `absent`.
-    Index {
-        view: DenseArrayView,
-        absent: ir::Block,
-        in_bounds: bool,
-    },
-    Allocation {
-        miss: ir::Block,
-    },
-    Safepoint {
-        interrupt: ir::Value,
-    },
-    IndexSetHelper {
-        miss: ir::Block,
-    },
-    GlobalRead {
-        miss: Option<ir::Block>,
-        binding: quench_runtime::staged::GlobalBinding,
-        slot: Option<(
-            quench_runtime::vm::global_facts::GlobalSlot,
-            quench_runtime::staged::ShapeFact,
-        )>,
-    },
-    FieldStoreMiss {
-        miss: ir::Block,
-    },
+    Allocation,
+    GlobalRead,
 }
 
 

@@ -13,17 +13,6 @@ pub(crate) struct Observation<'a> {
     /// The own entries of each store site whose receiver the region redefines
     /// (`LoopRegion::dynamic_field_stores`), by cache site: the shapes its in-place arms take.
     pub(crate) store_loads: &'a [(u16, Vec<NativeFieldLoad>)],
-    /// The registers holding arrays whose sampled elements were all int32s, or all Numbers, at
-    /// entry, with that type: reads through them have it, leaving where one does not.
-    pub(crate) number_arrays: &'a [(Register, quench_runtime::typed_ir::Type)],
-    /// The element reads that left again after their observation widened to Numbers: typed no more.
-    pub(crate) abandoned: &'a [usize],
-    /// The registers holding int32s at entry, whose loop may keep them as int32s where every
-    /// definition in it yields one (`RegionSpecializer::int_entries`).
-    pub(crate) int_entries: &'a [(Register, quench_runtime::typed_ir::IntRange)],
-    /// The depth-zero capture slots holding typed arrays when compiled: a loop's array read
-    /// through such a capture is viewed as a typed array (`LoopArray::views`).
-    pub(crate) typed_captures: &'a [u16],
     /// The type each register held where the compile began, by register (`Type::INT32` for an int32,
     /// `Type::NUMBER` for another Number, `Type::ANY` otherwise); a register past the slice is `Type::ANY`.
     pub(crate) entry_types: &'a [Type],
@@ -38,23 +27,6 @@ pub(crate) struct Observation<'a> {
     /// interpreter record is a typed element row (`dispatch_fast::is_typed_element_row`): an element
     /// row no loop entry proves then proves the view for that kind alone (`base_region::function::typed_rows`).
     pub(crate) typed_rows: &'a [Option<quench_runtime::tier_surface::TypedArrayKind>],
-    /// The depth-zero capture slots holding int32s when compiled: a read of such a capture
-    /// takes the checked integer view where its uses are integer arithmetic.
-    pub(crate) int_captures: &'a [u16],
-    /// The typed arrays the region's arrays hold at entry, by register (`Vm::typed_array_kind`):
-    /// an array read or written through one is viewed at that kind, one arm per access instead of
-    /// `typed_elements::by_word`'s walk over every kind (`LoopArray::views`).
-    pub(crate) typed_kinds: &'a [(Register, quench_runtime::tier_surface::TypedArrayKind)],
-    /// Whether loops may version their bounds on entry (`RegionPlan::entry_bounds`).
-    pub(crate) entry_bounds: bool,
-    /// Per inlined frame of the region (`Inlining::frames`), the dense capture slots of its
-    /// callee's environment (`Vm::callee_capture_slots`): where the frame's own capture reads
-    /// load, its identity guard fixing the environment.
-    pub(crate) frame_captures: &'a [(usize, usize)],
-    /// The construct plan each construction record holds now, by function and PC
-    /// (`VmFacts::construct_plans`).
-    pub(crate) construct_plans:
-        Option<&'a dyn Fn(u32, u32) -> Option<super::super::ScalarConstructPlan>>,
 }
 
 /// A definition of a tracked register: its value at entry, by its index in
