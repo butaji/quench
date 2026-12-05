@@ -24,41 +24,50 @@ impl Vm {
             .iter()
             .rev()
             .filter_map(|frame| {
-                self.source_call_site_record(frame, false)
-                    .map(|(record, module)| (frame.program, record, module))
+                let (record, module) = self.source_call_site_record(frame, false)?;
+                let script_id = u64::from(self.programs.source_identity(frame.program).raw());
+                Some((script_id + 1, record, module))
             })
             .take(limit)
             .collect();
         records
             .into_iter()
-            .map(|(program, mut record, module)| {
-                Self::map_call_site_source(&mut *self.host, &mut record, module);
-                let name = self
-                    .call_site_name(&record)
-                    .map_or_else(Vec::new, |name| name.units().to_vec());
-                let unnamed_script = record.eval_origin.is_some();
-                let CallSiteLocation::Source {
-                    file_name,
-                    line,
-                    column,
-                } = record.location
-                else {
-                    unreachable!("source projection");
-                };
-                crate::SourceStackFrame {
-                    function_name: name,
-                    script_id: u64::from(self.programs.source_identity(program).raw()) + 1,
-                    script_name: if unnamed_script {
-                        String::new()
-                    } else {
-                        file_name
-                    },
-                    is_eval: unnamed_script,
-                    line_number: line,
-                    column_number: column,
-                }
-            })
+            .map(|(script_id, record, module)| self.source_stack_frame(script_id, record, module))
             .collect()
+    }
+
+    /// The stack frame of a source call site, its file named as the host maps it.
+    fn source_stack_frame(
+        &mut self,
+        script_id: u64,
+        mut record: CallSiteRecord,
+        module: bool,
+    ) -> crate::SourceStackFrame {
+        Self::map_call_site_source(&mut *self.host, &mut record, module);
+        let name = self
+            .call_site_name(&record)
+            .map_or_else(Vec::new, |name| name.units().to_vec());
+        let unnamed_script = record.eval_origin.is_some();
+        let CallSiteLocation::Source {
+            file_name,
+            line,
+            column,
+        } = record.location
+        else {
+            unreachable!("source projection");
+        };
+        crate::SourceStackFrame {
+            function_name: name,
+            script_id,
+            script_name: if unnamed_script {
+                String::new()
+            } else {
+                file_name
+            },
+            is_eval: unnamed_script,
+            line_number: line,
+            column_number: column,
+        }
     }
 
     pub(crate) fn embedding_caller_source_expression(&mut self) -> Option<String> {

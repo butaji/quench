@@ -1,5 +1,6 @@
 //! The dependency table's and the fuses' own tests.
 use super::*;
+use crate::{Value, value_vec::ValueArena};
 use std::cell::Cell;
 
 #[test]
@@ -94,14 +95,17 @@ fn readers_are_weak_selective_deduplicated_and_recycled() {
 
 #[test]
 fn slot_widening_and_census_reset_retire_owner_readers() {
-    use crate::{Value, value_vec::ValueArena};
     let mut arena = ValueArena::default();
     arena.track();
     arena.register_derived_shape(1, 1, None);
     arena.register_derived_shape(2, 2, Some((1, 1)));
     arena.note_slot_value(1, 0, Value::integer(1));
     let code: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
-    let dependency = SlotDependency { shape: 2, slot: 0, ty: Type::INT32 };
+    let dependency = SlotDependency {
+        shape: 2,
+        slot: 0,
+        ty: Type::INT32,
+    };
     assert!(arena.subscribe_slot(dependency, &code));
     arena.note_slot_value(1, 0, Value::integer(2));
     assert!(

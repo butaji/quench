@@ -56,7 +56,11 @@ pub(super) fn method_cache_shadowed_by(
     false
 }
 
-pub(super) fn retain_entries(heap: &crate::heap::Heap, entries: &mut [MethodCache], len: usize) -> usize {
+pub(super) fn retain_entries(
+    heap: &crate::heap::Heap,
+    entries: &mut [MethodCache],
+    len: usize,
+) -> usize {
     let mut retained = 0;
     for index in 0..len {
         let entry = entries[index];

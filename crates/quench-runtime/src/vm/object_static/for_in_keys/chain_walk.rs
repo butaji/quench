@@ -41,7 +41,12 @@ impl Vm {
 
     /// The keys of the chain up to `last` (`walk_chain_keys`), recorded as the walk of their
     /// snapshot (`ForInWalk`) when every object of it is provable, else the walk is forgotten.
-    fn walk_and_record_keys(&mut self, chain: &[(Value, u32)], last: usize, provable: bool) -> Value {
+    fn walk_and_record_keys(
+        &mut self,
+        chain: &[(Value, u32)],
+        last: usize,
+        provable: bool,
+    ) -> Value {
         let result = self.walk_chain_keys(chain, last);
         let keys = self.array_of(&result);
         if provable {

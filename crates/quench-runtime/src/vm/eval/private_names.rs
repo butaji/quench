@@ -17,6 +17,19 @@ impl Vm {
     ) -> Option<(Value, Vec<(String, String)>)> {
         let frame = self.frames.len().checked_sub(1)?;
         let caller = self.frame_caller(frame);
+        let atoms = self.frame_private_atoms(p, caller)?;
+        let bindings = self.ordered_private_bindings(caller, atoms);
+        self.named_private_bindings(p, frame, bindings)
+            .or_else(|| self.home_private_names(p))
+    }
+
+    /// The atoms of the private names that the running `caller` frame's scopes declare, sorted
+    /// and without repeats.
+    fn frame_private_atoms(
+        &self,
+        p: &ResidualProgram,
+        caller: &dyn crate::vm::caller_view::CallerView,
+    ) -> Option<Vec<Atom>> {
         let mut atoms = Vec::new();
         let metadata = p.function_get(caller.function() as usize)?;
         if let Some(pc) = caller.binding_site()
@@ -43,6 +56,15 @@ impl Vm {
         self.enclosing_private_atoms(self.captured_parent_environment(caller), &mut atoms);
         atoms.sort_unstable();
         atoms.dedup();
+        Some(atoms)
+    }
+
+    /// The private name bindings of `atoms` that `caller` sees, in the order of its scopes.
+    fn ordered_private_bindings(
+        &self,
+        caller: &dyn crate::vm::caller_view::CallerView,
+        atoms: Vec<Atom>,
+    ) -> Vec<crate::bytecode::EvalBinding> {
         let mut bindings = atoms
             .into_iter()
             .filter_map(|atom| self.name_binding(caller, atom))
@@ -52,6 +74,17 @@ impl Vm {
             crate::bytecode::EvalBindingLocation::Local(_) => 0,
             crate::bytecode::EvalBindingLocation::Capture { depth, .. } => u32::from(depth) + 1,
         });
+        bindings
+    }
+
+    /// The home object and the labels of the private `bindings` that load and have a label
+    /// (each label once); `None` when there are none.
+    fn named_private_bindings(
+        &mut self,
+        p: &ResidualProgram,
+        frame: usize,
+        bindings: Vec<crate::bytecode::EvalBinding>,
+    ) -> Option<(Value, Vec<(String, String)>)> {
         let mut names = Vec::new();
         let mut first_home = None;
         for binding in bindings {
@@ -67,10 +100,10 @@ impl Vm {
                 names.push((label, identity));
             }
         }
-        if !names.is_empty() {
-            return Some((first_home?, names));
+        if names.is_empty() {
+            return None;
         }
-        self.home_private_names(p)
+        Some((first_home?, names))
     }
 
     /// Adds to `atoms` the private names the functions of `environment`'s chain declare.

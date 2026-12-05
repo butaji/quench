@@ -165,14 +165,12 @@ impl Vm {
             ModuleOutcome::Evaluated(namespace) => {
                 self.settle_evaluated_import(&req, namespace).map(|()| None)
             }
-            ModuleOutcome::Deferred(namespace)
-                if req.phase == crate::bytecode::ModuleRequestPhase::Defer =>
-            {
-                self.promise_resolve_value(req.p, req.promise, namespace)?;
-                Ok(None)
-            }
             ModuleOutcome::Deferred(namespace) => {
-                let namespace = self.evaluate_deferred_module_namespace(req.p, namespace)?;
+                let namespace = if req.phase == crate::bytecode::ModuleRequestPhase::Defer {
+                    namespace
+                } else {
+                    self.evaluate_deferred_module_namespace(req.p, namespace)?
+                };
                 self.promise_resolve_value(req.p, req.promise, namespace)?;
                 Ok(None)
             }
@@ -319,7 +317,9 @@ impl Vm {
             Some(ModuleOutcome::Errored(reason)) => {
                 self.promise_settle(req.p, req.promise, PromiseState::Rejected, reason)?;
             }
-            Some(ModuleOutcome::Pending(_)) => self.join_module_waiter(&req.record_key, req.promise),
+            Some(ModuleOutcome::Pending(_)) => {
+                self.join_module_waiter(&req.record_key, req.promise)
+            }
             Some(ModuleOutcome::Deferred(_)) | None => {
                 return Err(self.type_error(
                     req.p,

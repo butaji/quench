@@ -68,3 +68,42 @@ fn merge(
     let edges = edges.map(|edge| edge.deep_clone(lists));
     cursor.func.dfg.insts[branch] = ir::InstructionData::Brif { opcode: ir::Opcode::Brif, arg: either, blocks: edges };
 }
+
+/// Merges a conditional branch with the short circuit one of its edges starts (`shortcut`): the head's test or the
+/// link's test sends control to the shared edge, and the link's remaining edge otherwise.
+pub(super) fn merge_link(
+    function: &mut ir::Function,
+    cfg: &ControlFlowGraph,
+    used: &Uses,
+    head: ir::Block,
+) -> bool {
+    let Some(branch) = function.layout.last_inst(head) else {
+        return false;
+    };
+    let ir::InstructionData::Brif {
+        arg,
+        blocks: outer,
+        ..
+    } = function.dfg.insts[branch]
+    else {
+        return false;
+    };
+    for side in 0..outer.len() {
+        let Some(link) = shortcut(function, cfg, used, head, side, outer) else {
+            continue;
+        };
+        merge(
+            function,
+            branch,
+            (arg, side == 1),
+            (link.test, link.inner_side == 0),
+            [link.shared, link.exit],
+            &link.path.instructions,
+        );
+        for block in link.path.blocks.iter().chain(&link.dropped.blocks) {
+            function.layout.remove_block_and_insts(*block);
+        }
+        return true;
+    }
+    false
+}

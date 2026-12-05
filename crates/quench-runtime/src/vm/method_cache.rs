@@ -3,9 +3,11 @@ mod atoms;
 mod diagnostics;
 mod retain;
 mod table;
-use retain::{method_cache_shadowed_by, retain_entries, retain_other_atom, retain_unshadowed_entries};
 #[allow(unused_imports)]
 pub use atoms::{AtomBits, MethodCacheAtoms};
+use retain::{
+    method_cache_shadowed_by, retain_entries, retain_other_atom, retain_unshadowed_entries,
+};
 #[quench_macros::test_visible]
 pub(super) use table::MethodCacheTable;
 

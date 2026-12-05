@@ -1,6 +1,7 @@
 //! Frames: the frame record, its Wasm register window, and the capture caches of its closures.
 
 use super::*;
+use crate::bytecode::Function;
 
 /// A native's callback prepared for a loop of calls (`Vm::with_prepared_callback`): the
 /// callee and receiver every call passes, and how its calls run (`CallbackProof`).
@@ -361,11 +362,7 @@ impl Frame {
     /// A body has either `parameter_registers` or `local_registers`, never both: a wasm body
     /// keeps its parameters in registers and promotes nothing, and a compiled body has no
     /// parameter registers.
-    pub(super) fn place_parameters(
-        &mut self,
-        function: &crate::bytecode::Function,
-        args: &[Value],
-    ) {
+    pub(super) fn place_parameters(&mut self, function: &Function, args: &[Value]) {
         debug_assert_eq!(self.locals.len(), usize::from(function.locals));
         debug_assert_eq!(self.registers.len(), usize::from(function.registers));
         if let Some(base) = function.parameter_registers {
