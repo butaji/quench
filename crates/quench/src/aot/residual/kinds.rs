@@ -1181,7 +1181,8 @@ pub(super) fn lowered<T>(
     let mut program = specialized()?;
     let analysis = analyze(&mut program, stdin_alone, false)?;
     match lower(&program, &analysis) {
-        Err(reason) if reason == super::union::SPLIT_FIELDS => {
+        // Any function's refusal of a split field (each refusal names its place) asks for aligned layouts.
+        Err(reason) if reason.contains(super::union::SPLIT_FIELDS) => {
             let mut program = specialized()?;
             let analysis = analyze(&mut program, stdin_alone, true)?;
             lower(&program, &analysis)
