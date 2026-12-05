@@ -114,12 +114,10 @@ fn opcode_names(table: &str) -> Vec<String> {
             inside,
             line.strip_prefix(TABLE_INDENT)
                 .and_then(|rest| rest.split_once(TABLE_ARROW)),
-        ) {
-            if name.starts_with(|c: char| c.is_ascii_uppercase())
-                && name.chars().all(|c| c.is_ascii_alphanumeric())
-            {
-                names.push(name.to_string());
-            }
+        ) && name.starts_with(|c: char| c.is_ascii_uppercase())
+            && name.chars().all(|c| c.is_ascii_alphanumeric())
+        {
+            names.push(name.to_string());
         }
     }
     assert!(

@@ -61,7 +61,7 @@ fn members(path: &Path) -> Vec<PathBuf> {
     let Ok(source) = fs::read_to_string(path) else {
         return Vec::new();
     };
-    let base = path.parent().unwrap_or(Path::new("."));
+    let base = path.parent().unwrap_or_else(|| Path::new("."));
     source
         .lines()
         // A comment that quotes the attribute names no file: watching the path it names, which
