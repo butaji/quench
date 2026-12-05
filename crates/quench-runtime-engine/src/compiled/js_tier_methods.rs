@@ -9,13 +9,13 @@ impl Vm {
         self.lane_tiers_run = None;
         #[cfg(feature = "jit")]
         crate::regexp_native::enable(
-            mode != ExecutionMode::Interpreted,
+            mode.runs_native(),
             (
                 self.programs.tiers().regexp_stitch_runs(),
                 self.programs.tiers().regexp_native_runs,
             ),
         );
-        self.set_narrow_runs(mode == ExecutionMode::Interpreted);
+        self.set_narrow_runs(!mode.runs_native());
     }
 
     /// Lets hot functions reach lane bodies by the tier gate (`Runtime` runs for speed).
@@ -297,7 +297,7 @@ impl Vm {
         program: &ResidualProgram,
         frame: usize,
     ) -> Option<usize> {
-        if self.execution_mode != ExecutionMode::Compiled {
+        if !self.execution_mode.compiles() {
             return None;
         }
         if self.frames[frame].js_jit_skip_entry_once {

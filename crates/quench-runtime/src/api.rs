@@ -116,7 +116,7 @@ impl<H: Host> Runtime<H> {
     pub fn load_ahead_images(&mut self, images: crate::AheadImages) { self.vm.load_ahead_images(images); }
     /// Choose how JavaScript and Wasm functions execute; see [`ExecutionMode`].
     pub fn set_execution_mode(&mut self, mode: crate::ExecutionMode) {
-        self.vm.set_execution_mode(mode); if mode == crate::ExecutionMode::Compiled { self.vm.enable_lane_methods(); }
+        self.vm.set_execution_mode(mode); if mode.compiles() { self.vm.enable_lane_methods(); }
     }
 
     /// Compile each Wasm module whole at its first call under [`crate::ExecutionMode::Compiled`],

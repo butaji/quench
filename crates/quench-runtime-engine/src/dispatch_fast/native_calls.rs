@@ -374,7 +374,7 @@ impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
         .then(|| vm.data_view_access_of(native, receiver, args))
         .flatten()
         {
-            if vm.execution_mode == quench_runtime::vm::ExecutionMode::Compiled {
+            if vm.execution_mode.compiles() {
                 vm.programs
                     .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
             }

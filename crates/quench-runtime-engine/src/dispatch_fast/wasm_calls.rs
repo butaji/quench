@@ -84,7 +84,7 @@ impl WasmNativeEntry for LaneCall<'_> {
     type Resume = Resumed;
     #[inline(always)]
     fn native_mode(&mut self) -> bool {
-        unsafe { vm(self.cx) }.execution_mode == super::ExecutionMode::Compiled
+        unsafe { vm(self.cx) }.execution_mode.compiles()
             && self.i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
     }
 

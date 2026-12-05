@@ -42,7 +42,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         (unsafe { (*cx).script_calls })
             && (!returns || returning_call_admitted(cx))
-            && vm.execution_mode != ExecutionMode::Compiled
+            && !vm.execution_mode.compiles()
     }
     #[inline(always)]
     fn export(&mut self) -> Option<LaneExport> {

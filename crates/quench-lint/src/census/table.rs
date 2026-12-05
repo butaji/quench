@@ -6,6 +6,7 @@ use super::{Direction, Extract, Metric, Source, extract};
 const MODE_POLICY: &[&str] = &[
     "crates/quench-runtime/src/jit_mode.rs",
     "crates/quench-runtime/src/vm/tier_policy.rs",
+    "crates/quench-runtime/src/vm/tier_policy/modes.rs",
     "crates/quench-runtime/src/vm/tier_machine.rs",
     "crates/quench-runtime-engine/src/compiled/admission.rs",
 ];

@@ -5159,7 +5159,7 @@ impl Vm {
     /// `LaneStack::linked` finds them noted, as the interpreter's own link test costs.
     #[inline(always)]
     fn note_linked_callee(&self, link: &std::cell::Cell<u16>, index: usize) {
-        if self.execution_mode != quench_runtime::vm::ExecutionMode::Compiled {
+        if !self.execution_mode.compiles() {
             return;
         }
         let address = std::ptr::from_ref(link).addr();
@@ -8749,7 +8749,7 @@ impl Vm {
     /// one by one, by calls and by loop work.
     fn credits_backedges_in_lane(&self, code: &ResidualProgram, program: ProgramId) -> bool {
         code.kind == quench_runtime::bytecode::ProgramKind::Wasm
-            && self.execution_mode == quench_runtime::vm::ExecutionMode::Compiled
+            && self.execution_mode.compiles()
             && matches!(self.programs.compiled(program), Some(None))
             && self.programs.wasm_module_selective(program)
     }

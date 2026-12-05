@@ -58,7 +58,7 @@ impl crate::staged::wasm_activation::WasmNativeEntry for GeneralWasmCall<'_> {
 
     #[inline(always)]
     fn native_mode(&mut self) -> bool {
-        self.vm.execution_mode == crate::ExecutionMode::Compiled
+        self.vm.execution_mode.compiles()
     }
 
     /// The tiers' answer to this entry (`Vm::offer_compiled`, which runs `offer_entry` over the

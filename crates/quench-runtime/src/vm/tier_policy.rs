@@ -8,6 +8,7 @@
 use crate::jit_mode::Tier;
 
 mod limits;
+mod modes;
 mod tables;
 pub use limits::*;
 use tables::*;

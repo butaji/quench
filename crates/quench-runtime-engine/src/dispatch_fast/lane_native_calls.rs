@@ -57,7 +57,7 @@ pub(super) fn native_value_in_lane(
                 vm.data_view_access_of(Native::DataViewSetFloat64, receiver, args)
             };
             if value.is_some() {
-                if vm.execution_mode == quench_runtime::vm::ExecutionMode::Compiled {
+                if vm.execution_mode.compiles() {
                     vm.programs
                         .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
                 }

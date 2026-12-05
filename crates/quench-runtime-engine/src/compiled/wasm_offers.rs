@@ -168,7 +168,7 @@ impl Vm {
         env: Value,
         id: u32,
     ) -> Option<Rc<CompiledProgram>> {
-        if self.execution_mode != ExecutionMode::Compiled {
+        if !self.execution_mode.compiles() {
             return None;
         }
         // The common entry: the program's whole compile holds the function, which no counter,
@@ -190,7 +190,7 @@ impl Vm {
         env: Value,
         id: u32,
     ) -> Option<Rc<CompiledProgram>> {
-        if !cfg!(feature = "jit") || self.execution_mode != ExecutionMode::Compiled {
+        if !cfg!(feature = "jit") || !self.execution_mode.compiles() {
             return None;
         }
         let wasm_root_only = jit_wasm_root_only_enabled()
