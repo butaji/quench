@@ -40,3 +40,8 @@ fn a_callee_entry_leave_inside_a_loop_region_resumes_in_the_callee() {
 fn a_step_that_leaves_carries_its_result_as_the_accumulator() {
     agrees("step_leave_carries_accumulator.js");
 }
+
+#[test]
+fn a_relation_with_a_non_number_constant_converts_it() {
+    agrees("relation_with_non_number_constant.js");
+}

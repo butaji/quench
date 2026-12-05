@@ -96,19 +96,11 @@ fn meaning_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
     }
 }
 
-/// The immediate word of a staged binary's constant right operand (`x !== 0`, `s === 2`): the program's constant
-/// as it is, where it is an immediate (`facts::immediate`), which the row reads from its hole (`Place::Imm`, `Place::Const`).
+/// The word of a staged binary's constant right operand (`x !== 0`, `i < 2`), which the row reads from its hole
+/// (`Place::Imm`, `Place::Const`) as a Number: a Number constant alone. `null`, a Boolean and `undefined` convert
+/// (`x <= null` is `x <= 0`), which the instruction's own step makes.
 fn constant_right(instruction: WideInstruction, known: Known) -> Option<Value> {
-    let operand = instruction.operand_c();
-    let index = usize::from(
-        (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
-            .then_some(operand.payload())?,
-    );
-    known
-        .program
-        .constants
-        .get(index)
-        .and_then(crate::compiled::facts::immediate)
+    crate::compiled::facts::constant_number(&known.program.constants, instruction.operand_c()).map(Value::number)
 }
 
 /// The staged fast arm of a `Binary` no numeric row takes (`staged_binary`), over a register left operand and a register
