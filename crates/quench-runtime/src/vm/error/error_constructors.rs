@@ -62,6 +62,7 @@ impl Vm {
         Ok(())
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn construct_error_native(
         &mut self,
         program: &ResidualProgram,
@@ -72,6 +73,7 @@ impl Vm {
         self.construct_error_with_prototype(program, native, args, prototype, None)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn construct_error_with_new_target(
         &mut self,
         program: &ResidualProgram,
@@ -237,6 +239,7 @@ impl Vm {
         Ok(())
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn construct_aggregate_error(
         &mut self,
         program: &ResidualProgram,

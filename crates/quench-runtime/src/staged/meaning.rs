@@ -125,6 +125,14 @@ pub const fn records_operand_feedback(op: Op) -> bool {
     )
 }
 
+/// Whether the rows of `op` complete Number steps past int32 themselves (a double, an int32 overflow, a `% 0`), so its
+/// feedback byte notes their operands where they complete (`operand_feedback::note_unless_int32`): the arithmetic arms of
+/// `records_operand_feedback`, whose element arms note element kinds instead.
+#[inline(always)]
+pub const fn records_number_operands(op: Op) -> bool {
+    matches!(frame_arm(op), FrameArm::Binary | FrameArm::NumericArith)
+}
+
 /// The staged operation a record decodes to, with no constants or sites resolved: what a tier's
 /// analysis asks of a record instead of naming its opcode (`Operation::decode`).
 #[inline]

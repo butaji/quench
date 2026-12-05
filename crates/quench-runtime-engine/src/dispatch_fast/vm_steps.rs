@@ -47,7 +47,7 @@ unsafe fn stepped(context: u64, step: impl FnOnce(*mut LaneContext) -> u64) -> u
 /// # Safety
 /// As `vm_operation_step`.
 unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
-    use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_LEFT, LANE_CALL_MISSED};
+    use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_LEFT};
     let (r, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc as usize)) };
     let function = running_function_in_lane(cx);
     // SAFETY: the context's program outlives the lane run.
@@ -73,7 +73,7 @@ unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
         };
         vm.call_out(code, site, operation, operands)
     }) else {
-        return LANE_CALL_MISSED;
+        return raised_step_status(cx, r, ip);
     };
     // Guest code the step ran may have made the activations frames, whose registers these are.
     let after = unsafe { (*cx).registers };
@@ -167,24 +167,6 @@ pub(crate) fn comparison_decision(
     }
 }
 
-/// A lane body's decision of `left operator right` by the words a `CallOut::Decide` carries, which
-/// needs no record of the VM's: `Value::TRUE` or `Value::FALSE`, or `Value::DELETED` where only
-/// the full algorithm decides, which leaves the body at the test (`comparison_decision`).
-pub(crate) unsafe extern "C" fn decide_comparison(
-    vm: u64,
-    _residual: u64,
-    left: Value,
-    right: Value,
-    operator: u64,
-) -> u64 {
-    // SAFETY: as `field_set_in_lane`; the decision reads the heap, runs no guest code and allocates nothing.
-    let vm = unsafe { &mut *(vm as *mut Vm) };
-    comparison_decision(vm, operator as u32, left, right).map_or_else(
-        || Value::DELETED.to_bits(),
-        |holds| Value::boolean(holds).to_bits(),
-    )
-}
-
 /// The record `record` at `call_pc`, a step that needs the frame its function runs in (`Op::steps_in_body`: the scope,
 /// name, field, literal and class steps, and a call form that binds `this` or runs `eval`), of an activation that has
 /// none (a native callee, a lane callee): the lane's activations become the frames the interpreter would have run
@@ -237,6 +219,21 @@ unsafe fn left_operand_at(cx: *mut LaneContext, resume: Ip) -> u64 {
         (*cx).callee_acc = Value::UNDEFINED;
     }
     crate::compiled::LANE_CALL_LEFT
+}
+
+/// The status of a step whose operation raised at the record `ip` (`in_place_in_lane`), made over the
+/// registers `before`: `LANE_CALL_MISSED`, the body leaving at the record, where the activation it ran in is
+/// still the lane's; else the raise made the activations frames, native frames of callees a body or region
+/// entered included, and the body leaves for the innermost frame's record (`LANE_CALL_LEFT`), which runs it
+/// again from there. A leave at the record of an activation that is no longer the lane's would resume its
+/// PC in the caller's records.
+pub(crate) fn raised_step_status(cx: *mut LaneContext, before: Registers, ip: Ip) -> u64 {
+    // SAFETY: the running lane's context.
+    if unsafe { (*cx).registers }.0 == before.0 {
+        return crate::compiled::LANE_CALL_MISSED;
+    }
+    // SAFETY: as above.
+    unsafe { left_operand_at(cx, ip) }
 }
 
 /// The record `record` at `call_pc` (`Op::steps_on_owner`: a local, capture or name step) of an activation that

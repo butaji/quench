@@ -43,11 +43,6 @@ fn verdict(
     leaves: LaneLeaves,
     stuck: LaneLeaves,
 ) -> Option<LaneLeaves> {
-    // A body no run of which completed leaves at the places its recompile would too: only a
-    // body that has run natively learns anything from its leaves.
-    if !completed {
-        return None;
-    }
     // Leaves only where the predecessors' bodies left, and those places already generic,
     // would plan the same body again: it stays.
     let nothing_new = leaves != LaneLeaves::Scattered
@@ -55,8 +50,16 @@ fn verdict(
         && leaves
             .exits()
             .all(|exit| stuck.exits().any(|known| known == exit));
-    (recompiles < tiers.lane_body.max_recompiles && !(recompiles > 0 && nothing_new))
-        .then(|| stuck.union(leaves))
+    // A body no run of which completed learns only the places it left at, which its recompile
+    // reads generically: a site that had not run when it was compiled (its first leave is new to
+    // every body) is such a place. One that left at scattered places, or only where its
+    // predecessors left, would leave as it does.
+    let learns = if completed {
+        !(recompiles > 0 && nothing_new)
+    } else {
+        leaves != LaneLeaves::Scattered && !nothing_new
+    };
+    (recompiles < tiers.lane_body.max_recompiles && learns).then(|| stuck.union(leaves))
 }
 
 /// Credits the callees `method`'s body calls natively with `NATIVE_CREDIT_RUNS` completions
@@ -404,16 +407,7 @@ impl LaneView {
     /// The entries before its next body specializes: the warm-up, doubled per dropped body.
     pub(crate) fn warmup_entries(&self) -> u32 {
         let history = self.tier().history.get();
-        // The default mode starts a body on b-jit (`specialize_in_lane`), whose stitch warms as `--b-jit`'s does, where
-        // the function has no loop: a loop tiers on its own, b-jit region first, then u-jit once its iterations repay it,
-        // and a b-jit body stitched early would run that loop at b-jit's speed in place of its u-jit region.
-        let warmup =
-            if !history.promoted && self.loops.is_empty() && !self.tiers.admits_all && false {
-                self.tiers.lane_body.base_warmup()
-            } else {
-                self.tiers.lane_body.warmup()
-            };
-        u32::from(warmup) << history.lifetimes.min(MAX_DOUBLINGS)
+        u32::from(self.tiers.lane_body.warmup()) << history.lifetimes.min(MAX_DOUBLINGS)
     }
 
     /// The bytecodes one entry runs in the interpreter inside its loops: each loop that runs in no
@@ -637,7 +631,7 @@ impl LaneView {
         });
         unsafe { (*self.prologue.get()).handler = *tier_prologue };
         let next = LaneBody::Unspecialized {
-            entries: u32::from(self.tiers.lane_body.warmup_entries) - 1,
+            entries: u32::from(self.tiers.lane_body.warmup()) - 1,
             recompiles: *recompiles,
             stuck: *stuck,
         };

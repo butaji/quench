@@ -8,8 +8,8 @@ use crate::ext_traits::*;
 
 // Positions in the recognized body. The load record retains its capture immediate when
 // quickened, so the target needs no separate copy of its capture slot.
-const LOAD_CAPTURE_PC: usize = 2;
-const RESULT_PC: usize = 5;
+const LOAD_CAPTURE_PC: usize = 1;
+const RESULT_PC: usize = 4;
 const RETURN_PC: usize = RESULT_PC + 1;
 
 /// The parameter the recognized body appends: its register is the parameter's own.
@@ -24,13 +24,12 @@ pub(crate) fn recognizes(
     if body.params == 0 || !body.handlers.is_empty() {
         return false;
     }
-    let Some(&[test, branch, load, add, store, result, done]) = body.code.get(..=RETURN_PC) else {
+    let Some(&[branch, load, add, store, result, done]) = body.code.get(..=RETURN_PC) else {
         return false;
     };
-    let [test, branch, load, add, store, result, done] =
-        [test, branch, load, add, store, result, done].map(|packed| body.widened(packed));
-    tests_chunk_is_not_null(test, constants)
-        && skips_append_unless(branch, test)
+    let [branch, load, add, store, result, done] =
+        [branch, load, add, store, result, done].map(|packed| body.widened(packed));
+    skips_append_when_chunk_is_null(branch, constants)
         && loads_own_capture(load)
         && appends_chunk(add, load)
         && stores_back(store, add, load)
@@ -42,26 +41,19 @@ fn spares_chunk(instruction: WideInstruction) -> bool {
     instruction.result_flags() == 0 && instruction.result_register() != CHUNK_PARAMETER
 }
 
-/// `null !== chunk`, into a register other than the chunk's.
-fn tests_chunk_is_not_null(
-    test: WideInstruction,
+/// `null !== chunk` fused with its jump: a failing test jumps over the append to the result.
+fn skips_append_when_chunk_is_null(
+    branch: WideInstruction,
     constants: &[quench_runtime::bytecode::Constant],
 ) -> bool {
-    quench_runtime::staged::binary(test.op())
-        && spares_chunk(test)
-        && test.binary_operator() == STRICT_INEQUALITY_OPERATOR
-        && test.operand_b().register_index() == Some(CHUNK_PARAMETER)
-        && test.operand_c().kind() == Some(quench_runtime::bytecode::OperandKind::Constant)
+    quench_runtime::staged::compare_jump(branch.op())
+        && branch.binary_operator_field() == STRICT_INEQUALITY_OPERATOR
+        && branch.operand_b().register_index() == Some(CHUNK_PARAMETER)
+        && branch.operand_c().kind() == Some(quench_runtime::bytecode::OperandKind::Constant)
         && matches!(
-            constants.get(usize::from(test.operand_c().payload())),
+            constants.get(usize::from(branch.operand_c().payload())),
             Some(quench_runtime::bytecode::Constant::Null)
         )
-}
-
-/// A false test jumps over the append to the result.
-fn skips_append_unless(branch: WideInstruction, test: WideInstruction) -> bool {
-    quench_runtime::staged::jumps_when_false(branch.op())
-        && branch.register_a() == test.result_register()
         && branch.jump_target() as usize == RESULT_PC
 }
 

@@ -1,6 +1,6 @@
 //! The build configuration the core (`build.rs`) and the engine (`quench-runtime-engine/build.rs`)
-//! share: both compile the same lane code, so the lane tail calls, the profiled cfg and the build
-//! ID's hash must agree. Each build script mounts this file.
+//! share: both compile the same lane code, so the lane tail calls and the profiled cfg must agree.
+//! Each build script mounts this file.
 
 use std::{
     env,
@@ -23,16 +23,6 @@ const PROFILING_FEATURES: &[&str] = &[
     "PROFILE_MEMORY",
     "PROFILE_GC_TIME",
 ];
-
-/// FNV-1a parameters, as the image fingerprint in `ahead_images.rs` uses them.
-pub const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-
-pub fn mix(hash: u64, bytes: &[u8]) -> u64 {
-    bytes.iter().fold(hash, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME)
-    })
-}
 
 /// Whether a source path is a test: a `tests.rs` or `*_tests.rs` file, or anything under a `tests/`
 /// or `*_tests/` directory. No build of the runtime's behaviour compiles these in.
@@ -78,7 +68,6 @@ pub fn sibling_calls() -> bool {
 /// Declares the cfgs both crates read, and sets the profiled and tail-call cfgs this build selects.
 pub fn lane_cfgs() {
     println!("cargo::rustc-check-cfg=cfg(quench_lane_tail_calls)");
-    println!("cargo::rustc-check-cfg=cfg(quench_runtime_core)");
     println!("cargo::rustc-check-cfg=cfg(quench_profiled)");
     println!("cargo::rustc-check-cfg=cfg(stencil_build)");
     println!("cargo::rustc-check-cfg=cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\"))");

@@ -7,7 +7,17 @@ use std::process::Command;
 
 #[path = "../quench-runtime/build_config.rs"]
 mod build_config;
-use build_config::{FNV_OFFSET, lane_cfgs, mix, sibling_calls, source_files};
+use build_config::{lane_cfgs, sibling_calls, source_files};
+
+/// FNV-1a parameters, as the image fingerprint in `ahead_images.rs` uses them.
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+fn mix(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME)
+    })
+}
 
 /// Names this build of the engine and the core under it: ahead images are machine code for one
 /// build's layouts and helper addresses, and the engine emits and loads them, so an edit to

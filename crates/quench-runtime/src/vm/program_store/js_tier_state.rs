@@ -105,16 +105,19 @@ impl ProgramStore {
             .is_some_and(|tier| matches!(tier, JsTierState::Compiled(_)))
     }
 
+    #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn js_jit_tracked_function_count(&self) -> usize {
         self.js_jit_tracked_functions
     }
 
+    #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn js_jit_tracking_exhaustion_count(&self) -> u64 {
         self.js_jit_tracking_exhaustions
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn jit_mapped_bytes(&self) -> usize {
         self.jit_code_cache.mapped_bytes + self.jit_code_cache.baseline_mapped_bytes
     }

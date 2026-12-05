@@ -71,20 +71,6 @@ pub(super) fn getter_activation_in_lane(
             .map(|base| (base, i.imm(), i.c))
     };
     let vm = unsafe { vm(cx) };
-    #[cfg(feature = "profile-lane-exits")]
-    if let Some((base, atom, cache)) = read
-        && vm
-            .cached_field_getter(base, atom, vm.field_cache_index(cache))
-            .is_none()
-    {
-        quench_runtime::vm::lane_exits::record_detail(format!(
-            "getter decline uncached {} recorded={}",
-            &code.atoms[atom as usize],
-            vm.field_site_getter(cache)
-        ));
-    } else if read.is_none() {
-        quench_runtime::vm::lane_exits::record_detail("getter decline base".into());
-    }
     let Some((base, getter)) = read.and_then(|(base, atom, cache)| {
         Some((
             base,
@@ -142,13 +128,6 @@ fn cross_getter_in_lane(
         .map(|target| unsafe { *target })
         .filter(|target| target.entry.activates() && !constructing_in_lane(vm, getter))
     else {
-        #[cfg(feature = "profile-lane-exits")]
-        quench_runtime::vm::lane_exits::record_detail(format!(
-            "getter decline target cross={:?} constructing={}",
-            vm.cross_call_entry(getter)
-                .map(|target| unsafe { (*target).entry } as u8),
-            constructing_in_lane(vm, getter)
-        ));
         return Err(exit(ip));
     };
     let Some(this) = call_this_in_lane(vm, &target, base) else {

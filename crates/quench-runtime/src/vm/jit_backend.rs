@@ -13,6 +13,7 @@ mod isa;
 pub mod relocatable_code;
 pub mod code_sites;
 mod site_table;
+#[quench_macros::test_visible]
 #[cfg(feature = "jit")]
 mod select;
 mod worker;

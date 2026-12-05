@@ -74,6 +74,7 @@ impl Vm {
             ) == Some(None)
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn proxy_call(
         &mut self,
         p: &ResidualProgram,
@@ -138,6 +139,7 @@ impl Vm {
         Ok(result)
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn proxy_construct(
         &mut self,
         p: &ResidualProgram,
@@ -174,7 +176,8 @@ impl Vm {
         )
     }
 
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn proxy_target(&self, mut value: Value) -> Value {
         while let Some(Cell::Proxy { target, .. }) = self.heap.get(value) {
             value = *target;
@@ -182,6 +185,7 @@ impl Vm {
         value
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn proxy_revocable(
         &mut self,
         p: &ResidualProgram,
@@ -201,6 +205,7 @@ impl Vm {
         })
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn proxy_revoke(&mut self, revoke: Value) -> Result<Value, JsError> {
         let proxy = match self.heap.function_mut(revoke) {
             Some(FunctionRecord {

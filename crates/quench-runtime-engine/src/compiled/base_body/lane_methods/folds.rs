@@ -59,7 +59,7 @@ impl Vm {
         }
     }
 
-    /// The constructor the `instanceof` at `pc` names, with the fact the VM proved of it (`Vm::instanceof_fact`).
+    /// The constructor the `instanceof` at `pc` names, with the fact the VM proved of it (`Vm::held_instanceof_fact`).
     #[cfg(feature = "jit")]
     fn instanceof_site_fact(
         &self,
@@ -71,7 +71,7 @@ impl Vm {
             .copied()
             .flatten()
             .and_then(|constructor| {
-                self.instanceof_fact(constructor)
+                self.held_instanceof_fact(constructor)
                     .map(|fact| (constructor, fact))
             })
     }

@@ -41,6 +41,7 @@ mod state_tag {
     pub(super) const AWAITING_RETURN: u8 = 3;
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub struct GeneratorRecord {
     pub(crate) life: GeneratorLife,
@@ -53,6 +54,7 @@ pub struct GeneratorRecord {
 
 impl GeneratorRecord {
     /// A generator about to run its body from `continuation`.
+    #[quench_macros::test_visible]
     pub(crate) fn new(continuation: Continuation, realm: Value) -> Self {
         Self {
             life: GeneratorLife::Suspended,
@@ -98,6 +100,7 @@ impl GeneratorRecord {
         }
     }
 
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn is_executing(&self) -> bool {
         matches!(
@@ -122,6 +125,7 @@ impl GeneratorRecord {
     }
 
     /// The continuation parked in the record, suspended or busy.
+    #[quench_macros::test_visible]
     pub(crate) fn continuation(&self) -> Option<&Continuation> {
         if self.parks_resumable() {
             self.parked.as_ref()
@@ -254,6 +258,7 @@ impl GeneratorRecord {
     }
 
     /// The continuation of a suspended generator, taken without running it: it keeps no frame.
+    #[quench_macros::test_visible]
     pub(crate) fn take_suspended(&mut self) -> Option<Continuation> {
         if self.life != GeneratorLife::Suspended {
             return None;

@@ -37,6 +37,7 @@ impl Vm {
         })())
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn string_raw(
         &mut self,
         p: &ResidualProgram,

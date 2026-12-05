@@ -2,8 +2,11 @@
 
 use super::*;
 
+/// A `Return` inside a region's loop leaves at that `Return`: a loop region creates no
+/// activation, so the interpreter completes the return. Each native run leaves once at
+/// most, and the result matches the interpreter's.
 #[test]
-fn a_return_inside_a_loop_completes_through_the_lane_unit() {
+fn a_return_inside_a_regions_loop_leaves_at_its_return() {
     crate::compiled::tier_policy::force_admission();
     let program = quench_runtime::Engine::specialize(
         "function cmp(a, b) { var i = a.length; while (--i >= 0) { var r = a[i] - b[i]; if (r != 0) return r; } return 0; }
@@ -25,58 +28,12 @@ fn a_return_inside_a_loop_completes_through_the_lane_unit() {
         osr.native_region_runs > 0,
         "the return loop ran natively: {osr:?}"
     );
-    assert_eq!(
-        osr.exits, 0,
-        "a return inside the loop is a completion, not an exit: {osr:?}"
-    );
-}
-
-
-/// The immediate values of `program`'s constants, undefined where a constant is not immediate.
-fn immediate_constants(program: &quench_runtime::ResidualProgram) -> Vec<quench_runtime::Value> {
-    program
-        .constants
-        .iter()
-        .map(|constant| {
-            super::super::super::facts::immediate(constant)
-                .unwrap_or(quench_runtime::Value::UNDEFINED)
-        })
-        .collect()
-}
-
-/// The id of the function named `name` in `program`, as the lane units address functions.
-fn function_id_named(program: &quench_runtime::ResidualProgram, name: &str) -> u32 {
-    quench_runtime::test_support::function_named(program, name) as u32
-}
-
-/// The header and the back edge of the loop of the caller function `caller_id`.
-fn caller_loop_edges(program: &quench_runtime::ResidualProgram, caller_id: u32) -> (u32, u32) {
-    let function = program.function(caller_id as usize);
-    let decoded: Vec<_> = function.instructions().collect();
-    let (header, backedge) = decoded
-        .iter()
-        .enumerate()
-        .find_map(|(pc, instruction)| {
-            (instruction.op().immediate_role()
-                == quench_runtime::bytecode::ImmediateRole::JumpTarget
-                && (instruction.jump_target() as usize) <= pc)
-                .then(|| (instruction.jump_target(), pc as u32))
-        })
-        .expect("the caller has a loop");
-    (header, backedge)
-}
-
-/// Checks a lane unit inlined from a loop region: one frame, inlined origins and a call marker.
-fn assert_inlined_unit(unit: &lane_unit::Unit) {
-    assert_eq!(unit.frames.len(), 1, "one inlined frame");
     assert!(
-        unit.origins
-            .iter()
-            .any(|origin| matches!(origin, lane_unit::Origin::Inlined { .. })),
-        "inlined origins"
+        osr.exits <= osr.native_region_runs,
+        "each run leaves at most once, at the return or the loop's end: {osr:?}"
     );
-    assert!(!unit.markers.is_empty(), "the call marker");
 }
+
 
 /// An inlined callee's loop executes through the lane unit when it lowers.
 #[test]

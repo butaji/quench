@@ -8,6 +8,7 @@ pub enum GroupByKind {
 }
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(super) fn group_by(
         &mut self,
         p: &ResidualProgram,

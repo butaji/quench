@@ -266,7 +266,6 @@ pub(crate) fn field_store_row(known: Known, instruction: WideInstruction) -> Opt
         hole: entry_offset(site),
         atom: Some(atom),
         slot: slot.map(|load| load.ty),
-        slot_shape: slot.map(|load| load.shape),
         ic,
         ..Decoded::heap(heap, None, value, None)
     })

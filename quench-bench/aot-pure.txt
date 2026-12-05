@@ -1,6 +1,7 @@
 # V8v7 benches whose stock program (base.js + bench + the stock runner, as tools/bench-board.py builds it) compiles
-# as a pure residual image. tools/aot-pure.sh fails when one refuses. Lines only grow.
-richards
-deltablue
-splay
-navier-stokes
+# as a pure residual image, with its image's Ir per run (tools/aot-pure.py). tools/aot-pure.py fails when one refuses
+# or its Ir per run rises above its number. Lines only grow; numbers only shrink.
+richards 404768
+deltablue 967555
+splay 1653152
+navier-stokes 13696982

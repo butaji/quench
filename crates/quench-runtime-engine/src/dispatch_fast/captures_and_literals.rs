@@ -105,40 +105,31 @@ pub(super) fn read_capture_value<const PLAIN: bool>(
     }
 }
 
-/// The direct write of `value` to the running function's own capture `slot` through its dense
-/// slots, where they admit every store (`CAPTURE_STORES`) and the slot holds an initialized
-/// binding: whether it wrote.
-#[inline(always)]
-pub(super) fn store_own_capture(cx: *mut LaneContext, slot: u16, value: Value) -> bool {
-    capture_stores(unsafe { (*cx).registers }.capture())
-        // SAFETY: the running function's dense capture slots, which admit this write
-        // (`CAPTURE_STORES`); no collection runs in the lane.
-        .and_then(|slots| unsafe {
-            quench_runtime::tier_surface::EnvironmentSlots::write_storage(
-                slots,
-                usize::from(slot),
-                value,
-            )
-        })
-        .is_some()
-}
-
 /// The running lane activation's dense capture slots, the view a lane body's reads take
 /// (`EnvironmentSlots::native_storage_view`), and whether they admit every direct store
 /// (`capture_stores`): a frame run finds them as its first store does (`store_to_capture`).
+/// Where `stores` (the caller stores a capture), a frame run whose reads found the slots
+/// untagged (`frame_capture_at_root`, which tags none: most runs store nothing) finds them
+/// again as that store does, so slots that admit every store come back tagged.
 ///
 /// # Safety
 /// `context` is the running lane's context.
-pub(crate) unsafe fn context_captures(context: usize) -> Option<((*const Value, usize), bool)> {
+pub(crate) unsafe fn context_captures(
+    context: usize,
+    stores: bool,
+) -> Option<((*const Value, usize), bool)> {
     let cx = context as *mut LaneContext;
     unsafe {
-        if capture_reads((*cx).registers.capture()).is_null() && (*cx).registers.env().is_deleted()
+        let capture = (*cx).registers.capture();
+        if (capture_reads(capture).is_null() || (stores && capture_stores(capture).is_none()))
+            && (*cx).registers.env().is_deleted()
+            && let Some(found) = frame_capture_in_lane(cx)
         {
-            (*cx).registers.set_capture(frame_capture_in_lane(cx)?);
+            (*cx).registers.set_capture(found);
         }
         // SAFETY: the context's slots stay live while the lane runs, which collects nothing.
-        let (view, stores) = capture_view((*cx).registers.capture());
-        Some((view?, stores))
+        let (view, admits) = capture_view((*cx).registers.capture());
+        Some((view?, admits))
     }
 }
 

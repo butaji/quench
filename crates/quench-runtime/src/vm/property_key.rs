@@ -50,6 +50,7 @@ impl PropertyKey {
         Self::Symbol(value)
     }
 
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn private(home: Value, atom: Atom) -> Self {
         Self::Private(home, atom)
@@ -80,6 +81,7 @@ impl PropertyKey {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn symbol_value(self) -> Option<Value> {
         match self {
             Self::Symbol(value) => Some(value),

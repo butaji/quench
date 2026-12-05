@@ -59,27 +59,6 @@ pub(crate) fn declare_regions(function: &mut ir::Function) {
     }
 }
 
-macro_rules! region_flags {
-    ($($(#[$doc:meta])* $name:ident => $region:ident . $mutability:ident),* $(,)?) => {
-        $($(#[$doc])* pub(crate) fn $name() -> MemFlagsData { flags(Region::$region.$mutability()) })*
-    };
-}
-
-region_flags! {
-    /// An activation's register or local slot, or a call record.
-    frame => Frame.mutable,
-    /// An object record's exact shape word.
-    shape_word => ShapeWord.mutable,
-    /// A word of the step dispatch, call context or result.
-    dispatch => Dispatch.mutable,
-    /// Heap bookkeeping (`Region::HeapMeta`): a cache entry, the property arena's header.
-    heap_meta => HeapMeta.mutable,
-    /// A per-site feedback counter.
-    miss_counter => MissCounters.mutable,
-    /// A word of the frozen constant pool.
-    constant => Constants.readonly,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -60,6 +60,9 @@ pub(crate) struct LoopKernel {
     /// nothing.
     pub original: std::cell::Cell<*const ()>,
     pub declines: std::cell::Cell<u32>,
+    /// The loop's parked site (`install_loop_sites`), null where it has none or the kernel stood
+    /// down: the kernel places it at the loop's jump where it stands down (`stand_down`).
+    pub parked: std::cell::Cell<*const LoopSite>,
     /// The run's columns (`run`), kept between runs.
     pub scratch: std::cell::UnsafeCell<Vec<f64>>,
     /// The run's entry facts and recurrences (`State`), kept between runs: an entry
@@ -235,6 +238,7 @@ impl LoopKernel {
             slot: NO_CALL_LINK,
             original: std::cell::Cell::new(original),
             declines: std::cell::Cell::new(0),
+            parked: std::cell::Cell::new(std::ptr::null()),
             scratch: std::cell::UnsafeCell::new(Vec::new()),
             state: std::cell::UnsafeCell::new(None),
         });
@@ -247,10 +251,17 @@ impl LoopKernel {
         unsafe { std::mem::transmute::<*const (), Handler>(self.original.get()) }
     }
 
-    /// Gives the record at `ip` back its own handler for good.
+    /// Gives the head record at `ip` back its own handler for good, and the loop's jump its parked
+    /// site, if it has one: the tiers take the loop from here on.
     fn stand_down(&self, ip: Ip) {
         // SAFETY: as `requicken`; the record holds this kernel.
         unsafe { (*ip.cast_mut()).handler = self.original.get() };
+        let site = self.parked.replace(std::ptr::null());
+        if !site.is_null() {
+            // SAFETY: the site is its view's (`install_loop_kernels`), which outlives the kernel, and
+            // `ip` is its loop's header record.
+            unsafe { super::loop_site_installation::unpark_loop_site(&*ip, &*site) };
+        }
     }
 }
 
@@ -273,8 +284,9 @@ fn register(kernel: &LoopKernel) -> Option<u16> {
 }
 
 /// Gives each loop that has a kernel its kernel record (`loop_kernel_head`) on the loop's test
-/// record. Runs after every other pass: the kernel keeps the record's final handler and
-/// leaves the record's operand to it.
+/// record, and the kernel the loop's parked site (`install_loop_sites`), which it places where it
+/// stands down; a parked site no kernel takes is placed here. Runs after every other pass: the
+/// kernel keeps the record's final handler and leaves the record's operand to it.
 // HAND-WRITTEN [Operation Jump]
 // Why: matches the Jump Operation by hand to find each loop's backedge before installing its kernel record.
 // Delete by: a backedge fact minted at publish should name each loop, so a staged Jump row query replaces this decode.
@@ -283,7 +295,7 @@ pub(crate) fn install_loop_kernels(
     constants: &[Value],
     function: &Function,
     exits: &[bool],
-    records: &mut [LaneInstruction],
+    (records, loops): (&mut [LaneInstruction], &[LoopSite]),
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
 ) -> Box<[Box<LoopKernel>]> {
     let mut kernels = Vec::new();
@@ -299,10 +311,7 @@ pub(crate) fn install_loop_kernels(
             continue;
         }
         let header = jump.jump_target() as usize;
-        if header >= backedge {
-            continue;
-        }
-        if exits[header] || records[header].call_link.get() != NO_CALL_LINK {
+        if header >= backedge || exits[header] || records[header].call_link.get() != NO_CALL_LINK {
             continue;
         }
         let Some(kernel) = LoopKernel::of(
@@ -317,9 +326,31 @@ pub(crate) fn install_loop_kernels(
         };
         records[header].handler = loop_kernel_head as Handler as *const ();
         records[header].call_link.set(kernel.slot);
+        kernel.parked.set(parked_site(loops, backedge));
         kernels.push(kernel);
     }
+    place_unkerneled_sites(records, loops, &kernels);
     kernels.into_boxed_slice()
+}
+
+/// The parked site of the loop closed at `backedge` (`loop_site_installation::site_parked`), null where
+/// it has none.
+fn parked_site(loops: &[LoopSite], backedge: usize) -> *const LoopSite {
+    loops
+        .iter()
+        .find(|site| site.backedge as usize == backedge && super::loop_site_installation::site_parked(site))
+        .map_or(std::ptr::null(), std::ptr::from_ref)
+}
+
+/// Unparks each parked site no kernel holds (`install_loop_sites`): no kernel took its loop, so the
+/// tiers take it from the start.
+fn place_unkerneled_sites(records: &[LaneInstruction], loops: &[LoopSite], kernels: &[Box<LoopKernel>]) {
+    for site in loops {
+        let held = kernels.iter().any(|kernel| std::ptr::eq(kernel.parked.get(), site));
+        if !held && super::loop_site_installation::site_parked(site) {
+            super::loop_site_installation::unpark_loop_site(&records[site.header as usize], site);
+        }
+    }
 }
 
 /// `requicken` of a record holding a kernel (`kernel_at`): the record's own handler (which the kernel runs after

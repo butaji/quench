@@ -3,6 +3,7 @@
 use super::*;
 
 impl ProgramStore {
+    #[quench_macros::test_visible]
     #[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
     pub(in crate::vm) fn js_jit_field_cache_probes(
         &self,

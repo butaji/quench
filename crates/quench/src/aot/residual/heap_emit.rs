@@ -198,7 +198,7 @@ impl Emitter<'_, '_> {
         }
         let words = 1 + facts.env.get(self.index as usize).map_or(0, Vec::len);
         let bound = facts.bound(self.index);
-        let record = self.arena_object(words * super::heap::FIELD_BYTES);
+        let record = self.arena_object(words * super::heap::FIELD_BYTES, 1);
         let maker = match bound {
             true => {
                 let var = self.vars.get(self.b, Key::Environment);
@@ -462,6 +462,13 @@ impl Emitter<'_, '_> {
         if let Some(at) = self.line_field(instruction, slot.unwrap_or_default(), &kind, &result)? {
             return Ok(at);
         }
+        // A Static text's length is the constant the analysis folded (`ops::field`).
+        if let (Val::Text(_), Val::Int(length)) = (&kind, &result) {
+            if length.min == length.max {
+                let length = code::constant(self.b, ir::types::I32, length.min);
+                return Ok(FieldAt::Known(Some((length, Rep::Int32))));
+            }
+        }
         // An array's `length`: a growing array's record holds it; a fixed literal's is its count, Static. A field of
         // another object that holds a length it read is an ordinary field.
         // A union of growing arrays' length: the length word of the record it holds (`heap::field`).
@@ -471,8 +478,8 @@ impl Emitter<'_, '_> {
                 sealed::Held::Int32,
             )));
         }
-        if let (Val::Length(site), Val::Array(..)) = (&result, &kind) {
-            let site = *site;
+        if let (Val::Length(bound), Val::Array(..)) = (&result, &kind) {
+            let site = bound.site;
             if self.module.analysis.facts.grown(site).is_some() {
                 return Ok(FieldAt::Sealed(sealed::Place::word(
                     super::heap::GROWN_LENGTH,
@@ -725,7 +732,7 @@ impl Emitter<'_, '_> {
         // The object is the class of the copy that runs (`heap::construct`), whose origin's prototype holds its defaults.
         let bodies = &self.module.analysis.bodies;
         let body = bodies.callee(self.index, pc, class);
-        let object = self.allocate(pc, self.module.analysis.object_bytes(body));
+        let object = self.allocate(pc, self.module.analysis.object_bytes(body), self.tagged_words(body));
         self.tag(object, body);
         // The fields its prototype holds `null` for start as `null` (`heap::Facts::defaults`).
         let facts = &self.module.analysis.facts;
@@ -821,10 +828,8 @@ impl Emitter<'_, '_> {
         length: ir::Value,
     ) -> ir::Value {
         let pointer = self.module.pointer;
-        let record = self.allocate(
-            pc,
-            super::host::unwind::ERROR_WORDS * super::heap::FIELD_BYTES,
-        );
+        let words = super::host::unwind::ERROR_WORDS;
+        let record = self.allocate(pc, words * super::heap::FIELD_BYTES, words);
         let class = code::constant(self.b, pointer, class as i64);
         for (word, value) in [class, bytes, length].into_iter().enumerate() {
             quench_layers::engine::closed::field_write(

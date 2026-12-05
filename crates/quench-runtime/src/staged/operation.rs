@@ -1258,6 +1258,20 @@ impl<W, P> Operation<W, P> {
     }
 }
 
+/// A checked access of a local binding as its staged row makes it (`Operation::checked_local`): the
+/// steps of `LoadLocalChecked`, `StoreLocalChecked` and `InitializeLocal` a tier's fast row over the
+/// slot follows, with the row's own miss (the deleted marker) leaving to the interpreter's step.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CheckedLocal {
+    /// The read of an initialized binding: a slot holding the deleted marker misses (`read_initialized_local`).
+    Read,
+    /// The write of the first operand: a declaration's own store (`initializing`) whatever the slot holds,
+    /// else only over an initialized binding (`write_initialized_local`).
+    Write { initializing: bool },
+    /// The opening of the binding's temporal dead zone: the deleted marker written.
+    Open,
+}
+
 impl<W, P> Operation<W, P> {
     /// The operation under the edge fact `initialized` (`bytecode::Initialized`): a checked local row on its slot
     /// is the plain row (rule 1, fact elimination), so no tier re-tests the deleted marker the fact rules out.
@@ -1268,6 +1282,20 @@ impl<W, P> Operation<W, P> {
             Self::LoadLocalChecked { destination, slot, .. } if holds(slot) => Self::LoadLocalPlain { destination, slot },
             Self::StoreLocalChecked { source, slot, result, .. } if holds(slot) => Self::StoreLocalPlain { source, slot, result },
             other => other,
+        }
+    }
+
+    /// The checked local access this operation makes where a tier's fast row over the slot can make it
+    /// (`CheckedLocal`): a read into a register that is no numeric local target, a store that defines no
+    /// register beside the slot, or the opening of a dead zone. `None` for any other operation.
+    pub fn checked_local(&self) -> Option<CheckedLocal> {
+        match self {
+            Self::LoadLocalChecked { numeric: false, .. } => Some(CheckedLocal::Read),
+            Self::StoreLocalChecked { result: None, initializing, .. } => {
+                Some(CheckedLocal::Write { initializing: *initializing })
+            }
+            Self::InitializeLocal { .. } => Some(CheckedLocal::Open),
+            _ => None,
         }
     }
 

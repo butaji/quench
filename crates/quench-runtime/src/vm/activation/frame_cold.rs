@@ -67,7 +67,8 @@ impl FrameRecord {
     }
 
     /// The arguments it keeps for an `arguments` object or legacy reflection.
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn original_arguments(&self) -> &[Value] {
         &self.cold().original_arguments
     }

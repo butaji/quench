@@ -51,3 +51,8 @@ integral_keys.js 5|0|=node|aot
 loop_step.js 10|0|=node|aot
 loop_bound_reload.js 2|0|=node|aot
 clamp_truncate.js 2|0|=node|aot
+bound_identity.js 100000|0|bound_identity 6|aot
+pop_bound.js 1000|0|=node|aot
+global_undefined.js 1000|0|=node|aot
+text_length.js 1000|0|=node|aot
+path_bound.js 100|0|=node|aot

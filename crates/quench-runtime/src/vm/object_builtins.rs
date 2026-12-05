@@ -2,6 +2,7 @@ use super::native_rows::Holder;
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(super) fn object_define_properties(
         &mut self,
         p: &ResidualProgram,

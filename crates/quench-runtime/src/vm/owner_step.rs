@@ -2,9 +2,6 @@
 //! runs them (`VarOwner`) and the registers it addresses: made over a frame by the interpreter
 //! (`Vm::step`) and over the window of a lane's frameless activation by its body
 //! (`dispatch_fast::vm_steps::owner_step_in`), by this one definition (the catalog's `owned` column, `Op::owned_step`).
-#[cfg(test)]
-#[path = "owner_step_tests.rs"]
-mod tests;
 
 use super::*;
 use crate::bytecode::{InstructionField, NO_REALM_BINDING, OwnedStep, WideInstruction};
@@ -58,12 +55,11 @@ impl Vm {
         (declaration, cache): (u32, u16),
         pc: usize,
     ) -> Result<Value, JsError> {
-        let (atom, slot) = global_lexical_declaration(p, declaration);
-        let static_scopes = self.global_scope_names_resolve_statically(p, owner)
-            && !self.scope_names.declared(atom);
-        if static_scopes && let Some(value) = self.global_lexical_at(atom, slot.get()) {
+        let statics = self.global_scope_names_resolve_statically(p, owner);
+        if let Some(value) = self.global_lexical_declared(p, declaration, statics) {
             return Ok(value);
         }
+        let (atom, slot) = global_lexical_declaration(p, declaration);
         let value =
             self.at_binding_site(owner, pc, |vm| vm.load_name(p, owner, atom, Some(cache)))?;
         self.refresh_global_lexical_slot(slot, atom);
@@ -85,21 +81,57 @@ impl Vm {
         value: Value,
         pc: usize,
     ) -> Result<(), JsError> {
-        let (atom, slot) = global_lexical_declaration(p, declaration);
         if initializing {
+            let (atom, _) = global_lexical_declaration(p, declaration);
             self.initialize_global_lexical(atom, value);
             return Ok(());
         }
-        let static_scopes = self.global_scope_names_resolve_statically(p, owner)
-            && !self.scope_names.declared(atom);
-        if static_scopes && self.global_lexical_store_at(atom, slot.get(), value) {
+        let statics = self.global_scope_names_resolve_statically(p, owner);
+        if self.global_lexical_assign_declared(p, declaration, statics, value) {
             return Ok(());
         }
+        let (atom, slot) = global_lexical_declaration(p, declaration);
         self.at_binding_site(owner, pc, |vm| {
             vm.store_name(p, owner, atom, value, cache, initializing)
         })?;
         self.refresh_global_lexical_slot(slot, atom);
         Ok(())
+    }
+
+    /// The initialized binding `declaration` names, read through its realm index slot, where only that binding
+    /// can answer the name: `statics`, the running activation's names resolve statically to the global scope
+    /// (`names_resolve_globally`), and no scope declared the name dynamically. `None` leaves the read to the
+    /// by-name path: a temporal dead zone, a stale or unmapped index, a scope that may declare the name. The one
+    /// fast read of `LoadGlobalLexical`, which the interpreter's step and the lane's row both make.
+    #[inline]
+    pub fn global_lexical_declared(
+        &self,
+        p: &ResidualProgram,
+        declaration: u32,
+        statics: bool,
+    ) -> Option<Value> {
+        let (atom, slot) = global_lexical_declaration(p, declaration);
+        if !statics || self.scope_names.declared(atom) {
+            return None;
+        }
+        self.global_lexical_at(atom, slot.get())
+    }
+
+    /// The store of `value` to the initialized, mutable binding `declaration` names, under the guard of
+    /// `global_lexical_declared`; `false` leaves it to the by-name store (a dead zone, a const, a stale index,
+    /// a shadowing scope). The one fast write of a non-initializing `StoreGlobalLexical`.
+    #[inline]
+    pub fn global_lexical_assign_declared(
+        &mut self,
+        p: &ResidualProgram,
+        declaration: u32,
+        statics: bool,
+        value: Value,
+    ) -> bool {
+        let (atom, slot) = global_lexical_declaration(p, declaration);
+        statics
+            && !self.scope_names.declared(atom)
+            && self.global_lexical_store_at(atom, slot.get(), value)
     }
 
     /// Points a declaration's realm index slot at the active realm's binding of `atom`, or at none.
@@ -269,7 +301,7 @@ impl Vm {
                     .get(slot)
                     .is_some_and(|atom| function.declares_global_immutable(*atom))
             {
-                return Err(self.type_error(p, "assignment to constant binding".into()));
+                return Err(self.type_error(p, "Assignment to constant variable.".into()));
             }
             *self
                 .owner_binding_mut(p, owner, slot)

@@ -13,6 +13,7 @@ impl Vm {
         Some(self.heap.alloc_object(Self::empty_object(proto)))
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn object_assign(
         &mut self,
         p: &ResidualProgram,
@@ -40,6 +41,7 @@ impl Vm {
         })
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn object_from_entries(
         &mut self,
         p: &ResidualProgram,

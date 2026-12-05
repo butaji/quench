@@ -215,9 +215,6 @@ impl Vm {
     /// a generator's plain `yield`, or an async function's observation-free `await`
     /// (`stop_awaits_in_lane`). `None` leaves the instruction to the general loop.
     #[inline(always)]
-    // HAND-WRITTEN [Operation Return; dispatches per opcode or row]
-    // Why: dispatches the Return row by an Operation match to read the frame's return, awaits and yields by hand.
-    // Delete by: the staged Return row answers its completion; a row query on the decoded instruction replaces this match.
     pub(super) fn stop_outcome_in_lane(
         &mut self,
         p: &ResidualProgram,
@@ -228,10 +225,10 @@ impl Vm {
     ) -> Option<FrameOutcome> {
         let returned = match self.lane_completion.take_returned() {
             Some(value) => Some(value),
-            None => match crate::staged::Operation::<u64, ()>::of(instruction) {
-                Some(crate::staged::Operation::Return { source }) => Some(self.read(frame, source)),
-                _ => None,
-            },
+            None => crate::staged::meaning_facts::returned_register(
+                crate::staged::Operation::<u64, ()>::of(instruction).as_ref(),
+            )
+            .map(|source| self.read(frame, source)),
         };
         if let Some(value) = returned {
             self.frames[frame].pc = pc;

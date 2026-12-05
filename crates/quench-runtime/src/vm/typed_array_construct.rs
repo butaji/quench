@@ -56,6 +56,7 @@ impl Vm {
         Ok(())
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn construct_typed_array_native(
         &mut self,
         p: &ResidualProgram,
@@ -310,6 +311,7 @@ impl Vm {
         Ok(())
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn typed_array_proto(&self, kind: TypedArrayKind) -> Value {
         let native = kind.native();
         if let Some(prototype) = self

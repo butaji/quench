@@ -183,19 +183,13 @@ fn the_largest_supernode_comes_first() {
 }
 
 #[test]
-fn only_a_commutative_row_exchanges_its_operands_to_meet_the_feeds() {
+fn a_commutative_row_meets_the_feeds_with_either_operand_fed() {
     let add = Node::Number((ADD, PIN, PIN + 1, PIN + 2, true));
     let sub = Node::Number((SUB, PIN, PIN + 1, PIN + 2, true));
-    assert_eq!(oriented(add, Operand::B, &[Operand::B]), Some((add, false)));
-    assert_eq!(
-        oriented(add, Operand::A, &[Operand::B]),
-        Some((Node::Number((ADD, PIN, PIN + 2, PIN + 1, true)), true))
-    );
-    assert_eq!(oriented(sub, Operand::A, &[Operand::B]), None);
-    assert_eq!(
-        oriented(sub, Operand::A, &[Operand::A, Operand::B]),
-        Some((sub, false))
-    );
+    assert!(meets_feeds(add, Operand::B, &[Operand::B]));
+    assert!(meets_feeds(add, Operand::A, &[Operand::B]));
+    assert!(!meets_feeds(sub, Operand::A, &[Operand::B]));
+    assert!(meets_feeds(sub, Operand::A, &[Operand::A, Operand::B]));
 }
 
 fn planned(node: Node, holes: [u64; HOLES], exit: Option<u32>, target: Option<u32>) -> Planned {
@@ -209,35 +203,39 @@ fn skipped_stencil() -> &'static Stencil {
     skipped().stencil
 }
 
+/// A planned number row as `plan::numbers` makes it: the library's canonical row, its operand holes
+/// (given in the instruction's operand order) exchanged where the canonical row exchanged its operands.
+fn planned_number(code: numeric::library::Code, [dst, a, b]: [u64; 3], exit: u32) -> Planned {
+    let node = numeric::library::canonical(code);
+    let holes = if node.2 == code.2 { [dst, a, b] } else { [dst, b, a] };
+    planned(Node::Number(node), padded_holes(holes), Some(exit), None)
+}
+
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn a_tile_is_one_stencil_that_exits_at_its_first_pc_with_the_rows_own_holes() {
     let (between, a, c, d) = (PIN, PIN + 1, PIN + 2, PIN + 3);
-    let first = planned(
-        Node::Number((MUL, between, a, numeric::library::IMM, true)),
-        padded_holes([10, 11, 12]),
-        Some(40),
-        None,
-    );
-    let second = planned(
-        Node::Number((ADD, d, c, between, true)),
-        padded_holes([20, 21, 22]),
-        Some(41),
-        None,
-    );
+    let imm = numeric::library::IMM;
+    // `between = a * imm`, then `d = c + between`: both canonical rows put the lower place first.
+    let first = planned_number((MUL, between, a, imm, true), [10, 11, 12], 40);
+    let second = planned_number((ADD, d, c, between, true), [20, 21, 22], 41);
+    assert!(matches!(first.node, Some(Node::Number((MUL, _, x, _, _))) if x == imm));
+    assert!(matches!(second.node, Some(Node::Number((ADD, _, x, _, _))) if x == between));
     let supernode = &supernodes::SUPERNODES[0];
-    let tile = fuse(40, &first, &second, Operand::B, supernode)
-        .expect("a stencil for MUL then ADD over pins");
-    assert!(tile.node.is_none() && tile.exits == [Exit::Spilling(40)] && tile.branch.is_none());
-    assert_eq!(
-        &tile.holes[..3],
-        &[20, 21, 12],
-        "role 2 is the first row's immediate; the others are the second row's"
-    );
+    for fed in [Operand::A, Operand::B] {
+        let tile = fuse(40, &first, &second, fed, supernode)
+            .expect("a stencil for MUL then ADD over pins");
+        assert!(tile.node.is_none() && tile.exits == [Exit::Spilling(40)] && tile.branch.is_none());
+        assert_eq!(
+            &tile.holes[..3],
+            &[20, 12, 21],
+            "role 1 is the first row's immediate; the others are the second row's, `c`'s hole kept"
+        );
+    }
 }
 
 #[test]
-fn the_hole_of_an_exchanged_operand_goes_with_it() {
+fn each_role_takes_the_first_rows_hole_where_it_reads_through_it() {
     let first = planned(
         Node::Number((MUL, PIN, PIN + 1, PIN + 2, true)),
         padded_holes([10, 11, 12]),
@@ -250,6 +248,6 @@ fn the_hole_of_an_exchanged_operand_goes_with_it() {
         Some(41),
         None,
     );
-    assert_eq!(joined(&first, &second, true, 0)[..3], [20, 22, 21]);
-    assert_eq!(joined(&first, &second, false, 1 << 2)[..3], [20, 21, 12]);
+    assert_eq!(joined(&first, &second, 0)[..3], [20, 21, 22]);
+    assert_eq!(joined(&first, &second, 1 << 2)[..3], [20, 21, 12]);
 }

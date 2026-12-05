@@ -9,8 +9,7 @@ use super::super::lane_unit::InlinedCall;
 use super::super::region_facts::{StableFacts, flat_table};
 use super::super::tier_policy::Tiers;
 use super::super::{
-    Crossing, DumpSite, ElementViews, LaneHelpers, LoopRegion, NativeFieldLoad, Observation,
-    dump_native_bytes, native_dump_directory,
+    Crossing, ElementViews, LaneHelpers, LoopRegion, NativeFieldLoad, Observation,
 };
 use super::loop_shapes::{loop_shapes, stored_after_reads};
 use super::{
@@ -200,15 +199,8 @@ pub(super) fn fast_pending(
         observation,
         body,
         calls,
-        (function, registers, invalidation),
+        (registers, invalidation),
     )))
-}
-
-/// Dumps a BaseJIT body's code where native dumps are on.
-fn dump_b_jit_code(header: u32, code: &[u8]) {
-    if let Some(directory) = native_dump_directory() {
-        dump_native_bytes(directory, DumpSite::Loop { header }, code, None, "");
-    }
 }
 
 /// The calls a BaseJIT body owns: its frames and records, and the callees the region holds by identity
@@ -236,14 +228,15 @@ fn b_jit_calls(
     }
 }
 
-/// A BaseJIT body's code as a lowering already done: BaseJIT lowers on the loop's own thread, so
-/// there is no lowering to wait for.
-fn ready_lowering(code: Vec<u8>) -> OffThread<Option<LoopLowered>> {
+/// A BaseJIT body's code and row table as a lowering already done: BaseJIT lowers on the loop's own
+/// thread, so there is no lowering to wait for.
+fn ready_lowering(code: Vec<u8>, rows: String) -> OffThread<Option<LoopLowered>> {
     OffThread::ready(Some(LoopLowered {
         plan: 0,
         stable: StableFacts::default(),
         roots: Default::default(),
         clif: None,
+        rows,
         code: Ok(code),
     }))
 }
@@ -254,16 +247,15 @@ fn b_jit_pending(
     observation: &Observation<'_>,
     body: Body,
     calls: RegionCalls,
-    (function, registers, invalidation): (u32, u16, Invalidation),
+    (registers, invalidation): (u16, Invalidation),
 ) -> PendingOsrRegion {
-    dump_b_jit_code(region.header, &body.code);
     let Body {
         frames, records, ..
     } = body;
     let calls = b_jit_calls(region, calls, frames, records, registers, invalidation);
     let bare = body.bare;
     PendingOsrRegion {
-        code: ready_lowering(body.code),
+        code: ready_lowering(body.code, body.rows),
         watch: Rc::new(PublishedCode::new(())),
         header: region.header,
         crossing: if bare { Crossing::Bare } else { Crossing::Lean },
@@ -285,6 +277,5 @@ fn b_jit_pending(
         call_frame: (registers, calls.invalidation.clone()),
         calls: Some(calls),
         directs: Vec::new(),
-        function,
     }
 }

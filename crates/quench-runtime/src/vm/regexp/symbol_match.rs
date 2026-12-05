@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn regexp_symbol_search(
         &mut self,
         p: &ResidualProgram,
@@ -65,6 +66,7 @@ impl Vm {
         self.get_property(p, result, atom)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn regexp_symbol_match_all(
         &mut self,
         p: &ResidualProgram,
@@ -188,6 +190,7 @@ impl Vm {
         Ok(matches!(self.heap.get(value), Some(Cell::RegExp { .. })))
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn regexp_symbol_match(
         &mut self,
         p: &ResidualProgram,

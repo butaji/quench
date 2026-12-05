@@ -97,6 +97,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn define_own_property_record(
         &mut self,
         p: &ResidualProgram,

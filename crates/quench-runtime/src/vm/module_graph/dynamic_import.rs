@@ -473,6 +473,7 @@ impl Vm {
             });
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn advance_dynamic_import_jobs(
         &mut self,
         p: &ResidualProgram,

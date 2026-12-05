@@ -7,9 +7,6 @@ use super::*;
 pub(crate) struct ObservedRead {
     pub(crate) pc: usize,
     pub(crate) ty: Type,
-    /// The typed array kind the interpreter's element record at `pc` was switched to (`requicken_typed`):
-    /// the access proves its view for that kind alone (`Observed::kind_at`). A write's entry types nothing (`Type::ANY`).
-    pub(crate) kind: Option<quench_runtime::tier_surface::TypedArrayKind>,
 }
 
 /// The element reads an entry observed to yield Numbers or int32s (sorted by PC).

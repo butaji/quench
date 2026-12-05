@@ -298,8 +298,9 @@ impl CallOut {
     }
 
     /// Whether the step is an activation variable's (`Protocol::Owned`: a local, a `var` binding or a TDZ of the
-    /// running activation), resolves or deletes a name in its scope, or makes a closure over its environment at
-    /// its binding site: the owner of the running activation makes it, as `names_activation` steps are.
+    /// running activation), resolves or deletes a name through its scope (`ResolveName`, `DeleteName`: a `with`
+    /// object or a direct eval's binding of a resumed generator's window), or makes a closure over its environment
+    /// at its binding site: the owner of the running activation makes it, as `names_activation` steps are.
     #[cfg(not(stencil_build))]
     fn owns_activation_variable(self) -> bool {
         use super::protocol_literals::LiteralStep;

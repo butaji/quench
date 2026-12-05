@@ -340,6 +340,7 @@ impl RootTable {
 }
 
 impl Heap {
+    #[quench_macros::test_visible]
     pub(crate) fn root_value(&self, root: RootId) -> Option<Value> {
         self.roots.get(root)
     }

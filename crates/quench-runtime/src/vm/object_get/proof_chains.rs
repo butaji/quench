@@ -414,6 +414,7 @@ impl Vm {
 
     /// `chain_cell` of the whole chain from `prototype` to its end; `None` past `u8::MAX`
     /// links or where a link is no object.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn chain_cell_to_end(
         &mut self,
         prototype: Value,

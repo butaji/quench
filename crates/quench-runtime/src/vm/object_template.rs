@@ -28,6 +28,7 @@ use crate::value::Value;
 use smallvec::SmallVec;
 
 /// The handle a capture returns: the template's index in `Vm::object_templates`.
+#[quench_macros::test_visible]
 pub(crate) type ObjectTemplateId = u32;
 
 /// The graph objects a copy makes without a heap allocation of its own bookkeeping.
@@ -91,6 +92,7 @@ impl Vm {
     /// extensible record or an empty array, or a guarded layout or probe is not one a
     /// shape alone describes. `parameters` names own data properties of `template` that
     /// each copy takes from its arguments; the two constructions may hold anything there.
+    #[quench_macros::test_visible]
     pub(crate) fn capture_object_template(
         &mut self,
         template: Value,
@@ -201,6 +203,7 @@ impl Vm {
     /// A copy of template `id`'s graph with `arguments` in its parameters, or `None` when a
     /// read of its construction no longer holds or the arguments are not one per parameter;
     /// the caller then constructs.
+    #[quench_macros::test_visible]
     pub(crate) fn instantiate_object_template(
         &mut self,
         id: ObjectTemplateId,

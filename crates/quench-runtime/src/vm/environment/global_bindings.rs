@@ -191,7 +191,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.load_global_lexical_binding(p, atom)?;
         if self.realm.immutable_global_lexical_bindings.contains(&atom) {
-            return Err(self.type_error(p, "assignment to constant binding".into()));
+            return Err(self.type_error(p, "Assignment to constant variable.".into()));
         }
         self.bind_global_lexical(atom, value);
         Ok(())
@@ -244,8 +244,20 @@ impl Vm {
         owner: VarOwner,
     ) -> bool {
         let view = self.owner_view(owner);
-        self.programs.names_are_global(view.program())
-            && p.function_get(view.function() as usize)
+        self.names_resolve_globally(p, view.program(), view.function())
+    }
+
+    /// `global_scope_names_resolve_statically` of function `function` of program `program`, `p`'s code: the
+    /// answer a tier reads for its own running activation, whose owner it does not make (`dispatch_fast`'s lane).
+    #[inline]
+    pub fn names_resolve_globally(
+        &self,
+        p: &ResidualProgram,
+        program: super::super::ProgramId,
+        function: u32,
+    ) -> bool {
+        self.programs.names_are_global(program)
+            && p.function_get(function as usize)
                 .is_some_and(|function| function.names_resolve_statically(p))
     }
 

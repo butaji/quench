@@ -50,7 +50,6 @@ pub(crate) struct PendingOsrRegion {
     pub directs: Vec<Box<[DirectCallee]>>,
     /// The caller's registers and invalidation word, which a Cranelift region's `CallCode` takes.
     pub call_frame: (u16, Invalidation),
-    pub function: u32,
 }
 
 /// What a loop region's lowering and code generation came to: the plan it took (an index of
@@ -61,13 +60,14 @@ pub(crate) struct LoopLowered {
     stable: StableFacts,
     roots: quench_runtime::folded_roots::FoldedRoots,
     clif: Option<String>,
+    /// The row table of the code (`link::row_map`), empty unless dumping.
+    rows: String,
     code: Result<Vec<u8>, NativeCompileRejection>,
 }
 
 /// What a loop region's lowering takes from the VM to fold Stable facts under its code's
 /// dependencies (`Division::Online`): the names method caches hold and the running program's constants.
 pub(crate) struct OsrOnline {
-    pub(crate) atoms: quench_runtime::vm::method_cache::AtomBits,
     pub(crate) constants: Vec<quench_runtime::value::Value>,
 }
 
@@ -328,6 +328,7 @@ impl PendingOsrRegion {
             stable,
             roots,
             clif,
+            rows,
             code,
         } = lowered;
         let (mut facts, programs) = vm.fact_watch();
@@ -338,7 +339,7 @@ impl PendingOsrRegion {
         else {
             return Ok(OsrCompile::Stale);
         };
-        match publish_lowered(*self, code, calls, clif) {
+        match publish_lowered(*self, code, calls, (clif, rows)) {
             Some(region) => Ok(OsrCompile::Done(region)),
             None => Ok(OsrCompile::Failed),
         }
@@ -383,13 +384,13 @@ fn lowered_calls(
     .then_some(calls)
 }
 
-/// Publishes a lowered region's code as the compiled region the next look enters, with its CLIF dump
-/// where dumps are on. `None` where the code cannot be published.
+/// Publishes a lowered region's code as the compiled region the next look enters, with its CLIF text and
+/// row table dumped where dumps are on. `None` where the code cannot be published.
 fn publish_lowered(
     pending: PendingOsrRegion,
     code: Vec<u8>,
     calls: CallCode,
-    clif: Option<String>,
+    (clif, rows): (Option<String>, String),
 ) -> Option<CompiledOsrRegion> {
     let PendingOsrRegion {
         header,
@@ -400,8 +401,14 @@ fn publish_lowered(
     } = pending;
     let (memory, entry) = publish_body(&code)?;
     super::entry_cell::reserve_lane_scratch(calls.window());
-    if let (Some(directory), Some(clif)) = (native_dump_directory(), clif) {
-        dump_native_code(directory, DumpSite::Loop { header }, &memory, &clif);
+    if let Some(directory) = native_dump_directory() {
+        dump_native_code(
+            directory,
+            DumpSite::Loop { header },
+            &memory,
+            clif.as_deref().unwrap_or(""),
+            &rows,
+        );
     }
     Some(CompiledOsrRegion {
         code: memory,

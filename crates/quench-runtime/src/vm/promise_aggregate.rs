@@ -28,6 +28,7 @@ impl Vm {
         Ok(result)
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn aggregate_error(
         &mut self,
         p: &ResidualProgram,

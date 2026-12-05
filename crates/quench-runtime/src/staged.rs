@@ -56,6 +56,12 @@ pub mod typed_array_catalog;
 pub(crate) mod typed_array_catalog;
 /// The value encoding (tags, handle bits, narrow layout), shared with the stencils.
 pub mod value_encoding;
+/// The narrow decode's upper-word table, exported by name (`value_encoding::NARROW_UPPER_WORDS_SYMBOL`): an AOT
+/// executable's base bodies decode narrow values through it. It is defined here, not in `value_encoding.rs`, because
+/// the stencil crate and the engine's layout tests mount that file, and a `#[no_mangle]` static is defined once per
+/// link (the engine's library test links this crate beside its mount).
+#[unsafe(no_mangle)]
+pub static QUENCH_NARROW_UPPER_WORDS: [u64; value_encoding::NARROW_LOOKUP_CODES] = value_encoding::NARROW_UPPER_WORDS;
 /// The b-jit's shared words, as the stencils take them.
 pub(crate) use quench_bjit::shared_words;
 #[cfg_attr(not(feature = "jit"), allow(dead_code))] // a specializer's composition
@@ -89,7 +95,7 @@ mod operation;
 pub mod protocol_owned;
 pub(crate) mod protocol_wasm;
 mod spread;
-pub use operation::Operation;
+pub use operation::{CheckedLocal, Operation};
 pub mod c_twins;
 pub use c_twins::{CKernel, CTwin};
 pub use operation::kind as op_kind;
@@ -119,6 +125,8 @@ pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
 pub use global::{GlobalBinding, GlobalFrame, lexical_read};
 pub use names::Protocol;
+#[cfg(not(stencil_build))]
+pub use names::{GlobalLexicalAccess, global_lexical_access};
 #[allow(unused_imports)]
 pub use numeric::{Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow};
 pub use spread::Passing;

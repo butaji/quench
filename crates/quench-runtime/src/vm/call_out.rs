@@ -46,6 +46,7 @@ pub mod counts {
         counter.with(|count| count.set(count.get() + 1));
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn take(counter: &'static std::thread::LocalKey<Cell<usize>>) -> usize {
         counter.with(|count| count.replace(0))
     }
@@ -520,7 +521,7 @@ impl Vm {
         initialize: bool,
     ) -> Result<(), JsError> {
         if function.declares_global_immutable(atom) && !initialize {
-            return Err(self.type_error(p, "assignment to constant binding".into()));
+            return Err(self.type_error(p, "Assignment to constant variable.".into()));
         }
         Ok(())
     }

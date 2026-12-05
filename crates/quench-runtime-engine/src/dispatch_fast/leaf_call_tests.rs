@@ -20,7 +20,7 @@ const LEAF_ENTRY_SOURCE: &str = r#"
       function args(x) { return arguments.length; }
       class P { #v = 1; read() { return this.#v; } }
       var p = new P(), readP = P.prototype.read;
-      for (var i = 0; i < 2; i++) { plain(i); branch(i); bump(); method.call({ n: 1 }, i); setter.call({ n: 1 }, i); readsGlobal(i); picks({ a: 1, b: 2 }, i); calls(i); loops(i); args(i); p.read(); }
+      for (var i = 0; i < 2; i++) { plain(i); branch(i); bump(); method.call({ n: 1 }, i); setter.call({ n: 1 }, i); readsGlobal(i); picks({ a: 1, b: 2 }, i); calls(i); make(Pt, i); loops(i); args(i); p.read(); }
 "#;
 
 #[test]

@@ -469,6 +469,7 @@ impl DeclaredTypes {
 
     /// The receiver layout (`DeclaredLayout`) of the base class starting at `class_start`, when
     /// the program declares one.
+    #[quench_macros::test_visible]
     pub(crate) fn declared_layout(&self, class_start: u32) -> Option<&[Box<str>]> {
         self.layouts
             .iter()

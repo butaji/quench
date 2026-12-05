@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+mod leaves;
 pub(crate) mod module;
 use module::define_code;
 pub use module::{
@@ -104,7 +105,7 @@ pub fn emit_native_module_for(
 /// (`jit_backend::code_sites`), which an image's unwinder reads.
 pub fn emit_native_module_with_sites(
     module_name: &str,
-    functions: Vec<NativeFunction>,
+    mut functions: Vec<NativeFunction>,
     mut data: Vec<NativeData>,
     target: &quench_runtime::vm::jit_backend::NativeTarget,
     sites: Option<usize>,
@@ -117,6 +118,7 @@ pub fn emit_native_module_with_sites(
     )
     .map_err(|error| error.to_string())?;
     let mut module = ObjectModule::new(builder);
+    leaves::inline_leaves(&mut functions, &*isa)?;
     let symbols = declare_native_functions(&mut module, &functions)?;
     let data_symbols = declare_native_data(&mut module, &data)?;
     let mut code_sites = Vec::new();

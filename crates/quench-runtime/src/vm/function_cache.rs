@@ -13,6 +13,7 @@ impl Vm {
             .filter_map(|handle| self.heap.weak_value(*handle))
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn cached_functions_in_environment(
         &self,
         program: ProgramId,
@@ -58,6 +59,7 @@ impl Vm {
 
     /// Drops the cache's handles a collection freed, before their slots are reused. A minor
     /// collection frees only young cells, so it visits only the entries that hold one.
+    #[quench_macros::test_visible]
     pub(super) fn prune_function_values(&mut self, full: bool) {
         let heap = &self.heap;
         let FunctionValues { entries, young } = &mut self.function_values;
@@ -94,6 +96,7 @@ pub(super) type Handles = smallvec::SmallVec<[WeakHandle; 1]>;
 
 /// The closures each top-level function made, by weak handle, and the keys whose closures
 /// may still be young: a minor collection prunes only those.
+#[quench_macros::test_visible]
 #[derive(Default)]
 pub(super) struct FunctionValues {
     entries: FxHashMap<(ProgramId, u32), Handles>,

@@ -5,6 +5,7 @@ use super::*;
 impl ProgramStore {
     /// Attach the module's canonical type facts; a code identity cannot acquire
     /// a different signature authority after functions have been registered.
+    #[quench_macros::test_visible]
     pub(crate) fn attach_wasm_signatures(
         &mut self,
         id: ProgramId,

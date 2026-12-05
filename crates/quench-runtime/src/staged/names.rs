@@ -165,6 +165,41 @@ impl<W, P> Operation<W, P> {
 }
 
 #[cfg(not(stencil_build))]
+/// A record's access of a script-top-level lexical by its declaration index (`LoadGlobalLexical`,
+/// `StoreGlobalLexical`): the declaration, and whether the access stores, an initialization
+/// (the declaration's own, which ends the binding's dead zone) where `initialize`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct GlobalLexicalAccess {
+    pub declaration: u32,
+    pub store: bool,
+    pub initialize: bool,
+}
+
+#[cfg(not(stencil_build))]
+/// The global lexical access `instruction` makes, read off its staged row; `None` for any other
+/// record. A tier resolves the declaration to its binding once, where it compiles
+/// (`Function::global_lexical_declaration` of the program's root).
+pub fn global_lexical_access(instruction: WideInstruction) -> Option<GlobalLexicalAccess> {
+    match decode::<(), ()>(instruction)? {
+        Operation::GlobalLexicalLoad { declaration, .. } => Some(GlobalLexicalAccess {
+            declaration,
+            store: false,
+            initialize: false,
+        }),
+        Operation::GlobalLexicalStore {
+            declaration,
+            initialize,
+            ..
+        } => Some(GlobalLexicalAccess {
+            declaration,
+            store: true,
+            initialize,
+        }),
+        _ => None,
+    }
+}
+
+#[cfg(not(stencil_build))]
 /// The iteration and spread steps of `decode`, with the registers `Vm::call_out` reads.
 #[inline(always)]
 fn decode_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
@@ -335,12 +370,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             site,
         } => {
             if const { super::op_kind::admits(KIND, &[super::op_kind::GLOBAL_LEXICAL_LOAD]) } {
-                calling(
-                    stage,
-                    frame,
-                    CallOut::GlobalLexicalLoad { declaration, site },
-                    Some(destination),
-                )
+                global_lexical_load(stage, frame, destination, (declaration, site))
             } else {
                 unreachable!()
             }
@@ -352,17 +382,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             initialize,
         } => {
             if const { super::op_kind::admits(KIND, &[super::op_kind::GLOBAL_LEXICAL_STORE]) } {
-                calling(
-                    stage,
-                    frame,
-                    CallOut::GlobalLexicalStore {
-                        source,
-                        declaration,
-                        site,
-                        initialize,
-                    },
-                    None,
-                )
+                global_lexical_store(stage, frame, source, (declaration, site, initialize))
             } else {
                 unreachable!()
             }
@@ -684,6 +704,53 @@ fn global_write<S: NumericStage, F: NumericFrame<S>>(
             None,
         ),
     }
+}
+
+/// `GlobalLexicalLoad`: the initialized binding the declaration names, where the frame proves only it
+/// answers the name (`GlobalFrame::global_lexical_declared`); else the VM's read, which raises in a
+/// dead zone and searches a scope that may shadow the name.
+#[inline]
+fn global_lexical_load<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    (declaration, site): (u32, u16),
+) -> Step<S::Word, F::Control> {
+    match frame.global_lexical_declared(stage, declaration) {
+        read @ Some(_) => defined(stage, frame, destination, read),
+        None => calling(
+            stage,
+            frame,
+            CallOut::GlobalLexicalLoad { declaration, site },
+            Some(destination),
+        ),
+    }
+}
+
+/// `GlobalLexicalStore`: an assignment of an initialized, mutable binding written by the frame under the
+/// load's proof (`GlobalFrame::global_lexical_assign`); a declaration's initialization, which ends the
+/// dead zone, and every other store are the VM's, which make its errors.
+#[inline]
+fn global_lexical_store<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    source: Register,
+    (declaration, site, initialize): (u32, u16, bool),
+) -> Step<S::Word, F::Control> {
+    if !initialize && let Some(value) = frame.global_lexical_assign(stage, declaration, source) {
+        return Step::Value(value);
+    }
+    calling(
+        stage,
+        frame,
+        CallOut::GlobalLexicalStore {
+            source,
+            declaration,
+            site,
+            initialize,
+        },
+        None,
+    )
 }
 
 /// The global-name read, by what the frame's binding time leaves known of it.

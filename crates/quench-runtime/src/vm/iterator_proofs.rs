@@ -7,6 +7,7 @@ use super::*;
 
 impl Vm {
     /// Whether `iterator_absence_proof` proves that `proto`'s chain lacks `key`.
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(super) fn iterator_absence_proved(&self, proto: Value, key: PropertyKey) -> bool {
         let Some(atom) = key.key32() else {

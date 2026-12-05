@@ -21,31 +21,6 @@ pub(super) fn read_number_operands<const OP: u32>(
     }
 }
 
-/// The index a proved element record (`specialize_proved_arrays`) reads at: a non-negative
-/// integer key, as `Vm::direct_dense_element` takes one.
-#[cfg(all(test, feature = "bench-primitives"))]
-#[inline(always)]
-pub(crate) fn proof_index(key: Value) -> Option<usize> {
-    usize::try_from(key.as_int()?).ok()
-}
-
-/// A `Binary` record's value where it runs no guest code: Number arithmetic and
-/// relations, then identity equality, an ordinary `instanceof` and an `in` whose key
-/// and receiver (`Vm::plain_in`) need no guest code.
-///
-/// # Safety
-/// `cx` is the running lane's context and `r` its registers.
-#[inline(always)]
-pub(super) unsafe fn binary_value(
-    cx: *mut LaneContext,
-    r: Registers,
-    i: &LaneInstruction,
-) -> Option<Value> {
-    let left = operand_value_in_lane(cx, r, i.b)?;
-    let right = operand_value_in_lane(cx, r, i.c)?;
-    unsafe { binary_values(cx, i.imm(), left, right) }
-}
-
 /// The value of `left operator right` where it runs no guest code (the pure part of a returning
 /// `Binary`, which the lane frame answers a row's `Binary` or `Equality` call-out with).
 ///

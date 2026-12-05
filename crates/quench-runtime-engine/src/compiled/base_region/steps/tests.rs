@@ -51,15 +51,17 @@ fn every_opcode_is_lowered() {
     assert!(counts[1] > 0 && counts[0] > 0);
 }
 
-/// Under `LaneHelpers::Ahead` (an AOT body) an instruction no row takes leaves, as a JIT body's does.
+/// Under `LaneHelpers::Ahead` (an AOT body) every helper is named by symbol, so every opcode lowers
+/// as it does under the process's helper table.
 #[test]
-fn under_ahead_every_opcode_without_a_row_leaves() {
+fn under_ahead_every_opcode_lowers_as_under_the_process_helpers() {
+    let process = crate::compiled::process_lane_helpers();
     let program = empty_program();
     for index in 0..Op::COUNT {
         let op = Op::from_index(index).expect("an opcode");
         assert_eq!(
             lowering(instruction(op), known(&program), LaneHelpers::Ahead),
-            Step::Leave,
+            lowering(instruction(op), known(&program), process),
             "{op:?}"
         );
     }
@@ -262,25 +264,26 @@ fn a_one_element_append_has_a_fast_row_and_a_spread_the_helper_alone() {
     assert!(matches!(row.a, Some(Source::Register(2))) && row.base == Some(1) && row.dst.is_none());
 }
 
-/// An empty object and a zero-length array are the fast arms of their helper steps, whose destination is the row's
-/// only hole; a literal array of elements is the helper alone.
+/// An empty object is the allocation step, which lowering tries before any other (`allocates_object`); an array,
+/// empty or a literal of elements, is no fixed-shape object and has no fast arm, so it is the helper step alone,
+/// whose destination is the row's only hole.
 #[test]
-fn an_empty_allocation_has_a_fast_row_and_a_literal_the_helper_alone() {
+fn an_empty_object_is_the_allocation_step_and_an_array_the_helper_step() {
     let process = crate::compiled::process_lane_helpers();
     let program = empty_program();
     let lower = |instruction| lowering(instruction, known(&program), process);
     assert_eq!(
         lower(WideInstruction::new(Op::MakeObject, 1, 0, 0, 0)),
-        Step::Fast(Heap::EmptyObject)
+        Step::Allocate
     );
-    assert_eq!(
-        lower(WideInstruction::new(Op::MakeArray, 1, 0, 0, 0)),
-        Step::Fast(Heap::EmptyArray)
-    );
-    assert_eq!(
-        lower(WideInstruction::new(Op::MakeArray, 1, 0, 0, 2)),
-        Step::Helper
-    );
+    for array in [
+        WideInstruction::new(Op::MakeArray, 1, 0, 0, 0),
+        WideInstruction::new(Op::MakeArray, 1, 0, 0, 2),
+    ] {
+        assert_eq!(lower(array), Step::Helper);
+        let row = decode_step(0, array, known(&program), (process, false));
+        assert!(row.dst == Some(1) && row.a.is_none() && row.b.is_none());
+    }
     let row = decode_step(
         0,
         WideInstruction::new(Op::MakeObject, 1, 0, 0, 0),

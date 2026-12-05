@@ -39,8 +39,9 @@ fn a_math_member_replaced_in_a_hot_loop_is_the_one_the_next_calls_run() {
             osr_run(
                 "function run(n) {
            var s = 0;
+           var repl = function (x) { return 1000; };
            for (var i = 0; i < n; i++) {
-             if (i === 150000) Math.floor = function (x) { return 1000; };
+             if (i === 150000) Math.floor = repl;
              s = (s + Math.floor(i & 1023)) | 0;
            }
            return s;

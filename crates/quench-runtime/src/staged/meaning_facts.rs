@@ -232,3 +232,16 @@ pub fn value_step(operation: Operation<(), ()>) -> ValueStep {
         _ => ValueStep::Other,
     }
 }
+
+/// Whether the decoded `operation` is a `super(...)` call (`SuperCall`).
+pub fn is_super_call_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    matches!(operation, Some(Operation::SuperCall { .. }))
+}
+
+/// The register a decoded `Return` returns, where `operation` is one.
+pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(Operation::Return { source }) => Some(*source),
+        _ => None,
+    }
+}

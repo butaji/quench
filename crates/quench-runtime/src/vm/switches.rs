@@ -93,18 +93,6 @@ pub fn clif_census_sample() -> bool {
     *ON.get_or_init(|| std::env::var("QUENCH_CLIF_CENSUS").is_ok_and(|value| value == "sample"))
 }
 
-/// `QUENCH_GROWTH_ALLOCATOR`: the allocator the growth primitive benchmark routes through,
-/// `Some(true)` for `quench`, `Some(false)` for `system`, `None` where it names neither (the
-/// benchmark then refuses to run).
-#[cfg(all(test, feature = "bench-primitives", feature = "bench-alloc-routes"))]
-pub(crate) fn growth_allocator() -> Option<bool> {
-    match std::env::var("QUENCH_GROWTH_ALLOCATOR").as_deref() {
-        Ok("quench") => Some(true),
-        Ok("system") => Some(false),
-        _ => None,
-    }
-}
-
 /// `QUENCH_MEMORY_PAGE_SIZE`: the page size a memory snapshot reports its slabs in, where set
 /// to a power of two.
 #[cfg(feature = "profile-memory")]

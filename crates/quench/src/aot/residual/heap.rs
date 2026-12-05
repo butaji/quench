@@ -80,8 +80,13 @@ pub(super) struct Facts {
 pub(super) const GROWN_LENGTH: usize = 0;
 /// The word that holds the address of its values.
 pub(super) const GROWN_VALUES: usize = 1;
+/// The word that holds its values' capacity.
+pub(super) const GROWN_CAPACITY: usize = 2;
 /// The words of its record: its length, its values' address, their capacity.
 pub(super) const GROWN_WORDS: usize = 3;
+/// The values a grown array's record holds past its words from its construction, its first capacity: a growing
+/// array's values move out only past them (`arena::quench_array_push`), as the C analogue's first block holds four.
+pub(super) const INLINE_VALUES: usize = 4;
 
 impl Facts {
     /// The facts of a program of `functions` functions and `classes` classes (`Bodies::classes`), before any store.
@@ -453,6 +458,7 @@ pub(super) fn store_capture(
         return Err("a capture store of a union's method".into());
     }
     if let Some(home) = capture_home(cx, instruction) {
+        super::kinds::unbind(state, home);
         state[home] = value.clone();
     }
     let scopes = scopes(cx.facts, cx.function, instruction.capture_depth());
@@ -469,20 +475,30 @@ fn forget_captures(cx: &Context<'_>, state: &mut [Val]) {
     let start =
         cx.registers + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals);
     let end = field_homes(cx);
-    for home in state.iter_mut().take(end).skip(start) {
-        *home = Val::Top;
+    for home in start..end.min(state.len()) {
+        super::kinds::unbind(state, home);
+        state[home] = Val::Top;
     }
 }
 
 /// A call or construction leaves this activation: what it wrote of `this` is published first (`publish`), as the
 /// callee may read it, and what it knew of its captures and `this`'s fields is what the heap holds after it.
 pub(super) fn called_out(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts) {
+    // A call may pop any array a `pop` shrinks (`Facts::popped`): no bound of one holds past it.
+    for kind in state.iter_mut() {
+        let holder = match kind {
+            Val::Below(bound, _) | Val::Length(bound) if facts.popped.contains(&bound.site) => bound.holder,
+            _ => continue,
+        };
+        super::kinds::unbind(std::slice::from_mut(kind), usize::from(holder));
+    }
     publish(cx, state, facts);
     forget_captures(cx, state);
     let Some(class) = this_class(cx) else {
         return;
     };
     for (at, atom) in cx.bodies.this_fields(cx.function).iter().enumerate() {
+        super::kinds::unbind(state, field_homes(cx) + 2 * at);
         if let Some(home) = state.get_mut(field_homes(cx) + 2 * at) {
             *home = facts
                 .field(class, *atom)
@@ -798,6 +814,8 @@ pub(super) fn store_field(
     let atom = instruction.atom_index();
     if !matches!(value, Val::Method(_)) {
         if let Some(home) = this_home(cx, atom) {
+            // The store ends the bounds that held to the field's last value.
+            super::kinds::unbind(state, home);
             // A store through `this` is the field's value from here on, published where another can read it.
             if this_atom(instruction).is_some() {
                 state[home] = value;
@@ -905,7 +923,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         },
         // An array literal's length, and its `push`, a Static method of the array.
         Val::Array(function, pc) => match cx.program.atoms.get(atom as usize) {
-            Some("length") => Ok(Val::Length((*function, *pc))),
+            Some("length") => Ok(Val::Length(super::kinds::Bound { site: (*function, *pc), holder: super::kinds::UNHELD })),
             Some("push") => Ok(Val::Push((*function, *pc))),
             Some("pop") => Ok(Val::Pop((*function, *pc))),
             Some("join") => Ok(Val::Join((*function, *pc))),
@@ -957,7 +975,7 @@ pub(super) fn define_element(
 /// comparison bounded below its length), so the store replaces a present element and never adds one.
 pub(super) fn store_element(
     cx: &Context<'_>,
-    state: &[Val],
+    (pc, state): (usize, &[Val]),
     rels: &LeTable,
     instruction: WideInstruction,
     facts: &mut Facts,
@@ -973,6 +991,7 @@ pub(super) fn store_element(
         Val::Unset => return Ok(()),
         other => return Err(format!("an element store into {other:?}")),
     };
+    let array = super::kinds::Bound { site, holder: super::ops::holder(cx, pc, instruction.register_b()) };
     // A store into a growing array (or a literal of no elements, which a store grows as a push does) joins its value
     // into the array's values; at a key no comparison bounded below its length, it may land past the end, whose edge
     // grows the array with holes (`Edge::ArrayReserve`), each `undefined`.
@@ -981,7 +1000,7 @@ pub(super) fn store_element(
         let key = instruction.register_c();
         let past = match register(state, key)? {
             Val::Unset => return Ok(()),
-            _ if !shared && trails::in_bounds(state, rels, key, site) => false,
+            _ if !shared && trails::in_bounds(state, rels, key, array) => false,
             Val::Int(range) | Val::Integer(range) if range.min >= 0 => true,
             other => {
                 return Err(format!(
@@ -1014,7 +1033,7 @@ pub(super) fn store_element(
     let key = instruction.register_c();
     let (low, high) = match register(state, key)? {
         Val::Unset => return Ok(()),
-        kind if trails::in_bounds(state, rels, key, site) => {
+        kind if trails::in_bounds(state, rels, key, array) => {
             let range = kind.range().ok_or("a bounded index of no range")?;
             (range.min.max(0) as usize, length.saturating_sub(1))
         }

@@ -155,21 +155,21 @@ pub use crate::staged::encodings::ENCODED_LEN;
 /// Whether backings may take the double kind (`DOUBLE_LEN`): in production unless
 /// `QUENCH_DEV=no-double-elements`; in a test only where it asks (`TEST_DOUBLES`), as tests
 /// slice backings as wide values.
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 #[inline(always)]
 fn double_elements() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| !crate::trace::Dev::NoDoubleElements.on())
 }
 
-/// `double_elements` in a test.
-#[cfg(test)]
+/// `double_elements` in a test (the engine's too, through `test-support`).
+#[cfg(any(test, feature = "test-support"))]
 #[inline(always)]
 fn double_elements() -> bool {
     TEST_DOUBLES.get()
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// The double kind on for this test thread alone (`double_elements`).
     static TEST_DOUBLES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -617,6 +617,7 @@ impl ArrayElements {
         range.map(move |index| self.read(index))
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn to_vec(&self) -> Vec<Value> {
         self.iter().collect()
     }
@@ -764,6 +765,7 @@ impl ArrayElements {
     }
 
     /// Whether every value is an int32 (so none is a hole, and none a heap reference).
+    #[quench_macros::test_visible]
     #[inline]
     pub(crate) fn holds_only_int32(&self) -> bool {
         // A double backing's count is of holes (`DOUBLE_LEN`).
@@ -893,7 +895,7 @@ impl ArrayElements {
         return true;
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     /// `UniqueElements::set` through the first value a unique backing gave
     /// (`unique_values`): the count of other values in its header keeps the write.
     ///
@@ -1222,7 +1224,7 @@ impl Drop for ArrayElements {
 
 /// Tests read wide backings as slices; the runtime reads through `get`, `iter` and
 /// `values_cow`, which also read narrow ones.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl std::ops::Deref for ArrayElements {
     type Target = [Value];
 

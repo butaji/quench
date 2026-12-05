@@ -17,6 +17,42 @@ use quench_runtime::typed_ir::IntRange;
 use quench_runtime::ResidualProgram;
 use std::rc::Rc;
 
+/// The one array a `Length` and a `Below` hold to: its literal's site, and the frame slot (a register or a local) that
+/// held it where its length was read (`ops::holder`). Two arrays of one site are told apart by the slot, which keeps
+/// the array until a write of the slot ends the bound (`unbind`); a length read through no slot holds to `UNHELD`,
+/// which no read's base matches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Bound {
+    pub(super) site: (u32, u32),
+    pub(super) holder: u16,
+}
+
+/// The holder of a length read through no frame slot (`Bound`).
+pub(super) const UNHELD: u16 = u16::MAX;
+
+/// Ends each bound of `state` that holds to frame slot `slot`, which an instruction rewrites: a `Below` index is then
+/// the int32 it is, a `Length` the count it was.
+pub(super) fn unbind(state: &mut [Val], slot: usize) {
+    for kind in state.iter_mut() {
+        *kind = match kind {
+            Val::Below(bound, range) if usize::from(bound.holder) == slot => Val::Int(*range),
+            Val::Length(bound) if usize::from(bound.holder) == slot => {
+                Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL))
+            }
+            _ => continue,
+        };
+    }
+}
+
+/// An element key's kind as a read of an array the key may not bound reads it: a `Below` index proves its own array's
+/// reads in bounds alone (`trails::in_bounds`), so of any other array it is the int32 it is.
+pub(super) fn index_kind(kind: Val) -> Val {
+    match kind {
+        Val::Below(_, range) => Val::Int(range),
+        kind => kind,
+    }
+}
+
 /// A register's value at one instruction, ordered by `join`.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Val {
@@ -127,12 +163,13 @@ pub(super) enum Val {
     /// `apply` of `Function.prototype` read from closure `f`: a forwarding call (`f.apply(t, arguments)`) is `f`'s,
     /// with `t` as `this` and the caller's arguments as its own (`ops::forwarding_call`).
     Apply(u32),
-    /// The length of the array literal built at (function, pc) when it was read: an int32 at least 0. Arrays only
-    /// grow (a residual array is never shortened), so an index below it stays below the array's length.
-    Length((u32, u32)),
-    /// An int32 in this range, at least 0 and below a `Length` of the array literal at (function, pc): an index the
-    /// build proved in bounds at the comparison that bounded it (`ops::bounded`), so its element read needs no test.
-    Below((u32, u32), IntRange),
+    /// The length of an array of the literal at `Bound::site` when it was read, from the frame slot `Bound::holder`:
+    /// an int32 at least 0. Arrays only grow (a residual array is never shortened), so an index below it stays below
+    /// that array's length.
+    Length(Bound),
+    /// An int32 in this range, at least 0 and below a `Length` of the array `Bound` names: an index the build proved
+    /// in bounds at the comparison that bounded it (`ops::bounded`), so a read of that array at it needs no test.
+    Below(Bound, IntRange),
     /// `push` of the array literal at (function, pc), a Static method: its call appends to the array, whose words
     /// then grow (`heap::Facts::grown`).
     Push((u32, u32)),
@@ -389,7 +426,7 @@ impl Val {
     pub(super) fn borrowed(&self) -> bool {
         match self {
             Self::LinePromise | Self::LineStep | Self::Line => true,
-            Self::Length(site) | Self::Below(site, _) => *site == super::stdin_lines::LINE_SITE,
+            Self::Length(bound) | Self::Below(bound, _) => bound.site == super::stdin_lines::LINE_SITE,
             _ => false,
         }
     }
@@ -643,9 +680,9 @@ impl Val {
             // Booleans the build knows on different paths, or one it does not: a byte, 0 or 1.
             (Self::Bool(_) | Self::Boolean, Self::Bool(_) | Self::Boolean) => Self::Boolean,
             // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
-            (Self::Below(site, a), Self::Below(other, b)) if site == other => {
+            (Self::Below(bound, a), Self::Below(other, b)) if bound == other => {
                 let indices = IntRange::bounds(0, IntRange::FULL.max - 1).unwrap_or(IntRange::FULL);
-                Self::Below(*site, widen(*a, *b).intersect(indices).unwrap_or(indices))
+                Self::Below(*bound, widen(*a, *b).intersect(indices).unwrap_or(indices))
             }
             (left, right)
                 if left.rank() == Some(RANK_INT32) && right.rank() == Some(RANK_INT32) =>
@@ -1737,6 +1774,7 @@ fn solve(
                         None => None,
                     };
                     if let Some(slot) = slot {
+                        unbind(&mut caught, slot);
                         *caught
                             .get_mut(slot)
                             .ok_or("a thrown value past the frame")? = thrown;
@@ -2058,7 +2096,7 @@ pub(super) fn transfer(
         }
         // An indexed store (the catalog's element-store column).
         _ if instruction.op().stores_element() => {
-            super::heap::store_element(cx, state, rels, instruction, &mut out.facts)?;
+            super::heap::store_element(cx, (pc, state), rels, instruction, &mut out.facts)?;
             return Ok(None);
         }
         _ if is_forwarding_call_opcode(instruction) => {
@@ -2094,6 +2132,8 @@ pub(super) fn transfer(
         }
     };
     // A returning instruction defines its result register too: a row's step writes it there, and the return reads it.
+    // The write ends the bounds that held to the register's last value.
+    unbind(state, usize::from(instruction.result_register()));
     *state
         .get_mut(usize::from(instruction.result_register()))
         .ok_or("a result past the frame")? = value.clone();
@@ -2129,10 +2169,12 @@ fn local(
         .then(|| instruction.optional_register_b())
         .flatten()
     {
+        unbind(state, usize::from(result));
         *state
             .get_mut(usize::from(result))
             .ok_or("a result past the frame")? = value.clone();
     }
+    unbind(state, cx.registers + slot);
     *state
         .get_mut(cx.registers + slot)
         .ok_or("a local past the frame")? = value;

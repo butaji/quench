@@ -101,6 +101,19 @@ impl Vm {
         })
     }
 
+    /// `instanceof_fact` where compiled code can hold it: the `prototype` slot's observation is the
+    /// one its dependency subscribes to (`InstanceofFact::slot_dependency`). Where it is not (the
+    /// arena keeps no slot representations, or the slot held another class) the subscription at
+    /// publication would fail and retire the body, so the row takes its helper step instead.
+    pub fn held_instanceof_fact(
+        &self,
+        constructor: Value,
+    ) -> Option<crate::code_dependencies::InstanceofFact> {
+        let fact = self.instanceof_fact(constructor)?;
+        let held = fact.slot_dependency();
+        (self.heap.slot_type(held.shape, usize::from(held.slot)) == held.ty).then_some(fact)
+    }
+
     /// The objects `@@hasInstance` is looked up on from `constructor` (itself first) to the native holder,
     /// that one included: a new prototype of any, or an `@@hasInstance` of its own, would change what the
     /// lookup finds. `None` where the chain does not reach the holder.

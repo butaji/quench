@@ -348,10 +348,12 @@ fn named_row(
         {
             membership_row(known, pc, instruction, instruction.result_register())
         }
+        // A script-top-level lexical reached by declaration index is a global access of its binding too.
         _ if instruction
             .op()
             .traits()
-            .has(quench_runtime::bytecode::Traits::GLOBAL_NAME_ACCESS) =>
+            .has(quench_runtime::bytecode::Traits::GLOBAL_NAME_ACCESS)
+            || quench_runtime::staged::global_lexical_access(instruction).is_some() =>
         {
             global_row(known, pc, instruction)
         }

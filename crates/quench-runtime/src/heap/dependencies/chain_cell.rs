@@ -13,6 +13,7 @@ use super::*;
 /// epoch, and a use is one load and one compare: the cell's word still holds `id`. Words live
 /// in a thread's slab (`CELL_SLAB`) that never frees them, so a cell outlives any table; a
 /// retired word is reused under a new id, which no earlier cell names.
+#[quench_macros::test_visible]
 #[derive(Clone, Copy)]
 pub(crate) struct ChainCell {
     word: &'static AtomicU64,
@@ -21,6 +22,7 @@ pub(crate) struct ChainCell {
 
 impl ChainCell {
     /// Whether every prototype of the cell's chain keeps the layout it was made under.
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn holds(self) -> bool {
         self.word.load(Ordering::Relaxed) == self.id

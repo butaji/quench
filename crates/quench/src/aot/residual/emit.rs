@@ -5,7 +5,7 @@ use super::kinds::{self, Argc, Context, FunctionKinds, RANK_INT32, RANK_NUMBER, 
 use super::lower::{EDGES, Edge, Key, Module, Variables};
 use super::builtins;
 use super::ops;
-use quench_layers::engine::closed::{Absence, ClosedPlans, Rep};
+use quench_layers::engine::closed::{self, Absence, ClosedPlans, Rep};
 use quench_layers::engine::closed_code::{
     self as code,
     frontend::FunctionBuilder,
@@ -1367,8 +1367,37 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let kind = kinds::register(state, window.base)?;
         let held = self.read(usize::from(window.base), &kind);
         let (edge, word) = self.pushed_word(held, &kind, &values)?;
-        let length = self.edge_call(edge, &[array, word])[0];
-        Ok(Held::Number(length, kinds::RANK_INT32))
+        Ok(Held::Number(self.pushed(array, edge, word), kinds::RANK_INT32))
+    }
+
+    /// Appends `word` to the growing array `array` and answers its new length: in place where its values have room
+    /// (its length below their capacity, `heap::GROWN_CAPACITY`), else by the push edge `edge`, which moves them to
+    /// twice the room first (`arena::quench_array_push`). Either path leaves the arrays' headers reloaded.
+    fn pushed(&mut self, array: ir::Value, edge: Edge, word: ir::Value) -> ir::Value {
+        let int32 = |at| sealed::Place::word(at, sealed::Held::Int32);
+        let length = closed::field_read(self.b, array, int32(super::heap::GROWN_LENGTH));
+        let capacity = closed::field_read(self.b, array, int32(super::heap::GROWN_CAPACITY));
+        let (room, full, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let grown = self.b.append_block_param(done, types::I32);
+        code::branch_below(self.b, length, capacity, room, full);
+        self.b.switch_to_block(room);
+        let values_place = sealed::Place::word(super::heap::GROWN_VALUES, sealed::Held::Word);
+        let values = closed::field_read(self.b, array, values_place);
+        let held = match edge {
+            Edge::ArrayPushNumber => sealed::Held::Float64,
+            _ => sealed::Held::Word,
+        };
+        let address = closed::element(self.b, values, length);
+        closed::element_write(self.b, address, sealed::Place::word(0, held), word);
+        let longer = code::incremented(self.b, length);
+        closed::field_write(self.b, array, int32(super::heap::GROWN_LENGTH), longer);
+        self.reload_headers();
+        code::jump(self.b, done, &[longer]);
+        self.b.switch_to_block(full);
+        let pushed = self.edge_call(edge, &[array, word])[0];
+        code::jump(self.b, done, &[pushed]);
+        self.b.switch_to_block(done);
+        grown
     }
 
     /// The word of a pushed value of kind `kind`, held as `held`, that an array of `values` takes, and the push edge

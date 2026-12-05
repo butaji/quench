@@ -17,6 +17,7 @@ impl ProgramStore {
         Some(id)
     }
 
+    #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn live_count(&self) -> usize {
         self.programs.iter().flatten().count()
@@ -197,6 +198,7 @@ impl ProgramStore {
         id
     }
 
+    #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn insert(&mut self, program: ResidualProgram) -> Option<ProgramId> {
         self.insert_shared(Rc::new(program))
@@ -233,6 +235,7 @@ impl ProgramStore {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn insert_shared(&mut self, mut program: Rc<ResidualProgram>) -> Option<ProgramId> {
         let id = ProgramId::from_index(self.programs.len())?;
         Self::release_shared_records(&mut program);

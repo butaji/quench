@@ -33,7 +33,8 @@ mod assembly;
 mod control;
 mod inline;
 mod validate;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
+#[quench_macros::test_visible]
 pub(crate) use inline::COMPILED_CALLS_KEPT_FOR_TEST;
 mod scalar;
 mod types;
@@ -145,6 +146,7 @@ pub struct WasmCustomSection {
 }
 
 /// A typed entry derived from a module's canonical signature table.
+#[quench_macros::test_visible]
 #[derive(Clone)]
 pub struct WasmFunction {
     pub(crate) module: WasmModule,
@@ -233,6 +235,7 @@ pub struct WasmExport {
 }
 
 /// Rooted instance bindings owned by one Runtime. Release with `release_wasm`.
+#[quench_macros::test_visible]
 pub struct WasmInstance {
     pub(crate) module: WasmModule,
     pub(crate) environment: crate::RootId,

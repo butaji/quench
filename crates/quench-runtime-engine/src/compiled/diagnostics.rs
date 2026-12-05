@@ -73,10 +73,11 @@ pub(super) fn dump_native_code(
     site: DumpSite,
     code: &CodeMemory,
     clif: &str,
+    rows: &str,
 ) {
     // SAFETY: the mapping is `code.length` readable bytes while `code` lives.
     let bytes = unsafe { std::slice::from_raw_parts(code.pointer(), code.length()) };
-    dump_native_bytes(directory, site, bytes, Some(code.pointer()), clif);
+    dump_native_bytes(directory, site, bytes, Some(code.pointer()), clif, rows);
 }
 
 /// Publication is diagnostic data, not a reason to allocate executable memory.
@@ -86,11 +87,16 @@ pub(super) fn dump_native_bytes(
     bytes: &[u8],
     address: Option<*mut u8>,
     clif: &str,
+    rows: &str,
 ) {
     static COMPILED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let number = COMPILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let _ = std::fs::write(directory.join(format!("code-{number:03}.bin")), bytes);
     let _ = std::fs::write(directory.join(format!("code-{number:03}.clif")), clif);
+    // The row table (`link::row_map`), with the same number: a body's rows name their code's offsets.
+    if !rows.is_empty() {
+        let _ = std::fs::write(directory.join(format!("code-{number:03}.rows")), rows);
+    }
     match address {
         Some(address) => eprintln!(
             "QUENCH_JS_JIT_DUMP code-{number:03} {site} address={address:p} bytes={}",

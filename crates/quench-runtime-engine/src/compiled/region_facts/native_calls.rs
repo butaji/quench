@@ -57,9 +57,6 @@ pub(crate) const LOOKUPS: [Native; 6] = [
 /// The argument count of a scalar native's binary form, and of the scalar call that takes two.
 const BINARY_ARGUMENTS: u16 = 2;
 
-/// The bit of the scalar natives' helper's count that marks an in-place native's call (`Inline::InPlace`).
-pub(crate) const IN_PLACE_CALL: u64 = 1 << 32;
-
 impl Inline {
     /// The operation `native` runs inline, if any: the Math row `number::math_call` derives for
     /// native code, else a builtin's row.

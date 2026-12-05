@@ -192,6 +192,7 @@ impl Vm {
         self.note_global_shadowing();
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn initialize(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         self.initialize_shared(&Rc::new(program.clone()), builtins::RealmScope::Complete)
     }
@@ -221,8 +222,6 @@ impl Vm {
         // Reset reuses environment locators and collection counters. Retire raw
         // capture views at this boundary before either identity can appear again.
         self.capture_walks.clear();
-        #[cfg(feature = "profile-lane-exits")]
-        eprintln!("capture-reset {:p}", self.capture_walks.as_ptr());
         // SAFETY: initialization runs outside any native body, before reuse.
         unsafe {
             self.programs.retire_native_calls();
