@@ -56,26 +56,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let object = self.box_object_or_type_error(p, this)?;
         let length = self.array_like_length(p, object)?;
-        let target = args
-            .first()
-            .map(|value| self.to_relative_index(p, *value, length))
-            .transpose()?
-            .unwrap_or(0);
-        let source = args
-            .get(1)
-            .map(|value| self.to_relative_index(p, *value, length))
-            .transpose()?
-            .unwrap_or(0);
-        let end = args
-            .get(END_ARGUMENT)
-            .copied()
-            .filter(|value| !value.is_undefined())
-            .map(|value| self.to_relative_index(p, value, length))
-            .transpose()?
-            .unwrap_or(length);
-        let count = end
-            .saturating_sub(source)
-            .min(length.saturating_sub(target));
+        let (target, source, count) = self.copy_within_range(p, args, length)?;
         for offset in 0..count {
             let from = if target <= source {
                 source + offset
@@ -97,6 +78,37 @@ impl Vm {
             }
         }
         Ok(object)
+    }
+
+    /// The target, source and element count `copyWithin` reads from its arguments: the count is
+    /// clamped so that neither range leaves the array.
+    fn copy_within_range(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+        length: usize,
+    ) -> Result<(usize, usize, usize), JsError> {
+        let target = args
+            .first()
+            .map(|value| self.to_relative_index(p, *value, length))
+            .transpose()?
+            .unwrap_or(0);
+        let source = args
+            .get(1)
+            .map(|value| self.to_relative_index(p, *value, length))
+            .transpose()?
+            .unwrap_or(0);
+        let end = args
+            .get(END_ARGUMENT)
+            .copied()
+            .filter(|value| !value.is_undefined())
+            .map(|value| self.to_relative_index(p, value, length))
+            .transpose()?
+            .unwrap_or(length);
+        let count = end
+            .saturating_sub(source)
+            .min(length.saturating_sub(target));
+        Ok((target, source, count))
     }
 
     pub fn array_like_length(

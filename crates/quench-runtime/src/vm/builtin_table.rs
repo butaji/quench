@@ -139,16 +139,7 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         if self.builtins.collections.is_some() {
-            let native_map = self.native_value(Native::Map);
-            let native_set = self.native_value(Native::Set);
-            self.install_collection_symbols(
-                native_map,
-                self.map_proto,
-                native_set,
-                self.set_proto,
-                self.weak_map_proto,
-                self.weak_set_proto,
-            )?;
+            self.install_collection_family_symbols()?;
         }
         if self.builtins.typed_memory.is_some() {
             self.install_typed_array_iterator_symbol(program)?;
@@ -175,5 +166,19 @@ impl Vm {
             self.install_date_to_primitive(program)?;
         }
         Ok(())
+    }
+
+    /// The `Map`, `Set` and weak collection symbols, once the collections family is installed.
+    fn install_collection_family_symbols(&mut self) -> Result<(), JsError> {
+        let native_map = self.native_value(Native::Map);
+        let native_set = self.native_value(Native::Set);
+        self.install_collection_symbols(
+            native_map,
+            self.map_proto,
+            native_set,
+            self.set_proto,
+            self.weak_map_proto,
+            self.weak_set_proto,
+        )
     }
 }

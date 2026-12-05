@@ -15,6 +15,17 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         self.set_builtin_function_name(constructor, "Boolean")?;
+        self.install_boolean_prototype(global, object_prototype, constructor)?;
+        self.install_boolean_global(p, global, constructor)
+    }
+
+    /// `Boolean.prototype`: a boxed `false` whose `constructor` is the realm's `Boolean`.
+    fn install_boolean_prototype(
+        &mut self,
+        global: Value,
+        object_prototype: Value,
+        constructor: Value,
+    ) -> Result<(), JsError> {
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
@@ -42,7 +53,17 @@ impl Vm {
             prototype,
             super::native_rows::Holder::BooleanPrototype,
             global,
-        )?;
+        )
+    }
+
+    /// Binds `Boolean` on the global object of the main realm, or as a writable, configurable
+    /// property of another realm's global object.
+    fn install_boolean_global(
+        &mut self,
+        p: &ResidualProgram,
+        global: Value,
+        constructor: Value,
+    ) -> Result<(), JsError> {
         if global == self.realm.globals {
             self.global(p, "Boolean", constructor)
         } else {

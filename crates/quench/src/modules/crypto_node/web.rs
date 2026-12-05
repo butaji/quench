@@ -58,7 +58,7 @@ mod wrap;
 use checks::*;
 use cryptokey::*;
 use derivation::*;
-use dispatch::*;
+
 use domain::*;
 use encrypt::*;
 use export::*;

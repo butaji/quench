@@ -40,6 +40,25 @@ impl Vm {
             },
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.set_realm_bigint_methods(global, constructor, prototype)?;
+        if self
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+            .is_some()
+        {
+            self.install_builtin_to_string_tag(prototype, "BigInt")?;
+        }
+        self.define_realm_bigint_global(p, global, constructor)
+    }
+
+    /// The `BigInt` methods of a realm: `asIntN` and `asUintN` on the constructor, and
+    /// `toString`, `toLocaleString` and `valueOf` on the prototype.
+    fn set_realm_bigint_methods(
+        &mut self,
+        global: Value,
+        constructor: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
         self.set_realm_bigint_method(global, constructor, "asIntN", Native::BigIntAsIntN)?;
         self.set_realm_bigint_method(global, constructor, "asUintN", Native::BigIntAsUintN)?;
         self.set_realm_bigint_method(global, prototype, "toString", Native::BigIntToString)?;
@@ -49,14 +68,17 @@ impl Vm {
             "toLocaleString",
             Native::BigIntToLocaleString,
         )?;
-        self.set_realm_bigint_method(global, prototype, "valueOf", Native::BigIntValueOf)?;
-        if self
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-            .is_some()
-        {
-            self.install_builtin_to_string_tag(prototype, "BigInt")?;
-        }
+        self.set_realm_bigint_method(global, prototype, "valueOf", Native::BigIntValueOf)
+    }
+
+    /// Binds `BigInt` on the realm's global object: the main realm's through the global
+    /// binding, another realm's as a writable, configurable property.
+    fn define_realm_bigint_global(
+        &mut self,
+        p: &ResidualProgram,
+        global: Value,
+        constructor: Value,
+    ) -> Result<(), JsError> {
         if global == self.realm.globals {
             self.global(p, "BigInt", constructor)
         } else {

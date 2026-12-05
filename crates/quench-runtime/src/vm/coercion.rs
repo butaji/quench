@@ -6,6 +6,8 @@ use oxc_ast::ast::UnaryOperator;
 mod strict_equality;
 #[path = "switch_selection.rs"]
 mod switch_selection;
+#[path = "coercion/unary_operators.rs"]
+mod unary_operators;
 
 /// V8's TypeError for ToNumber of a BigInt, unary plus included.
 const BIGINT_TO_NUMBER: &str = "Cannot convert a BigInt value to a number";
@@ -219,58 +221,6 @@ impl Vm {
         } else {
             Value::TRUE
         }
-    }
-
-    pub fn unary(&mut self, p: &ResidualProgram, op: u32, value: Value) -> Result<Value, JsError> {
-        let numeric = numeric_unary(op);
-        let value = if numeric && self.is_object_like(value) {
-            self.to_primitive(p, value, "number")?
-        } else {
-            value
-        };
-        if numeric && let Some(Cell::BigInt(value)) = self.heap.get(value) {
-            if op == UNARY_PLUS {
-                return Err(self.type_error(p, BIGINT_TO_NUMBER.into()));
-            }
-            if op == UNARY_NEGATION {
-                let negated = value.negate();
-                return Ok(self.heap.alloc_bigint(negated));
-            }
-            if op == BITWISE_NOT {
-                let complement = value.not();
-                return Ok(self.heap.alloc_bigint(complement));
-            }
-        }
-        Ok(match op {
-            op if super::operations::NumberUnary::from_operator(op).is_some() => {
-                let number = self.to_number(p, value)?;
-                Value::number(
-                    super::operations::number_unary_result(op, number)
-                        .expect("selected Number unary operation"),
-                )
-            }
-            LOGICAL_NOT => self.logical_not(value),
-            BITWISE_NOT => {
-                Value::number((!(number_to_u32(self.to_number(p, value)?) as i32)) as f64)
-            }
-            TYPEOF => return Ok(self.typeof_value(value)),
-            VOID => Value::UNDEFINED,
-            op if let Some((index, negated)) = crate::bytecode::typeof_test(op) => {
-                self.typeof_test_value(value, index, negated)
-            }
-            crate::bytecode::UNARY_TYPEOF_INDEX => self.typeof_index_value(value),
-            op if let Some(elements) = crate::bytecode::array_pattern_test(op) => {
-                Value::boolean(self.array_pattern_fits(value, elements))
-            }
-            crate::bytecode::UNARY_FRESH_ARRAY_PATTERN => {
-                Value::boolean(self.fresh_array_pattern_fits())
-            }
-            op @ (crate::bytecode::UNARY_TO_STRING_PRIMITIVE
-            | crate::bytecode::UNARY_ADD_OPERAND_STRING) => {
-                return self.string_primitive(p, op, value);
-            }
-            _ => return Err(JsError("unsupported unary operator".into())),
-        })
     }
 
     /// ToNumber of `value` where it runs no guest code and raises nothing: an immediate

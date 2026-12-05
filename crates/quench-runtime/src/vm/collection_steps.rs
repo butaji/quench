@@ -52,6 +52,21 @@ impl Vm {
                 .map_entries(source)?
                 .next_live(position)
                 .map(|(slot, (key, value))| ((key, Some(value)), slot + 1)),
+            IteratorKind::SetValues | IteratorKind::SetEntries => {
+                self.set_iterator_item(kind, source, position)
+            }
+            _ => None,
+        }
+    }
+
+    /// A Set iterator's item: a value, or a value paired with itself for an entry.
+    fn set_iterator_item(
+        &mut self,
+        kind: IteratorKind,
+        source: Value,
+        position: usize,
+    ) -> Option<(IteratorItem, usize)> {
+        match kind {
             IteratorKind::SetValues => self
                 .heap
                 .set_entries(source)?

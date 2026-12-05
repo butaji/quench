@@ -1,0 +1,46 @@
+//! The truth states `tagged_truthiness` sorts a word into, and the selectors that build each from its tests.
+use super::super::Stage;
+use super::{FALSY, TRUTHY};
+
+/// The truth state `TRUTHY` where `cond` holds, else `otherwise` (`UNDECIDED` or `FALSY`).
+#[inline(always)]
+pub(super) fn truth_state<S: Stage>(stage: &mut S, cond: S::Cond, otherwise: u64) -> S::Word {
+    let (truthy, other) = (stage.constant(TRUTHY), stage.constant(otherwise));
+    stage.select(cond, truthy, other)
+}
+
+/// The truth state of an int32 word, which its payload alone decides: truthy where the payload is nonzero.
+/// Its arm runs no immediate or Number test.
+#[inline(always)]
+pub(super) fn int32_truth<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
+    let payload = stage.and_imm(bits, u64::from(u32::MAX));
+    let integer_truthy = stage.ne_imm(payload, 0u32);
+    truth_state(stage, integer_truthy, FALSY)
+}
+
+/// The truth of a word no record or int32 decides: its immediate test where it is `tagged` (no Number
+/// tag), else its Number test.
+#[inline(always)]
+pub(super) fn unheaped_truth<S: Stage>(
+    stage: &mut S,
+    bits: S::Word,
+    tagged: S::Cond,
+    falsy: S::Cond,
+) -> S::Cond {
+    let immediate_truthy = stage.not(falsy);
+    let double_truthy = stage.number_truthy(bits);
+    stage.pick(tagged, immediate_truthy, double_truthy)
+}
+
+/// The tests of the immediates a tag leaves to compare: `null`, `undefined`, the deleted marker and `false`.
+#[inline(always)]
+pub(super) fn immediate_absence<S: Stage>(
+    stage: &mut S,
+    bits: S::Word,
+) -> (S::Cond, S::Cond, S::Cond, S::Cond) {
+    let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
+    let undefined = stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits());
+    let deleted = stage.eq_imm(bits, crate::Value::DELETED.to_bits());
+    let false_word = stage.eq_imm(bits, crate::Value::FALSE.to_bits());
+    (null, undefined, deleted, false_word)
+}

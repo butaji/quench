@@ -7,7 +7,7 @@ use super::Stage;
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
-use super::store::own_store;
+use super::store::{own_store, slot_holds, uncallable};
 use crate::bytecode::{FieldBase, Register};
 use crate::typed_ir::Type;
 
@@ -51,7 +51,32 @@ pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
         Some(StorePlan::Entry) if frame.entry_slot_raw() => (true, false),
         _ => (false, true),
     };
-    let number = raw.then(|| frame.stored_number(stage, value, miss)).flatten();
+    store_register(
+        stage,
+        frame,
+        base,
+        (value, fact),
+        (raw, tagged),
+        (atom, site),
+        miss,
+    )
+}
+
+/// The store of register `value`, of type `fact`: its binary64 word where `raw` says an arm takes one
+/// (the frame's Number view of it), and the tagged word where `tagged` says an arm needs it.
+#[inline(always)]
+fn store_register<S: Stage, F: PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    base: Option<Register>,
+    (value, fact): (Register, Type),
+    (raw, tagged): (bool, bool),
+    (atom, site): (u32, u16),
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let number = raw
+        .then(|| frame.stored_number(stage, value, miss))
+        .flatten();
     let (stored, source) = match number {
         Some(number) if !tagged => ((None, fact, Some(number)), Source::Register(value, number)),
         _ => {
@@ -326,6 +351,59 @@ fn receiver_at<S: Stage, F: PropertyFrame<S>>(
 ) -> Option<(Owner, S::Word)> {
     let base = base.map_or(FieldBase::THIS, FieldBase::register);
     Some((Owner::of(base)?, base_word(stage, frame, base, miss)?))
+}
+
+/// The type a store through `arm` writes `value` under: the arm's `holds` type once the value passes
+/// the test its slot demands (a value the slot may not hold leaves at `miss`), else `fact`.
+#[inline(always)]
+fn arm_fact<S: Stage>(
+    stage: &mut S,
+    arm: StoreArm,
+    value: S::Word,
+    fact: Type,
+    miss: S::Miss,
+) -> Option<Type> {
+    let Some(holds) = arm.holds else {
+        return Some(fact);
+    };
+    let held = slot_holds(stage, value, holds);
+    stage.guard(held, miss)?;
+    Some(holds)
+}
+
+/// The tagged store of `arm` into the kept flat run at `base` of `object`: the arm's type test
+/// where the slot's type may not hold the value, the barrier's gate for a reference, the word.
+#[inline(always)]
+fn tagged_through_layout<S: Stage>(
+    stage: &mut S,
+    (base, object): (S::Word, S::Word),
+    arm: StoreArm,
+    (value, fact, _): Stored<S::Word>,
+    named: Option<S::Cond>,
+    miss: S::Miss,
+) -> Option<()> {
+    let value = value?;
+    let fact = arm_fact(stage, arm, value, fact, miss)?;
+    let offset = stage
+        .site(u64::from(arm.slot) * crate::heap::NATIVE_OBJECT_LAYOUT.property_value_size as u64);
+    let address = stage.add_imm(base, offset);
+    if let Some(named) = named {
+        // The kept run holds the slot: a quiet store writes and overwrites no callable.
+        let old = stage.load_u64(super::region::Region::ObjectSlots.mutable(), address, 0);
+        let (fresh, kept) = (uncallable(stage, value), uncallable(stage, old));
+        let quiet = stage.all(fresh, kept);
+        let admitted = stage.any(named, quiet);
+        stage.guard(admitted, miss)?;
+    }
+    let id = stage.and_imm(object, u64::from(u32::MAX));
+    super::slot_store::held_gate_open(stage, id, (value, fact), miss)?;
+    super::slot_store::store_word(
+        stage,
+        address,
+        value,
+        crate::typed_ir::Representation::Tagged,
+    );
+    Some(())
 }
 
 /// The leave of a path that takes no word: a guard no word meets, so the path goes to `miss`.

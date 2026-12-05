@@ -33,9 +33,9 @@ impl ValueArena {
             tracking: _,
             float: _,
             widened: _,
-            dictionaries,
-            free_dictionaries,
-            next_dictionary,
+            dictionaries: _,
+            free_dictionaries: _,
+            next_dictionary: _,
             nursery: _,
             narrowed_words: _,
             settled_values: _,
@@ -50,19 +50,14 @@ impl ValueArena {
         }
         writer.len(*released_values);
         writer.u32s(shape_lengths);
-        Self::write_dictionaries(writer, dictionaries, free_dictionaries, *next_dictionary);
+        self.write_dictionaries(writer);
     }
 
     /// The dictionaries a snapshot keeps: each one's entries by key, then the free ids and the
     /// next id to allocate.
-    fn write_dictionaries(
-        writer: &mut crate::snapshot::Writer,
-        dictionaries: &FxHashMap<u32, FxHashMap<u32, Value>>,
-        free_dictionaries: &[u32],
-        next_dictionary: u32,
-    ) {
-        writer.len(dictionaries.len());
-        for (id, entries) in dictionaries {
+    fn write_dictionaries(&self, writer: &mut crate::snapshot::Writer) {
+        writer.len(self.dictionaries.len());
+        for (id, entries) in &self.dictionaries {
             writer.u32(*id);
             writer.len(entries.len());
             for (key, value) in entries {
@@ -70,8 +65,8 @@ impl ValueArena {
                 writer.value(*value);
             }
         }
-        writer.u32s(free_dictionaries);
-        writer.u32(next_dictionary);
+        writer.u32s(&self.free_dictionaries);
+        writer.u32(self.next_dictionary);
     }
 
     /// The arena's words with every word of `runs` (the tracked runs of live objects) in the

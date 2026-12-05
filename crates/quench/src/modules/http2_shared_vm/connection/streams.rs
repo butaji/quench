@@ -4,18 +4,18 @@
 use super::*;
 
 impl Connection {
-    pub(in crate::modules::http2_shared_vm) fn insert_stream(&mut self, id: u32, stream: Stream) {
+    pub(super) fn insert_stream(&mut self, id: u32, stream: Stream) {
         self.streams.insert(id, stream);
         self.opened.push(id);
     }
 
-    pub(in crate::modules::http2_shared_vm) fn remove_stream(&mut self, id: u32) -> Option<Stream> {
+    pub(super) fn remove_stream(&mut self, id: u32) -> Option<Stream> {
         let stream = self.streams.remove(&id)?;
         self.opened.retain(|opened| *opened != id);
         Some(stream)
     }
 
-    pub(in crate::modules::http2_shared_vm) fn open_stream(&self) -> Stream {
+    pub(super) fn open_stream(&self) -> Stream {
         Stream {
             send_window: i64::from(self.remote.initial_window_size),
             ..Stream::default()

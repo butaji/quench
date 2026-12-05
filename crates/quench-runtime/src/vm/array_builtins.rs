@@ -43,33 +43,9 @@ impl Vm {
         }
         self.set_builtin_named(program, self.array_proto, "constructor", Native::Array)?;
         self.set_builtin_value_named(array, "length", Value::number(ARRAY_CONSTRUCTOR_LENGTH))?;
-        let length_atom = self.length_atom;
-        self.set_property_attributes(
-            array,
-            PropertyKey::string(length_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
+        self.set_array_length_attributes(array);
         self.set_builtin_value_named(array, "prototype", self.array_proto)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            array,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
+        self.set_array_prototype_attributes(array);
         for &(name, native) in ARRAY_STATIC_METHODS {
             self.set_builtin_named(program, array, name, native)?;
         }
@@ -91,10 +67,28 @@ impl Vm {
         self.set_builtin_value_named(array, "prototype", prototype)?;
         self.set_builtin_value_named(prototype, "constructor", array)?;
         self.set_builtin_value_named(array, "length", Value::number(ARRAY_CONSTRUCTOR_LENGTH))?;
-        let length = self.length_atom;
+        self.set_array_length_attributes(array);
+        self.set_array_prototype_attributes(array);
+        for &(name, native) in ARRAY_PROTOTYPE_METHODS {
+            self.set_realm_builtin_named(program, prototype, name, native, Some(global))?;
+        }
+        self.install_array_iterator_alias(program, prototype)?;
+        for &(name, native) in ARRAY_STATIC_METHODS {
+            self.set_realm_builtin_named(program, array, name, native, Some(global))?;
+        }
+        self.install_species(array, |vm| {
+            vm.native_with_realm(Native::ArraySpecies, global, global)
+        })?;
+        self.install_array_unscopables(prototype)?;
+        self.set_builtin_value_named(global, "Array", array)
+    }
+
+    /// `Array`'s own `length`: not writable, not enumerable, configurable.
+    fn set_array_length_attributes(&mut self, array: Value) {
+        let length_atom = self.length_atom;
         self.set_property_attributes(
             array,
-            PropertyKey::string(length),
+            PropertyKey::string(length_atom),
             PropertyAttributes {
                 writable: false,
                 enumerable: false,
@@ -104,6 +98,10 @@ impl Vm {
                 setter: None,
             },
         );
+    }
+
+    /// `Array`'s own `prototype`: not writable, not enumerable, not configurable.
+    fn set_array_prototype_attributes(&mut self, array: Value) {
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
             array,
@@ -117,9 +115,15 @@ impl Vm {
                 setter: None,
             },
         );
-        for &(name, native) in ARRAY_PROTOTYPE_METHODS {
-            self.set_realm_builtin_named(program, prototype, name, native, Some(global))?;
-        }
+    }
+
+    /// `Array.prototype[@@iterator]` is the same function object as `values`, when the realm has
+    /// the well-known `@@iterator` symbol.
+    fn install_array_iterator_alias(
+        &mut self,
+        program: &ResidualProgram,
+        prototype: Value,
+    ) -> Result<(), JsError> {
         if let Some(iterator_symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
             let values_atom = self.intern_atom("values");
             let values = self.get_property(program, prototype, values_atom)?;
@@ -137,14 +141,7 @@ impl Vm {
                 },
             );
         }
-        for &(name, native) in ARRAY_STATIC_METHODS {
-            self.set_realm_builtin_named(program, array, name, native, Some(global))?;
-        }
-        self.install_species(array, |vm| {
-            vm.native_with_realm(Native::ArraySpecies, global, global)
-        })?;
-        self.install_array_unscopables(prototype)?;
-        self.set_builtin_value_named(global, "Array", array)
+        Ok(())
     }
 
     pub(super) fn install_array_species(&mut self) -> Result<(), JsError> {

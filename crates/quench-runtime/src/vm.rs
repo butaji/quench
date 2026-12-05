@@ -527,19 +527,27 @@ impl Frame {
         self.js_jit_skip_entry_once = false;
         let initial = function.initial_register.value();
         let count = usize::from(function.registers);
-        let (base, parameters) = match function.parameter_registers {
-            Some(base) => (
-                usize::from(base),
-                &arguments[..arguments.len().min(usize::from(function.params))],
-            ),
-            None => (0, &[][..]),
-        };
+        let (base, parameters) = wasm_parameter_window(function, arguments);
         assert!(
             base + parameters.len() <= count,
             "parameters fit the register file"
         );
         self.registers.clear();
         self.registers.reserve(count);
+        self.write_wasm_registers(initial, count, base, parameters);
+        self.initialized_registers = self.initialized_registers.max(count);
+    }
+
+    /// Writes a Wasm activation's `count` registers into the reserved buffer: `initial` outside
+    /// the parameter window `base..base + parameters.len()`, and the parameters inside it.
+    #[inline]
+    fn write_wasm_registers(
+        &mut self,
+        initial: Value,
+        count: usize,
+        base: usize,
+        parameters: &[Value],
+    ) {
         let registers = self.registers.as_mut_ptr();
         let window_end = base + parameters.len();
         // SAFETY: capacity holds `count` values; every slot below `count` is
@@ -558,7 +566,6 @@ impl Frame {
             }
             self.registers.set_len(count);
         }
-        self.initialized_registers = self.initialized_registers.max(count);
     }
 
     #[quench_macros::test_visible]
@@ -684,14 +691,7 @@ impl Frame {
         debug_assert_eq!(self.locals.len(), usize::from(function.locals));
         debug_assert_eq!(self.registers.len(), usize::from(function.registers));
         if let Some(base) = function.parameter_registers {
-            for offset in 0..function.params {
-                if function.promoted_register(offset).is_none() {
-                    self.registers[usize::from(base + offset)] = args
-                        .get(usize::from(offset))
-                        .copied()
-                        .unwrap_or(Value::UNDEFINED);
-                }
-            }
+            self.place_parameter_registers(function, base, args);
         }
         let rest = function.rest.then(|| function.params - 1);
         for entry in &function.local_registers {
@@ -717,7 +717,41 @@ impl Frame {
             }
         }
     }
+
+    /// The parameters a body keeps in registers from `base`, each the argument it takes unless
+    /// it is promoted to a local.
+    fn place_parameter_registers(
+        &mut self,
+        function: &crate::bytecode::Function,
+        base: u16,
+        args: &[Value],
+    ) {
+        for offset in 0..function.params {
+            if function.promoted_register(offset).is_none() {
+                self.registers[usize::from(base + offset)] = args
+                    .get(usize::from(offset))
+                    .copied()
+                    .unwrap_or(Value::UNDEFINED);
+            }
+        }
+    }
 }
+
+/// The register a Wasm body's parameters start at, and the arguments they take from `arguments`.
+#[inline]
+fn wasm_parameter_window<'a>(
+    function: &crate::bytecode::Function,
+    arguments: &'a [Value],
+) -> (usize, &'a [Value]) {
+    match function.parameter_registers {
+        Some(base) => (
+            usize::from(base),
+            &arguments[..arguments.len().min(usize::from(function.params))],
+        ),
+        None => (0, &[][..]),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActiveIterator {
     pub iterator: u16,
@@ -862,7 +896,7 @@ const REALM_FOLLOWING_PROTOTYPES: [Native; 8] = [
     Native::Set,
     Native::RegExp,
 ];
-#[derive(Clone, Copy, PartialEq, Eq)]  // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Measure this AoS against column-per-field, then split it into one column per field if the measurement wins.
+#[derive(Clone, Copy, PartialEq, Eq)] // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Measure this AoS against column-per-field, then split it into one column per field if the measurement wins.
 pub struct FieldCache {
     pub receiver: u32,
     pub holder: u32,
@@ -1225,12 +1259,12 @@ const FIELD_CACHE_SPARSE_RESET_SHARE: usize = 8;
 const FIELD_MEGAMORPHIC_LIMIT: usize = 256;
 #[quench_macros::test_visible]
 struct FieldCacheSet {
-    len: u8,  // AUDIT(TOD-2542 #51) open work order (do it, then delete this comment; never delete it unfixed): replace the five sentinel tables with enum FieldSite {Uninit, Mono, Poly, Mega(Hashed|Saturated)}; a saturated insert must not drop silently.
+    len: u8, // AUDIT(TOD-2542 #51) open work order (do it, then delete this comment; never delete it unfixed): replace the five sentinel tables with enum FieldSite {Uninit, Mono, Poly, Mega(Hashed|Saturated)}; a saturated insert must not drop silently.
     /// Whether any entry recorded an own field (`NO_FIELD_HOLDER`); a set without one names
     /// only prototype holders, so a read probes no own entry.
     holds_own: bool,
     entries: [FieldCache; crate::vm::tier_policy::POLYMORPHISM],
-    overflow: Option<Box<FxHashMap<u64, FieldCache>>>,  // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Replace this FxHashMap with a flat per-site vector like megamorphic_fields; no hash table per site.
+    overflow: Option<Box<FxHashMap<u64, FieldCache>>>, // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Replace this FxHashMap with a flat per-site vector like megamorphic_fields; no hash table per site.
 }
 #[quench_macros::test_visible]
 #[derive(Clone, Copy)]
@@ -1823,44 +1857,48 @@ impl ShapeFacts {
     const HAS_SYMBOL_KEY: u16 = 1 << 9;
 
     fn extended_by(self, transition: ShapeTransition) -> Self {
-        let introduced = |fact: bool, bit: u16| if fact { bit } else { 0 };
+        Self(self.0 | Self::slot_facts(transition) | Self::function_facts(transition))
+    }
+
+    /// The facts a transition introduces about the chain's slots: their values, attributes and
+    /// accessors, and deletions.
+    fn slot_facts(transition: ShapeTransition) -> u16 {
         let descriptor = |test: fn(ShapeAttributes) -> bool| matches!(transition, ShapeTransition::Descriptor { attributes, .. } if test(attributes));
-        Self(
-            self.0
-                | introduced(transition.introduces_gc_roots(), Self::MAY_HAVE_GC_ROOTS)
-                | introduced(
-                    matches!(transition, ShapeTransition::Add { attributes, .. } if attributes != DEFAULT_DATA_ATTRIBUTES)
-                        || descriptor(|attributes| attributes != DEFAULT_SHAPE_ATTRIBUTES),
-                    Self::NON_DEFAULT_ATTRIBUTES,
-                )
-                | introduced(descriptor(ShapeAttributes::slot_getter), Self::SLOT_GETTERS)
-                | introduced(
-                    descriptor(|attributes| attributes.accessor),
-                    Self::ACCESSORS,
-                )
-                | introduced(
-                    descriptor(|attributes| {
-                        attributes.table_accessors() || attributes.slot_accessor_pair()
-                    }),
-                    Self::ACCESSOR_PAIRS,
-                )
-                | introduced(transition.is_deletion(), Self::DELETIONS)
-                | introduced(
-                    matches!(transition, ShapeTransition::FunctionName { .. }),
-                    Self::FUNCTION_NAMED,
-                )
-                | introduced(
-                    matches!(transition, ShapeTransition::FunctionNameReconfigured),
-                    Self::NAME_RECONFIGURED,
-                )
-                | introduced(
-                    matches!(transition, ShapeTransition::FunctionLengthReconfigured),
-                    Self::LENGTH_RECONFIGURED,
-                )
-                | introduced(
-                    matches!(transition, ShapeTransition::Add { key, .. } if !matches!(key, property_key::PropertyKey::String(_))),
-                    Self::HAS_SYMBOL_KEY,
-                ),
+        introduced(transition.introduces_gc_roots(), Self::MAY_HAVE_GC_ROOTS)
+            | introduced(
+                matches!(transition, ShapeTransition::Add { attributes, .. } if attributes != DEFAULT_DATA_ATTRIBUTES)
+                    || descriptor(|attributes| attributes != DEFAULT_SHAPE_ATTRIBUTES),
+                Self::NON_DEFAULT_ATTRIBUTES,
+            )
+            | introduced(descriptor(ShapeAttributes::slot_getter), Self::SLOT_GETTERS)
+            | introduced(
+                descriptor(|attributes| attributes.accessor),
+                Self::ACCESSORS,
+            )
+            | introduced(
+                descriptor(|attributes| {
+                    attributes.table_accessors() || attributes.slot_accessor_pair()
+                }),
+                Self::ACCESSOR_PAIRS,
+            )
+            | introduced(transition.is_deletion(), Self::DELETIONS)
+    }
+
+    /// The facts a transition introduces about the function's own `name` and `length`, and
+    /// about symbol keys.
+    fn function_facts(transition: ShapeTransition) -> u16 {
+        introduced(
+            matches!(transition, ShapeTransition::FunctionName { .. }),
+            Self::FUNCTION_NAMED,
+        ) | introduced(
+            matches!(transition, ShapeTransition::FunctionNameReconfigured),
+            Self::NAME_RECONFIGURED,
+        ) | introduced(
+            matches!(transition, ShapeTransition::FunctionLengthReconfigured),
+            Self::LENGTH_RECONFIGURED,
+        ) | introduced(
+            matches!(transition, ShapeTransition::Add { key, .. } if !matches!(key, property_key::PropertyKey::String(_))),
+            Self::HAS_SYMBOL_KEY,
         )
     }
 
@@ -1947,6 +1985,11 @@ impl ShapeFacts {
         self.0 & Self::HAS_SYMBOL_KEY != 0
     }
 }
+/// `bit` when a transition introduces its fact, else no bit.
+fn introduced(fact: bool, bit: u16) -> u16 {
+    if fact { bit } else { 0 }
+}
+
 /// Each shape's storage length and its parent's id and length, in table order (a parent
 /// precedes its children): the table as the heap registers slot owners from it.
 fn shape_layouts(shapes: &[Shape]) -> Vec<(usize, Option<(u32, usize)>)> {

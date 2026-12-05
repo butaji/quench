@@ -4,7 +4,7 @@
 
 use super::super::ic::{self, Reached};
 use super::super::property::{guard_receiver_layout, guard_receiver_shape};
-use super::super::store::{admit_named, own_store_proved, own_store_raw, slot_holds, uncallable};
+use super::super::store::{admit_named, own_store_proved, own_store_raw};
 use super::*;
 
 /// The in-place store of `value`, of type `fact`, to `owner`'s `object`: the run's admission, the
@@ -106,63 +106,6 @@ fn kept_flat<S: Stage, F: PropertyFrame<S>>(
         super::super::object::Slots::Flat(base) => Some(base),
         _ => None,
     }
-}
-
-/// The type a store through `arm` writes `value` under: the arm's `holds` type once the value passes
-/// the test its slot demands (a value the slot may not hold leaves at `miss`), else `fact`.
-#[inline(always)]
-fn arm_fact<S: Stage>(
-    stage: &mut S,
-    arm: StoreArm,
-    value: S::Word,
-    fact: Type,
-    miss: S::Miss,
-) -> Option<Type> {
-    let Some(holds) = arm.holds else {
-        return Some(fact);
-    };
-    let held = slot_holds(stage, value, holds);
-    stage.guard(held, miss)?;
-    Some(holds)
-}
-
-/// The tagged store of `arm` into the kept flat run at `base` of `object`: the arm's type test
-/// where the slot's type may not hold the value, the barrier's gate for a reference, the word.
-#[inline(always)]
-fn tagged_through_layout<S: Stage>(
-    stage: &mut S,
-    (base, object): (S::Word, S::Word),
-    arm: StoreArm,
-    (value, fact, _): Stored<S::Word>,
-    named: Option<S::Cond>,
-    miss: S::Miss,
-) -> Option<()> {
-    let value = value?;
-    let fact = arm_fact(stage, arm, value, fact, miss)?;
-    let offset = stage
-        .site(u64::from(arm.slot) * crate::heap::NATIVE_OBJECT_LAYOUT.property_value_size as u64);
-    let address = stage.add_imm(base, offset);
-    if let Some(named) = named {
-        // The kept run holds the slot: a quiet store writes and overwrites no callable.
-        let old = stage.load_u64(
-            super::super::region::Region::ObjectSlots.mutable(),
-            address,
-            0,
-        );
-        let (fresh, kept) = (uncallable(stage, value), uncallable(stage, old));
-        let quiet = stage.all(fresh, kept);
-        let admitted = stage.any(named, quiet);
-        stage.guard(admitted, miss)?;
-    }
-    let id = stage.and_imm(object, u64::from(u32::MAX));
-    super::super::slot_store::held_gate_open(stage, id, (value, fact), miss)?;
-    super::super::slot_store::store_word(
-        stage,
-        address,
-        value,
-        crate::typed_ir::Representation::Tagged,
-    );
-    Some(())
 }
 
 /// The binary64 word `number` into the raw-double slot of `arm` of `owner`'s record `at`, whose

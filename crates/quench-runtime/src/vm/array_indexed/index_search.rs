@@ -74,15 +74,9 @@ impl Vm {
         search: Value,
         resume: Option<usize>,
     ) -> Result<Value, JsError> {
-        let first = match resume {
-            Some(index) => index,
-            None => {
-                match self.search_dense(object, range.clone(), reverse, search, Match::Strict) {
-                    Search::Found(index) => return Ok(Value::number(index as f64)),
-                    Search::Missing => return Ok(Value::number(NOT_FOUND)),
-                    Search::Resume(index) => index,
-                }
-            }
+        let first = match self.strict_search_start(object, range.clone(), reverse, search, resume) {
+            Ok(first) => first,
+            Err(answer) => return Ok(answer),
         };
         let remaining = if reverse {
             first + 1 - range.start
@@ -100,6 +94,26 @@ impl Vm {
             }
         }
         Ok(Value::number(NOT_FOUND))
+    }
+
+    /// Where the general steps of a strict search begin: `resume`, or where the dense walk over
+    /// `range` stopped. `Err` carries the answer when the dense walk decides it.
+    fn strict_search_start(
+        &self,
+        object: Value,
+        range: std::ops::Range<usize>,
+        reverse: bool,
+        search: Value,
+        resume: Option<usize>,
+    ) -> Result<usize, Value> {
+        match resume {
+            Some(index) => Ok(index),
+            None => match self.search_dense(object, range, reverse, search, Match::Strict) {
+                Search::Found(index) => Err(Value::number(index as f64)),
+                Search::Missing => Err(Value::number(NOT_FOUND)),
+                Search::Resume(index) => Ok(index),
+            },
+        }
     }
 
     /// Array.prototype.indexOf: the dense search (`dense_search_resume`) first, which decides a

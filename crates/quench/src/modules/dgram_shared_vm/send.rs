@@ -79,8 +79,9 @@ fn unconnected_arguments(
 /// an error.
 fn connected_arguments(
     c: &mut Context<'_>,
-    [mut buffer, offset, length, mut port, address, mut callback]: [RootId; 6],
+    [mut buffer, offset, length, mut port, address, _]: [RootId; 6],
 ) -> Result<(RootId, RootId, RootId, RootId), RootedError> {
+    let callback;
     if number_option(c, length).is_some() {
         buffer = slice_buffer(c, buffer, offset, length)?;
         if c.is_callable_rooted(port)? {

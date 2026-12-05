@@ -25,21 +25,10 @@ use steps::{
 /// A Wasm memory access, with the operands its record names.
 #[derive(Clone, Copy)]
 pub enum WasmAccessOperation {
-    /// `destination = load[address + offset]` of the function's memory (a direct op): the address
-    /// is the 32-bit register `address` plus the record's constant `offset`.
-    Load {
-        access: Access,
-        destination: Register,
-        address: Register,
-        offset: u32,
-    },
+    /// `destination = load[address + offset]` of the function's memory (a direct op).
+    Load(DirectLoad),
     /// `store[address + offset] = source` of the function's memory (a direct op).
-    Store {
-        access: Access,
-        source: Register,
-        address: Register,
-        offset: u32,
-    },
+    Store(DirectStore),
     /// `destination = load[address]` of the memory in `memory`, the scalar access `operator` names
     /// (`WasmMemoryLoad`); `address` holds the effective address `EffectiveAddress` made.
     GenericLoad {
@@ -66,28 +55,57 @@ pub enum WasmAccessOperation {
     },
     /// `destination = memory.size` of the memory in `memory` (`WasmMemorySize`): its length in pages,
     /// as the memory's index type.
-    Size {
-        destination: Register,
-        memory: Register,
-    },
-    /// `memory.fill` of the memory in `memory` (`WasmMemoryFill`): `length` copies of the byte in
-    /// `byte` from the index in `output`, both read as the memory's index type.
-    Fill {
-        memory: Register,
-        byte: Register,
-        length: Register,
-        output: Register,
-    },
-    /// `memory.copy` from the memory in `source` to the memory in `destination` (`WasmMemoryCopy`):
-    /// `length` bytes from the index in `input` to the index in `output`. The row copies within one
-    /// memory; a copy between two memories leaves to its miss.
-    Copy {
-        destination: Register,
-        source: Register,
-        length: Register,
-        output: Register,
-        input: Register,
-    },
+    Size(MemorySize),
+    /// `memory.fill` of the memory in `memory` (`WasmMemoryFill`).
+    Fill(MemoryFill),
+    /// `memory.copy` from the memory in `source` to the memory in `destination` (`WasmMemoryCopy`).
+    /// The row copies within one memory; a copy between two memories leaves to its miss.
+    Copy(MemoryCopy),
+}
+
+/// A direct load: `destination = load[address + offset]` of the function's memory.
+#[derive(Clone, Copy)]
+pub struct DirectLoad {
+    access: Access,
+    destination: Register,
+    address: Register,
+    offset: u32,
+}
+
+/// A direct store: `store[address + offset] = source` of the function's memory.
+#[derive(Clone, Copy)]
+pub struct DirectStore {
+    access: Access,
+    source: Register,
+    address: Register,
+    offset: u32,
+}
+
+/// A memory size: `destination = memory.size` of the memory in `memory`.
+#[derive(Clone, Copy)]
+pub struct MemorySize {
+    destination: Register,
+    memory: Register,
+}
+
+/// A memory fill: `memory.fill` of the memory in `memory`, `length` copies of the byte in `byte`
+/// from the index in `output`, both read as the memory's index type.
+#[derive(Clone, Copy)]
+pub struct MemoryFill {
+    memory: Register,
+    byte: Register,
+    length: Register,
+    output: Register,
+}
+
+/// A memory copy: `length` bytes from the index in `input` to the index in `output` of one memory.
+#[derive(Clone, Copy)]
+pub struct MemoryCopy {
+    destination: Register,
+    source: Register,
+    length: Register,
+    output: Register,
+    input: Register,
 }
 
 /// The register representation a value of type `ty` takes: an i32 or f32 as its 32 bits, an i64 or
@@ -138,10 +156,10 @@ impl WasmAccessOperation {
                 memory: wide.c(),
                 offset: instruction.constant(context)?.value.bits64()?,
             }),
-            Class::WasmMemorySize => Some(Self::Size {
+            Class::WasmMemorySize => Some(Self::Size(MemorySize {
                 destination: wide.a(),
                 memory: wide.b(),
-            }),
+            })),
             _ => Self::decode_bulk(instruction),
         }
     }
@@ -152,22 +170,22 @@ impl WasmAccessOperation {
         match instruction.op().class() {
             Class::WasmMemoryFill => {
                 let (output, _) = wide.register_pair();
-                Some(Self::Fill {
+                Some(Self::Fill(MemoryFill {
                     memory: wide.a(),
                     byte: wide.b(),
                     length: wide.c(),
                     output,
-                })
+                }))
             }
             Class::WasmMemoryCopy => {
                 let (output, input) = wide.register_pair();
-                Some(Self::Copy {
+                Some(Self::Copy(MemoryCopy {
                     destination: wide.a(),
                     source: wide.b(),
                     length: wide.c(),
                     output,
                     input,
-                })
+                }))
             }
             _ => None,
         }
@@ -178,20 +196,20 @@ impl WasmAccessOperation {
         let op = instruction.op();
         let wide = instruction.wide();
         if let Some(access) = MemoryLoad::from_direct_op(op).and_then(Access::of_load) {
-            return Some(Self::Load {
+            return Some(Self::Load(DirectLoad {
                 access,
                 destination: wide.a(),
                 address: wide.c(),
                 offset: wide.imm(),
-            });
+            }));
         }
         if let Some(store) = MemoryStore::from_direct_op(op) {
-            return Some(Self::Store {
+            return Some(Self::Store(DirectStore {
                 access: Access::of_store(store),
                 source: wide.a(),
                 address: wide.c(),
                 offset: wide.imm(),
-            });
+            }));
         }
         None
     }
@@ -218,17 +236,35 @@ const fn index_representation(wide: bool) -> WasmRep {
 
 /// Run `operation` on `frame`: a load's value, or a store's value; `Unresolved` where the frame
 /// leaves it, including an out-of-bounds access, which the general step traps.
-#[rustfmt::skip]
 #[inline(always)]
-pub(crate) fn step<F: Frame<Concrete>>(stage: &mut Concrete, frame: &mut F, operation: WasmAccessOperation) -> Step<u64, F::Control> {
+pub(crate) fn step<F: Frame<Concrete>>(
+    stage: &mut Concrete,
+    frame: &mut F,
+    operation: WasmAccessOperation,
+) -> Step<u64, F::Control> {
     match operation {
-        WasmAccessOperation::Load { access, destination, address, offset } => direct_load(stage, frame, access, destination, address, offset),
-        WasmAccessOperation::Store { access, source, address, offset } => direct_store(stage, frame, access, source, address, offset),
-        WasmAccessOperation::GenericLoad { operator, destination, memory, address } => generic_load(stage, frame, operator, destination, memory, address),
-        WasmAccessOperation::GenericStore { operator, source, memory, address } => generic_store(stage, frame, operator, source, memory, address),
-        WasmAccessOperation::EffectiveAddress { destination, index, memory, offset } => effective_address(stage, frame, destination, index, memory, offset),
-        WasmAccessOperation::Size { destination, memory } => memory_size(stage, frame, destination, memory),
-        WasmAccessOperation::Fill { memory, byte, length, output } => memory_fill(stage, frame, memory, byte, length, output),
-        WasmAccessOperation::Copy { destination, source, length, output, input } => memory_copy(stage, frame, destination, source, length, output, input),
+        WasmAccessOperation::Load(op) => direct_load(stage, frame, op),
+        WasmAccessOperation::Store(op) => direct_store(stage, frame, op),
+        WasmAccessOperation::GenericLoad {
+            operator,
+            destination,
+            memory,
+            address,
+        } => generic_load(stage, frame, operator, destination, memory, address),
+        WasmAccessOperation::GenericStore {
+            operator,
+            source,
+            memory,
+            address,
+        } => generic_store(stage, frame, operator, source, memory, address),
+        WasmAccessOperation::EffectiveAddress {
+            destination,
+            index,
+            memory,
+            offset,
+        } => effective_address(stage, frame, destination, index, memory, offset),
+        WasmAccessOperation::Size(op) => memory_size(stage, frame, op),
+        WasmAccessOperation::Fill(op) => memory_fill(stage, frame, op),
+        WasmAccessOperation::Copy(op) => memory_copy(stage, frame, op),
     }
 }

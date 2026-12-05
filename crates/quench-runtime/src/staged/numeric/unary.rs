@@ -1,0 +1,256 @@
+//! The unary and update rows: `+x`, `-x`, `++`/`--` and ToNumeric of a Number, each leaving to the VM's operator
+//! where its words do not decide it.
+
+use super::super::{CallOut, Float64, Int32, callout};
+use super::*;
+
+/// The int32 operation that leaves at an overflow and at a negative zero.
+const LEAVES: (Overflow, NegativeZero) = (Overflow::Exit, NegativeZero::Exit);
+
+/// `operation` of one Number `source` in `domain`; a negation of `i32::MIN` widens and
+/// leaves at the miss edge, since its Number result is no int32.
+#[inline(always)]
+pub(super) fn unary<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    source: Operand,
+    operation: NumberUnary,
+    domain: Domain,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    match domain {
+        Domain::Float64 => {
+            let Some(value) = frame
+                .number_operand(stage, source, miss)
+                .map(Float64::word)
+            else {
+                return Step::Unresolved;
+            };
+            float_unary(stage, frame, destination, value, operation)
+        }
+        Domain::Int32 => {
+            // A Number operand past the int32 domain (a double, `-0`, `i32::MIN`'s negation) takes the
+            // float row before the VM's operator: only a non-Number leaves.
+            let Some(value) = frame.int_operand(stage, source, miss).map(Int32::word) else {
+                return float_or_general_unary(stage, frame, destination, source, operation);
+            };
+            int32_unary(stage, frame, destination, source, operation, value, miss)
+        }
+    }
+}
+
+/// `operation` of the binary64 `value`, defining `destination` with the result.
+#[inline(always)]
+fn float_unary<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    value: S::Word,
+    operation: NumberUnary,
+) -> Step<S::Word, F::Control> {
+    let result = match operation {
+        NumberUnary::Plus => value,
+        NumberUnary::Negate => stage.float_negate(value),
+    };
+    define_number(stage, frame, destination, result)
+}
+
+/// `operation` of the int32 `value` of `source`: `+` keeps it, and `-` of a zero or of `i32::MIN` (whose
+/// negation is no int32) takes the float or general row.
+#[inline(always)]
+fn int32_unary<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    source: Operand,
+    operation: NumberUnary,
+    value: S::Word,
+    miss: S::Miss,
+) -> Step<S::Word, F::Control> {
+    match operation {
+        NumberUnary::Plus => define_int(stage, frame, destination, value),
+        NumberUnary::Negate => {
+            // `-0` is no int32: a zero operand leaves, as `i32::MIN`'s overflow does; the VM's negation takes both.
+            let zero_operand = stage.i32_is_zero(value);
+            if stage.guard_false(zero_operand, miss).is_none() {
+                return float_or_general_unary(stage, frame, destination, source, operation);
+            }
+            let zero = stage.i32_constant(0);
+            match int_arithmetic_result(
+                stage,
+                frame,
+                destination,
+                zero,
+                value,
+                NumberArithmetic::Subtract,
+                LEAVES,
+                miss,
+            ) {
+                Step::Unresolved => {
+                    float_or_general_unary(stage, frame, destination, source, operation)
+                }
+                step => step,
+            }
+        }
+    }
+}
+
+/// `unary` of a Number operand in the float domain, else the VM's operator (`general_unary`).
+#[inline(always)]
+fn float_or_general_unary<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    source: Operand,
+    operation: NumberUnary,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    match frame
+        .number_operand(stage, source, miss)
+        .map(Float64::word)
+    {
+        Some(value) => float_unary(stage, frame, destination, value, operation),
+        None => general_unary(
+            stage,
+            frame,
+            unary_operator(operation),
+            (destination, source),
+        ),
+    }
+}
+
+/// The oxc unary operator `operation` names, which the VM's `unary` takes (`CallOut::Unary`).
+#[cfg(not(stencil_build))]
+fn unary_operator(operation: NumberUnary) -> u32 {
+    match operation {
+        NumberUnary::Plus => crate::vm::operations::unary_operator::UnaryPlus,
+        NumberUnary::Negate => crate::vm::operations::unary_operator::UnaryNegation,
+    }
+}
+
+/// The stencil build has no parser, and no stencil frame takes the VM's general operators
+/// (`NumericFrame::general_operators`), so no operator code reaches a callout there.
+#[cfg(stencil_build)]
+fn unary_operator(_operation: NumberUnary) -> u32 {
+    u32::MAX
+}
+
+/// The VM's unary `operator` of the register `source`, defining `destination`, where the frame takes
+/// the general operator in place (`NumericFrame::general_operators`); otherwise the row stays unresolved.
+#[inline(always)]
+pub(super) fn general_unary<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operator: u32,
+    (destination, source): (Register, Operand),
+) -> Step<S::Word, F::Control> {
+    match source.register_index() {
+        Some(value) if frame.general_operators() => callout::calling(
+            stage,
+            frame,
+            CallOut::Unary { operator, value },
+            Some(destination),
+        ),
+        _ => Step::Unresolved,
+    }
+}
+
+/// ToNumeric of a Number `source`: the Number itself, copied with its facts. Any other
+/// value leaves (the interpreter converts a BigInt or a primitive by its general path).
+#[inline(always)]
+pub(super) fn to_numeric<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    source: Register,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    match frame.prove_number(stage, source, miss) {
+        Some(()) => Step::Value(frame.move_register(stage, destination, source)),
+        None => general_update(
+            stage,
+            frame,
+            CallOut::ToNumeric { source },
+            destination,
+        ),
+    }
+}
+
+/// `source ± 1` (`++`/`--`) of an int32 `source`: the int32 sum or difference with one.
+#[inline(always)]
+pub(super) fn increment<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    source: Register,
+    decrement: bool,
+    overflow: Overflow,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    let operation = if decrement {
+        NumberArithmetic::Subtract
+    } else {
+        NumberArithmetic::Add
+    };
+    let update = CallOut::IncDec { source, decrement };
+    let Some(value) = frame
+        .int_operand(stage, Operand::register(source), miss)
+        .map(Int32::word)
+    else {
+        return float_increment(stage, frame, destination, (source, operation), update, miss);
+    };
+    let one = stage.i32_constant(1);
+    match int_arithmetic_result(
+        stage,
+        frame,
+        destination,
+        value,
+        one,
+        operation,
+        (overflow, NegativeZero::Exit),
+        miss,
+    ) {
+        // An int32 overflow is the VM's update, which steps it as a double.
+        Step::Unresolved => general_update(stage, frame, update, destination),
+        step => step,
+    }
+}
+
+/// `source ± 1` of a binary64 `source`, where the int32 operand was no int32: a stage that found it no int32 (the
+/// interpreter's, or a tier that knows it a binary64) steps the binary64 by one; any other operand is the VM's update.
+#[inline(always)]
+fn float_increment<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    (source, operation): (Register, NumberArithmetic),
+    update: CallOut,
+    miss: S::Miss,
+) -> Step<S::Word, F::Control> {
+    let Some(number) = frame
+        .number_operand(stage, Operand::register(source), miss)
+        .map(Float64::word)
+    else {
+        return general_update(stage, frame, update, destination);
+    };
+    let one = stage.f64_constant(1.0);
+    let result = stage.float_arithmetic(operation, number, one);
+    define_number(stage, frame, destination, result)
+}
+
+/// The VM's general operation `call` (ToNumeric or an update) defining `destination`, where the frame takes
+/// the general operator in place (`NumericFrame::general_operators`); otherwise the row stays unresolved.
+#[inline(always)]
+pub(super) fn general_update<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    call: CallOut,
+    destination: Register,
+) -> Step<S::Word, F::Control> {
+    if frame.general_operators() {
+        callout::calling(stage, frame, call, Some(destination))
+    } else {
+        Step::Unresolved
+    }
+}

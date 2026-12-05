@@ -219,33 +219,36 @@ pub fn offer_entry<T: WasmEntryTiers>(tiers: &mut T, function: u32) -> EntryOffe
     if let Some(code) = tiers.whole(function) {
         return EntryOffer::Held(code);
     }
-    if tiers.note_module_work() {
-        match tiers.compile_whole() {
-            Compile::Leave => return EntryOffer::Leave,
-            Compile::Made => {
-                if let Some(code) = tiers.whole(function) {
-                    return EntryOffer::Held(code);
-                }
-            }
-            Compile::Refused => {}
-        }
+    if tiers.note_module_work()
+        && let Some(offer) = offer_compiled(tiers.compile_whole(), || tiers.whole(function))
+    {
+        return offer;
     }
     if let Some(code) = tiers.root(function) {
         return EntryOffer::Held(code);
     }
-    if tiers.root_admissible(function) && tiers.note_root_entry(function) {
-        match tiers.compile_root(function) {
-            Compile::Leave => return EntryOffer::Leave,
-            Compile::Made => {
-                if let Some(code) = tiers.root(function) {
-                    return EntryOffer::Held(code);
-                }
-            }
-            Compile::Refused => {}
-        }
+    if tiers.root_admissible(function)
+        && tiers.note_root_entry(function)
+        && let Some(offer) = offer_compiled(tiers.compile_root(function), || tiers.root(function))
+    {
+        return offer;
     }
     tiers.note_fallback(function);
     EntryOffer::Interpret
+}
+
+/// The offer after a compile: a leave leaves, a made compile holds the code `held` finds, and
+/// otherwise the entry goes on (`None`).
+#[inline(always)]
+fn offer_compiled<T: WasmEntryTiers>(
+    compile: Compile,
+    held: impl FnOnce() -> Option<T::Code>,
+) -> Option<EntryOffer<T::Code>> {
+    match compile {
+        Compile::Leave => Some(EntryOffer::Leave),
+        Compile::Made => held().map(EntryOffer::Held),
+        Compile::Refused => None,
+    }
 }
 
 /// A call native code runs: the caller resumes with its result, or leaves; `None` where the

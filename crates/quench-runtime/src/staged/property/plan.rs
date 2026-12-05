@@ -193,12 +193,13 @@ impl StoreArm {
         if !raw_double {
             return Some(arm);
         }
-        (arm.holds.is_none() && fact.is_subtype(Type::NUMBER) && form != Form::Packed)
-            .then_some(Self {
+        (arm.holds.is_none() && fact.is_subtype(Type::NUMBER) && form != Form::Packed).then_some(
+            Self {
                 raw_double: true,
                 unformed: form == Form::Either,
                 ..arm
-            })
+            },
+        )
     }
 
     /// This arm guarded by the layout id `shape` names (`layout`), where it stores a tagged word.

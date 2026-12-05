@@ -7,11 +7,14 @@ use super::*;
 pub(super) fn direct_load<F: Frame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
-    access: Access,
-    destination: Register,
-    address: Register,
-    offset: u32,
+    op: DirectLoad,
 ) -> Step<u64, F::Control> {
+    let DirectLoad {
+        access,
+        destination,
+        address,
+        offset,
+    } = op;
     let Some(rep) = representation(access.ty) else {
         return Step::Unresolved;
     };
@@ -43,11 +46,14 @@ pub(super) fn direct_load<F: Frame<Concrete>>(
 pub(super) fn direct_store<F: Frame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
-    access: Access,
-    source: Register,
-    address: Register,
-    offset: u32,
+    op: DirectStore,
 ) -> Step<u64, F::Control> {
+    let DirectStore {
+        access,
+        source,
+        address,
+        offset,
+    } = op;
     let Some(rep) = representation(access.ty) else {
         return Step::Unresolved;
     };
@@ -183,9 +189,12 @@ pub(super) fn effective_address<F: Frame<Concrete>>(
 pub(super) fn memory_size<F: Frame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
-    destination: Register,
-    memory: Register,
+    op: MemorySize,
 ) -> Step<u64, F::Control> {
+    let MemorySize {
+        destination,
+        memory,
+    } = op;
     let Some(page_bits) = frame.wasm_memory_page_bits(stage, memory) else {
         return Step::Unresolved;
     };
@@ -203,22 +212,35 @@ pub(super) fn memory_size<F: Frame<Concrete>>(
         .map_or(Step::Unresolved, Step::Value)
 }
 
+/// The index representation of the memory in `memory`; `None` where the frame does not hold it.
+#[inline(always)]
+fn memory_index_representation<F: Frame<Concrete>>(
+    stage: &mut Concrete,
+    frame: &mut F,
+    memory: Register,
+) -> Option<WasmRep> {
+    let (_, wide) = frame.wasm_memory(stage, memory)?;
+    Some(index_representation(wide))
+}
+
 /// `memory.fill` of the memory in `memory`: `length` copies of the byte in `byte` from `output`.
 #[inline(always)]
 pub(super) fn memory_fill<F: Frame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
-    memory: Register,
-    byte: Register,
-    length: Register,
-    output: Register,
+    op: MemoryFill,
 ) -> Step<u64, F::Control> {
+    let MemoryFill {
+        memory,
+        byte,
+        length,
+        output,
+    } = op;
     // The index type is the memory's: resolved once for the operands, then again for the
     // bytes, which the operand reads must not hold borrowed.
-    let Some((_, wide)) = frame.wasm_memory(stage, memory) else {
+    let Some(rep) = memory_index_representation(stage, frame, memory) else {
         return Step::Unresolved;
     };
-    let rep = index_representation(wide);
     let Some(index) = frame.wasm_read(stage, output, rep) else {
         return Step::Unresolved;
     };
@@ -245,12 +267,15 @@ pub(super) fn memory_fill<F: Frame<Concrete>>(
 pub(super) fn memory_copy<F: Frame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
-    destination: Register,
-    source: Register,
-    length: Register,
-    output: Register,
-    input: Register,
+    op: MemoryCopy,
 ) -> Step<u64, F::Control> {
+    let MemoryCopy {
+        destination,
+        source,
+        length,
+        output,
+        input,
+    } = op;
     // One memory: both registers hold the same memory value, so one index type reads all
     // three operands (`copy_length_type` of two equal types is that type).
     let Some(memory) = frame.wasm_read(stage, destination, WasmRep::Tagged) else {
@@ -259,10 +284,9 @@ pub(super) fn memory_copy<F: Frame<Concrete>>(
     if frame.wasm_read(stage, source, WasmRep::Tagged) != Some(memory) {
         return Step::Unresolved;
     }
-    let Some((_, wide)) = frame.wasm_memory(stage, destination) else {
+    let Some(rep) = memory_index_representation(stage, frame, destination) else {
         return Step::Unresolved;
     };
-    let rep = index_representation(wide);
     let Some(to) = frame.wasm_read(stage, output, rep) else {
         return Step::Unresolved;
     };
@@ -272,11 +296,9 @@ pub(super) fn memory_copy<F: Frame<Concrete>>(
     let Some(count) = frame.wasm_read(stage, length, rep) else {
         return Step::Unresolved;
     };
-    let copied = {
-        let Some((bytes, _)) = frame.wasm_memory(stage, destination) else {
-            return Step::Unresolved;
-        };
-        wasm_memory::copy(&mut ConcreteMemory { memory: bytes }, to, from, count)
+    let Some((bytes, _)) = frame.wasm_memory(stage, destination) else {
+        return Step::Unresolved;
     };
+    let copied = wasm_memory::copy(&mut ConcreteMemory { memory: bytes }, to, from, count);
     copied.map_or(Step::Unresolved, |()| Step::Value(memory))
 }

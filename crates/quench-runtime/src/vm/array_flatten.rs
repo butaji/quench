@@ -27,18 +27,7 @@ impl Vm {
             let source = vm.box_object_or_type_error(p, this)?;
             vm.active_call_roots.push(source);
             let length = vm.array_like_length(p, source)?;
-            let mut depth = DEFAULT_FLAT_DEPTH;
-            let mapper = if native == Native::ArrayFlatMap {
-                if !vm.is_function(argument) {
-                    return Err(vm.type_error(p, "flatMap callback is not callable".into()));
-                }
-                Some((argument, receiver))
-            } else {
-                if argument != Value::UNDEFINED {
-                    depth = vm.flatten_depth_of(p, argument)?;
-                }
-                None
-            };
+            let (depth, mapper) = vm.flatten_options(p, native, argument, receiver)?;
             let target = vm.array_species_create(p, source, 0)?;
             vm.active_call_roots.push(target);
             let mut frames = vec![FlattenFrame {
@@ -57,6 +46,30 @@ impl Vm {
             }
             Ok(target)
         })
+    }
+
+    /// The depth and mapper of a flattening native: `flat` takes its depth from `argument`, and
+    /// `flatMap` maps each element through the callback `argument`, called with `receiver`.
+    fn flatten_options(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        argument: Value,
+        receiver: Value,
+    ) -> Result<(usize, Option<(Value, Value)>), JsError> {
+        let mut depth = DEFAULT_FLAT_DEPTH;
+        let mapper = if native == Native::ArrayFlatMap {
+            if !self.is_function(argument) {
+                return Err(self.type_error(p, "flatMap callback is not callable".into()));
+            }
+            Some((argument, receiver))
+        } else {
+            if argument != Value::UNDEFINED {
+                depth = self.flatten_depth_of(p, argument)?;
+            }
+            None
+        };
+        Ok((depth, mapper))
     }
 
     /// The depth `flat` takes from its argument: NaN and the non-positive keep none, an infinite
@@ -101,20 +114,7 @@ impl Vm {
                 value = self.call_prepared(p, prepared, &[value, key, source])?;
             }
             self.active_call_roots.push(value);
-            if depth > 0 && self.is_array(p, value)? {
-                let length = self.array_like_length(p, value)?;
-                let depth = if depth == UNBOUNDED_FLAT_DEPTH {
-                    depth
-                } else {
-                    depth - 1
-                };
-                // The pushed root stays as the nested frame's.
-                frames.push(FlattenFrame {
-                    source: value,
-                    length,
-                    index: 0,
-                    depth,
-                });
+            if self.push_nested_frame(p, frames, value, depth)? {
                 continue;
             }
             if target_index as f64 >= MAX_SAFE_INTEGER {
@@ -125,5 +125,33 @@ impl Vm {
             target_index += 1;
         }
         Ok(())
+    }
+
+    /// Pushes `value` as a nested frame when it is an array to flatten at `depth`, and returns
+    /// true; any other value is a leaf, and returns false.
+    fn push_nested_frame(
+        &mut self,
+        p: &ResidualProgram,
+        frames: &mut Vec<FlattenFrame>,
+        value: Value,
+        depth: usize,
+    ) -> Result<bool, JsError> {
+        if depth == 0 || !self.is_array(p, value)? {
+            return Ok(false);
+        }
+        let length = self.array_like_length(p, value)?;
+        let depth = if depth == UNBOUNDED_FLAT_DEPTH {
+            depth
+        } else {
+            depth - 1
+        };
+        // The pushed root stays as the nested frame's.
+        frames.push(FlattenFrame {
+            source: value,
+            length,
+            index: 0,
+            depth,
+        });
+        Ok(true)
     }
 }

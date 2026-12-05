@@ -23,6 +23,19 @@ fn lowered_here(lower_at_load: bool, id: usize) -> bool {
     lower_at_load || id == crate::vm::ROOT_FUNCTION_ID as usize
 }
 
+/// The site tables of a residual program, each sized by its first-call room.
+struct SiteTables {
+    constants: AppendVec<Constant>,
+    method_sites: AppendVec<MethodSite>,
+    method_arguments: AppendVec<Register>,
+    field_sites: AppendVec<FieldSite>,
+    object_sites: AppendVec<ObjectSite>,
+    regexp_literal_sites: AppendVec<RegExpLiteralSite>,
+    literal_templates: AppendVec<Box<[LiteralStep]>>,
+    superinstructions: AppendVec<Superinstruction>,
+    site_counts: crate::bytecode::SiteCount,
+}
+
 impl<T: Clone> SiteTable<'_, T> {
     /// The table's entries, in a table with `headroom` to grow into (`AppendVec::with_headroom`).
     fn into_headroom(self, headroom: usize) -> AppendVec<T> {
@@ -35,35 +48,7 @@ impl Compiler<'_> {
     /// and the rest take their capture layouts, replays and lowered code.
     pub(super) fn lower_program(&mut self, mut module: ModuleParts) -> LoweredProgram {
         let (mut functions, mut released) = self.take_functions();
-        let facts = std::mem::take(&mut self.function_facts).into_vec();
-        let dynamic = capture_layout::dynamic_name_resolution(&facts);
-        let reachable = capture_layout::dynamic_name_scopes(&facts, &dynamic);
-        // A replay compiles one function and records no facts; it keeps no program. A class
-        // constructor runs its instance initializer on its own environment
-        // (`Vm::initialize_this_binding`); a released constructor's link is not at hand.
-        // A private name is found by walking the environment chain from the activation that
-        // uses it (`Vm::private_home`), and no capture records that walk, so a program that names
-        // any private member reads each closure's whole chain.
-        let names_private_members = self.private_name_references != 0;
-        let closure_reads = closure_reads_of(
-            &facts,
-            &functions,
-            &released,
-            &reachable,
-            names_private_members,
-        );
-        self.resolve_name_bindings(&mut functions, &reachable);
-        let mut layout_inputs = capture_layout::inputs(&facts, &dynamic, |id| {
-            functions[id].as_ref().and_then(capture_layout::mapped_arguments)
-        });
-        self.split_root_layout(&mut layout_inputs, &functions, &module);
-        let replays = self.lay_out_functions(
-            &mut functions,
-            &mut released,
-            &dynamic,
-            &reachable,
-            &layout_inputs,
-        );
+        let (closure_reads, replays) = self.lay_out_program(&module, &mut functions, &mut released);
         self.declared_types.apply_parameters(&mut functions);
         // Lowering adds no table entries, so a record waits for it until its first read
         // (`ResidualProgram::function`), which most of a bundle's functions never have; the
@@ -90,34 +75,95 @@ impl Compiler<'_> {
         }
     }
 
-    /// The residual program of the lowered functions. Each table keeps the headroom its
-    /// first-call room reserves, and the program is checked as it is assembled.
-    pub(super) fn assemble_program(&mut self, lowered: LoweredProgram) -> ResidualProgram {
+    /// Lays the program's facts out over its functions: their closure reads, name bindings and
+    /// capture layouts, and the replays they join.
+    fn lay_out_program(
+        &mut self,
+        module: &ModuleParts,
+        functions: &mut [Option<BcFunction>],
+        released: &mut ReleasedFunctions,
+    ) -> (
+        Option<std::rc::Rc<crate::bytecode::ClosureReads>>,
+        FxHashMap<u32, replay::FunctionReplay>,
+    ) {
+        let facts = std::mem::take(&mut self.function_facts).into_vec();
+        let dynamic = capture_layout::dynamic_name_resolution(&facts);
+        let reachable = capture_layout::dynamic_name_scopes(&facts, &dynamic);
+        // A replay compiles one function and records no facts; it keeps no program. A class
+        // constructor runs its instance initializer on its own environment
+        // (`Vm::initialize_this_binding`); a released constructor's link is not at hand.
+        // A private name is found by walking the environment chain from the activation that
+        // uses it (`Vm::private_home`), and no capture records that walk, so a program that names
+        // any private member reads each closure's whole chain.
+        let names_private_members = self.private_name_references != 0;
+        let closure_reads = closure_reads_of(
+            &facts,
+            functions,
+            released,
+            &reachable,
+            names_private_members,
+        );
+        self.resolve_name_bindings(functions, &reachable);
+        let mut layout_inputs = capture_layout::inputs(&facts, &dynamic, |id| {
+            functions[id]
+                .as_ref()
+                .and_then(capture_layout::mapped_arguments)
+        });
+        self.split_root_layout(&mut layout_inputs, functions, module);
+        let replays =
+            self.lay_out_functions(functions, released, &dynamic, &reachable, &layout_inputs);
+        (closure_reads, replays)
+    }
+
+    /// The residual program of the lowered functions, with its tables sized by the first-call
+    /// room. The program is checked as it is assembled.
+    pub(super) fn assemble_program(&mut self, mut lowered: LoweredProgram) -> ResidualProgram {
         let room = std::mem::take(&mut self.first_call.room);
-        let code = self.deferred_rewrite_code + room.code();
         let atoms = self.atoms.table();
-        let (method_sites, method_arguments) =
-            Self::flatten_method_sites(std::mem::take(&mut self.method_sites).into_vec());
+        let sites = self.site_tables(&room);
+        let nested = std::mem::take(&mut self.first_call.nested);
         let program = ResidualProgram {
             specialized: self.mode == SpecializationMode::Enabled,
             kind: self.program_kind(),
-            module_requests: lowered.module.requests,
-            module_imports: lowered.module.imports,
-            module_link_plan: lowered.module.link_plan,
             declared_types: self.program_declared_types(),
             source_name: self.source.to_owned(),
             source: Some(self.program_source()),
+            functions: self.function_slots(&mut lowered, &room),
+            replay: self.program_replay(&atoms, lowered.replays, &lowered.released),
+            rewrite_ranges: self.rewrite_ranges(&room),
+            first_call_scopes: AppendVec::with_headroom(nested, room.nested_stubs()),
+            module_requests: lowered.module.requests,
+            module_imports: lowered.module.imports,
+            module_link_plan: lowered.module.link_plan,
+            closure_reads: lowered.closure_reads,
+            constants: sites.constants,
+            method_sites: sites.method_sites,
+            method_arguments: sites.method_arguments,
+            field_sites: sites.field_sites,
+            object_sites: sites.object_sites,
+            regexp_literal_sites: sites.regexp_literal_sites,
+            literal_templates: sites.literal_templates,
+            superinstructions: sites.superinstructions,
+            cache_sites: sites.site_counts,
+            encoded_records: None,
+            validated: Default::default(),
+            undefined_constant: Default::default(),
+            wasm_lazy: None,
+            load_encoding: crate::bytecode::LoadRecords::new(self.load_encoding.take()),
+            atoms,
+        };
+        Self::check_footprint(&program);
+        program
+    }
+
+    /// The site tables of the program, each with the headroom its first-call room reserves: the
+    /// methods' flattened into their sites and arguments.
+    fn site_tables(&mut self, room: &first_call::ChunkRoom) -> SiteTables {
+        let code = self.deferred_rewrite_code + room.code();
+        let (method_sites, method_arguments) =
+            Self::flatten_method_sites(std::mem::take(&mut self.method_sites).into_vec());
+        SiteTables {
             constants: std::mem::take(&mut self.constants).into_headroom(room.constants()),
-            functions: self.function_slots(
-                lowered.functions,
-                &lowered.released,
-                lowered.lower_at_load,
-                &room,
-            ),
-            cache_sites: crate::bytecode::SiteCount::with_capacity(
-                self.cache_sites,
-                room.cache_capacity(self.cache_sites),
-            ),
             method_sites: AppendVec::with_headroom(method_sites, room.method_sites()),
             method_arguments: AppendVec::with_headroom(method_arguments, room.method_arguments()),
             field_sites: std::mem::take(&mut self.field_sites)
@@ -129,25 +175,19 @@ impl Compiler<'_> {
                 .into_headroom(room.literal_templates()),
             superinstructions: std::mem::take(&mut self.superinstructions)
                 .into_headroom(code / SUPERINSTRUCTION_WINDOW + 1),
-            rewrite_ranges: replay::RewriteRanges::new(
-                self.rewrites_pend(&room),
-                std::mem::take(&mut self.kept_rewrites),
+            site_counts: crate::bytecode::SiteCount::with_capacity(
+                self.cache_sites,
+                room.cache_capacity(self.cache_sites),
             ),
-            replay: self.program_replay(&atoms, lowered.replays, &lowered.released),
-            first_call_scopes: AppendVec::with_headroom(
-                std::mem::take(&mut self.first_call.nested),
-                room.nested_stubs(),
-            ),
-            encoded_records: None,
-            validated: Default::default(),
-            undefined_constant: Default::default(),
-            closure_reads: lowered.closure_reads,
-            wasm_lazy: None,
-            load_encoding: crate::bytecode::LoadRecords::new(self.load_encoding.take()),
-            atoms,
-        };
-        Self::check_footprint(&program);
-        program
+        }
+    }
+
+    /// The program's rewrites: those still pending, and those it keeps.
+    fn rewrite_ranges(&mut self, room: &first_call::ChunkRoom) -> replay::RewriteRanges {
+        replay::RewriteRanges::new(
+            self.rewrites_pend(room),
+            std::mem::take(&mut self.kept_rewrites),
+        )
     }
 
     /// The program's functions as its compiled records, with the released ones apart.
@@ -180,30 +220,48 @@ impl Compiler<'_> {
         module: &ModuleParts,
     ) {
         if self.module_goal {
-            // A module body splits around the bindings its link plan addresses; one without a
-            // plan keeps every binding in its environment.
-            if let (Some(plan), Some(inputs), Some(Some(root))) = (
-                &module.link_plan,
-                layout_inputs.first_mut(),
-                functions.first(),
-            ) {
-                inputs.split_root = true;
-                inputs.captured.extend(root.module_environment_slots(
-                    plan,
-                    &module.imports,
-                    |atom| self.atoms.get(atom as usize),
-                ));
-                inputs.captured.sort_unstable();
-                inputs.captured.dedup();
-            }
-        } else if let (Some(inputs), Some(Some(root))) =
-            (layout_inputs.first_mut(), functions.first())
+            self.split_module_root(layout_inputs, functions, module);
+        } else {
+            self.split_script_root(layout_inputs, functions);
+        }
+    }
+
+    /// A module body splits around the bindings its link plan addresses; one without a plan
+    /// keeps every binding in its environment.
+    fn split_module_root(
+        &self,
+        layout_inputs: &mut [capture_layout::LayoutInputs],
+        functions: &[Option<BcFunction>],
+        module: &ModuleParts,
+    ) {
+        if let (Some(plan), Some(inputs), Some(Some(root))) = (
+            &module.link_plan,
+            layout_inputs.first_mut(),
+            functions.first(),
+        ) {
+            inputs.split_root = true;
+            inputs.captured.extend(
+                root.module_environment_slots(plan, &module.imports, |atom| {
+                    self.atoms.get(atom as usize)
+                }),
+            );
+            inputs.captured.sort_unstable();
+            inputs.captured.dedup();
+        }
+    }
+
+    /// A Script's or eval's root splits around its global declarations; without dynamic name
+    /// resolution nothing else names its block bindings.
+    fn split_script_root(
+        &self,
+        layout_inputs: &mut [capture_layout::LayoutInputs],
+        functions: &[Option<BcFunction>],
+    ) {
+        if let (Some(inputs), Some(Some(root))) = (layout_inputs.first_mut(), functions.first())
             && !inputs.dynamic_descendant
             && !root.has_dynamic_scope_access()
             && root.binding_sites.is_empty()
         {
-            // A Script's or eval's root splits around its global declarations; without
-            // dynamic name resolution nothing else names its block bindings.
             inputs.split_root = true;
             inputs
                 .captured
@@ -226,13 +284,8 @@ impl Compiler<'_> {
         // A replayable function resolves every name statically and no dynamic lookup reaches
         // its bindings, so nothing outside its own compilation and layout decides its code.
         let early_replays = std::mem::take(&mut self.early_replays);
-        let mut replays = self.add_replayable_calls(
-            early_replays,
-            dynamic,
-            reachable,
-            functions,
-            layout_inputs,
-        );
+        let mut replays =
+            self.add_replayable_calls(early_replays, dynamic, reachable, functions, layout_inputs);
         for (id, function) in functions.iter_mut().enumerate() {
             if let Some(function) = function {
                 capture_layout::apply_function(function, id, &layout_inputs[id], &self.atoms);
@@ -258,16 +311,16 @@ impl Compiler<'_> {
     /// rest settle their dispatch, and a released function keeps its header.
     fn function_slots(
         &mut self,
-        functions: Vec<Option<BcFunction>>,
-        released: &ReleasedFunctions,
-        lower_at_load: bool,
+        lowered: &mut LoweredProgram,
         room: &first_call::ChunkRoom,
     ) -> AppendVec<FunctionSlot> {
+        let released = &lowered.released;
+        let lower_at_load = lowered.lower_at_load;
         // Collected into a table of its own size: an in-place collect would keep the records'
         // larger allocation.
-        let mut slots = Vec::with_capacity(functions.len());
+        let mut slots = Vec::with_capacity(lowered.functions.len());
         slots.extend(
-            functions
+            std::mem::take(&mut lowered.functions)
                 .into_iter()
                 .enumerate()
                 .map(|(id, function)| match function {
@@ -289,41 +342,37 @@ impl Compiler<'_> {
         replays: FxHashMap<u32, replay::FunctionReplay>,
         released: &ReleasedFunctions,
     ) -> Option<std::rc::Rc<replay::ProgramReplay>> {
-        self.first_call
-            .keep_replay(replays.is_empty())
-            .then(|| {
-                std::rc::Rc::new(replay::ProgramReplay {
-                    source_type: self.source_type,
-                    root_strict: self.root_strict,
-                    module_goal: self.module_goal,
-                    lazy_bodies: lazy_bodies::sorted(std::mem::take(&mut self.lazy_compiled)),
-                    checked_bodies: lazy_bodies::sorted(std::mem::take(&mut self.checked_bodies)),
-                    specialized: self.mode == SpecializationMode::Enabled,
-                    template_sites: self.template_sites,
-                    atoms: replay::ProgramAtomIndex::new(self.atoms.interned(), atoms),
-                    exits: std::mem::take(&mut self.function_exits)
-                        .into_vec()
-                        .into_boxed_slice(),
-                    direct_stubs: self.first_call.direct,
-                    chunk_name_sites: replay::ChunkNameSites::new(match &self.name_shared_sites {
-                        NameSharedSites::Load { next, .. } => *next,
-                        _ => crate::bytecode::SHARED_UNCACHED_SITE,
-                    }),
-                    name_shared_sites: match &mut self.name_shared_sites {
-                        NameSharedSites::Load { sites, .. } => std::mem::take(sites),
-                        NameSharedSites::Replay(sites) | NameSharedSites::Chunk(sites, _) => {
-                            (*sites).clone()
-                        }
-                    },
-                    functions: replays,
-                    #[cfg(feature = "verify-replay")]
-                    released: released
-                        .iter()
-                        .map(|(id, function)| (*id as u32, function.record.clone()))
-                        .collect(),
-                    views: replay::ReplayViews::default(),
-                })
+        self.first_call.keep_replay(replays.is_empty()).then(|| {
+            std::rc::Rc::new(replay::ProgramReplay {
+                source_type: self.source_type,
+                root_strict: self.root_strict,
+                module_goal: self.module_goal,
+                lazy_bodies: lazy_bodies::sorted(std::mem::take(&mut self.lazy_compiled)),
+                checked_bodies: lazy_bodies::sorted(std::mem::take(&mut self.checked_bodies)),
+                specialized: self.mode == SpecializationMode::Enabled,
+                template_sites: self.template_sites,
+                atoms: replay::ProgramAtomIndex::new(self.atoms.interned(), atoms),
+                exits: std::mem::take(&mut self.function_exits).into_vec().into(),
+                direct_stubs: self.first_call.direct,
+                chunk_name_sites: replay::ChunkNameSites::new(match &self.name_shared_sites {
+                    NameSharedSites::Load { next, .. } => *next,
+                    _ => crate::bytecode::SHARED_UNCACHED_SITE,
+                }),
+                name_shared_sites: match &mut self.name_shared_sites {
+                    NameSharedSites::Load { sites, .. } => std::mem::take(sites),
+                    NameSharedSites::Replay(sites) | NameSharedSites::Chunk(sites, _) => {
+                        (*sites).clone()
+                    }
+                },
+                functions: replays,
+                #[cfg(feature = "verify-replay")]
+                released: released
+                    .iter()
+                    .map(|(id, function)| (*id as u32, function.record.clone()))
+                    .collect(),
+                views: replay::ReplayViews::default(),
             })
+        })
     }
 
     /// The program's kind: a module, an eval, or a script. Eval code is code compiled for an
@@ -378,29 +427,7 @@ impl Compiler<'_> {
         undefined_constant: u32,
     ) {
         if crate::trace::Channel::Memory.on() && released.is_empty() {
-            let records: Vec<BcFunction> = functions
-                .iter()
-                .enumerate()
-                .filter_map(|(id, function)| Some((id, function.clone()?)))
-                .map(|(id, mut function)| {
-                    if !lowered_here(lower_at_load, id) {
-                        lower_settled(
-                            &mut function,
-                            &LoweringTables {
-                                object_sites: self.object_sites.as_slice(),
-                                methods: self.method_arguments(),
-                                field_sites: self.field_sites.as_slice(),
-                                superinstructions: self.superinstructions.as_slice(),
-                                specialized: self.mode == SpecializationMode::Enabled,
-                                undefined_constant,
-                            },
-                            |atom| self.atoms.get(atom),
-                            &mut CompileScratch::default(),
-                        );
-                    }
-                    function
-                })
-                .collect();
+            let records = self.report_records(functions, lower_at_load, undefined_constant);
             register_profile::report(
                 &records,
                 self.method_sites.as_slice(),
@@ -408,6 +435,39 @@ impl Compiler<'_> {
                 self.superinstructions.as_slice(),
             );
         }
+    }
+
+    /// The functions the memory trace reports, each lowered for it when it lowers at load only.
+    #[cfg(feature = "profile-memory")]
+    fn report_records(
+        &self,
+        functions: &[Option<BcFunction>],
+        lower_at_load: bool,
+        undefined_constant: u32,
+    ) -> Vec<BcFunction> {
+        functions
+            .iter()
+            .enumerate()
+            .filter_map(|(id, function)| Some((id, function.clone()?)))
+            .map(|(id, mut function)| {
+                if !lowered_here(lower_at_load, id) {
+                    lower_settled(
+                        &mut function,
+                        &LoweringTables {
+                            object_sites: self.object_sites.as_slice(),
+                            methods: self.method_arguments(),
+                            field_sites: self.field_sites.as_slice(),
+                            superinstructions: self.superinstructions.as_slice(),
+                            specialized: self.mode == SpecializationMode::Enabled,
+                            undefined_constant,
+                        },
+                        |atom| self.atoms.get(atom),
+                        &mut CompileScratch::default(),
+                    );
+                }
+                function
+            })
+            .collect()
     }
 
     /// Checks the assembled program and reports its footprint, under the profiling features.

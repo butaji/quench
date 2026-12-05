@@ -32,6 +32,19 @@ impl Vm {
             Native::ArraySpecies => Ok(this),
             Native::ArrayToString => self.array_to_string_native(p, this),
             Native::ArrayToLocaleString => self.array_to_locale_string_native(p, this, args),
+            _ => self.array_construction_native(p, native, this, args),
+        }
+    }
+
+    /// The modern natives that build an array or typed array from their arguments.
+    fn array_construction_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
             Native::ArrayFrom => self.array_from_native(p, this, args, ArrayFromTarget::Array),
             Native::TypedArrayFrom => {
                 self.array_from_native(p, this, args, ArrayFromTarget::TypedArray)
@@ -309,6 +322,20 @@ impl Vm {
             super::index::mutable_array_elements(array.elements_mut()).copy_from(0, values);
             return Ok(object);
         }
+        self.write_sorted_elements(p, object, values, (sorted_count, undefined_count), length)?;
+        Ok(object)
+    }
+
+    /// The element-wise write-back of a sort in place: `values`, then the undefineds, then the
+    /// holes up to `length`, which are deleted. `counts` is the sorted and undefined counts.
+    fn write_sorted_elements(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        values: &[Value],
+        (sorted_count, undefined_count): (usize, usize),
+        length: usize,
+    ) -> Result<(), JsError> {
         for (index, value) in values.iter().enumerate() {
             self.set_index_mode(p, object, Value::number(index as f64), *value, true)?;
         }
@@ -327,6 +354,6 @@ impl Vm {
                 return Err(self.type_error(p, "cannot delete array-like element".into()));
             }
         }
-        Ok(object)
+        Ok(())
     }
 }
