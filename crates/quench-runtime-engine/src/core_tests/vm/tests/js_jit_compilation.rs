@@ -96,52 +96,6 @@ fn js_jit_compiles_int32_bitwise_helpers_and_guards_the_domain() {
 }
 
 
-/// The pure numeric loops program with backedge polls.
-fn numeric_loop_program() -> quench_runtime::ResidualProgram {
-    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
-        numeric_loop_source(),
-        "js-jit-numeric-loop.js",
-    ))
-    .unwrap();
-    program
-}
-
-fn numeric_loop_source() -> &'static str {
-    r#"
-          function sumTo(limit) {
-            let sum = 0;
-            let index = 0;
-            while (index < limit) {
-              sum = sum + index;
-              index = index + 1;
-            }
-            return sum;
-          }
-          function capacity(x) {
-            if (x >= 1073741824) return 1073741824;
-            if (x === 0) return 16;
-            x = x - 1;
-            x |= x >> 1;
-            x |= x >> 2;
-            x |= x >> 4;
-            x |= x >> 8;
-            x |= x >> 16;
-            return x + 1;
-          }
-          if (sumTo(39) !== 741) throw Error('numeric loop result');
-          for (let index = 0; index < 40; index++) {
-            const capacityExpected = index === 0 ? 16 : index <= 2 ? index : index <= 4 ? 4 : index <= 8 ? 8 : index <= 16 ? 16 : index <= 32 ? 32 : 64;
-            if (capacity(index) !== capacityExpected) throw Error('bitwise loop result ' + index + ' ' + capacity(index) + ' ' + capacityExpected);
-          }
-          if (capacity(NaN) !== 1 || capacity(Infinity) !== 1073741824 || capacity(-Infinity) !== 1) {
-            throw Error('bitwise non-finite conversion');
-          }
-          if (capacity(-4294967297) !== 0 || capacity(-1) !== 0 || capacity(-Number.MAX_VALUE) !== 1) {
-            throw Error('bitwise modulo conversion');
-          }
-        "#
-}
-
 #[test]
 #[cfg(not(quench_profiled))]
 fn js_jit_field_guard_observes_reassigned_parameter() {
@@ -167,40 +121,4 @@ fn js_jit_field_guard_observes_reassigned_parameter() {
     compiled.execute(&program).unwrap();
 }
 
-
-/// The truthiness program: a function per branch shape, each called by the tests.
-fn truthiness_program() -> quench_runtime::ResidualProgram {
-    let program = Engine::compile(quench_runtime::ExecutionRequest::script(
-        r#"
-          function jumpFalse(value) {
-            if (value) return 1;
-            return 0;
-          }
-          function jumpTrue(value) {
-            if (!value) return 2;
-            return 3;
-          }
-          function conditional(value) {
-            return value ? 4 : 5;
-          }
-          const values = [0, -0, NaN, 1, -1, Infinity, -Infinity, 'x'];
-          for (const value of values) {
-            const truthy = typeof value === 'number'
-              ? value !== 0 && !Number.isNaN(value)
-              : true;
-            if (jumpFalse(value) !== (truthy ? 1 : 0)) throw Error('JumpFalse truthiness');
-            if (jumpTrue(value) !== (truthy ? 3 : 2)) throw Error('JumpTrue truthiness');
-            if (conditional(value) !== (truthy ? 4 : 5)) throw Error('conditional truthiness');
-          }
-          for (let index = 0; index < 40; index++) {
-            jumpFalse(index - 20);
-            jumpTrue(index - 20);
-            conditional(index - 20);
-          }
-        "#,
-        "js-jit-number-truthiness.js",
-    ))
-    .unwrap();
-    program
-}
 

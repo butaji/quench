@@ -17,14 +17,8 @@ pub(crate) struct Observed {
     pub(crate) loop_work: u64,
     /// Entries so far.
     pub(crate) entries: u32,
-    /// Native runs of its loops that run in a region entered from the lane, over all entries:
-    /// each a crossing the body removes, while the loop's own work is native already.
-    pub(crate) region_runs: u64,
     /// IR instructions of the planned body.
     pub(crate) ir: usize,
-    /// It calls itself back (`lane_facts::recursion_cycle`): a u-jit body's entries inside a call tree are its own
-    /// direct calls, so no entry of it pays `body_entry_ns`.
-    pub(crate) recursive: bool,
 }
 
 /// The part per thousand of a compile's time that waits on the running program: the prior's
@@ -74,18 +68,6 @@ pub(crate) fn net_gain_ns(future: u64, saved: u64, outlay: u64) -> i128 {
 }
 
 
-/// The tier the model picks for a function.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Pick {
-    /// Neither tier pays yet: it counts on.
-    Interpreter,
-    /// b-jit, for good: each entry of a u-jit body would save no more than a b-jit body's, so
-    /// no number of entries repays a u-jit compile over it.
-    Base,
-    /// u-jit: its net gain is positive, and it saves more per entry than a b-jit body would.
-    Ultra,
-}
-
 /// Whether a body compiled quick moves to an optimizing compile after `observed.entries` entries
 /// in all: the entries to come (`remaining_divisor`) at the optimized body's extra saving per
 /// entry repay its plan and compile.
@@ -120,37 +102,4 @@ fn repays_over(priors: &Priors, share: u64, observed: &Observed) -> bool {
         gain,
         outlay,
     ) > 0
-}
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-
-    
-
-    fn observed(
-        length: u64,
-        loop_work: u64,
-        entries: u32,
-        region_runs: u64,
-        ir: usize,
-    ) -> Observed {
-        Observed {
-            length,
-            loop_work,
-            entries,
-            region_runs,
-            ir,
-            recursive: false,
-        }
-    }
-
-
-
-
-
-
-
 }

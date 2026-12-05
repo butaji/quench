@@ -151,19 +151,4 @@ fn lane_private_sites_read_by_shape_while_homes_are_unique() {
     assert!(!private_name_unique(&vm, "p"));
 }
 
-/// The `source` text of `typed_shape_edges_preserve_joins_reassignment_and_layout_fallback`.
-const TYPED_SHAPE_EDGES_PRESERVE_JOINS_REASSIGNMENT_AND_LAYOUT_FALLBACK_SOURCE: &str = r#"
-        var packed={left:3,right:5}, arena={left:3.5,right:5.5};
-        var other={right:11,padding:99,left:4}, root={left:3,right:5,next:null};
-        root.next=root;
-        function read(o, flag) { let n=o.left; if(flag) n+=1; return n+o.right; }
-        function joined(o, other, flag) { let n=o.left; if(flag) o=other; return n+o.right; }
-        function reload(o, flag) { let n=o.left; if(flag) o=o.next; return n+o.right; }
-        function update(o, flag, value) { let n=o.left; if(flag) o.right=value; return n+o.right; }
-        function setNext(value) { root.next=value; }
-        read(packed,false); read(arena,true);
-        joined(packed,packed,false); joined(packed,packed,true);
-        reload(root,false); reload(root,true);
-        update(packed,false,6); update(packed,true,6);
-    "#;
 

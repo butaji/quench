@@ -3,4 +3,3 @@
 use super::*;
 mod field_store_fallbacks;
 mod native_own_stores;
-mod shared_own_slots;

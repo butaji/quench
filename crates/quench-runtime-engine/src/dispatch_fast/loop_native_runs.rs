@@ -404,8 +404,7 @@ pub(crate) fn jit_lane_body(
     let code = unsafe { &*(*cx).code };
     let diagnostics = vm.programs.js_jit_diagnostics_enabled();
     let base_only = true;
-    let arrays = loop_tier::sampled_arrays(vm, parameters.iter().copied());
-    let work = with_loop_arrays(work, looped, &arrays);
+    let work = with_looped(work, looped);
     let direct = |vm: &Vm| {
         code.function_get(function as usize)
             .map(|body| direct_callees_in_lane(vm, own, function, code, body))
@@ -472,13 +471,12 @@ fn rebase_started(
     outcome: &crate::compiled::LaneBodyOutcome,
     direct: &dyn Fn(&Vm) -> Vec<crate::compiled::DirectCandidates>,
 ) -> Option<crate::compiled::LaneBodyOutcome> {
-    // The tier model picked b-jit for good (`tier_model::Pick::Base`): u-jit stays ahead of
+    // The tier model picked b-jit for good: u-jit stays ahead of
     // b-jit, so a function it would not beat takes the stencil body, stitched at once. A body
     // promoted from b-jit whose u-jit compile is refused goes back to b-jit, never down to the lane.
     let back_to_base = matches!(
         outcome,
-        crate::compiled::LaneBodyOutcome::Unpaid
-            | crate::compiled::LaneBodyOutcome::Short
+        crate::compiled::LaneBodyOutcome::Short
             | crate::compiled::LaneBodyOutcome::Declined
     ) && false;
     match started {
@@ -495,15 +493,11 @@ fn rebase_started(
     }
 }
 
-/// The work of a start with the loop's `arrays` at entry, its trips counted as the caller's `looped` (`jit_lane_body`).
-fn with_loop_arrays<'a>(
-    work: crate::compiled::LaneBodyWork<'a>,
+/// The work of a start with its trips counted as the caller's `looped` (`jit_lane_body`).
+fn with_looped(
+    work: crate::compiled::LaneBodyWork<'_>,
     looped: Option<(u64, u64)>,
-    arrays: &'a [(
-        quench_runtime::bytecode::Register,
-        quench_runtime::typed_ir::Type,
-    )],
-) -> crate::compiled::LaneBodyWork<'a> {
+) -> crate::compiled::LaneBodyWork<'_> {
     match work {
         // A looping caller's trips pay for the body as its own iterations do (`looped`).
         crate::compiled::LaneBodyWork::Start {
@@ -521,7 +515,6 @@ fn with_loop_arrays<'a>(
             looped: looped.or(seen),
             called,
             caller,
-            arrays,
         },
         poll => poll,
     }

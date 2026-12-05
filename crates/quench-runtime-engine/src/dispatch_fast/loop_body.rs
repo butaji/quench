@@ -15,7 +15,7 @@ pub(crate) use crate::compiled::loop_tier_up::{header_for_tier_up, left_for_tier
 pub(crate) use quench_runtime::vm::engine_types::LoopBody;
 
 use crate::compiled::tier_policy::{
-    LOOP_BODY_ATTEMPTS, LOOP_BODY_KEEP_SHARE, LOOP_BODY_POLL, LOOP_BODY_REOPTIMIZE,
+    LOOP_BODY_ATTEMPTS, LOOP_BODY_KEEP_SHARE, LOOP_BODY_REOPTIMIZE,
 };
 #[quench_macros::ext(LoopBodyOps1)]
 impl LoopBody {
@@ -108,12 +108,6 @@ impl LoopBody {
     /// The state after the work for the body (`outcome`), which `stuck` and `attempts` planned.
     fn after(outcome: LaneBodyOutcome, stuck: LaneLeaves, attempts: u8) -> Self {
         match outcome {
-            LaneBodyOutcome::Compiling(pending) => Self::Compiling {
-                pending,
-                wait: LOOP_BODY_POLL,
-                stuck,
-                attempts,
-            },
             LaneBodyOutcome::Published(method) => Self::Ready {
                 method,
                 runs: 0,
@@ -123,10 +117,7 @@ impl LoopBody {
                 attempts,
             },
             // A loop entry's body is a u-jit one: where b-jit would serve the function better, its own entries stitch it (`specialize_in_lane`).
-            LaneBodyOutcome::Stale
-            | LaneBodyOutcome::Deferred
-            | LaneBodyOutcome::Unpaid
-            | LaneBodyOutcome::Base => Self::Idle { stuck, attempts },
+            LaneBodyOutcome::Deferred | LaneBodyOutcome::Base => Self::Idle { stuck, attempts },
             LaneBodyOutcome::Declined | LaneBodyOutcome::Short => Self::Declined,
         }
     }
@@ -239,18 +230,18 @@ fn long_per_entry(cx: *mut LaneContext, site: &LoopSite) -> bool {
 /// Plans or polls the body of `site`'s loop (its state is `Idle` or `Compiling` and due).
 /// An execution-only build (no `jit`) plans no run-time body: a loop runs the image's body
 /// where one published, and the interpreter otherwise.
-fn plan_loop_body(cx: *mut LaneContext, r: Registers, own: &LaneView, site: &LoopSite) {
+fn plan_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
     #[cfg(not(feature = "jit"))]
     {
-        let _ = (cx, r, own);
+        let _ = (cx, own);
         *site.body.borrow_mut() = LoopBody::Declined;
     }
     #[cfg(feature = "jit")]
-    plan_jit_loop_body(cx, r, own, site);
+    plan_jit_loop_body(cx, own, site);
 }
 
 #[cfg(feature = "jit")]
-fn plan_jit_loop_body(cx: *mut LaneContext, r: Registers, own: &LaneView, site: &LoopSite) {
+fn plan_jit_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
@@ -284,7 +275,6 @@ fn plan_jit_loop_body(cx: *mut LaneContext, r: Registers, own: &LaneView, site: 
             .map(|body| direct_callees_in_lane(vm, own, function, code, body))
             .unwrap_or_default()
     };
-    let arrays = loop_entry_arrays(vm, code, r, function, site);
     // A first plan waits for the iterations that pay for a body of the loop's span, as an unpaid one
     // waits below: planned before them, the plan would decline the loop's body for good.
     if pending.is_none()
@@ -298,7 +288,7 @@ fn plan_jit_loop_body(cx: *mut LaneContext, r: Registers, own: &LaneView, site: 
         return;
     }
     let work = match pending {
-        Some(pending) => LaneBodyWork::Poll(pending, own),
+        Some(pending) => LaneBodyWork::Poll(pending),
         None => LaneBodyWork::Start {
             generic: &stuck.listed(),
             shrinks: 0,
@@ -306,7 +296,6 @@ fn plan_jit_loop_body(cx: *mut LaneContext, r: Registers, own: &LaneView, site: 
             looped: Some((site.span(), site.body_iterations())),
             called: false,
             caller: own,
-            arrays: &arrays,
         },
     };
     let outcome = vm.body_work_in_lane(
@@ -319,11 +308,6 @@ fn plan_jit_loop_body(cx: *mut LaneContext, r: Registers, own: &LaneView, site: 
         work,
         Some(site.header),
     );
-    // A body its iterations have not paid for waits until they would at its planned size.
-    if matches!(outcome, LaneBodyOutcome::Unpaid) {
-        site.body_wait
-            .set(body_due(vm, site).saturating_sub(site.body_iterations()));
-    }
     *body = LoopBody::after(outcome, stuck, attempts);
     if matches!(*body, LoopBody::Ready { .. }) {
         raise_tier_up(vm, site);
@@ -342,37 +326,6 @@ fn wait_for_iterations(vm: &Vm, site: &LoopSite) -> bool {
     false
 }
 
-/// The arrays of `site`'s loop at entry: the activation's registers live at its header, sampled as an
-/// OSR loop samples its own (`sampled_arrays`).
-#[cfg(feature = "jit")]
-fn loop_entry_arrays(
-    vm: &Vm,
-    code: &quench_runtime::ResidualProgram,
-    r: Registers,
-    function: u32,
-    site: &LoopSite,
-) -> Vec<(
-    quench_runtime::bytecode::Register,
-    quench_runtime::typed_ir::Type,
-)> {
-    // The loop's arrays are the activation's registers live at its header now: sampled, as an
-    // OSR loop samples its own. A dead register may hold any value a window held before
-    // (`ResidualProgram::entry_fill`), so it reads as `undefined`.
-    let live = code.register_root_masks(function);
-    super::loop_tier::sampled_arrays(
-        vm,
-        (0..code
-            .function_get(function as usize)
-            .map_or(0, |body| body.registers))
-            .map(|register| {
-                if live.is_none_or(|live| live.is_live(site.header as usize, register)) {
-                    r.get(register)
-                } else {
-                    Value::UNDEFINED
-                }
-            }),
-    )
-}
 
 /// The iterations that pay for a body of `site`'s loop at its planned size, or at its span's before a plan.
 #[cfg(feature = "jit")]
@@ -435,7 +388,7 @@ fn run_loop_body(
             *site.body.borrow(),
             LoopBody::Declined | LoopBody::Compiling { wait: 1.., .. }
         ) {
-            plan_loop_body(cx, r, own, site);
+            plan_loop_body(cx, own, site);
         }
         return None;
     };

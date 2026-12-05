@@ -96,67 +96,11 @@ pub(crate) fn lane_helper_symbol(index: usize) -> Option<String> {
         .map(|name| format!("quench_lane_helper_{name}"))
 }
 lane_helper_inventory! {
-    FunctionCapture => function_capture_read_in_lane,
-    /// A leave's boxing of an unboxed double (`box_number_in_lane`): out of line, as leaves are cold.
-    BoxNumber => box_number_in_lane,
-    FieldGet => field_get_in_lane,
-    /// The count of the entry function's `arguments` (`body_arguments_length_in_lane`).
-    ArgumentsLength => crate::dispatch_fast::body_arguments_length_in_lane,
-    /// One kept `arguments` element (`body_argument_get_in_lane`).
-    ArgumentGet => crate::dispatch_fast::body_argument_get_in_lane,
-    FieldSet => field_set_in_lane,
     Call => crate::dispatch_fast::body_call_helper,
     /// A loop region's call (`dispatch_fast::region_call_in_lane`).
     RegionCall => crate::dispatch_fast::region_call_in_lane,
-    IndexSet => index_set_in_lane,
-    /// Room for a loop's append to a dense array (`array_append_room_in_lane`).
-    AppendRoom => array_append_room_in_lane,
-    /// Whether no prototype of an array holds an index (`prototypes_hold_no_index`), for a loop's
-    /// element search (`Lowering::element_search`).
-    PrototypesHoldNoIndex => prototypes_hold_no_index_in_lane,
-    FunctionBinding => function_binding_in_lane,
-    InterruptOwner => interrupt_owner_in_lane,
-    GlobalGet => global_get_in_lane,
-    FieldWriteAdmission => field_write_admission_in_lane,
-    CallBudget => call_budget_in_lane,
-    AdmittedFunctionBinding => admitted_function_binding_in_lane,
-    /// An outer capture's read (`dispatch_fast::body_capture_in_lane`).
-    CaptureGet => crate::dispatch_fast::body_capture_in_lane,
-    /// A capture's store (`dispatch_fast::body_capture_store_in_lane`).
-    CaptureSet => crate::dispatch_fast::body_capture_store_in_lane,
-    /// Strict equality of two distinct strings or BigInts (`strict_equal_cells_in_lane`).
-    StrictEqual => strict_equal_cells_in_lane,
-    /// `instanceof` by its steady case (`instance_of_in_lane`).
-    InstanceOf => instance_of_in_lane,
-    /// A fused `typeof` test of a heap value (`typeof_is_in_lane`).
-    TypeofIs => typeof_is_in_lane,
-    /// The `typeof` name index of any value (`typeof_index_in_lane`).
-    TypeofIndex => typeof_index_in_lane,
-    /// A planned construction (`construct_in_lane`).
-    Construct => constructions::construct_in_lane,
-    ConstructReceiver => constructions::construct_receiver_in_lane,
-    /// Whether a construct plan holds (`dispatch_fast::construct_plan_holds`).
-    ConstructPlanHolds => constructions::construct_plan_holds_in_lane,
     /// A construction of the body's own, by the call protocol (`dispatch_fast::body_construct_helper`).
     ConstructCall => crate::dispatch_fast::body_construct_helper,
-    /// A body's uncaught `throw`, stashed for its native callers and the lane (`compiled_raise`).
-    Raise => compiled_raise,
-    /// The exception a callee left in `Vm::lane_raised`, for a handler of the caller's own (`take_raised_in_lane`).
-    TakeRaised => take_raised_in_lane,
-    /// An object literal's and an array literal's allocation.
-    NewObject => compiled_new_object,
-    NewArray => new_array_in_lane,
-    /// An array literal of program constants (`new_const_array_in_lane`).
-    NewConstArray => new_const_array_in_lane,
-    /// A two-property object literal's allocation (`new_object_pair_in_lane`).
-    NewObjectPair => new_object_pair_in_lane,
-    Binary => binary_in_lane,
-    /// A scalar native's call on its in-place case (`lane_allocations::scalar_native_in_lane`).
-    ScalarNative => scalar_native_in_lane,
-    /// A store that may add its property (`field_add_in_lane`).
-    FieldAdd => field_add_in_lane,
-    /// The slow arm of a loop's hoisted typed array view proof (`typed_array_view_in_lane`).
-    TypedArrayView => typed_array_view_in_lane,
     /// `+` of strings (`dispatch_fast::body_string_concat`), named by the b-jit call planner
     /// (`base_region::call_plan`), which the whole-function planner will consume.
     #[allow(dead_code)]
@@ -173,34 +117,6 @@ lane_helper_inventory! {
     StepPacked => crate::dispatch_fast::lane_body_step_packed,
     /// A loop's interpreter kernel on the loop's entry edge, which the b-jit plans before its head (`base_region::kernel_entries`).
     KernelStep => base_body::kernel_step_in_lane,
-    /// ToBoolean of a value its cell decides (`truthy_in_lane`).
-    Truthy => truthy_in_lane,
-    /// The array storage proofs a shorter array falsifies (`retire_array_proofs_in_lane`).
-    RetireArrayProofs => retire_array_proofs_in_lane,
-    /// A native header Rust observed (spilled or linked) pops where Rust keeps it (`pop_observed_header_in_lane`).
-    PopObservedHeader => pop_observed_header_in_lane,
-    /// An object literal over a register window (`new_object_literal_in_lane`).
-    NewObjectLiteral => new_object_literal_in_lane,
-    /// A closure over the frame's environment (`new_closure_in_lane`).
-    NewClosure => new_closure_in_lane,
-    /// A literal template's value (`new_template_in_lane`).
-    NewTemplate => new_template_in_lane,
-    /// A string concatenation of pure parts (`new_concat_in_lane`).
-    NewConcat => new_concat_in_lane,
-    /// `+` of two operands that become strings without guest code (`concat_pair_in_lane`).
-    ConcatPair => concat_pair_in_lane,
-    /// A rope's flat form as a new string of its own, for a loop's entry (`flatten_string_in_lane`).
-    FlattenString => flatten_string_in_lane,
-    /// A regexp literal's fresh object of its site's template (`new_regexp_in_lane`).
-    NewRegExp => lane_new_regexp,
-    /// A decision of two words the call-out carries, which needs no VM record
-    /// (`dispatch_fast::decide_comparison`).
-    Decide => crate::dispatch_fast::decide_comparison,
-    /// A handler's entry in the frame, for the exception it catches (`dispatch_fast::handler_edge`).
-    HandlerEdge => crate::dispatch_fast::handler_edge,
-    /// The runtime's Number remainder leaf (`RuntimeSlowPath::NumberRemainder`), which a body naming
-    /// its helpers by symbol calls by this one (`slow_path_symbol`).
-    NumberRemainder => quench_runtime::vm::operations::number_remainder,
     /// A local, capture or name access's step over the running window or frame (`dispatch_fast::owner_step`): the owner
     /// step alone, which a helper row or slow arm of such an instruction makes in place of the general step.
     OwnerStep => crate::dispatch_fast::owner_step,
@@ -215,8 +131,6 @@ lane_helper_inventory! {
     ThrowStep => base_body::throw_step,
     DefineElementStep => base_body::define_element_step,
     CallOutStep => base_body::call_out_step,
-    /// A collection lookup a call runs by its callee's identity (`lane_allocations::collection_lookup_in_lane`).
-    CollectionLookup => collection_lookup_in_lane,
 }
 
 thread_local! {
@@ -246,13 +160,9 @@ pub(crate) fn slow_path_symbol(func: &mut ir::Function, address: usize) -> Optio
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LaneHelpers {
-    /// A frameless Number region: no VM helper capability, helpers named by symbol.
-    Numeric,
     Process(&'static [*const (); LaneHelper::COUNT]),
     /// The compile target "ahead": every run-time address `RelocKind` names is a symbol (`Process`, "live", embeds them).
     Ahead,
-    Linked(u32, u32),
-    Bound(ir::Value, u32),
 }
 /// The process helper table a JIT publication binds.
 pub(crate) fn process_lane_helpers() -> LaneHelpers {

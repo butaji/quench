@@ -50,7 +50,6 @@ pub(crate) struct PendingOsrRegion {
     pub directs: Vec<Box<[DirectCallee]>>,
     /// The caller's registers and invalidation word, which a Cranelift region's `CallCode` takes.
     pub call_frame: (u16, Invalidation),
-    pub function: u32,
 }
 
 
@@ -73,7 +72,6 @@ pub(crate) struct LoopLowered {
 /// What a loop region's lowering takes from the VM to fold Stable facts under its code's
 /// dependencies (`Division::Online`): the names method caches hold and the running program's constants.
 pub(crate) struct OsrOnline {
-    pub(crate) atoms: quench_runtime::vm::method_cache::AtomBits,
     pub(crate) constants: Vec<quench_runtime::value::Value>,
 }
 
@@ -614,7 +612,6 @@ fn fast_pending(
         calls: Some(calls),
         directs: Vec::new(),
         call_frame,
-        function,
     }))
 }
 
