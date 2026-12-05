@@ -21,7 +21,8 @@ pub use backing::{
 };
 pub(crate) use backing::{any_backing_element, resizable_backing};
 pub(crate) use concrete::{
-    concrete_append_in_room, concrete_array_length, concrete_record_element,
+    concrete_append_in_room, concrete_array_length, concrete_other, concrete_recount,
+    concrete_record_element,
 };
 pub use concrete::{concrete_replace_elements, concrete_replace_run};
 pub use view::DenseView;

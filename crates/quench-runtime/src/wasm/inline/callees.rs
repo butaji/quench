@@ -53,7 +53,7 @@ impl Callees {
 }
 
 /// The module state a form's accesses are counted against.
-pub(super) struct Bindings<'m> {
-    pub(super) memories: &'m [WasmMemory],
-    pub(super) globals: usize,
+pub(in crate::wasm) struct Bindings<'m> {
+    pub(in crate::wasm) memories: &'m [WasmMemory],
+    pub(in crate::wasm) globals: usize,
 }

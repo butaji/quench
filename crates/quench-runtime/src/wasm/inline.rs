@@ -28,6 +28,7 @@ mod leaves;
 mod operators;
 mod sinks;
 
+pub(super) use callees::Bindings;
 use callees::Callees;
 use operators::{
     calls, default_value, disqualifies, nesting_after, numeric, numeric_value_type, union,
