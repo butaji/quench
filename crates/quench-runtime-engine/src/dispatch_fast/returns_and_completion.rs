@@ -225,7 +225,7 @@ pub(super) fn complete_activation_in_lane(
         let (caller_memory, this) = restore_caller_in_lane(cx, &frame);
         if let Some(completion) = frame.completion() {
             // A native's callback ends its run, whatever the native's own call record is.
-            if let Some(ended) = body_calls::ends_run(cx, &frame, completion, this, value) {
+            if let Some(ended) = body_calls::ends_run(cx, &frame, completion, value) {
                 return Some(ended);
             }
             if completion == Completion::ArrayStep {
