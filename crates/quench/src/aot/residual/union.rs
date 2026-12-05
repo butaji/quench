@@ -373,13 +373,19 @@ fn held_kinds<'a>(
 /// takes. A group with a member no `push` or `new Array(n)` grows is left as it is: a union of it declines where it is
 /// read (`union_site`).
 pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts) {
-    let held = held_kinds(functions, facts).chain(facts.grown.iter().map(|(_, kind)| kind));
-    let unions: Vec<Vec<(u32, u32)>> = held
-        .filter_map(|kind| match kind {
-            Val::Arrays(sites) => Some(sites.to_vec()),
-            _ => None,
-        })
-        .collect();
+    let union_of = |kind: &Val| match kind {
+        Val::Arrays(sites) => Some(sites.to_vec()),
+        _ => None,
+    };
+    // `held_kinds`' order, with each function's states read from the unions its solve took of them.
+    let mut unions: Vec<Vec<(u32, u32)>> = Vec::new();
+    for kinds in functions.iter().flatten() {
+        let signature = kinds.params.iter().chain([&kinds.this, &kinds.returns]);
+        unions.extend(signature.filter_map(union_of));
+        unions.extend(kinds.state_unions.iter().map(|sites| sites.to_vec()));
+    }
+    let held = held_kinds(&[], facts).chain(facts.grown.iter().map(|(_, kind)| kind));
+    unions.extend(held.filter_map(union_of));
     let mut groups: Vec<Vec<(u32, u32)>> = Vec::new();
     for sites in unions {
         let mut group = sites;

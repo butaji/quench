@@ -273,6 +273,7 @@ pub(super) fn call(cx: &Context<'_>, callee: &Val, arguments: &[Val]) -> Result<
 /// `crlfDelay`, where it has one, is `Infinity` (a `\r\n` across reads is one line ending, as the input row reads
 /// it; a finite delay pairs them as Node does wherever the second read comes within it).
 fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
+    super::heap::note_class_read(class);
     let fields = cx.facts.classes.get(class as usize).map_or(&[][..], Vec::as_slice);
     let infinite = |at: u8| super::ops::FROZEN_NUMBERS[usize::from(at)].1 == f64::INFINITY;
     let mut input = false;

@@ -366,17 +366,102 @@ fn run_linker(entry: &Path, support: &Path, output: &Path) -> Result<(), String>
 
 /// Drops the section table of a stripped bare image: the loader maps it from the program headers
 /// alone, and the table with its names is 1 KB of the file (x86_64, 2026-12-02: 27.1 -> 26.1 KB).
-/// A kept symbol table keeps its sections, which `nm` and `size` read. Only a size step: where
-/// `objcopy` is missing or predates `--strip-section-headers` (binutils 2.41), the linked image
-/// stays as it is.
+/// A kept symbol table keeps its sections, which `nm` and `size` read. The table is dropped in
+/// process, without `objcopy`: the header fields are cleared and the file is cut after its loaded
+/// content. Only a size step: an image that is not little-endian ELF64, or an I/O error, leaves
+/// the linked image as it is.
 fn strip_section_headers(output: &Path) {
     if !super::residual::BARE || strip_flag().is_none() {
         return;
     }
-    let mut objcopy = Command::new("objcopy");
-    objcopy.arg("--strip-section-headers").arg(output);
-    let _kept_whole =
-        quench_runtime::native_link::checked_output(&mut objcopy, "strict image section headers");
+    let Ok(mut image) = fs::read(output) else {
+        return;
+    };
+    if drop_section_table(&mut image).is_some() {
+        let _kept_whole = fs::write(output, &image);
+    }
+}
+
+/// ELF identification: the magic, then the class and data encoding bytes.
+const ELF_MAGIC: &[u8] = b"\x7fELF";
+const EI_CLASS_AT: usize = 4;
+const EI_DATA_AT: usize = 5;
+const ELFCLASS64: u8 = 2;
+const ELFDATA2LSB: u8 = 1;
+
+/// ELF64 header fields, by byte offset.
+const EHDR_PHOFF_AT: usize = 0x20;
+const EHDR_SHOFF_AT: usize = 0x28;
+const EHDR_EHSIZE_AT: usize = 0x34;
+const EHDR_PHENTSIZE_AT: usize = 0x36;
+const EHDR_PHNUM_AT: usize = 0x38;
+const EHDR_SHENTSIZE_AT: usize = 0x3A;
+const EHDR_SHNUM_AT: usize = 0x3C;
+const EHDR_SHSTRNDX_AT: usize = 0x3E;
+
+/// ELF64 program header fields, by offset within one entry.
+const PHDR_OFFSET_AT: usize = 0x08;
+const PHDR_FILESZ_AT: usize = 0x20;
+
+/// Whether `image` is a little-endian ELF64 file.
+fn is_elf64_le(image: &[u8]) -> bool {
+    image.starts_with(ELF_MAGIC)
+        && image.get(EI_CLASS_AT) == Some(&ELFCLASS64)
+        && image.get(EI_DATA_AT) == Some(&ELFDATA2LSB)
+}
+
+/// The little-endian `N`-byte field at `at`, or `None` past the end of `bytes`.
+fn read_field<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
+    bytes.get(at..)?.first_chunk::<N>().copied()
+}
+
+fn read_u64(bytes: &[u8], at: usize) -> Option<u64> {
+    read_field(bytes, at).map(u64::from_le_bytes)
+}
+
+fn read_u16(bytes: &[u8], at: usize) -> Option<u64> {
+    read_field(bytes, at).map(|field| u64::from(u16::from_le_bytes(field)))
+}
+
+/// The end of the loaded content of `image`: the ELF header, the program header table and every
+/// segment's file bytes, whichever ends last. `None` when `image` is not little-endian ELF64 or
+/// its headers do not fit in the file.
+fn loaded_end(image: &[u8]) -> Option<u64> {
+    if !is_elf64_le(image) {
+        return None;
+    }
+    let phoff = read_u64(image, EHDR_PHOFF_AT)?;
+    let phentsize = read_u16(image, EHDR_PHENTSIZE_AT)?;
+    let phnum = read_u16(image, EHDR_PHNUM_AT)?;
+    let header_end = read_u16(image, EHDR_EHSIZE_AT)?;
+    let table_end = phoff.checked_add(phnum.checked_mul(phentsize)?)?;
+    (0..phnum).try_fold(table_end.max(header_end), |end, index| {
+        let entry = usize::try_from(phoff.checked_add(index.checked_mul(phentsize)?)?).ok()?;
+        let segment_end = read_u64(image, entry.checked_add(PHDR_OFFSET_AT)?)?
+            .checked_add(read_u64(image, entry.checked_add(PHDR_FILESZ_AT)?)?)?;
+        Some(end.max(segment_end))
+    })
+}
+
+/// Writes the little-endian `value` over the field at `at`, or `None` past the end of `image`.
+fn write_field<const N: usize>(image: &mut [u8], at: usize, value: [u8; N]) -> Option<()> {
+    *image.get_mut(at..)?.first_chunk_mut::<N>()? = value;
+    Some(())
+}
+
+/// Clears the section table of the ELF64 little-endian `image` and cuts the file after its loaded
+/// content. `None` when that content cannot be found in the file; the caller then writes nothing.
+fn drop_section_table(image: &mut Vec<u8>) -> Option<()> {
+    let end = usize::try_from(loaded_end(image)?).ok()?;
+    if end > image.len() {
+        return None;
+    }
+    write_field(image, EHDR_SHOFF_AT, 0u64.to_le_bytes())?;
+    write_field(image, EHDR_SHENTSIZE_AT, 0u16.to_le_bytes())?;
+    write_field(image, EHDR_SHNUM_AT, 0u16.to_le_bytes())?;
+    write_field(image, EHDR_SHSTRNDX_AT, 0u16.to_le_bytes())?;
+    image.truncate(end);
+    Some(())
 }
 
 /// The linker flag that strips the image's symbol table, unless `QUENCH_KEEP_SYMBOLS` keeps it.
