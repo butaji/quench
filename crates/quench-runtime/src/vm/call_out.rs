@@ -400,20 +400,12 @@ impl Vm {
                 .store_env_local(p, owner, usize::from(slot), value, initialize)?
                 .then_some(value)),
             CallOut::ArgumentsLength { slot } => {
-                let frame = self.own_frame();
-                let binding =
-                    self.load_local_binding(p, VarOwner::Frame(frame), usize::from(slot), None)?;
-                self.read_arguments_binding(p, frame, binding, None)
-                    .map(Some)
+                self.owner_arguments_read(p, owner, slot, None).map(Some)
             }
             // The element at `value` (the index operand), as the argument-get row reads it.
-            CallOut::ArgumentGet { slot, .. } => {
-                let frame = self.own_frame();
-                let binding =
-                    self.load_local_binding(p, VarOwner::Frame(frame), usize::from(slot), None)?;
-                self.read_arguments_binding(p, frame, binding, Some(value))
-                    .map(Some)
-            }
+            CallOut::ArgumentGet { slot, .. } => self
+                .owner_arguments_read(p, owner, slot, Some(value))
+                .map(Some),
             CallOut::GlobalWrite {
                 atom,
                 site,
@@ -545,6 +537,27 @@ impl Vm {
     /// The running function's own frame, for the steps that read state only a frame has (its
     /// `arguments` object). A step made beside frameless activations (`in_place_in_lane`) has the
     /// caller's frame innermost: the activations become frames first, as guest code would make them.
+    /// The length (`key` `None`) or element of the running activation `owner`'s `arguments`
+    /// binding in local `slot`. A window or record reads the object its locals hold; only an
+    /// arguments object never made, which a frame keeps as its passed values, takes the frame.
+    fn owner_arguments_read(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        slot: u16,
+        key: Option<Value>,
+    ) -> Result<Value, JsError> {
+        let binding = self.load_local_binding(p, owner, usize::from(slot), None)?;
+        match owner {
+            VarOwner::Frame(frame) => self.read_arguments_binding(p, frame, binding, key),
+            _ if binding == Value::UNMATERIALIZED_ARGUMENTS => {
+                let frame = self.own_frame();
+                self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
+            }
+            _ => self.arguments_object_read(p, binding, key),
+        }
+    }
+
     pub(super) fn own_frame(&mut self) -> usize {
         self.materialize_deferred_lane();
         self.frames.len() - 1
