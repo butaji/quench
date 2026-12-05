@@ -312,6 +312,8 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
 /// the program is pure: a pure program writes its replay or residual image. Any other program is
 /// refused, and writes nothing, unless `--engine-fallback` asks for the engine image.
 fn compile(options: Options) -> Result<(), String> {
+    // A compile is a throughput run: its analysis clones and frees small values by the million.
+    quench_alloc::QuenchAlloc::enable();
     let entry = options
         .entry
         .canonicalize()
