@@ -7,7 +7,7 @@ use crate::heap::{ArrayElements, MemoryPolicy, WasmGcRecord};
 /// A shared, read-only view of the heap (`Vm::heap_reads`). Each query is the heap's own; there is no
 /// method that writes, so a tier holding one cannot change a cell behind an invalidation.
 #[derive(Clone, Copy)]
-pub struct HeapReads<'a>(&'a Heap);
+pub struct HeapReads<'a>(pub(super) &'a Heap);
 
 impl<'a> HeapReads<'a> {
     /// The view of `heap`, for the runtime's own readers.

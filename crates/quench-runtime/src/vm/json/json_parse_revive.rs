@@ -179,10 +179,12 @@ impl Vm {
             let roots = [value_root, key_root, context_root];
             self.json_call_reviver(p, reviver_root, holder_root, roots)
         })();
-        [Some(holder_root), value_held, key_held, context_held]
+        for root in [Some(holder_root), value_held, key_held, context_held]
             .into_iter()
             .flatten()
-            .for_each(|root| self.heap.release_root(root));
+        {
+            self.heap.release_root(root);
+        }
         result
     }
 

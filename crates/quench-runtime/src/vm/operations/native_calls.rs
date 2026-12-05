@@ -231,7 +231,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match family {
-            NativeFamily::AsyncReaction => self.call_async_reaction_native(p, native, args),
+            NativeFamily::AsyncReaction => self.call_async_iteration_reaction(p, native, args),
             NativeFamily::ObjectStatic => self.call_object_native(p, native, args),
             NativeFamily::LazyDataProperty => self.lazy_data_property_access(p, this, args),
             NativeFamily::ProxyRevoke => {
@@ -246,7 +246,7 @@ impl Vm {
     }
 
     /// The reaction natives of async iteration (`NativeFamily::AsyncReaction`), by kind.
-    pub(super) fn call_async_reaction_native(
+    pub(super) fn call_async_iteration_reaction(
         &mut self,
         p: &ResidualProgram,
         native: Native,

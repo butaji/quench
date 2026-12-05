@@ -86,13 +86,13 @@ impl Vm {
                 call
             }
         };
-        let encoded = self.encode_wasm_export_arguments(call, args)?;
+        let encoded = self.encode_wasm_frame_arguments(call, args)?;
         Some((call.program, call.index, call.env, encoded, call.result))
     }
 
     /// The Numbers of `args` encoded at the parameter types of `call`; `None` when an argument the
     /// call reads is not a Number.
-    fn encode_wasm_export_arguments(
+    fn encode_wasm_frame_arguments(
         &mut self,
         call: WasmExportCall,
         args: &[Value],

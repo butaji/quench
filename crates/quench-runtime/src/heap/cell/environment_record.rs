@@ -178,7 +178,7 @@ impl std::fmt::Debug for EnvironmentScopeRef {
 /// slice header's mark tells the two apart, so a dense read tests one bit it loads anyway.
 #[repr(transparent)]
 pub struct EnvironmentSlots(
-    pub(super) super::super::thin_slice::ThinBoxSlice<EnvironmentSlot, ENVIRONMENT_PREFIX_WORDS>,
+    pub(crate) super::super::thin_slice::ThinBoxSlice<EnvironmentSlot, ENVIRONMENT_PREFIX_WORDS>,
 );
 
 /// Words an `EnvironmentSlots::lay_out_in_place` storage takes before its slots.

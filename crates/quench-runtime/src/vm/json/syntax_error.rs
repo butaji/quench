@@ -1,7 +1,5 @@
 //! The syntax errors a JSON parse reports, as V8 names them.
 
-use super::*;
-
 /// A JSON syntax error and the unit it reports, an index into the parsed units.
 #[derive(Debug)]
 pub(super) struct JsonParseError {

@@ -160,7 +160,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
                 super::compare::step_of::<KIND, _, _>(stage, frame, operation)
             })
         }
-        _ => operator_step::<KIND, S, F>(stage, frame, operation),
+        _ => callout_operator::<KIND, S, F>(stage, frame, operation),
     }
 }
 

@@ -27,7 +27,7 @@ impl Vm {
                 this_arg,
                 &[value, Value::number(index as f64), this],
             )?;
-            self.group_element(p, grouped, to_map, key, value)?;
+            self.add_array_group_element(p, grouped, to_map, key, value)?;
         }
         Ok(grouped)
     }
@@ -45,7 +45,7 @@ impl Vm {
 
     /// Adds `value` to the bucket of `key` in `grouped`: appended to the bucket the key already
     /// has, else a new bucket of its own.
-    fn group_element(
+    fn add_array_group_element(
         &mut self,
         p: &ResidualProgram,
         grouped: Value,

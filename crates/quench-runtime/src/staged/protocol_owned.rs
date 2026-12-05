@@ -4,6 +4,28 @@
 use super::Protocol;
 use crate::bytecode::Register;
 #[cfg(not(stencil_build))]
+use crate::bytecode::{InstructionField, Op, WideInstruction};
+
+/// An activation-variable (local, var binding, TDZ, argument) step the host makes by the interpreter's own definition.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OwnedVarStep {
+    /// The binding of local `slot`, defined into the result register (`LoadLocal`).
+    LoadLocal { slot: usize },
+    /// Store the first operand to the `var` binding of local `slot` (`StoreVarBinding`); defines nothing.
+    StoreVarBinding { slot: usize },
+    /// Store the first operand to local `slot` under the function-name, initialization and constant
+    /// rules, defining it into the optional register (`StoreLocal`).
+    StoreLocal {
+        slot: usize,
+        initialize: Option<bool>,
+    },
+    /// Reset local `slot` to its TDZ (`InitializeTdz`); defines nothing.
+    InitializeTdz { slot: usize },
+    /// The element of the `arguments` binding of local `slot` at the second operand's key (`ArgumentGet`).
+    ArgumentGet { slot: usize },
+}
+
+#[cfg(not(stencil_build))]
 /// An activation-variable step with the register it defines and its operand registers, as `decode`
 /// returns them.
 type Row = (OwnedVarStep, Option<Register>, [Option<Register>; 2]);

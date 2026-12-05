@@ -5,9 +5,9 @@ mod retain;
 mod table;
 #[allow(unused_imports)]
 pub use atoms::{AtomBits, MethodCacheAtoms};
-use retain::{
-    method_cache_shadowed_by, retain_entries, retain_other_atom, retain_unshadowed_entries,
-};
+#[cfg(feature = "profile-aggregate")]
+use retain::method_cache_shadowed_by;
+use retain::{retain_entries, retain_other_atom, retain_unshadowed_entries};
 #[quench_macros::test_visible]
 pub(super) use table::MethodCacheTable;
 

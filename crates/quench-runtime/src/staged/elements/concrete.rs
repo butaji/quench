@@ -3,7 +3,9 @@
 
 use super::super::Concrete;
 use super::backing::{any_backing_element, array_backing, array_length, writable_backing};
-use super::write::{append_in_room, other, recount, replace_element, replace_uncounted_element};
+use super::write::{append_in_room, other, recount, replace_uncounted_element};
+#[cfg(any(test, feature = "test-support"))]
+use super::write::replace_element;
 use super::*;
 
 #[cfg(any(test, feature = "test-support"))]

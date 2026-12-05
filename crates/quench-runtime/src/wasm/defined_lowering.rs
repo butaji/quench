@@ -35,7 +35,8 @@ impl ModuleBindings<'_> {
             .map_err(|_| Diagnostic::unsupported(self.name, "too many Wasm parameters"))?;
         let results = u16::try_from(signature.results.len())
             .map_err(|_| Diagnostic::unsupported(self.name, "too many Wasm function results"))?;
-        let mut lowering = self.lowering(&form, params, results, signatures, constants, settled)?;
+        let frame = frame_of(self.name, &form, params, results)?;
+        let mut lowering = self.lowering(frame, signatures, constants, settled);
         initialize_frame(&mut lowering, &form, params)?;
         plan.lower(position, &form, &mut |operator| {
             if lowering.controls.is_empty() {
@@ -62,32 +63,20 @@ impl ModuleBindings<'_> {
         Ok(function)
     }
 
-    /// The lowering of a defined function's body against this module's state: its registers
-    /// from `frame_registers`, its constants settled by `settled`, and its signatures.
+    /// The lowering of a defined function's body in `frame`, against this module's state, with
+    /// the constants and signatures it interns into.
     fn lowering<'a>(
         &'a self,
-        form: &inline::Form,
-        params: u16,
-        results: u16,
+        frame: Frame,
         signatures: SignaturePool<'a>,
         constants: &mut ConstantPool,
         settled: &'a [Constant],
-    ) -> Result<Lowering<'a>, Diagnostic> {
-        let local_count = usize::from(params)
-            .checked_add(form.locals.len())
-            .and_then(|count| u16::try_from(count).ok())
-            .ok_or_else(|| Diagnostic::unsupported(self.name, "too many Wasm locals"))?;
-        let frame = frame_registers(form, local_count);
-        let reserved = frame.reserved;
-        Ok(Lowering {
+    ) -> Lowering<'a> {
+        Lowering {
             fusion_floor: 0,
             name: self.name,
-            locals: local_count,
-            temporary_base: if frame.local_base.is_some() {
-                0
-            } else {
-                local_count
-            },
+            locals: frame.locals,
+            temporary_base: frame.temporary_base,
             temporary_locals: 0,
             memory_registers: frame.memory_registers,
             global_registers: frame.global_registers,
@@ -108,27 +97,61 @@ impl ModuleBindings<'_> {
             tags: self.tags,
             layout: self.layout(),
             handlers: vec![],
-            depth: reserved,
+            depth: frame.reserved,
             // The function base register always exists: it carries a void result.
-            registers: reserved + 1,
-            controls: vec![Control::function(reserved, results)],
+            registers: frame.reserved + 1,
+            controls: vec![Control::function(frame.reserved, frame.results)],
             path: Reachability::Live,
-        })
+        }
     }
 }
 
-/// The registers a body's frame holds: those of its instance bindings, the base of its locals
-/// when they live in registers, and the first register past them all.
-struct FrameRegisters {
+/// A defined function's frame: its locals and results, the registers its instance bindings and
+/// its locals occupy, and the first register past them.
+struct Frame {
+    locals: u16,
+    results: u16,
+    temporary_base: u16,
     memory_registers: Vec<Option<Register>>,
     global_registers: Vec<(u32, Register)>,
     local_base: Option<Register>,
     reserved: Register,
 }
 
-/// Reserves the registers of the instance bindings a body uses, then of its locals when they
-/// fit the register file.
-fn frame_registers(form: &inline::Form, local_count: u16) -> FrameRegisters {
+/// The frame of a defined function with `params` parameters and `results` results: its locals
+/// are laid out in registers when they fit the register file, after the bindings' registers.
+fn frame_of(
+    name: &str,
+    form: &inline::Form,
+    params: u16,
+    results: u16,
+) -> Result<Frame, Diagnostic> {
+    let locals = usize::from(params)
+        .checked_add(form.locals.len())
+        .and_then(|count| u16::try_from(count).ok())
+        .ok_or_else(|| Diagnostic::unsupported(name, "too many Wasm locals"))?;
+    let (memory_registers, global_registers, mut reserved) = reserve_bindings(form);
+    let local_base =
+        (usize::from(reserved) + usize::from(locals) <= MAX_REGISTER_LOCALS).then_some(reserved);
+    if local_base.is_some() {
+        reserved += locals;
+    }
+    Ok(Frame {
+        locals,
+        results,
+        temporary_base: if local_base.is_some() { 0 } else { locals },
+        memory_registers,
+        global_registers,
+        local_base,
+        reserved,
+    })
+}
+
+/// Reserves the registers of the instance bindings a body uses: one per memory it accesses
+/// directly, then one per global it accesses. Returns them with the first register past them.
+fn reserve_bindings(
+    form: &inline::Form,
+) -> (Vec<Option<Register>>, Vec<(u32, Register)>, Register) {
     // Instance bindings the body uses get registers loaded once per call.
     let mut reserved: Register = 0;
     let mut reserve = |used: bool| {
@@ -144,17 +167,7 @@ fn frame_registers(form: &inline::Form, local_count: u16) -> FrameRegisters {
         .iter()
         .map(|&global| (global, reserve(true).expect("a reserved register")))
         .collect();
-    let local_base = (usize::from(reserved) + usize::from(local_count) <= MAX_REGISTER_LOCALS)
-        .then_some(reserved);
-    if local_base.is_some() {
-        reserved += local_count;
-    }
-    FrameRegisters {
-        memory_registers,
-        global_registers,
-        local_base,
-        reserved,
-    }
+    (memory_registers, global_registers, reserved)
 }
 
 /// Loads a lowered body's frame: its defaultable locals get residual defaults (the frontend

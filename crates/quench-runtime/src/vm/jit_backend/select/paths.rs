@@ -32,7 +32,7 @@ fn arm_block(function: &ir::Function, cfg: &ControlFlowGraph, block: ir::Block) 
             .is_some_and(|last| function.dfg.insts[last].opcode() == ir::Opcode::Jump)
 }
 
-fn arm(
+pub(super) fn arm(
     function: &ir::Function,
     cfg: &ControlFlowGraph,
     used: &Uses,

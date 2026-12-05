@@ -11,7 +11,7 @@ use std::ptr::NonNull;
 #[derive(Clone, Copy)]
 pub(crate) struct FactStore {
     entries: NonNull<[std::cell::Cell<u64>; 2]>,
-    count: u32,
+    pub(super) count: u32,
 }
 
 impl FactStore {

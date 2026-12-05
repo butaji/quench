@@ -276,11 +276,7 @@ impl Engine {
         tags: &[WasmTag],
     ) -> Result<WasmModule, Diagnostic> {
         let code = Rc::new(code);
-        let function_types = code
-            .bodies
-            .iter()
-            .map(|body| WasmCallableType::Declared(body.ty))
-            .collect();
+        let function_types = code.callable_types();
         let sources: &WasmLazyCode = &code;
         let declarations = ModuleDeclarations {
             types,

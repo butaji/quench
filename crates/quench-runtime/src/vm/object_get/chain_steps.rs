@@ -36,7 +36,7 @@ impl Vm {
         atom: Atom,
     ) -> ControlFlow<Result<Value, JsError>, Value> {
         match self.atom_name(atom) {
-            "description" => ControlFlow::Break(Ok(self.symbol_description_value(object))),
+            "description" => ControlFlow::Break(Ok(self.symbol_chain_description(object))),
             "toString" => ControlFlow::Break(Ok(self.native_value(Native::SymbolToString))),
             "valueOf" => ControlFlow::Break(Ok(self.native_value(Native::SymbolValueOf))),
             _ => ControlFlow::Continue(
@@ -48,7 +48,7 @@ impl Vm {
 
     /// The `description` of the symbol `object`, as a string value, or `undefined` for a symbol
     /// without one.
-    fn symbol_description_value(&mut self, object: Value) -> Value {
+    fn symbol_chain_description(&mut self, object: Value) -> Value {
         let description = self
             .heap
             .symbol_data(object)

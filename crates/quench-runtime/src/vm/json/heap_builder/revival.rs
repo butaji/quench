@@ -8,7 +8,7 @@ use super::*;
 /// of the same parse beside it. A node is pushed when its value completes. `pending` holds the
 /// nodes no container has taken yet, so the top `n` of it are the children of a container of `n`
 /// members, in source order.
-pub(super) struct JsonRevivalBuilder<'v> {
+pub(in crate::vm::json) struct JsonRevivalBuilder<'v> {
     heap: JsonHeapBuilder<'v>,
     nodes: Vec<JsonNode>,
     children: Vec<u32>,
@@ -18,7 +18,7 @@ pub(super) struct JsonRevivalBuilder<'v> {
 }
 
 impl<'v> JsonRevivalBuilder<'v> {
-    pub(super) fn new(vm: &'v mut Vm) -> Self {
+    pub(in crate::vm::json) fn new(vm: &'v mut Vm) -> Self {
         Self {
             heap: JsonHeapBuilder::new(vm),
             nodes: Vec::new(),
@@ -30,7 +30,7 @@ impl<'v> JsonRevivalBuilder<'v> {
     }
 
     /// The heap values and the snapshot of a parse that `parsed` ends with, of `text`.
-    pub(super) fn finish(
+    pub(in crate::vm::json) fn finish(
         mut self,
         parsed: Result<Value, JsonParseError>,
         text: JsString,

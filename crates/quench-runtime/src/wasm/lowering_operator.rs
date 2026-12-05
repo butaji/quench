@@ -164,39 +164,40 @@ impl Lowering<'_> {
     /// constant is loaded into its operand's register.
     fn constant_operator(&mut self, operator: Operator<'_>) -> Result<(), Diagnostic> {
         match operator {
-            Operator::I32Const { value } => {
-                if self.path == Reachability::Live {
-                    self.push_alias(Alias::I32(value))?;
-                }
-                Ok(())
-            }
+            Operator::I32Const { value } => self.alias_operator(Alias::I32(value)),
             Operator::I64Const { value } if i16::try_from(value).is_ok() => {
-                if self.path == Reachability::Live {
-                    self.push_alias(Alias::I64(value as i16))?;
-                }
-                Ok(())
+                self.alias_operator(Alias::I64(value as i16))
             }
             Operator::I64Const { .. }
             | Operator::F32Const { .. }
             | Operator::F64Const { .. }
-            | Operator::V128Const { .. } => {
-                if self.path == Reachability::Dead {
-                    return Ok(());
-                }
-                let result = self.push()?;
-                let value = match operator {
-                    Operator::I64Const { value } => WasmValue::I64(value),
-                    Operator::F32Const { value } => WasmValue::F32(value.bits()),
-                    Operator::F64Const { value } => WasmValue::F64(value.bits()),
-                    Operator::V128Const { value } => {
-                        WasmValue::V128(u128::from_le_bytes(*value.bytes()))
-                    }
-                    _ => unreachable!(),
-                };
-                self.load_scalar(result, value)
-            }
+            | Operator::V128Const { .. } => self.load_constant_operator(operator),
             _ => unreachable!(),
         }
+    }
+
+    /// Pushes `alias` as the operand of a constant, while the path is live.
+    fn alias_operator(&mut self, alias: Alias) -> Result<(), Diagnostic> {
+        if self.path == Reachability::Live {
+            self.push_alias(alias)?;
+        }
+        Ok(())
+    }
+
+    /// Loads a constant that is no alias into its operand's register, while the path is live.
+    fn load_constant_operator(&mut self, operator: Operator<'_>) -> Result<(), Diagnostic> {
+        if self.path == Reachability::Dead {
+            return Ok(());
+        }
+        let result = self.push()?;
+        let value = match operator {
+            Operator::I64Const { value } => WasmValue::I64(value),
+            Operator::F32Const { value } => WasmValue::F32(value.bits()),
+            Operator::F64Const { value } => WasmValue::F64(value.bits()),
+            Operator::V128Const { value } => WasmValue::V128(u128::from_le_bytes(*value.bytes())),
+            _ => unreachable!(),
+        };
+        self.load_scalar(result, value)
     }
 
     /// A read or a write of a Wasm local, in its register when the locals live in registers.

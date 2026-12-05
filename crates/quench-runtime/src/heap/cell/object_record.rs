@@ -89,7 +89,7 @@ impl std::ops::DerefMut for Object {
 
 /// Inline property values held by `ObjectExtras`; undefined until an object moves its own in.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct DisplacedInline([Value; INLINE_PROPERTY_COUNT]);
+pub(super) struct DisplacedInline(pub(super) [Value; INLINE_PROPERTY_COUNT]);
 
 impl Default for DisplacedInline {
     fn default() -> Self {

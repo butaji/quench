@@ -29,6 +29,14 @@ impl WasmLazyCode {
         }
     }
 
+    /// Each defined function's declared callable type, in module order.
+    fn callable_types(&self) -> Vec<WasmCallableType> {
+        self.bodies
+            .iter()
+            .map(|body| WasmCallableType::Declared(body.ty))
+            .collect()
+    }
+
     fn body(&self, index: usize) -> Result<wasmparser::FunctionBody<'_>, Diagnostic> {
         let body = self
             .bodies

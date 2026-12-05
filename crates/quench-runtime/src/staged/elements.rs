@@ -20,11 +20,10 @@ pub use backing::{
     plain_array_of, record_backing, writable_backing,
 };
 pub(crate) use backing::{any_backing_element, resizable_backing};
-pub(crate) use concrete::{concrete_array_length, concrete_record_element};
+pub(crate) use concrete::{concrete_append_in_room, concrete_array_length, concrete_record_element};
 pub use concrete::{concrete_replace_elements, concrete_replace_run};
 pub use view::DenseView;
 pub(crate) use view::{prove_view, read_element, replace_present};
-pub(crate) use write::append_in_room;
 pub use write::{
     append_element, fill_hole, replace_element, replace_uncounted_element, uncount_backing,
 };
