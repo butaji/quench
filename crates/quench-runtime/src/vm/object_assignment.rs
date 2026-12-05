@@ -15,7 +15,8 @@ impl Vm {
                 })
             )
         }) {
-            return "#<Object>".to_owned();
+            let name = self.receiver_constructor_name(object);
+            return format!("#<{}>", name.as_ref().map_or("Object", |name| name.host_string()));
         }
         let tag = self
             .well_known_symbols
@@ -26,7 +27,10 @@ impl Vm {
                     .string(value)
                     .map(|text| text.host_string().to_owned())
             });
-        format!("[object {}]", tag.as_deref().unwrap_or("Object"))
+        format!(
+            "[object {}]",
+            tag.as_deref().unwrap_or_else(|| self.builtin_class_tag(object))
+        )
     }
     pub(super) fn nullish_assignment_error(
         &mut self,

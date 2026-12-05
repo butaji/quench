@@ -223,7 +223,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let result = self.delete_reference_property(p, base, key)?;
         if strict && !self.truthy(result) {
-            return Err(self.type_error(p, "Cannot delete property in strict mode".into()));
+            // V8 names the object the delete reached: a primitive base by its wrapper.
+            let target = self.box_object(base)?;
+            let receiver = self.diagnostic_object_receiver(target);
+            let key = self.detail_string(key);
+            return Err(self.type_error(p, format!("Cannot delete property '{key}' of {receiver}")));
         }
         Ok(result)
     }

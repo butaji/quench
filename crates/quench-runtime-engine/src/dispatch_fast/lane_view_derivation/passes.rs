@@ -78,7 +78,9 @@ fn reads_through_this(
             .op()
             .traits()
             .has(quench_runtime::bytecode::Traits::THIS_RECEIVER)
-            || match instruction.field_lookup() {
+            || instruction.op().immediate_role()
+                == quench_runtime::bytecode::ImmediateRole::FieldLookup
+                && match instruction.field_lookup() {
             Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => {
                 base == quench_runtime::bytecode::FieldBase::THIS
             }

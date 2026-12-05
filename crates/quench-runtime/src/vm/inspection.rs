@@ -80,6 +80,36 @@ impl Vm {
         Some(JsString::from_str(self.intrinsic_class_name(value, object)))
     }
 
+    /// V8's name for an object whose `toString` is `Object.prototype.toString` in a refusal
+    /// message (`#<Name>`): the constructor that made it, else the first specific `constructor`
+    /// along its chain, never its `Symbol.toStringTag` (`Math` is `#<Object>`).
+    pub(super) fn receiver_constructor_name(&self, value: Value) -> Option<JsString> {
+        if let Some(name) = self.constructed_name(value)
+            && constructor_name_is_specific(&name)
+        {
+            return Some(name);
+        }
+        let key = self.lookup_atom("constructor")?;
+        let mut current = value;
+        while let Some(data) = self.object_data(current) {
+            if self.proxy_parts(current).is_some() {
+                return None;
+            }
+            if let Some(name) = self.named_constructor_on(current, key) {
+                return Some(name);
+            }
+            current = data.proto();
+        }
+        None
+    }
+
+    /// The builtin class tag of `value` (`Array`, `String` for a boxed string, `Object`), as
+    /// `Object.prototype.toString` reads it without `Symbol.toStringTag`.
+    pub(super) fn builtin_class_tag(&self, value: Value) -> &'static str {
+        self.object_data(value)
+            .map_or("Object", |object| self.intrinsic_class_name(value, object))
+    }
+
     /// The display name of a proxy: `Function` for a callable one, `Object` otherwise.
     fn proxy_constructor_name(&self, value: Value) -> Option<JsString> {
         if self.proxy_parts(value).is_some() {
