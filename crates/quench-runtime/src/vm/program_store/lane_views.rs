@@ -254,3 +254,12 @@ impl ProgramStore {
         Some(entry.views_in_lane.store(view).as_ptr().cast_const())
     }
 }
+
+/// A program's views go with their arena, and the lane's registrations of them (`forget_lane_views`).
+impl Drop for super::LaneViews {
+    fn drop(&mut self) {
+        for chunk in self.arena.get_mut() {
+            crate::vm::layer_hooks::forget_lane_views(chunk);
+        }
+    }
+}

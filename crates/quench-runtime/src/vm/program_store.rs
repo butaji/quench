@@ -953,6 +953,7 @@ fn parts_per_million(part: u64, whole: u64) -> u64 {
 
 impl Drop for ProgramStore {
     fn drop(&mut self) {
+        crate::vm::layer_hooks::end_lane_run();
         let census = crate::trace::Channel::Census.on();
         if census && self.js_jit_diagnostics.is_some() {
             eprintln!("{}", self.tier_census().render());

@@ -284,7 +284,7 @@ impl CallOut {
     /// through its bindings (`Vm::load_name` searches its scope): its owner is the activation's
     /// (`Vm::running_owner`), not the innermost frame's, which beside the lane's frameless
     /// activations is their caller's.
-    pub(crate) fn names_activation(self) -> bool {
+    pub fn names_activation(self) -> bool {
         matches!(
             self,
             Self::LoadEnvLocal { .. }
@@ -298,13 +298,18 @@ impl CallOut {
     }
 
     /// Whether the step is an activation variable's (`Protocol::Owned`: a local, a `var` binding or a TDZ of the
-    /// running activation), which the owner of the running activation makes, as `names_activation` steps are.
+    /// running activation), resolves or deletes a name in its scope, or makes a closure over its environment at
+    /// its binding site: the owner of the running activation makes it, as `names_activation` steps are.
     #[cfg(not(stencil_build))]
     fn owns_activation_variable(self) -> bool {
+        use super::protocol_literals::LiteralStep;
+        use super::protocol_values::ValueStep;
         matches!(
             self,
             Self::Protocol {
-                step: Protocol::Owned(_),
+                step: Protocol::Owned(_)
+                    | Protocol::Value(ValueStep::ResolveName { .. } | ValueStep::DeleteName { .. })
+                    | Protocol::Literal(LiteralStep::Closure { .. }),
                 ..
             }
         )

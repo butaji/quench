@@ -50,13 +50,7 @@ impl Vm {
             Native::BigIntToLocaleString,
         )?;
         self.set_realm_bigint_method(global, prototype, "valueOf", Native::BigIntValueOf)?;
-        if self
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-            .is_some()
-        {
-            self.install_builtin_to_string_tag(prototype, "BigInt")?;
-        }
+        self.install_builtin_to_string_tag(prototype, "BigInt")?;
         if global == self.realm.globals {
             self.global(p, "BigInt", constructor)
         } else {

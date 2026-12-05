@@ -81,6 +81,12 @@ layer_hooks! {
     safe fn enable_jit => quench_layer_enable_jit() -> ();
     /// Releases a compiled body's code memory (the engine's code heap), as `CodeMemory` drops.
     safe fn drop_code_memory => quench_engine_drop_code_memory(memory: &mut engine_types::CodeMemory) -> ();
+    /// Forgets the lane's inlined views (N7) among `views`, as the program arena holding them drops:
+    /// a later program's views may take their addresses.
+    safe fn forget_lane_views => quench_engine_forget_lane_views(views: &[engine_types::LaneView]) -> ();
+    /// Ends the lane run this thread's lane frame is bound to, as a VM's programs drop: a later VM
+    /// may take their addresses and the VM's own.
+    safe fn end_lane_run => quench_engine_end_lane_run() -> ();
     /// The engine build an ahead image is lowered for (`AHEAD_BUILD_ID_MARK`).
     safe fn engine_build_id => quench_engine_build_id() -> u64;
     /// Adopts a statically linked image table (`NativeJsProgram::from_linked_image`).

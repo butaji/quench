@@ -352,11 +352,18 @@ impl DeclaredTypes {
         self.parameter_classes.extend(other.parameter_classes);
         self.parameters.extend(other.parameters);
         self.layouts.extend(other.layouts);
-        self.docs.extend(other.docs);
+        for doc in other.docs {
+            self.document(doc.function, doc.start, doc.end);
+        }
     }
 
     /// Records that the JSDoc comment at `start..end` types the function starting at `function`.
+    /// The first record is the source's: a later parse of the function's text sees the comment
+    /// where its wrapper put it (`replay::documented_prefix`), not where the source has it.
     pub(crate) fn document(&mut self, function: u32, start: u32, end: u32) {
+        if self.leading_doc(function).is_some() {
+            return;
+        }
         self.docs.push(DeclaredDoc {
             function,
             start,
@@ -369,7 +376,6 @@ impl DeclaredTypes {
     pub(crate) fn leading_doc(&self, function: u32) -> Option<(u32, u32)> {
         self.docs
             .iter()
-            .rev()
             .find(|doc| doc.function == function)
             .map(|doc| (doc.start, doc.end))
     }

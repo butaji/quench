@@ -49,13 +49,6 @@ impl Vm {
         self.install_function_global(program)?;
         self.install_symbol_and_primitive_prototypes(program)?;
         self.install_boolean(program)?;
-        if self
-            .builtins
-            .families
-            .contains(super::super::BuiltinFamilies::BIGINT)
-        {
-            self.install_bigint(program)?;
-        }
         self.install_host_capability_globals(program)
     }
 

@@ -10,8 +10,12 @@ license = "MIT"
 doctest = false
 
 [features]
-default = ["jit"]
+# The runtime `quench` ships (Node has Intl, Temporal and WebAssembly), so a runner built alone
+# measures what a runner built beside `quench` does instead of the layers' stubs.
+default = ["jit", "intl", "wasm"]
 jit = ["quench-runtime/jit", "quench-layers/jit"]
+intl = ["quench-runtime/intl", "quench-layers/intl"]
+wasm = ["quench-runtime/wasm", "quench-layers/wasm"]
 native-execution = ["quench-runtime/native-execution", "quench-layers/native-execution"]
 # One host ABI per native SDK; regular multi-host builds keep exports in drivers.
 native-sdk = ["native-execution"]
