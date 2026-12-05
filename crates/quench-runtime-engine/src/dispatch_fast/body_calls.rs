@@ -72,9 +72,10 @@ pub(crate) fn left_lane(resume: Ip) -> bool {
     resume.addr() & EXIT_TAG != 0
 }
 
-/// Leaves the body for the lane at `resume`, the callee's activation's record
-/// (`LaneExit::Callee`).
-fn leave(cx: *mut LaneContext, resume: Ip, acc: Value) -> u64 {
+/// Leaves the body for the lane at `resume` (`LaneExit::Callee`), a record of the activation the lane runs
+/// next, which reads `acc` as its carried accumulator: the value a step that left wrote to its result
+/// register, which the record after a producer may read instead of the register.
+pub(super) fn left_at(cx: *mut LaneContext, resume: Ip, acc: Value) -> u64 {
     unsafe {
         (*cx).callee_resume = resume;
         (*cx).callee_entry = resume;
@@ -86,7 +87,7 @@ fn leave(cx: *mut LaneContext, resume: Ip, acc: Value) -> u64 {
 /// The status of a body's call whose nested run ended as `run_nested` says.
 fn ended(cx: *mut LaneContext, left: Option<Ip>) -> u64 {
     left.map_or(LANE_CALL_COMPLETED, |left| {
-        leave(cx, exit(left), Value::UNDEFINED)
+        left_at(cx, exit(left), Value::UNDEFINED)
     })
 }
 
@@ -115,7 +116,7 @@ fn run_nested(cx: *mut LaneContext, resume: Ip, acc: Value) -> Option<Ip> {
 pub(crate) fn finish_array_iteration(cx: *mut LaneContext, resume: Ip) -> u64 {
     // Execution-only support runs no record: the iteration leaves for the general loop.
     if !cfg!(feature = "jit") {
-        return leave(cx, resume, Value::UNDEFINED);
+        return left_at(cx, resume, Value::UNDEFINED);
     }
     ended(cx, run_nested(cx, resume, Value::UNDEFINED))
 }
@@ -693,7 +694,7 @@ fn body_activate_in_lane(
     // continues at (`pushed.1`, the tier prologue of a plain call), so its body runs from the driver; a
     // loop region's leave continues at the callee's records (`start`). A construction's frame returns as
     // an interpreted `new`'s does: its completion applies the construct rule.
-    let status = leave(cx, start, Value::UNDEFINED);
+    let status = left_at(cx, start, Value::UNDEFINED);
     unsafe { (*cx).callee_entry = pushed.1 };
     status
 }

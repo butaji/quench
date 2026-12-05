@@ -35,3 +35,8 @@ fn agrees(name: &str) {
 fn a_callee_entry_leave_inside_a_loop_region_resumes_in_the_callee() {
     agrees("region_callee_entry_leave.js");
 }
+
+#[test]
+fn a_step_that_leaves_carries_its_result_as_the_accumulator() {
+    agrees("step_leave_carries_accumulator.js");
+}

@@ -4,6 +4,7 @@
 //! `step_beside_activations_in_lane` does for a frameless activation, and continues, so no such
 //! record hands its body back.
 use super::*;
+use super::body_calls::left_at;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
@@ -47,7 +48,7 @@ unsafe fn stepped(context: u64, step: impl FnOnce(*mut LaneContext) -> u64) -> u
 /// # Safety
 /// As `vm_operation_step`.
 unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
-    use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_LEFT, LANE_CALL_MISSED};
+    use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_MISSED};
     let (r, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc as usize)) };
     let function = running_function_in_lane(cx);
     // SAFETY: the context's program outlives the lane run.
@@ -96,12 +97,7 @@ unsafe fn vm_operation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
         },
         _ => following(ip),
     };
-    unsafe {
-        (*cx).callee_resume = resume;
-        (*cx).callee_entry = (*cx).callee_resume;
-        (*cx).callee_acc = Value::UNDEFINED;
-    }
-    LANE_CALL_LEFT
+    left_at(cx, resume, result.and(value).unwrap_or(Value::UNDEFINED))
 }
 
 /// `+` of the record at `call_pc` whose operands are registers holding strings (or Numbers, one a
@@ -222,21 +218,7 @@ unsafe fn frames_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruc
         Some((next, None)) => exit(unsafe { base.add(next) }),
         None => exit(ip),
     };
-    unsafe { left_operand_at(cx, resume) }
-}
-
-/// The body leaves for the general path at `resume`, which resumes in the frames the activations became
-/// (`LANE_CALL_LEFT`).
-///
-/// # Safety
-/// `cx` is the running lane's context.
-unsafe fn left_operand_at(cx: *mut LaneContext, resume: Ip) -> u64 {
-    unsafe {
-        (*cx).callee_resume = resume;
-        (*cx).callee_entry = (*cx).callee_resume;
-        (*cx).callee_acc = Value::UNDEFINED;
-    }
-    crate::compiled::LANE_CALL_LEFT
+    left_at(cx, resume, Value::UNDEFINED)
 }
 
 /// The record `record` at `call_pc` (`Op::steps_on_owner`: a local, capture or name step) of an activation that
@@ -272,7 +254,7 @@ unsafe fn owner_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruct
                 Some(value) => frame_return(unsafe { vm(cx) }, ip, value),
                 None => exit(unsafe { base.add(pc + 1) }),
             };
-            unsafe { left_operand_at(cx, resume) }
+            left_at(cx, resume, Value::UNDEFINED)
         }
     }
 }

@@ -2,7 +2,8 @@
 //! callee): made over the values the records name in the registers and the program's constants, as `Vm::step` makes
 //! them in a frame, so the activations stay the lane's unless guest code the step ran made them frames.
 use super::*;
-use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_LEFT, LANE_CALL_MISSED};
+use super::body_calls::left_at;
+use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_MISSED};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::ValueStep;
@@ -114,12 +115,7 @@ pub(crate) unsafe fn activation_value_step(
     } else {
         following(ip)
     };
-    unsafe {
-        (*cx).callee_resume = resume;
-        (*cx).callee_entry = (*cx).callee_resume;
-        (*cx).callee_acc = Value::UNDEFINED;
-    }
-    Some(LANE_CALL_LEFT)
+    Some(left_at(cx, resume, made.value.unwrap_or(Value::UNDEFINED)))
 }
 
 /// The named field read `instruction` at `call_pc` of the innermost activation (`GetField` of one atom off a register
@@ -169,12 +165,7 @@ unsafe fn activation_field_read(
     if after.0 == r.0 {
         return Some(LANE_CALL_COMPLETED);
     }
-    unsafe {
-        (*cx).callee_resume = following(ip);
-        (*cx).callee_entry = (*cx).callee_resume;
-        (*cx).callee_acc = Value::UNDEFINED;
-    }
-    Some(LANE_CALL_LEFT)
+    Some(left_at(cx, following(ip), value))
 }
 
 /// The named field store `instruction` at `call_pc` of the innermost activation (`SetField` off a register or
@@ -235,12 +226,7 @@ unsafe fn activation_field_write(
     if after.0 == r.0 {
         return Some(LANE_CALL_COMPLETED);
     }
-    unsafe {
-        (*cx).callee_resume = following(ip);
-        (*cx).callee_entry = (*cx).callee_resume;
-        (*cx).callee_acc = Value::UNDEFINED;
-    }
-    Some(LANE_CALL_LEFT)
+    Some(left_at(cx, following(ip), Value::UNDEFINED))
 }
 
 /// The array literal record `instruction` at `call_pc` of the innermost activation, made over its registers as the
@@ -314,7 +300,7 @@ unsafe fn activation_element_step(
     let code = unsafe { &*(*cx).code };
     let r = unsafe { (*cx).registers };
     let ip = unsafe { (*cx).base.add(call_pc as usize) };
-    match quench_runtime::staged::Operation::<(), ()>::decode(
+    let written = match quench_runtime::staged::Operation::<(), ()>::decode(
         instruction,
         quench_runtime::staged::DecodeContext::of(code),
     )? {
@@ -337,6 +323,7 @@ unsafe fn activation_element_step(
             if after.0 == r.0 {
                 return Some(LANE_CALL_COMPLETED);
             }
+            value
         }
         quench_runtime::staged::Operation::ElementWrite {
             value,
@@ -359,13 +346,9 @@ unsafe fn activation_element_step(
             if unsafe { (*cx).registers }.0 == r.0 {
                 return Some(LANE_CALL_COMPLETED);
             }
+            Value::UNDEFINED
         }
         _ => return None,
-    }
-    unsafe {
-        (*cx).callee_resume = following(ip);
-        (*cx).callee_entry = (*cx).callee_resume;
-        (*cx).callee_acc = Value::UNDEFINED;
-    }
-    Some(LANE_CALL_LEFT)
+    };
+    Some(left_at(cx, following(ip), written))
 }

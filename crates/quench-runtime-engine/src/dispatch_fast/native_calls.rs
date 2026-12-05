@@ -582,7 +582,7 @@ fn body_native_out_in_lane(
     (callee, receiver): (Value, Value),
     args: &[Value],
 ) -> u64 {
-    use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_LEFT};
+    use crate::compiled::LANE_CALL_COMPLETED;
     let ip = call.ip;
     // An array callback method's callbacks are activations of the lane (`begin_array_iteration_in_lane`).
     if native.is_array_callback()
@@ -602,10 +602,5 @@ fn body_native_out_in_lane(
     if after.0 == call.registers.0 {
         return LANE_CALL_COMPLETED;
     }
-    unsafe {
-        (*cx).callee_resume = following(ip);
-        (*cx).callee_entry = (*cx).callee_resume;
-        (*cx).callee_acc = Value::UNDEFINED;
-    }
-    LANE_CALL_LEFT
+    super::body_calls::left_at(cx, following(ip), value)
 }
