@@ -276,7 +276,11 @@ pub(super) fn body_inlined_activation_in_lane(
     let (registers, records, view) = enter_inlined_chain(cx, &run, frame, (r, base), pc);
     // SAFETY: the innermost activation's view holds a record for each of its function's PCs.
     let resume = unsafe { records.add(pc as usize) };
-    (registers, resume, carried_at_in_lane(cx, view, registers, pc))
+    (
+        registers,
+        resume,
+        carried_at_in_lane(cx, view, registers, pc),
+    )
 }
 
 /// Enters the chain of inlined frames from the outermost frame of `frame`'s chain down to `frame`,
@@ -298,7 +302,15 @@ fn enter_inlined_chain(
     let code = unsafe { &*(*cx).code };
     let mut state = (registers, records, std::ptr::null::<LaneView>());
     for (depth, &index) in chain.iter().enumerate().rev() {
-        state = enter_inlined_frame(cx, code, run, &chain, (depth, index), (state.0, state.1), pc);
+        state = enter_inlined_frame(
+            cx,
+            code,
+            run,
+            &chain,
+            (depth, index),
+            (state.0, state.1),
+            pc,
+        );
     }
     state
 }

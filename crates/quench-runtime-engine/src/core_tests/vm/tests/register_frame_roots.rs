@@ -31,9 +31,9 @@ fn unrepresentable_register_maps_keep_the_conservative_frame_roots() {
     let live = vm
         .heap
         .alloc(quench_runtime::heap::Cell::Error("live register".into()));
-    let original = vm
-        .heap
-        .alloc(quench_runtime::heap::Cell::Error("original argument".into()));
+    let original = vm.heap.alloc(quench_runtime::heap::Cell::Error(
+        "original argument".into(),
+    ));
     let mut registers =
         super::super::register_file::RegisterFile::from_registers(&[Value::UNDEFINED; 65]);
     registers[64] = live;
@@ -84,7 +84,11 @@ fn untaken_closure_branch_does_not_allocate_environments() {
     fn environments(
         body: &str,
         make: bool,
-        compile: fn(&str, &str) -> Result<quench_runtime::ResidualProgram, Vec<quench_runtime::Diagnostic>>,
+        compile: fn(
+            &str,
+            &str,
+        )
+            -> Result<quench_runtime::ResidualProgram, Vec<quench_runtime::Diagnostic>>,
     ) -> usize {
         let source = format!(
             "function maybe(make) {{ var value = 1; {body} return value; }} \
@@ -213,16 +217,7 @@ fn wasm_retirement_invalidates_register_reuse_after_shrinking() {
 #[cfg(not(quench_profiled))]
 fn js_jit_enters_compiled_callees_from_frameless_lane_activations() {
     let program = frameless_entry_program();
-    let add = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "add")
-        })
-        .unwrap() as u32;
+    let add = function_named(&program, "add");
     for lane_methods in [false, true] {
         let mut vm = Vm::new(TestHost::default());
         if lane_methods {
@@ -233,16 +228,7 @@ fn js_jit_enters_compiled_callees_from_frameless_lane_activations() {
         assert_numeric_callee_entered(&vm, add, lane_methods);
         // A loop-free callee shorter than a native entry's overhead stays a frameless activation
         // (`JS_TIER_LANE_ENTRY_RECORDS`).
-        let plus = program
-            .functions
-            .iter()
-            .position(|function| {
-                function
-                    .header()
-                    .name
-                    .is_some_and(|atom| &program.atoms[atom as usize] == "plus")
-            })
-            .unwrap() as u32;
+        let plus = function_named(&program, "plus");
         let native = match vm
             .programs
             .js_tier(super::super::program_store::ProgramId::MAIN, plus)
@@ -257,6 +243,20 @@ fn js_jit_enters_compiled_callees_from_frameless_lane_activations() {
             "a short loop-free callee should run in the lane, got {native} native entries"
         );
     }
+}
+
+/// The index of the program's function named `name`.
+fn function_named(program: &quench_runtime::ResidualProgram, name: &str) -> u32 {
+    program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap() as u32
 }
 
 fn frameless_entry_program() -> quench_runtime::ResidualProgram {

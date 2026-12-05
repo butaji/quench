@@ -90,6 +90,19 @@ pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(
     if !OBJECT {
         return Some(Value::UNMATERIALIZED_ARGUMENTS);
     }
+    unsafe { keeping_activation_arguments_object(vm, cx, r) }
+}
+
+/// The object a keeping activation's last read makes from the values it kept
+/// (`Vm::activation_arguments_object`), or `None` where the object cannot be made.
+///
+/// # Safety
+/// `cx` is the running lane's context, and `r` its register file.
+unsafe fn keeping_activation_arguments_object(
+    vm: &mut Vm,
+    cx: *mut LaneContext,
+    r: Registers,
+) -> Option<Value> {
     let Some((function, Some(script))) = vm
         .lane_stack
         .top_frame()

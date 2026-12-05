@@ -189,41 +189,63 @@ impl Vm {
                 ..*entry
             });
         }
-        if entry.capture.is_null() {
+        self.sibling_environment_target(entry, callee, env)
+    }
+
+    /// `sibling_capture_target` over an environment other than the entry's: the captures of
+    /// a closure of the entry's function over it, when both environments are activations of
+    /// one function of one program.
+    #[cold]
+    #[inline(never)]
+    fn sibling_environment_target(
+        &mut self,
+        entry: &ScriptCallTarget,
+        callee: Value,
+        env: Value,
+    ) -> Option<ScriptCallTarget> {
+        if entry.capture.is_null() || !self.one_function_environments(entry.env, env) {
             return None;
         }
+        let capture = self.sibling_capture(entry.capture, env)?;
+        Some(ScriptCallTarget {
+            callee,
+            env,
+            capture,
+            ..*entry
+        })
+    }
+
+    /// Whether the environments `entry_env` and `env` are activations of one function of one program.
+    fn one_function_environments(&self, entry_env: Value, env: Value) -> bool {
         let Some(quench_runtime::tier_surface::EnvironmentRecord {
             function: old,
             scope: old_scope,
             ..
-        }) = self.heap_reads().reachable_environment(entry.env)
+        }) = self.heap_reads().reachable_environment(entry_env)
         else {
-            return None;
+            return false;
         };
         let (old, old_program) = (*old, old_scope.program());
-        let Some(quench_runtime::tier_surface::EnvironmentRecord {
-            function,
-            slots,
-            scope,
-            ..
-        }) = self.heap_reads().reachable_environment(env)
-        else {
-            return None;
-        };
-        if *function != old || scope.program() != old_program {
-            return None;
-        }
-        let storage = slots.dense_storage()?;
-        let stores = entry.capture.addr() & CAPTURE_STORES;
+        matches!(
+            self.heap_reads().reachable_environment(env),
+            Some(quench_runtime::tier_surface::EnvironmentRecord { function, scope, .. })
+                if *function == old && scope.program() == old_program
+        )
+    }
+
+    /// The dense captures of `env`, tagged with the stores `capture` admits (`CAPTURE_STORES`), whose
+    /// barrier the tagging takes once.
+    fn sibling_capture(&mut self, capture: *const usize, env: Value) -> Option<*const usize> {
+        let storage = self
+            .heap_reads()
+            .reachable_environment(env)?
+            .slots
+            .dense_storage()?;
+        let stores = capture.addr() & CAPTURE_STORES;
         if stores != 0 {
             self.write_barrier(env);
         }
-        Some(ScriptCallTarget {
-            callee,
-            env,
-            capture: storage.map_addr(|address| address | stores),
-            ..*entry
-        })
+        Some(storage.map_addr(|address| address | stores))
     }
 }
 

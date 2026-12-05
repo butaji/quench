@@ -288,7 +288,7 @@ fn decode_uri_reuses_unescaped_input_and_preserves_uri_semantics() {
 #[test]
 fn string_constructor_and_template_coercion_preserve_wtf16_and_original_hooks() {
     let source = r#"
-      for (const text of ["\ud800", "\ud801", "\udfff", "a\ud800b", "😀"]) {
+      for (const text of ["\ud800", "\ud801", "\udfff", "a\ud800b", "\ud83d\ude00"]) {
         const box = new String(text);
         const log = [];
         const object = { [Symbol.toPrimitive](hint) { log.push(hint); return text; } };

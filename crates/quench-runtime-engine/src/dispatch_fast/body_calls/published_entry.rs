@@ -41,11 +41,7 @@ pub(crate) fn enter_published_body(
         body_refused_in_lane(vm, own);
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
-    let receiver = entry_receiver_in_lane(cx, binds_this);
-    // SAFETY: the activation just set the context to its own captures.
-    let captures = unsafe { (*cx).registers }.capture();
-    // A frame entered while another body runs keeps that body's entry words (`run_nested_lane_method`).
-    let left = run_entry_body(cx, vm, method, (program, code), r, receiver, captures);
+    let left = run_entry_body(cx, vm, method, (program, code), r, binds_this);
     body_concluded_in_lane(cx, r, ip, own, method, left, function)
 }
 
@@ -93,9 +89,12 @@ fn run_entry_body(
     method: &crate::compiled::LaneMethod,
     (program, code): (ProgramId, &ResidualProgram),
     r: Registers,
-    receiver: Value,
-    captures: *const usize,
+    binds_this: bool,
 ) -> crate::compiled::LaneExit {
+    let receiver = entry_receiver_in_lane(cx, binds_this);
+    // SAFETY: the activation just set the context to its own captures.
+    let captures = unsafe { (*cx).registers }.capture();
+    // A frame entered while another body runs keeps that body's entry words (`run_nested_lane_method`).
     if crate::compiled::body_running_in_lane() {
         vm.run_nested_lane_method(method, program, code, r.0, receiver, captures, cx.cast())
     } else {

@@ -24,10 +24,7 @@ pub(super) fn activate_in_lane(
     // activation's return does in the lane. A host permitting proper tail calls
     // sends strict terminal calls to the general dispatch path instead.
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if returns && !returning_call_admitted(cx) {
-        return Err(exit(ip));
-    }
-    if vm.with_scope_entered {
+    if (returns && !returning_call_admitted(cx)) || vm.with_scope_entered {
         return Err(exit(ip));
     }
     // Values past the parameters stay observable (legacy `f.arguments`, a frame made of the
@@ -143,7 +140,6 @@ fn tier_prologue_entry(
 ) -> Resumed {
     let vm = unsafe { vm(cx) };
     // A function of a program with a loaded AOT image enters the image's body at its first entry.
-    // SAFETY: the prologue is this record, written when the tier claimed the function (`claim_for_tier`).
     if let Some(own) = own
         && vm.images_run_in_lane()
         && vm
@@ -151,15 +147,7 @@ fn tier_prologue_entry(
             .ahead_images(unsafe { (*cx).program }, unsafe { &*(*cx).code })
             .is_some()
     {
-        let prologue = own.prologue.get().cast_const();
-        return body_calls::enter_published_body(
-            cx,
-            prologue,
-            r,
-            view,
-            function,
-            unsafe { (*prologue).b } != 0,
-        );
+        return image_prologue_entry(cx, r, view, function, own);
     }
     // SAFETY: the activation's registers hold its parameters from its first.
     let parameters = unsafe { std::slice::from_raw_parts(r.0, params) };
@@ -172,6 +160,29 @@ fn tier_prologue_entry(
         return Resumed::At(r, unsafe { base.add(pc) }, Carried::script_in(cx, view));
     }
     Resumed::At(r, base, Carried::script_in(cx, view))
+}
+
+/// `tier_prologue_entry` for a function whose AOT image holds its body: the body's entry at the prologue record,
+/// which the tier claimed (`claim_for_tier`).
+#[cold]
+#[inline(never)]
+fn image_prologue_entry(
+    cx: *mut LaneContext,
+    r: Registers,
+    view: Carried,
+    function: u32,
+    own: &LaneView,
+) -> Resumed {
+    // SAFETY: the prologue is this record, written when the tier claimed the function (`claim_for_tier`).
+    let prologue = own.prologue.get().cast_const();
+    body_calls::enter_published_body(
+        cx,
+        prologue,
+        r,
+        view,
+        function,
+        unsafe { (*prologue).b } != 0,
+    )
 }
 
 /// The protocol row of a frameless activation's tier prologue record (`TierPrologue`): the staged prologue
@@ -292,8 +303,6 @@ pub(super) fn tier_enter_in_lane(
     parameters: &[Value],
 ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
     let vm = unsafe { vm(cx) };
-    // SAFETY: the activation just set the context to its own function's.
-    let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
     if vm.programs.js_jit_lane_methods_enabled()
         && let Some(own) = own
     {
@@ -302,7 +311,21 @@ pub(super) fn tier_enter_in_lane(
         }
         return None;
     }
-    // A function only lane bodies claimed (`claim_for_tier`) has no JS-tier entry to try.
+    js_tier_enter_in_lane(cx, own, function, parameters)
+}
+
+/// The JS tier's entry of `function` for a frame-entering activation (`js_tier_activation_entry`), its direct run kept
+/// on the view, else the function released from the tier. A function only lane bodies claimed (`claim_for_tier`) has
+/// no JS-tier entry to try.
+fn js_tier_enter_in_lane(
+    cx: *mut LaneContext,
+    own: Option<&LaneView>,
+    function: u32,
+    parameters: &[Value],
+) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the activation just set the context to its own function's.
+    let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
     let may_claim = vm.js_tier_may_claim(code, program, function);
     if may_claim
         && let Some(entered) = vm.js_tier_activation_entry(code, program, function, parameters)

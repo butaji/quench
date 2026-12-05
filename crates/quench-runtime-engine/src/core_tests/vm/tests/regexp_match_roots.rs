@@ -91,7 +91,11 @@ fn check_match_all_creation_case(compile: CompileFn, phase: &str) {
             assert_match_all_iterator_roots(&mut vm, &program, iterator, &handles, input)
         }
         Err(error) => {
-            assert_thrown_kind(&mut vm, &program, error, phase);
+            let atom = vm.intern_atom("kind");
+            let kind = vm
+                .own_property(error.thrown_value().unwrap(), atom)
+                .unwrap();
+            assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
             vm.collect_now(&program);
             for handle in handles {
                 assert!(vm.heap.weak_value(handle).is_none());
@@ -132,20 +136,6 @@ fn match_all_receiver(vm: &mut Vm, program: &quench_runtime::ResidualProgram) ->
     let factory = vm.own_property(vm.realm.globals, atom).unwrap();
     vm.call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap()
-}
-
-/// Checks that a thrown error carries the `kind` property named by the phase.
-fn assert_thrown_kind(
-    vm: &mut Vm,
-    program: &quench_runtime::ResidualProgram,
-    error: JsError,
-    phase: &str,
-) {
-    let atom = vm.intern_atom("kind");
-    let kind = vm
-        .own_property(error.thrown_value().unwrap(), atom)
-        .unwrap();
-    assert_eq!(vm.to_string(program, kind).unwrap(), phase);
 }
 
 #[test]
@@ -243,7 +233,11 @@ fn check_advance_result(
             Some(vm.heap.weak_handle(result).unwrap())
         }
         Err(error) => {
-            assert_thrown_kind(vm, program, error, phase);
+            let atom = vm.intern_atom("kind");
+            let kind = vm
+                .own_property(error.thrown_value().unwrap(), atom)
+                .unwrap();
+            assert_eq!(vm.to_string(program, kind).unwrap(), phase);
             None
         }
     }
@@ -360,7 +354,13 @@ fn check_search_case(compile: CompileFn, phase: &str, abrupt: bool) {
     }
     match outcome {
         Ok(value) => assert_eq!(value.as_number(), Some(43.0), "{phase}"),
-        Err(error) => assert_thrown_kind(&mut vm, &program, error, phase),
+        Err(error) => {
+            let atom = vm.intern_atom("kind");
+            let kind = vm
+                .own_property(error.thrown_value().unwrap(), atom)
+                .unwrap();
+            assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
+        }
     }
     vm.collect_now(&program);
     for handle in handles {
@@ -429,7 +429,13 @@ fn check_match_case(compile: CompileFn, phase: &str, abrupt: bool) {
     }
     match outcome {
         Ok(array) => assert_match_array(&mut vm, &program, array, phase),
-        Err(error) => assert_thrown_kind(&mut vm, &program, error, phase),
+        Err(error) => {
+            let atom = vm.intern_atom("kind");
+            let kind = vm
+                .own_property(error.thrown_value().unwrap(), atom)
+                .unwrap();
+            assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
+        }
     }
     vm.collect_now(&program);
     for handle in handles {

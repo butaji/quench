@@ -99,20 +99,7 @@ fn activate_form_in_lane(
     how: CallActivation<bool>,
 ) -> Option<(Registers, Ip)> {
     if how.keeping {
-        // The activation the lane's own call makes where values are kept or gathered.
-        let mut gathered = Gathered::new();
-        let arguments = call.kept(&mut gathered);
-        return activate_keeping_in_lane::<false>(
-            cx,
-            call.registers,
-            call.ip,
-            target,
-            arguments,
-            this,
-            constructs,
-            None,
-        )
-        .ok();
+        return activate_kept_in_lane(cx, call, target, this, constructs);
     }
     debug_assert!(
         how.environment,
@@ -127,6 +114,30 @@ fn activate_form_in_lane(
         target,
         &values,
         (this, constructs),
+    )
+    .ok()
+}
+
+/// The keeping form of `activate_form_in_lane`: the activation the lane's own call makes where values are kept
+/// or gathered, the list's values gathered into a buffer that outlives it.
+fn activate_kept_in_lane(
+    cx: *mut LaneContext,
+    call: &BodyCall,
+    target: &ScriptCallTarget,
+    this: Value,
+    constructs: bool,
+) -> Option<(Registers, Ip)> {
+    let mut gathered = Gathered::new();
+    let arguments = call.kept(&mut gathered);
+    activate_keeping_in_lane::<false>(
+        cx,
+        call.registers,
+        call.ip,
+        target,
+        arguments,
+        this,
+        constructs,
+        None,
     )
     .ok()
 }

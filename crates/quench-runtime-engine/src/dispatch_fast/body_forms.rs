@@ -66,18 +66,8 @@ impl<'a> BodyCall<'a> {
                 (*cx).registers.this(),
             )
         };
-        // The form of this record, decoded once per run: the run's code fixes it.
-        let site = match unsafe { (*cx).body_site } {
-            Some((decoded_code, decoded_function, decoded_pc, site))
-                if std::ptr::eq(decoded_code, code)
-                    && decoded_function == function
-                    && decoded_pc == call_pc =>
-            {
-                site
-            }
-            // SAFETY: as `at`.
-            _ => unsafe { decode_body_site(cx, code, function, call_pc) }?,
-        };
+        // SAFETY: as `at`.
+        let site = unsafe { body_site_at(cx, code, function, call_pc) }?;
         let list = match site.arguments {
             Arguments::List(list) => list.registers(&code.method_arguments),
             Arguments::Window { .. } => &[],
@@ -281,6 +271,31 @@ impl<'a> BodyCall<'a> {
             );
             Registers(top)
         }
+    }
+}
+
+/// The call form of the record at `call_pc` of `function`: the run's `body_site` where it decoded this record
+/// (`decode_body_site` otherwise). The form is fixed by the run's code, so a hit reads it without a decode.
+///
+/// # Safety
+/// As `BodyCall::at`.
+#[inline]
+unsafe fn body_site_at(
+    cx: *mut LaneContext,
+    code: &ResidualProgram,
+    function: u32,
+    call_pc: u64,
+) -> Option<Invocation> {
+    match unsafe { (*cx).body_site } {
+        Some((decoded_code, decoded_function, decoded_pc, site))
+            if std::ptr::eq(decoded_code, code)
+                && decoded_function == function
+                && decoded_pc == call_pc =>
+        {
+            Some(site)
+        }
+        // SAFETY: as `at`.
+        _ => unsafe { decode_body_site(cx, code, function, call_pc) },
     }
 }
 

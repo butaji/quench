@@ -2,6 +2,13 @@
 #![allow(unused_imports)]
 use super::*;
 
+#[path = "async_and_frame_calls/frame_calls.rs"]
+mod frame_calls;
+#[path = "async_and_frame_calls/frame_construct.rs"]
+mod frame_construct;
+pub(super) use frame_calls::push_frame_call_in_lane;
+pub(super) use frame_construct::frame_construct_in_lane;
+
 /// The caller depth a wasm export's return checks (`return_frame_in_lane`): the export's caller frame sits two below.
 const EXPORT_CALLER_GAP: usize = 2;
 
@@ -29,13 +36,7 @@ pub(super) fn start_async_call_in_lane(
     if program != unsafe { (*cx).program } || !vm.call_may_derive_in_lane(program, function) {
         return None;
     }
-    let window = usize::from(ImmediateLayout::call_window_base(i.imm()));
-    let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
-    // SAFETY: the call's window is registers of the running function; the values are copied
-    // before any activation becomes a frame.
-    let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(unsafe {
-        std::slice::from_raw_parts(r.0.add(window), argc)
-    });
+    let arguments = window_arguments(r, i);
     let this = r.get(i.c);
     // SAFETY: `ip` is a record of the active view, which is the running function's.
     let call_pc = unsafe { record_pc(cx, ip) } as usize;
@@ -47,6 +48,28 @@ pub(super) fn start_async_call_in_lane(
     Some(async_call_resumed_in_lane(
         vm, cx, ip, i, call_pc, beside, result,
     ))
+}
+
+/// The first register and the argument count of the call window `i` names.
+fn call_window(i: &LaneInstruction) -> (usize, usize) {
+    (
+        usize::from(ImmediateLayout::call_window_base(i.imm())),
+        usize::from(ImmediateLayout::argument_count(i.imm())),
+    )
+}
+
+/// The arguments of the call window `i` names, copied out of the running registers before any
+/// activation becomes a frame.
+fn window_arguments(
+    r: Registers,
+    i: &LaneInstruction,
+) -> quench_runtime::vm::call_arguments::CallArguments {
+    let (window, argc) = call_window(i);
+    // SAFETY: the call's window is registers of the running function; the values are copied
+    // before any activation becomes a frame.
+    quench_runtime::vm::call_arguments::CallArguments::from_slice(unsafe {
+        std::slice::from_raw_parts(r.0.add(window), argc)
+    })
 }
 
 /// Where the lane goes once `start_async_call_in_lane`'s job has run its first step: on with the
@@ -104,142 +127,9 @@ pub(super) fn park_async_caller_in_lane(vm: &mut Vm, cx: *mut LaneContext, call_
     beside
 }
 
-
-/// `frame_call_in_lane`'s call of `callee`, resolved to the in-loop `target`, with receiver
-/// `this` and the call window's values past its first `skip` (a forwarded call's own
-/// arguments, `Vm::forwarded_call`): entered directly when the JavaScript tier promoted it,
-/// else pushed as the general loop's in-loop call pushes it.
-#[allow(clippy::too_many_arguments)]
-#[inline(never)]
-pub(super) fn push_frame_call_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-    target: (ProgramId, u32, Value),
-    callee: Value,
-    this: Value,
-    passed: FrameCallArguments<'_>,
-) -> Resumed {
-    let vm = unsafe { vm(cx) };
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    // A callee of another program runs in the lane only where the lane admits its program.
-    if target.0 != unsafe { (*cx).program }
-        && !vm
-            .programs
-            .residual(target.0)
-            .is_some_and(|callee_code| vm.admits_in_lane(target.0, callee_code))
-    {
-        return Resumed::Exit(exit(ip));
-    }
-    // A callee that has not made its deferred runs takes the general path, as a lane call's
-    // does (`ProgramStore::call_may_derive_in_lane`): entering its frame here derived its view at
-    // its first call, a callee run once included (jiti npm scenario: -2.1% instructions).
-    if !vm.call_may_derive_in_lane(target.0, target.1) {
-        return Resumed::Exit(exit(ip));
-    }
-    let window = ImmediateLayout::call_window_base(i.imm());
-    let argc = ImmediateLayout::argument_count(i.imm());
-    // A function the JavaScript tier promoted is entered directly, as the general loop's
-    // in-loop call enters it (`Vm::js_jit_compiled_call`); a guard miss pushes its frame. A
-    // forwarded call is pushed, as the general loop's (`Vm::try_inline_call_apply`).
-    // SAFETY: the call's window is registers of the running function, which the direct
-    // call only reads.
-    let arguments = match passed {
-        FrameCallArguments::Window(skip) => (skip == 0).then(|| unsafe {
-            std::slice::from_raw_parts(r.0.add(usize::from(window)), usize::from(argc))
-        }),
-        FrameCallArguments::List(list) => Some(list),
-    };
-    if let Some(arguments) = arguments
-        && let Some(value) = vm.js_jit_compiled_call(code, (target.0, target.1), returns, arguments)
-    {
-        r.set(i.a, value);
-        return Resumed::At(r, following(ip), Carried::script(cx));
-    }
-    vm.materialize_lane_activations(cx);
-    // The caller is now the innermost frame, its registers the frame's.
-    let (frame, r) = unsafe { ((*cx).frame(), (*cx).registers) };
-    // SAFETY: the call record lies in the running view.
-    let call_pc = unsafe { record_pc(cx, ip) } as usize;
-    // SAFETY: the call's window is registers of the caller frame, which the push neither
-    // moves nor frees before it copies them; a list outlives the push.
-    let arguments: *const [Value] = match passed {
-        FrameCallArguments::Window(skip) => unsafe {
-            std::ptr::slice_from_raw_parts(
-                r.0.add(usize::from(window) + skip),
-                usize::from(argc) - skip,
-            )
-        },
-        FrameCallArguments::List(list) => list,
-    };
-    let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
-    let pushed = vm.push_in_loop_call(
-        code,
-        frame,
-        call_pc + 1,
-        target,
-        callee,
-        this,
-        unsafe { &*arguments },
-        destination,
-    );
-    match pushed {
-        Some(Ok(StepResult::PushFrame {
-            destination,
-            call_guard,
-            completion,
-            ..
-        })) => {
-            // A callee of another program runs in its own, which the push made active
-            // and the loop's executing one sets aside as the loop's own push does.
-            let caller_program = (target.0 != unsafe { (*cx).program }).then(|| {
-                // SAFETY: the general loop's executing program outlives the lane run.
-                let executing = unsafe { &mut *(*cx).executing };
-                let saved = quench_runtime::vm::dispatch_frame::SavedProgram {
-                    id: executing.id,
-                    retained: std::mem::replace(&mut executing.retained, vm.programs.get(target.0)),
-                };
-                executing.id = target.0;
-                enter_program_in_lane(cx, target.0);
-                saved
-            });
-            // SAFETY: the general loop's pending calls outlive the lane run.
-            unsafe { &mut *(*cx).pending }.push(PendingGeneralCall {
-                caller: frame,
-                caller_cursor: None,
-                call_pc: call_pc as u32,
-                destination,
-                completion,
-                returns,
-                call_guard: Some(call_guard),
-                caller_program,
-            });
-            // The pushed frame's guard narrows the activations the thread admits.
-            vm.lane_stack.refresh_activation_limit();
-            // The tier observes the frame's entry as the general loop's would, and a
-            // native result continues at the `Return` that completes the frame.
-            let callee_frame = frame + 1;
-            // SAFETY: the context's program, now the callee's, outlives the lane run.
-            if let Some(return_pc) = vm.js_tier_frame_entry(unsafe { &*(*cx).code }, callee_frame) {
-                vm.frames[callee_frame].pc = return_pc;
-            }
-            enter_script_frame_in_lane(cx, callee_frame)
-        }
-        // A failed push (the guest call depth) throws at the call, as the general path's.
-        Some(Err(error)) => {
-            vm.lane_completion.raise(error);
-            Resumed::Exit(exit(ip))
-        }
-        _ => Resumed::Exit(exit(ip)),
-    }
-}
-
 /// A JavaScript `Call` of an exported Wasm function that `Vm::wasm_export_frame_call`
-/// admits: its frame, over the instance environment, pushed with the pending call that
-/// converts its result (`CallCompletion::WasmExport`) and entered in this lane, as a Wasm
+/// admits: its frame, over the instance environment, pushed with the pending
+/// call that converts its result (`CallCompletion::WasmExport`) and entered in this lane, as a Wasm
 /// call's frame is (`wasm_calls`'s `push_frame`), so the call nests no native frame and no
 /// run of the general loop. Lane activations become frames first, as for any frame call.
 /// `None` leaves the call to the native: a run that is not a frame's own JavaScript run
@@ -260,102 +150,6 @@ pub(super) fn lane_wasm_export_frame(
         i: std::ptr::from_ref(i),
         call: None,
     })
-}
-
-/// `new` of a user constructor that needs a VM frame, made in place as the general loop's
-/// in-loop construction makes it (`Vm::inline_construct_target`): lane activations become
-/// frames, the receiver is allocated, and the constructor's frame is pushed with the pending
-/// construction that substitutes the receiver for a non-object result
-/// (`return_script_frame_in_lane`). A derived class constructor is pushed the same way without a
-/// receiver (`Vm::inline_derived_construct_target`): its frame binds `this` at `super(...)`, and
-/// its pending call applies the derived return rules (`CallCompletion::DerivedConstructor`).
-/// Any other construction takes the general path.
-#[inline(never)]
-pub(super) fn frame_construct_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-) -> Ip {
-    let vm = unsafe { vm(cx) };
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let callee = r.get(i.b);
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    // The checks `inline_construct_target` makes of the callee alone, before activations
-    // become frames for it. A constructor of another program is pushed in its own, where the
-    // lane admits it.
-    // A derived class constructor is pushed too (`Vm::inline_derived_construct_target`): its
-    // frame binds `this` at `super(...)`, and its pending call applies the derived return
-    // rules (`CallCompletion::DerivedConstructor`), where it left the lane before.
-    let admits = |body: &quench_runtime::bytecode::Function| {
-        Vm::inline_constructible(body) || Vm::inline_derived_constructible(body)
-    };
-    let pushable = match vm.function_record(callee) {
-        Some(
-            record @ FunctionRecord {
-                kind: FunctionKind::User(program, id),
-                ..
-            },
-        ) => {
-            vm.record_realm(record) == vm.realm.globals
-                && if *program == unsafe { (*cx).program } {
-                    code.function_get(*id as usize).is_some_and(admits)
-                } else {
-                    vm.programs.residual(*program).is_some_and(|callee_code| {
-                        vm.admits_in_lane(*program, callee_code)
-                            && callee_code.function_get(*id as usize).is_some_and(admits)
-                    })
-                }
-        }
-        _ => false,
-    };
-    if !pushable
-        || !quench_runtime::staged::call_construct::concrete_admits_construct(
-            unsafe { (*cx).script_calls },
-            unsafe { (*cx).script_constructs },
-            vm.construct_target.is_some(),
-        )
-        || returns && !returning_call_admitted(cx)
-    {
-        return exit(ip);
-    }
-    vm.materialize_lane_activations(cx);
-    // The caller is now the innermost frame, its registers the frame's.
-    let (frame, r) = unsafe { ((*cx).frame(), (*cx).registers) };
-    let target = match vm.inline_construct_target(code, frame, callee) {
-        Some((program, id, env, this)) => {
-            Some((program, id, env, this, CallCompletion::Constructor(this)))
-        }
-        None => {
-            vm.inline_derived_construct_target(code, frame, callee)
-                .map(|(program, id, env)| {
-                    (
-                        program,
-                        id,
-                        env,
-                        Value::UNDEFINED,
-                        CallCompletion::DerivedConstructor,
-                    )
-                })
-        }
-    };
-    let Some((program, id, env, this, completion)) = target else {
-        return exit(ip);
-    };
-    let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
-    // SAFETY: the construction's window is registers of the caller frame.
-    let arguments = std::ptr::slice_from_raw_parts(unsafe { r.0.add(usize::from(i.c)) }, argc);
-    derived_frames::push_construction_frame(
-        cx,
-        ip,
-        i,
-        frame,
-        (program, id, env),
-        (callee, callee),
-        (this, completion),
-        arguments,
-    )
 }
 
 /// Continue in JavaScript frame `frame` at its resume point, with the lane's per-frame
@@ -395,67 +189,90 @@ pub(super) fn return_script_frame_in_lane(
     let pending = unsafe { &mut *(*cx).pending };
     let mut frame = unsafe { (*cx).frame() };
     let mut exit_ip = ip;
-    loop {
-        // An async callee's promise settles on the general path (`PendingGeneralCall::completion`);
-        // a generator whose activation became a frame finishes here as there (`PendingGeneralCall::completion`).
-        // A derived constructor's construction completes here only where it throws nothing
-        // (`Vm::derived_construct_completes`); its errors are raised at the call on the general path.
-        let returns_here = pending.last().is_some_and(|call| {
-            lane_completes_return(cx, call, frame, retired)
-                && (!matches!(call.completion, CallCompletion::DerivedConstructor)
-                    || vm.derived_construct_completes(value, vm.frames[frame].this))
-        });
-        if !returns_here {
-            // A record that has not run yet runs again on the general path; one that ran (a
-            // call made, `retired`) completes the loop's own frame with the value there.
-            if !retired {
-                return exit(exit_ip);
-            }
-            return frame_return(vm, exit_ip, value);
-        }
+    while returns_pending_call_here(cx, vm, pending, frame, value, retired) {
         let mut call = pending
             .pop()
             .expect("a pending call names the returning frame");
-        let completed = vm
-            .frames
-            .pop()
-            .expect("the returning frame is the innermost");
-        // Checked above: the returned object, else the `this` binding `super(...)` made.
-        if matches!(call.completion, CallCompletion::DerivedConstructor)
-            && !vm.is_object_like(value)
-        {
-            value = completed.this;
-        }
-        // Retired as the general loop's return retires it (`Vm::retire_returned_frame`).
-        let (retired_value, generator) =
-            vm.retire_returned_frame(completed, &mut call.completion, value, None);
-        value = retired_value;
-        if generator {
-            note_allocation(vm);
-        }
+        value = retire_returned_frame_in_lane(cx, vm, &mut call, value);
         retired = true;
-        // A call into another program returns to the caller's, which the loop executes again.
-        if let Some(saved) = call.caller_program.take() {
-            // SAFETY: the general loop's executing program outlives the lane run.
-            let executing = unsafe { &mut *(*cx).executing };
-            executing.id = saved.id;
-            executing.retained = saved.retained;
-            enter_program_in_lane(cx, saved.id);
-        }
-        drop(call.call_guard);
         frame = call.caller;
-        // The completion may read the caller's register (`CallCompletion::Assigned`), which
-        // names the register file `active_registers` holds.
-        vm.active_registers = vm.frames[frame].registers.as_mut_ptr();
-        value = vm.completed_call_value(&call.completion, frame, call.destination, value);
+        value = caller_completion_value(vm, &call, value);
         if !call.returns {
             vm.write(frame, call.destination, value);
             return enter_script_frame_in_lane(cx, frame).into_loop();
         }
         // The caller completes too, at its call record.
-        let (_, call_ip, _) = frame_state_in_lane(cx, frame, call.call_pc as usize);
-        exit_ip = call_ip;
+        exit_ip = frame_state_in_lane(cx, frame, call.call_pc as usize).1;
     }
+    // A record that has not run yet runs again on the general path; one that ran (a
+    // call made, `retired`) completes the loop's own frame with the value there.
+    if !retired {
+        return exit(exit_ip);
+    }
+    frame_return(vm, exit_ip, value)
+}
+
+/// Whether the running frame's return completes the top pending call here rather than on the
+/// general path. An async callee's promise settles on the general path (`PendingGeneralCall::completion`);
+/// a generator whose activation became a frame finishes here as there (`PendingGeneralCall::completion`).
+/// A derived constructor's construction completes here only where it throws nothing
+/// (`Vm::derived_construct_completes`); its errors are raised at the call on the general path.
+fn returns_pending_call_here(
+    cx: *mut LaneContext,
+    vm: &Vm,
+    pending: &[PendingGeneralCall],
+    frame: usize,
+    value: Value,
+    retired: bool,
+) -> bool {
+    pending.last().is_some_and(|call| {
+        lane_completes_return(cx, call, frame, retired)
+            && (!matches!(call.completion, CallCompletion::DerivedConstructor)
+                || vm.derived_construct_completes(value, vm.frames[frame].this))
+    })
+}
+
+/// Retires the innermost frame, which `call` returns from, as the general loop's return does
+/// (`Vm::retire_returned_frame`), and makes the caller's program executing again when the call
+/// entered another program. Returns the value the frame completes with.
+fn retire_returned_frame_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    call: &mut PendingGeneralCall,
+    value: Value,
+) -> Value {
+    let completed = vm
+        .frames
+        .pop()
+        .expect("the returning frame is the innermost");
+    // Checked above: the returned object, else the `this` binding `super(...)` made.
+    let value = if matches!(call.completion, CallCompletion::DerivedConstructor)
+        && !vm.is_object_like(value)
+    {
+        completed.this
+    } else {
+        value
+    };
+    let (value, generator) = vm.retire_returned_frame(completed, &mut call.completion, value, None);
+    if generator {
+        note_allocation(vm);
+    }
+    if let Some(saved) = call.caller_program.take() {
+        // SAFETY: the general loop's executing program outlives the lane run.
+        let executing = unsafe { &mut *(*cx).executing };
+        executing.id = saved.id;
+        executing.retained = saved.retained;
+        enter_program_in_lane(cx, saved.id);
+    }
+    drop(call.call_guard.take());
+    value
+}
+
+/// The value a returning call's caller takes: the caller's registers become the active ones,
+/// which the completion may read (`CallCompletion::Assigned`).
+fn caller_completion_value(vm: &mut Vm, call: &PendingGeneralCall, value: Value) -> Value {
+    vm.active_registers = vm.frames[call.caller].registers.as_mut_ptr();
+    vm.completed_call_value(&call.completion, call.caller, call.destination, value)
 }
 
 /// Return from a frame the general loop or a frame push made. Out of line
@@ -480,13 +297,7 @@ pub(super) fn return_frame_in_lane(r: Registers, ip: Ip) -> Resumed {
     {
         return lane_return_wasm_export(cx, r.get(i.a));
     }
-    // An in-loop `new` substitutes its receiver for a non-object result;
-    // the general path owns that [[Construct]] step.
-    if !unsafe { (*cx).inline_calls }
-        || pending.last().is_none_or(|call| {
-            !matches!(call.completion, CallCompletion::Value) || call.caller_program.is_some()
-        })
-    {
+    if !plain_return_admitted(cx, pending) {
         return Resumed::Exit(exit(ip));
     }
     let value = r.get(i.a);
@@ -499,6 +310,17 @@ pub(super) fn return_frame_in_lane(r: Registers, ip: Ip) -> Resumed {
     drop(call.call_guard);
     let pc = vm.frames[call.caller].pc;
     enter_frame_in_lane(cx, call.caller, pc)
+}
+
+/// Whether a frame's return completes its top pending call in the lane: a plain call's value into
+/// a caller of the same program. An in-loop `new` substitutes its receiver for a non-object result,
+/// which the general path's [[Construct]] step owns; a call into another program returns to the
+/// caller's, as the loop's return restores it.
+fn plain_return_admitted(cx: *mut LaneContext, pending: &[PendingGeneralCall]) -> bool {
+    unsafe { (*cx).inline_calls }
+    &&pending.last().is_some_and(|call| {
+        matches!(call.completion, CallCompletion::Value) && call.caller_program.is_none()
+    })
 }
 
 /// The return of an exported function's frame a JavaScript call pushed

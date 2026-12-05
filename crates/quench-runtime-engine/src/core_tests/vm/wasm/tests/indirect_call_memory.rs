@@ -3,13 +3,13 @@
 use super::*;
 use crate::compiled::CompiledProgramOps1 as _;
 
-type OperatorStream = std::iter::Map<
+pub(super) type OperatorStream = std::iter::Map<
     std::vec::IntoIter<Operator<'static>>,
     fn(Operator<'static>) -> Result<Operator<'static>, wasmparser::BinaryReaderError>,
 >;
 
 /// A function body with the given signature whose operators are supplied as a list.
-fn module_body(
+pub(super) fn module_body(
     signature: quench_runtime::WasmSignature,
     operators: Vec<Operator<'static>>,
 ) -> quench_runtime::WasmFunctionBody<OperatorStream> {
@@ -22,14 +22,14 @@ fn module_body(
     }
 }
 
-fn unit_signature() -> quench_runtime::WasmSignature {
+pub(super) fn unit_signature() -> quench_runtime::WasmSignature {
     quench_runtime::WasmSignature {
         params: vec![],
         results: vec![],
     }
 }
 
-fn word_memarg() -> wasmparser::MemArg {
+pub(super) fn word_memarg() -> wasmparser::MemArg {
     wasmparser::MemArg {
         align: 2,
         max_align: 2,
@@ -48,7 +48,7 @@ fn vector_memarg() -> wasmparser::MemArg {
 }
 
 /// A single-page memory that may grow to `maximum` pages.
-fn one_page_memory(maximum: u64) -> quench_runtime::WasmMemory {
+pub(super) fn one_page_memory(maximum: u64) -> quench_runtime::WasmMemory {
     quench_runtime::WasmMemory {
         ty: wasmparser::MemoryType {
             initial: 1,
@@ -142,7 +142,6 @@ fn growth_caller_operators(indirect: bool) -> Vec<Operator<'static>> {
 /// The growth fixture: a growing helper, the given caller, a memory-size probe and
 /// an indirect call to the helper.
 fn lower_growth_module(caller: Vec<Operator<'static>>) -> quench_runtime::WasmModule {
-    let i32_signature = i32_result_signature();
     // This regression tests invalidation across actual compiled calls, not
     // inlining of the growth helper into an interpreted caller.
     let kept_before =
@@ -150,34 +149,7 @@ fn lower_growth_module(caller: Vec<Operator<'static>>) -> quench_runtime::WasmMo
     let module = quench_runtime::Engine::lower_wasm_module_for(
         quench_runtime::ExecutionMode::Compiled,
         "compiled-call-growth",
-        [
-            module_body(
-                i32_signature.clone(),
-                vec![
-                    Operator::I32Const { value: 1 },
-                    Operator::MemoryGrow { mem: 0 },
-                    Operator::Drop,
-                    Operator::I32Const { value: 73 },
-                    Operator::End,
-                ],
-            ),
-            module_body(i32_signature.clone(), caller),
-            module_body(
-                i32_signature.clone(),
-                vec![Operator::MemorySize { mem: 0 }, Operator::End],
-            ),
-            module_body(
-                i32_signature,
-                vec![
-                    Operator::I32Const { value: 0 },
-                    Operator::CallIndirect {
-                        type_index: 0,
-                        table_index: 0,
-                    },
-                    Operator::End,
-                ],
-            ),
-        ],
+        growth_bodies(caller),
         &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(
             [],
             [wasmparser::ValType::I32],
@@ -192,6 +164,40 @@ fn lower_growth_module(caller: Vec<Operator<'static>>) -> quench_runtime::WasmMo
     );
     quench_runtime::wasm::COMPILED_CALLS_KEPT_FOR_TEST.with(|kept| kept.set(kept_before));
     module.unwrap()
+}
+
+fn growth_bodies(
+    caller: Vec<Operator<'static>>,
+) -> [quench_runtime::WasmFunctionBody<OperatorStream>; 4] {
+    let i32_signature = i32_result_signature();
+    [
+        module_body(
+            i32_signature.clone(),
+            vec![
+                Operator::I32Const { value: 1 },
+                Operator::MemoryGrow { mem: 0 },
+                Operator::Drop,
+                Operator::I32Const { value: 73 },
+                Operator::End,
+            ],
+        ),
+        module_body(i32_signature.clone(), caller),
+        module_body(
+            i32_signature.clone(),
+            vec![Operator::MemorySize { mem: 0 }, Operator::End],
+        ),
+        module_body(
+            i32_signature,
+            vec![
+                Operator::I32Const { value: 0 },
+                Operator::CallIndirect {
+                    type_index: 0,
+                    table_index: 0,
+                },
+                Operator::End,
+            ],
+        ),
+    ]
 }
 
 /// Two instances of `module` keep their own environments and memories; a table entry that borrows
@@ -320,36 +326,7 @@ fn unguarded_memory_indirect_growth_stays_on_the_vm_fallback() {
 fn lower_unguarded_growth_module() -> quench_runtime::WasmModule {
     quench_runtime::Engine::lower_wasm_module_with_tables(
         "unguarded-indirect-memory-growth",
-        [
-            module_body(
-                unit_signature(),
-                vec![
-                    Operator::I32Const { value: 1 },
-                    Operator::MemoryGrow { mem: 0 },
-                    Operator::Drop,
-                    Operator::End,
-                ],
-            ),
-            module_body(
-                i32_result_signature(),
-                vec![
-                    Operator::I32Const { value: 0 },
-                    Operator::CallIndirect {
-                        type_index: 0,
-                        table_index: 0,
-                    },
-                    Operator::I32Const { value: 65_536 },
-                    Operator::I32Const { value: 0x5a },
-                    Operator::I32Const { value: 1 },
-                    Operator::MemoryFill { mem: 0 },
-                    Operator::I32Const { value: 65_536 },
-                    Operator::I32Load {
-                        memarg: word_memarg(),
-                    },
-                    Operator::End,
-                ],
-            ),
-        ],
+        unguarded_growth_bodies(),
         &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new([], [])]),
         &[],
         &[one_page_memory(2)],
@@ -357,6 +334,39 @@ fn lower_unguarded_growth_module() -> quench_runtime::WasmModule {
         &[funcref_table(1)],
     )
     .unwrap()
+}
+
+fn unguarded_growth_bodies() -> [quench_runtime::WasmFunctionBody<OperatorStream>; 2] {
+    [
+        module_body(
+            unit_signature(),
+            vec![
+                Operator::I32Const { value: 1 },
+                Operator::MemoryGrow { mem: 0 },
+                Operator::Drop,
+                Operator::End,
+            ],
+        ),
+        module_body(
+            i32_result_signature(),
+            vec![
+                Operator::I32Const { value: 0 },
+                Operator::CallIndirect {
+                    type_index: 0,
+                    table_index: 0,
+                },
+                Operator::I32Const { value: 65_536 },
+                Operator::I32Const { value: 0x5a },
+                Operator::I32Const { value: 1 },
+                Operator::MemoryFill { mem: 0 },
+                Operator::I32Const { value: 65_536 },
+                Operator::I32Load {
+                    memarg: word_memarg(),
+                },
+                Operator::End,
+            ],
+        ),
+    ]
 }
 
 /// Swaps the memory's storage for an unshared heap buffer without a guard, so that

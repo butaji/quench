@@ -94,13 +94,13 @@ fn wasm_program_constants_remain_owned_across_registration_and_collection() {
     }
 }
 
-#[test]
-fn wasm_instance_bindings_are_independent_traced_and_runtime_owned() {
+/// Entry 0 increments mutable global 0 and returns it; entry 1 calls entry 0.
+fn binding_owner_function() -> quench_runtime::WasmFunction {
     let signature = quench_runtime::WasmSignature {
         params: vec![],
         results: vec![quench_runtime::WasmType::I64],
     };
-    let function = quench_runtime::Engine::lower_wasm_module_with_globals(
+    quench_runtime::Engine::lower_wasm_module_with_globals(
         "binding-owners",
         0,
         [
@@ -126,7 +126,12 @@ fn wasm_instance_bindings_are_independent_traced_and_runtime_owned() {
             mutable: true,
         }],
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn wasm_instance_bindings_are_independent_traced_and_runtime_owned() {
+    let function = binding_owner_function();
     let mut vm = Vm::new(quench_runtime::SystemHost);
     let first = vm.instantiate_wasm(&function).unwrap();
     let second = vm.instantiate_wasm(&function).unwrap();
@@ -148,16 +153,27 @@ fn wasm_instance_bindings_are_independent_traced_and_runtime_owned() {
         vm.wasm_global(&second, 0).unwrap(),
         quench_runtime::WasmValue::I64(i64::MAX)
     );
+    assert_foreign_and_released_bindings_reject(&mut vm, &function, &first, &second);
+}
+
+/// Asserts that a foreign VM and a released instance reject the bindings, and that
+/// collection keeps the surviving instance's global.
+fn assert_foreign_and_released_bindings_reject(
+    vm: &mut Vm,
+    function: &quench_runtime::WasmFunction,
+    first: &quench_runtime::WasmInstance,
+    second: &quench_runtime::WasmInstance,
+) {
     let mut foreign = Vm::new(quench_runtime::SystemHost);
-    assert!(foreign.invoke_wasm(&first, 0, &[]).is_err());
-    assert!(vm.invoke_wasm(&first, 2, &[]).is_err());
-    assert!(vm.wasm_global(&first, 1).is_err());
+    assert!(foreign.invoke_wasm(first, 0, &[]).is_err());
+    assert!(vm.invoke_wasm(first, 2, &[]).is_err());
+    assert!(vm.wasm_global(first, 1).is_err());
     assert_eq!(vm.programs.len(), 1);
     assert!(vm.release_root(first.environment));
-    assert!(vm.invoke_wasm(&first, 0, &[]).is_err());
+    assert!(vm.invoke_wasm(first, 0, &[]).is_err());
     vm.collect_now(function.residual());
     assert_eq!(
-        vm.wasm_global(&second, 0).unwrap(),
+        vm.wasm_global(second, 0).unwrap(),
         quench_runtime::WasmValue::I64(i64::MAX)
     );
 }
@@ -198,6 +214,32 @@ fn wasm_module_without_functions_has_bindings_but_no_executable_entry() {
     assert!(invalid_script.validate().is_err());
 }
 
+/// Asserts that a signature set with different functions cannot be attached to the registered
+/// program `id`, which keeps the signatures of `function`.
+fn assert_rebinding_rejected(
+    vm: &mut Vm,
+    id: ProgramId,
+    function: &quench_runtime::WasmFunction,
+) {
+    let conflicting = Rc::new(
+        quench_runtime::wasm::WasmSignatures::with_imports(
+            "conflicting",
+            &[],
+            [quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
+                params: vec![],
+                results: vec![],
+            })],
+            &quench_runtime::WasmTypes::default(),
+        )
+        .unwrap(),
+    );
+    assert!(!vm.programs.attach_wasm_signatures(id, &conflicting));
+    assert!(std::ptr::eq(
+        vm.programs.wasm_function_signature(id, 0).unwrap(),
+        function.signature()
+    ));
+}
+
 #[test]
 fn wasm_program_signatures_share_module_authority_and_reject_rebinding() {
     let function = quench_runtime::Engine::lower_wasm_i32_function(
@@ -225,23 +267,7 @@ fn wasm_program_signatures_share_module_authority_and_reject_rebinding() {
     ));
     assert!(vm.programs.wasm_function_signature(id, 1).is_none());
     assert_eq!(vm.register_wasm_program(&function.module).unwrap(), id);
-    let conflicting = Rc::new(
-        quench_runtime::wasm::WasmSignatures::with_imports(
-            "conflicting",
-            &[],
-            [quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
-                params: vec![],
-                results: vec![],
-            })],
-            &quench_runtime::WasmTypes::default(),
-        )
-        .unwrap(),
-    );
-    assert!(!vm.programs.attach_wasm_signatures(id, &conflicting));
-    assert!(std::ptr::eq(
-        vm.programs.wasm_function_signature(id, 0).unwrap(),
-        function.signature()
-    ));
+    assert_rebinding_rejected(&mut vm, id, &function);
     vm.collect_now(function.residual());
     assert_eq!(vm.execute_wasm_i32(&function, &[7]).unwrap(), Some(7));
     assert_eq!(vm.active_program, ProgramId::MAIN);

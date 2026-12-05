@@ -3,43 +3,44 @@
 use super::*;
 use crate::compiled::CompiledProgramOps1 as _;
 
-#[test]
-fn compiled_wasm_indirect_call_spills_large_signature_arguments() {
+use super::indirect_call_memory::{
+    OperatorStream, module_body, one_page_memory, unit_signature, word_memarg,
+};
+
+/// The operators of the nine-parameter callee: it sums its parameters.
+fn spill_callee_operators() -> Vec<Operator<'static>> {
+    let mut operators = (0..9)
+        .map(|local_index| Operator::LocalGet { local_index })
+        .collect::<Vec<_>>();
+    operators.extend((0..8).map(|_| Operator::I32Add));
+    operators.push(Operator::End);
+    operators
+}
+
+/// The operators of the caller: it passes nine constants through the table.
+fn spill_caller_operators() -> Vec<Operator<'static>> {
+    let mut operators = (1..=9)
+        .map(|value| Operator::I32Const { value })
+        .collect::<Vec<_>>();
+    operators.push(Operator::I32Const { value: 0 });
+    operators.push(Operator::CallIndirect {
+        type_index: 0,
+        table_index: 0,
+    });
+    operators.push(Operator::End);
+    operators
+}
+
+fn lower_spill_module() -> quench_runtime::WasmModule {
     let signature = quench_runtime::WasmSignature {
         params: vec![quench_runtime::WasmType::I32; 9],
         results: vec![quench_runtime::WasmType::I32],
     };
-    let mut callee_operators = (0..9)
-        .map(|local_index| Operator::LocalGet { local_index })
-        .collect::<Vec<_>>();
-    callee_operators.extend((0..8).map(|_| Operator::I32Add));
-    callee_operators.push(Operator::End);
-    let mut caller_operators = (1..=9)
-        .map(|value| Operator::I32Const { value })
-        .collect::<Vec<_>>();
-    caller_operators.push(Operator::I32Const { value: 0 });
-    caller_operators.push(Operator::CallIndirect {
-        type_index: 0,
-        table_index: 0,
-    });
-    caller_operators.push(Operator::End);
-
-    let module = quench_runtime::Engine::lower_wasm_module_with_tables(
+    quench_runtime::Engine::lower_wasm_module_with_tables(
         "compiled-indirect-large-signature",
         [
-            quench_runtime::WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Embedded(signature),
-                locals: vec![],
-                operators: callee_operators.into_iter().map(Ok),
-            },
-            quench_runtime::WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
-                    params: vec![],
-                    results: vec![quench_runtime::WasmType::I32],
-                }),
-                locals: vec![],
-                operators: caller_operators.into_iter().map(Ok),
-            },
+            module_body(signature, spill_callee_operators()),
+            module_body(i32_result_signature(), spill_caller_operators()),
         ],
         &quench_runtime::WasmTypes::from_functions([
             wasmparser::FuncType::new(
@@ -51,23 +52,15 @@ fn compiled_wasm_indirect_call_spills_large_signature_arguments() {
         &[],
         &[],
         &[],
-        &[quench_runtime::WasmTable {
-            ty: wasmparser::TableType {
-                element_type: wasmparser::RefType::FUNCREF,
-                table64: false,
-                initial: 1,
-                maximum: Some(1),
-                shared: false,
-            },
-            initializer: quench_runtime::WasmReferenceInitializer::Function(0).into(),
-        }],
+        &[funcref_table(1)],
     )
-    .unwrap();
-    let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.programs.compile_wasm_modules_at_first_entry();
-    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    let instance = vm.instantiate_wasm_module(&module).unwrap();
+    .unwrap()
+}
 
+#[test]
+fn compiled_wasm_indirect_call_spills_large_signature_arguments() {
+    let module = lower_spill_module();
+    let (mut vm, instance) = compiled_instance(&module);
     assert_eq!(
         vm.invoke_wasm(&instance, 1, &[]).unwrap(),
         Some(quench_runtime::WasmValue::I32(45))
@@ -91,60 +84,8 @@ fn compiled_wasm_indirect_call_spills_large_signature_arguments() {
 
 #[test]
 fn compiled_wasm_indirect_call_with_no_result_uses_compiled_callee() {
-    let module = quench_runtime::Engine::lower_wasm_module_with_tables(
-        "compiled-indirect-no-result",
-        [
-            quench_runtime::WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
-                    params: vec![],
-                    results: vec![],
-                }),
-                locals: vec![],
-                operators: vec![Operator::End].into_iter().map(Ok),
-            },
-            quench_runtime::WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
-                    params: vec![],
-                    results: vec![quench_runtime::WasmType::I32],
-                }),
-                locals: vec![],
-                operators: vec![
-                    Operator::I32Const { value: 0 },
-                    Operator::CallIndirect {
-                        type_index: 0,
-                        table_index: 0,
-                    },
-                    Operator::I32Const { value: 42 },
-                    Operator::End,
-                ]
-                .into_iter()
-                .map(Ok),
-            },
-        ],
-        &quench_runtime::WasmTypes::from_functions([
-            wasmparser::FuncType::new([], []),
-            wasmparser::FuncType::new([], [wasmparser::ValType::I32]),
-        ]),
-        &[],
-        &[],
-        &[],
-        &[quench_runtime::WasmTable {
-            ty: wasmparser::TableType {
-                element_type: wasmparser::RefType::FUNCREF,
-                table64: false,
-                initial: 1,
-                maximum: Some(1),
-                shared: false,
-            },
-            initializer: quench_runtime::WasmReferenceInitializer::Function(0).into(),
-        }],
-    )
-    .unwrap();
-    let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.programs.compile_wasm_modules_at_first_entry();
-    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    let instance = vm.instantiate_wasm_module(&module).unwrap();
-
+    let module = lower_no_result_module();
+    let (mut vm, instance) = compiled_instance(&module);
     assert_eq!(
         vm.invoke_wasm(&instance, 1, &[]).unwrap(),
         Some(quench_runtime::WasmValue::I32(42))
@@ -163,80 +104,42 @@ fn compiled_wasm_indirect_call_with_no_result_uses_compiled_callee() {
     assert_eq!(compiled.direct_reference_entries(0), Some(0));
 }
 
-#[test]
-fn compiled_wasm_indirect_call_propagates_native_oob_trap() {
-    let signature = quench_runtime::WasmSignature {
-        params: vec![],
-        results: vec![quench_runtime::WasmType::I32],
-    };
-    let memarg = wasmparser::MemArg {
-        align: 2,
-        max_align: 2,
-        offset: 0,
-        memory: 0,
-    };
-    let module = quench_runtime::Engine::lower_wasm_module_with_tables(
-        "compiled-indirect-native-oob-trap",
+/// A callee with no results, called through the table by an indirect caller that
+/// returns a constant after the call.
+fn lower_no_result_module() -> quench_runtime::WasmModule {
+    quench_runtime::Engine::lower_wasm_module_with_tables(
+        "compiled-indirect-no-result",
         [
-            quench_runtime::WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Embedded(signature.clone()),
-                locals: vec![],
-                operators: vec![
-                    Operator::I32Const { value: 65_536 },
-                    Operator::I32Load { memarg },
-                    Operator::End,
-                ]
-                .into_iter()
-                .map(Ok),
-            },
-            quench_runtime::WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Embedded(signature),
-                locals: vec![],
-                operators: vec![
+            module_body(unit_signature(), vec![Operator::End]),
+            module_body(
+                i32_result_signature(),
+                vec![
                     Operator::I32Const { value: 0 },
                     Operator::CallIndirect {
                         type_index: 0,
                         table_index: 0,
                     },
+                    Operator::I32Const { value: 42 },
                     Operator::End,
-                ]
-                .into_iter()
-                .map(Ok),
-            },
+                ],
+            ),
         ],
-        &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(
-            [],
-            [wasmparser::ValType::I32],
-        )]),
+        &quench_runtime::WasmTypes::from_functions([
+            wasmparser::FuncType::new([], []),
+            wasmparser::FuncType::new([], [wasmparser::ValType::I32]),
+        ]),
         &[],
-        &[quench_runtime::WasmMemory {
-            ty: wasmparser::MemoryType {
-                initial: 1,
-                maximum: Some(1),
-                memory64: false,
-                shared: false,
-                page_size_log2: None,
-            },
-            import: None,
-        }],
         &[],
-        &[quench_runtime::WasmTable {
-            ty: wasmparser::TableType {
-                element_type: wasmparser::RefType::FUNCREF,
-                table64: false,
-                initial: 1,
-                maximum: Some(1),
-                shared: false,
-            },
-            initializer: quench_runtime::WasmReferenceInitializer::Function(0).into(),
-        }],
+        &[],
+        &[funcref_table(1)],
     )
-    .unwrap();
-    let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.programs.compile_wasm_modules_at_first_entry();
-    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    let instance = vm.instantiate_wasm_module(&module).unwrap();
+    .unwrap()
+}
 
+#[test]
+fn compiled_wasm_indirect_call_propagates_native_oob_trap() {
+    let module = lower_oob_trap_module();
+    let (mut vm, instance) = compiled_instance(&module);
     assert_eq!(
         vm.invoke_wasm(&instance, 1, &[]).unwrap_err().wasm_trap(),
         Some(quench_runtime::WasmTrap::OutOfBoundsMemory)
@@ -255,70 +158,49 @@ fn compiled_wasm_indirect_call_propagates_native_oob_trap() {
     assert_eq!(compiled.direct_reference_entries(0), Some(0));
 }
 
-#[test]
-fn compiled_wasm_indirect_call_propagates_nested_callout_error() {
-    let signature = quench_runtime::WasmSignature {
-        params: vec![],
-        results: vec![quench_runtime::WasmType::I32],
-    };
-    let module = quench_runtime::Engine::lower_wasm_module_with_tables(
-        "compiled-indirect-nested-callout-error",
+/// A table-reached callee that loads past the end of its one-page memory.
+fn lower_oob_trap_module() -> quench_runtime::WasmModule {
+    quench_runtime::Engine::lower_wasm_module_with_tables(
+        "compiled-indirect-native-oob-trap",
         [
-            quench_runtime::WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Embedded(signature.clone()),
-                locals: vec![],
-                operators: vec![
-                    // The direct native target raises through its own
-                    // reference-call helper on the uninitialized slot.
-                    Operator::I32Const { value: 1 },
-                    Operator::CallIndirect {
-                        type_index: 0,
-                        table_index: 0,
+            module_body(
+                i32_result_signature(),
+                vec![
+                    Operator::I32Const { value: 65_536 },
+                    Operator::I32Load {
+                        memarg: word_memarg(),
                     },
                     Operator::End,
-                ]
-                .into_iter()
-                .map(Ok),
-            },
-            quench_runtime::WasmFunctionBody {
-                ty: quench_runtime::WasmCallableType::Embedded(signature),
-                locals: vec![],
-                operators: vec![
+                ],
+            ),
+            module_body(
+                i32_result_signature(),
+                vec![
                     Operator::I32Const { value: 0 },
                     Operator::CallIndirect {
                         type_index: 0,
                         table_index: 0,
                     },
                     Operator::End,
-                ]
-                .into_iter()
-                .map(Ok),
-            },
+                ],
+            ),
         ],
         &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(
             [],
             [wasmparser::ValType::I32],
         )]),
         &[],
+        &[one_page_memory(1)],
         &[],
-        &[],
-        &[quench_runtime::WasmTable {
-            ty: wasmparser::TableType {
-                element_type: wasmparser::RefType::FUNCREF,
-                table64: false,
-                initial: 1,
-                maximum: Some(1),
-                shared: false,
-            },
-            initializer: quench_runtime::WasmReferenceInitializer::Function(0).into(),
-        }],
+        &[funcref_table(1)],
     )
-    .unwrap();
-    let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.programs.compile_wasm_modules_at_first_entry();
-    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    let instance = vm.instantiate_wasm_module(&module).unwrap();
+    .unwrap()
+}
 
+#[test]
+fn compiled_wasm_indirect_call_propagates_nested_callout_error() {
+    let module = lower_nested_callout_module();
+    let (mut vm, instance) = compiled_instance(&module);
     assert_eq!(
         vm.invoke_wasm(&instance, 1, &[]).unwrap_err().wasm_trap(),
         Some(quench_runtime::WasmTrap::UndefinedElement)
@@ -333,4 +215,47 @@ fn compiled_wasm_indirect_call_propagates_nested_callout_error() {
         .flatten()
         .expect("indirect caller and target compiled");
     assert_eq!(compiled.direct_reference_entries(0), Some(0));
+}
+
+/// A caller reaches function 0 through table slot 0; function 0 then calls table slot 1,
+/// which is out of range, and that trap propagates back through the nested callout.
+fn lower_nested_callout_module() -> quench_runtime::WasmModule {
+    quench_runtime::Engine::lower_wasm_module_with_tables(
+        "compiled-indirect-nested-callout-error",
+        [
+            module_body(
+                i32_result_signature(),
+                vec![
+                    // The direct native target raises through its own
+                    // reference-call helper on the uninitialized slot.
+                    Operator::I32Const { value: 1 },
+                    Operator::CallIndirect {
+                        type_index: 0,
+                        table_index: 0,
+                    },
+                    Operator::End,
+                ],
+            ),
+            module_body(
+                i32_result_signature(),
+                vec![
+                    Operator::I32Const { value: 0 },
+                    Operator::CallIndirect {
+                        type_index: 0,
+                        table_index: 0,
+                    },
+                    Operator::End,
+                ],
+            ),
+        ],
+        &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(
+            [],
+            [wasmparser::ValType::I32],
+        )]),
+        &[],
+        &[],
+        &[],
+        &[funcref_table(1)],
+    )
+    .unwrap()
 }
