@@ -25,6 +25,7 @@
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{ImmediateRole, OperandKind, WideInstruction};
 use quench_runtime::compile::liveness::RegisterMasks;
+use quench_runtime::staged::meaning::{Meaning, means};
 use quench_runtime::value::Value;
 
 pub(crate) use quench_runtime::vm::engine_types::Kind;
@@ -128,7 +129,7 @@ pub(crate) fn analyze(
     }) {
         return None;
     }
-    let mut kinds: Vec<Kind> = (0..width)
+    let entry_kinds: Vec<Kind> = (0..width)
         .map(|register| {
             if entry.contains(register) {
                 Kind::Tagged
@@ -137,30 +138,21 @@ pub(crate) fn analyze(
             }
         })
         .collect();
-    let entry_kinds = kinds.clone();
+    let mut kinds = entry_kinds.clone();
     let defs: Vec<Defined> = decoded
         .iter()
         .map(|&instruction| defined(instruction))
         .collect();
     solve(decoded, &defs, constants, &mut kinds, speculate);
-    // The flow pays only where a register one kind per register leaves `Tagged` has a definition
-    // of an int32 that a proven form would read (`mixed`); it follows those registers alone.
-    let followed = if handlers {
-        Vec::new()
-    } else {
-        mixed(decoded, &defs, constants, &kinds, speculate)
-    };
-    let at = flow(
+    let (followed, at) = followed_flow(
         decoded,
         &defs,
         constants,
         &kinds,
         &entry_kinds,
-        &followed,
+        handlers,
         speculate,
-    )
-    .unwrap_or_default();
-    let followed = if at.is_empty() { Vec::new() } else { followed };
+    );
     let speculative = if speculate {
         speculative(&kinds, &followed, &at)
     } else {
@@ -173,6 +165,37 @@ pub(crate) fn analyze(
         at,
         speculative,
     })
+}
+
+/// The registers the flow follows and each pc's kinds of them. The flow pays only where a
+/// register one kind per register leaves `Tagged` has a definition of an int32 that a proven form
+/// would read (`mixed`); with `handlers` (whose edges the flow does not follow) it follows none.
+fn followed_flow(
+    decoded: &[WideInstruction],
+    defs: &[Defined],
+    constants: &[Value],
+    kinds: &[Kind],
+    entry_kinds: &[Kind],
+    handlers: bool,
+    speculate: bool,
+) -> (Vec<u16>, Vec<Kind>) {
+    let followed = if handlers {
+        Vec::new()
+    } else {
+        mixed(decoded, defs, constants, kinds, speculate)
+    };
+    let at = flow(
+        decoded,
+        defs,
+        constants,
+        kinds,
+        entry_kinds,
+        &followed,
+        speculate,
+    )
+    .unwrap_or_default();
+    let followed = if at.is_empty() { Vec::new() } else { followed };
+    (followed, at)
 }
 
 /// One kind per register in `kinds`, raised to the fixpoint of every definition's kind
@@ -306,43 +329,67 @@ fn flow(
             .copied()
             .unwrap_or(Kind::Tagged);
     }
-    let (mut reached, mut queued) = (vec![false; len], vec![false; len]);
-    (reached[0], queued[0]) = (true, true);
-    let (mut work, mut file, mut out) = (vec![0], kinds.to_vec(), vec![Kind::Int32; width]);
-    while let Some(pc) = work.pop() {
-        queued[pc] = false;
+    let mut state = FlowState {
+        at,
+        width,
+        reached: vec![false; len],
+        queued: vec![false; len],
+        work: vec![0],
+    };
+    (state.reached[0], state.queued[0]) = (true, true);
+    let (mut file, mut out) = (kinds.to_vec(), vec![Kind::Int32; width]);
+    while let Some(pc) = state.work.pop() {
+        state.queued[pc] = false;
         step(
             decoded[pc],
             defs[pc],
             constants,
             followed,
-            &at[pc * width..(pc + 1) * width],
+            &state.at[pc * width..(pc + 1) * width],
             &mut file,
             &mut out,
             speculate,
         );
         quench_runtime::bytecode::for_each_instruction_successor(pc, decoded[pc], |next| {
-            let Some(slot) = at.get_mut(next * width..(next + 1) * width) else {
-                return;
-            };
-            let mut changed = !reached[next];
-            if changed {
-                slot.copy_from_slice(&out);
-                reached[next] = true;
-            }
-            for (kind, &left) in slot.iter_mut().zip(&out) {
-                if left > *kind {
-                    *kind = left;
-                    changed = true;
-                }
-            }
-            if changed && !queued[next] {
-                queued[next] = true;
-                work.push(next);
-            }
+            state.join(next, &out);
         });
     }
-    Some(at)
+    Some(state.at)
+}
+
+/// The forward flow's state: each pc's kinds of the followed registers, which pcs are reached,
+/// and the pcs whose kinds still have to flow on.
+struct FlowState {
+    at: Vec<Kind>,
+    width: usize,
+    reached: Vec<bool>,
+    queued: Vec<bool>,
+    work: Vec<usize>,
+}
+
+impl FlowState {
+    /// Joins the kinds `out` leaves into `next`'s, queuing `next` where they change.
+    fn join(&mut self, next: usize, out: &[Kind]) {
+        let width = self.width;
+        let Some(slot) = self.at.get_mut(next * width..(next + 1) * width) else {
+            return;
+        };
+        let mut changed = !self.reached[next];
+        if changed {
+            slot.copy_from_slice(out);
+            self.reached[next] = true;
+        }
+        for (kind, &left) in slot.iter_mut().zip(out) {
+            if left > *kind {
+                *kind = left;
+                changed = true;
+            }
+        }
+        if changed && !self.queued[next] {
+            self.queued[next] = true;
+            self.work.push(next);
+        }
+    }
 }
 
 /// `out`, the kinds of `followed` after `instruction` (which writes `defined`), from `before`,
@@ -437,51 +484,31 @@ fn kind_of(
     kinds: &[Kind],
     speculate: bool,
 ) -> Kind {
+    if instruction.result_flags() != 0 {
+        return Kind::Tagged;
+    }
     let register_kind = |register: u16| {
         kinds
             .get(usize::from(register))
             .copied()
             .unwrap_or(Kind::Tagged)
     };
-    if instruction.result_flags() != 0 {
-        return Kind::Tagged;
-    }
-    match () {
-        _ if quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::LoadConst,
-        ) =>
-        {
-            match constants.get(instruction.constant_index()) {
-                Some(constant) if constant.as_int().is_some() => Kind::Int32,
-                _ => Kind::Tagged,
-            }
+    let untargeted = instruction.numeric_local_target().is_none();
+    if means(instruction, Meaning::LoadConst) {
+        match constants.get(instruction.constant_index()) {
+            Some(constant) if constant.as_int().is_some() => Kind::Int32,
+            _ => Kind::Tagged,
         }
-        _ if quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::Move,
-        ) =>
-        {
-            register_kind(instruction.register_b())
+    } else if means(instruction, Meaning::Move) {
+        register_kind(instruction.register_b())
+    } else if means(instruction, Meaning::IncDec) && speculate && untargeted {
+        match register_kind(instruction.register_b()) {
+            Kind::Tagged => Kind::Tagged,
+            _ => Kind::Speculative,
         }
-        _ if quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::IncDec,
-        ) && speculate
-            && instruction.numeric_local_target().is_none() =>
-        {
-            match register_kind(instruction.register_b()) {
-                Kind::Tagged => Kind::Tagged,
-                _ => Kind::Speculative,
-            }
-        }
-        _ if quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::Binary,
-        ) && instruction.numeric_local_target().is_none() =>
-        {
-            binary_kind(instruction, constants, register_kind)
-        }
-        _ => Kind::Tagged,
+    } else if means(instruction, Meaning::Binary) && untargeted {
+        binary_kind(instruction, constants, register_kind)
+    } else {
+        Kind::Tagged
     }
 }

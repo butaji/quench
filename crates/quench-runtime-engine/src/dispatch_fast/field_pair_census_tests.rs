@@ -29,6 +29,76 @@ fn single_reads_count_no_pair(
     }
 }
 
+/// The atom and cache of the `GetField` the census program's `read` function runs.
+fn census_read_of(vm: &mut Vm, program: &ResidualProgram) -> (quench_runtime::bytecode::Atom, u16) {
+    let read_name = vm.lookup_atom("read").unwrap();
+    let function = program
+        .functions
+        .iter()
+        .find(|f| f.name == Some(read_name))
+        .unwrap();
+    let instruction = function
+        .instructions()
+        .find(|i| i.op().is_get_field())
+        .unwrap();
+    match instruction.field_lookup().unwrap() {
+        FieldLookup::Atom {
+            atom, cache_site, ..
+        } => (atom, cache_site),
+        FieldLookup::Site(index) => program.field_sites.get(index).unwrap().first,
+    }
+}
+
+/// The census paths of a nested read's two steps (`nested_own_field_hit`) and of its memo (`MemoLeaf::run`).
+const PAIR_PATHS: [[Path; 3]; 2] = [
+    [
+        Path::NestedOwnPairAttempt,
+        Path::NestedOwnPairFirstHit,
+        Path::NestedOwnPairHit,
+    ],
+    [
+        Path::MemoPairAttempt,
+        Path::MemoPairFirstHit,
+        Path::MemoPairHit,
+    ],
+];
+
+/// The nested read of `site` over each receiver of the table: its two steps' paths are counted once per receiver,
+/// the first step's rejection counting no second step.
+fn assert_pair_census(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    site: &FieldSite,
+    field: quench_runtime::vm::FieldCache,
+    first: Value,
+    second: Value,
+) {
+    let memo = MemoLeaf::Nested {
+        base: FieldBase::THIS.0,
+        field,
+        second: field,
+    };
+    for (receiver, intermediate, expected, counts) in [
+        (first, second, Some(first), [1, 1, 1]),
+        (Value::integer(0), second, None, [1, 0, 0]),
+        (first, Value::integer(0), None, [1, 1, 0]),
+    ] {
+        vm.store_property_slot(first, field.slot as usize, intermediate);
+        vm.profile.field_primitives = Default::default();
+        assert_eq!(nested_own_field_hit(vm, program, site, receiver), expected);
+        assert_eq!(
+            memo.run(MEMO_NESTED, &*vm, ReadArguments::NONE, receiver),
+            expected
+        );
+        for paths in PAIR_PATHS {
+            assert_eq!(
+                paths.map(|path| vm.profile.field_primitives.count(path)),
+                counts
+            );
+        }
+    }
+}
+
 #[test]
 fn pair_census_distinguishes_first_and_second_rejection() {
     let program = quench_runtime::Engine::specialize(
@@ -41,22 +111,7 @@ fn pair_census_distinguishes_first_and_second_rejection() {
     let mut vm = Vm::new(TestHost::default());
     vm.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
     vm.execute(&program).unwrap();
-    let read_name = vm.lookup_atom("read").unwrap();
-    let function = program
-        .functions
-        .iter()
-        .find(|f| f.name == Some(read_name))
-        .unwrap();
-    let instruction = function
-        .instructions()
-        .find(|i| i.op().is_get_field())
-        .unwrap();
-    let (atom, cache) = match instruction.field_lookup().unwrap() {
-        FieldLookup::Atom {
-            atom, cache_site, ..
-        } => (atom, cache_site),
-        FieldLookup::Site(index) => program.field_sites.get(index).unwrap().first,
-    };
+    let (atom, cache) = census_read_of(&mut vm, &program);
     let global = |name| {
         vm.own_property(vm.realm.globals, vm.lookup_atom(name).unwrap())
             .unwrap()
@@ -74,43 +129,6 @@ fn pair_census_distinguishes_first_and_second_rejection() {
         sink: None,
         sources: [FieldSite::NO_SOURCE; 3],
     };
-    let memo = MemoLeaf::Nested {
-        base: FieldBase::THIS.0,
-        field,
-        second: field,
-    };
-    for (receiver, intermediate, expected, counts) in [
-        (first, second, Some(first), [1, 1, 1]),
-        (Value::integer(0), second, None, [1, 0, 0]),
-        (first, Value::integer(0), None, [1, 1, 0]),
-    ] {
-        vm.store_property_slot(first, field.slot as usize, intermediate);
-        vm.profile.field_primitives = Default::default();
-        assert_eq!(
-            nested_own_field_hit(&mut vm, &program, &site, receiver),
-            expected
-        );
-        assert_eq!(
-            memo.run(MEMO_NESTED, &vm, ReadArguments::NONE, receiver),
-            expected
-        );
-        for paths in [
-            [
-                Path::NestedOwnPairAttempt,
-                Path::NestedOwnPairFirstHit,
-                Path::NestedOwnPairHit,
-            ],
-            [
-                Path::MemoPairAttempt,
-                Path::MemoPairFirstHit,
-                Path::MemoPairHit,
-            ],
-        ] {
-            assert_eq!(
-                paths.map(|path| vm.profile.field_primitives.count(path)),
-                counts
-            );
-        }
-    }
+    assert_pair_census(&mut vm, &program, &site, field, first, second);
     single_reads_count_no_pair(&mut vm, &program, &mut site, first);
 }

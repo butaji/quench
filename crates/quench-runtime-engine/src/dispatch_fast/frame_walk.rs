@@ -298,9 +298,6 @@ mod tests {
         )
     }
 
-    /// One-frame-one-call.md F4 (3): a record pushed over plain headers seals them where they
-    /// are; the walk reads them below it, a header above it carries its payload in its side
-    /// record, the record's pop unseals them, and only a spill makes them records.
     /// Push the three activations `windows` hold over `heap`: two plain scripts and a generator
     /// whose window is the heap's.
     fn push_generator_stack(
@@ -353,6 +350,9 @@ mod tests {
         );
     }
 
+    /// One-frame-one-call.md F4 (3): a record pushed over plain headers seals them where they
+    /// are; the walk reads them below it, a header above it carries its payload in its side
+    /// record, the record's pop unseals them, and only a spill makes them records.
     #[test]
     fn a_record_seals_the_headers_below_it_and_its_pop_unseals_them() {
         let mut stack = LaneStack::default();

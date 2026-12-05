@@ -2,6 +2,10 @@
 #![allow(unused_imports)]
 use super::*;
 
+#[path = "field_activations/private_names.rs"]
+mod private_names;
+pub(crate) use private_names::{hint_private_field, private_brand_in_lane, private_site_in_lane};
+
 /// The base of a `GetField` of a register or `this` that a frameless activation makes in
 /// place (`row_get_field_beside_activations`): a public name whose site caches no getter,
 /// which `getter_activation_in_lane` would run as an activation. `None` for a frame's run, a
@@ -40,36 +44,7 @@ pub(super) fn getter_activation_in_lane(
     // No admission test here: the getter's target is found through the admission word
     // (`lane_script_target_in`, `cross_call_entry`), which refuses a run that calls no script
     // functions or has a construction pending, and a native getter asks it in `read_getter`.
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    // The object the getter's read is of and its site: a nested site's second field is read
-    // of the value its first, cached read gives.
-    let read = if i.b == quench_runtime::bytecode::FieldBase::NESTED {
-        code.field_sites
-            .get(i.imm() as usize)
-            .copied()
-            .and_then(|site| {
-                let base = unsafe { field_base_in_lane(cx, r, site.base) }?;
-                match site.second {
-                    Some((atom, cache)) => Some((
-                        lane_frame::LaneFrame::<ACC_NONE>::cached_read(
-                            cx,
-                            code,
-                            base,
-                            site.first.0,
-                            site.first.1,
-                            0,
-                        )?,
-                        atom,
-                        cache,
-                    )),
-                    None => Some((base, site.first.0, site.first.1)),
-                }
-            })
-    } else {
-        unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) }
-            .map(|base| (base, i.imm(), i.c))
-    };
+    let read = getter_read_in_lane(cx, r, i);
     let vm = unsafe { vm(cx) };
     let Some((base, getter)) = read.and_then(|(base, atom, cache)| {
         Some((
@@ -80,6 +55,42 @@ pub(super) fn getter_activation_in_lane(
         return AccessorCall::of(cx).read_get_trap(r, ip, read.map(|(base, atom, _)| (base, atom)));
     };
     AccessorCall::of(cx).read_getter(r, ip, i, getter, base)
+}
+
+/// The object a `GetField` record reads its getter of, with the atom and cache of the getter's site. The object
+/// and site are those of the read: a nested site's second field is read of the value its first, cached read gives.
+fn getter_read_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+) -> Option<(Value, quench_runtime::bytecode::Atom, u16)> {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    if i.b != quench_runtime::bytecode::FieldBase::NESTED {
+        return unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) }
+            .map(|base| (base, i.imm(), i.c));
+    }
+    code.field_sites
+        .get(i.imm() as usize)
+        .copied()
+        .and_then(|site| {
+            let base = unsafe { field_base_in_lane(cx, r, site.base) }?;
+            match site.second {
+                Some((atom, cache)) => Some((
+                    lane_frame::LaneFrame::<ACC_NONE>::cached_read(
+                        cx,
+                        code,
+                        base,
+                        site.first.0,
+                        site.first.1,
+                        0,
+                    )?,
+                    atom,
+                    cache,
+                )),
+                None => Some((base, site.first.0, site.first.1)),
+            }
+        })
 }
 
 /// The activation of `getter` with receiver `base` and no arguments for the read record at
@@ -209,25 +220,39 @@ pub(super) unsafe fn field_value_in_lane(
     // The record's address names its private-name sites (`LaneFrame::private_slot`).
     let record = std::ptr::from_ref(i).addr();
     if i.b == quench_runtime::bytecode::FieldBase::NESTED {
-        let site = *code.field_sites.get(i.imm() as usize)?;
-        let base = unsafe { field_base_in_lane(cx, r, site.base) }?;
-        let value = field_step_in_lane(
-            cx,
-            record + NESTED_STEPS[0],
-            code,
-            base,
-            site.first.0,
-            site.first.1,
-        )?;
-        return match site.second {
-            Some((atom, cache)) => {
-                field_step_in_lane(cx, record + NESTED_STEPS[1], code, value, atom, cache)
-            }
-            None => Some(value),
-        };
+        return unsafe { nested_field_value_in_lane(cx, r, record, code, i) };
     }
     let base = unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) }?;
     field_step_in_lane(cx, record, code, base, i.imm(), i.c)
+}
+
+/// `field_value_in_lane` of a nested site: its first step reads the base, its second the value the first gives.
+///
+/// # Safety
+/// As for `field_value_in_lane`.
+unsafe fn nested_field_value_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    record: usize,
+    code: &ResidualProgram,
+    i: &LaneInstruction,
+) -> Option<Value> {
+    let site = *code.field_sites.get(i.imm() as usize)?;
+    let base = unsafe { field_base_in_lane(cx, r, site.base) }?;
+    let value = field_step_in_lane(
+        cx,
+        record + NESTED_STEPS[0],
+        code,
+        base,
+        site.first.0,
+        site.first.1,
+    )?;
+    match site.second {
+        Some((atom, cache)) => {
+            field_step_in_lane(cx, record + NESTED_STEPS[1], code, value, atom, cache)
+        }
+        None => Some(value),
+    }
 }
 
 /// The object a field base names: a register, or `this` where the lane knows it.
@@ -354,44 +379,6 @@ pub(super) fn field_store_at(cx: *mut LaneContext, ip: Ip) -> Option<FieldStore>
     }
 }
 
-/// The brand of private name `atom` at the record `ip`, whose home follows the running
-/// function and the environment its frame would capture from: the lane's frame, or a
-/// frameless activation's function and closure environment (`Vm::site_private_brand`).
-#[inline(always)]
-pub(super) fn private_brand_in_lane(
-    cx: *mut LaneContext,
-    ip: Ip,
-    code: &ResidualProgram,
-    atom: quench_runtime::bytecode::Atom,
-) -> Option<quench_runtime::tier_surface::PrivateBrand> {
-    let (environment, function, frame) = private_site_in_lane(cx)?;
-    unsafe { vm(cx) }.site_private_brand(code, ip.addr(), environment, function, frame, atom)
-}
-
-/// The running function's private-name scope: the environment its frame, or its activation,
-/// captures from, the function, and whether it runs in a frame (`Vm::site_private_brand`).
-#[inline(always)]
-pub(super) fn private_site_in_lane(cx: *mut LaneContext) -> Option<(Value, u32, bool)> {
-    let vm = unsafe { vm(cx) };
-    Some(match vm.lane_stack.top_frame() {
-        None => {
-            // The running frame is the top one, whose home `Vm::private_name_home` finds.
-            let frame = vm.frames.len().checked_sub(1)?;
-            (
-                vm.captured_parent_environment(vm.frame_caller(frame)),
-                vm.frames[frame].function,
-                true,
-            )
-        }
-        // SAFETY: the context outlives the lane run.
-        Some(activation) => (
-            unsafe { (*cx).registers }.env(),
-            activation.script().map(|_| activation.function())?,
-            false,
-        ),
-    })
-}
-
 /// One `GetField` step of `field_value_in_lane`: a private name's at its site, any other name's
 /// through the field caches (`LaneFrame::cached_read`).
 #[inline(always)]
@@ -435,32 +422,6 @@ pub(super) fn lane_private_field_slot_at(
     }
     let scope = private_site_in_lane(cx)?;
     (unsafe { vm(cx) }).site_private_field_slot(code, site, scope, object, atom)
-}
-
-/// Makes the slot site `ip`'s entry recorded for an object of `shape` (`lane_private_field_slot`)
-/// the hint of its `GetField` or `SetField` record (`lane_get_private_field`,
-/// `lane_private_field_store`), where its private name `atom` belongs to a class evaluated
-/// once: the entry recorded it under that class's home (`SiteHome::unique`), the site's for
-/// good while the name stays unique, in a shape no edit in place changes, and a shape
-/// compaction clears both. A record of a site that recorded none keeps its hint. A hit
-/// compares the receiver's shape and reads the name's word (`PrivateClasses::unique_name`):
-/// a second evaluation of the class, or eval code that sees the name, clears it, which
-/// disables the hints of that name's sites alone.
-#[inline(never)]
-pub(super) fn hint_private_field(
-    vm: &Vm,
-    ip: Ip,
-    atom: quench_runtime::bytecode::Atom,
-    shape: u32,
-    slot: usize,
-) {
-    if vm.private_classes.unique_name(atom)
-        && vm.private_site_homes.unique_field_slot(ip.addr(), shape) == Some(slot)
-        && let Ok(slot) = u16::try_from(slot)
-        && slot != NO_CALL_LINK
-    {
-        set_field_hint(ip, quench_runtime::vm::FieldCache::own(shape, slot));
-    }
 }
 
 /// One `GetField` step of `lane_field_value`: a private name's at its site, any other name's

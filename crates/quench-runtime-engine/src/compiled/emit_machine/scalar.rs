@@ -27,6 +27,7 @@ use quench_runtime::wasm::integer::{
     I64BinaryOperator as IntegerBinary, I64UnaryOperator as IntegerUnary,
 };
 use std::convert::Infallible;
+#[path = "scalar/stage.rs"]
 mod stage;
 /// The width of a 64-bit integer, which a constant's bits are compared and shifted against.
 const WIDE_INTEGER_BITS: u32 = 64;

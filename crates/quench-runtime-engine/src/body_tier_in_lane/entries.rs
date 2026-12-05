@@ -38,7 +38,7 @@ impl LaneView {
     /// enters it: its calls pay that region's entry, which the function's own body would not.
     /// A region that never ran (its compile was refused) makes none of the work native.
     pub(crate) fn enters_region(&self) -> bool {
-        self.loops.iter().any(super::LoopSite::runs_region)
+        self.loops.iter().any(quench_runtime::vm::engine_types::LoopSite::runs_region)
     }
 
     /// Whether a function entered rarely, whose loops run no region that enters native code (its

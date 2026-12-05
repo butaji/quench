@@ -148,7 +148,7 @@ impl Emitter<'_> {
         {
             return None;
         }
-        let code = super::super::decode::staged_binary(renamed.binary_operator())?;
+        let code = crate::compiled::base_region::decode::staged_binary(renamed.binary_operator())?;
         let left = renamed.operand_b().register_index()?;
         let right = match renamed.operand_c().register_index() {
             Some(register) => Source::Register(register),
@@ -165,7 +165,7 @@ impl Emitter<'_> {
             a: Some(Source::Register(left)),
             b: Some(right),
             ..Decoded::step(
-                super::super::steps::Step::Guard(fast),
+                crate::compiled::base_region::steps::Step::Guard(fast),
                 Some(renamed.result_register()),
             )
         })

@@ -76,8 +76,7 @@ unsafe fn returning_read_forward(
         } if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
             let answer = vm.site_private_field_entry(site, environment)?;
             let receiver = vm.heap_reads().object_record(object)?;
-            (answer.receiver == receiver.exact_shape())
-                .then_some(AccessorForward::Field(answer))
+            (answer.receiver == receiver.exact_shape()).then_some(AccessorForward::Field(answer))
         }
         _ => None,
     }

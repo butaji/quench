@@ -44,50 +44,53 @@ pub(super) fn native_value_in_lane(
     receiver: Value,
     args: &[Value],
 ) -> Option<Value> {
-    let vm = unsafe { vm(cx) };
     // The Native argument carries the caller's function-kind proof. Each operation uses
     // its semantic fallback; the remaining natives try `string_or_native_call_in_lane`.
+    if let Some(value) = in_place_lane_native(cx, native, receiver, args) {
+        return Some(value);
+    }
     match native {
-        // The DataView Float64 lane, in every mode: one read of the view and one of its
-        // buffer; a miss takes the native, which coerces and throws.
-        Native::DataViewGetFloat64 | Native::DataViewSetFloat64 => {
-            let value = if native == Native::DataViewGetFloat64 {
-                vm.data_view_access_of(Native::DataViewGetFloat64, receiver, args)
-            } else {
-                vm.data_view_access_of(Native::DataViewSetFloat64, receiver, args)
-            };
-            if value.is_some() {
-                if vm.execution_mode.compiles() {
-                    vm.programs
-                        .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
-                }
-                return value;
-            }
-        }
         Native::RegExpExec | Native::RegExpTest | Native::StringReplace | Native::StringMatch => {
-            return regexp_calls::regexp_call_in_lane(cx, ip, i, native, callee, receiver, args);
+            regexp_calls::regexp_call_in_lane(cx, ip, i, native, callee, receiver, args)
         }
         // A generator's resumption runs its body, and a Wasm export its function: guest code
         // that no in-place shortcut of `string_or_native_call_in_lane` makes.
         Native::GeneratorNext
         | Native::GeneratorReturn
         | Native::GeneratorThrow
-        | Native::WasmExportedFunction => {
-            return call_native_in_lane(cx, ip, native, callee, receiver, args);
-        }
-        // `with (object)` and its exit, in a frameless activation: its scope chain is the lane stack's.
-        Native::WithEnter | Native::WithExit => {
-            if let Some(value) = with_scopes::native_with_scope(cx, native, args) {
-                return Some(value);
-            }
-        }
+        | Native::WasmExportedFunction => call_native_in_lane(cx, ip, native, callee, receiver, args),
         // Neither a string method nor a pure native: the promise shortcut, else the native.
         Native::PromiseThen | Native::PromiseCatch | Native::PromiseResolve => {
-            return promise_native_call_in_lane(cx, ip, native, callee, receiver, args);
+            promise_native_call_in_lane(cx, ip, native, callee, receiver, args)
         }
-        _ => {}
+        _ => string_or_native_call_in_lane(cx, ip, native, callee, receiver, args),
     }
-    string_or_native_call_in_lane(cx, ip, native, callee, receiver, args)
+}
+
+/// The in-place value of a `DataView` Float64 access or of a `with` scope step, where the
+/// lane answers without a call; `None` leaves the native to the general route.
+fn in_place_lane_native(
+    cx: *mut LaneContext,
+    native: Native,
+    receiver: Value,
+    args: &[Value],
+) -> Option<Value> {
+    match native {
+        // The DataView Float64 lane, in every mode: one read of the view and one of its
+        // buffer; a miss takes the native, which coerces and throws.
+        Native::DataViewGetFloat64 | Native::DataViewSetFloat64 => {
+            let vm = unsafe { vm(cx) };
+            let value = vm.data_view_access_of(native, receiver, args)?;
+            if vm.execution_mode.compiles() {
+                vm.programs
+                    .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
+            }
+            Some(value)
+        }
+        // `with (object)` and its exit, in a frameless activation: its scope chain is the lane stack's.
+        Native::WithEnter | Native::WithExit => with_scopes::native_with_scope(cx, native, args),
+        _ => None,
+    }
 }
 
 /// The value of a promise native call: the lane's shortcut where it makes one, else the native.
@@ -216,41 +219,35 @@ pub(super) fn promise_native_in_lane(
     {
         return None;
     }
+    let argument = |index: usize| args.get(index).copied().unwrap_or(Value::UNDEFINED);
     match native {
-        Native::PromiseThen => vm.promise_then_in_lane(
-            code,
-            receiver,
-            args.first().copied().unwrap_or(Value::UNDEFINED),
-            args.get(1).copied().unwrap_or(Value::UNDEFINED),
-        ),
-        Native::PromiseCatch => {
-            // `catch` reads `then` of its receiver and calls it: only the intrinsic `then`,
-            // read as plain data, is the shortcut's to make.
-            let then_atom = vm.runtime_atoms.then;
-            let then = vm.plain_named_load(receiver, then_atom)?;
-            if !matches!(
-                vm.function_record(then),
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::PromiseThen),
-                    ..
-                })
-            ) {
-                return None;
-            }
-            vm.promise_then_in_lane(
-                code,
-                receiver,
-                Value::UNDEFINED,
-                args.first().copied().unwrap_or(Value::UNDEFINED),
-            )
-        }
-        Native::PromiseResolve => vm.promise_resolve_in_lane(
-            code,
-            receiver,
-            args.first().copied().unwrap_or(Value::UNDEFINED),
-        ),
+        Native::PromiseThen => vm.promise_then_in_lane(code, receiver, argument(0), argument(1)),
+        Native::PromiseCatch => promise_catch_in_lane(vm, code, receiver, argument(0)),
+        Native::PromiseResolve => vm.promise_resolve_in_lane(code, receiver, argument(0)),
         _ => unreachable!("only promise shortcut natives reach here"),
     }
+}
+
+/// `catch` of `receiver` answered in place: `catch` reads `then` of its receiver and calls it,
+/// so only the intrinsic `then`, read as plain data, is the shortcut's to make.
+fn promise_catch_in_lane(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    receiver: Value,
+    on_rejected: Value,
+) -> Option<Value> {
+    let then_atom = vm.runtime_atoms.then;
+    let then = vm.plain_named_load(receiver, then_atom)?;
+    if !matches!(
+        vm.function_record(then),
+        Some(FunctionRecord {
+            kind: FunctionKind::Native(Native::PromiseThen),
+            ..
+        })
+    ) {
+        return None;
+    }
+    vm.promise_then_in_lane(code, receiver, Value::UNDEFINED, on_rejected)
 }
 
 /// A lane `Call` of a native that `Native::runs_from_lane` admits, made as the general path
@@ -294,8 +291,6 @@ pub(super) fn call_native_out_in_lane(
     // Arguments in the call's window are held by the frame parked at the call, so the native
     // roots only its receiver; any others (an `apply`'s elements) are rooted with it.
     let in_window = arguments_in_window(cx, args);
-    // SAFETY: `ip` is a record of the active view, which is the running function's.
-    let call_pc = unsafe { record_pc(cx, ip) } as usize;
     // Without activations the window lies in the lane's frame's register file, which nothing
     // moves or writes while the frame is parked at the call: the native reads it in place.
     if in_window && !vm.lane_stack.has_frames() && registers_are_frames(vm, cx) {
@@ -305,25 +300,30 @@ pub(super) fn call_native_out_in_lane(
     }
     // With activations the innermost one's frame holds the window once they become frames.
     let held = in_window && vm.lane_stack.has_frames();
-    // The values are copied before activations become frames, which moves the registers
-    // they may lie in; the frames then hold what the call passes.
+    call_native_copied_out(cx, ip, native, callee, receiver, args, held)
+}
+
+/// `call_native_out_in_lane` for a window it cannot hold in place: the values are copied before
+/// activations become frames, which moves the registers they may lie in; the frames then hold
+/// what the call passes. A native that observes frames only through the points
+/// `materialize_deferred_lane` guards runs beside the activations; the first such point makes
+/// them frames, and a collection takes that point before it scans (`Vm::collect_inner`).
+fn call_native_copied_out(
+    cx: *mut LaneContext,
+    ip: Ip,
+    native: Native,
+    callee: Value,
+    receiver: Value,
+    args: &[Value],
+    held: bool,
+) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: `ip` is a record of the active view, which is the running function's.
+    let call_pc = unsafe { record_pc(cx, ip) } as usize;
     let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(args);
     let call = |vm: &mut Vm, code: &ResidualProgram| {
-        if held {
-            vm.call_native_from_lane_arguments_held(
-                code,
-                native,
-                receiver,
-                arguments.as_slice(),
-                callee,
-            )
-        } else {
-            vm.call_native_from_lane(code, native, receiver, arguments.as_slice(), callee)
-        }
+        call_native_with_arguments(vm, code, native, receiver, &arguments, callee, held)
     };
-    // A native that observes frames only through the points `materialize_deferred_lane`
-    // guards runs beside the activations; the first such point makes them frames, and a
-    // collection takes that point before it scans (`Vm::collect_inner`).
     if vm.lane_stack.has_frames()
         && (vm.runs_beside_activations(native, callee)
             || vm.steps_beside_activations(native, receiver))
@@ -331,6 +331,24 @@ pub(super) fn call_native_out_in_lane(
         return call_deferred_native_in_lane(cx, call_pc, call);
     }
     call_from_frame_in_lane(cx, ip, call)
+}
+
+/// The native's call out of the lane with the copied `arguments`, which the parked frame holds
+/// when `held`, else the lane's activations (`call_native_from_lane`).
+fn call_native_with_arguments(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    native: Native,
+    receiver: Value,
+    arguments: &quench_runtime::vm::call_arguments::CallArguments,
+    callee: Value,
+    held: bool,
+) -> Result<Value, JsError> {
+    if held {
+        vm.call_native_from_lane_arguments_held(code, native, receiver, arguments.as_slice(), callee)
+    } else {
+        vm.call_native_from_lane(code, native, receiver, arguments.as_slice(), callee)
+    }
 }
 
 /// Runs a native call beside the lane's activations as a deferred call (`DeferredLaneCall`),

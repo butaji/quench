@@ -79,7 +79,7 @@ impl Layout<'_> {
         match self.origin(row) {
             Some(Origin::Caller(pc)) => u64::from(pc),
             Some(Origin::Inlined { frame, pc }) => {
-                super::super::LaneExit::Inlined { frame, pc }.word()
+                crate::compiled::LaneExit::Inlined { frame, pc }.word()
             }
             None => u64::from(row),
         }

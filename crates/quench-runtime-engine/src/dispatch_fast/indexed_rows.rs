@@ -174,28 +174,45 @@ pub(super) fn row_index_write(
     value: Value,
 ) -> bool {
     let vm = unsafe { vm(context.cast::<LaneContext>()) };
-    if !vm.try_fill_record_hole(object, key, value)
-        && !vm.site_symbol_set(ip.addr(), object, key, value)
-        && !vm.try_replace_dense_element(object, key, value)
-        && !vm.try_append_dense_element(object, key, value)
-        && !vm.try_fill_dense_hole(object, key, value)
-        && !vm.try_site_symbol_set(ip.addr(), object, key, value)
-        && !vm.try_host_private_symbol_set(object, key, value)
-        && !row_typed_store(ip, vm, object, key, value)
-        && !vm
-            .array_index_key(key)
-            .is_some_and(|index| vm.typed_array_set_bigint(object, index as usize, value))
-        && !vm.try_plain_string_key_set(object, key, value)
-        && !key
-            .as_int()
-            .and_then(|index| usize::try_from(index).ok())
-            .is_some_and(|index| vm.set_plain_index_property(object, index, value).is_some())
+    if !symbol_or_element_store(vm, ip, object, key, value)
+        && !index_or_key_store(vm, object, key, value)
     {
         return false;
     }
     // Appending an element or adding a property can allocate.
     note_allocation(vm);
     true
+}
+
+/// The stores of `row_index_write` that the record's hole, symbol, dense and typed paths serve, in
+/// the order they are tried.
+fn symbol_or_element_store(
+    vm: &mut Vm,
+    ip: Ip,
+    object: Value,
+    key: Value,
+    value: Value,
+) -> bool {
+    vm.try_fill_record_hole(object, key, value)
+        || vm.site_symbol_set(ip.addr(), object, key, value)
+        || vm.try_replace_dense_element(object, key, value)
+        || vm.try_append_dense_element(object, key, value)
+        || vm.try_fill_dense_hole(object, key, value)
+        || vm.try_site_symbol_set(ip.addr(), object, key, value)
+        || vm.try_host_private_symbol_set(object, key, value)
+        || row_typed_store(ip, vm, object, key, value)
+}
+
+/// The stores of `row_index_write` that remain after `symbol_or_element_store`: a typed array's
+/// bigint, a plain string key, and an index property.
+fn index_or_key_store(vm: &mut Vm, object: Value, key: Value, value: Value) -> bool {
+    vm.array_index_key(key)
+        .is_some_and(|index| vm.typed_array_set_bigint(object, index as usize, value))
+        || vm.try_plain_string_key_set(object, key, value)
+        || key
+            .as_int()
+            .and_then(|index| usize::try_from(index).ok())
+            .is_some_and(|index| vm.set_plain_index_property(object, index, value).is_some())
 }
 
 /// A store of a number at an index of a typed array, which none of the array and symbol

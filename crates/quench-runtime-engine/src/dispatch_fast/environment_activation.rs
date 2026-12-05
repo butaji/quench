@@ -128,7 +128,7 @@ fn enter_environment_window(
     let shape = environment_shape(target, layout);
     let held = shape.held();
     debug_assert!(fill_room::<SCRIPT_FILL_BLOCK>(held) <= usize::from(target.room));
-    let passed = environment_passed(target, layout, passed, argc, gathered);
+    let passed = window_arguments(target, layout, passed, argc, gathered);
     note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
     let stack: &mut LaneStack = &mut vm.lane_stack;
     // SAFETY: capacity holds the window (`ScriptCallTarget::room`); each slot is written
@@ -194,7 +194,7 @@ fn environment_shape(
 
 /// The values the window binds: the passed values (the first `in_registers` to registers), the rest array at its
 /// parameter's local and the callee at a named function expression's own local.
-fn environment_passed(
+fn window_arguments(
     target: &ScriptCallTarget,
     layout: EnvironmentWindow,
     passed: &[Value],

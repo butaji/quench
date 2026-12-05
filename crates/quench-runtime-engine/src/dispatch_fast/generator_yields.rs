@@ -35,10 +35,10 @@ script_handler! {
 /// as `suspender` says: the frame resumes at this record (a `yield*` step,
 /// `Suspending::again`) or after it, with the value it is resumed with in the row's
 /// destination. A window's frame suspends into its generator and its caller takes the step's
-/// result (`generator_windows::lane_suspend_generator`); a request's parks
-/// (`async_requests::lane_suspend_request`); a job root's suspends into its owner and the run
-/// ends (`suspend_job_root`), unless an `await` continues in place (`settled_await_in_place`);
-/// a settling body hands its frame over (`suspend_settling`). `r` holds the record's registers.
+/// result (`generator_windows::suspend_generator_in_lane`); a request's parks
+/// (`async_requests::suspend_request_in_lane`); a job root's suspends into its owner and the run
+/// ends (`suspend_job_root_at`); a settling body hands its frame over (`suspend_settling`).
+/// `r` holds the record's registers.
 #[inline(always)]
 // HAND-WRITTEN [lane handler]
 // Why: matches the suspender kind by hand to pick the window, request or job-root suspend path.
@@ -50,35 +50,64 @@ pub(crate) fn lane_suspend_at(
     suspender: Suspender,
     suspending: Suspending<u64>,
 ) -> Resumed {
-    // SAFETY: the record lies in the running view.
-    let at = (
-        unsafe { record_pc(cx, ip) } + usize::from(!suspending.again),
-        suspending.destination,
-    );
-    let (value, yielded) = (
-        Value::from_bits(suspending.value),
-        suspending.effect == SuspendEffect::Yield,
-    );
+    let value = Value::from_bits(suspending.value);
     match suspender {
         Suspender::Window => {
+            let at = suspension_point(cx, ip, suspending);
             let delegated = suspending.delegated.map(Value::from_bits);
             super::generator_windows::suspend_generator_in_lane(cx, at.0, at.1, value, delegated)
         }
         Suspender::Request => {
+            let at = suspension_point(cx, ip, suspending);
+            let yielded = suspending.effect == SuspendEffect::Yield;
             super::async_requests::suspend_request_in_lane(cx, at, yielded, value)
         }
-        Suspender::JobRoot(job) => {
-            // The converted value may be a fresh promise, which the safepoints after the run collect.
-            note_allocation(unsafe { vm(cx) });
-            if let Some(settled) = settled_await_in_place(cx, job, suspending) {
-                r.set(at.1, settled);
-                return Resumed::At(r, following(ip), Carried::script(cx));
-            }
-            suspend_job_root(cx, at, job, value, yielded);
-            Resumed::Exit(exit(ip))
-        }
-        Suspender::Settling => suspend_settling(cx, r, at, value),
+        Suspender::JobRoot(job) => suspend_job_root_at(cx, r, ip, job, suspending),
+        Suspender::Settling => suspend_settling(cx, r, suspension_point(cx, ip, suspending), value),
     }
+}
+
+/// The pc and destination register an activation resumes at when the record at `ip` suspends
+/// with `suspending`: the record after it, or the record itself for a `yield*`'s step.
+#[inline]
+fn suspension_point(
+    cx: *mut LaneContext,
+    ip: Ip,
+    suspending: Suspending<u64>,
+) -> (usize, quench_runtime::bytecode::Register) {
+    // SAFETY: the record lies in the running view.
+    let pc = unsafe { record_pc(cx, ip) } + usize::from(!suspending.again);
+    (pc, suspending.destination)
+}
+
+/// The suspension of a promise job's run root (`LaneRoot::Job`) at `ip`: an `await` that settles
+/// in place continues the run; otherwise the activation suspends into its owner
+/// (`suspend_job_root`) and the run ends.
+#[cold]
+#[inline(never)]
+fn suspend_job_root_at(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    job: JobRoot,
+    suspending: Suspending<u64>,
+) -> Resumed {
+    let at = suspension_point(cx, ip, suspending);
+    // The converted value may be a fresh promise, which the safepoints after the run collect.
+    note_allocation(unsafe { vm(cx) });
+    if let Some(settled) = settled_await_in_place(cx, job, suspending) {
+        r.set(at.1, settled);
+        return Resumed::At(r, following(ip), Carried::script(cx));
+    }
+    let value = Value::from_bits(suspending.value);
+    suspend_job_root(
+        cx,
+        at,
+        job,
+        value,
+        suspending.effect == SuspendEffect::Yield,
+    );
+    Resumed::Exit(exit(ip))
 }
 
 /// The value an `await` of `suspending` by the activation of `job` continues with in place, as
@@ -221,6 +250,19 @@ fn suspend_settling(
         Some(destination),
         promise,
     );
+    enqueue_settling_resume(cx, vm, code, (continuation, promise), value)
+}
+
+/// The settling activation pops and its caller goes on, with `continuation` queued to resume with
+/// the awaited `value` once `promise` settles (`Vm::enqueue_async_resume`); a refused queue raises
+/// its error in the caller.
+fn enqueue_settling_resume(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    (continuation, promise): (quench_runtime::vm::activation::Continuation, Value),
+    value: Value,
+) -> Resumed {
     let activation = vm
         .lane_stack
         .pop_activation()
@@ -275,8 +317,17 @@ fn settling_frame(
             (passed, window),
         )
     };
-    let mut frame =
+    let frame =
         detached.unwrap_or_else(|| pushed_settling_frame(vm, code, activation, r, (count, argc)));
+    resume_settling_frame(vm, frame, pc)
+}
+
+/// `frame` of a settling activation, resumed at `pc` with the loops its activation opened.
+fn resume_settling_frame(
+    vm: &mut Vm,
+    mut frame: Box<quench_runtime::vm::Frame>,
+    pc: usize,
+) -> Box<quench_runtime::vm::Frame> {
     frame.pc = pc;
     frame.pc_is_resume = true;
     let depth = vm.lane_stack.activation_count() - 1;
@@ -289,7 +340,7 @@ fn settling_frame(
 /// `settling_frame`'s frame pushed as a full activation and popped again, holding the window's
 /// `count` registers and the `argc` values passed: the way any frameless activation becomes a
 /// frame (`Vm::push_script_frame_with_registers`), and an environment activation's then takes
-/// its environment and locals (`materialize_environment_frame`).
+/// its environment and locals (`materialize_settling_environment`).
 fn pushed_settling_frame(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -319,17 +370,28 @@ fn pushed_settling_frame(
         window,
     );
     if script.environment {
-        // A settling activation runs its caller's program (`Completion::of`).
-        vm.materialize_environment_frame(
-            code,
-            activation,
-            (activation.caller_program, r.env(), r.this()),
-            argc,
-        );
+        materialize_settling_environment(vm, code, activation, r, argc);
     }
     let mut frame = vm.frames.pop().expect("the activation pushed a frame");
     frame.with_objects = vm.with_stack.split_off(frame.with_base);
     frame
+}
+
+/// The environment and locals an environment `activation` takes in its pushed frame, as its
+/// materialization makes them. A settling activation runs its caller's program (`Completion::of`).
+fn materialize_settling_environment(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    activation: &Activation,
+    r: Registers,
+    argc: usize,
+) {
+    vm.materialize_environment_frame(
+        code,
+        activation,
+        (activation.caller_program, r.env(), r.this()),
+        argc,
+    );
 }
 
 /// The `argc` values passed to the environment `activation` of a function of `count`
