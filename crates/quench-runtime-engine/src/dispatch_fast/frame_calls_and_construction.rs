@@ -12,12 +12,7 @@ pub(super) fn arguments_in_window(cx: *mut LaneContext, args: &[Value]) -> bool 
     if args.is_empty() {
         return true;
     }
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let count = usize::from(
-        code.function(running_function_in_lane(cx) as usize)
-            .registers,
-    );
+    let count = usize::from(running_body_in_lane(cx).registers);
     let registers = unsafe { (*cx).registers.0 }.cast_const();
     let first = args.as_ptr();
     registers <= first && first.wrapping_add(args.len()) <= registers.wrapping_add(count)

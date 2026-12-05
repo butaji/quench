@@ -102,8 +102,8 @@ pub(super) unsafe extern "C" fn constant_step(
     let cx = context as usize as *mut quench_runtime::vm::engine_types::LaneContext;
     crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
         // SAFETY: the context's program, records and registers are the running activation's (`in_innermost_frame`).
-        let (code, program, registers) = unsafe { (&*(*cx).code, (*cx).program, (*cx).registers) };
-        let body = code.function(crate::dispatch_fast::running_function_in_lane(cx) as usize);
+        let (program, registers) = unsafe { ((*cx).program, (*cx).registers) };
+        let body = crate::dispatch_fast::running_body_in_lane(cx);
         let instruction = body.widened(body.code[call_pc as usize]);
         let loaded = quench_runtime::staged::meaning::means(
             instruction,
@@ -143,8 +143,7 @@ pub(super) unsafe extern "C" fn throw_step(
     let cx = context as usize as *mut LaneContext;
     crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
         // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
-        let body = unsafe { &*(*cx).code }
-            .function(crate::dispatch_fast::running_function_in_lane(cx) as usize);
+        let body = crate::dispatch_fast::running_body_in_lane(cx);
         let instruction = body.widened(body.code[call_pc as usize]).without_return();
         if let Some(quench_runtime::staged::Operation::Throw { source }) =
             super::decoded(instruction)
@@ -180,8 +179,7 @@ pub(super) unsafe extern "C" fn define_element_step(
     let cx = context as usize as *mut LaneContext;
     let defined = crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
         // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
-        let body = unsafe { &*(*cx).code }
-            .function(crate::dispatch_fast::running_function_in_lane(cx) as usize);
+        let body = crate::dispatch_fast::running_body_in_lane(cx);
         let Some(quench_runtime::staged::Operation::DefineElement {
             array,
             index,
@@ -267,8 +265,7 @@ pub(super) unsafe extern "C" fn closure_step(
     }
     let status = crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
         // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
-        let body = unsafe { &*(*cx).code }
-            .function(crate::dispatch_fast::running_function_in_lane(cx) as usize);
+        let body = crate::dispatch_fast::running_body_in_lane(cx);
         let instruction = body.widened(body.code[call_pc as usize]).without_return();
         let Some((destination, quench_runtime::staged::Allocation::Closure { function })) =
             quench_runtime::staged::Allocation::decode(instruction, &[])
@@ -320,8 +317,7 @@ pub(super) unsafe extern "C" fn value_step(
     }
     let status = crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
         // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
-        let body = unsafe { &*(*cx).code }
-            .function(crate::dispatch_fast::running_function_in_lane(cx) as usize);
+        let body = crate::dispatch_fast::running_body_in_lane(cx);
         let record = body.widened(body.code[call_pc as usize]);
         // SAFETY: the running lane's context, and `record` the record at `call_pc`.
         unsafe { crate::dispatch_fast::value_steps::activation_value_step(cx, call_pc, record) }

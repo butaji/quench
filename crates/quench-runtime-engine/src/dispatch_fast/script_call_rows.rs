@@ -400,10 +400,17 @@ pub(super) fn name_resolution(cx: *mut LaneContext, atom: u32) -> NameResolution
 }
 
 /// The function the lane runs: its innermost activation's, or else its frame's.
-#[inline(always)]  // AUDIT(TOD-2538 #71a) open work order (do it, then delete this comment; never delete it unfixed): carry the running function's body in LaneContext, set on activation entry, and read it here instead of re-looking it up in each of the 30 handlers.
+#[inline(always)]
 pub(crate) fn running_function_in_lane(cx: *mut LaneContext) -> u32 {
     let vm = unsafe { vm(cx) };
     vm.lane_stack
         .innermost_function()
         .unwrap_or_else(|| vm.frames[unsafe { (*cx).frame() }].function)
+}
+
+/// The body of the function the lane runs, in the run's program.
+// AUDIT(TOD-2538 #71a) open work order (do it, then delete this comment; never delete it unfixed): the handlers share this one derivation; carrying the body in LaneContext waits on one frame meaning (C4), so every native frame push and pop, the b-jit stencils' included, keeps it.
+pub(crate) fn running_body_in_lane<'a>(cx: *mut LaneContext) -> &'a quench_runtime::bytecode::Function {
+    // SAFETY: the context's program outlives the lane run.
+    unsafe { &*(*cx).code }.function(running_function_in_lane(cx) as usize)
 }

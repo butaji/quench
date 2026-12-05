@@ -359,7 +359,7 @@ pub(crate) unsafe extern "C" fn owner_step(
     }
     unsafe {
         stepped(context, |cx| {
-            let body = (&*(*cx).code).function(running_function_in_lane(cx) as usize);
+            let body = running_body_in_lane(cx);
             let record = body.widened(body.code[call_pc as usize]);
             if !record.without_return().op().steps_on_owner() {
                 return crate::compiled::LANE_CALL_MISSED;
@@ -420,7 +420,7 @@ pub(crate) unsafe extern "C" fn lane_body_step_packed(
 /// # Safety
 /// As `body_general_step`.
 unsafe fn activation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
-    let body = unsafe { &*(*cx).code }.function(running_function_in_lane(cx) as usize);
+    let body = running_body_in_lane(cx);
     let record = body.widened(body.code[call_pc as usize]);
     if record.without_return().op().steps_on_owner() {
         unsafe { owner_step_in(cx, call_pc, record) }
@@ -527,10 +527,7 @@ pub(crate) unsafe extern "C" fn lane_allocate_step(
 unsafe fn lane_allocate_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_MISSED};
     let r = unsafe { (*cx).registers };
-    let function = running_function_in_lane(cx);
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let body = code.function(function as usize);
+    let body = running_body_in_lane(cx);
     let instruction = body.widened(body.code[call_pc as usize]);
     let Some((destination, allocation)) =
         quench_runtime::staged::Allocation::decode(instruction, &[])
@@ -573,7 +570,7 @@ pub(crate) unsafe fn decided_compare_jump(cx: *mut LaneContext, call_pc: u64) ->
         return None;
     }
     // SAFETY: the context's program outlives the lane run.
-    let body = unsafe { &*(*cx).code }.function(running_function_in_lane(cx) as usize);
+    let body = running_body_in_lane(cx);
     let instruction = body.widened(*body.code.get(call_pc as usize)?);
     if !quench_runtime::staged::meaning::means(
         instruction,
