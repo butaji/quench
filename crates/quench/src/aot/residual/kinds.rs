@@ -821,6 +821,9 @@ pub(super) struct FunctionKinds {
     /// Why an instruction it reaches has no residual, each naming its pc: nothing runs past a refused instruction, and
     /// the program is refused with every function's refusals at once (`refused`).
     pub(super) refusals: Vec<String>,
+    /// The array unions (`Val::Arrays`) its `states` hold, in their order: what each round's `union::link_arrays`
+    /// reads of them, taken once per solve, so a function the round reuses is not walked again.
+    pub(super) state_unions: Vec<Rc<[(u32, u32)]>>,
 }
 
 /// The argument count a function's calls pass: none yet, one count, or several (its `arguments.length` is then not
@@ -856,6 +859,7 @@ impl FunctionKinds {
             region: false,
             loops: Vec::new(),
             refusals: Vec::new(),
+            state_unions: Vec::new(),
         }
     }
 }
@@ -1896,6 +1900,15 @@ fn solve(
             .map_err(|reason| format!("{reason} (function {index})"))?;
     }
     let loops = super::loop_access::summarize(&cx, function, code, &states);
+    let state_unions = states
+        .iter()
+        .flatten()
+        .flatten()
+        .filter_map(|kind| match kind {
+            Val::Arrays(sites) => Some(Rc::clone(sites)),
+            _ => None,
+        })
+        .collect();
     Ok(FunctionKinds {
         params: params.to_vec(),
         this: current.this.clone(),
@@ -1907,6 +1920,7 @@ fn solve(
         region: false,
         loops,
         refusals,
+        state_unions,
     })
 }
 
