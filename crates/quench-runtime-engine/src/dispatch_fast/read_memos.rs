@@ -2,6 +2,10 @@
 #![allow(unused_imports)]
 use super::*;
 
+#[path = "read_memos/memoize.rs"]
+mod memoize;
+use memoize::memoize_read_in_lane;
+
 /// The value a frameless read target (`CallEntry::reads`, `CallEntry::ForwardsRead`)
 /// returns for a call passing `arguments.get(k)` as parameter `k` (`None` where not passed) on
 /// `this`, where the reads its records have quickened to hit. Answering it at the call
@@ -22,17 +26,8 @@ pub(super) unsafe fn call_read_in_lane(
     // A forwarding body's answer is its method's leaf read on the field it reads, so both
     // kinds reach one leaf read, which the call handler then holds once.
     let (target, arguments, this) = if target.entry == CallEntry::ForwardsRead {
-        // SAFETY: as for `ForwardRead::of`.
-        let (callee, receiver) =
-            unsafe { ForwardRead::of(target) }?.method(vm, code, arguments, this)?;
-        // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
-        let inner = unsafe { &*vm.script_call_entry(callee)? };
-        if !inner.entry.reads() {
-            return None;
-        }
-        let inner_this = direct_call_this_in_lane(vm, inner, receiver)?;
-        // The call passes the parameters in order, so its argument `k` is parameter `k`.
-        (inner, arguments.within(target.params), inner_this)
+        // SAFETY: `target` is a forwarding target of the running program.
+        unsafe { forwarded_read_target(vm, code, target, arguments, this) }?
     } else {
         (target, arguments, this)
     };
@@ -42,8 +37,35 @@ pub(super) unsafe fn call_read_in_lane(
         // SAFETY: a capture-read target of the running program.
         CallEntry::ReadsCapture => unsafe { read_capture_in_lane(vm, target) },
         // SAFETY: as for `LeafRead::of`.
-        _ => unsafe { LeafRead::of(target) }?.run(vm, code, arguments, this),  // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): read the leaf class stored in ScriptCallTarget at link time instead of calling LeafRead::of, which scans 18 handler pointers per call.
+        _ => unsafe { LeafRead::of(target) }?.run(vm, code, arguments, this), // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): read the leaf class stored in ScriptCallTarget at link time instead of calling LeafRead::of, which scans 18 handler pointers per call.
     }
+}
+
+/// The leaf read a forwarding read (`CallEntry::ForwardsRead`) answers with: the method it
+/// forwards to, with the receiver and arguments that method binds, and the call's arguments
+/// as its parameters take them.
+///
+/// # Safety
+/// As `ForwardRead::of`: `target` is a `CallEntry::ForwardsRead` target of the running program.
+#[inline]
+unsafe fn forwarded_read_target<'a>(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    target: &'a ScriptCallTarget,
+    arguments: ReadArguments,
+    this: Value,
+) -> Option<(&'a ScriptCallTarget, ReadArguments, Value)> {
+    // SAFETY: as for `ForwardRead::of`.
+    let (callee, receiver) =
+        unsafe { ForwardRead::of(target) }?.method(vm, code, arguments, this)?;
+    // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
+    let inner = unsafe { &*vm.script_call_entry(callee)? };
+    if !inner.entry.reads() {
+        return None;
+    }
+    let inner_this = direct_call_this_in_lane(vm, inner, receiver)?;
+    // The call passes the parameters in order, so its argument `k` is parameter `k`.
+    Some((inner, arguments.within(target.params), inner_this))
 }
 
 /// The capture a `CallEntry::ReadsCapture` target's closure environment holds, read as its
@@ -209,117 +231,6 @@ pub(super) fn note_read_in_lane(
     }
 }
 
-/// The memo of the read `target` just answered at `site` for `arguments` and `this`, and the
-/// site's memo form (`script_call_memo_miss`); nothing for an arrow's own `this`, which the
-/// memo does not hold, or a read whose records no longer hit.
-#[cold]
-#[inline(never)]
-pub(super) fn memoize_read_in_lane(
-    cx: *mut LaneContext,
-    site: Ip,
-    target: &ScriptCallTarget,
-    arguments: ReadArguments,
-    this: Value,
-) {
-    // SAFETY: the context's program outlives the lane run.
-    let (vm, code) = unsafe { (vm(cx), &*(*cx).code) };
-    // The memo answers the site from now on, so no call of it links its record: its record
-    // names the callee for the bodies that inline it (`site_targets_in_lane`).
-    // SAFETY: `site` is a record of the running view.
-    vm.note_site_callee(
-        unsafe { &(*site).call_link },
-        crate::compiled::CallTarget {
-            callee: crate::compiled::CalleeBinding::Identity(target.callee),
-            function: target.function,
-        },
-    );
-    if target.this_binding == ThisBinding::Lexical {
-        return;
-    }
-    let read = if target.entry == CallEntry::ForwardsRead {
-        // SAFETY: as for `ForwardRead::of`.
-        let Some(forward) = (unsafe { ForwardRead::of(target) }) else {
-            return;
-        };
-        let Some((method, _)) = forward.method(vm, code, arguments, this) else {
-            return;
-        };
-        // SAFETY: as `Vm::script_call_entry`; nothing here resolves a target or collects.
-        let Some(inner) = vm.script_call_entry(method).map(|inner| unsafe { &*inner }) else {
-            return;
-        };
-        if !inner.entry.reads() || inner.this_binding == ThisBinding::Lexical {
-            return;
-        }
-        // SAFETY: as for `LeafRead::of`.
-        let Some(read) = (unsafe { LeafRead::of(inner) }) else {
-            return;
-        };
-        let entry = |hit: FieldHit| match hit {
-            FieldHit::Own(cache) | FieldHit::Holder(cache) => vm.field_cache_entry(cache),
-        };
-        let Some(leaf) = MemoLeaf::of(vm, code, read) else {
-            return;
-        };
-        // The steps as whole-word compares of the objects this call read (`MemoLeaf::formed`).
-        let (field, method_field) = (entry(forward.field), entry(forward.method));
-        let base = read_base_in_lane(
-            quench_runtime::bytecode::FieldBase(forward.base),
-            arguments,
-            this,
-        );
-        let receiver = base.and_then(|base| vm.record_field_entry_hit(field, base));
-        let read = match receiver
-            .and_then(|receiver| receiver_this_in_lane(vm, inner.this_binding, receiver))
-        {
-            Some(method_this) => leaf.formed(vm, arguments.within(target.params), method_this),
-            None => leaf,
-        };
-        MemoRead::Forward {
-            base: forward.base,
-            field: base.map_or(field, |base| vm.formed_entry(field, base)),
-            method_field: receiver.map_or(method_field, |receiver| {
-                vm.formed_entry(method_field, receiver)
-            }),
-            params: target.params,
-            method,
-            read,
-        }
-    } else {
-        // SAFETY: as for `LeafRead::of`.
-        let Some(read) = (unsafe { LeafRead::of(target) }) else {
-            return;
-        };
-        match MemoLeaf::of(vm, code, read) {
-            Some(read) => MemoRead::Leaf(read.formed(vm, arguments, this)),
-            None => return,
-        }
-    };
-    let handler = script_call_memo_handler(read.shape());
-    let memo = ReadMemo {
-        site,
-        callee: target.callee,
-        admission: vm.lane_stack.current_admission(),
-        this_binding: target.this_binding,
-        read,
-    };
-    let memos = &mut vm.lane_stack.read_memos;
-    // SAFETY: `site` is a call record (`Op::makes_script_call`) of the running view, whose operand is
-    // `call`, written as `requicken` writes it.
-    unsafe {
-        if site_read_memo(memos, &*site).is_some() {
-            memos[(*site).operand.call.memo as usize] = memo;
-        } else {
-            if memos.len() == READ_MEMOS {
-                memos.clear();
-            }
-            (*site.cast_mut()).operand.call.memo = memos.len() as u32;
-            memos.push(memo);
-        }
-    }
-    requicken(site, handler);
-}
-
 /// The value the memo of the call record `i` answers its call with (`ReadMemo`); `None`
 /// where the memo is another site's or stale, the call is another callee's or a construction's
 /// (`constructing_in_lane`), or a hit misses.
@@ -353,6 +264,18 @@ pub(super) unsafe fn memo_read_in_lane<const SHAPE: u8>(
         base: ImmediateLayout::call_window_base(i.imm()),
         passed: ImmediateLayout::argument_count(i.imm()),
     };
+    run_memo_steps::<SHAPE>(vm, held, arguments, this)
+}
+
+/// The steps of memo `held` that shape `SHAPE` names, run on the call's `arguments` and `this`:
+/// a leaf step, or a forwarded one whose method the memo holds (`MemoRead::Forward`).
+#[inline]
+fn run_memo_steps<const SHAPE: u8>(
+    vm: &Vm,
+    held: &ReadMemo,
+    arguments: ReadArguments,
+    this: Value,
+) -> Option<Value> {
     let leaf = SHAPE & !MEMO_FORWARD;
     match &held.read {
         MemoRead::Leaf(read) if SHAPE & MEMO_FORWARD == 0 => {
@@ -512,6 +435,14 @@ pub(super) fn field_return_row<const LEAF: u8>(kind: u8) -> Handler {
             RETURNING_FIELD_INHERITED,
             L
         ) as Handler,
+        _ => field_return_special::<L>(kind),
+    })
+}
+
+/// The protocol row of a returning `GetField` of a nested, private or getter `kind` at leaf form
+/// `LEAF` (`field_return_row`).
+fn field_return_special<const LEAF: u8>(kind: u8) -> Handler {
+    by_leaf!(LEAF, |L| match kind {
         RETURNING_FIELD_NESTED => returning_row_of!(
             quench_runtime::bytecode::FIELD_READ,
             RETURNING_FIELD_NESTED,

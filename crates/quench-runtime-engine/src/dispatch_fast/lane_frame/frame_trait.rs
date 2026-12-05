@@ -2,6 +2,11 @@
 
 use super::*;
 
+#[path = "frame_trait/state.rs"]
+mod state;
+#[path = "frame_trait/memory.rs"]
+mod memory;
+
 impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     type Fact = Boxing;
     type Control = LaneControl;
@@ -21,27 +26,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         fixed: usize,
         key: Option<Register>,
     ) -> Option<(u64, Self::Fact)> {
-        let host = self.host?;
-        // SAFETY: the reader was made for the lane context this frame runs in.
-        let (argc, first) = unsafe { (host.kept_values)(host.cx) }?;
-        // A rest view's fixed parameters are a function's (`Function::params`), a `u16`.
-        let fixed = fixed as u16;
-        let length = argc.saturating_sub(fixed);
-        if !get {
-            return Some((Value::integer(i32::from(length)).to_bits(), Boxing::Value));
-        }
-        // A negative index wraps past every length, so one unsigned compare bounds it.
-        let index = self
-            .registers
-            .get(key?)
-            .as_int()
-            .map(|index| index as u32)
-            .filter(|index| *index < u32::from(length))?;
-        // SAFETY: `first` holds `argc` values, past `fixed + index`.
-        Some((
-            unsafe { *first.add(usize::from(fixed) + index as usize) }.to_bits(),
-            Boxing::Value,
-        ))
+        self.frame_rest_view(_stage, get, fixed, key, ) -> Option<(u64, Self)
     }
 
     #[inline(always)]
@@ -51,28 +36,12 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, fact: Self::Fact) {
-        let value = match fact {
-            Boxing::Value => Value::from_bits(value),
-            // A raw result stores its double bits as they are: the next Number row of its raw pair
-            // reads them as a double, and nothing else reads the register. A NaN keeps its canonical
-            // form: its raw bits could fall in the boxed values' tag space.
-            Boxing::Double if self.raw_result && !f64::from_bits(value).is_nan() => {
-                Value::from_bits(value)
-            }
-            Boxing::Double => Value::number(f64::from_bits(value)),
-        };
-        self.registers.set(register, value);
+        self.frame_write(_stage, register, value, fact)
     }
 
     #[inline(always)]
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
-        if self.this.is_deleted()
-            && let Some((context, read)) = self.frame_this
-        {
-            // SAFETY: the running lane's context, live for the row's step.
-            return unsafe { read(context) }.unwrap_or(Value::DELETED).to_bits();
-        }
-        self.this.to_bits()
+        self.frame_this(_stage)
     }
 
     #[inline(always)]
@@ -93,25 +62,12 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn truthiness(&mut self, _stage: &mut Concrete, register: Register) -> Option<bool> {
-        let value = self.read_value(register);
-        match value.truthiness() {
-            Some(truthy) => Some(truthy),
-            // A string or another cell the word leaves: its cell decides it in place, where the
-            // row carries the heap (a truthiness jump's, `row_frame_of`).
-            // SAFETY: the heap outlives the row's step.
-            None => self
-                .heap
-                .map(|heap| unsafe { &*heap }.heap_cell_truthy(value)),
-        }
+        self.frame_truthiness(_stage, register)
     }
 
     #[inline(always)]
     fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> LaneControl {
-        LaneControl::Edge(if condition {
-            Edge::Target
-        } else {
-            Edge::Following
-        })
+        self.frame_branch(_stage, condition)
     }
 
     #[inline(always)]
@@ -126,10 +82,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         index: u64,
         entries: u32,
     ) -> Option<LaneControl> {
-        // The selector is an int32 word, zero-extended; any selector past the cases takes the default.
-        Some(LaneControl::Edge(Edge::Entry(
-            (index as u32).min(entries - 1),
-        )))
+        self.frame_branch_table(_stage, index, entries)
     }
 
     #[inline(always)]
@@ -146,22 +99,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         slot: u16,
         _miss: Option<()>,
     ) -> Option<(u64, Boxing)> {
-        let value = match self.window {
-            // SAFETY: a window record's slot is one of its function's locals, which the window holds
-            // after its environment and slots words (`activate_environment_in_lane`).
-            Some(window) => unsafe {
-                *window.add(usize::from(super::super::WINDOW_LOCALS) + usize::from(slot))
-            },
-            None => {
-                let (locals, len) = self.locals?;
-                if usize::from(slot) >= len {
-                    return None;
-                }
-                // SAFETY: `slot` is inside the activation's live local slots.
-                unsafe { *locals.add(usize::from(slot)) }
-            }
-        };
-        (!value.is_deleted()).then_some((value.to_bits(), Boxing::Value))
+        self.frame_load_local(_stage, slot, _miss, ) -> Option<(u64, Boxing)
     }
 
     #[inline(always)]
@@ -172,23 +110,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         allocation: Allocation,
         _proof: (),
     ) -> Option<u64> {
-        let host = self.host?;
-        // SAFETY: the maker was made for the lane context this frame runs in; a window's closure is
-        // made over the window's scope, at the record's ip (`ScopeReads::closure`).
-        let value = match (self.scope, &allocation) {
-            (Some(scope), Allocation::Closure { .. }) => unsafe {
-                (scope.closure)(
-                    scope.context,
-                    self.registers,
-                    scope.ip,
-                    scope.function,
-                    scope.window,
-                )
-            }?,
-            _ => unsafe { (host.allocate)(host.cx, self.registers, allocation) }?,
-        };
-        self.registers.set(destination, value);
-        Some(value.to_bits())
+        self.frame_allocate_value(_stage, destination, allocation, _proof)
     }
 
     #[inline(always)]
@@ -224,19 +146,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         start: u32,
         count: u16,
     ) -> Option<(u64, Self::Fact)> {
-        let cases = self.string_cases?;
-        let value = self.read_value(source);
-        // SAFETY: the running lane's context, and the filter the record's operand names (null where none).
-        let index = unsafe {
-            (cases.index)(
-                cases.context,
-                cases.filter,
-                value,
-                start as usize,
-                usize::from(count),
-            )
-        };
-        Some((Value::integer(index as i32).to_bits(), Boxing::Value))
+        self.frame_case_index(_stage, source, start, count, ) -> Option<(u64, Self)
     }
 
     #[inline(always)]
@@ -246,10 +156,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         iterator: Register,
         done: Register,
     ) -> Option<()> {
-        let cleanups = self.cleanups?;
-        // SAFETY: the context the cleanup stack was made for is the running lane's.
-        unsafe { (cleanups.push)(cleanups.context, iterator, done) };
-        Some(())
+        self.frame_iterator_push(_stage, iterator, done, ) -> Option<()
     }
 
     #[inline(always)]
@@ -267,35 +174,12 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         value: u64,
         _miss: Option<()>,
     ) -> bool {
-        match self.window {
-            // SAFETY: as `load_local`'s read of the window's local.
-            Some(window) => unsafe {
-                *window.add(usize::from(super::super::WINDOW_LOCALS) + usize::from(slot)) =
-                    Value::from_bits(value)
-            },
-            None => {
-                let Some((locals, len)) = self.locals else {
-                    return false;
-                };
-                if usize::from(slot) >= len {
-                    return false;
-                }
-                // SAFETY: `slot` is inside the activation's live local slots.
-                unsafe { *locals.add(usize::from(slot)) = Value::from_bits(value) };
-            }
-        }
-        true
+        self.frame_store_local(_stage, slot, value, _miss)
     }
 
     #[inline(always)]
     fn heap_records(&mut self, _stage: &mut Concrete) -> Option<(u64, u64, u64)> {
-        // SAFETY: the running lane's heap, live for the row's step.
-        let heap = unsafe { &*self.heap? }.heap_reads();
-        Some((
-            heap.array_record_base()? as u64,
-            heap.object_record_base()? as u64,
-            heap.collection_epoch(),
-        ))
+        self.frame_heap_records(_stage, u64, u64)
     }
 
     /// The `typeof` kind of the heap value `word` (`type_of_in_lane`), for a `typeof` row.
@@ -339,119 +223,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         operation: CallOut,
         _result: Option<Register>,
     ) -> Option<(u64, Boxing)> {
-        // A receiver's constant fields test reads one cache entry and the receiver's shape in place.
-        if let CallOut::Protocol {
-            step: quench_runtime::staged::Protocol::ConstantFieldsHeld { site },
-            operands: [_, Some(receiver)],
-        } = operation
-        {
-            let host = self.host?;
-            let receiver = self.read_value(receiver);
-            // SAFETY: the host's context is the running lane's.
-            let held = unsafe { (host.constant_fields)(host.cx, receiver, site) };
-            return Some((Value::boolean(held).to_bits(), Boxing::Value));
-        }
-        if let Some((context, binary)) = self.binary
-            && let Some((left, right, operator)) = binary_call(operation)
-        {
-            let (left, right) = (
-                self.operand_word(stage, left)?,
-                self.operand_word(stage, right)?,
-            );
-            let (left, right) = (Value::from_bits(left), Value::from_bits(right));
-            // SAFETY: the running lane's context, live for the row's step.
-            return unsafe { binary(context, operator, left, right) }
-                .map(|value| (value.to_bits(), Boxing::Value));
-        }
-        if let (CallOut::Unary { operator, value }, Some((context, _)), Some(unary)) =
-            (operation, self.binary, self.unary)
-        {
-            let operand = self.read_value(value);
-            // SAFETY: the running lane's context, live for the row's step.
-            return unsafe { unary(context, operator, operand) }
-                .map(|value| (value.to_bits(), Boxing::Value));
-        }
-        match operation {
-            CallOut::Decide {
-                left,
-                right,
-                operator,
-            } => {
-                let Decisions {
-                    context, decide, ..
-                } = self.decisions?;
-                let (left, right) = (self.read_value(left), self.read_value(right));
-                decide(context, operator, left, right)
-                    .map(|holds| (Value::boolean(holds).to_bits(), Boxing::Value))
-            }
-            // A Wasm GC value step: the interpreter's own (`Vm::wasm_gc_value_step`) over the running
-            // frame's registers, inlined, so a row of one opcode keeps only that opcode's arm. A trap or
-            // miss, which writes nothing, is the row's miss: the general step raises it.
-            // The frame carries `gc_values` only for a GC value row (`row_frame_of`), whose opcode the
-            // step is instantiated for, so the test folds.
-            CallOut::Protocol { step, .. }
-                if let Some((context, next, gc_step)) = self.gc_values
-                    && let Some(instruction) = step.wasm_instruction() =>
-            {
-                // SAFETY: the running lane's context and register file, live for the row's step.
-                unsafe { gc_step(context.cast(), self.registers, instruction, next) }
-                    .map(|value| (value.to_bits(), Boxing::Value))
-            }
-            CallOut::Protocol { .. } | CallOut::ForInNext { .. } | CallOut::PropertyKey { .. } => {
-                let (context, step) = self.names?;
-                let operands = operation.operands().fixed;
-                // Element by element, not `<[_; 2]>::map`, whose closure left out of line takes the
-                // frame's address and keeps every field of the frame in memory on each row entry.
-                let first = match operands[0] {
-                    Some(operand) => self.operand_word(stage, operand).map(Value::from_bits),
-                    None => None,
-                };
-                let second = match operands[1] {
-                    Some(operand) => self.operand_word(stage, operand).map(Value::from_bits),
-                    None => None,
-                };
-                let operands = [first, second];
-                // SAFETY: the running lane's context, live for the row's step.
-                unsafe { step(context, operation, operands) }
-                    .map(|value| (value.to_bits(), Boxing::Value))
-            }
-            // A slot of a selectively captured environment (`environment_slot_read`).
-            CallOut::LoadEnvLocal { slot } => {
-                let EnvironmentReads {
-                    context, slot_read, ..
-                } = self.environment?;
-                // SAFETY: the running lane's context, live for the row's step.
-                unsafe { slot_read(context, slot) }.map(|value| (value.to_bits(), Boxing::Value))
-            }
-            // A non-initializing store to a slot the frame's whole-storage write declines (`environment_slot_write`).
-            CallOut::StoreEnvLocal {
-                source,
-                slot,
-                initialize: false,
-            } if self.scope.is_none() => {
-                let EnvironmentReads {
-                    context,
-                    slot_write,
-                    ..
-                } = self.environment?;
-                let value = self.registers.get(source);
-                // SAFETY: the running lane's context, live for the row's step.
-                unsafe { slot_write(context, slot, value) }
-                    .then_some((value.to_bits(), Boxing::Value))
-            }
-            // The clone defines no register; its word is a placeholder the row does not write.
-            CallOut::CloneEnv { plan } => {
-                let EnvironmentClones {
-                    context,
-                    window,
-                    run,
-                } = self.clones?;
-                // SAFETY: the running lane's context and register file, live for the row's step.
-                unsafe { run(context, self.registers, window, plan) }
-                    .then_some((Value::UNDEFINED.to_bits(), Boxing::Value))
-            }
-            _ => None,
-        }
+        self.frame_vm_step(stage, operation, _result, ) -> Option<(u64, Boxing)
     }
 
     #[inline(always)]
@@ -465,45 +237,21 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// value after the running function's registers (`kept`), in range of the activation's count.
     #[inline(always)]
     fn argument(&mut self, _stage: &mut Concrete, slot: u16, index: u64) -> Option<(u64, Boxing)> {
-        let (context, count) = self.arguments?;
-        // SAFETY: the running lane's context, live for the row's step.
-        let count = unsafe { count(context, slot) }?.as_int()?;
-        let index = Value::from_bits(index)
-            .as_int()
-            .and_then(|index| u16::try_from(index).ok())?;
-        if i32::from(index) >= count {
-            return None;
-        }
-        Some((
-            self.registers.get(self.kept + index).to_bits(),
-            Boxing::Value,
-        ))
+        self.frame_argument(_stage, slot, index, Boxing)
     }
 
     /// The keeping activation's `arguments` binding in local `slot` (`kept_binding`): the marker a forwarding
     /// read passes on, the object it makes at its last read, or a frame's binding as the Vm reads it.
     #[inline(always)]
     fn arguments_binding(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, Boxing)> {
-        let (context, binding) = self.kept_binding?;
-        // SAFETY: the running lane's context and register file, live for the row's step.
-        Some((
-            unsafe { binding(context, self.registers, slot) }?.to_bits(),
-            Boxing::Value,
-        ))
+        self.frame_arguments_binding(_stage, slot, Boxing)
     }
 
     /// `value instanceof constructor` by the VM's proof of the constructor's chain, else the ordinary walk
     /// (`Decisions::instance`), which runs no guest code; `None` where only the full algorithm decides.
     #[inline(always)]
     fn instance_of(&mut self, _stage: &mut Concrete, value: u64, constructor: u64) -> Option<bool> {
-        let Decisions {
-            context, instance, ..
-        } = self.decisions?;
-        instance(
-            context,
-            Value::from_bits(value),
-            Value::from_bits(constructor),
-        )
+        self.frame_instance_of(_stage, value, constructor)
     }
 
     /// The by-name read through the window's scope (`ScopeReads::name`): the destination and the call
@@ -516,46 +264,19 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         receiver: Option<Register>,
         atom: u32,
     ) -> Option<()> {
-        let ScopeReads {
-            context,
-            ip,
-            name,
-            site,
-            ..
-        } = self.scope?;
-        // SAFETY: the running lane's context and register file, live for the row's step.
-        unsafe {
-            name(
-                context,
-                self.registers,
-                ip,
-                atom,
-                destination,
-                receiver,
-                site,
-            )
-        }
-        .then_some(())
+        self.frame_scoped_name(_stage, destination, receiver, atom, ) -> Option<()
     }
 
     /// The store of `value` to the `with` object the window's scope holds the name in (`ScopeReads::store`).
     #[inline(always)]
     fn scoped_store(&mut self, _stage: &mut Concrete, atom: u32, value: u64) -> Option<()> {
-        let ScopeReads {
-            context, ip, store, ..
-        } = self.scope?;
-        // SAFETY: as `scoped_name`.
-        unsafe { store(context, self.registers, ip, atom, value) }.then_some(())
+        self.frame_scoped_store(_stage, atom, value)
     }
 
     /// The store of `value` to local `slot` through the window's scope (`ScopeReads::local`).
     #[inline(always)]
     fn scoped_local_store(&mut self, _stage: &mut Concrete, slot: u16, value: u64) -> Option<()> {
-        let ScopeReads {
-            context, ip, local, ..
-        } = self.scope?;
-        // SAFETY: as `scoped_name`.
-        unsafe { local(context, self.registers, ip, slot, value) }.then_some(())
+        self.frame_scoped_local_store(_stage, slot, value)
     }
 
     #[inline(always)]
@@ -573,19 +294,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         slot: u16,
         root: bool,
     ) -> Option<(u64, Boxing)> {
-        // The own scope's slot first, each test its own branch: the read is the hot capture.
-        if depth == 0 && !root
-            && let Some(slots) = self.capture_slots
-            // SAFETY: the running function's dense storage, found this run
-            // (`LaneContext::capture`); the scoped read retains the bounds and marker checks.
-            && let Some(value) = unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, slot) }
-        {
-            return Some((value.to_bits(), Boxing::Value));
-        }
-        Some((
-            self.reads.capture(depth, slot, root)?.to_bits(),
-            Boxing::Value,
-        ))
+        self.frame_capture_slot(_stage, depth, slot, root, ) -> Option<(u64, Boxing)
     }
 
     #[inline(always)]
@@ -602,10 +311,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Boxing)> {
-        let EnvironmentReads { context, read, .. } = self.environment?;
-        // SAFETY: the running lane's context, live for the row's step.
-        let storage = unsafe { read(context) }?;
-        Some((storage as u64, Boxing::Value))
+        self.frame_environment(_stage, Boxing)
     }
 
     #[inline(always)]
@@ -616,29 +322,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         value: u64,
         initialize: bool,
     ) -> Option<()> {
-        // A window whose names resolve through its scope leaves its local stores to the scope's rules (`scoped_local_store`).
-        if self.scope.is_some() {
-            return None;
-        }
-        let EnvironmentReads { context, write, .. } = self.environment?;
-        // SAFETY: as `environment`; `write` took the environment's barrier, and no collection runs in the lane.
-        let storage = unsafe { write(context, slot) }?;
-        // An initializing store defines over the binding's dead zone; any other stores to a live binding.
-        let value = Value::from_bits(value);
-        let stored = if initialize {
-            unsafe {
-                quench_runtime::staged::environment::concrete_environment_slot_define(
-                    storage, slot, value,
-                )
-            }
-        } else {
-            unsafe {
-                quench_runtime::staged::environment::concrete_environment_slot_store(
-                    storage, slot, value,
-                )
-            }
-        };
-        stored.then_some(())
+        self.frame_environment_write(_stage, slot, value, initialize, ) -> Option<()
     }
 
     /// A Wasm scalar read straight from the register file (never the carried accumulator, which
@@ -651,12 +335,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         register: Register,
         rep: WasmRep,
     ) -> Option<u64> {
-        let value = self.registers.get(register);
-        Some(match rep {
-            WasmRep::Int32 => u64::from(value.as_int()? as u32),
-            WasmRep::Bits64 => value.bits64()?,
-            WasmRep::RawBits64 | WasmRep::Tagged => value.to_bits(),
-        })
+        self.frame_wasm_read(_stage, register, rep)
     }
 
     /// Define `register` with a Wasm scalar `word` in `rep`'s representation: an i32 or f32 as an
@@ -670,13 +349,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         word: u64,
         rep: WasmRep,
     ) -> Option<u64> {
-        let value = match rep {
-            WasmRep::Int32 => self.view.integers.encode(word as u32 as i32),
-            WasmRep::Bits64 => Value::from_bits64(word)?,
-            WasmRep::RawBits64 | WasmRep::Tagged => Value::from_bits(word),
-        };
-        self.registers.set(register, value);
-        Some(value.to_bits())
+        self.frame_wasm_write(_stage, register, word, rep)
     }
 
     /// A raw register's word, read as it is: a raw i64 or f64 record's operand (`raw_representation`)
@@ -706,11 +379,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// return to, leaves the row to its miss.
     #[inline(always)]
     fn return_raw(&mut self, stage: &mut Concrete, register: Register) -> Option<LaneControl> {
-        let (context, complete) = self.wasm_return?;
-        let value = Value::from_bits64(self.raw_read(stage, register)?)?;
-        // SAFETY: the running lane's context, which `row_frame` took the completion from.
-        let resumed = unsafe { complete(context, value) }?;
-        Some(LaneControl::Resumed(resumed))
+        self.frame_return_raw(stage, register)
     }
 
     /// A `Return` record's value completes its activation in the lane (`return_record_in_lane`) at the
@@ -718,51 +387,27 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// completion the lane's rules decline, which leaves the record to its miss.
     #[inline(always)]
     fn ret(&mut self, _stage: &mut Concrete, register: Register) -> Option<LaneControl> {
-        let (cx, leaf) = self.returns?;
-        let value = self.read_value(register);
-        let resumed = match leaf {
-            0 => return_record_in_lane::<0>(cx, self.registers, value),
-            1 => return_record_in_lane::<1>(cx, self.registers, value),
-            2 => return_record_in_lane::<2>(cx, self.registers, value),
-            3 => return_record_in_lane::<3>(cx, self.registers, value),
-            _ => return_record_in_lane::<4>(cx, self.registers, value),
-        }?;
-        Some(LaneControl::Resumed(resumed))
+        self.frame_ret(_stage, register)
     }
 
     /// The VM's load of the global bound in `binding`, where the frame holds the rules (`globals`).
     #[inline(always)]
     fn wasm_global_load(&mut self, _stage: &mut Concrete, binding: u64) -> Option<u64> {
-        let globals = self.globals?;
-        // SAFETY: the context is the running lane's, which `row_frame` took it from.
-        let value = unsafe { (globals.load)(globals.context, Value::from_bits(binding))? };
-        Some(value.to_bits())
+        self.frame_wasm_global_load(_stage, binding)
     }
 
     /// The VM's store of `value` to the mutable global bound in `binding`, where the frame holds the
     /// rules (`globals`); a binding that is no such global leaves the row to its miss.
     #[inline(always)]
     fn wasm_global_store(&mut self, _stage: &mut Concrete, binding: u64, value: u64) -> Option<()> {
-        let globals = self.globals?;
-        // SAFETY: as for `wasm_global_load`.
-        let stored = unsafe {
-            (globals.store)(
-                globals.context,
-                Value::from_bits(binding),
-                Value::from_bits(value),
-            )
-        };
-        stored.then_some(())
+        self.frame_wasm_global_store(_stage, binding, value)
     }
 
     /// The running instance's slot `slot`, as its register encoding, where the lane holds the
     /// instance-state rules (`globals`).
     #[inline(always)]
     fn wasm_instance_slot(&mut self, _stage: &mut Concrete, slot: u32) -> Option<u64> {
-        let globals = self.globals?;
-        // SAFETY: the context is the running lane's, which `row_frame` took it from.
-        let value = unsafe { (globals.instance_slot)(globals.context, slot) }?;
-        Some(value.to_bits())
+        self.frame_wasm_instance_slot(_stage, slot)
     }
 
     /// The 16 bytes of the vector `register` holds, where the lane holds the vector rules (`vectors`).
@@ -776,10 +421,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// The 16 bytes of the vector constant `constant` names: the constant's word, read as a vector.
     #[inline(always)]
     fn vector_constant(&mut self, stage: &mut Concrete, constant: Constant) -> Option<[u8; 16]> {
-        let vectors = self.vectors?;
-        let (word, _) = <Self as Frame<Concrete>>::constant(self, stage, constant);
-        // SAFETY: as for `vector`.
-        unsafe { (vectors.read)(vectors.context, Value::from_bits(word)) }
+        self.frame_vector_constant(stage, constant)
     }
 
     /// Define `register` with the vector `bytes` in a fresh cell, answering its word.
@@ -790,23 +432,13 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         register: Register,
         bytes: [u8; 16],
     ) -> Option<u64> {
-        let vectors = self.vectors?;
-        // SAFETY: as for `vector`.
-        let value = unsafe { (vectors.alloc)(vectors.context, bytes) }?;
-        self.registers.set(register, value);
-        Some(value.to_bits())
+        self.frame_set_vector(_stage, register, bytes)
     }
 
     /// The bytes of the function's memory, where the row addresses them directly (`memory`).
     #[inline(always)]
     fn direct_memory(&mut self) -> Option<&mut [u8]> {
-        let (bytes, length) = self.memory?;
-        if length == 0 {
-            return Some(Default::default());
-        }
-        // SAFETY: `bytes` is the memory the view resolved in this lane run, `length` bytes long; the
-        // frame holds no other borrow of it.
-        Some(unsafe { std::slice::from_raw_parts_mut(bytes, length) })
+        self.frame_direct_memory()
     }
 
     /// The bytes of the Wasm memory value in `register`, resolved through the lane context
@@ -817,29 +449,12 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         _stage: &mut Concrete,
         register: Register,
     ) -> Option<(&mut [u8], bool)> {
-        let WasmMemories {
-            context, resolve, ..
-        } = self.memories?;
-        // SAFETY: the context is the running lane's, live for the row's step.
-        let (bytes, length, wide) = unsafe { resolve(context, self.registers.get(register)) }?;
-        if length == 0 {
-            return Some((Default::default(), wide));
-        }
-        // SAFETY: `bytes` is the memory the value names in this lane run, `length` bytes long; the
-        // frame holds no other borrow of it.
-        Some((
-            unsafe { std::slice::from_raw_parts_mut(bytes, length) },
-            wide,
-        ))
+        self.frame_wasm_memory(_stage, register, ) -> Option<(&mut [u8], bool)
     }
 
     /// The page size of the Wasm memory value in `register`, through the lane context.
     #[inline(always)]
     fn wasm_memory_page_bits(&mut self, _stage: &mut Concrete, register: Register) -> Option<u32> {
-        let WasmMemories {
-            context, page_bits, ..
-        } = self.memories?;
-        // SAFETY: the context is the running lane's, live for the row's step.
-        unsafe { page_bits(context, self.registers.get(register)) }
+        self.frame_wasm_memory_page_bits(_stage, register)
     }
 }

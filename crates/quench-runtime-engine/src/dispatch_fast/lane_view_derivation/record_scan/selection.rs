@@ -9,12 +9,12 @@ pub(super) fn selected_handler(
     scan: Scan<'_, '_>,
     pc: usize,
     instruction: WideInstruction,
-    op: quench_runtime::bytecode::Op,
     binds_memory: bool,
     has_operand: bool,
     acc: u8,
-    backward_jump: bool,
 ) -> Option<LaneHandler> {
+    let op = instruction.op();
+    let backward_jump = backward_jump_of(scan.decoded, pc, instruction, op);
     let selected = if binds_memory || has_operand {
         selected_group_1(Selection {
             scan,

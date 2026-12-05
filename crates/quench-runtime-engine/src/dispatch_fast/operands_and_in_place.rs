@@ -1,6 +1,7 @@
 //! dispatch_fast: operands and in place.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::vm::call_out::CallSite;
 
 #[path = "operands_and_in_place/window_closures.rs"]
 mod window_closures;
@@ -263,7 +264,7 @@ pub(super) fn step_beside_activations_in_lane(
     let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
     let body = code.function(function as usize);
     let instruction = body.widened(body.code[pc]);
-    let r = match beside_call_out(cx, r, ip, (function, pc), instruction) {
+    let r = match beside_call_out(cx, code, r, ip, (function, pc), instruction) {
         Ok(r) => r,
         Err(next) => return Resumed::Exit(next),
     };
@@ -278,24 +279,22 @@ pub(super) fn step_beside_activations_in_lane(
     )
 }
 
-/// The call-out record at `ip` of `function`'s record `pc`, run beside the activations
+/// The call-out record `instruction` at `ip` of `function`'s record `pc`, run beside the activations
 /// (`step_beside_activations_in_lane`): its result is written to the running registers.
 fn beside_call_out(
     cx: *mut LaneContext,
+    code: &ResidualProgram,
     r: Registers,
     ip: Ip,
     (function, pc): (u32, usize),
     instruction: WideInstruction,
 ) -> Result<Registers, Ip> {
-    // A record that returns its result completes its activation, which the general path does
-    // (`general_step_in_lane`); no record follows it in the function.
+    // A record that returns its result completes its activation (`general_step_in_lane`).
     if !instruction.op().steps_with_result()
         || instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0
     {
         return Err(exit(ip));
     }
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
     let (operation, result) = quench_runtime::staged::Operation::<(), ()>::decode(
         instruction,
         quench_runtime::staged::DecodeContext::of(code),
@@ -308,7 +307,7 @@ fn beside_call_out(
             call_operand_in_lane(cx, r, operand)
         });
     let value = unwound_in_place(cx, ip, |vm, code| {
-        let site = quench_runtime::vm::call_out::CallSite {
+        let site = CallSite {
             owner: vm.call_out_owner(operation),
             function,
             resume: pc + 1,

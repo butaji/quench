@@ -94,8 +94,8 @@ fn prepare<'a, 'b: 'a>(
     let proof = analyse(&proofs, rows, (&prototypes, &shapes))?;
     let proven_args = argument_proofs(sites, spec, &proof, &span);
     let rows = Rows {
-        frames: stitched.frames,
-        facts: stitched.facts,
+        frames: std::mem::take(&mut stitched.frames),
+        facts: std::mem::take(&mut stitched.facts),
         decoded: proof.decoded,
         kinds: proof.kinds,
         reprs: proof.reprs,

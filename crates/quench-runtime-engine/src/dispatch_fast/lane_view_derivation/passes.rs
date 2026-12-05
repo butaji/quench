@@ -4,9 +4,12 @@ use super::*;
 
 #[path = "passes/hazards.rs"]
 mod hazards;
+#[path = "passes/state.rs"]
+mod state;
 #[path = "passes/view_facts.rs"]
 mod view_facts;
 use hazards::{hazard, plain_served};
+use state::{FunctionFacts, Specialized};
 use view_facts::{
     fresh_prologue, has_operand_feedback_in, hinted_records, loop_backedge_index,
     loop_kernel_handles, osr_table, plain_backward_jump_count, reads_through_this,
@@ -14,38 +17,6 @@ use view_facts::{
 
 /// The farthest a fused record's reach may lie before a reader of the accumulator.
 const FUSED_REACH: usize = 6;
-
-/// The facts of a function and its program that the record scan and the passes read, derived once.
-struct FunctionFacts<'a, 'live> {
-    function: &'a Function,
-    constants: &'a [Value],
-    live: &'a dyn Fn() -> Option<
-        &'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>,
-    >,
-    decoded: Vec<WideInstruction>,
-    wasm: bool,
-    loop_tier: bool,
-    speculates: bool,
-    resolves_names: bool,
-    admits_returns: bool,
-    memory_register: Option<u16>,
-    entered: InstructionSet,
-}
-
-/// What the specialization passes fill in, empty until each one runs.
-#[derive(Default)]
-struct Specialized {
-    vector_regions: Box<[vector_region::VectorRegion]>,
-    environment_window: Option<EnvironmentWindow>,
-    loops: Box<[LoopSite]>,
-    osr_rejections: Vec<(crate::compiled::RegionRejection, usize)>,
-    loop_kernels: Box<[Box<loop_kernel::LoopKernel>]>,
-    int_kinds: Option<int_kinds::IntKinds>,
-    int_speculating: Vec<(u32, *const (), *const ())>,
-    proven_counters: Vec<(u32, u16, bool)>,
-    entries: Box<[u64]>,
-    returns_from_entry: bool,
-}
 
 /// The state the passes of one derivation share, from the record scan on.
 pub(super) struct Lane<'a, 'live> {
@@ -59,73 +30,6 @@ fn live_masks<'l>(
     live: &dyn Fn() -> Option<&'l std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
 ) -> Option<&'l quench_runtime::compile::liveness::RegisterMasks> {
     live().map(|masks| &**masks)
-}
-
-impl<'a, 'live> FunctionFacts<'a, 'live> {
-    /// The facts of one derivation's function, decoded and derived once here.
-    fn of(
-        function: &'a Function,
-        constants: &'a [Value],
-        live: &'a dyn Fn() -> Option<
-            &'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>,
-        >,
-        kind: quench_runtime::bytecode::ProgramKind,
-        plan: crate::compiled::admission::RecordPlan,
-        proper_tail_calls: bool,
-    ) -> Self {
-        // A returning call is admitted by its function and host (`returning_call_admitted`), both fixed here.
-        let admits_returns = quench_runtime::staged::call_complete::concrete_admits_returning_call(
-            proper_tail_calls,
-            function.strict,
-        );
-        // Each pass below reads instructions by PC; they are decoded once, here.
-        let decoded: Vec<WideInstruction> = function.instructions().collect();
-        // Only Wasm bodies access linear memory.
-        let wasm = kind == quench_runtime::bytecode::ProgramKind::Wasm;
-        let memory_register = wasm.then(|| memory_register(function)).flatten();
-        let entered = entered_records(&decoded, function.parameter_end_pc);
-        Self {
-            function,
-            constants,
-            live,
-            decoded,
-            wasm,
-            loop_tier: plan.loop_sites,
-            speculates: plan.speculates,
-            resolves_names: function.has_dynamic_scope_access(),
-            admits_returns,
-            memory_register,
-            entered,
-        }
-    }
-
-    /// The record scan's view of these facts, which fills `kept_arguments` (`Scan`).
-    fn scan<'s>(
-        &'s self,
-        kept_arguments: &'s std::cell::OnceCell<Option<quench_runtime::bytecode::KeptArguments>>,
-    ) -> Scan<'s, 'live> {
-        Scan {
-            function: self.function,
-            decoded: &self.decoded,
-            constants: self.constants,
-            live: self.live,
-            memory_register: self.memory_register,
-            entries: &self.entered,
-            wasm: self.wasm,
-            resolves_names: self.resolves_names,
-            kept_arguments,
-        }
-    }
-}
-
-impl Specialized {
-    /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
-    fn speculative_registers(&self) -> Box<[u16]> {
-        self.int_kinds
-            .as_ref()
-            .map(|kinds| kinds.speculative().collect())
-            .unwrap_or_default()
-    }
 }
 
 impl<'a, 'live> Lane<'a, 'live> {
@@ -385,13 +289,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         if self.facts.wasm {
             return;
         }
-        let changed: Vec<bool> = self
-            .scanned
-            .records
-            .iter()
-            .zip(&self.scanned.selected)
-            .map(|(record, &selected)| record.handler != selected)
-            .collect();
+        let changed = self.changed_records();
         let mut fused_last: Vec<Option<usize>> = vec![None; self.scanned.records.len()];
         for (head, last) in fused {
             fused_last[head] = Some(last);
@@ -412,6 +310,16 @@ impl<'a, 'live> Lane<'a, 'live> {
                 self.scanned.records[pc].handler = plain.handler as *const ();
             }
         }
+    }
+
+    /// Per record, whether its handler differs from the one the scan selected.
+    fn changed_records(&self) -> Vec<bool> {
+        self.scanned
+            .records
+            .iter()
+            .zip(&self.scanned.selected)
+            .map(|(record, &selected)| record.handler != selected)
+            .collect()
     }
 
     /// Whether a change within reach of the reader at `pc` can leave it without the carry it expects.

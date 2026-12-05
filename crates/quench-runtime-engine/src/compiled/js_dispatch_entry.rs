@@ -72,7 +72,7 @@ impl JsStepDispatch {
     ) -> JsStepDispatch {
         let vm_word = vm as *mut Vm as usize;
         let activation = &mut vm.frames[frame];
-        let mut dispatch = JsStepDispatch {
+        let dispatch = JsStepDispatch {
             head: JsStepHead {
                 native_locals: activation.locals.as_mut_ptr(),
                 local_count: activation.locals.len(),

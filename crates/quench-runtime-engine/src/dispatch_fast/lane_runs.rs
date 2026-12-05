@@ -85,44 +85,62 @@ impl Vm {
         let base = view.records();
         let registers = Registers(self.frames[*frame].registers.as_mut_ptr());
         let entered = self.enter_lane_floor(code, program);
-        let start = LaneStart {
+        let start = self.frame_lane_start(
             code,
             program,
-            root: LaneRoot::Frame(*frame),
+            *frame,
+            base,
+            registers,
+            entered.cell,
+            pending,
+            executing,
+            inline_calls,
+        );
+        let mut context = self.context_for_start(start);
+        let function = self.frames[*frame].function;
+        let ip = self.drive_lane(&mut context, entered, |cx| {
+            frame_start_record(cx, view, registers, function, pc, base)
+        });
+        *frame = context.frame();
+        // SAFETY: handlers only return records of the active view.
+        unsafe { pc_in_view(context.base, ip) }
+    }
+
+    /// The start of a lane run entering frame `frame` of `code` at `base`: the frame's `this`, the calls the run
+    /// may make in the lane (`script_calls`, `script_constructs`), and the floor the run entered.
+    #[allow(clippy::too_many_arguments)]
+    fn frame_lane_start<'a>(
+        &mut self,
+        code: &'a ResidualProgram,
+        program: ProgramId,
+        frame: usize,
+        base: Ip,
+        registers: Registers,
+        floor: *const std::sync::atomic::AtomicUsize,
+        pending: &mut Vec<PendingGeneralCall>,
+        executing: &mut quench_runtime::vm::dispatch_frame::ExecutingProgram,
+        inline_calls: bool,
+    ) -> LaneStart<'a> {
+        LaneStart {
+            code,
+            program,
+            root: LaneRoot::Frame(frame),
             registers,
             base,
-            this: self.frame_lane_this(*frame),
+            this: self.frame_lane_this(frame),
             pending,
             executing,
             inline_calls,
             script_calls: inline_calls
                 && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
-                && *frame + 1 == self.frames.len(),
+                && frame + 1 == self.frames.len(),
             script_constructs: code
-                .function_get(self.frames[*frame].function as usize)
+                .function_get(self.frames[frame].function as usize)
                 .is_some_and(|function| {
                     function.dispatch == quench_runtime::bytecode::DispatchClass::General
                 }),
-            floor: entered.cell,
-        };
-        let mut context = self.context_for_start(start);
-        let function = self.frames[*frame].function;
-        let ip = self.drive_lane(&mut context, entered, |cx| {
-            // SAFETY: `cx` is the only access path to the context during the run. A frame at its first
-            // instruction enters its published body as an activation does.
-            unsafe { (*cx).memory = frame_memory_view(cx, view, registers) };
-            if pc == 0
-                && let Some(start) = body_calls::enter_frame_body(cx, function)
-            {
-                return start;
-            }
-            // SAFETY: the view has one record per instruction, and residual
-            // validation establishes every reachable PC.
-            unsafe { base.add(pc) }
-        });
-        *frame = context.frame();
-        // SAFETY: handlers only return records of the active view.
-        unsafe { pc_in_view(context.base, ip) }
+            floor,
+        }
     }
 
     /// `Vm::call_value` of `callee` from the native a lane called (`LaneNativeCall`), run as
@@ -202,4 +220,27 @@ impl Vm {
             self.start_deferred_callback(cx, deferred, &target, this, args)?;
         Some(self.run_deferred_callback(cx, deferred, run, lower, start, registers))
     }
+}
+
+/// The record a frame's lane run starts at: its published body when the frame begins at its first
+/// instruction (`pc` 0), else the record at `pc` of the view.
+fn frame_start_record(
+    cx: *mut LaneContext,
+    view: &LaneView,
+    registers: Registers,
+    function: u32,
+    pc: usize,
+    base: Ip,
+) -> Ip {
+    // SAFETY: `cx` is the only access path to the context during the run. A frame at its first
+    // instruction enters its published body as an activation does.
+    unsafe { (*cx).memory = frame_memory_view(cx, view, registers) };
+    if pc == 0
+        && let Some(start) = body_calls::enter_frame_body(cx, function)
+    {
+        return start;
+    }
+    // SAFETY: the view has one record per instruction, and residual
+    // validation establishes every reachable PC.
+    unsafe { base.add(pc) }
 }

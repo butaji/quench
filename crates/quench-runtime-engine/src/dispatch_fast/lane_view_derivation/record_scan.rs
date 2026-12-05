@@ -81,13 +81,14 @@ fn scan_record<'live>(
         accumulator_field(instruction, register)
     });
     let backward_jump = backward_jump_of(scan.decoded, pc, instruction, op);
+    let has_operand = operand.is_some();
     let selected = selected_handler(
         scan,
         pc,
         instruction,
         op,
         binds_memory,
-        operand.is_some(),
+        has_operand,
         acc,
         backward_jump,
     );

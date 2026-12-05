@@ -1,6 +1,8 @@
 //! Bookkeeping a lane body runs with: field reads and leaves, nested lane runs, window adoption, direct-call rearming and region base refresh.
 
 use super::*;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 
 #[quench_macros::ext(CompiledVm3)]
 impl Vm {

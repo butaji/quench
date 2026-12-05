@@ -2,8 +2,10 @@
 //! the attempt a view makes at its body, and the state each attempt leaves (`body_after`).
 
 use super::*;
+use super::super::Handler;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::vm::tier_policy::RECURRENT_ENTRIES;
 
 /// Whether the mode compiles function bodies at all (Cranelift's tiers or `--b-jit`'s stencils): `--no-jit` compiles none.
 fn mode_compiles_bodies() -> bool {
