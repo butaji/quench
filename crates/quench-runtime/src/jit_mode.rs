@@ -102,20 +102,6 @@ impl JitMode {
     pub fn set_process_mode(self) {
         PROCESS_MODE.store(self as u8, std::sync::atomic::Ordering::Relaxed);
     }
-
-    /// Runs `body` with this as the calling thread's mode, which tests on other threads do not see.
-    #[cfg(test)]
-    pub fn with_mode<R>(self, body: impl FnOnce() -> R) -> R {
-        let previous = THREAD_MODE.with(|mode| mode.replace(Some(self)));
-        let result = body();
-        THREAD_MODE.with(|mode| mode.set(previous));
-        result
-    }
-}
-
-#[cfg(test)]
-thread_local! {
-    static THREAD_MODE: std::cell::Cell<Option<JitMode>> = const { std::cell::Cell::new(None) };
 }
 
 /// The tiers a function's code comes from: BaseJIT (stencil rows), or an AOT image.
@@ -153,10 +139,6 @@ pub fn with_mode<R>(mode: JitMode, body: impl FnOnce() -> R) -> R {
 
 #[inline]
 fn process_mode() -> JitMode {
-    #[cfg(test)]
-    if let Some(mode) = THREAD_MODE.with(std::cell::Cell::get) {
-        return mode;
-    }
     #[cfg(any(test, feature = "test-support"))]
     if let Some(mode) = TEST_MODE.with(std::cell::Cell::get) {
         return mode;

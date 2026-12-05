@@ -323,7 +323,7 @@ macro_rules! catalog {
     /// and template (`heap_rows::empty_row`): the destination (hole 0) takes the new reference. A spent run, a missing
     /// template or a destination that cannot hold a reference leaves through EXIT0 with nothing written.
     EMPTY_OBJECT_ROW: uses(Dst, Unread, Unread, Never) twin: kernel(v_obj_add),
-    EMPTY_ARRAY_ROW: uses(Dst, Unread, Unread, Never) twin: kernel(v_array_push_grow),
+    EMPTY_ARRAY_ROW: uses(Dst, Unread, Unread, Never) twin: kernel(v_array_push_grow) = Heap::EmptyArray,
     ]
     }
     number {
