@@ -85,8 +85,7 @@ const INTERPRETER_OVER: &str = "crates/quench-tier-corpus/interpreter_over_budge
 const NODE_JIT: &str = "crates/quench-tier-corpus/node_jit.txt";
 /// The shrink-only debt list of ops whose default-mode count is past Node JIT's.
 const DEFAULT_OVER_NODE: &str = "crates/quench-tier-corpus/default_over_node_jit.txt";
-/// The shipped mode: no tier flag, every tier on.
-const DEFAULT: &str = "default";
+use crate::tiers::DEFAULT;
 /// A handler share under this many instructions per iteration is left out of the split.
 const SHARE_FLOOR: f64 = 0.5;
 /// Handlers the report's ranking lists.

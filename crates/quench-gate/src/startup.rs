@@ -32,7 +32,7 @@ use std::{
 };
 
 use crate::suite_budgets::DEBT_WRITE;
-use crate::{build::NODE, config::Config, process, step::Verdict, tiers::INTERPRETER};
+use crate::{build::NODE, config::Config, process, step::Verdict, tiers::{DEFAULT, INTERPRETER}};
 use probes::*;
 use scripts::*;
 
@@ -42,7 +42,6 @@ const SCRATCH: &str = "startup";
 /// The three shipped modes (user, 2026-11-22): interpreter only, b-jit only, and the default
 /// (no flag: every tier on), keyed in the budget file by flag, `default` for the default.
 const MODES: [&str; 3] = [INTERPRETER, "--b-jit", DEFAULT];
-const DEFAULT: &str = "default";
 /// The cases measured under callgrind, and the cases whose peak resident set is measured.
 const CASES: [&str; 3] = ["empty", "hello", "module"];
 const RSS_CASES: [&str; 2] = ["empty", "hello"];
