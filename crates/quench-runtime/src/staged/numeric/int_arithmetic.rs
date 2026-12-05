@@ -20,11 +20,12 @@ pub(super) fn int_arithmetic_result<S: NumericStage, F: NumericFrame<S>>(
     if matches!(overflow, Overflow::Wrap | Overflow::Impossible) {
         // No overflow is read: the wrapped result alone (`int_wrapping`), then the zero test.
         let result = stage.int_wrapping(operation, left_value, right_value);
+        let values = (left_value, right_value, result);
         return int_result_unless_negative_zero(
             stage,
             frame,
             destination,
-            (left_value, right_value, result),
+            values,
             operation,
             zero,
             miss,
@@ -34,31 +35,14 @@ pub(super) fn int_arithmetic_result<S: NumericStage, F: NumericFrame<S>>(
     if overflow == Overflow::Exit && stage.guard_false(overflowed, miss).is_none() {
         return Step::Unresolved;
     }
+    let values = (left_value, right_value, result);
     if overflow == Overflow::Widen {
-        let negative_zero = negative_zero(stage, operation, left_value, right_value, result);
-        return widened_result(
-            stage,
-            frame,
-            destination,
-            (left_value, right_value, result),
-            operation,
-            overflowed,
-            negative_zero,
-        );
+        return widened_result(stage, frame, destination, values, operation, overflowed);
     }
-    int_result_unless_negative_zero(
-        stage,
-        frame,
-        destination,
-        (left_value, right_value, result),
-        operation,
-        zero,
-        miss,
-    )
+    int_result_unless_negative_zero(stage, frame, destination, values, operation, zero, miss)
 }
 
-/// The widening int32 `result` of `operation` over `(left_value, right_value)`: the binary64 result where
-/// `overflowed` (or a `negative_zero`) widens it, else the int32 one.
+/// The widening int32 `result` of `operation`: the binary64 result where `overflowed` (or its `-0`) widens it.
 #[inline(always)]
 fn widened_result<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -67,14 +51,13 @@ fn widened_result<S: NumericStage, F: NumericFrame<S>>(
     (left_value, right_value, result): (S::Word, S::Word, S::Word),
     operation: NumberArithmetic,
     overflowed: S::Cond,
-    negative_zero: Option<S::Cond>,
 ) -> Step<S::Word, F::Control> {
+    let negative_zero = negative_zero(stage, operation, left_value, right_value, result);
     let widen = match negative_zero {
         Some(negative_zero) => stage.either(overflowed, negative_zero),
         None => overflowed,
     };
-    // A stage that knows whether the result widens (the interpreter's) writes the int32 or the binary64 it is,
-    // rather than the binary64 of either.
+    // A stage that knows whether the result widens (the interpreter's) writes the one it is.
     if let Some(widens) = stage.known(widen) {
         return known_widened(
             stage,

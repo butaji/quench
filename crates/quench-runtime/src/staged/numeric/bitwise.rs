@@ -27,7 +27,8 @@ pub(super) fn bitwise_value<S: NumericStage, F: NumericFrame<S>>(
         return Step::Unresolved;
     };
     if operation == NumberBitwise::ShiftRightUnsigned
-        && let Some(step) = unsigned_shift(stage, frame, destination, (left, right), operation, miss)
+        && let Some(step) =
+            unsigned_shift(stage, frame, destination, (left, right), operation, miss)
     {
         return step;
     }
@@ -60,7 +61,10 @@ fn unsigned_shift<S: NumericStage, F: NumericFrame<S>>(
             (operation, fact),
         ));
     }
-    stage.guard_false(widens, miss).is_none().then_some(Step::Unresolved)
+    stage
+        .guard_false(widens, miss)
+        .is_none()
+        .then_some(Step::Unresolved)
 }
 
 /// The tagged zero-fill shift: the result past int32 (`x >>> 0` of a negative `x`) is its boxed binary64 word,
@@ -98,10 +102,7 @@ pub(super) fn bitwise_not<S: NumericStage, F: NumericFrame<S>>(
     source: Operand,
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
-    let Some(value) = frame
-        .int_operand(stage, source, miss)
-        .map(Int32::word)
-    else {
+    let Some(value) = frame.int_operand(stage, source, miss).map(Int32::word) else {
         return general_unary(
             stage,
             frame,

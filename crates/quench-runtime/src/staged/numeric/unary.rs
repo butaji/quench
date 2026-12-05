@@ -21,10 +21,7 @@ pub(super) fn unary<S: NumericStage, F: NumericFrame<S>>(
     let miss = frame.miss();
     match domain {
         Domain::Float64 => {
-            let Some(value) = frame
-                .number_operand(stage, source, miss)
-                .map(Float64::word)
-            else {
+            let Some(value) = frame.number_operand(stage, source, miss).map(Float64::word) else {
                 return Step::Unresolved;
             };
             float_unary(stage, frame, destination, value, operation)
@@ -106,10 +103,7 @@ fn float_or_general_unary<S: NumericStage, F: NumericFrame<S>>(
     operation: NumberUnary,
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
-    match frame
-        .number_operand(stage, source, miss)
-        .map(Float64::word)
-    {
+    match frame.number_operand(stage, source, miss).map(Float64::word) {
         Some(value) => float_unary(stage, frame, destination, value, operation),
         None => general_unary(
             stage,
@@ -168,12 +162,7 @@ pub(super) fn to_numeric<S: NumericStage, F: NumericFrame<S>>(
     let miss = frame.miss();
     match frame.prove_number(stage, source, miss) {
         Some(()) => Step::Value(frame.move_register(stage, destination, source)),
-        None => general_update(
-            stage,
-            frame,
-            CallOut::ToNumeric { source },
-            destination,
-        ),
+        None => general_update(stage, frame, CallOut::ToNumeric { source }, destination),
     }
 }
 

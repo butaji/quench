@@ -2,27 +2,8 @@
 
 use super::*;
 
-/// The list of `Reflect.apply(target, this, list)`, the window's third argument.
-const REFLECT_APPLY_LIST_INDEX: usize = 2;
-
-/// The argument list an inline apply pushes: borrowed where it already sits (a register window, or the caller's
-/// kept `arguments`), or built for the call (a bound function's list, a dense array's values).
-enum ApplyList {
-    Borrowed(*const [Value]),
-    Bound(smallvec::SmallVec<[Value; 8]>),
-    Dense(Vec<Value>),
-}
-
-impl ApplyList {
-    fn as_slice(&self) -> &[Value] {
-        match self {
-            // SAFETY: a borrowed window or kept list lies in a frame the push leaves in place until callee setup ends.
-            Self::Borrowed(list) => unsafe { &**list },
-            Self::Bound(list) => list.as_slice(),
-            Self::Dense(list) => list.as_slice(),
-        }
-    }
-}
+#[path = "inline_calls/apply_calls.rs"]
+mod apply_calls;
 
 impl Vm {
     /// Whether the dispatch loop may not push a call made by frame `f` as an activation of its
@@ -83,13 +64,11 @@ impl Vm {
             return None;
         }
         let callee = self.read(f, i.register_b());
-        let Some(entry) = self.in_loop_call_entry(p, callee) else {
-            return self.try_forwarded_user_call(p, f, i, pc, callee);
+        let entry = match self.in_loop_call_entry(p, callee) {
+            Some(entry) if entry.push == super::super::InLoopPush::Body => entry,
+            entry => return self.try_user_call_fallback(p, f, i, pc, callee, entry),
         };
         let target = (entry.program, entry.function, entry.env);
-        if entry.push == super::super::InLoopPush::Settles {
-            return self.try_settling_entry(p, f, i, pc, callee, target);
-        }
         self.profile.call_source(CallSource::Dynamic);
         // CallArray's input is an already materialized argument array. Copy its
         // indexed values before pushing the frame, just as `Vm::step` does. The
@@ -437,177 +416,5 @@ impl Vm {
         } else {
             super::super::ConstructKind::No
         }
-    }
-
-    /// `f.call(this, ...args)`, `f.apply(this, list)` and `Reflect.apply(f, this, list)` of
-    /// the intrinsic natives, and a call of `f.bind(this, ...bound)`, invoke `f` with no
-    /// observable step of their own when `list` is a dense array, so when
-    /// `try_inline_user_call` declines a call whose callee is one of them and `f` is a user
-    /// function the loop may push (`in_loop_call_target`), `f` is pushed directly, in its own
-    /// program. It applies `try_inline_user_call`'s conditions to the call; it stays out of
-    /// line so ordinary user calls keep their code.
-    #[inline(never)]
-    pub(in crate::vm) fn try_inline_call_apply(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        i: WideInstruction,
-        pc: usize,
-    ) -> Option<Result<StepResult, JsError>> {
-        if !crate::staged::calls_positional(i.op()) || self.inline_call_blocked(p, f, i) {
-            return None;
-        }
-        let callee = self.read(f, i.register_b());
-        let mut target = self.read(f, i.register_c());
-        let window: *const [Value] = self.register_window(f, i.call_window());
-        // SAFETY: see `push_general_user_frame`; the window outlives callee setup.
-        let window = unsafe { &*window };
-        let mut this = window.first().copied().unwrap_or(Value::UNDEFINED);
-        // `f.call(...)`, a bound function without bound arguments, or an uncurried builtin
-        // (`Vm::forwarded_call`). A forwarded `arguments` reaches here unmaterialized, which
-        // only `apply` takes as its list.
-        let forwarded = if crate::staged::calls(i.op()) {
-            self.forwarded_call(callee, target, window)
-        } else {
-            None
-        };
-        let list = match forwarded {
-            Some(super::super::function::Forwarded {
-                callee: forwarded_target,
-                receiver: forwarded_this,
-                args: forwarded_arguments,
-                ..
-            }) => {
-                (target, this) = (forwarded_target, forwarded_this);
-                ApplyList::Borrowed(std::ptr::from_ref(forwarded_arguments))
-            }
-            None => {
-                let (native_target, native_this, list) =
-                    self.native_apply_target(f, i, callee, target, this, window)?;
-                (target, this) = (native_target, native_this);
-                list
-            }
-        };
-        let arguments = list.as_slice();
-        let resolved = self.in_loop_call_target(p, target)?;
-        self.profile.call_source(CallSource::Dynamic);
-        self.profile.call_target(1, arguments.len());
-        self.push_in_loop_call(
-            p,
-            f,
-            pc,
-            resolved,
-            target,
-            this,
-            arguments,
-            i.result_register(),
-        )
-    }
-
-    /// The target, receiver and argument list of an inline apply whose callee is a native that takes them: a bound
-    /// function without bound arguments, `Reflect.apply`, or `Function.prototype.apply`. `None` leaves the call to
-    /// the original.
-    fn native_apply_target(
-        &self,
-        f: usize,
-        i: WideInstruction,
-        callee: Value,
-        target: Value,
-        this: Value,
-        window: &[Value],
-    ) -> Option<(Value, Value, ApplyList)> {
-        match self.heap.function(callee) {
-            // A bound function calls its target with its bound `this`, its bound arguments
-            // and then the call's, and takes no observable step of its own.
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::FunctionBoundCall),
-                env,
-                ..
-            }) => self.bound_apply_target(i, *env, window),
-            // `Reflect.apply` takes its target and receiver as arguments and requires a list
-            // object, which only a dense array answers here.
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::ReflectApply),
-                ..
-            }) => self.reflect_apply_target(i, window),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::FunctionApply),
-                ..
-            }) => match window.get(1).copied().unwrap_or(Value::UNDEFINED) {
-                // The caller's unmaterialized `arguments`: the values its frame kept.
-                Value::UNMATERIALIZED_ARGUMENTS => {
-                    let kept: *const [Value] = self.frames[f].original_arguments.as_slice();
-                    Some((target, this, ApplyList::Borrowed(kept)))
-                }
-                list => Some((
-                    target,
-                    this,
-                    ApplyList::Dense(self.dense_apply_arguments(list)?),
-                )),
-            },
-            _ => None,
-        }
-    }
-
-    /// The target, receiver and list of an inline apply of a bound function: its bound arguments, then the
-    /// call's. `None` leaves the call to the original.
-    fn bound_apply_target(
-        &self,
-        i: WideInstruction,
-        env: Value,
-        window: &[Value],
-    ) -> Option<(Value, Value, ApplyList)> {
-        // A forwarded `arguments` reaches here unmaterialized, which only `apply`
-        // takes as its list.
-        if !crate::staged::calls(i.op()) {
-            return None;
-        }
-        let (bound_target, bound_this, bound) = self.bound_function_parts(env)?;
-        let list = ApplyList::Bound(super::super::function::bound_then(&bound, window));
-        Some((bound_target, bound_this, list))
-    }
-
-    /// The target, receiver and list of an inline `Reflect.apply`: the list must be a dense array.
-    fn reflect_apply_target(
-        &self,
-        i: WideInstruction,
-        window: &[Value],
-    ) -> Option<(Value, Value, ApplyList)> {
-        let list = window
-            .get(REFLECT_APPLY_LIST_INDEX)
-            .copied()
-            .unwrap_or(Value::UNDEFINED);
-        if !crate::staged::calls(i.op()) || self.heap.array(list).is_none() {
-            return None;
-        }
-        let apply_arguments = self.dense_apply_arguments(list)?;
-        let target = window.first().copied().unwrap_or(Value::UNDEFINED);
-        let this = window.get(1).copied().unwrap_or(Value::UNDEFINED);
-        Some((target, this, ApplyList::Dense(apply_arguments)))
-    }
-
-    /// `Reflect.apply(f, this, list)` of the intrinsic native, tried before the plain user
-    /// call: `try_inline_call_apply` pushes `f` in place when `list` is a dense array.
-    #[inline(never)]
-    pub(in crate::vm) fn try_inline_reflect_apply(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        i: WideInstruction,
-        pc: usize,
-    ) -> Option<Result<StepResult, JsError>> {
-        let callee = self.read(f, i.register_b());
-        if !crate::staged::calls(i.op())
-            || !matches!(
-                self.heap.function(callee),
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::ReflectApply),
-                    ..
-                })
-            )
-        {
-            return None;
-        }
-        self.try_inline_call_apply(p, f, i, pc)
     }
 }

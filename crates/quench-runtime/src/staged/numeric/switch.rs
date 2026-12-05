@@ -59,13 +59,29 @@ fn int_case_double<S: NumericStage>(
     let exact = stage.relation(NumberRelation::Equal, Domain::Float64, truncated, number);
     let lowest = stage.f64_constant(f64::from(i32::MIN));
     let highest = stage.f64_constant(f64::from(i32::MAX));
-    let above = stage.relation(NumberRelation::GreaterEqual, Domain::Float64, truncated, lowest);
-    let below = stage.relation(NumberRelation::LessEqual, Domain::Float64, truncated, highest);
+    let above = stage.relation(
+        NumberRelation::GreaterEqual,
+        Domain::Float64,
+        truncated,
+        lowest,
+    );
+    let below = stage.relation(
+        NumberRelation::LessEqual,
+        Domain::Float64,
+        truncated,
+        highest,
+    );
     let integral = stage.both(exact, above);
     let integral = stage.both(integral, below);
     let integral = stage.both(integral, double_tag);
     let value = stage.to_int32(number, miss)?;
-    Some(int_slot(stage, value, (minimum, maximum), count, Some(integral)))
+    Some(int_slot(
+        stage,
+        value,
+        (minimum, maximum),
+        count,
+        Some(integral),
+    ))
 }
 
 /// The case slot of the int32 `value` among the labels from `minimum` to `maximum`: its offset

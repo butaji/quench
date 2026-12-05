@@ -25,7 +25,7 @@ impl Vm {
             super::super::native_rows::Holder::DateConstructor,
             global,
         )?;
-        self.install_date_to_primitive(prototype, global)?;
+        self.install_date_to_primitive_for_realm(prototype, global)?;
         self.bind_date_global(program, global, constructor)
     }
 
@@ -81,7 +81,11 @@ impl Vm {
     }
 
     /// Installs `Date.prototype[Symbol.toPrimitive]`, where the realm's symbol exists.
-    fn install_date_to_primitive(&mut self, prototype: Value, global: Value) -> Result<(), JsError> {
+    fn install_date_to_primitive_for_realm(
+        &mut self,
+        prototype: Value,
+        global: Value,
+    ) -> Result<(), JsError> {
         if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) {
             let method = self.native_with_realm(Native::DateToPrimitive, global, global);
             self.set_builtin_function_name(method, "[Symbol.toPrimitive]")?;

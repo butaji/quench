@@ -3,9 +3,8 @@
 
 use super::*;
 
-/// `left % right` in `domain`. An int32 remainder is an int32 except at a zero divisor (NaN)
-/// and at a zero with a negative dividend (`-0`, `i32::MIN % -1` included): those leave. A
-/// Float64 remainder takes `remainder_number`'s int32 fast path where both operands are int32.
+/// `left % right` in `domain`: an int32 remainder leaves at a zero divisor (NaN) and at a zero with a negative
+/// dividend (`-0`, `i32::MIN % -1` included).
 #[inline(always)]
 pub(super) fn remainder<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -16,7 +15,6 @@ pub(super) fn remainder<S: NumericStage, F: NumericFrame<S>>(
     domain: Domain,
     (zero, divisor_nonzero): (NegativeZero, bool),
 ) -> Step<S::Word, F::Control> {
-    let miss = frame.miss();
     let Some((left, right)) = operands(stage, frame, left, right, domain) else {
         return Step::Unresolved;
     };
@@ -40,7 +38,6 @@ pub(super) fn remainder<S: NumericStage, F: NumericFrame<S>>(
             destination,
             (left, right),
             (zero, divisor_nonzero),
-            miss,
         ),
     }
 }
@@ -54,8 +51,8 @@ fn int32_remainder<S: NumericStage, F: NumericFrame<S>>(
     destination: Register,
     (left, right): (S::Word, S::Word),
     (zero, divisor_nonzero): (NegativeZero, bool),
-    miss: S::Miss,
 ) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
     if !divisor_nonzero {
         let zero_divisor = stage.i32_is_zero(right);
         if stage.guard_false(zero_divisor, miss).is_none() {

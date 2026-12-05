@@ -106,15 +106,8 @@ impl Vm {
             .get(MAP_THIS_ARGUMENT)
             .copied()
             .unwrap_or(Value::UNDEFINED);
-        // `Array.from(source)` on the intrinsic Array of a source whose iteration runs no guest
-        // code (`intact_iteration_kind`): its `@@iterator` Get reads a data property and the
-        // construction calls nothing, so the array of its values is the whole result.
-        if mapfn.is_none()
-            && target_kind == ArrayFromTarget::Array
-            && self.is_current_realm_native(constructor, Native::Array)
-            && let Some(values) = self.intact_iteration_values(source)
-        {
-            return Ok(self.literal_array(values.len(), |index| values[index]));
+        if let Some(array) = self.intact_array_from(constructor, source, mapfn, target_kind) {
+            return Ok(array);
         }
         let iterator_symbol = self.well_known_symbols.get(WellKnownSymbol::Iterator);
         let iterator_method = iterator_symbol
@@ -133,6 +126,26 @@ impl Vm {
             );
         }
         self.array_from_array_like(p, constructor, source, mapfn, map_this, target_kind)
+    }
+
+    /// `Array.from(source)` on the intrinsic Array of a source whose iteration runs no guest code
+    /// (`intact_iteration_kind`): its `@@iterator` Get reads a data property and the construction
+    /// calls nothing, so the array of its values is the whole result.
+    fn intact_array_from(
+        &mut self,
+        constructor: Value,
+        source: Value,
+        mapfn: Option<Value>,
+        target_kind: ArrayFromTarget,
+    ) -> Option<Value> {
+        if mapfn.is_some()
+            || target_kind != ArrayFromTarget::Array
+            || !self.is_current_realm_native(constructor, Native::Array)
+        {
+            return None;
+        }
+        let values = self.intact_iteration_values(source)?;
+        Some(self.literal_array(values.len(), |index| values[index]))
     }
 
     /// `Array.from` of a source with an iterator method: a typed array collects the values
@@ -250,13 +263,9 @@ impl Vm {
                 break;
             };
             if let Some(mapfn) = mapfn {
-                let key = Value::number(index as f64);
-                value = match self.call_value(p, mapfn, map_this, &[value, key]) {
-                    Ok(value) => value,
-                    Err(error) => {
-                        return Err(self.iterator_abrupt(p, iterator, error));
-                    }
-                };
+                value = self
+                    .call_value(p, mapfn, map_this, &[value, Value::number(index as f64)])
+                    .map_err(|error| self.iterator_abrupt(p, iterator, error))?;
             }
             let target = self.heap.root_value(root).unwrap();
             if let Err(error) = self.create_data_property_or_throw(p, target, index, value) {

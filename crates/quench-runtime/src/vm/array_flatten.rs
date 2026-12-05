@@ -117,13 +117,25 @@ impl Vm {
             if self.push_nested_frame(p, frames, value, depth)? {
                 continue;
             }
-            if target_index as f64 >= MAX_SAFE_INTEGER {
-                return Err(self.type_error(p, "flattened array index exceeds safe integer".into()));
-            }
-            self.create_data_property_or_throw(p, target, target_index, value)?;
-            self.active_call_roots.pop();
+            self.append_flat_leaf(p, target, target_index, value)?;
             target_index += 1;
         }
+        Ok(())
+    }
+
+    /// Stores the leaf `value` at `target_index` of `target`, then drops its call root.
+    fn append_flat_leaf(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        target_index: usize,
+        value: Value,
+    ) -> Result<(), JsError> {
+        if target_index as f64 >= MAX_SAFE_INTEGER {
+            return Err(self.type_error(p, "flattened array index exceeds safe integer".into()));
+        }
+        self.create_data_property_or_throw(p, target, target_index, value)?;
+        self.active_call_roots.pop();
         Ok(())
     }
 

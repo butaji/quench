@@ -64,9 +64,13 @@ pub(super) fn number_arithmetic<S: NumericStage, F: NumericFrame<S>>(
     else {
         return float_into(stage, frame, destination, (left, right), operation);
     };
-    // A pair whose tags are not both int32 settles on its tags alone: its double operands reach the float
-    // operation with no int32 arithmetic spent on them first.
-    let packed = packed_int(stage, operation, (left_int, right_int), [left_test, right_test]);
+    // A pair whose tags are not both int32 settles on its tags alone, with no int32 arithmetic spent first.
+    let packed = packed_int(
+        stage,
+        operation,
+        (left_int, right_int),
+        [left_test, right_test],
+    );
     let taken = stage.ne_imm(packed, NOT_INT32);
     let boxed_int = frame.int_result(stage, packed);
     let boxed = stage.choose_leaving(

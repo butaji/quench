@@ -11,6 +11,9 @@ const INTERMEDIATE_VALUE: &str = "(intermediate value)";
 /// A nested call's arguments.
 const CALL_ARGUMENTS: &str = "(...)";
 
+/// The operands of a conditional expression, each printed as the intermediate value.
+const CONDITIONAL_OPERANDS: usize = 3;
+
 /// `CallPrinter::Find` once the call is found: `expression` printed, or the intermediate
 /// value when it prints nothing or is not printed.
 pub(super) fn find(expression: &Expression<'_>, print: bool) -> String {
@@ -87,7 +90,7 @@ fn render_operation(expression: &Expression<'_>) -> Option<String> {
         Expression::UnaryExpression(unary) => render_unary(unary),
         Expression::UpdateExpression(update) => render_update(update),
         // Each operand is visited without printing (`CallPrinter::VisitConditional`).
-        Expression::ConditionalExpression(_) => INTERMEDIATE_VALUE.repeat(3),
+        Expression::ConditionalExpression(_) => INTERMEDIATE_VALUE.repeat(CONDITIONAL_OPERANDS),
         // The target prints; the value is not visited for printing.
         Expression::AssignmentExpression(assignment) => assignment
             .left

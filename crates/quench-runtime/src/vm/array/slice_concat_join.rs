@@ -130,12 +130,10 @@ impl Vm {
             return Ok(Value::FALSE);
         }
         let search = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let from = args
-            .get(1)
-            .copied()
-            .map(|value| self.to_number(p, value))
-            .transpose()?
-            .unwrap_or(0.0);
+        let from = match args.get(1) {
+            Some(&value) => self.to_number(p, value)?,
+            None => 0.0,
+        };
         let start = match resume {
             Some(index) => index,
             None => match self.includes_dense_start(object, length, from, search) {

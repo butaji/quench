@@ -2,8 +2,8 @@
 //! prefix before the call position, cut at the argument list's close.
 use super::CallSites;
 use crate::bytecode::{CallSiteDescription, SourceSpan};
-use std::iter::Peekable;
 use oxc_parser::{Kind, Token};
+use std::iter::Peekable;
 
 /// Node 26's `getFirstExpression`: remember a simple member prefix before the
 /// call position, then stop at the first balanced argument list on that line.
@@ -46,7 +46,10 @@ fn freeze_line_sites<'a>(
     end: u32,
 ) {
     let mut prefix = MemberPrefix::default();
-    while sites.peek().is_some_and(|site| (site.offset as usize) < bound) {
+    while sites
+        .peek()
+        .is_some_and(|site| (site.offset as usize) < bound)
+    {
         let site = sites.next().expect("line has a site");
         prefix.advance(tokens, site.offset);
         let cursor = prefix.cursor;

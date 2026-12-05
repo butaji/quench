@@ -16,8 +16,8 @@ use expression_spans::freeze_expressions;
 use rendering::find;
 use std::collections::BTreeMap;
 mod expression_spans;
-mod rendering;
 pub mod function_sites;
+mod rendering;
 #[cfg(feature = "source")]
 pub(crate) use function_sites::unfrozen_call_sites;
 

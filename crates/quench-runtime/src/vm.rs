@@ -2909,8 +2909,9 @@ impl Vm {
         self.realm.immutable_global_lexical_bindings = state.immutable_bindings;
     }
 
-    /// Parks the realm `previous` being left, and returns the realm parked for `global` when that
-    /// is the one parked last; any other parked realm keeps its global lexical state.
+    /// Parks the realm `previous` being left. Returns the realm parked for `global` when it is the
+    /// one parked last; a different realm parked there has its global lexical state stored under
+    /// its global instead.
     fn park_leaving_realm(&mut self, previous: Value, global: Value) -> Option<ParkedRealm> {
         let leaving = ParkedRealm {
             global: previous,
@@ -3800,39 +3801,59 @@ impl Vm {
         let program = self.programs.get(program_id).ok_or_else(|| {
             self.type_error(p, "function belongs to an unavailable program".into())
         })?;
-        // The profile's user targets count general and numeric bodies apart.
+        self.profile_user_target(&program, id, args.len());
+        let active_program = self.replace_active_program(program_id);
+        let current_global = self.enter_callee_realm(callee);
+        let result = self.run_user_body(p, &program, (callee, this, args), (id, env));
+        self.restore_active_program(active_program);
+        self.switch_realm_global(current_global);
+        result
+    }
+
+    /// The profile's user targets count general and numeric bodies apart.
+    fn profile_user_target(&mut self, program: &ResidualProgram, id: u32, arguments: usize) {
         let numeric = program
             .function_get(id as usize)
             .is_some_and(|function| function.dispatch == DispatchClass::Numeric);
         self.profile
-            .call_target(1 + usize::from(numeric), args.len());
-        let active_program = self.replace_active_program(program_id);
+            .call_target(1 + usize::from(numeric), arguments);
+    }
+
+    /// Switches to the realm of `callee`, returning the global it leaves.
+    fn enter_callee_realm(&mut self, callee: Value) -> Value {
         let realm = self
             .heap
             .function(callee)
             .map_or(self.realm.globals, |function| self.record_realm(function));
-        let current_global = self.switch_realm_global(realm);
-        let result = if program
+        self.switch_realm_global(realm)
+    }
+
+    /// The body of a user function call in its active program: a class constructor cannot be
+    /// called without `new`, unless the construct target names it.
+    fn run_user_body(
+        &mut self,
+        p: &ResidualProgram,
+        program: &Rc<ResidualProgram>,
+        (callee, this, args): (Value, Value, &[Value]),
+        (id, env): (u32, Value),
+    ) -> Result<Value, JsError> {
+        let uncallable_class = program
             .function_get(id as usize)
             .is_some_and(|function| function.is_class_constructor)
             && !self
                 .construct_target
-                .is_some_and(|target| target.callee == callee)
-        {
-            Err(self.type_error(p, "class constructor cannot be called without new".into()))
-        } else {
-            self.call_user_maybe_async(
-                &program,
-                id,
-                env,
-                this,
-                args,
-                CallContext::user_function(id, callee),
-            )
-        };
-        self.restore_active_program(active_program);
-        self.switch_realm_global(current_global);
-        result
+                .is_some_and(|target| target.callee == callee);
+        if uncallable_class {
+            return Err(self.type_error(p, "class constructor cannot be called without new".into()));
+        }
+        self.call_user_maybe_async(
+            program,
+            id,
+            env,
+            this,
+            args,
+            CallContext::user_function(id, callee),
+        )
     }
 }
 

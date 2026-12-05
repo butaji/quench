@@ -29,9 +29,8 @@ impl Vm {
             }
             ClassStep::ValidateClassHeritage
             | ClassStep::SuperCallCheck
-            | ClassStep::InitializeThis
-            | ClassStep::LoadCallee
-            | ClassStep::LoadImportMeta => self.class_frame_step(p, step, first),
+            | ClassStep::InitializeThis => self.class_frame_step(p, step, first),
+            ClassStep::LoadCallee | ClassStep::LoadImportMeta => self.frame_load_step(step),
         }
     }
 
@@ -200,21 +199,25 @@ impl Vm {
                 self.initialize_this_binding(p, frame, value)?;
                 Ok(None)
             }
-            ClassStep::LoadCallee => {
-                let frame = self.own_frame();
-                Ok(Some(
-                    self.frames[frame]
-                        .context
-                        .callee()
-                        .unwrap_or(Value::UNDEFINED),
-                ))
-            }
+            _ => unreachable!("only the class-frame steps act on the frame"),
+        }
+    }
+
+    /// The frame's function (`LoadCallee`) or the program's import-meta object (`LoadImportMeta`), as the step defines it.
+    fn frame_load_step(&mut self, step: ClassStep) -> Result<Option<Value>, JsError> {
+        let frame = self.own_frame();
+        match step {
+            ClassStep::LoadCallee => Ok(Some(
+                self.frames[frame]
+                    .context
+                    .callee()
+                    .unwrap_or(Value::UNDEFINED),
+            )),
             ClassStep::LoadImportMeta => {
-                let frame = self.own_frame();
                 let program = self.frames[frame].program;
                 self.load_import_meta(program).map(Some)
             }
-            _ => unreachable!("only the class-frame steps act on the frame"),
+            _ => unreachable!("only the frame load steps load from the frame"),
         }
     }
 

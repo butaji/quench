@@ -13,10 +13,7 @@ pub(super) fn math<S: NumericStage, F: NumericFrame<S>>(
     operation: super::super::math::FloatUnary,
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
-    let Some(value) = frame
-        .number_operand(stage, source, miss)
-        .map(Float64::word)
-    else {
+    let Some(value) = frame.number_operand(stage, source, miss).map(Float64::word) else {
         return Step::Unresolved;
     };
     let result = super::super::math::unary(stage, operation, value);

@@ -322,18 +322,19 @@ impl Vm {
             super::index::mutable_array_elements(array.elements_mut()).copy_from(0, values);
             return Ok(object);
         }
-        self.write_sorted_elements(p, object, values, (sorted_count, undefined_count), length)?;
+        self.write_sorted_elements(p, object, values, sorted_count, undefined_count, length)?;
         Ok(object)
     }
 
-    /// The element-wise write-back of a sort in place: `values`, then the undefineds, then the
-    /// holes up to `length`, which are deleted. `counts` is the sorted and undefined counts.
+    /// The element-wise write-back of a sort in place: `values`, then `undefined_count`
+    /// undefineds, then the holes up to `length`, which are deleted.
     fn write_sorted_elements(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         values: &[Value],
-        (sorted_count, undefined_count): (usize, usize),
+        sorted_count: usize,
+        undefined_count: usize,
         length: usize,
     ) -> Result<(), JsError> {
         for (index, value) in values.iter().enumerate() {
