@@ -153,7 +153,6 @@ impl LoopBody {
     }
 }
 
-
 /// Plans or polls the body of `site`'s loop (its state is `Idle` or `Compiling` and due).
 /// An execution-only build (no `jit`) plans no run-time body: a loop runs the image's body
 /// where one published, and the interpreter otherwise.

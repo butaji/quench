@@ -32,27 +32,11 @@ pub(super) enum SymOp {
     Cmp(NumberRelation),
 }
 
-/// Pass 1's start values: every register as its own start value.
-fn identity(registers: usize) -> Vec<Sym> {
+/// Every register as its own start value (`Affine(register, 0)`).
+pub(super) fn identity(registers: usize) -> Vec<Sym> {
     (0..registers as u16)
         .map(|register| Sym::Affine(register, 0))
         .collect()
-}
-
-/// Pass 1 of `Shape::of`: every register as its own start value, which finds the inductions
-/// the body's `passes` (each from its start index) make.
-pub(super) fn inductions_of(
-    passes: [(&[WideInstruction], usize); 2],
-    constants: &[Value],
-    written: &[bool],
-) -> Option<Vec<bool>> {
-    let all = vec![true; written.len()];
-    let mut first = Graph::new(constants, &all, written);
-    let mut file = identity(written.len());
-    for (body, start) in passes {
-        first.pass(body, start, &mut file)?;
-    }
-    Some(inductions_found(&file, written))
 }
 
 /// Pass 2's start values: a register the body writes and no induction holds starts as a
@@ -67,21 +51,6 @@ pub(super) fn recurrence_starts(written: &[bool], induction: &[bool]) -> Vec<Sym
             } else {
                 sym
             }
-        })
-        .collect()
-}
-
-/// Which registers pass 1 found inductions: written, and their value at the end is the register
-/// itself plus a step (`i += 1`, `i -= h`).
-fn inductions_found(file: &[Sym], written: &[bool]) -> Vec<bool> {
-    (0..file.len())
-        .map(|register| {
-            written[register]
-                && match file[register] {
-                    Sym::Affine(r, step) => usize::from(r) == register && step != 0,
-                    Sym::Strided(r, _, _) => usize::from(r) == register,
-                    _ => false,
-                }
         })
         .collect()
 }

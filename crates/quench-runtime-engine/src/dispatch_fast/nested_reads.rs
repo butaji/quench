@@ -281,19 +281,9 @@ pub(super) unsafe fn requicken_nested(
     let Some(first) = (unsafe { lane_nested_hinted_first(cx, r, i, site) }) else {
         return;
     };
-    let machine = unsafe { vm(cx) };
-    let entry = machine.field_cache_entry(cache);
-    let hint = i.field_hint();
-    let Some(record) = machine.heap_reads().record_object_value(first) else {
+    let Some((second_layout, slot)) = nested_hinted_hop(cx, i, cache, first) else {
         return;
     };
-    if hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER
-        || entry.holder != quench_runtime::vm::NO_FIELD_HOLDER
-        || entry.receiver != record.exact_shape()
-    {
-        return;
-    }
-    let second_layout = record.layout_id();
     let Some(handler) = (unsafe { formed_nested_handler(cx, r, ip, site.base, second_layout) })
     else {
         return;
@@ -301,8 +291,29 @@ pub(super) unsafe fn requicken_nested(
     // The formed row reads its second hop and base from the record (`nested_mode`), not from the site
     // and the cache: the hops' guards are the check, so a stale word only misses.
     // SAFETY: as `requicken`; an unfused field record's `mode` is zero and no fusion names it.
-    unsafe { (*ip.cast_mut()).mode = nested_mode(second_layout, entry.slot, site.base) };
+    unsafe { (*ip.cast_mut()).mode = nested_mode(second_layout, slot, site.base) };
     requicken(ip, handler);
+}
+
+/// The second hop's layout and the slot of the field cache entry `cache`, where the record `i` hints a
+/// receiver the entry holds the shape of, and `first` is that receiver's object (`requicken_nested`).
+fn nested_hinted_hop(
+    cx: *mut LaneContext,
+    i: &LaneInstruction,
+    cache: u16,
+    first: Value,
+) -> Option<(u32, u16)> {
+    let machine = unsafe { vm(cx) };
+    let entry = machine.field_cache_entry(cache);
+    let hint = i.field_hint();
+    let record = machine.heap_reads().record_object_value(first)?;
+    if hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER
+        || entry.holder != quench_runtime::vm::NO_FIELD_HOLDER
+        || entry.receiver != record.exact_shape()
+    {
+        return None;
+    }
+    Some((record.layout_id(), entry.slot))
 }
 
 /// The formed row of the nested read at `ip`, whose base is `base` and whose intermediate object has

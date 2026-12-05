@@ -263,13 +263,6 @@ pub(super) fn step_beside_activations_in_lane(
     let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
     let body = code.function(function as usize);
     let instruction = body.widened(body.code[pc]);
-    // A record that returns its result completes its activation, which the general path does
-    // (`general_step_in_lane`); no record follows it in the function.
-    if !instruction.op().steps_with_result()
-        || instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0
-    {
-        return Resumed::Exit(exit(ip));
-    }
     let r = match beside_call_out(cx, r, ip, (function, pc), instruction) {
         Ok(r) => r,
         Err(next) => return Resumed::Exit(next),
@@ -294,6 +287,13 @@ fn beside_call_out(
     (function, pc): (u32, usize),
     instruction: WideInstruction,
 ) -> Result<Registers, Ip> {
+    // A record that returns its result completes its activation, which the general path does
+    // (`general_step_in_lane`); no record follows it in the function.
+    if !instruction.op().steps_with_result()
+        || instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0
+    {
+        return Err(exit(ip));
+    }
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let (operation, result) = quench_runtime::staged::Operation::<(), ()>::decode(

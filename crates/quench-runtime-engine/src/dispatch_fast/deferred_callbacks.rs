@@ -51,13 +51,7 @@ impl Vm {
         registers: *mut Value,
     ) -> Result<Value, JsError> {
         run.point_lane_at_run(cx);
-        self.lane_stack.native_boundary = Some(NativeBoundary {
-            activation: lower,
-            pending: run.saved.pending,
-            executing: run.saved.executing,
-            deferred,
-            natives: self.realm.promise.active_native.len(),
-        });
+        self.open_callback_boundary(&run, deferred, lower);
         // A callback of a native an earlier callback's frames run nests its own boundary.
         let outer_boundary_frames = self.lane_stack.boundary_frames.take();
         // A native the callback calls defers in its own turn, with its own window.
@@ -69,13 +63,7 @@ impl Vm {
         let boundary_frames =
             std::mem::replace(&mut self.lane_stack.boundary_frames, outer_boundary_frames);
         if let (Some(value), None) = (returned, boundary_frames) {
-            // Completed in the lane above its caller's activations: the call stays deferred.
-            self.lane_stack.native_boundary = None;
-            run.restore_callers(cx);
-            self.lane_deferred = Some(deferred);
-            self.running_window = window;
-            self.end_callback_run(run, registers);
-            return Ok(value);
+            return Ok(self.stay_deferred_in_lane(cx, run, deferred, window, registers, value));
         }
         self.finish_deferred_callback(
             cx,
@@ -86,6 +74,42 @@ impl Vm {
             boundary_frames,
             outer_boundary_frames,
         )
+    }
+
+    /// Opens the native boundary a deferred callback's run returns across: the activation floor `lower`, the
+    /// callback's saved pending calls and executing program, and the natives its promise jobs track now.
+    fn open_callback_boundary(
+        &mut self,
+        run: &CallbackRun,
+        deferred: DeferredLaneCall,
+        lower: usize,
+    ) {
+        self.lane_stack.native_boundary = Some(NativeBoundary {
+            activation: lower,
+            pending: run.saved.pending,
+            executing: run.saved.executing,
+            deferred,
+            natives: self.realm.promise.active_native.len(),
+        });
+    }
+
+    /// Ends a deferred callback that completed in the lane above its caller's activations: its boundary closes,
+    /// its callers are restored, and the call stays deferred with the window it had.
+    fn stay_deferred_in_lane(
+        &mut self,
+        cx: *mut LaneContext,
+        run: CallbackRun,
+        deferred: DeferredLaneCall,
+        window: Option<quench_runtime::vm::engine_types::WindowScope>,
+        registers: *mut Value,
+        value: Value,
+    ) -> Value {
+        self.lane_stack.native_boundary = None;
+        run.restore_callers(cx);
+        self.lane_deferred = Some(deferred);
+        self.running_window = window;
+        self.end_callback_run(run, registers);
+        value
     }
 
     /// The frame a deferred callback's exit records, and the boundary's frames it made (`boundary_frames`), which

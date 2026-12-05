@@ -9,10 +9,9 @@ use super::*;
 use crate::ext_traits::*;
 
 /// Ends the innermost activation, a window whose function has no handler for the exception in
-/// `Vm::lane_raised` at `record`, and goes on from where it settled: the record its caller
-/// unwinds from, or the exit of a job's run. `None`, before any effect, where the activation is
-/// no window, owns open loops (whose iterators a frame's unwinding closes) or runs beside a
-/// native's deferred call.
+/// `Vm::lane_raised` at `record`, and goes on from where it settled: the record its caller unwinds
+/// from, or a job's exit. `None`, before any effect, where the activation is no window, owns
+/// open loops (closed by a frame's unwinding) or runs beside a native's deferred call.
 pub(crate) fn settle_raised_window(cx: *mut LaneContext, record: Ip) -> Option<Ip> {
     let vm = unsafe { vm(cx) };
     if vm.lane_deferred.is_some() || vm.lane_stack.native_boundary.is_some() {

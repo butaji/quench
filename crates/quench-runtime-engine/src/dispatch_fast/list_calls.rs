@@ -63,7 +63,8 @@ pub(crate) fn list_activation_in_lane(
     let vm = unsafe { vm(cx) };
     let length = listed.unwrap_or(0);
     if forwards_list(vm, callee) {
-        return forwarded_list_activation_in_lane(cx, r, ip, i, callee, receiver, list, length);
+        let elements = listed_arguments(vm, list, length);
+        return forwarded_list_activation_in_lane(cx, r, ip, i, callee, receiver, elements);
     }
     // The site's memo slot links the callee's target (`forwarded_target_in_lane`).
     let mut resolved = None;
@@ -100,9 +101,7 @@ fn listed_arguments(
         })
 }
 
-/// `list_activation_in_lane` of a callee that forwards the list (`forwards_list`): the function the
-/// forwarded call names, activated with the list's elements (`Vm::forwarded_call`), or its frame.
-#[allow(clippy::too_many_arguments)]
+/// `list_activation_in_lane` of a list-forwarding callee (`forwards_list`) over its `elements`.
 fn forwarded_list_activation_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -110,21 +109,17 @@ fn forwarded_list_activation_in_lane(
     i: &LaneInstruction,
     callee: Value,
     receiver: Value,
-    list: Value,
-    length: usize,
+    elements: smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>,
 ) -> Option<Result<(Registers, Ip), Ip>> {
+    use super::function::Forwarded;
     let vm = unsafe { vm(cx) };
-    let elements = listed_arguments(vm, list, length);
-    let Some(super::function::Forwarded {
+    let Forwarded {
         callee: target,
         receiver,
         args,
         kind,
         ..
-    }) = vm.forwarded_call(callee, receiver, elements)
-    else {
-        return None;
-    };
+    } = vm.forwarded_call(callee, receiver, elements)?;
     let args = args.as_slice();
     if !matches!(kind, Some(FunctionKind::User(..))) {
         return None;

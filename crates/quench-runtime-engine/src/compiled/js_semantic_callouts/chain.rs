@@ -173,6 +173,7 @@ fn cached_step(
 ///
 /// # Safety
 /// `arguments` is a live `NativeJsOperands` of this compiler build, or null.
+#[cfg_attr(not(feature = "profile-native-ops"), allow(unused_variables))]
 unsafe fn semantic_instruction(
     site: &Site<'_>,
     operation: Option<&StaticJsOperation>,

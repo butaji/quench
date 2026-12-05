@@ -5,7 +5,7 @@ use super::super::*;
 use crate::ext_traits::*;
 use graph::Graph;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
-use symbolic::{Sym, SymOp, flipped, inductions_of, recurrence_starts};
+use symbolic::{Sym, SymOp, flipped, identity, recurrence_starts};
 
 /// Most operations a kernel keeps (columns of scratch).
 const MAX_NODES: usize = 96;
@@ -222,6 +222,21 @@ fn writes_local(instruction: WideInstruction) -> bool {
         && instruction.numeric_local_target().is_some()
 }
 
+/// Which registers pass 1 found inductions: written, and their value at the end is the register
+/// itself plus a step (`i += 1`, `i -= h`).
+fn inductions_found(file: &[Sym], written: &[bool]) -> Vec<bool> {
+    (0..file.len())
+        .map(|register| {
+            written[register]
+                && match file[register] {
+                    Sym::Affine(r, step) => usize::from(r) == register && step != 0,
+                    Sym::Strided(r, _, _) => usize::from(r) == register,
+                    _ => false,
+                }
+        })
+        .collect()
+}
+
 impl Shape {
     /// The shape of the loop whose backward jump at `backedge` goes to `header`, if it has a
     /// kernel: `header..test` recomputes values before the test, `test` leaves the loop to
@@ -244,7 +259,14 @@ impl Shape {
         }
         let relation = NumberRelation::from_operator(jump.binary_operator_field())?;
         let written = written(&decoded[header..backedge], registers)?;
-        let induction = inductions_of([(pre, header), (body, test + 1)], constants, &written)?;
+        // Pass 1: every register as its own start value finds the inductions.
+        let all = vec![true; registers];
+        let mut first = Graph::new(constants, &all, &written);
+        let mut file = identity(registers);
+        first.pass(pre, header, &mut file)?;
+        first.pass(body, test + 1, &mut file)?;
+        let induction = inductions_found(&file, &written);
+        // Pass 2: recurrences start as `Phi`.
         let mut file = recurrence_starts(&written, &induction);
         let mut graph = Graph::new(constants, &induction, &written);
         graph.pass(pre, header, &mut file)?;
