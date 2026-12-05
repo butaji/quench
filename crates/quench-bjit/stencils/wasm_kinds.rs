@@ -13,10 +13,6 @@
 //! and `wasm_layout.rs`, the build script (`build.rs`) includes this file and `wasm_families.rs`
 //! through `wasm_library.rs`, and the lib (`src/lib.rs`) includes all five.
 
-#[macro_use]
-#[path = "../../quench-runtime/src/staged/wasm_lists.rs"]
-mod wasm_lists;
-
 /// The kind callback: numbers the kinds of the table, counted from 0, so a kind added anywhere
 /// renumbers the kinds after it; the names that carry a code follow, since `build.rs` and the
 /// stitcher both read these constants. The families of each kind are the other callbacks' business.

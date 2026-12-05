@@ -29,6 +29,9 @@ mod projection;
 /// The regexp rows' codes and program record (`stencils/regexp_layout.rs`), which the stitcher reads.
 #[path = "../stencils/regexp_layout.rs"]
 pub mod regexp;
+#[macro_use]
+#[path = "../../quench-runtime/src/staged/wasm_lists.rs"]
+mod wasm_lists;
 #[path = "../stencils/wasm_families.rs"]
 mod wasm_families;
 #[path = "../stencils/wasm_kinds.rs"]

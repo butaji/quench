@@ -7,10 +7,6 @@
 use crate::wasm_kinds::row_kind_table;
 use crate::wasm_kinds::*;
 
-#[macro_use]
-#[path = "../../quench-runtime/src/staged/wasm_lists.rs"]
-mod wasm_lists;
-
 /// The runtime's const string equality (`quench_runtime::property_names::same_text`).
 #[path = "../../quench-runtime/src/const_text.rs"]
 mod const_text;

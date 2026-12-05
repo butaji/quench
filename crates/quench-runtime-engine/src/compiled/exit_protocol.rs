@@ -176,7 +176,6 @@ impl LoopRegion {
 
 pub(crate) use quench_runtime::vm::engine_types::Source;
 
-
 pub(crate) use quench_runtime::vm::engine_types::ExitSig;
 
 pub(crate) use quench_runtime::vm::engine_types::ExitSite;
@@ -185,10 +184,8 @@ pub(crate) use quench_runtime::vm::engine_types::ExitTable;
 
 pub(crate) use quench_runtime::vm::engine_types::{ExitFact, FactMissing};
 
-
 #[quench_macros::ext(ExitTableOps1)]
 impl ExitTable {
-
     /// The table of a b-jit body over `code`, its function's: a leave at each caller PC, its fact the
     /// instruction's there. Leaves inside an inlined callee have no site yet (TOD-2195 step 4b).
     pub(crate) fn of_code(code: &[quench_runtime::bytecode::WideInstruction]) -> Self {

@@ -96,6 +96,9 @@ mod wasm_entry;
 #[cfg(all(fixed_rows, target_arch = "aarch64", not(target_vendor = "apple")))]
 #[path = "wasm_entry_a64.rs"]
 mod wasm_entry;
+#[macro_use]
+#[path = "../../quench-runtime/src/staged/wasm_lists.rs"]
+mod wasm_lists;
 mod wasm_kinds;
 mod wasm_layout;
 #[cfg(not(any(stencil_family = "js", stencil_family = "regexp")))]

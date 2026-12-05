@@ -7,10 +7,6 @@ use crate::wasm_families::*;
 use crate::wasm_kinds::*;
 use crate::wasm_layout::*;
 
-#[macro_use]
-#[path = "../../quench-runtime/src/staged/wasm_lists.rs"]
-mod wasm_lists;
-
 /// The SIMD operators, from the list (`wasm_lists.rs`): each operator's tag as the enum `SimdTag`
 /// (the runtime's `SimdOperator` has the same order). The b-jit names its operators by these constants.
 macro_rules! simd_tag_enum {
