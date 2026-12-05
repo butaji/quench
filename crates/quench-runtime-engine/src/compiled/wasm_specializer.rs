@@ -119,12 +119,7 @@ fn optimizing_residual(
         .get(index)
         .and_then(Option::as_ref)
         .ok_or_else(|| format!("function {index} has no plan"))?;
-    let entry = analysis.build_entry(
-        isa,
-        index,
-        plan,
-        MemoryArguments::of(fixed_base, guarded),
-    );
+    let entry = analysis.build_entry(isa, index, plan, MemoryArguments::of(fixed_base, guarded));
     let body = body.ok_or_else(|| format!("function {index} does not build a body"))?;
     Ok(WasmResidual::Compiled(body, entry))
 }

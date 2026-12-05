@@ -59,10 +59,9 @@ pub(crate) fn region_calls(region: &LoopRegion) -> bool {
     })
 }
 
-/// Binds the capture view into the window's captures word: a region that stores a capture or
-/// `calls` reads the activation's own slots live, as a lane body does (`context_captures`);
-/// otherwise the dense copy, refilled in place in `captures`. The caller owns `captures` and keeps
-/// it alive, unchanged, until the run returns: the word points at its buffer.
+/// Binds the capture view into the window's captures word: a region that stores a capture or `calls` reads the activation's own slots live, as a lane body does
+/// (`context_captures`); otherwise the dense copy, refilled in place in `captures`. The caller owns `captures` and keeps it alive, unchanged, until the run returns:
+/// the word points at its buffer.
 ///
 /// # Safety
 /// `lane_context` is the running lane's context for `H`; `registers` is the live window the run
@@ -96,24 +95,37 @@ pub(crate) unsafe fn bind_captures(
             )
         };
     } else {
-        dense_captures(region, entry, captures);
         // SAFETY: as the caller promises; the caller keeps `captures` alive for the run.
-        unsafe {
-            super::dispatch_fast::set_frame_word(
-                registers,
-                quench_runtime::staged::frame::CONTEXT_BODY,
-                super::entry_cell::capture_word(captures.as_ptr(), captures.len(), false),
-            )
-        };
+        unsafe { bind_dense_captures(region, entry, registers, captures) };
     }
 }
 
-/// The lane activation's own registers, locals, body and field cache entries. Its locals are where a lane body's
-/// are (`dispatch_fast::body_locals` with `LocalsOf::Osr`): the VM frame may name the caller.
+/// Refills `captures` with the entry's dense copy and binds it as the window's captures word.
 ///
 /// # Safety
-/// `registers` is the activation's live register file; `lane_context` the running lane's
-/// context for `H`.
+/// `registers` is the live window the run executes in; the caller keeps `captures` alive,
+/// unchanged, until the run returns.
+unsafe fn bind_dense_captures(
+    region: &LoopRegion,
+    entry: &LoopEntry,
+    registers: *mut quench_runtime::value::Value,
+    captures: &mut Vec<quench_runtime::Value>,
+) {
+    dense_captures(region, entry, captures);
+    // SAFETY: as the caller promises.
+    unsafe {
+        super::dispatch_fast::set_frame_word(
+            registers,
+            quench_runtime::staged::frame::CONTEXT_BODY,
+            super::entry_cell::capture_word(captures.as_ptr(), captures.len(), false),
+        )
+    };
+}
+
+/// The lane activation's own registers, locals, body and field cache entries. Its locals are where a lane body's are (`dispatch_fast::body_locals` with `LocalsOf::Osr`): the VM frame may name the caller.
+///
+/// # Safety
+/// `registers` is the activation's live register file; `lane_context` the running lane's context for `H`.
 pub(crate) unsafe fn bind_frame(
     dispatch: &mut JsStepDispatch,
     residual: &Rc<ResidualProgram>,
@@ -147,13 +159,16 @@ pub(crate) unsafe fn bind_frame(
             dispatch.stores_specialized = usize::from(vm.specialized && residual.specialized);
         }
     }
-    // A dispatch with views read its bases as the activation was made, and nothing since moved them.
+    bind_program_caches(dispatch, vm, program, rebound);
+}
+
+/// The dispatch's object bases, as the activation was made, and the program's field cache entries, which its
+/// site rows read and a body it calls by its entry finds bound where the region lends it the lane frame's place
+/// (`region_lend`). A rebound dispatch's base refresh read them for this program already (`rebind_region`).
+fn bind_program_caches(dispatch: &mut JsStepDispatch, vm: &mut Vm, program: ProgramId, rebound: bool) {
     if dispatch.layout_seen == u64::MAX {
         dispatch.refresh_object_bases(vm);
     }
-    // The program's field cache entries, which its site rows read and a body it calls by its entry
-    // finds bound where the region lends it the lane frame's place (`region_lend`). A rebound
-    // dispatch's base refresh read them for this program already (`rebind_region`).
     if !rebound || dispatch.program_id != program {
         dispatch.field_entries = vm.program_field_entries(program).unwrap_or(0);
     }
@@ -212,10 +227,22 @@ pub(crate) unsafe fn enter(
     unsafe { super::dispatch_fast::region_payload_in_lane(lane_context, outer) };
     // SAFETY: as `reclaim_lent`.
     unsafe { reclaim_lent(dispatch, lend) };
+    finish_run(vm, dispatch, &mut context, &descriptor, returned)
+}
+
+/// Maps a region's `returned` run to its exit: a panic it raised resumes unwinding, and a leave with native frames on
+/// the lane stack is read in the innermost of them.
+fn finish_run(
+    vm: &Vm,
+    dispatch: &JsStepDispatch,
+    context: &mut CallContext,
+    descriptor: &super::entry_protocol::EntryDescriptor,
+    returned: quench_runtime::vm::engine_types::BodyReturn,
+) -> RegionRun {
     if let Some(Raised::Panic(panic)) = context.raised.take() {
         std::panic::resume_unwind(panic);
     }
-    let exit = super::entry_protocol::exit(&descriptor, returned, || dispatch.returned_pc);
+    let exit = super::entry_protocol::exit(descriptor, returned, || dispatch.returned_pc);
     // A leave with native frames on the lane stack is read in the innermost of them.
     RegionRun {
         exit,

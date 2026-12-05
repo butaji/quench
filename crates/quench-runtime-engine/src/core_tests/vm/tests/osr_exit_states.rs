@@ -24,8 +24,11 @@ const SHARED_OSR_RETURNS_INSIDE_A_LOOP_RESUME_THE_LANE_AT_THE_RETURN_SOURCE: &st
 fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
     // A loop that returns from inside its body runs natively and leaves at the `Return`,
     // which the lane runs with the state written back; leaving so never retires the loop.
-    let source = SHARED_OSR_RETURNS_INSIDE_A_LOOP_RESUME_THE_LANE_AT_THE_RETURN_SOURCE;
-    let program = Engine::specialize(source, "osr-loop-return.js").unwrap();
+    let program = Engine::specialize(
+        SHARED_OSR_RETURNS_INSIDE_A_LOOP_RESUME_THE_LANE_AT_THE_RETURN_SOURCE,
+        "osr-loop-return.js",
+    )
+    .unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted.clone()))
         .execute(&program)
@@ -33,30 +36,32 @@ fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
     assert_eq!(interpreted.borrow().as_slice(), ["-4498"]);
     let function_id = function_named(&program, "cmp");
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
-        compiled.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), ["-4498"], "{policy:?}");
-        if !crate::compiled::loop_tier_compiles(policy) {
-            continue;
-        }
-        let views = compiled
-            .programs
-            .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-            .expect("main program lane views");
-        let osr = views
-            .get(function_id)
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .expect("hot cmp lane view")
-            .osr_diagnostics();
-        // The lane path runs the loop natively once per call and completes at the Return;
-        // the old lowering re-entered at each loop continuation.
-        assert!(osr.native_region_runs > 0, "{policy:?}: {osr:?}");
-        assert_eq!(osr.exits, 0, "{policy:?}: {osr:?}");
+        assert_cmp_loop_runs_natively(&program, function_id, policy);
     }
+}
+
+/// Runs `cmp` compiled under `policy`, asserting its output and that its loop runs natively
+/// without leaving, wherever the policy compiles loops at all.
+fn assert_cmp_loop_runs_natively(
+    program: &quench_runtime::ResidualProgram,
+    function_id: usize,
+    policy: quench_runtime::MemoryPolicy,
+) {
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
+    compiled.set_memory_policy(policy);
+    compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    compiled.programs.enable_js_jit_diagnostics();
+    compiled.execute(program).unwrap();
+    assert_eq!(output.borrow().as_slice(), ["-4498"], "{policy:?}");
+    if !crate::compiled::loop_tier_compiles(policy) {
+        return;
+    }
+    let osr = main_osr(&compiled, function_id);
+    // The lane path runs the loop natively once per call and completes at the Return;
+    // the old lowering re-entered at each loop continuation.
+    assert!(osr.native_region_runs > 0, "{policy:?}: {osr:?}");
+    assert_eq!(osr.exits, 0, "{policy:?}: {osr:?}");
 }
 
 /// The program source of `shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw`.

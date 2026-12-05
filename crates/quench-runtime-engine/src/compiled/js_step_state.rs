@@ -167,61 +167,19 @@ impl JsStepDispatch {
     }
 }
 
-/// The head of `JsStepDispatch::idle`: every base word unbound.
-fn idle_head() -> JsStepHead {
+/// The head of `JsStepDispatch::idle`: every base word unbound, which is the zero word, except the
+/// words that name a fixed address or value.
+fn idle_head() -> JsStepHead<Value> {
+    // SAFETY: `JsStepHead` is `repr(C)` and holds only word-sized integers and raw pointers, for
+    // which the all-zero bit pattern is the unbound value.
+    let unbound: JsStepHead<Value> = unsafe { std::mem::zeroed() };
     JsStepHead {
-        loop_entry: 0,
-        array_record_base: 0,
-        collection_record_base: 0,
-        string_record_base: 0,
-        object_record_base: 0,
-        function_record_base: 0,
-        object_mark_blocks: 0,
-        object_mark_block_count: 0,
-        function_mark_blocks: 0,
-        function_mark_block_count: 0,
-        property_buffer: 0,
-        field_entries: 0,
-        native_locals: std::ptr::null_mut(),
-        local_count: 0,
-        epoch: 0,
-        method_cache_atoms: 0,
-        method_cache_atom_words: 0,
-        stores_specialized: 0,
-        store_watch: 0,
         empty_string: Value::DELETED.to_bits(),
         environment_storage: quench_runtime::tier_surface::absent_environment_storage(),
-        array_mark_blocks: 0,
-        array_mark_block_count: 0,
-        typed_view_directory: 0,
-        typed_view_pages: 0,
-        buffer_relocations: 0,
-        vm: 0,
-        residual: 0,
-        lane_context: 0,
-        returned_pc: 0,
-        lane_values_top: 0,
-        lane_values_end: 0,
-        lane_activations_top: 0,
-        lane_frames_end: 0,
-        object_cursor: 0,
-        empty_object_layout: 0,
-        empty_object_payload: 0,
-        empty_object_proto: 0,
-        array_cursor: 0,
-        empty_array_layout: 0,
-        empty_array_payload: 0,
-        empty_array_proto: 0,
-        ascii_unit_strings: 0,
         armed_array_proofs: quench_runtime::tier_surface::armed_proofs_address(),
         array_chain_index_free_address: quench_runtime::tier_surface::index_free_chain_link_address(
         ),
-        plain_depth: 0,
-        plain_depth_limit: 0,
-        body_table: 0,
-        activation_count: 0,
-        body_top: 0,
-        native_table: 0,
         pop_observed_header: pop_observed_header_in_lane as *const () as usize,
+        ..unbound
     }
 }

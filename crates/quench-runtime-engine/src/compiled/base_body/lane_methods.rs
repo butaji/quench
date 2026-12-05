@@ -90,9 +90,7 @@ fn base_lane_method(
         proven: None,
         summary: None,
         withdrawn: Default::default(),
-
     }
-}
 }
 
 /// `body`'s code placed as executable memory for `function` (dumped where native code is dumped), with its lane entry

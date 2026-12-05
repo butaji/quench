@@ -65,10 +65,17 @@ fn promoted_locals_preserve_order_and_survive_collection() {
 
 #[test]
 fn shape_roots_keep_symbols_and_active_accessors_alive() {
-    use super::super::{DEFAULT_PROPERTY_ATTRIBUTES, property_key::PropertyKey};
-
     let program = Engine::specialize("", "shape-roots.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
+    symbol_shape_roots_follow_their_objects(&mut vm, &program);
+    active_accessor_roots_follow_the_property(&mut vm, &program);
+}
+
+/// A symbol held only by the shape of two objects dies once both objects are released.
+fn symbol_shape_roots_follow_their_objects(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+) {
     let symbol = vm.heap.alloc_symbol(quench_runtime::heap::SymbolData::public(None));
     let symbol_weak = vm.heap.weak_handle(symbol).unwrap();
     let symbol_shape = vm.transition_property_shape(0, PropertyKey::symbol(symbol));
@@ -81,13 +88,20 @@ fn shape_roots_keep_symbols_and_active_accessors_alive() {
     let first_root = vm.heap.root(first);
     let second_root = vm.heap.root(second);
 
-    vm.collect_now(&program);
+    vm.collect_now(program);
     assert_eq!(vm.heap.weak_value(symbol_weak), Some(symbol));
     assert!(vm.heap.release_root(first_root));
     assert!(vm.heap.release_root(second_root));
-    vm.collect_now(&program);
+    vm.collect_now(program);
     assert!(vm.heap.weak_value(symbol_weak).is_none());
+}
 
+/// The getter of an accessor property stays alive while the property is active, and dies
+/// once the property is replaced by a data property.
+fn active_accessor_roots_follow_the_property(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+) {
     let atom = vm.intern_atom("field");
     let data_shape = vm.transition_shape(0, atom);
     let owner = vm
@@ -105,7 +119,7 @@ fn shape_roots_keep_symbols_and_active_accessors_alive() {
         },
     );
     let owner_root = vm.heap.root(owner);
-    vm.collect_now(&program);
+    vm.collect_now(program);
     assert_eq!(vm.heap.weak_value(getter_weak), Some(getter));
 
     vm.set_property_attributes(
@@ -113,7 +127,7 @@ fn shape_roots_keep_symbols_and_active_accessors_alive() {
         PropertyKey::string(atom),
         DEFAULT_PROPERTY_ATTRIBUTES,
     );
-    vm.collect_now(&program);
+    vm.collect_now(program);
     assert!(vm.heap.weak_value(getter_weak).is_none());
     assert!(vm.heap.release_root(owner_root));
 }
@@ -198,37 +212,30 @@ fn alloc_empty_environment(vm: &mut Vm) -> Value {
         .0
 }
 
+/// A method cache entry at `shape` calling function `function` of the main program, which
+/// closes over `environment`.
+fn user_method_cache(shape: u32, function: u32, environment: Value) -> MethodCache {
+    MethodCache {
+        shape,
+        atom: 0,
+        proto: quench_runtime::Value::NULL,
+        callee: quench_runtime::Value::NULL,
+        guard: super::super::EMPTY_METHOD_GUARD,
+        target: Some(CallTarget::User(
+            super::super::program_store::ProgramId::MAIN,
+            function,
+            environment,
+        )),
+    }
+}
+
 #[test]
 fn method_cache_gc_retains_live_and_rejects_reused_handles() {
     let mut vm = Vm::new(TestHost::default());
     let live = alloc_empty_environment(&mut vm);
     let dead = alloc_empty_environment(&mut vm);
-    vm.method_caches.push([
-        MethodCache {
-            shape: 1,
-            atom: 0,
-            proto: quench_runtime::Value::NULL,
-            callee: quench_runtime::Value::NULL,
-            guard: super::super::EMPTY_METHOD_GUARD,
-            target: Some(CallTarget::User(
-                super::super::program_store::ProgramId::MAIN,
-                1,
-                live,
-            )),
-        },
-        MethodCache {
-            shape: 2,
-            atom: 0,
-            proto: quench_runtime::Value::NULL,
-            callee: quench_runtime::Value::NULL,
-            guard: super::super::EMPTY_METHOD_GUARD,
-            target: Some(CallTarget::User(
-                super::super::program_store::ProgramId::MAIN,
-                2,
-                dead,
-            )),
-        },
-    ]);
+    vm.method_caches
+        .push([user_method_cache(1, 1, live), user_method_cache(2, 2, dead)]);
     vm.method_cache_sites.entry(0).or_default().push(0);
     vm.heap.collect([live]);
     vm.retain_live_method_caches();

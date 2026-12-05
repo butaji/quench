@@ -108,7 +108,15 @@ const STRICT_EQUALITY_SOURCE: &str = r#"
       for (let n = 0; n < 20000; n++) { const r = sc_assq(keys[n % 45 < 40 ? n % 45 : 0] , al); if (r !== false) t += r.cdr; else t -= 1; }
       globalThis.answer = total + t;
     "#;
-    let run = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED);
+
+#[test]
+fn lane_strict_equality_decides_like_the_interpreter() {
+    // A lane body decides `===` and `!==` of any pair natively: NaN, signed zeros, an
+    // integer against its double, distinct strings and BigInts of equal contents, objects,
+    // symbols and mixed kinds compare as the interpreter compares them, and a loop that
+    // compares a non-Number keeps no Number proof of it past the comparison. Its body,
+    // entered at the loop header, returns its own value: the record it completed at ran.
+    let run = assert_tier_agrees(STRICT_EQUALITY_SOURCE, Tier::Full, Expect::ENGAGED);
     // Node's answer for the same program.
     assert_eq!(run.outcome.answer_number(), Some(4307110.0));
 }

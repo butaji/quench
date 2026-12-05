@@ -109,18 +109,9 @@ fn native_construction_reentry_scopes_results_and_retains_thrown_identity() {
 
 #[test]
 fn native_backed_ordinary_constructors_preserve_completion_and_new_target() {
-    let (mut runtime, _program, _host) =
-        initialized("var payload = {}; var Target = function() {};");
+    let (mut runtime, constructor, target) = ordinary_constructor_fixture();
     let global = runtime.global_root().unwrap();
     let payload = property(&mut runtime, global, "payload");
-    let target = property(&mut runtime, global, "Target");
-    let constructor = runtime.host_constructor(ECHO).unwrap();
-    let prototype = property(&mut runtime, constructor, "prototype");
-    let linked_constructor = property(&mut runtime, prototype, "constructor");
-    assert_eq!(
-        runtime.rooted_value(linked_constructor),
-        runtime.rooted_value(constructor)
-    );
     let callback = runtime.host_function(CONSTRUCT).unwrap();
     let receiver = runtime.root(Value::UNDEFINED);
     let number = runtime.root(Value::number(42.0));
@@ -152,6 +143,15 @@ fn native_backed_ordinary_constructors_preserve_completion_and_new_target() {
         runtime.rooted_value(target_prototype)
     );
 
+}
+
+#[test]
+fn native_backed_ordinary_constructors_keep_private_construct_after_public_prototype_write() {
+    let (mut runtime, _constructor, target) = ordinary_constructor_fixture();
+    let callback = runtime.host_function(CONSTRUCT).unwrap();
+    let receiver = runtime.root(Value::UNDEFINED);
+    let number = runtime.root(Value::number(42.0));
+    let target_prototype = property(&mut runtime, target, "prototype");
     // Adding a public prototype does not change the private [[Construct]] fact.
     let ordinary = runtime.host_function(ECHO).unwrap();
     let key = runtime.string_rooted("prototype");
@@ -165,6 +165,22 @@ fn native_backed_ordinary_constructors_preserve_completion_and_new_target() {
             .call_rooted(callback, receiver, &[ordinary, ordinary, number])
             .is_err()
     );
+}
+
+/// Initializes `Target` and checks that the native ECHO constructor links its `prototype.constructor`.
+fn ordinary_constructor_fixture() -> (Runtime<TestHost>, RootId, RootId) {
+    let (mut runtime, _program, _host) =
+        initialized("var payload = {}; var Target = function() {};");
+    let global = runtime.global_root().unwrap();
+    let target = property(&mut runtime, global, "Target");
+    let constructor = runtime.host_constructor(ECHO).unwrap();
+    let prototype = property(&mut runtime, constructor, "prototype");
+    let linked_constructor = property(&mut runtime, prototype, "constructor");
+    assert_eq!(
+        runtime.rooted_value(linked_constructor),
+        runtime.rooted_value(constructor)
+    );
+    (runtime, constructor, target)
 }
 
 pub(super) fn escaped(

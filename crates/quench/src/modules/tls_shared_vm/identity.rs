@@ -129,29 +129,7 @@ pub(crate) fn check_server_identity(
     let dns_array = context.array_rooted(&[])?;
     let ip_array = context.array_rooted(&[])?;
     if context.truthy_rooted(alt)? {
-        let includes = get(context, alt, "includes")?;
-        let quote = context.string_rooted("\"");
-        let quoted = context.call_rooted(includes, alt, &[quote])?;
-        let names = if context.truthy_rooted(quoted)? {
-            let text = context.to_string(alt)?;
-            let names = alt_names(context, &text)?;
-            let names = names
-                .iter()
-                .map(|name| context.string_rooted(name))
-                .collect::<Vec<_>>();
-            context.array_rooted(&names)?
-        } else {
-            let split = get(context, alt, "split")?;
-            let separator = context.string_rooted(", ");
-            context.call_rooted(split, alt, &[separator])?
-        };
-        let for_each = get(context, names, "forEach")?;
-        let data = context.array_rooted(&[dns_array, ip_array])?;
-        let collect = context.host_function_with_data(
-            crate::host::shared_vm::operation!("tlsCollectAltName"),
-            data,
-        )?;
-        context.call_rooted(for_each, names, &[collect])?;
+        collect_alt_names(context, alt, dns_array, ip_array)?;
     }
     let api = super::facade::install(context)?;
     let net = get(context, api, "identityNet")?;
@@ -160,101 +138,174 @@ pub(crate) fn check_server_identity(
     let hostname_is_ip = context.call_rooted(is_ip_fn, net, &[hostname_value])?;
     let ascii_is_ip = context.call_rooted(is_ip_fn, net, &[ascii_root])?;
     if !context.truthy_rooted(hostname_is_ip)? && context.truthy_rooted(ascii_is_ip)? {
-        let reason = "Host is a non-canonical IP address";
-        let error = plain_coded(
+        return name_mismatch_error(
             context,
-            Plain::Error,
-            crate::modules::codes::TLS_CERT_ALTNAME_INVALID,
-            &format!("Hostname/IP does not match certificate's altnames: {reason}"),
-        )?;
-        let reason = context.string_rooted(reason);
-        define(context, error, "reason", reason)?;
-        let hostname = context.string_rooted(hostname);
-        define(context, error, "host", hostname)?;
-        define(context, error, "cert", cert)?;
-        return Ok(error);
+            hostname,
+            cert,
+            "Host is a non-canonical IP address",
+        );
     }
     let reason = if context.truthy_rooted(hostname_is_ip)? {
-        let canonical = hostname
-            .parse::<IpAddr>()
-            .map(|ip| ip.to_string())
-            .unwrap_or_default();
-        let canonical = context.string_rooted(&canonical);
-        let includes = get(context, ip_array, "includes")?;
-        let valid = context.call_rooted(includes, ip_array, &[canonical])?;
-        if context.truthy_rooted(valid)? {
-            return Ok(context.undefined());
-        }
-        let join = get(context, ip_array, "join")?;
-        let separator = context.string_rooted(", ");
-        let ips = context.call_rooted(join, ip_array, &[separator])?;
-        format!(
-            "IP: {hostname} is not in the cert's list: {}",
-            context.to_string(ips)?
-        )
+        ip_name_mismatch(context, hostname, ip_array)?
     } else {
-        let length = get(context, dns_array, "length")?;
-        let has_dns = context.truthy_rooted(length)?;
-        let cn = if has_dns
-            || context
-                .rooted_value(subject)
-                .is_some_and(|value| value.is_null() || value.is_undefined())
-        {
-            context.undefined()
-        } else {
-            get(context, subject, "CN")?
-        };
-        if has_dns || context.truthy_rooted(cn)? {
-            let host = pattern_text(context, ascii_root)?;
-            let host = context.string_rooted(&host);
-            let data = context.array_rooted(&[host])?;
-            let matcher = context.host_function_with_data(
-                crate::host::shared_vm::operation!("tlsMatchName"),
-                data,
-            )?;
-            if has_dns {
-                let some = get(context, dns_array, "some")?;
-                let valid = context.call_rooted(some, dns_array, &[matcher])?;
-                if context.truthy_rooted(valid)? {
-                    return Ok(context.undefined());
-                }
-                format!(
-                    "Host: {hostname}. is not in the cert's altnames: {}",
-                    context.to_string(alt)?
-                )
-            } else {
-                let cn = get(context, subject, "CN")?;
-                let valid = if context.is_array_rooted(cn)? {
-                    let some = get(context, cn, "some")?;
-                    context.call_rooted(some, cn, &[matcher])?
-                } else if context.truthy_rooted(cn)? {
-                    let undefined = context.undefined();
-                    context.call_rooted(matcher, undefined, &[cn])?
-                } else {
-                    context.boolean(false)
-                };
-                if context.truthy_rooted(valid)? {
-                    return Ok(context.undefined());
-                }
-                format!(
-                    "Host: {hostname}. is not cert's CN: {}",
-                    context.to_string(cn)?
-                )
-            }
-        } else {
-            "Cert does not contain a DNS name".to_owned()
-        }
+        dns_name_mismatch(context, hostname, subject, alt, dns_array, ascii_root)?
     };
+    match reason {
+        Some(reason) => name_mismatch_error(context, hostname, cert, &reason),
+        None => Ok(context.undefined()),
+    }
+}
+
+/// Adds the `subjectaltname` entries to the DNS and IP name arrays.
+fn collect_alt_names(
+    context: &mut NativeContext<'_>,
+    alt: RootId,
+    dns_array: RootId,
+    ip_array: RootId,
+) -> Result<(), RootedError> {
+    let includes = get(context, alt, "includes")?;
+    let quote = context.string_rooted("\"");
+    let quoted = context.call_rooted(includes, alt, &[quote])?;
+    let names = if context.truthy_rooted(quoted)? {
+        let text = context.to_string(alt)?;
+        let names = alt_names(context, &text)?;
+        let names = names
+            .iter()
+            .map(|name| context.string_rooted(name))
+            .collect::<Vec<_>>();
+        context.array_rooted(&names)?
+    } else {
+        let split = get(context, alt, "split")?;
+        let separator = context.string_rooted(", ");
+        context.call_rooted(split, alt, &[separator])?
+    };
+    let for_each = get(context, names, "forEach")?;
+    let data = context.array_rooted(&[dns_array, ip_array])?;
+    let collect = context.host_function_with_data(
+        crate::host::shared_vm::operation!("tlsCollectAltName"),
+        data,
+    )?;
+    context.call_rooted(for_each, names, &[collect])?;
+    Ok(())
+}
+
+/// The reason an IP host is not listed in the certificate, or `None` when it is.
+fn ip_name_mismatch(
+    context: &mut NativeContext<'_>,
+    hostname: &str,
+    ip_array: RootId,
+) -> Result<Option<String>, RootedError> {
+    let canonical = hostname
+        .parse::<IpAddr>()
+        .map(|ip| ip.to_string())
+        .unwrap_or_default();
+    let canonical = context.string_rooted(&canonical);
+    let includes = get(context, ip_array, "includes")?;
+    let valid = context.call_rooted(includes, ip_array, &[canonical])?;
+    if context.truthy_rooted(valid)? {
+        return Ok(None);
+    }
+    let join = get(context, ip_array, "join")?;
+    let separator = context.string_rooted(", ");
+    let ips = context.call_rooted(join, ip_array, &[separator])?;
+    Ok(Some(format!(
+        "IP: {hostname} is not in the cert's list: {}",
+        context.to_string(ips)?
+    )))
+}
+
+/// The reason a DNS host is not authorized by the certificate, or `None` when it is.
+fn dns_name_mismatch(
+    context: &mut NativeContext<'_>,
+    hostname: &str,
+    subject: RootId,
+    alt: RootId,
+    dns_array: RootId,
+    ascii_root: RootId,
+) -> Result<Option<String>, RootedError> {
+    let length = get(context, dns_array, "length")?;
+    let has_dns = context.truthy_rooted(length)?;
+    let cn = if has_dns
+        || context
+            .rooted_value(subject)
+            .is_some_and(|value| value.is_null() || value.is_undefined())
+    {
+        context.undefined()
+    } else {
+        get(context, subject, "CN")?
+    };
+    if !has_dns && !context.truthy_rooted(cn)? {
+        return Ok(Some("Cert does not contain a DNS name".to_owned()));
+    }
+    let matcher = name_matcher(context, ascii_root)?;
+    if !has_dns {
+        return common_name_mismatch(context, hostname, subject, matcher);
+    }
+    let some = get(context, dns_array, "some")?;
+    let valid = context.call_rooted(some, dns_array, &[matcher])?;
+    if context.truthy_rooted(valid)? {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "Host: {hostname}. is not in the cert's altnames: {}",
+        context.to_string(alt)?
+    )))
+}
+
+/// The host-matching function the certificate's names are tested against: `ascii_root`'s pattern.
+fn name_matcher(
+    context: &mut NativeContext<'_>,
+    ascii_root: RootId,
+) -> Result<RootId, RootedError> {
+    let host = pattern_text(context, ascii_root)?;
+    let host = context.string_rooted(&host);
+    let data = context.array_rooted(&[host])?;
+    context.host_function_with_data(crate::host::shared_vm::operation!("tlsMatchName"), data)
+}
+
+/// The reason the subject common name does not match the host, or `None` when it does.
+fn common_name_mismatch(
+    context: &mut NativeContext<'_>,
+    hostname: &str,
+    subject: RootId,
+    matcher: RootId,
+) -> Result<Option<String>, RootedError> {
+    let cn = get(context, subject, "CN")?;
+    let valid = if context.is_array_rooted(cn)? {
+        let some = get(context, cn, "some")?;
+        context.call_rooted(some, cn, &[matcher])?
+    } else if context.truthy_rooted(cn)? {
+        let undefined = context.undefined();
+        context.call_rooted(matcher, undefined, &[cn])?
+    } else {
+        context.boolean(false)
+    };
+    if context.truthy_rooted(valid)? {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "Host: {hostname}. is not cert's CN: {}",
+        context.to_string(cn)?
+    )))
+}
+
+/// The `ERR_TLS_CERT_ALTNAME_INVALID` error for `hostname`, carrying the reason and certificate.
+fn name_mismatch_error(
+    context: &mut NativeContext<'_>,
+    hostname: &str,
+    cert: RootId,
+    reason: &str,
+) -> Result<RootId, RootedError> {
     let error = plain_coded(
         context,
         Plain::Error,
         crate::modules::codes::TLS_CERT_ALTNAME_INVALID,
         &format!("Hostname/IP does not match certificate's altnames: {reason}"),
     )?;
-    let reason = context.string_rooted(&reason);
+    let reason = context.string_rooted(reason);
     define(context, error, "reason", reason)?;
-    let hostname = context.string_rooted(hostname);
-    define(context, error, "host", hostname)?;
+    let host = context.string_rooted(hostname);
+    define(context, error, "host", host)?;
     define(context, error, "cert", cert)?;
     Ok(error)
 }

@@ -46,17 +46,7 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
     let function_id = function_named(&program, "expandWords");
     let expected = interpreted_alias_outputs(&program);
     let mut vm = compiled_alias_outputs(&program, &expected);
-    let native_runs = |vm: &Vm| {
-        vm.programs
-            .views_in_lane(super::super::program_store::ProgramId::MAIN)
-            .unwrap()
-            .get(function_id)
-            .and_then(super::super::program_store::derived_lane_view)
-            .unwrap()
-            .osr_diagnostics()
-            .native_region_runs
-    };
-    let before = native_runs(&vm);
+    let before = native_region_runs(&vm, function_id);
     assert!(
         before > 0,
         "array/numeric lifetime loop must execute a native body"
@@ -69,12 +59,24 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
         Value::number(expected.borrow().last().unwrap().parse().unwrap())
     );
     assert!(
-        native_runs(&vm) > before,
+        native_region_runs(&vm, function_id) > before,
         "native entry must recover after collection"
     );
     // Check native recovery before growth exits exhaust the unchanged tier budget,
     // then exercise that budget and its interpreter continuation without resetting it.
     assert_repeated_calls(&mut vm, &program, function, seed, result);
+}
+
+/// The native region runs recorded for the function `function_id` of the main program.
+fn native_region_runs(vm: &Vm, function_id: usize) -> u64 {
+    vm.programs
+        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .unwrap()
+        .get(function_id)
+        .and_then(super::super::program_store::derived_lane_view)
+        .unwrap()
+        .osr_diagnostics()
+        .native_region_runs
 }
 
 /// Runs the program in the interpreter and checks its recorded outputs.

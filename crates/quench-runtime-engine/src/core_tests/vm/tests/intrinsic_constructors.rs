@@ -97,41 +97,53 @@ fn aggregate_error_intrinsics_and_reason_roots_follow_the_active_realm() {
                 let global = vm.own_property(vm.realm.globals, atom).unwrap();
                 vm.switch_realm_global(global);
             }
-            let global = vm.realm.globals;
-            let error_prototype =
-                vm.realm.intrinsics.builtin_prototypes[&(global, Native::AggregateError)];
-            let array_prototype = vm.array_prototype_for_realm(global);
-            let promise_prototype =
-                vm.realm.intrinsics.builtin_prototypes[&(global, Native::Promise)];
-            for name in ["AggregateError", "Array", "Promise"] {
-                let atom = vm.intern_atom(name);
-                vm.set_property(global, atom, Value::NULL).unwrap();
-            }
-            vm.collect_now(&program);
-            assert!(vm.heap.is_live(promise_prototype));
-            let roots = vm.heap.root_count_for_test();
-            let reason = vm.object();
-            let reason_weak = vm.heap.weak_handle(reason).unwrap();
-            let error = vm.aggregate_error(&program, vec![reason]).unwrap();
-            assert!(vm.error_is_error(error));
-            assert_eq!(vm.object_data(error).unwrap().proto(), error_prototype);
-            let errors_atom = vm.intern_atom("errors");
-            let errors = vm.own_property(error, errors_atom).unwrap();
-            assert_eq!(vm.object_data(errors).unwrap().proto(), array_prototype);
-            let error_weak = vm.heap.weak_handle(error).unwrap();
-            let errors_weak = vm.heap.weak_handle(errors).unwrap();
-            let root = vm.heap.root(error);
-            vm.collect_now(&program);
-            assert!(vm.heap.weak_value(reason_weak).is_some());
-            assert!(vm.heap.weak_value(errors_weak).is_some());
-            vm.heap.release_root(root);
-            vm.collect_now(&program);
-            assert!(vm.heap.weak_value(reason_weak).is_none());
-            assert!(vm.heap.weak_value(errors_weak).is_none());
-            assert!(vm.heap.weak_value(error_weak).is_none());
-            assert_eq!(vm.heap.root_count_for_test(), roots);
+            assert_aggregate_error_roots(&mut vm, &program);
         }
     }
+}
+
+fn assert_aggregate_error_roots(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
+    let global = vm.realm.globals;
+    let error_prototype = vm.realm.intrinsics.builtin_prototypes[&(global, Native::AggregateError)];
+    let array_prototype = vm.array_prototype_for_realm(global);
+    let promise_prototype = vm.realm.intrinsics.builtin_prototypes[&(global, Native::Promise)];
+    for name in ["AggregateError", "Array", "Promise"] {
+        let atom = vm.intern_atom(name);
+        vm.set_property(global, atom, Value::NULL).unwrap();
+    }
+    vm.collect_now(program);
+    assert!(vm.heap.is_live(promise_prototype));
+    let roots = vm.heap.root_count_for_test();
+    let reason = vm.object();
+    let reason_weak = vm.heap.weak_handle(reason).unwrap();
+    let error = vm.aggregate_error(program, vec![reason]).unwrap();
+    let errors = assert_aggregate_error_shape(vm, error, error_prototype, array_prototype);
+    let error_weak = vm.heap.weak_handle(error).unwrap();
+    let errors_weak = vm.heap.weak_handle(errors).unwrap();
+    let root = vm.heap.root(error);
+    vm.collect_now(program);
+    assert!(vm.heap.weak_value(reason_weak).is_some());
+    assert!(vm.heap.weak_value(errors_weak).is_some());
+    vm.heap.release_root(root);
+    vm.collect_now(program);
+    assert!(vm.heap.weak_value(reason_weak).is_none());
+    assert!(vm.heap.weak_value(errors_weak).is_none());
+    assert!(vm.heap.weak_value(error_weak).is_none());
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+}
+
+fn assert_aggregate_error_shape(
+    vm: &mut Vm,
+    error: Value,
+    error_prototype: Value,
+    array_prototype: Value,
+) -> Value {
+    assert!(vm.error_is_error(error));
+    assert_eq!(vm.object_data(error).unwrap().proto(), error_prototype);
+    let errors_atom = vm.intern_atom("errors");
+    let errors = vm.own_property(error, errors_atom).unwrap();
+    assert_eq!(vm.object_data(errors).unwrap().proto(), array_prototype);
+    errors
 }
 
 #[test]
@@ -147,37 +159,41 @@ fn promise_constructor_intrinsics_survive_guest_binding_and_prototype_mutation()
         )
         .unwrap();
         vm.execute(&program).unwrap();
-        let invalid_atom = vm.intern_atom("invalid");
-        let invalid = vm.own_property(vm.realm.globals, invalid_atom).unwrap();
-        let foreign_atom = vm.intern_atom("foreign");
-        let foreign = vm.own_property(vm.realm.globals, foreign_atom).unwrap();
-        vm.switch_realm_global(foreign);
-        let constructor = vm.realm.intrinsics.promise_constructors[&foreign];
-        let weak = vm.heap.weak_handle(constructor).unwrap();
-        let prototype = vm.realm.intrinsics.builtin_prototypes[&(foreign, Native::Promise)];
-        let promise_atom = vm.intern_atom("Promise");
-        vm.set_property(foreign, promise_atom, Value::NULL).unwrap();
-        let constructor_atom = vm.intern_atom("constructor");
-        vm.set_property(prototype, constructor_atom, Value::NULL)
-            .unwrap();
-        vm.collect_now(&program);
-        assert_eq!(vm.heap.weak_value(weak), Some(constructor));
-        let source = vm.promise_object().unwrap();
-        vm.set_property(source, constructor_atom, Value::UNDEFINED)
-            .unwrap();
-        let roots = vm.heap.root_count_for_test();
-        let result = vm
-            .promise_then(&program, source, Value::UNDEFINED, Value::UNDEFINED)
-            .unwrap();
-        assert_eq!(vm.object_data(result).unwrap().proto(), prototype);
-        assert_eq!(vm.heap.root_count_for_test(), roots);
-        let value = vm.object();
-        assert!(
-            vm.promise_resolve_for_constructor(&program, invalid, value)
-                .is_err()
-        );
-        assert_eq!(vm.heap.root_count_for_test(), roots);
+        assert_promise_constructor_survives(&mut vm, &program);
     }
+}
+
+fn assert_promise_constructor_survives(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
+    let invalid_atom = vm.intern_atom("invalid");
+    let invalid = vm.own_property(vm.realm.globals, invalid_atom).unwrap();
+    let foreign_atom = vm.intern_atom("foreign");
+    let foreign = vm.own_property(vm.realm.globals, foreign_atom).unwrap();
+    vm.switch_realm_global(foreign);
+    let constructor = vm.realm.intrinsics.promise_constructors[&foreign];
+    let weak = vm.heap.weak_handle(constructor).unwrap();
+    let prototype = vm.realm.intrinsics.builtin_prototypes[&(foreign, Native::Promise)];
+    let promise_atom = vm.intern_atom("Promise");
+    vm.set_property(foreign, promise_atom, Value::NULL).unwrap();
+    let constructor_atom = vm.intern_atom("constructor");
+    vm.set_property(prototype, constructor_atom, Value::NULL)
+        .unwrap();
+    vm.collect_now(program);
+    assert_eq!(vm.heap.weak_value(weak), Some(constructor));
+    let source = vm.promise_object().unwrap();
+    vm.set_property(source, constructor_atom, Value::UNDEFINED)
+        .unwrap();
+    let roots = vm.heap.root_count_for_test();
+    let result = vm
+        .promise_then(program, source, Value::UNDEFINED, Value::UNDEFINED)
+        .unwrap();
+    assert_eq!(vm.object_data(result).unwrap().proto(), prototype);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    let value = vm.object();
+    assert!(
+        vm.promise_resolve_for_constructor(program, invalid, value)
+            .is_err()
+    );
+    assert_eq!(vm.heap.root_count_for_test(), roots);
 }
 
 #[test]

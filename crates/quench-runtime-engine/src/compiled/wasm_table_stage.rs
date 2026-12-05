@@ -11,9 +11,8 @@
 use super::wasm_call_stage::is_tail_call;
 use super::wasm_stage::infallible;
 use super::{
-    Analysis, BODY_CALL_CONV, CONTEXT_CALL_REFERENCE, CONTEXT_CALL_REFERENCE_DIAGNOSTIC,
-    CONTEXT_INSTANCE, CONTEXT_TABLE_WORDS, CallContext, Emitter, Kind, Slot, Vm,
-    internal_signature, invariant,
+    Analysis, CONTEXT_CALL_REFERENCE, CONTEXT_CALL_REFERENCE_DIAGNOSTIC, CONTEXT_TABLE_WORDS,
+    CallContext, Emitter, Kind, Slot, Vm, invariant,
 };
 #[allow(unused_imports)]
 use crate::ext_traits::*;
@@ -27,6 +26,8 @@ use quench_runtime::wasm::CanonicalSignature;
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
 
+mod body;
+mod native;
 /// The table an indirect target is being emitted for: the address of its published words, its
 /// binding and the type the call expects.
 mod spill;
@@ -246,46 +247,28 @@ impl Emitter<'_, '_> {
         else {
             unreachable!("planned indirect calls retain their table binding");
         };
-        let signature = self
-            .analysis
-            .type_signature(signature_index)
-            .expect("planned")
-            .clone();
-        let expected = self
-            .analysis
-            .type_canonical(signature_index)
-            .expect("planned");
+        let (signature, expected) = self.planned_signature(signature_index);
         // The native fast path of a tail call is a `return_call_indirect`, when results agree.
         let native_tail =
             is_tail_call(instruction) && signature.results.first().copied() == self.plan.result;
         let row = self.read(instruction.b(), Kind::I64);
         let words = self.table_words(table);
-        // The target checked in this block: its row and id, not loaded again.
-        let block = self.body.core.builder.current_block();
-        let checked = self.checked_row.take().filter(|checked| {
-            checked.block.is_some() && checked.block == block && checked.index == row
-        });
-        let builder = &mut self.body.core.builder;
-        // `done` takes the status and the result's bits: the native call hands both on in
-        // registers; only the cold paths spill the arguments and read the result from memory.
-        let (slow, done) = (builder.create_block(), builder.create_block());
-        builder.append_block_param(done, types::I64);
-        builder.append_block_param(done, types::I64);
+        let (slow, done) = self.call_exits();
         self.native_calls(
             words,
             row,
-            checked,
-            expected,
-            (instruction, &signature),
+            (instruction, &signature, expected),
             (slow, done),
             native_tail,
         );
-        self.body.core.builder.set_cold_block(slow);
-        self.enter(slow);
-        let (args, out) = self.spill_arguments(instruction, &signature);
-        let status = self.call_through_vm(pc, table, signature_index, row, (args, out));
-        let bits = self.result_bits(&signature, out);
-        self.goto(done, &[status, bits]);
+        self.call_reference_slow(
+            pc,
+            (table, signature_index),
+            row,
+            instruction,
+            &signature,
+            (slow, done),
+        );
         self.enter(done);
         let (status, bits) = (
             self.body.core.builder.block_params(done)[0],
@@ -296,260 +279,47 @@ impl Emitter<'_, '_> {
         self.return_if_tail(instruction);
     }
 
-    /// The native calls of the row: when it holds the `expected` id, a call of its function in
-    /// this instance (the running context's) or in another (the instance's record), each jumping
-    /// to `done` with its status; any other row, or a function without a body, leaves for `slow`.
-    /// With `native_tail`, the local call is a `return_call_indirect` that does not reach `done`.
-    fn native_calls(
-        &mut self,
-        words: ir::Value,
-        row: ir::Value,
-        checked: Option<CheckedRow>,
-        expected: CanonicalSignature,
-        (instruction, signature): (WideInstruction, &quench_runtime::WasmSignature),
-        (slow, done): (ir::Block, ir::Block),
-        native_tail: bool,
-    ) {
-        let context = self.body.core.context;
-        let flags = MemFlagsData::trusted();
-        let (address, id) = self.row_address(words, row, checked);
-        let wanted = self.constant(Width::I32, expected.word() as i64);
-        let same_signature = self.operate(Binary::Equal, Width::I32, id, wanted);
-        let builder = &mut self.body.core.builder;
-        let (resolve, local, foreign) = (
-            builder.create_block(),
-            builder.create_block(),
-            builder.create_block(),
-        );
-        self.branch_if(same_signature, (resolve, &[]), (slow, &[]));
-        self.enter(resolve);
-        // The row's body (one load): 0 is no compiled body, which takes the slow path.
-        let body = self.entry_target(
-            crate::compiled::slow_paths::EngineEntry::WasmTableBody,
-            flags,
-            address,
-            TableTarget::BODY,
-        );
-        let none = self.constant(Width::I64, 0);
-        let compiled = self.operate(Binary::NotEqual, Width::I64, body.word(), none);
-        let present = self.body.core.builder.create_block();
-        self.branch_if(compiled, (present, &[]), (slow, &[]));
-        self.enter(present);
-        let instance = self.load_word(Width::I64, flags, address, TableTarget::INSTANCE);
-        // At each use, like `table_words`: not a value living across the loop's calls.
-        let running = self.load_word(Width::I64, flags, context, CONTEXT_INSTANCE);
-        let mine = self.operate(Binary::Equal, Width::I64, instance, running);
-        self.branch_if(mine, (local, &[]), (foreign, &[]));
-        self.native_local_call(local, body, instruction, signature, done, native_tail);
-        self.native_foreign_call(
-            foreign,
-            instance,
-            address,
-            instruction,
+    /// The signature of the planned indirect call `index`, with its canonical id.
+    fn planned_signature(&self, index: u32) -> (quench_runtime::WasmSignature, CanonicalSignature) {
+        let signature = self
+            .analysis
+            .type_signature(index)
+            .expect("planned")
+            .clone();
+        (
             signature,
-            (slow, done),
-        );
+            self.analysis.type_canonical(index).expect("planned"),
+        )
     }
 
-    /// The row's address and signature word: the planned `checked` row, or the row `words` and
-    /// `row` name.
-    fn row_address(
+    /// The slow and done blocks of a reference call. `done` takes the status and the result's
+    /// bits: the native call hands both on in registers, and only the cold paths spill the
+    /// arguments and read the result from memory.
+    fn call_exits(&mut self) -> (ir::Block, ir::Block) {
+        let builder = &mut self.body.core.builder;
+        let (slow, done) = (builder.create_block(), builder.create_block());
+        builder.append_block_param(done, types::I64);
+        builder.append_block_param(done, types::I64);
+        (slow, done)
+    }
+
+    /// The slow path of a reference call: its arguments are spilled, the call goes through the VM,
+    /// and `done` takes the status and the result's bits.
+    fn call_reference_slow(
         &mut self,
-        words: ir::Value,
+        pc: usize,
+        (table, signature_index): (u32, u32),
         row: ir::Value,
-        checked: Option<CheckedRow>,
-    ) -> (ir::Value, ir::Value) {
-        let flags = MemFlagsData::trusted();
-        let (address, id) = match checked {
-            Some(checked) => (checked.address, checked.id),
-            None => {
-                let address = self.table_row(words, row);
-                (
-                    address,
-                    self.load_word(Width::I32, flags, address, TableTarget::SIGNATURE),
-                )
-            }
-        };
-        (address, id)
-    }
-
-    /// The call of a body in this instance: the row's compiled body, with its arguments read from
-    /// the call window (`native_tail`: a tail call).
-    fn native_local_call(
-        &mut self,
-        local: ir::Block,
-        body: quench_runtime::staged::machine::CallTarget<ir::Value>,
-        instruction: WideInstruction,
-        signature: &quench_runtime::WasmSignature,
-        done: ir::Block,
-        native_tail: bool,
-    ) {
-        self.enter(local);
-        let window = instruction.call_window();
-        let arguments: Vec<ir::Value> = signature
-            .params
-            .iter()
-            .enumerate()
-            .map(|(offset, ty)| {
-                self.read(window.base + offset as u16, Kind::of(*ty).expect("planned"))
-            })
-            .collect();
-        if native_tail {
-            let length = self.passed_length();
-            self.tail_body_values(body, signature, &arguments, (self.base, length));
-        } else {
-            let length = self.passed_length();
-            let (status, bits) =
-                self.call_body_values(body, signature, &arguments, (self.base, length));
-            self.goto(done, &[status, bits]);
-        }
-    }
-
-    /// The call of a row's entry in another instance, switched to through its foreign call.
-    fn native_foreign_call(
-        &mut self,
-        foreign: ir::Block,
-        instance: ir::Value,
-        address: ir::Value,
         instruction: WideInstruction,
         signature: &quench_runtime::WasmSignature,
         (slow, done): (ir::Block, ir::Block),
     ) {
-        self.body.core.builder.set_cold_block(foreign);
-        self.enter(foreign);
-        let flags = MemFlagsData::trusted();
-        let entry = self.load_word(Width::I32, flags, address, TableTarget::ENTRY);
-        let entry = self.convert(Conversion::ExtendI32Unsigned, entry);
-        let buffers = self.spill_arguments(instruction, signature);
-        let switched = self.body.core.builder.create_block();
-        self.body
-            .core
-            .builder
-            .append_block_param(switched, types::I64);
-        self.foreign_call(instance, entry, signature, buffers, (slow, switched));
-        self.body.core.builder.set_cold_block(switched);
-        self.enter(switched);
-        let status = self.body.core.builder.block_params(switched)[0];
-        let bits = self.result_bits(signature, buffers.1);
+        self.body.core.builder.set_cold_block(slow);
+        self.enter(slow);
+        let (args, out) = self.spill_arguments(instruction, signature);
+        let status = self.call_through_vm(pc, table, signature_index, row, (args, out));
+        let bits = self.result_bits(signature, out);
         self.goto(done, &[status, bits]);
-    }
-
-    /// The body at index `entry` of the code table at `table`; a function without one leaves
-    /// for `slow`.
-    pub(crate) fn entry_body(
-        &mut self,
-        table: ir::Value,
-        entry: ir::Value,
-        slow: ir::Block,
-    ) -> quench_runtime::staged::machine::CallTarget<ir::Value> {
-        let size = self.constant(Width::I64, size_of::<usize>() as i64);
-        let offset = self.operate(Binary::Multiply, Width::I64, entry, size);
-        let slot = self.operate(Binary::Add, Width::I64, table, offset);
-        let body = self.entry_target(
-            crate::compiled::slow_paths::EngineEntry::WasmTableBody,
-            MemFlagsData::trusted(),
-            slot,
-            0,
-        );
-        let none = self.constant(Width::I64, 0);
-        let compiled = self.operate(Binary::NotEqual, Width::I64, body.word(), none);
-        let enter = self.body.core.builder.create_block();
-        self.branch_if(compiled, (enter, &[]), (slow, &[]));
-        self.enter(enter);
-        body
-    }
-
-    /// The call of `body` with the arguments the call spilled and the memory arguments the
-    /// callee takes: its status, the result stored through `out`.
-    pub(crate) fn call_body(
-        &mut self,
-        body: quench_runtime::staged::machine::CallTarget<ir::Value>,
-        signature: &quench_runtime::WasmSignature,
-        (args, out): (ir::Value, ir::Value),
-        (base, length): (ir::Value, Option<ir::Value>),
-    ) -> ir::Value {
-        let values: Vec<ir::Value> = signature
-            .params
-            .iter()
-            .enumerate()
-            .map(|(offset, ty)| {
-                let raw = self.load_word_at(args, offset);
-                match Kind::of(*ty).expect("planned") {
-                    Kind::I32 => self.convert(Conversion::WrapI64, raw),
-                    Kind::I64 | Kind::Reference => raw,
-                }
-            })
-            .collect();
-        let (status, bits) = self.call_body_values(body, signature, &values, (base, length));
-        if !signature.results.is_empty() {
-            self.store_word(MemFlagsData::trusted(), bits, out, 0);
-        }
-        status
-    }
-
-    /// The call of `body` with `arguments`, each of its parameter's kind, and the memory
-    /// arguments the callee takes: its status and its result as a word of bits (0 for none).
-    fn call_body_values(
-        &mut self,
-        body: quench_runtime::staged::machine::CallTarget<ir::Value>,
-        signature: &quench_runtime::WasmSignature,
-        values: &[ir::Value],
-        (base, length): (ir::Value, Option<ir::Value>),
-    ) -> (ir::Value, ir::Value) {
-        let arguments = self.body_arguments(values, (base, length));
-        let callee = internal_signature(
-            self.memory,
-            &signature.params,
-            signature.results.first().copied(),
-            BODY_CALL_CONV,
-        );
-        let callee = self.body.core.builder.import_signature(callee);
-        let roots = self.root();
-        let results = self.call_signature(callee, body, &arguments);
-        self.unroot(roots);
-        let bits = match signature.results.first() {
-            Some(result) => match Kind::of(*result).expect("planned") {
-                Kind::I32 => self.convert(Conversion::ExtendI32Unsigned, results[1]),
-                Kind::I64 | Kind::Reference => results[1],
-            },
-            None => self.constant(Width::I64, 0),
-        };
-        (results[0], bits)
-    }
-
-    /// The arguments of a body: the context, the memory arguments it takes, then `values`.
-    fn body_arguments(
-        &self,
-        values: &[ir::Value],
-        (base, length): (ir::Value, Option<ir::Value>),
-    ) -> Vec<ir::Value> {
-        let mut arguments = vec![self.body.core.context];
-        if self.memory.base {
-            arguments.push(base);
-        }
-        arguments.extend(length);
-        arguments.extend_from_slice(values);
-        arguments
-    }
-
-    /// The native tail call of `body` with `values`: a `return_call_indirect` (no roots, as `tail_known`).
-    fn tail_body_values(
-        &mut self,
-        body: quench_runtime::staged::machine::CallTarget<ir::Value>,
-        signature: &quench_runtime::WasmSignature,
-        values: &[ir::Value],
-        (base, length): (ir::Value, Option<ir::Value>),
-    ) {
-        let arguments = self.body_arguments(values, (base, length));
-        let callee = internal_signature(
-            self.memory,
-            &signature.params,
-            signature.results.first().copied(),
-            BODY_CALL_CONV,
-        );
-        let callee = self.body.core.builder.import_signature(callee);
-        self.interrupt_safepoint();
-        self.tail_call_indirect(callee, body, &arguments);
     }
 }
 

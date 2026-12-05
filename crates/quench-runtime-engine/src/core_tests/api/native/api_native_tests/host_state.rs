@@ -87,19 +87,7 @@ fn host_initialization_scopes_objects_and_validates_exceptions_before_guest_exec
     let host = initializing_host(Rc::default());
     let mut runtime = Runtime::new(host.clone());
     let program = Engine::specialize("var reached = installed;", "host-initialization.js").unwrap();
-    for _ in 0..2 {
-        runtime.execute(&program).unwrap();
-        let global = runtime.global_root().unwrap();
-        let key = runtime.string_rooted("reached");
-        let result = runtime.get_property_rooted(global, key).unwrap();
-        let initialized = runtime.string_rooted("installed");
-        let object = runtime.get_property_rooted(global, initialized).unwrap();
-        runtime.collect(&program).unwrap();
-        assert_eq!(runtime.rooted_value(result), runtime.rooted_value(object));
-        for root in &host.state::<RefCell<InitializerState>>().borrow().scoped {
-            assert!(!runtime.root_is_live(*root));
-        }
-    }
+    assert_successful_initializations(&mut runtime, &host, &program);
     host.state::<RefCell<InitializerState>>().borrow_mut().mode = Initialization::Throw;
     let error = runtime.execute(&program).unwrap_err();
     let exception = runtime.root(error.thrown_value().unwrap());
@@ -129,6 +117,23 @@ fn host_initialization_scopes_objects_and_validates_exceptions_before_guest_exec
     let error = runtime.execute(&program).unwrap_err();
     assert!(error.thrown_value().is_none());
     assert_eq!(error.to_string(), "unrooted initializer exception");
+}
+
+/// Runs the initializer twice and checks each run's scoped handles are released after collection.
+fn assert_successful_initializations(runtime: &mut Runtime<TestHost>, host: &TestHost, program: &ResidualProgram) {
+for _ in 0..2 {
+    runtime.execute(program).unwrap();
+    let global = runtime.global_root().unwrap();
+    let key = runtime.string_rooted("reached");
+    let result = runtime.get_property_rooted(global, key).unwrap();
+    let initialized = runtime.string_rooted("installed");
+    let object = runtime.get_property_rooted(global, initialized).unwrap();
+    runtime.collect(program).unwrap();
+    assert_eq!(runtime.rooted_value(result), runtime.rooted_value(object));
+    for root in &host.state::<RefCell<InitializerState>>().borrow().scoped {
+        assert!(!runtime.root_is_live(*root));
+    }
+}
 }
 
 #[derive(Default)]
@@ -319,6 +324,8 @@ const ENTRY: &str = r#"
     "#;
 const BARREL: &str = "export { count, bump } from './dep.mjs';";
 
+type GraphEntries = Rc<RefCell<Vec<(String, String, quench_runtime::NativeJsProgram)>>>;
+
 #[test]
 fn native_module_graph_shares_cycles_live_bindings_await_and_namespace_identity() {
     for awaited in [false, true] {
@@ -331,55 +338,8 @@ fn native_module_graph_shares_cycles_live_bindings_await_and_namespace_identity(
             ("./barrel.mjs", BARREL),
             ("./dep.mjs", dependency.as_str()),
         ];
-        let mut compiler = quench_runtime::NativeJsCompiler::new(false);
-        let mut programs = sources
-            .iter()
-            .map(|(name, source)| {
-                let key = quench_runtime::NativeSourceKey::new(
-                    name,
-                    &["unspecialized", quench_runtime::STATIC_MODULE_GOAL, source],
-                )
-                .unwrap();
-                compiler.compile_source(&key).unwrap()
-            })
-            .collect::<Vec<_>>();
-        let entry = compiler.finish(programs.remove(0)).unwrap();
-        let entries = Rc::new(RefCell::new(
-            programs
-                .into_iter()
-                .zip(&sources[1..])
-                .map(|(program, (name, source))| {
-                    (
-                        name.to_string(),
-                        source.to_string(),
-                        quench_runtime::NativeJsProgram::compile_eager(program).unwrap(),
-                    )
-                })
-                .collect::<Vec<_>>(),
-        ));
-        let lookup = entries.clone();
-        let module_sources: Vec<_> = sources
-            .iter()
-            .map(|(name, source)| quench_runtime::ModuleSource::text(*name, *source))
-            .collect();
-        let host = TestHost::default()
-            .with_modules(move |name| {
-                Ok(module_sources
-                    .iter()
-                    .find(|module| module.name == name)
-                    .cloned())
-            })
-            .with_native_programs(move |name, parts| {
-                Ok(lookup
-                    .borrow()
-                    .iter()
-                    .find(|(candidate, source, _)| {
-                        candidate == name
-                            && parts
-                                == ["unspecialized", quench_runtime::STATIC_MODULE_GOAL, source.as_str()]
-                    })
-                    .map(|(_, _, native)| native.clone()))
-            });
+        let (entry, entries) = compile_graph_modules(&sources);
+        let host = graph_host(&sources, entries.clone());
         let native = quench_runtime::NativeJsProgram::compile_eager(entry.clone()).unwrap();
         let mut runtime = Runtime::new(host);
         runtime.set_execution_mode(quench_runtime::ExecutionMode::NativeOnly);
@@ -398,4 +358,61 @@ fn native_module_graph_shares_cycles_live_bindings_await_and_namespace_identity(
         assert_eq!(runtime.rooted_value(value).unwrap().as_number(), Some(42.0));
         assert_eq!(runtime.native_execution_rejections(), 0);
     }
+}
+
+/// Compiles the graph's modules under the unspecialized module goal; the first module is the entry.
+fn compile_graph_modules(sources: &[(&str, &str)]) -> (ResidualProgram, GraphEntries) {
+    let mut compiler = quench_runtime::NativeJsCompiler::new(false);
+    let mut programs = sources
+        .iter()
+        .map(|(name, source)| {
+            let key = quench_runtime::NativeSourceKey::new(
+                name,
+                &["unspecialized", quench_runtime::STATIC_MODULE_GOAL, source],
+            )
+            .unwrap();
+            compiler.compile_source(&key).unwrap()
+        })
+        .collect::<Vec<_>>();
+    let entry = compiler.finish(programs.remove(0)).unwrap();
+    let entries = Rc::new(RefCell::new(
+        programs
+            .into_iter()
+            .zip(&sources[1..])
+            .map(|(program, (name, source))| {
+                (
+                    name.to_string(),
+                    source.to_string(),
+                    quench_runtime::NativeJsProgram::compile_eager(program).unwrap(),
+                )
+            })
+            .collect::<Vec<_>>(),
+    ));
+    (entry, entries)
+}
+
+/// The host that resolves the graph's module sources and serves its compiled dependencies from `entries`.
+fn graph_host(sources: &[(&str, &str)], entries: GraphEntries) -> TestHost {
+    let module_sources: Vec<_> = sources
+        .iter()
+        .map(|(name, source)| quench_runtime::ModuleSource::text(*name, *source))
+        .collect();
+    TestHost::default()
+        .with_modules(move |name| {
+            Ok(module_sources
+                .iter()
+                .find(|module| module.name == name)
+                .cloned())
+        })
+        .with_native_programs(move |name, parts| {
+            Ok(entries
+                .borrow()
+                .iter()
+                .find(|(candidate, source, _)| {
+                    candidate == name
+                        && parts
+                            == ["unspecialized", quench_runtime::STATIC_MODULE_GOAL, source.as_str()]
+                })
+                .map(|(_, _, native)| native.clone()))
+        })
 }

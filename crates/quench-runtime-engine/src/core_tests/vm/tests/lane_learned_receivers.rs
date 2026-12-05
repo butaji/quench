@@ -203,14 +203,7 @@ fn learned_receivers_keep_construction_semantics() {
     // redefinitions, `preventExtensions`, class fields, another `new.target` and a replaced
     // `prototype` each keep their semantics. Each body has a store no construct plan models
     // (`typeof`, a sum of two parameters), so its receiver is allocated empty.
-    let source = LEARNED_RECEIVERS_SOURCE;
-    // The other constructors run after the first's count is read: one could take its entry.
-    let others = LEARNED_RECEIVERS_OTHERS;
-    // After collections, which evacuate the reserved runs of the survivors and restart the
-    // sampling, the survivors keep their values and take more adds.
-    let after = LEARNED_RECEIVERS_AFTER;
-    let expected = LEARNED_RECEIVERS_EXPECTED;
-    let program = Engine::specialize(source, "learned-receivers.js").unwrap();
+    let program = Engine::specialize(LEARNED_RECEIVERS_SOURCE, "learned-receivers.js").unwrap();
     for mode in [
         quench_runtime::ExecutionMode::Interpreted,
         quench_runtime::ExecutionMode::Compiled,
@@ -223,15 +216,18 @@ fn learned_receivers_keep_construction_semantics() {
             assert_plain_learned_slots(&mut vm);
         }
         // Later Scripts of the same realm: `Vm::execute` installs a fresh realm for each program.
-        vm.eval_script_source(&program, others, "learned-receivers-others.js")
+        // The other constructors run after the first's count is read: one could take its entry.
+        vm.eval_script_source(&program, LEARNED_RECEIVERS_OTHERS, "learned-receivers-others.js")
             .unwrap();
         vm.collect_slow(&program, false);
         vm.collect_slow(&program, true);
-        vm.eval_script_source(&program, after, "learned-receivers-after.js")
+        // After collections, which evacuate the reserved runs of the survivors and restart the
+        // sampling, the survivors keep their values and take more adds.
+        vm.eval_script_source(&program, LEARNED_RECEIVERS_AFTER, "learned-receivers-after.js")
             .unwrap();
         assert_eq!(
             output.borrow().as_slice(),
-            [expected, "true true abcdf 3001"]
+            [LEARNED_RECEIVERS_EXPECTED, "true true abcdf 3001"]
         );
     }
 }

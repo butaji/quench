@@ -200,39 +200,8 @@ fn unforced<T>(emit: impl FnOnce() -> T) -> T {
 /// The forced-deopt switch (R26): a test arms the Nth guard `emit_js_guard` emits on this
 /// thread, which then always leaves through its exit; tests compile on the running thread.
 #[cfg(test)]
-pub(crate) mod forced_miss {
-    use std::cell::Cell;
-    thread_local! {
-        static STATE: Cell<(Option<usize>, usize)> = const { Cell::new((None, 0)) };
-        static EXEMPT: Cell<bool> = const { Cell::new(false) };
-    }
-    /// Runs `emit`, whose guards are not deopt points: they dispatch on a status the code
-    /// already holds, which no speculation could make fail, so they are neither counted nor forced.
-    pub(crate) fn exempt<T>(emit: impl FnOnce() -> T) -> T {
-        let outer = EXEMPT.replace(true);
-        let result = emit();
-        EXEMPT.set(outer);
-        result
-    }
-    /// Counts guards from zero; `Some(n)` forces the nth, `None` only counts.
-    pub(crate) fn arm(forced: Option<usize>) {
-        STATE.with(|state| state.set((forced, 0)));
-    }
-    /// Guards emitted since `arm`.
-    pub(crate) fn emitted() -> usize {
-        STATE.with(|state| state.get().1)
-    }
-    pub(crate) fn next() -> bool {
-        if EXEMPT.get() {
-            return false;
-        }
-        STATE.with(|state| {
-            let (forced, count) = state.get();
-            state.set((forced, count + 1));
-            forced == Some(count)
-        })
-    }
-}
+#[path = "compiled/forced_miss.rs"]
+pub(crate) mod forced_miss;
 /// The closed-world projection: staged rows over an AOT image's Static facts.
 pub mod closed;
 pub mod closed_code;
@@ -336,19 +305,30 @@ pub(crate) use lane_helper_facts::*;
 mod plan_facts;
 pub(crate) use plan_facts::*;
 
-#[quench_macros::ext(CompiledVm)]
-impl Vm {
-    pub(crate) fn vm_facts(&self) -> VmFacts {
-        let html_dda = self
-            .host
-            .globals()
-            .iter()
-            .any(|global| global.capability == quench_runtime::host::CapabilityId::IsHTMLDDA);
-        VmFacts { html_dda }
-    }
-}
-
-
+#[path = "compiled/vm_status.rs"]
+mod vm_status;
+pub use vm_status::*;
+#[path = "compiled/osr_entry_points.rs"]
+mod osr_entry_points;
+pub use osr_entry_points::*;
+#[path = "compiled/numeric_runs.rs"]
+mod numeric_runs;
+pub use numeric_runs::*;
+#[path = "compiled/js_entry_calls.rs"]
+mod js_entry_calls;
+pub use js_entry_calls::*;
+#[path = "compiled/js_object_bases.rs"]
+mod js_object_bases;
+pub use js_object_bases::*;
+#[path = "compiled/js_dispatch_entry.rs"]
+mod js_dispatch_entry;
+pub use js_dispatch_entry::*;
+#[path = "compiled/lane_body_context.rs"]
+mod lane_body_context;
+pub use lane_body_context::*;
+#[path = "compiled/lane_method_facts.rs"]
+mod lane_method_facts;
+pub use lane_method_facts::*;
 
 
 pub use quench_runtime::vm::engine_types::ExecutionMode;
@@ -364,25 +344,6 @@ use crate::compiled::tier_policy::{
 };
 use quench_runtime::vm::engine_types::JIT_NATIVE_ENTRY_SAMPLE_INTERVAL;
 
-/// The status of a callout that raised: the VM's error (or panic) waits in
-/// the context.
-const RAISED_STATUS: i64 = TRAPS.len() as i64 + 1;
-const TERMINATED_STATUS: i64 = quench_bjit::call_record::TERMINATED_STATUS as i64;
-const _: () = assert!(
-    TERMINATED_STATUS == RAISED_STATUS + 1,
-    "the stencils' terminated status follows the raised one"
-);
-
-fn trap_status(trap: quench_runtime::WasmTrap) -> i64 {
-    i64::from(
-        trap.compiled_status()
-            .expect("compiled code raises only listed traps"),
-    )
-}
-
-/// Stack compiled code may use below its entry before a call traps as
-/// exhausted; the interpreter's own guards bound the remainder.
-const COMPILED_STACK_BUDGET: usize = 512 * 1024;
 
 pub(crate) use quench_runtime::vm::engine_types::CallContext;
 
@@ -426,25 +387,6 @@ pub use program_counts::*;
 mod diagnostics;
 use diagnostics::*;
 
-/// Counts a lane-ABI region's run of `region` that ended in `run`, `lent` the payload, in the VM's tier events.
-fn note_osr_run(
-    events: &quench_runtime::vm::tier_events::TierEvents,
-    run: &RegionRun,
-    region: &LoopRegion,
-    lent: bool,
-) {
-    use quench_runtime::vm::tier_events::Event;
-    let inlined = !run.nested && matches!(run.exit, LaneExit::Inlined { .. });
-    for (event, happened) in [
-        (Event::OsrLent, lent),
-        (Event::OsrExited, run.left(region)),
-        (Event::OsrInlined, inlined),
-    ] {
-        if happened {
-            events.record(event);
-        }
-    }
-}
 
 pub(crate) use quench_runtime::vm::engine_types::CompiledOsrRegion;
 
@@ -452,41 +394,6 @@ pub(crate) use quench_runtime::vm::engine_types::EntryStamp;
 mod osr_region_ext;
 pub use osr_region_ext::*;
 
-/// Analyze a loop candidate through the shared region compiler's OSR mode.
-/// Analyze a loop candidate and preserve the function PC that blocked admission.
-pub(crate) fn analyze_osr_region_detailed(
-    function: &Function,
-    decoded: &[WideInstruction],
-    constants: &[quench_runtime::value::Value],
-    sites: &[quench_runtime::bytecode::FieldSite],
-    live: Option<&std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
-    header: u32,
-    backedge: u32,
-    method_calls: MethodCalls,
-    native_call: &dyn Fn(usize) -> bool,
-) -> Result<LoopRegion, RegionAnalysisFailure> {
-    osr_loop::region(
-        function,
-        decoded,
-        constants,
-        sites,
-        live,
-        header,
-        backedge,
-        method_calls,
-        native_call,
-    )
-}
-
-/// Whether the loop tier compiles regions under `policy`: `admission::may_compile` for a region.
-pub(crate) fn loop_tier_compiles(policy: quench_runtime::MemoryPolicy) -> bool {
-    admission::specialize(admission::UnitRequest {
-        kind: admission::UnitKind::Region(policy),
-        facts: Default::default(),
-    })
-    .compiled()
-    .is_some()
-}
 
 mod lane_method_ext;
 pub use lane_method_ext::*;
@@ -540,119 +447,14 @@ pub(crate) fn body_running_in_lane() -> bool {
     unsafe { LaneEntry::of(&(*frame).dispatch) }.residual != 0
 }
 
-fn frame_in_lane() -> *mut BodyRunContext {
-    let frame = LANE_FRAME.with(std::cell::UnsafeCell::get);
-    // SAFETY: the frame is reached only through this pointer, on its thread, and no
-    // reference into it outlives the statement that makes it.
-    unsafe { (*frame).get_or_insert_with(BodyRunContext::new) as *mut BodyRunContext }
-}
 mod js_step_state;
 pub use js_step_state::*;
 
-#[quench_macros::ext(JsStepDispatchOps1)]
-impl JsStepDispatch {
-    /// Construct and consume one owned activation in the entry's scope. The
-    /// large dispatch does not cross an optional aggregate-return boundary.
-    #[cfg(feature = "native-execution")]
-    #[inline(always)]
-    fn with<R>(
-        vm: &mut Vm,
-        program_id: ProgramId,
-        frame: usize,
-        start_pc: usize,
-        allow_inline_calls: bool,
-        views: bool,
-        run: impl FnOnce(&mut Self, &mut Vm) -> R,
-    ) -> Option<R> {
-        let function = vm.frames[frame].function;
-        Self::with_function(
-            vm,
-            program_id,
-            (frame, function),
-            start_pc,
-            allow_inline_calls,
-            views,
-            run,
-        )
-    }
-
-    /// `with` for `function` of `program_id`, which runs above VM frame `frame`: a frameless
-    /// activation's function is not its frame's, and may not be of the frame's program.
-    /// The program is held as a local for the run: the payload borrows it (`residual`), and
-    /// holding it keeps its record from unique-owner release while the dispatch runs. Reentrant
-    /// entries own separate payloads, never a VM-local ID in TLS.
-    #[inline(always)]
-    fn with_function<R>(
-        vm: &mut Vm,
-        program_id: ProgramId,
-        (frame, function): (usize, u32),
-        start_pc: usize,
-        allow_inline_calls: bool,
-        views: bool,
-        run: impl FnOnce(&mut Self, &mut Vm) -> R,
-    ) -> Option<R> {
-        let program = vm.programs.get(program_id)?;
-        let body = program.function_get(function as usize)? as *const _;
-        let vm_word = vm as *mut Vm as usize;
-        let activation = &mut vm.frames[frame];
-        let mut dispatch = JsStepDispatch {
-            head: JsStepHead {
-                native_locals: activation.locals.as_mut_ptr(),
-                local_count: activation.locals.len(),
-                vm: vm_word,
-                residual: Rc::as_ptr(&program) as usize,
-                ..JsStepDispatch::idle().head
-            },
-            program_id,
-            frame,
-            allow_inline_calls,
-            start_pc,
-            native_registers: activation.registers.as_mut_ptr(),
-            register_count: activation.registers.len(),
-            body,
-            ..JsStepDispatch::idle()
-        };
-        // The prologue already coerced `this` (`Vm::call_this_value`); a frame that has not
-        // initialized it leaves the receiver `DELETED`, at which a body's `LoadThis` leaves.
-        let frame = &vm.frames[frame];
-        let this = if frame.fixed_this {
-            frame.this
-        } else {
-            Value::DELETED
-        };
-        // SAFETY: the activation's register file is live for this run, and its header is its own.
-        unsafe { set_frame_word(dispatch.native_registers, CONTEXT_THIS, this.to_bits()) };
-        if views {
-            dispatch.refresh_heap_bases(vm, &program);
-        }
-        Some(run(&mut dispatch, vm))
-    }
-}
-
-#[cfg(feature = "native-execution")]
-fn js_native_frame_storage_unchanged(frame: &Frame, dispatch: &JsStepDispatch) -> bool {
-    frame.registers.len() == dispatch.register_count
-        && frame.registers.as_ptr() == dispatch.native_registers
-        && frame.locals.len() == dispatch.local_count
-        && frame.locals.as_ptr() == dispatch.native_locals
-}
-
-#[cfg(feature = "native-execution")]
-enum JsCalloutStep {
-    Continue(usize),
-    Stop(JsNativeStep),
-}
 
 use quench_runtime::vm::engine_types::StaticJsOperation;
 
 pub use quench_runtime::vm::engine_types::NativeJsOperationEntry;
 
-/// Resolve a compiler opcode identity to its derived semantic helper. The opcode
-/// inventory generates this mapping; linked entries never dispatch an opcode.
-#[cfg(feature = "native-execution")]
-pub fn native_js_operation_entry_for(opcode: usize) -> Option<NativeJsOperationEntry> {
-    Op::from_index(opcode).map(Op::native_semantic_entry)
-}
 
 pub(crate) use quench_bjit::call_record::NATIVE_JS_STOPPED;
 #[cfg(feature = "native-execution")]
@@ -668,25 +470,6 @@ thread_local! {
     static BUILT_BODIES: std::cell::RefCell<Vec<(usize, String)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Bind the activation's stable interrupt capability. The pointer is invariant;
-/// the byte it addresses remains atomic and must be read at every safepoint.
-fn native_interrupt_pointer(
-    builder: &mut FunctionBuilder<'_>,
-    context: ir::Value,
-    fault_poll: bool,
-) -> ir::Value {
-    let offset = if fault_poll {
-        std::mem::offset_of!(CallContext, head.poll_start) as i32
-    } else {
-        CONTEXT_INTERRUPT
-    };
-    object_slots::emit(builder).raw_load(
-        quench_runtime::staged::machine::Lane::I64,
-        invariant(),
-        context,
-        offset,
-    )
-}
 mod region_core;
 pub(crate) use region_core::*;
 
@@ -699,242 +482,12 @@ thread_local! {
 
 mod guard_setup;
 use guard_setup::*;
-/// Runs numeric body `entry` on `arguments`, the window whose first slots are the call's
-/// Values, under `interrupt`; the body proves each a Number once.
-fn run_numeric_entry(
-    entry: BodyEntry,
-    arguments: *const u64,
-    interrupt: &quench_runtime::ExecutionInterrupt,
-    poll_page: Option<(usize, usize)>,
-) -> BodyReturn {
-    let flag = poll_page.map_or_else(
-        || std::ptr::from_ref(interrupt.attention_flag()),
-        |(start, _)| start as *const std::sync::atomic::AtomicBool,
-    );
-    let mut context = CallContext::native_adapter(std::ptr::null_mut(), flag, poll_page);
-    context.interrupt_owner = interrupt;
-    let descriptor = entry_protocol::EntryDescriptor {
-        kind: entry_protocol::EntryKind::Numeric,
-        receiver: 0,
-        captures: 0,
-        registers: arguments,
-        entry,
-    };
-    // SAFETY: the region reads only its parameter slots, which `arguments` holds for the
-    // call, and its ABI does not inspect the adapter payload.
-    let returned = unsafe { entry_protocol::enter(&mut context, &descriptor) };
-    entry_protocol::numeric_result(&descriptor, returned)
-}
 
 /// Code alignment for each compiled function.
 const FUNCTION_ALIGNMENT: usize = 64;
 mod js_tier_methods;
 pub use js_tier_methods::*;
 
-#[quench_macros::ext(CompiledVm4)]
-impl Vm {
-    /// Try the per-function JavaScript tier at an already-initialized frame's
-    /// entry. A guard miss leaves the frame untouched so the interpreter can
-    /// run from the same bytecode PC.
-    pub(crate) fn js_jit_at_entry(
-        &mut self,
-        program: &ResidualProgram,
-        entry: &TierEntry,
-    ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
-        // The Cranelift tiers' gate (`UnitKind::Entry`) comes before any entry is counted.
-        let Some(unit) = admission::specialize(admission::UnitRequest {
-            kind: admission::UnitKind::Entry,
-            facts: admission::UnitFacts::default(),
-        })
-        .compiled() else {
-            return None;
-        };
-        if program.kind == quench_runtime::bytecode::ProgramKind::Wasm {
-            return None;
-        }
-        let (program_id, function_id) = (entry.program, entry.function);
-        let function = program.function_get(function_id as usize)?;
-        let facts = &*entry.facts;
-        #[cfg(test)]
-        if !self.programs.js_entry_specializations_enabled() {
-            return None;
-        }
-        // Most entries are of functions no entry path can claim.
-        if !facts.candidate {
-            self.programs.observe_unclaimed_entry(
-                program,
-                program_id,
-                function_id,
-                &entry.parameters,
-            );
-            return None;
-        }
-        let tier = self.programs.js_tier(program_id, function_id);
-        if matches!(
-            tier.as_ref(),
-            Some(
-                quench_runtime::vm::program_store::JsTierState::Unsupported
-                    | quench_runtime::vm::program_store::JsTierState::Rejected { .. }
-            )
-        ) {
-            self.programs.observe_unclaimed_entry(
-                program,
-                program_id,
-                function_id,
-                &entry.parameters,
-            );
-            return None;
-        }
-        let params = usize::from(function.params);
-        let arguments = entry.parameters.get(..params)?;
-        let numeric = arguments.iter().all(|value| value.as_number().is_some());
-        self.programs
-            .record_js_jit_entry(program_id, function_id, numeric, function.params);
-        let compiled = match tier {
-            Some(quench_runtime::vm::program_store::JsTierState::Compiled(compiled)) => {
-                if !numeric {
-                    return None;
-                }
-                compiled
-            }
-            Some(
-                quench_runtime::vm::program_store::JsTierState::Unsupported
-                | quench_runtime::vm::program_store::JsTierState::Rejected { .. },
-            ) => return None,
-            Some(quench_runtime::vm::program_store::JsTierState::Hot { .. })
-            | Some(quench_runtime::vm::program_store::JsTierState::PromotionPending)
-            | None => {
-                // No numeric body compiles at run time: BaseJIT's rows and the residual run it.
-                let _ = (
-                    self.programs
-                        .note_js_function_entry(program_id, function_id, numeric, numeric),
-                    unit,
-                );
-                return None;
-            }
-        };
-        if compiled.params() != params {
-            return None;
-        }
-        self.programs
-            .record_js_jit_native_entry(program_id, function_id);
-        let poll_page = self.compiled_poll_page();
-        let value = compiled.call(arguments, &self.execution_interrupt, poll_page)?;
-        let last_pc = function.code.len().checked_sub(1)?;
-        let terminal = function.code.get(last_pc)?.as_wide();
-        (meaning_compiled::is_return(terminal)).then_some((last_pc, terminal.register_a(), value))
-    }
-
-    /// Records a compile for the diagnostics: its time, the installed code's size, and why
-    /// nothing was installed.
-    fn record_js_tier_compile(
-        &mut self,
-        program_id: ProgramId,
-        function_id: u32,
-        started: std::time::Instant,
-        installed: Option<&CompiledJsFunction>,
-        rejection: Option<&'static str>,
-    ) {
-        self.programs.record_js_jit_compile(
-            program_id,
-            function_id,
-            u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
-            installed.map_or(0, CompiledJsFunction::mapped_bytes),
-            installed.is_some(),
-            rejection,
-        );
-    }
-
-    /// The JavaScript tier's direct entry of a plain call of a same-program user function,
-    /// before any callee frame is pushed: the general loop's in-loop and known calls and the
-    /// lane's frame calls (`frame_call_in_lane`) make it. Only an already-promoted function
-    /// enters; its native subset is pure and has a guarded Number ABI. A call that returns
-    /// its callee's completion (`returns`) completes its caller, so it and every guard miss
-    /// stay on the ordinary frame path.
-    pub(crate) fn js_jit_compiled_call(
-        &mut self,
-        program: &ResidualProgram,
-        (program_id, function_id): (ProgramId, u32),
-        returns: bool,
-        arguments: &[Value],
-    ) -> Option<Value> {
-        if returns
-            || !self.tier_may_run(crate::compiled::admission::Tier::ANY)
-            || program_id != self.active_program
-            || program.kind == quench_runtime::bytecode::ProgramKind::Wasm
-        {
-            return None;
-        }
-        let (programs, interrupt) = (&mut self.programs, &self.execution_interrupt);
-        let function = program.function_get(function_id as usize)?;
-        let diagnostics = programs.js_jit_diagnostics_enabled();
-        let native_result = {
-            let compiled = match programs.js_tier_ref(program_id, function_id)? {
-                quench_runtime::vm::program_store::JsTierState::Compiled(compiled) => {
-                    compiled.as_ref()
-                }
-                _ => return None,
-            };
-            let params = usize::from(function.params);
-            if compiled.params() != params {
-                return None;
-            }
-            direct_call(compiled, arguments, interrupt)
-        };
-        if diagnostics {
-            programs.record_js_jit_entry(program_id, function_id, true, function.params);
-            programs.record_js_jit_native_entry(program_id, function_id);
-        }
-        native_result
-    }
-
-    /// The direct run of `function`'s compiled body a frameless activation keeps
-    /// (`LaneView::tier_direct`): where its body reads only its parameters
-    /// (`CompiledJsFunction::direct_callable`) and ends in a `Return`, which its result
-    /// completes.
-    pub(crate) fn direct_tier_entry(
-        &self,
-        program: &ResidualProgram,
-        id: ProgramId,
-        function: u32,
-    ) -> Option<DirectTierEntry> {
-        let quench_runtime::vm::program_store::JsTierState::Compiled(compiled) =
-            self.programs.js_tier_ref(id, function)?
-        else {
-            return None;
-        };
-        let body = program.function_get(function as usize)?;
-        let params = usize::from(body.params);
-        (compiled.params() == params).then_some(())?;
-        let return_pc = body.code.len().checked_sub(1)?;
-        let terminal = body.code.get(return_pc)?.as_wide();
-        (meaning_compiled::is_return(terminal)).then_some(())?;
-        Some(DirectTierEntry {
-            compiled: Rc::downgrade(compiled),
-            return_pc,
-            return_register: terminal.register_a(),
-            function: (id, function),
-            params: body.params,
-        })
-    }
-
-    /// Runs `entry` on a frameless activation's `parameters`, as `js_jit_compiled_call` runs
-    /// the body: the `Return` to continue at, its register and the result; `None` where an
-    /// argument is no Number the body's guards admit, or the tier retired the artifact.
-    pub(crate) fn run_direct_tier_entry(
-        &mut self,
-        entry: &DirectTierEntry,
-        parameters: &[Value],
-    ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
-        let compiled = entry.compiled.upgrade()?;
-        let value = direct_call(&compiled, parameters, &self.execution_interrupt)?;
-        let (program, function) = entry.function;
-        self.programs
-            .record_js_jit_entry(program, function, true, entry.params);
-        self.programs.record_js_jit_native_entry(program, function);
-        Some((entry.return_pc, entry.return_register, value))
-    }
-}
 mod tier_entry_api;
 pub use tier_entry_api::*;
 
@@ -982,411 +535,4 @@ pub(crate) fn pending_osr_ref(pending: &dyn std::any::Any) -> &PendingOsrRegion 
         .unwrap_or_else(|| unreachable!("a loop region compile is a `PendingOsrRegion`"))
 }
 
-#[quench_macros::ext(CompiledJsTierInline)]
-impl Vm {
-    /// Whether any compiled tier may run (`tier_may_run` of every tier), decided once per execution
-    /// mode and memory policy rather than at every lane entry.
-    #[inline]
-    pub(crate) fn tiers_run_in_lanes(&mut self) -> bool {
-        match self.lane_tiers_run {
-            Some(run) => run,
-            None => *self
-                .lane_tiers_run
-                .insert(self.tier_may_run(crate::compiled::admission::Tier::ANY)),
-        }
-    }
 
-    /// Whether any of `tiers` runs: compiled execution under a memory policy
-    /// that compiles them (`PolicyTiers::js_function_tiers`) and a JIT mode that allows one, in a build whose profiles do not count
-    /// interpreted work exactly.
-    #[inline]
-    pub(crate) fn tier_may_run(&self, tiers: &[crate::compiled::admission::Tier]) -> bool {
-        !cfg!(quench_profiled)
-            && self.execution_mode.compiles()
-            && tier_policy::tier_may_run(self.memory_policy(), tiers)
-    }
-
-    /// Entry obligations for a selected no-frame callee, before its first effect.
-    #[inline(always)]
-    pub(super) fn enter_guarded_call(&self) -> Option<quench_runtime::stack::GuestCallGuard> {
-        let guard = quench_runtime::stack::GuestCallGuard::enter().ok()?;
-        (!self
-            .execution_interrupt
-            .atomic_flag()
-            .load(std::sync::atomic::Ordering::Relaxed))
-        .then_some(guard)
-    }
-}
-
-#[quench_macros::ext(JsStepDispatchInline)]
-impl JsStepDispatch {
-    /// Object loads, stores and barriers share these bases in lane and general code.
-    /// Allocation or collection between native entries may move any of them.
-    /// The bases native code reads, as `vm` holds them now. They stand while this VM's record
-    /// layout (`Heap::native_layout_epoch`: collections, record blocks, mark blocks), method
-    /// cache atom words, typed view directory and slot tracking are as last read, and the
-    /// lazily made empty string and unit strings exist: then one pass of compares replaces the
-    /// rereads every allocating, call or step helper ends with.
-    #[inline]
-    pub(super) fn refresh_object_bases(&mut self, vm: &Vm) {
-        let layout = vm.heap_reads().native_layout_epoch();
-        let atoms = vm.method_cache_atoms.words();
-        let (directory, pages) = vm.heap_reads().typed_view_directory();
-        if self.bases_vm == (vm as *const Vm).addr()
-            && self.layout_seen == layout
-            && self.method_cache_atoms == atoms.as_ptr() as usize
-            && self.method_cache_atom_words == atoms.len()
-            && self.typed_view_directory == directory.addr()
-            && self.typed_view_pages == pages
-            && self.store_watch == vm.heap_reads().store_watch_word()
-            && self.empty_string != Value::DELETED.to_bits()
-            && self.ascii_unit_strings != 0
-            && self.empty_object_proto == vm.realm_object_prototype(vm.realm.globals).to_bits()
-            && self.empty_array_proto == vm.array_prototype_for_realm(vm.realm.globals).to_bits()
-            && self.collection_record_base
-                == vm
-                    .heap_reads()
-                    .collection_record_base()
-                    .map_or(0, |base| base as usize)
-        {
-            return;
-        }
-        self.reread_object_bases(vm);
-        (self.layout_seen, self.bases_vm) = (layout, (vm as *const Vm).addr());
-    }
-
-    #[cold]
-    #[inline(never)]
-    pub(super) fn reread_object_bases(&mut self, vm: &Vm) {
-        // The empty object's template is dropped with the bases: the next empty allocation's helper
-        // makes an object again, which captures the template anew (`capture_empty_object`).
-        self.empty_object_proto = vm.realm_object_prototype(vm.realm.globals).to_bits();
-        (self.empty_object_layout, self.empty_object_payload) = (0, 0);
-        self.object_cursor = vm.heap_reads().native_object_cursor();
-        // The empty array's template is dropped with the bases, as the object's is (`capture_empty_array`).
-        self.empty_array_proto = vm.array_prototype_for_realm(vm.realm.globals).to_bits();
-        (self.empty_array_layout, self.empty_array_payload) = (0, 0);
-        self.array_cursor = vm.heap_reads().native_array_cursor();
-        self.object_record_base = vm
-            .heap_reads()
-            .object_record_base()
-            .map_or(0, |base| base as usize);
-        self.function_record_base = vm
-            .heap_reads()
-            .function_record_base()
-            .map_or(0, |base| base as usize);
-        self.array_record_base = vm
-            .heap_reads()
-            .array_record_base()
-            .map_or(0, |base| base as usize);
-        self.collection_record_base = vm
-            .heap_reads()
-            .collection_record_base()
-            .map_or(0, |base| base as usize);
-        self.string_record_base = vm
-            .heap_reads()
-            .string_record_base()
-            .map_or(0, |base| base as usize);
-        self.ascii_unit_strings = vm
-            .heap_reads()
-            .ascii_unit_strings_base()
-            .map_or(0, |base| base as usize);
-        let (directory, pages) = vm.heap_reads().typed_view_directory();
-        (self.typed_view_directory, self.typed_view_pages) = (directory.addr(), pages);
-        self.buffer_relocations = quench_runtime::tier_surface::buffer_relocations_address().addr();
-        self.epoch = vm.heap_reads().collection_epoch();
-        let (blocks, count) = vm.heap_reads().native_object_mark_blocks();
-        (self.object_mark_blocks, self.object_mark_block_count) = (blocks as usize, count);
-        let (blocks, count) = vm.heap_reads().native_function_mark_blocks();
-        (self.function_mark_blocks, self.function_mark_block_count) = (blocks as usize, count);
-        let (blocks, count) = vm.heap_reads().native_array_mark_blocks();
-        (self.array_mark_blocks, self.array_mark_block_count) = (blocks as usize, count);
-        self.empty_string = vm.empty_string_word().to_bits();
-        self.store_watch = vm.heap_reads().store_watch_word();
-        let atoms = vm.method_cache_atoms.words();
-        (self.method_cache_atoms, self.method_cache_atom_words) =
-            (atoms.as_ptr() as usize, atoms.len());
-    }
-
-    /// The run state a region's run leaves, reset to `idle`'s.
-    #[inline(always)]
-    pub(super) fn reset_region_run(&mut self) {
-        self.set_captures_word(0);
-        (self.inlined, self.exit_line, self.returned_pc) = (0, 0, 0);
-        (
-            self.lane_values_top,
-            self.lane_values_end,
-            self.lane_activations_top,
-            self.lane_frames_end,
-        ) = (0, 0, 0, 0);
-        self.environment_storage = quench_runtime::tier_surface::absent_environment_storage();
-        self.outcome = None;
-    }
-
-    /// Readies a region's parked dispatch for another run of the activation it was last fully
-    /// bound for (`EntryStamp`): its program, frame, register, local and body words, `this` slot
-    /// and frame capture view stand (the run binds its captures itself, `osr_lane::bind_captures`).
-    /// What the VM may have changed since is bound again: its run storage, the run state, the
-    /// bases (a compare-only pass while nothing moved), the program's
-    /// field entries (a moved cache table moves them) and the store specialization.
-    #[inline]
-    pub(super) fn rewarm_region(&mut self, vm: &mut Vm, program_specialized: bool) {
-        self.bind_run_storage(vm);
-        self.reset_region_run();
-        self.refresh_object_bases(vm);
-        vm.frameless.bind(self);
-        self.field_entries = vm.program_field_entries(self.program_id).unwrap_or(0);
-        self.stores_specialized = usize::from(vm.specialized && program_specialized);
-    }
-}
-
-#[quench_macros::ext(LaneMethodOps1)]
-impl LaneMethod {
-    pub(crate) fn frame_reach(&self) -> usize {
-        self.frame_reach
-    }
-    #[inline]
-    pub(crate) fn recovery_space(&self) -> crate::dispatch_fast::LaneRecoverySpace {
-        self.recovery_space
-    }
-    /// The registers of the function it runs, which an inlined callee's follow.
-    pub(crate) fn caller_registers(&self) -> u16 {
-        self.caller_registers
-    }
-
-    /// Whether its inlined frames' registers are in the activation's register file past the
-    /// caller's (`LaneMethod::framed`).
-    pub(crate) fn framed(&self) -> bool {
-        self.framed
-    }
-
-    /// Its type summary, if its lowering made one and its entry cell has not withdrawn it (`lane_region::TypeSummary`).
-    pub(crate) fn summary(&self) -> Option<&region_facts::TypeSummary> {
-        if self.withdrawn.get() {
-            None
-        } else {
-            self.summary.as_ref()
-        }
-    }
-
-    /// The entry types its proven entry takes its parameters at, the types a direct caller proves its arguments have
-    /// before it calls the proven entry (`call_frames`). Read through this one accessor, which the summary of the
-    /// body's parameter types (`TypeSummary`) may come to back.
-    pub(crate) fn entry_param_types(&self) -> Option<&[quench_runtime::typed_ir::Type]> {
-        self.proven.as_ref().map(|(_, params)| &params[..])
-    }
-
-    /// Whether an entry, which costs a few hundred instructions the lane's own run of a
-    /// short leaf never pays, has work to amortize it: a loop, an inlined call, or length
-    /// (`Tiers::amortizing_instructions`). A short leaf runs in the lane, or inlined.
-    pub(crate) fn amortizes_entry(&self) -> bool {
-        self.amortizes
-    }
-
-    /// Whether a direct caller may call it (`LaneMethod::closed`).
-    pub(crate) fn calls_only_natively(&self) -> bool {
-        self.closed
-    }
-}
-
-#[quench_macros::ext(LaneExitOps1)]
-impl LaneExit {
-    /// The caller PC a leave or completion is at, with a completion's value written to the
-    /// register its record names, where a test reads a `Return`'s result.
-    #[cfg(test)]
-    pub(crate) fn settled(
-        self,
-        registers: &mut [Value],
-        instructions: &[quench_runtime::bytecode::WideInstruction],
-    ) -> Option<usize> {
-        if let Self::Returned { pc, value } = self {
-            registers[usize::from(
-                instructions[pc].register_a() & quench_runtime::bytecode::REGISTER_MASK,
-            )] = value;
-        }
-        self.caller_pc()
-    }
-    #[cfg(test)]
-    pub(crate) fn caller_pc(self) -> Option<usize> {
-        match self {
-            Self::At(pc) | Self::Returned { pc, .. } | Self::Threw { pc } => Some(pc),
-            Self::Entry | Self::Stub => Some(0),
-            Self::Inlined { .. } | Self::Callee | Self::Terminated => None,
-        }
-    }
-    /// Where the activation resumes: an entry leave at its first record.
-    #[inline]
-    pub(crate) fn resumed(self) -> Self {
-        if self.entered_nothing() {
-            Self::At(0)
-        } else {
-            self
-        }
-    }
-}
-
-/// Direct calls a run nests natively: past them, a call takes the lane's helper path. The
-/// machine stack each costs a frame; the bound keeps a native recursion within it.
-pub(super) const SHADOW_FRAMES: usize = 64;
-
-
-/// The words of `JsStepDispatch` one lane body entry owns (`Vm::run_lane_method`).
-#[derive(Clone, Copy)]
-pub(super) struct LaneEntry {
-    pub(super) program_id: ProgramId,
-    pub(super) field_entries: usize,
-    pub(super) lane_context: usize,
-    pub(super) native_registers: *mut Value,
-    /// The activation's local slots and their count (`dispatch_fast::body_locals`), which a
-    /// body's local rows read through the payload.
-    pub(super) native_locals: (*mut Value, usize),
-    /// The storage of its environment-owned locals (`JsStepDispatch::environment_storage`).
-    pub(super) environment_storage: u64,
-    pub(super) residual: usize,
-    /// The end of the frames the run may nest, which a nested run narrows and its caller regains.
-    pub(super) frames_end: usize,
-}
-
-impl LaneEntry {
-    #[inline]
-    pub(super) fn of(dispatch: &JsStepDispatch) -> Self {
-        Self {
-            program_id: dispatch.program_id,
-            field_entries: dispatch.field_entries,
-            lane_context: dispatch.lane_context,
-            native_registers: dispatch.native_registers,
-            native_locals: (dispatch.native_locals, dispatch.local_count),
-            environment_storage: dispatch.environment_storage,
-            residual: dispatch.residual,
-            frames_end: dispatch.lane_frames_end,
-        }
-    }
-
-    /// This entry's per-entry words with the run words `dispatch` holds now: its program, field
-    /// cache entries and residual.
-    pub(super) fn keeping_run_of(self, dispatch: &JsStepDispatch) -> Self {
-        Self {
-            program_id: dispatch.program_id,
-            field_entries: dispatch.field_entries,
-            residual: dispatch.residual,
-            ..self
-        }
-    }
-
-    #[inline]
-    pub(super) fn install(self, dispatch: &mut JsStepDispatch) {
-        dispatch.program_id = self.program_id;
-        dispatch.field_entries = self.field_entries;
-        dispatch.lane_context = self.lane_context;
-        dispatch.native_registers = self.native_registers;
-        (dispatch.native_locals, dispatch.local_count) = self.native_locals;
-        dispatch.environment_storage = self.environment_storage;
-        dispatch.residual = self.residual;
-        dispatch.lane_frames_end = self.frames_end;
-    }
-}
-
-/// The words of the dispatch payload and context that stand for every entry of one lane run: its VM, program, residual,
-/// store specialization and lane stack (its values' top word's address), and what follows from them, the field cache
-/// entries and the stack's storage addresses (`BodyRunContext::bind_run`). Per entry it writes its lane context
-/// (compared only after it is written), its registers and the stack's room.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct LaneRun {
-    pub(super) vm: usize,
-    pub(super) program_id: ProgramId,
-    pub(super) lane_context: usize,
-    pub(super) residual: usize,
-    pub(super) stores_specialized: usize,
-    pub(super) stack: usize,
-}
-
-impl LaneRun {
-    #[inline]
-    pub(super) fn of(dispatch: &JsStepDispatch) -> Self {
-        Self {
-            vm: dispatch.vm,
-            program_id: dispatch.program_id,
-            lane_context: dispatch.lane_context,
-            residual: dispatch.residual,
-            stores_specialized: dispatch.stores_specialized,
-            stack: dispatch.lane_values_top,
-        }
-    }
-}
-
-/// The context and payload every lane body on this thread runs with
-/// (`Vm::run_lane_method`). Thread facts are set once; each entry writes its own.
-pub(super) struct BodyRunContext {
-    pub(super) context: CallContext,
-    pub(super) dispatch: JsStepDispatch,
-    /// The registers of an inlined callee its lane body left inside.
-    pub(super) scratch: Vec<Value>,
-    /// Whether the running body's entry admitted direct-call frames (`bind_body_entry`): a helper's completed call
-    /// binds them again for it (`Vm::rearm_direct_calls`). A nested entry keeps its caller's (`run_nested_lane_method`).
-    pub(super) admits_frames: bool,
-}
-
-impl BodyRunContext {
-    /// Binds the payload and context to `run`'s words, written once per run: a nested entry of the same run
-    /// (`Vm::run_nested_lane_method`) and each next entry of the lane's calls find them standing. `field_entries` derives
-    /// the program's field cache entries, which stand until the table moves (`Vm::rebind_lane_field_entries`). The run's VM
-    /// is bound after it (`JsStepDispatch::bind_lane_storage`), so a VM that is not the last entry's makes a new run. The
-    /// native stack's limit is anchored where the run binds: the lane run's frame is at one depth for all its entries (its
-    /// calls are activations, not native frames), a deeper run (a native callback's) has its own context and so binds its
-    /// own, and the nested entries of one run (`Vm::run_nested_lane_method`) spend the run's budget. The interrupt and the
-    /// payload, whose address is the frame's, bind once per interrupt owner. The lane stack's storage addresses (`storage`)
-    /// bind with the run: no reallocation moves them.
-    /// Whether the entry bound a different run than the last one's.
-    #[inline(always)]
-    pub(super) fn bind_run(
-        &mut self,
-        run: LaneRun,
-        interrupt: &quench_runtime::ExecutionInterrupt,
-        field_entries: impl FnOnce() -> usize,
-        storage: impl FnOnce() -> crate::dispatch_fast::LaneStackStorage,
-    ) -> bool {
-        let owner = std::ptr::from_ref(interrupt);
-        // The lane context is the entry's own activation, written by every entry; the other
-        // words stand for the whole run.
-        self.dispatch.lane_context = run.lane_context;
-        let rebound = LaneRun::of(&self.dispatch) != run;
-        if rebound {
-            self.dispatch.field_entries = field_entries();
-            self.context.stack_limit = native_stack_limit();
-            self.dispatch.program_id = run.program_id;
-            self.dispatch.residual = run.residual;
-            self.dispatch.stores_specialized = run.stores_specialized;
-            storage().bind(&mut self.dispatch);
-        }
-        if self.context.interrupt_owner != owner {
-            self.context.interrupt = interrupt.atomic_flag() as *const _;
-            self.context.interrupt_owner = owner;
-            self.context.adapter_payload = (&raw mut self.dispatch).cast();
-        }
-        rebound
-    }
-
-    pub(super) fn new() -> Self {
-        let mut context = CallContext::native_adapter(std::ptr::null_mut(), std::ptr::null(), None);
-        context.callout =
-            method_exit_in_lane as unsafe extern "C" fn(u64, u64, u64, u64) -> i64 as usize;
-        Self {
-            context,
-            dispatch: JsStepDispatch::idle(),
-            scratch: Vec::new(),
-            admits_frames: false,
-        }
-    }
-}
-
-thread_local! {
-    pub(super) static LANE_FRAME: std::cell::UnsafeCell<Option<BodyRunContext>> = const { std::cell::UnsafeCell::new(None) };
-}
-
-/// This thread's lane frame, made at its first lane body run.
-/// The lowering line of the guard the lane body that just ran left at, reset; zero where it
-/// recorded none (`VmFacts::diagnostics`).
-pub(crate) fn take_lane_exit_line() -> u64 {
-    // SAFETY: as `lane_frame`.
-    unsafe { std::mem::take(&mut (*frame_in_lane()).dispatch.exit_line) }
-}

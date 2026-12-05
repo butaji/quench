@@ -109,11 +109,40 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
             )
         }
     }));
+    // SAFETY: the context's VM outlives the callout.
+    unsafe { leave_callout(context_ref, &entered_from, &called, active) };
+    // SAFETY: the callout's context and result word are live, as this callout's contract makes them.
+    unsafe { settle_callout::<SINGLE_OPERATION>(called, context_ref, function, result) }
+}
+
+/// Leaves the callout: the active native context is restored, then the program the activation
+/// entered from, unless the callout pushed a frame (that frame runs in the program its push made active).
+///
+/// # Safety
+/// The context's VM is live.
+unsafe fn leave_callout(
+    context: &CallContext,
+    entered_from: &std::cell::Cell<Option<ProgramId>>,
+    called: &std::thread::Result<Result<JsCalloutStep, JsError>>,
+    active: *mut CallContext,
+) {
     ACTIVE_CONTEXT.with(|current| current.set(active));
-    if let Some(previous) = entered_from.get().filter(|_| !pushed_a_frame(&called)) {
-        // SAFETY: the context's VM outlives the callout.
-        unsafe { &mut *context_ref.vm.cast::<Vm>() }.set_active_program(previous);
+    if let Some(previous) = entered_from.get().filter(|_| !pushed_a_frame(called)) {
+        // SAFETY: as the caller promises.
+        unsafe { &mut *context.vm.cast::<Vm>() }.set_active_program(previous);
     }
+}
+
+/// The result word and status a callout that ran as `called` reports to its native caller.
+///
+/// # Safety
+/// `context` is the callout's live context, and `result` is a writable result word.
+unsafe fn settle_callout<const SINGLE_OPERATION: bool>(
+    called: std::thread::Result<Result<JsCalloutStep, JsError>>,
+    context: &mut CallContext,
+    function: u64,
+    result: *mut u64,
+) -> i64 {
     match called {
         Ok(Ok(JsCalloutStep::Continue(next))) => {
             // SAFETY: generated code supplies a valid result word.
@@ -122,7 +151,7 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
         }
         Ok(Ok(JsCalloutStep::Stop(step))) => {
             // SAFETY: the adapter payload is unique to this native entry.
-            unsafe { stopped::<SINGLE_OPERATION>(context_ref, step, result) }
+            unsafe { stopped::<SINGLE_OPERATION>(context, step, result) }
         }
         Ok(Err(error)) => {
             let pc = usize::try_from(function).unwrap_or(0);
@@ -132,10 +161,10 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
                 result: Err(error),
             };
             // SAFETY: as above.
-            unsafe { stopped::<SINGLE_OPERATION>(context_ref, step, result) }
+            unsafe { stopped::<SINGLE_OPERATION>(context, step, result) }
         }
         Err(panic) => {
-            context_ref.raised = Some(Raised::Panic(panic));
+            context.raised = Some(Raised::Panic(panic));
             RAISED_STATUS
         }
     }

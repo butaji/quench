@@ -70,16 +70,7 @@ impl Vm {
             globals,
         } = &inputs.site;
         let reads = |site: u16| self.native_field_read_descriptors(site);
-        let instanceofs = |pc: usize| {
-            constructors
-                .get(pc)
-                .copied()
-                .flatten()
-                .and_then(|constructor| {
-                    self.held_instanceof_fact(constructor)
-                        .map(|fact| (constructor, fact))
-                })
-        };
+        let instanceofs = |pc: usize| self.instanceof_at(constructors, pc);
         let adds = |site: u16, atom, chained| self.native_field_add(site, atom, chained);
         let names = |site: u16, atom| self.native_function_name(site, atom);
         let fields = |site: u16| self.field_cache_filled(site);
@@ -98,14 +89,26 @@ impl Vm {
             presences: folds.then_some(presences.as_slice()),
             fields: folds.then_some(&fields as &dyn Fn(u16) -> bool),
             globals: globals.as_ref(),
-            classes: if folds {
-                inputs.classes.as_slice()
-            } else {
-                &[]
-            },
+            classes: folds.then_some(inputs.classes.as_slice()).unwrap_or(&[]),
             shapes: &[],
         };
         self.build_known_body((function, registers), known, inputs, generic)
+    }
+
+    /// The constructor the `instanceof` at `pc` names, with the fact the VM holds of it (`held_instanceof_fact`), where it has one.
+    fn instanceof_at(
+        &self,
+        constructors: &[Option<Value>],
+        pc: usize,
+    ) -> Option<(Value, InstanceofFact)> {
+        constructors
+            .get(pc)
+            .copied()
+            .flatten()
+            .and_then(|constructor| {
+                self.held_instanceof_fact(constructor)
+                    .map(|fact| (constructor, fact))
+            })
     }
 
     /// The base body of `function` built over its `known` facts, with the entry's observations and the places a

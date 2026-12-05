@@ -71,13 +71,7 @@ fn advance_case(unspecialized: bool, native: Native, phase: &str) {
     );
     match result {
         Ok(result) => assert_step_result(&mut vm, result, phase, native),
-        Err(error) => {
-            let atom = vm.intern_atom("kind");
-            let kind = vm
-                .own_property(error.thrown_value().unwrap(), atom)
-                .unwrap();
-            assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
-        }
+        Err(error) => assert_thrown_kind(&mut vm, &program, error, phase),
     }
     assert_iterator_record(&mut vm, iterator, phase, source);
     let owner = vm.heap.root(iterator);
@@ -88,6 +82,20 @@ fn advance_case(unspecialized: bool, native: Native, phase: &str) {
     for handle in handles {
         assert!(vm.heap.weak_value(handle).is_none());
     }
+}
+
+/// A failing step throws an object whose `kind` names the phase.
+fn assert_thrown_kind(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    error: quench_runtime::JsError,
+    phase: &str,
+) {
+    let atom = vm.intern_atom("kind");
+    let kind = vm
+        .own_property(error.thrown_value().unwrap(), atom)
+        .unwrap();
+    assert_eq!(vm.to_string(program, kind).unwrap(), phase);
 }
 
 /// The `done` flag of a step, and the value of a step that yields one.
@@ -163,13 +171,8 @@ fn assert_iterator_record(vm: &mut Vm, iterator: Value, phase: &str, source: Val
     }
 }
 
-#[test]
-fn array_iterator_retains_captured_source_after_reentrant_completion() {
-    for unspecialized in [false, true] {
-        let mut vm = Vm::new(TestHost::default().with_test262());
-        let program = compile_source(
-            unspecialized,
-            r#"
+/// A source whose `length` getter reads the iterator again: the captured source must outlive that.
+const CAPTURED_SOURCE: &str = r#"
             var iterator,nested=false;
             function lengthValue() {return {[Symbol.toPrimitive]() {
                 nested=true;iterator.next();$262.gc();return 1;
@@ -178,7 +181,15 @@ fn array_iterator_retains_captured_source_after_reentrant_completion() {
                 get length() {return nested?0:lengthValue();},
                 get 0() {$262.gc();return {tag:42};}
             };}
-        "#,
+        "#;
+
+#[test]
+fn array_iterator_retains_captured_source_after_reentrant_completion() {
+    for unspecialized in [false, true] {
+        let mut vm = Vm::new(TestHost::default().with_test262());
+        let program = compile_source(
+            unspecialized,
+            CAPTURED_SOURCE,
             "array-iterator-captured-source.js",
         );
         let source = instantiate_source(&mut vm, &program);

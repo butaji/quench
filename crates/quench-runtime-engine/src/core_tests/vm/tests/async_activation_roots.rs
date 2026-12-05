@@ -179,143 +179,203 @@ fn suspended_async_activations_keep_their_live_values_across_collections() {
 
 #[test]
 fn suspended_owners_trace_complete_frame_and_request_state() {
-    use super::super::activation::{
-        AsyncGeneratorOperation, AsyncGeneratorRequest, GeneratorRecord,
-    };
     for completion in [Completion::Return, Completion::Yield, Completion::Await] {
         for generator in [false, true] {
-            let mut vm = Vm::new(TestHost::default());
-            let program = Engine::specialize("", "suspended-owner-roots.js").unwrap();
-            vm.initialize(&program).unwrap();
-            let env = vm.object();
-            let receiver = vm.object();
-            let local = vm.object();
-            let binding = vm.object();
-            let register = vm.object();
-            let iterator = vm.object();
-            let completion_value = vm.object();
-            let promise = vm.object();
-            let realm = vm.object();
-            let request_promise = vm.object();
-            let request_value = vm.object();
-            let frame_values = [
-                env,
-                receiver,
-                local,
-                binding,
-                register,
-                iterator,
-                completion_value,
-                promise,
-            ];
-            let owned = if generator {
-                frame_values
-                    .into_iter()
-                    .chain([realm, request_promise, request_value])
-                    .collect::<Vec<_>>()
-            } else {
-                frame_values.to_vec()
-            };
-            let handles = owned
-                .iter()
-                .map(|v| vm.heap.weak_handle(*v).unwrap())
-                .collect::<Vec<_>>();
-            let atom = vm.intern_atom("binding");
-            let frame = suspended_frame(atom, env, receiver, local, binding, register, iterator);
-            let continuation = Continuation::suspend(
-                Box::new(frame),
-                completion(completion_value),
-                Some(0),
-                promise,
-            );
-            let roots = vm.heap.root_count_for_test();
-            let owner = if generator {
-                let value = vm.heap.alloc_iterator(quench_runtime::heap::IteratorRecord {
-                    object: Vm::empty_object(Value::NULL),
-                    source: Value::NULL,
-                    kind: super::super::IteratorKind::AsyncGenerator,
-                    index: 0,
-                    done: false,
-                    ext: quench_runtime::heap::IteratorExt {
-                        generator: Some(Box::new(GeneratorRecord {
-                            requests: [AsyncGeneratorRequest {
-                                operation: AsyncGeneratorOperation::Next,
-                                promise: request_promise,
-                                value: request_value,
-                            }]
-                            .into(),
-                            ..GeneratorRecord::new(continuation, realm)
-                        })),
-                        ..Default::default()
-                    },
-                });
-                vm.heap.root(value)
-            } else {
-                let value = vm.heap.alloc(super::super::Cell::AwaitState(Box::new(
-                    quench_runtime::heap::AwaitState::arm(
-                        quench_runtime::heap::AwaitKind::function(continuation),
-                        Value::UNDEFINED,
-                        promise,
-                    ),
-                )));
-                vm.heap.root(value)
-            };
-            vm.collect_now(&program);
-            for (handle, value) in handles.iter().zip(&owned) {
-                assert_eq!(
-                    vm.heap.weak_value(*handle),
-                    Some(*value),
-                    "generator={generator} completion={:?}",
-                    completion(completion_value)
-                );
-            }
-            let value = vm.heap.root_value(owner).unwrap();
-            let resumed = if let Some(state) = vm.heap.await_state_mut(value) {
-                state.take_function_continuation().unwrap()
-            } else {
-                match vm.heap.iterator_mut(value) {
-                    Some(quench_runtime::heap::IteratorRecord { ext, .. }) => ext
-                        .generator
-                        .as_mut()
-                        .expect("generator owner")
-                        .take_suspended()
-                        .unwrap(),
-                    _ => panic!("suspended owner"),
-                }
-            };
-            assert_eq!(resumed.completion, completion(completion_value));
-            assert_eq!(resumed.promise, promise);
-            let resumed = resumed.frame.into_frame(0);
-            assert_eq!(resumed.locals, [local]);
-            assert_eq!(resumed.dynamic_bindings, [(atom, binding)]);
-            assert_eq!(resumed.registers, [register, iterator, Value::FALSE]);
-            assert_eq!(
-                resumed.active_iterators,
-                [super::super::ActiveIterator {
-                    iterator: 1,
-                    done: 2
-                }]
-            );
-            vm.heap.release_root(owner);
-            assert_eq!(vm.heap.root_count_for_test(), roots);
-            vm.collect_now(&program);
-            for handle in handles {
-                assert!(vm.heap.weak_value(handle).is_none());
-            }
+            check_suspended_owner_roots(completion, generator);
         }
     }
 }
 
-/// The suspended frame of the owner test: its environment, receiver, locals, binding and registers.
-fn suspended_frame(
-    atom: quench_runtime::bytecode::Atom,
+/// The heap objects a suspended owner's frame, continuation and requests refer to.
+struct OwnerObjects {
     env: Value,
     receiver: Value,
     local: Value,
     binding: Value,
     register: Value,
     iterator: Value,
-) -> super::super::Frame {
+    completion_value: Value,
+    promise: Value,
+    realm: Value,
+    request_promise: Value,
+    request_value: Value,
+}
+
+fn owner_objects(vm: &mut Vm) -> OwnerObjects {
+    OwnerObjects {
+        env: vm.object(),
+        receiver: vm.object(),
+        local: vm.object(),
+        binding: vm.object(),
+        register: vm.object(),
+        iterator: vm.object(),
+        completion_value: vm.object(),
+        promise: vm.object(),
+        realm: vm.object(),
+        request_promise: vm.object(),
+        request_value: vm.object(),
+    }
+}
+
+/// The values a suspended owner keeps alive: its frame's values, and a generator's realm and request.
+fn owned_values(objects: &OwnerObjects, generator: bool) -> Vec<Value> {
+    let frame_values = [
+        objects.env,
+        objects.receiver,
+        objects.local,
+        objects.binding,
+        objects.register,
+        objects.iterator,
+        objects.completion_value,
+        objects.promise,
+    ];
+    if generator {
+        frame_values
+            .into_iter()
+            .chain([objects.realm, objects.request_promise, objects.request_value])
+            .collect()
+    } else {
+        frame_values.to_vec()
+    }
+}
+
+/// Allocates the owner of a suspended continuation: a generator record with one request, or an await state.
+fn suspended_owner_value(
+    vm: &mut Vm,
+    objects: &OwnerObjects,
+    generator: bool,
+    continuation: Continuation,
+) -> Value {
+    use super::super::activation::{
+        AsyncGeneratorOperation, AsyncGeneratorRequest, GeneratorRecord,
+    };
+    if generator {
+        vm.heap.alloc_iterator(quench_runtime::heap::IteratorRecord {
+            object: Vm::empty_object(Value::NULL),
+            source: Value::NULL,
+            kind: super::super::IteratorKind::AsyncGenerator,
+            index: 0,
+            done: false,
+            ext: quench_runtime::heap::IteratorExt {
+                generator: Some(Box::new(GeneratorRecord {
+                    requests: [AsyncGeneratorRequest {
+                        operation: AsyncGeneratorOperation::Next,
+                        promise: objects.request_promise,
+                        value: objects.request_value,
+                    }]
+                    .into(),
+                    ..GeneratorRecord::new(continuation, objects.realm)
+                })),
+                ..Default::default()
+            },
+        })
+    } else {
+        vm.heap.alloc(super::super::Cell::AwaitState(Box::new(
+            quench_runtime::heap::AwaitState::arm(
+                quench_runtime::heap::AwaitKind::function(continuation),
+                Value::UNDEFINED,
+                objects.promise,
+            ),
+        )))
+    }
+}
+
+/// Suspends a frame over the owner objects and roots the owner that holds it.
+fn suspend_owner(
+    vm: &mut Vm,
+    objects: &OwnerObjects,
+    generator: bool,
+    completion: fn(Value) -> Completion,
+) -> quench_runtime::heap::RootId {
+    let atom = vm.intern_atom("binding");
+    let frame = suspended_frame(atom, objects);
+    let continuation = Continuation::suspend(
+        Box::new(frame),
+        completion(objects.completion_value),
+        Some(0),
+        objects.promise,
+    );
+    let value = suspended_owner_value(vm, objects, generator, continuation);
+    vm.heap.root(value)
+}
+
+/// Takes the suspended continuation back out of its await state or generator record.
+fn take_owner_continuation(vm: &mut Vm, value: Value) -> Continuation {
+    if let Some(state) = vm.heap.await_state_mut(value) {
+        state.take_function_continuation().unwrap()
+    } else {
+        match vm.heap.iterator_mut(value) {
+            Some(quench_runtime::heap::IteratorRecord { ext, .. }) => ext
+                .generator
+                .as_mut()
+                .expect("generator owner")
+                .take_suspended()
+                .unwrap(),
+            _ => panic!("suspended owner"),
+        }
+    }
+}
+
+/// Checks the frame a resumed owner rebuilds: its locals, binding, registers and active iterator.
+fn assert_resumed_owner_frame(
+    resumed: Continuation,
+    atom: quench_runtime::bytecode::Atom,
+    objects: &OwnerObjects,
+) {
+    let resumed = resumed.frame.into_frame(0);
+    assert_eq!(resumed.locals, [objects.local]);
+    assert_eq!(resumed.dynamic_bindings, [(atom, objects.binding)]);
+    assert_eq!(
+        resumed.registers,
+        [objects.register, objects.iterator, Value::FALSE]
+    );
+    assert_eq!(
+        resumed.active_iterators,
+        [super::super::ActiveIterator {
+            iterator: 1,
+            done: 2
+        }]
+    );
+}
+
+/// Suspends an owner and checks that it traces all of its values until it is released.
+fn check_suspended_owner_roots(completion: fn(Value) -> Completion, generator: bool) {
+    let mut vm = Vm::new(TestHost::default());
+    let program = Engine::specialize("", "suspended-owner-roots.js").unwrap();
+    vm.initialize(&program).unwrap();
+    let objects = owner_objects(&mut vm);
+    let owned = owned_values(&objects, generator);
+    let handles = owned
+        .iter()
+        .map(|v| vm.heap.weak_handle(*v).unwrap())
+        .collect::<Vec<_>>();
+    let roots = vm.heap.root_count_for_test();
+    let owner = suspend_owner(&mut vm, &objects, generator, completion);
+    vm.collect_now(&program);
+    for (handle, value) in handles.iter().zip(&owned) {
+        assert_eq!(
+            vm.heap.weak_value(*handle),
+            Some(*value),
+            "generator={generator} completion={:?}",
+            completion(objects.completion_value)
+        );
+    }
+    let value = vm.heap.root_value(owner).unwrap();
+    let resumed = take_owner_continuation(&mut vm, value);
+    assert_eq!(resumed.completion, completion(objects.completion_value));
+    assert_eq!(resumed.promise, objects.promise);
+    let binding = vm.intern_atom("binding");
+    assert_resumed_owner_frame(resumed, binding, &objects);
+    vm.heap.release_root(owner);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    vm.collect_now(&program);
+    for handle in handles {
+        assert!(vm.heap.weak_value(handle).is_none());
+    }
+}
+
+/// The suspended frame of the owner test: its environment, receiver, locals, binding and registers.
+fn suspended_frame(atom: quench_runtime::bytecode::Atom, objects: &OwnerObjects) -> super::super::Frame {
     super::super::Frame {
         context: CallContext::Internal,
         reflected_parameters: 0,
@@ -327,12 +387,12 @@ fn suspended_frame(
         js_jit_skip_entry_once: false,
         source_field: None,
         binding_site_pc: None,
-        env,
-        this: receiver,
-        locals: vec![local],
-        dynamic_bindings: vec![(atom, binding)],
+        env: objects.env,
+        this: objects.receiver,
+        locals: vec![objects.local],
+        dynamic_bindings: vec![(atom, objects.binding)],
         captured: true,
-        registers: suspended_registers(register, iterator),
+        registers: suspended_registers(objects.register, objects.iterator),
         initialized_registers: 0,
         capture_cache: super::super::CaptureCache::default(),
         active_iterators: suspended_iterators(),

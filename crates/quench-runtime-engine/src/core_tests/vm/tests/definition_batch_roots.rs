@@ -2,6 +2,9 @@
 
 use super::*;
 
+type Compile =
+    fn(&str, &str) -> Result<quench_runtime::ResidualProgram, Vec<quench_runtime::Diagnostic>>;
+
 #[test]
 fn definition_batch_roots_release_after_each_completion() {
     for compile in [
@@ -18,9 +21,14 @@ fn definition_batch_roots_release_after_each_completion() {
             "define-throw",
             "success",
         ] {
-            let mut vm = Vm::new(TestHost::default().with_test262());
-            let source = format!(
-                r#"
+            assert_batch_definition_roots_release(compile, phase);
+        }
+    }
+}
+
+fn batch_definition_source(phase: &str) -> String {
+    format!(
+        r#"
                 var weak, marker = {{kind:'{phase}'}};
                 var backing = {{}};
                 var target = new Proxy(backing, {{defineProperty(object,key,descriptor) {{
@@ -45,44 +53,47 @@ fn definition_batch_roots_release_after_each_completion() {
                     }}
                 }});
             "#
-            );
-            let program = compile(&source, "definition-batch-roots.js").unwrap();
-            vm.execute(&program).unwrap();
-            let values = ["target", "descriptors", "marker"].map(|name| {
-                let atom = vm.intern_atom(name);
-                vm.own_property(vm.realm.globals, atom).unwrap()
-            });
-            let roots = vm.heap.root_count_for_test();
-            let calls = vm.active_call_roots.len();
-            let result = vm.object_define_properties(&program, &values[..2]);
-            // End this direct host job before checking temporary-root cleanup.
-            vm.clear_kept_objects();
-            match phase {
-                "success" => assert_eq!(result.unwrap(), values[0]),
-                "invalid-late" | "define-reject" => {
-                    let error = result.unwrap_err();
-                    assert!(vm.format_error(&program, &error).contains("TypeError"));
-                }
-                _ => assert_eq!(result.unwrap_err().thrown_value(), Some(values[2])),
-            }
-            assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
-            assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
-            let weak = vm.intern_atom("weak");
-            let weak = vm.own_property(vm.realm.globals, weak).unwrap();
-            let weak = match vm.heap.get(weak) {
-                Some(super::super::Cell::WeakRef { target, .. }) => *target,
-                _ => None,
-            };
-            vm.collect_now(&program);
-            if phase != "own-keys-throw" {
-                let weak = weak.expect("first descriptor created a weak value tracker");
-                assert_eq!(
-                    vm.heap.weak_value(weak).is_some(),
-                    matches!(phase, "success" | "define-reject" | "define-throw"),
-                    "{phase}"
-                );
-            }
+    )
+}
+
+fn assert_batch_definition_roots_release(compile: Compile, phase: &str) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let source = batch_definition_source(phase);
+    let program = compile(&source, "definition-batch-roots.js").unwrap();
+    vm.execute(&program).unwrap();
+    let values = ["target", "descriptors", "marker"].map(|name| {
+        let atom = vm.intern_atom(name);
+        vm.own_property(vm.realm.globals, atom).unwrap()
+    });
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let result = vm.object_define_properties(&program, &values[..2]);
+    // End this direct host job before checking temporary-root cleanup.
+    vm.clear_kept_objects();
+    match phase {
+        "success" => assert_eq!(result.unwrap(), values[0]),
+        "invalid-late" | "define-reject" => {
+            let error = result.unwrap_err();
+            assert!(vm.format_error(&program, &error).contains("TypeError"));
         }
+        _ => assert_eq!(result.unwrap_err().thrown_value(), Some(values[2])),
+    }
+    assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
+    assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
+    let weak = vm.intern_atom("weak");
+    let weak = vm.own_property(vm.realm.globals, weak).unwrap();
+    let weak = match vm.heap.get(weak) {
+        Some(super::super::Cell::WeakRef { target, .. }) => *target,
+        _ => None,
+    };
+    vm.collect_now(&program);
+    if phase != "own-keys-throw" {
+        let weak = weak.expect("first descriptor created a weak value tracker");
+        assert_eq!(
+            vm.heap.weak_value(weak).is_some(),
+            matches!(phase, "success" | "define-reject" | "define-throw"),
+            "{phase}"
+        );
     }
 }
 
@@ -140,9 +151,14 @@ fn definition_record_roots_release_across_target_kinds() {
             "proxy-throw",
             "proxy-invariant",
         ] {
-            let mut vm = Vm::new(TestHost::default().with_test262());
-            let source = format!(
-                r#"
+            assert_definition_record_roots_release(compile, phase);
+        }
+    }
+}
+
+fn record_definition_source(phase: &str) -> String {
+    format!(
+        r#"
                 var target={{}};
                 if ('{phase}'.startsWith('array-') || '{phase}'.startsWith('length-')) target=[];
                 if ('{phase}'.startsWith('typed-')) target=new Uint8Array('{phase}' === 'typed-reject' ? 0 : 1);
@@ -155,42 +171,45 @@ fn definition_record_roots_release_across_target_kinds() {
                     if ('{phase}' === 'length-throw' || '{phase}' === 'typed-throw') throw {{kind:'{phase}'}}; return 2;
                 }}}};}}, writable:true, enumerable:!'{phase}'.startsWith('length-'), configurable:!'{phase}'.startsWith('length-') && '{phase}' !== 'proxy-invariant'}};
             "#
-            );
-            let program = compile(&source, "definition-record-roots.js").unwrap();
-            vm.execute(&program).unwrap();
-            let values = ["target", "key", "descriptor"].map(|name| {
-                let atom = vm.intern_atom(name);
-                vm.own_property(vm.realm.globals, atom).unwrap()
-            });
-            let record = vm.to_property_descriptor(&program, values[2]).unwrap();
-            let weak = vm.heap.weak_handle(record.value.unwrap()).unwrap();
-            let roots = vm.heap.root_count_for_test();
-            let calls = vm.active_call_roots.len();
-            let result = vm.define_own_property_record(&program, values[0], values[1], record);
-            if phase.ends_with("-throw") || phase == "proxy-invariant" {
-                let error = result.unwrap_err();
-                if phase == "proxy-invariant" {
-                    assert!(vm.format_error(&program, &error).contains("TypeError"));
-                } else {
-                    let atom = vm.intern_atom("kind");
-                    let kind = vm
-                        .own_property(error.thrown_value().unwrap(), atom)
-                        .unwrap();
-                    assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
-                }
-            } else {
-                assert_eq!(result.unwrap(), phase.ends_with("-ok"), "{phase}");
-            }
-            assert_eq!(vm.heap.root_count_for_test(), roots);
-            assert_eq!(vm.active_call_roots.len(), calls);
-            vm.collect_now(&program);
-            assert_eq!(
-                vm.heap.weak_value(weak).is_some(),
-                matches!(phase, "ordinary-ok" | "array-ok"),
-                "{phase}"
-            );
+    )
+}
+
+fn assert_definition_record_roots_release(compile: Compile, phase: &str) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let source = record_definition_source(phase);
+    let program = compile(&source, "definition-record-roots.js").unwrap();
+    vm.execute(&program).unwrap();
+    let values = ["target", "key", "descriptor"].map(|name| {
+        let atom = vm.intern_atom(name);
+        vm.own_property(vm.realm.globals, atom).unwrap()
+    });
+    let record = vm.to_property_descriptor(&program, values[2]).unwrap();
+    let weak = vm.heap.weak_handle(record.value.unwrap()).unwrap();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let result = vm.define_own_property_record(&program, values[0], values[1], record);
+    if phase.ends_with("-throw") || phase == "proxy-invariant" {
+        let error = result.unwrap_err();
+        if phase == "proxy-invariant" {
+            assert!(vm.format_error(&program, &error).contains("TypeError"));
+        } else {
+            let atom = vm.intern_atom("kind");
+            let kind = vm
+                .own_property(error.thrown_value().unwrap(), atom)
+                .unwrap();
+            assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
         }
+    } else {
+        assert_eq!(result.unwrap(), phase.ends_with("-ok"), "{phase}");
     }
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
+    vm.collect_now(&program);
+    assert_eq!(
+        vm.heap.weak_value(weak).is_some(),
+        matches!(phase, "ordinary-ok" | "array-ok"),
+        "{phase}"
+    );
 }
 
 #[test]
@@ -214,9 +233,14 @@ fn reflect_definition_roots_release_after_callback_completion() {
             "invalid-get",
             "mixed",
         ] {
-            let mut vm = Vm::new(TestHost::default().with_test262());
-            let source = format!(
-                r#"
+            assert_reflect_definition_roots_release(compile, phase);
+        }
+    }
+}
+
+fn reflect_definition_source(phase: &str) -> String {
+    format!(
+        r#"
                 var target = '{phase}' === 'primitive-target' ? 1 : {{}};
                 if ('{phase}' === 'proxy-revoke-during-getter') {{
                     var revocable = Proxy.revocable(target, {{get defineProperty() {{
@@ -239,43 +263,46 @@ fn reflect_definition_roots_release_after_callback_completion() {
                 if ('{phase}' === 'invalid-get' || '{phase}' === 'mixed')
                     Object.defineProperty(descriptor, 'get', {{get() {{$262.gc(); return '{phase}' === 'invalid-get' ? 1 : undefined;}}}});
             "#
-            );
-            let program = compile(&source, "reflect-definition-roots.js").unwrap();
-            vm.execute(&program).unwrap();
-            let args = ["target", "key", "descriptor"].map(|name| {
-                let atom = vm.intern_atom(name);
-                vm.own_property(vm.realm.globals, atom).unwrap()
-            });
-            let roots = vm.heap.root_count_for_test();
-            let calls = vm.active_call_roots.len();
-            let result = vm.reflect_define_property(&program, &args);
-            let succeeds = matches!(
-                phase,
-                "success"
-                    | "proxy-success"
-                    | "proxy-false"
-                    | "proxy-forward"
-                    | "proxy-revoke-during-getter"
-            );
-            assert_eq!(result.is_ok(), succeeds, "{phase}");
+    )
+}
 
-            if let Err(error) = &result {
-                if phase.ends_with("-throw") {
-                    let thrown = error.thrown_value().unwrap();
-                    let atom = vm.intern_atom("kind");
-                    let kind = vm.own_property(thrown, atom).unwrap();
-                    assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
-                } else {
-                    assert!(vm.format_error(&program, error).contains("TypeError"));
-                }
-            }
-            if succeeds {
-                assert_eq!(result.unwrap(), Vm::integrity_bool(phase != "proxy-false"));
-            }
-            assert_eq!(vm.heap.root_count_for_test(), roots);
-            assert_eq!(vm.active_call_roots.len(), calls);
+fn assert_reflect_definition_roots_release(compile: Compile, phase: &str) {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let source = reflect_definition_source(phase);
+    let program = compile(&source, "reflect-definition-roots.js").unwrap();
+    vm.execute(&program).unwrap();
+    let args = ["target", "key", "descriptor"].map(|name| {
+        let atom = vm.intern_atom(name);
+        vm.own_property(vm.realm.globals, atom).unwrap()
+    });
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let result = vm.reflect_define_property(&program, &args);
+    let succeeds = matches!(
+        phase,
+        "success"
+            | "proxy-success"
+            | "proxy-false"
+            | "proxy-forward"
+            | "proxy-revoke-during-getter"
+    );
+    assert_eq!(result.is_ok(), succeeds, "{phase}");
+
+    if let Err(error) = &result {
+        if phase.ends_with("-throw") {
+            let thrown = error.thrown_value().unwrap();
+            let atom = vm.intern_atom("kind");
+            let kind = vm.own_property(thrown, atom).unwrap();
+            assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
+        } else {
+            assert!(vm.format_error(&program, error).contains("TypeError"));
         }
     }
+    if succeeds {
+        assert_eq!(result.unwrap(), Vm::integrity_bool(phase != "proxy-false"));
+    }
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
 }
 
 fn define_property_record_source() -> &'static str {

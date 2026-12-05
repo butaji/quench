@@ -321,12 +321,10 @@ impl Vm {
                 &self.frames[frame].registers,
             );
         }
-        let entry = (facts.candidate && at_entry)
+        let compiled_entry = (facts.candidate && at_entry)
             .then(|| self.candidate_frame_entry(program, frame, facts))
-            .flatten();
-        let compiled_entry = entry
-            .as_ref()
-            .and_then(|entry| self.js_jit_at_entry(program, entry));
+            .flatten()
+            .and_then(|entry| self.js_jit_at_entry(program, &entry));
         if let Some((return_pc, return_register, value)) = compiled_entry {
             // The frame's own register file: a lane frame call reaches here before
             // `active_registers` names the frame (`enter_script_frame_in_lane`).

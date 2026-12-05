@@ -236,8 +236,8 @@ fn resolve_reference_target(
     (table_slot, index, signature_index): (u64, u64, u64),
 ) -> Result<ResolvedReference, JsError> {
     let program = context.program;
-    let table_slot = u32::try_from(table_slot)
-        .map_err(|_| wasm_callout_error("invalid Wasm table binding"))?;
+    let table_slot =
+        u32::try_from(table_slot).map_err(|_| wasm_callout_error("invalid Wasm table binding"))?;
     let signature_index = u32::try_from(signature_index)
         .map_err(|_| wasm_callout_error("invalid Wasm signature index"))?;
     let table = vm
@@ -448,12 +448,7 @@ unsafe fn reference_callout_inner<const DIAGNOSTICS: bool>(
         vm.drop_root(root);
     }
     if DIAGNOSTICS {
-        note_reference_call_site(
-            context,
-            site,
-            &state.hits,
-            state.reference_target_function,
-        );
+        note_reference_call_site(context, site, &state.hits, state.reference_target_function);
     }
     refresh_memory_length(context, vm);
     refresh_wasm_gc_records(context, vm);
