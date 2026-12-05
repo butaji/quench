@@ -28,8 +28,6 @@ use crate::engine_prelude::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
-#[cfg(test)]
-use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, Signature, UserFuncName, types};
 #[cfg(test)]
 use cranelift_frontend::FunctionBuilderContext;
@@ -114,8 +112,6 @@ pub(crate) mod admission;
 pub(crate) mod declared_checks;
 #[path = "compiled/emit_machine.rs"]
 pub(crate) mod emit_machine;
-#[path = "compiled/lane_allocations.rs"]
-pub(crate) mod lane_allocations;
 #[path = "compiled/lane_sites.rs"]
 pub(crate) mod lane_sites;
 #[path = "compiled/lane_unit.rs"]
@@ -123,12 +119,6 @@ pub(crate) mod lane_unit;
 #[cfg(all(test, feature = "aot"))]
 #[path = "compiled/lane_unit_polymorphic_tests.rs"]
 pub(crate) mod lane_unit_polymorphic_tests;
-use lane_allocations::{
-    binary_in_lane, collection_lookup_in_lane, compiled_new_object, concat_pair_in_lane,
-    flatten_string_in_lane, lane_new_regexp, new_array_in_lane, new_closure_in_lane,
-    new_concat_in_lane, new_const_array_in_lane, new_object_literal_in_lane,
-    new_object_pair_in_lane, new_template_in_lane, scalar_native_in_lane,
-};
 #[path = "compiled/ahead_images.rs"]
 pub(crate) mod ahead_images;
 #[path = "compiled/entry_cell.rs"]
@@ -268,17 +258,14 @@ pub(crate) mod frameless;
 pub(crate) mod function_binding;
 #[path = "compiled/general_elements.rs"]
 pub(crate) mod general_elements;
-use function_binding::{admitted_function_binding_in_lane, function_binding_in_lane};
 pub(crate) mod general_store;
 use direct_call::direct_call;
 pub(crate) mod eager;
-pub(crate) mod frozen;
 #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
 pub(crate) mod guard_aarch64;
 #[cfg(feature = "native-execution")]
 pub(crate) mod semantic_stop;
 pub(crate) use eager::compile_eager_native;
-pub(crate) use frozen::ClosedFrozen;
 #[cfg(unix)]
 #[path = "compiled/fault_handler.rs"]
 pub(crate) mod fault_handler;
@@ -343,43 +330,21 @@ mod lane_helpers;
 pub(crate) use lane_helpers::*;
 pub use lane_helpers::{define_lane_helper_symbols, native_js_lane_helpers};
 
-unsafe extern "C" fn interrupt_owner_in_lane(context: u64) -> u64 {
-    // SAFETY: the running entry binds this owner for its whole native call.
-    let context = unsafe { &*(context as *const CallContext) };
-    u64::from(
-        unsafe { context.interrupt_owner.as_ref() }
-            .is_some_and(|owner| owner.exclusive_and_clear()),
-    )
-}
 mod lane_helper_facts;
 pub(crate) use lane_helper_facts::*;
 
-pub(crate) use quench_runtime::vm::engine_types::OwnConstant;
 mod plan_facts;
 pub(crate) use plan_facts::*;
 
 #[quench_macros::ext(CompiledVm)]
 impl Vm {
-    pub(crate) fn vm_facts(&self) -> VmFacts<'static> {
+    pub(crate) fn vm_facts(&self) -> VmFacts {
         let html_dda = self
             .host
             .globals()
             .iter()
             .any(|global| global.capability == quench_runtime::host::CapabilityId::IsHTMLDDA);
-        VmFacts {
-            html_dda,
-            diagnostics: self.programs.js_jit_diagnostics_enabled(),
-            tiers: self.programs.tiers(),
-            online: None,
-            frozen: false,
-            frozen_fields: None,
-            frozen_constants: None,
-            held_atoms: None,
-            construct_plans: None,
-            closed: None,
-            proven_entry: false,
-            this_trusted: self.this_trust.get() == 1,
-        }
+        VmFacts { html_dda }
     }
 }
 

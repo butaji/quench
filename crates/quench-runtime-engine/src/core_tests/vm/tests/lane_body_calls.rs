@@ -116,46 +116,6 @@ fn lane_calls_with_materialized_array_arguments_keep_their_result() {
     assert_lane_matches_interpreter(&source, "js-jit-call-array.js", &["total"]);
 }
 
-const LANE_BODY_INLINE_STORING_SOURCE: &str = r#"(function () {
-      function Counter(n) { this.n = n; this.total = 0; this.calls = 0; }
-      let bias = 7, coercions = 0;
-      function makeAdder(scale) {
-        globalThis.changeScale = function (value) { scale = value; };
-        return function (k) {
-        this.calls = this.calls + 1;
-        this.total = this.total + k * scale;
-        if (this.total > 1000) { this.total = this.total - 1000; }
-        return this.total;
-      }; }
-      Counter.prototype.add = makeAdder(1);
-      Counter.prototype.step = function (k) {
-        const t = this.add(k);
-        return t + this.n + bias;
-      };
-      const COUNTERS = 6, ROUNDS = 4000, REPLACE_AT = 3000;
-      const counters = [];
-      for (let i = 0; i < COUNTERS; i++) counters.push(new Counter(i));
-      let sum = 0;
-      for (let round = 0; round < ROUNDS; round++) {
-        for (const c of counters) sum = (sum + c.step(round & 31)) % 1000003;
-        if (round === 1500) counters[2].total = "x";
-        if (round === 1501) counters[2].total = 0;
-        if (round === 1700) changeScale({ valueOf() { coercions++; return 1; } });
-        if (round === 1701) changeScale(1);
-        if (round === 2200) counters[3].total = 0.25;
-        if (round === 2201) counters[3].total = 0;
-        if (round === REPLACE_AT) { Counter.prototype.add = makeAdder(2); bias = 11; }
-      }
-      let calls = 0;
-      for (const c of counters) calls += c.calls;
-      if (calls !== COUNTERS * ROUNDS) throw Error('repeated or lost inlined store');
-      if (coercions !== COUNTERS) throw Error('repeated or lost capture coercion');
-      globalThis.answer = sum + calls;
-      globalThis.totals = counters.map(c => c.total).join(',');
-      globalThis.inlineCounter = counters[0];
-      globalThis.inlineStep = Counter.prototype.step;
-    })();"#;
-
 
 /// The program source of `lane_bodies_match_the_interpreter_across_exits_and_accumulator_resumes`.
 const LANE_BODIES_MATCH_THE_INTERPRETER_ACROSS_EXITS_AND_ACCUMULATOR_RESUMES_SOURCE: &str = r#"(function () {

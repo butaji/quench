@@ -12,8 +12,6 @@ use quench_runtime::staged::meaning_facts as facts;
 /// result flags and the decoded row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum InlineScope {
-    /// An OSR loop region's inlined callee (`osr_loop::inlining`).
-    Loop,
     /// A lane body's inlined callee (`lane_unit::Planner::inline_body`).
     Lane,
 }
@@ -25,7 +23,6 @@ pub(crate) enum InlineScope {
 /// in turn.
 pub(crate) fn inlinable(instruction: WideInstruction, scope: InlineScope) -> bool {
     match scope {
-        InlineScope::Loop => instruction.op().traits().has(Traits::INLINABLE),
         InlineScope::Lane => lane_inlinable(instruction),
     }
 }

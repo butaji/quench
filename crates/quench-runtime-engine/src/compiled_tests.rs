@@ -15,15 +15,6 @@ mod native_arithmetic;
 #[path = "compiled_tests/slots.rs"]
 mod slots;
 
-/// The parameter `value` at the width `ty`: a 64-bit parameter passes through, a narrower one is reduced.
-fn at_width(builder: &mut FunctionBuilder<'_>, ty: ir::Type, value: ir::Value) -> ir::Value {
-    if ty == types::I64 {
-        value
-    } else {
-        builder.ins().ireduce(ty, value)
-    }
-}
-
 #[cfg(target_arch = "aarch64")]
 mod branch_encoding {
     // A64 direct branch encodings; this fixture has no calls, jump tables
