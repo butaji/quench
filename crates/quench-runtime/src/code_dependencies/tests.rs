@@ -101,11 +101,7 @@ fn slot_widening_and_census_reset_retire_owner_readers() {
     arena.register_derived_shape(2, 2, Some((1, 1)));
     arena.note_slot_value(1, 0, Value::integer(1));
     let code: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
-    let dependency = SlotDependency {
-        shape: 2,
-        slot: 0,
-        ty: Type::INT32,
-    };
+    let dependency = SlotDependency { shape: 2, slot: 0, ty: Type::INT32 };
     assert!(arena.subscribe_slot(dependency, &code));
     arena.note_slot_value(1, 0, Value::integer(2));
     assert!(

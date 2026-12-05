@@ -1,15 +1,16 @@
 //! Staged property tests: host plans.
 
 use super::*;
+use crate::bytecode::{Op, WideInstruction};
 
-#[test]
-fn host_plans_and_callouts_reach_the_frame_and_a_declining_frame_leaves() {
+/// The field callouts a host plan answers, each with the host call it logs.
+fn field_callouts() -> [(Operation<u64, ()>, &'static str); 3] {
     let lookup = FieldLookup::Atom {
         atom: 1,
         base: FieldBase::register(1),
         cache_site: 2,
     };
-    let cases: [(Operation<u64, ()>, &str); 6] = [
+    [
         (
             Operation::GetField {
                 base: FieldBase::register(1),
@@ -35,6 +36,12 @@ fn host_plans_and_callouts_reach_the_frame_and_a_declining_frame_leaves() {
             },
             "field_add",
         ),
+    ]
+}
+
+/// The key callouts a host plan answers: strict and sloppy delete, and an indexed read.
+fn key_callouts() -> [(Operation<u64, ()>, &'static str); 3] {
+    [
         (
             Operation::Delete {
                 destination: 0,
@@ -57,8 +64,12 @@ fn host_plans_and_callouts_reach_the_frame_and_a_declining_frame_leaves() {
             Operation::IndexGetHost { base: 0, key: 1 },
             "index_get_host",
         ),
-    ];
-    for (operation, name) in cases {
+    ]
+}
+
+#[test]
+fn host_plans_and_callouts_reach_the_frame_and_a_declining_frame_leaves() {
+    for (operation, name) in field_callouts().into_iter().chain(key_callouts()) {
         let (word, log) = run(true, operation);
         assert!(word.is_some(), "{name} answers");
         assert_eq!(log, [name]);
@@ -70,18 +81,20 @@ fn host_plans_and_callouts_reach_the_frame_and_a_declining_frame_leaves() {
     }
 }
 
+/// Decodes a property instruction with the staged decoder's empty context.
+fn decode_property(instruction: WideInstruction) -> Option<Operation<u64, ()>> {
+    Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::EMPTY)
+}
+
 #[test]
 fn the_property_instructions_decode_to_their_operations() {
-    use crate::bytecode::{Op, WideInstruction};
-    let decode = |instruction| {
-        Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::EMPTY)
-    };
-    let get = decode(WideInstruction::new(Op::GetField, 1, 2, 3, 4))
+    let get = decode_property(WideInstruction::new(Op::GetField, 1, 2, 3, 4))
         .expect("a register-based read decodes");
     assert!(
         matches!(get, Operation::GetField { base, lookup: FieldLookup::Atom { atom: 4, cache_site: 3, .. }, .. } if base == FieldBase::register(2))
     );
-    let set = decode(WideInstruction::new(Op::SetField, 1, 2, 3, 9)).expect("a store decodes");
+    let set =
+        decode_property(WideInstruction::new(Op::SetField, 1, 2, 3, 9)).expect("a store decodes");
     assert!(matches!(
         set,
         Operation::SetField {
@@ -92,10 +105,15 @@ fn the_property_instructions_decode_to_their_operations() {
             ..
         }
     ));
-    let this = decode(WideInstruction::new(Op::SetThisField, 1, 0, 3, 9))
+    let this = decode_property(WideInstruction::new(Op::SetThisField, 1, 0, 3, 9))
         .expect("a store to this decodes");
     assert!(matches!(this, Operation::SetField { base: None, .. }));
-    let delete = decode(WideInstruction::new(Op::Delete, 1, 2, 3, 1)).expect("delete decodes");
+}
+
+#[test]
+fn the_delete_and_in_instructions_decode_to_their_operations() {
+    let delete =
+        decode_property(WideInstruction::new(Op::Delete, 1, 2, 3, 1)).expect("delete decodes");
     assert!(matches!(
         delete,
         Operation::Delete {
@@ -105,7 +123,7 @@ fn the_property_instructions_decode_to_their_operations() {
             strict: true
         }
     ));
-    let has = decode(WideInstruction::new(
+    let has = decode_property(WideInstruction::new(
         Op::Binary,
         1,
         Operand(2).0,

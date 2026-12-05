@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn a_global_store_passes_its_value_and_a_typeof_load_defines_its_value() {
+fn a_global_store_passes_its_value_to_the_host_and_declines_with_it() {
     let mut frame = Probe::new(2);
     frame.registers[1] = Value::number(2.0).to_bits();
     assert!(matches!(
@@ -22,18 +22,6 @@ fn a_global_store_passes_its_value_and_a_typeof_load_defines_its_value() {
         frame.global_writes,
         [(8, 3, Value::number(2.0).to_bits(), true)]
     );
-    assert!(matches!(
-        run(
-            &mut frame,
-            Row::GlobalTypeof {
-                destination: 0,
-                atom: 8,
-                site: 3
-            }
-        ),
-        Step::Value(_)
-    ));
-    assert_eq!(Value::from_bits(frame.registers[0]), Value::number(1.0));
     frame.declines = true;
     assert!(matches!(
         run(
@@ -47,6 +35,24 @@ fn a_global_store_passes_its_value_and_a_typeof_load_defines_its_value() {
         ),
         Step::Unresolved
     ));
+}
+
+#[test]
+fn a_typeof_load_defines_its_value_and_declines_with_the_host() {
+    let mut frame = Probe::new(2);
+    assert!(matches!(
+        run(
+            &mut frame,
+            Row::GlobalTypeof {
+                destination: 0,
+                atom: 8,
+                site: 3
+            }
+        ),
+        Step::Value(_)
+    ));
+    assert_eq!(Value::from_bits(frame.registers[0]), Value::number(1.0));
+    frame.declines = true;
     assert!(matches!(
         run(
             &mut frame,
@@ -121,23 +127,25 @@ fn a_row_that_calls_out_names_the_call_its_frame_receives() {
     assert!(Row::<u64, ()>::Jump.call_out().is_none());
 }
 
+/// The row the catalog decodes for `op` with immediate `imm` and operands 1, 1, 1.
+fn decode_catalog(op: Op, imm: u32) -> Option<Row<u64, ()>> {
+    Operation::<u64, ()>::decode(
+        WideInstruction::new(op, 1, 1, 1, imm),
+        crate::staged::DecodeContext::EMPTY,
+    )
+}
+
 #[test]
-fn the_catalog_decodes_each_name_environment_and_iteration_opcode() {
-    let decode = |op, imm| {
-        Operation::<u64, ()>::decode(
-            WideInstruction::new(op, 1, 1, 1, imm),
-            crate::staged::DecodeContext::EMPTY,
-        )
-    };
+fn the_catalog_decodes_each_environment_opcode() {
     assert!(matches!(
-        decode(Op::LoadEnvLocal, 2),
+        decode_catalog(Op::LoadEnvLocal, 2),
         Some(Row::LoadEnvLocal {
             destination: 1,
             slot: 2
         })
     ));
     assert!(matches!(
-        decode(Op::StoreEnvLocal, 2),
+        decode_catalog(Op::StoreEnvLocal, 2),
         Some(Row::StoreEnvLocal {
             source: 1,
             slot: 2,
@@ -145,14 +153,18 @@ fn the_catalog_decodes_each_name_environment_and_iteration_opcode() {
         })
     ));
     assert!(matches!(
-        decode(Op::ArgumentsLength, 2),
+        decode_catalog(Op::ArgumentsLength, 2),
         Some(Row::ArgumentsLength {
             destination: 1,
             slot: 2
         })
     ));
+}
+
+#[test]
+fn the_catalog_decodes_each_name_opcode() {
     assert!(matches!(
-        decode(Op::LoadNameTypeof, 4),
+        decode_catalog(Op::LoadNameTypeof, 4),
         Some(Row::GlobalTypeof {
             destination: 1,
             atom: 4,
@@ -160,7 +172,7 @@ fn the_catalog_decodes_each_name_environment_and_iteration_opcode() {
         })
     ));
     assert!(matches!(
-        decode(Op::StoreName, 4),
+        decode_catalog(Op::StoreName, 4),
         Some(Row::GlobalWrite {
             source: 1,
             atom: 4,
@@ -168,15 +180,19 @@ fn the_catalog_decodes_each_name_environment_and_iteration_opcode() {
             initialize: true
         })
     ));
+}
+
+#[test]
+fn the_catalog_decodes_each_iteration_opcode() {
     assert!(matches!(
-        decode(Op::ForInNext, 0),
+        decode_catalog(Op::ForInNext, 0),
         Some(Row::ForInNext {
             destination: 1,
             state: 1
         })
     ));
     assert!(matches!(
-        decode(Op::GetIterator, 0),
+        decode_catalog(Op::GetIterator, 0),
         Some(Row::Protocol {
             step: Protocol::GetIterator,
             destination: Some(1),
@@ -184,7 +200,7 @@ fn the_catalog_decodes_each_name_environment_and_iteration_opcode() {
         })
     ));
     assert!(matches!(
-        decode(Op::AppendArray, 2),
+        decode_catalog(Op::AppendArray, 2),
         Some(Row::Protocol {
             step: Protocol::AppendArray {
                 length: 2,

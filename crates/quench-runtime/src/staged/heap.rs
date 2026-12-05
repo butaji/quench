@@ -202,7 +202,10 @@ fn index_set_helper_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
         unreachable!()
     };
     if const { op_kind::admits(KIND, &[op_kind::INDEX_SET_HELPER]) } {
-        defined_step(value, frame.index_set_helper(stage, base, key, value, proof))
+        defined_step(
+            value,
+            frame.index_set_helper(stage, base, key, value, proof),
+        )
     } else {
         unreachable!()
     }

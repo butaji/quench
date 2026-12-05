@@ -334,8 +334,6 @@ mod flow_view;
 pub(crate) use flow_view::used_registers;
 pub use flow_view::{FlowFunction, FlowInstruction};
 mod operands;
-#[cfg(test)]
-mod tests;
 mod validate;
 pub use operands::{
     ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, REGISTER_MASK,
@@ -450,3 +448,6 @@ pub use residual_queries::*;
 #[path = "bytecode/arrow_chains.rs"]
 mod arrow_chains;
 pub use arrow_chains::*;
+
+#[cfg(test)]
+mod tests;

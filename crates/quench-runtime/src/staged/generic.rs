@@ -5,14 +5,14 @@
 //! the one rule and the one boundary.
 
 use super::value::is_direct_string;
+#[cfg(not(stencil_build))]
+use super::value::is_heap;
 use super::*;
 use crate::Value;
 #[cfg(not(stencil_build))]
 use crate::bytecode::OperandKind;
 #[cfg(not(stencil_build))]
 use crate::vm::operations::equality_operator;
-#[cfg(not(stencil_build))]
-use super::value::is_heap;
 
 #[path = "generic/predicate.rs"]
 mod predicate;
@@ -155,9 +155,11 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         } => admitted_row::<KIND, { super::op_kind::EQUALITY }, _>(|| {
             equality(stage, frame, destination, [left, right], (strict, negated))
         }),
-        Operation::CompareJump { .. } => admitted_row::<KIND, { super::op_kind::COMPARE_JUMP }, _>(
-            || super::compare::step_of::<KIND, _, _>(stage, frame, operation),
-        ),
+        Operation::CompareJump { .. } => {
+            admitted_row::<KIND, { super::op_kind::COMPARE_JUMP }, _>(|| {
+                super::compare::step_of::<KIND, _, _>(stage, frame, operation)
+            })
+        }
         _ => operator_step::<KIND, S, F>(stage, frame, operation),
     }
 }
@@ -176,14 +178,16 @@ fn operator_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             left,
             right,
             operator,
-        } if frame.general_operators() => admitted_row::<KIND, { super::op_kind::BINARY }, _>(|| {
-            let call = CallOut::Binary {
-                left,
-                right,
-                operator,
-            };
-            super::callout::calling(stage, frame, call, Some(destination))
-        }),
+        } if frame.general_operators() => {
+            admitted_row::<KIND, { super::op_kind::BINARY }, _>(|| {
+                let call = CallOut::Binary {
+                    left,
+                    right,
+                    operator,
+                };
+                super::callout::calling(stage, frame, call, Some(destination))
+            })
+        }
         // A string chain's operand (`UNARY_ADD_OPERAND_STRING`) that is a primitive other than a heap
         // value, or a string, is the operand itself; an object or symbol takes the VM's conversion.
         #[cfg(not(stencil_build))]
@@ -200,13 +204,15 @@ fn operator_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             destination,
             source,
             operator,
-        } if frame.general_operators() => admitted_row::<KIND, { super::op_kind::UNARY }, _>(|| {
-            let call = CallOut::Unary {
-                operator,
-                value: source,
-            };
-            super::callout::calling(stage, frame, call, Some(destination))
-        }),
+        } if frame.general_operators() => {
+            admitted_row::<KIND, { super::op_kind::UNARY }, _>(|| {
+                let call = CallOut::Unary {
+                    operator,
+                    value: source,
+                };
+                super::callout::calling(stage, frame, call, Some(destination))
+            })
+        }
         _ => {
             if const {
                 super::op_kind::outside(

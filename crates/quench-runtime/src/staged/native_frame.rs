@@ -165,7 +165,11 @@ pub fn pop_native_frame<S: Stage>(
 #[inline(always)]
 fn native_flag_is_set<S: Stage>(stage: &mut S, window: S::Word) -> S::Cond {
     use super::frame::{CONTEXT_PACKED, NATIVE_FLAG};
-    let packed = stage.load_u64(Region::Frame.mutable(), window, frame_word_at(CONTEXT_PACKED));
+    let packed = stage.load_u64(
+        Region::Frame.mutable(),
+        window,
+        frame_word_at(CONTEXT_PACKED),
+    );
     let native = stage.and_imm(packed, NATIVE_FLAG);
     stage.ne_imm(native, 0_u64)
 }

@@ -99,6 +99,18 @@ fn a_widening_arm_stores_the_values_its_type_admits_in_place_and_leaves_the_rest
     );
 }
 
+/// An arm that stores `slot` of `shape` in place, with no type test and no layout to prove.
+fn plain_arm(shape: u32, slot: u16) -> StoreArm {
+    StoreArm {
+        shape,
+        slot,
+        holds: None,
+        raw_double: false,
+        unformed: false,
+        layout: false,
+    }
+}
+
 #[test]
 fn several_arms_store_through_the_one_that_holds_the_receivers_shape() {
     let mut heap = heap_of(2);
@@ -106,22 +118,8 @@ fn several_arms_store_through_the_one_that_holds_the_receivers_shape() {
     let (second, second_shape) = object_of(&mut heap, &[Value::integer(2), Value::integer(3)]);
     let (third, _) = object_of(&mut heap, &[]);
     let arms: &'static [StoreArm] = Box::leak(Box::new([
-        StoreArm {
-            shape: first_shape,
-            slot: 0,
-            holds: None,
-            raw_double: false,
-            unformed: false,
-            layout: false,
-        },
-        StoreArm {
-            shape: second_shape,
-            slot: 1,
-            holds: None,
-            raw_double: false,
-            unformed: false,
-            layout: false,
-        },
+        plain_arm(first_shape, 0),
+        plain_arm(second_shape, 1),
     ]));
     let plan = StorePlan::of(arms, StoreJoin::Host);
     assert_eq!(

@@ -55,13 +55,7 @@ impl Compiler<'_> {
         let Some(span) = span else {
             return self.reject_released_method(method, place);
         };
-        let snippet = &self.text[span.start as usize..span.end as usize];
-        let (text, offset) = text_alone(
-            (self.leading_doc(span.start), snippet),
-            replay::CLASS_METHOD_WRAPPER,
-            false,
-            self.source_type,
-        );
+        let (text, offset) = self.method_text_alone(span);
         let mut allocator = self
             .lazy_arenas
             .pop()
@@ -70,6 +64,18 @@ impl Compiler<'_> {
         super::release_after(&mut allocator);
         self.lazy_arenas.push(allocator);
         id
+    }
+
+    /// The text of the method at `span` parsed alone (`text_alone`), with its leading doc
+    /// comment, and the offset of the method in it.
+    fn method_text_alone(&self, span: Span) -> (String, u32) {
+        let snippet = &self.text[span.start as usize..span.end as usize];
+        text_alone(
+            (self.leading_doc(span.start), snippet),
+            replay::CLASS_METHOD_WRAPPER,
+            false,
+            self.source_type,
+        )
     }
 
     /// `method` compiled from its `text` at `offset` parsed again alone into `allocator`, or

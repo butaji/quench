@@ -163,11 +163,27 @@ fn compile_appended(
         &mut Default::default(),
         &mut prototype_unobservable,
     );
-    appended.settle(&mut compiler, declared, prototype_unobservable, window.source.typescript);
+    appended.settle(
+        &mut compiler,
+        declared,
+        prototype_unobservable,
+        window.source.typescript,
+    );
     compiler.follow(program, replay);
+    finish_appended(compiler, program, &appended.parsed.program, header, method)
+}
+
+/// Compiles the placed `parsed` chunk as its function's `header` and finishes it (`finish_chunk`),
+/// or `None` when it does not compile as the function alone.
+fn finish_appended(
+    mut compiler: Compiler<'_>,
+    program: &ResidualProgram,
+    parsed: &oxc_ast::ast::Program<'_>,
+    header: &crate::bytecode::FunctionHeader,
+    method: bool,
+) -> Option<ChunkDelta> {
     let base = program.table_lengths();
-    (compiler.compile_chunk(&appended.parsed.program, header, method)? == base.functions as u32)
-        .then_some(())?;
+    (compiler.compile_chunk(parsed, header, method)? == base.functions as u32).then_some(())?;
     compiler.finish_chunk(base)
 }
 
