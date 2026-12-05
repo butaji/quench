@@ -111,6 +111,7 @@ impl Vm {
             .filter(|(site, shapes)| {
                 !shapes.is_empty()
                     && site_posterior::SiteEvidence::of(
+                        self.programs.tiers(),
                         self.field_site_leaves(self.field_cache_index(*site)),
                         shapes.len(),
                     )

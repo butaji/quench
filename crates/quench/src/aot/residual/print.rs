@@ -42,10 +42,10 @@ fn print_held(
     kind: &Val,
 ) -> Result<(), String> {
     match (kind, held) {
-        (Val::Text(value), _) => text(emitter, sink, value),
+        (Val::Text(value), _) => text(emitter, sink, &value.get()),
         (Val::Undefined, _) => text(emitter, sink, "undefined"),
         (Val::Concat(pieces), _) => {
-            for piece in pieces.iter() {
+            for piece in pieces.get().iter() {
                 self::piece(emitter, sink, piece)?;
             }
         }
@@ -111,8 +111,8 @@ pub(super) fn string(
     match (kind, held) {
         (Val::Str, Held::Pointer(string)) => Ok(string),
         (Val::Text(value), _) => {
-            let mut bytes = (value.len() as u64).to_le_bytes().to_vec();
-            bytes.extend_from_slice(value.as_bytes());
+            let mut bytes = (value.get().len() as u64).to_le_bytes().to_vec();
+            bytes.extend_from_slice(value.get().as_bytes());
             let pointer = emitter.module.pointer;
             Ok(emitter.data.address(emitter.b, bytes, pointer))
         }

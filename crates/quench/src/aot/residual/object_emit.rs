@@ -531,7 +531,7 @@ impl Emitter<'_, '_> {
         }
         let (site, shared) = match kinds::operand(&self.context(), state, instruction.operand_b()) {
             Ok(Val::Array(function, pc)) => ((function, pc), false),
-            Ok(Val::Arrays(sites)) => (super::union::union_site(&self.module.analysis.facts, &sites)?, true),
+            Ok(Val::Arrays(sites)) => (super::union::union_site(&self.module.analysis.facts, &sites.get())?, true),
             _ => return self.argument_plan(at, state, instruction),
         };
         let (function, pc) = site;
@@ -779,7 +779,7 @@ impl Emitter<'_, '_> {
     ) -> Result<ClosedPlans, String> {
         let (site, shared) = match kinds::register(state, instruction.register_b())? {
             Val::Array(function, pc) => ((function, pc), false),
-            Val::Arrays(sites) => (super::union::union_site(&self.module.analysis.facts, &sites)?, true),
+            Val::Arrays(sites) => (super::union::union_site(&self.module.analysis.facts, &sites.get())?, true),
             _ => return Err("an element store into no array literal".into()),
         };
         let element = self.module.analysis.facts.values(site);

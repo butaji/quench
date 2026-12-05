@@ -314,10 +314,7 @@ fn candidates(indexed: &[usize], entry: &[Val], rels: &mut LeTable) {
 /// `state` with each int's range clipped by the rows of `rels`: `x <= y + c` bounds `x` by `y`'s largest value plus `c`,
 /// so a counter a relation holds below another stops widening at that other's bound.
 pub(super) fn narrowed<'s>(state: &'s [Val], rels: &LeTable) -> std::borrow::Cow<'s, [Val]> {
-    if rels.is_empty() {
-        return std::borrow::Cow::Borrowed(state);
-    }
-    let mut out = state.to_vec();
+    let mut out = std::borrow::Cow::Borrowed(state);
     for row in &rels.0 {
         let (Some(x), Some(y)) = (state.get(usize::from(row.x)), state.get(usize::from(row.y)))
         else {
@@ -331,13 +328,13 @@ pub(super) fn narrowed<'s>(state: &'s [Val], rels: &LeTable) -> std::borrow::Cow
             continue;
         }
         let clipped = IntRange { max, ..range };
-        out[usize::from(row.x)] = match x {
+        out.to_mut()[usize::from(row.x)] = match x {
             Val::Int(_) => Val::Int(clipped),
             Val::Below(bound, _) => Val::Below(*bound, clipped),
             _ => continue,
         };
     }
-    std::borrow::Cow::Owned(out)
+    out
 }
 
 /// Whether the index in register `key` is below the length of the array literal at `site`: the register is `Below` it, or

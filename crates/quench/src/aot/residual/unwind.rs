@@ -10,6 +10,8 @@ pub(crate) const SPAN: u32 = u32::MAX;
 pub(crate) const NO_HANDLER: u32 = u32::MAX;
 /// The words of the table before its entries: the entry count.
 pub(crate) const HEADER_BYTES: usize = 8;
+/// The bytes of a root slot, the unit of a site's root bitmap (`jit_backend::code_sites::ROOT_SLOT_BYTES`).
+pub(crate) const ROOT_SLOT_BYTES: usize = 8;
 
 /// The names of the errors a residual program builds (`kinds::Val::Failure`), by the class word of the record.
 pub(crate) const ERROR_NAMES: [&str; 4] = ["Error", "TypeError", "RangeError", "ReferenceError"];
@@ -23,7 +25,7 @@ pub(crate) const ERROR_WORDS: usize = 3;
 /// One entry: a function's span (`first` is `SPAN`: `second` its code's bytes, `third` 1 where it keeps a frame
 /// record, 0 for a leaf that runs on its caller's), or a call site (`first` its return address's offset, `second`
 /// its handler's offset or `NO_HANDLER`, `third` the stack pointer's distance below the frame pointer there, `fourth`
-/// the count of its roots, which follow the entries in the sites' order: each a frame slot's offset from the stack
+/// the count of its root words, which follow the entries in the sites' order: a bitmap of the slots above the stack
 /// pointer at the call, `jit_backend::code_sites`).
 #[repr(C)]
 pub(crate) struct Entry {
@@ -44,7 +46,7 @@ pub(crate) struct Resume {
 /// The image's site table.
 pub(crate) struct Table {
     entries: &'static [Entry],
-    /// Each site's roots, in the sites' order.
+    /// Each site's root bitmap, in the sites' order.
     roots: &'static [u32],
 }
 
@@ -82,7 +84,8 @@ impl Table {
     }
 
     /// The call site whose return address is `pc`: the stack pointer's distance below the frame pointer there, and
-    /// its roots' frame slots; `None` for a call no site entry names.
+    /// its root bitmap (bit `i` of word `w` the slot at `(w * 32 + i) * ROOT_SLOT_BYTES` above it); `None` for a call
+    /// no site entry names.
     pub(crate) fn roots(&self, pc: usize) -> Option<(usize, &[u32])> {
         let mut start = 0;
         for entry in self.entries.iter().filter(|entry| entry.first != SPAN) {

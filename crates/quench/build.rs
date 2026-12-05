@@ -19,6 +19,8 @@ use std::{
 
 #[path = "../link_layout.rs"]
 mod link_layout;
+#[path = "build/unwind_tables.rs"]
+mod unwind_tables;
 
 /// The Node-API functions `process.dlopen`ed addons import from the executable.
 const NODE_API_DYNAMIC_LIST: &str = "link/node-api.dynamic-list";
@@ -262,6 +264,7 @@ const REPLAY_SUPPORT: &str = "src/aot/replay_support.rs";
 /// alone, so an image links it with the C library and nothing else, in the time a link takes.
 fn build_replay_support() {
     println!("cargo:rerun-if-changed={REPLAY_SUPPORT}");
+    println!("cargo:rerun-if-changed=build/unwind_tables.rs");
     println!("cargo:rerun-if-changed=src/aot/replay_support");
     println!("cargo:rerun-if-changed=src/aot/residual/unwind.rs");
     println!("cargo:rerun-if-changed=src/modules/color_depth.rs");
@@ -275,6 +278,7 @@ fn build_replay_support() {
         status.success(),
         "the strict image support failed to compile"
     );
+    unwind_tables::drop_unwind_tables(&out.join("replay_support.o"));
 }
 
 /// The `rustc` run that compiles the support object to `out/replay_support.o` for this target.

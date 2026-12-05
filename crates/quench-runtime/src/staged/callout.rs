@@ -294,6 +294,8 @@ impl CallOut {
                 | Self::GlobalWrite { .. }
                 | Self::GlobalLexicalLoad { .. }
                 | Self::GlobalLexicalStore { .. }
+                | Self::ArgumentsLength { .. }
+                | Self::ArgumentGet { .. }
         ) || self.owns_activation_variable()
     }
 

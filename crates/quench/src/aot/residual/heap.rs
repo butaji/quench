@@ -320,6 +320,7 @@ impl Facts {
 
     /// The kind of every value of the array literal at `site`: those a push grows it by, or its elements joined.
     pub(super) fn values(&self, site: (u32, u32)) -> Val {
+        super::reuse::note(|reads| reads.array(site));
         match self.grown(site) {
             Some(kind) => kind.clone(),
             None => self.arrays.iter().find(|(at, _)| *at == site).map_or(
@@ -336,21 +337,32 @@ impl Facts {
 
     /// The kind of element `index` of the array literal built at `site`.
     pub(super) fn element(&self, site: (u32, u32), index: usize) -> Option<&Val> {
+        super::reuse::note(|reads| reads.array(site));
         self.arrays.iter().find(|(at, _)| *at == site)?.1.get(index)
     }
 
-    /// The index and kind of field `atom` of `class`.
+    /// The index and kind of field `atom` of `class`: a read of that field, or of the layout where it has none.
     pub(super) fn field(&self, class: u32, atom: u32) -> Option<(usize, &Val)> {
-        self.classes
+        let found = self
+            .classes
             .get(class as usize)?
             .iter()
             .enumerate()
             .find(|(_, (field, _))| *field == atom)
-            .map(|(at, (_, kind))| (at, kind))
+            .map(|(at, (_, kind))| (at, kind));
+        super::reuse::note(|reads| reads.class((class, found.map_or(super::reuse::LAYOUT, |(at, _)| at as u32 + 1))));
+        found
+    }
+
+    /// Whether every store is joined (`settled`): a read the solve under way notes (`reuse::Reads::settled`).
+    pub(super) fn settled(&self) -> bool {
+        super::reuse::note(|reads| reads.settled = true);
+        self.settled
     }
 
     /// The bytes of an object of `class`.
     pub(super) fn size(&self, class: u32) -> usize {
+        super::reuse::note(|reads| reads.class((class, super::reuse::LAYOUT)));
         self.classes.get(class as usize).map_or(0, Vec::len).max(1) * FIELD_BYTES
     }
 }
@@ -835,7 +847,7 @@ pub(super) fn store_field(
             facts.store_field(class, instruction.atom_index(), &value)
         }
         Val::Union(classes, _) => {
-            super::union::store_field(facts, &classes, instruction.atom_index(), &value)
+            super::union::store_field(facts, &classes.get(), instruction.atom_index(), &value)
         }
         Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => {
             facts.store_method(facts.prototype(class), instruction.atom_index(), &value)
@@ -890,7 +902,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
                 Some((_, kind)) => kind.clone(),
                 // A non-null object's field no store writes, once every store is joined, and that `Object.prototype`
                 // does not hold: absent, so `undefined` (no load; a maybe-null object's read keeps its fault).
-                None if cx.facts.settled
+                None if cx.facts.settled()
                     && matches!(base, Val::Object(_))
                     && cx.program.atoms.get(atom as usize).is_some_and(|name| {
                         !quench_runtime::vm::native_rows::object_prototype_has(name)
@@ -902,7 +914,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
             })
         }
         Val::Union(classes, _) => {
-            super::union::load_field(cx.facts, classes, atom, cx.program.atoms.get(atom as usize))
+            super::union::load_field(cx.facts, &classes.get(), atom, cx.program.atoms.get(atom as usize))
                 .map_err(|reason| {
                     format!(
                         "{reason} {:?} {classes:?}",
@@ -914,7 +926,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         // member's length holds for another's, so it is not a `Length`).
         Val::Arrays(sites) => match cx.program.atoms.get(atom as usize) {
             Some("length") => {
-                super::union::union_site(cx.facts, sites)?;
+                super::union::union_site(cx.facts, &sites.get())?;
                 Ok(Val::Int(
                     IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL),
                 ))
@@ -986,7 +998,7 @@ pub(super) fn store_element(
     }
     let (site, shared) = match register(state, instruction.register_b())? {
         Val::Array(function, pc) => ((function, pc), false),
-        Val::Arrays(sites) => (super::union::union_site(facts, &sites)?, true),
+        Val::Arrays(sites) => (super::union::union_site(facts, &sites.get())?, true),
         // A base no round has solved yet stores nothing so far.
         Val::Unset => return Ok(()),
         other => return Err(format!("an element store into {other:?}")),
@@ -1141,17 +1153,15 @@ impl Facts {
     }
 }
 
-/// Records each array literal whose identity the binary operator (or the branch on one) `instruction` reads
-/// (`Facts::compared`).
+/// Records each array literal whose identity the binary operator (or the branch on one, `compare_jump`) `instruction`
+/// reads (`Facts::compared`).
 pub(super) fn observe_identity(
     cx: &super::kinds::Context<'_>,
     state: &[Val],
-    instruction: WideInstruction,
+    (instruction, compare_jump): (WideInstruction, bool),
     facts: &mut Facts,
 ) -> Result<(), String> {
-    if !quench_runtime::staged::meaning_residual::is_binary_opcode(instruction)
-        && !quench_runtime::staged::meaning::is_jump_binary_false(instruction)
-    {
+    if !compare_jump && !quench_runtime::staged::meaning_residual::is_binary_opcode(instruction) {
         return Ok(());
     }
     for operand in [instruction.operand_b(), instruction.operand_c()] {

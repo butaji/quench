@@ -26,6 +26,10 @@ pub(super) fn decide(
     if let Some(requirement) = graph.requirements.first() {
         return Ok(Verdict::Refused(unresolved(requirement)));
     }
+    // The residual object is pure in the program: it is built on a thread of its own while the build-time evaluation
+    // runs, for the verdict that sends a program to the residual (no run waits on standard input alone), and built
+    // again for the one verdict that differs. A replay image leaves the thread to the process's exit.
+    let speculated = (graph.files.len() == 1).then(|| speculate(entry)).transpose()?;
     let stdin_alone = match strict::compile(entry, staged, work, report)? {
         strict::Outcome::Image => {
             report["execution_mode"] = json!("replay");
@@ -35,30 +39,48 @@ pub(super) fn decide(
         strict::Outcome::Waits(alone) => alone,
         strict::Outcome::Dynamic => false,
     };
-    if graph.files.len() != 1 {
+    let Some(speculated) = speculated else {
         return Ok(Verdict::Refused(format!(
             "{} source files: a residual image compiles one entry file",
             graph.files.len()
         )));
+    };
+    residual_verdict(built(entry, speculated, stdin_alone), staged, work, report)
+}
+
+/// The residual object `decide` links: the `speculated` one, unless every run waited on standard input alone.
+fn built(
+    entry: &Path,
+    speculated: std::thread::JoinHandle<residual::Built>,
+    stdin_alone: bool,
+) -> std::thread::Result<residual::Built> {
+    match stdin_alone {
+        false => speculated.join(),
+        true => std::panic::catch_unwind(AssertUnwindSafe(|| residual::program_object(entry, true))),
     }
-    residual_verdict(entry, staged, work, stdin_alone, report)
+}
+
+/// Builds the residual object of `entry` for a run that waits on no standard input alone, on a thread with the
+/// compile's stack (`decide`).
+fn speculate(entry: &Path) -> Result<std::thread::JoinHandle<residual::Built>, String> {
+    let entry = entry.to_path_buf();
+    std::thread::Builder::new()
+        .name("quench-residual".into())
+        .stack_size(quench_runtime::WORKER_STACK_SIZE)
+        .spawn(move || residual::program_object(&entry, false))
+        .map_err(|error| error.to_string())
 }
 
 /// The residual step of `decide`: the residual image if every opcode lowers, else the refusal.
 /// A panic in the residual compiler is a refusal too, so a compiler bug never aborts the compile.
-/// `stdin_alone`: every build-time run waited with standard input its sole pending source.
 fn residual_verdict(
-    entry: &Path,
+    built: std::thread::Result<residual::Built>,
     staged: &Path,
     work: &Path,
-    stdin_alone: bool,
     report: &mut Value,
 ) -> Result<Verdict, String> {
-    let attempt = std::panic::catch_unwind(AssertUnwindSafe(|| {
-        residual::compile(entry, staged, work, stdin_alone, report)
-    }));
-    let compiled = match attempt {
-        Ok(result) => result?,
+    let compiled = match built {
+        Ok(built) => residual::compile(built, staged, work, report)?,
         Err(payload) => {
             return Ok(Verdict::Refused(format!(
                 "residual compiler panicked: {}",
