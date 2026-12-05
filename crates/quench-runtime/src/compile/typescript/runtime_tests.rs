@@ -403,10 +403,29 @@ console.log(log.join(","), typeof N.K, N.K.name);
 }
 
 #[test]
-fn decorators_without_a_static_key_still_need_a_runtime_meaning() {
+fn decorated_computed_keys_evaluate_once_and_decorate_by_their_value() {
+    // tsc's `[_a = k]`: the class evaluates each key once in its own order, and the decoration
+    // receives the key's value, a symbol included. The expected lines are tsc + Node's.
+    let source = r#"
+const log: string[] = [];
+const dec = (target: any, key: any) => { log.push(typeof target + ":" + String(key)); };
+let calls = 0;
+const key = (name: string) => { calls++; return name; };
+const sym: unique symbol = Symbol("s");
+class A { @dec [key("one")]() { return 1; } @dec static [sym]() { return 2; } }
+class B { @dec [key("one")]() { return 3; } }
+console.log(log.join(","), calls, (new A() as any).one(), A[sym](), (new B() as any).one());
+"#;
+    assert_eq!(
+        run_typescript(source),
+        vec!["object:one,function:Symbol(s),object:one 2 1 2 3".to_owned()]
+    );
+}
+
+#[test]
+fn anonymous_or_private_decorated_classes_still_need_a_runtime_meaning() {
     for source in [
         "const Box = @sealed class {}",
-        "class Box { @log [key]() {} }",
         "class Box { @log #hidden() {} }",
     ] {
         assert!(

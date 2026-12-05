@@ -11,7 +11,7 @@ mod builders;
 #[derive(Clone, Copy)]
 enum Site<'s> {
     Class(&'s str),
-    Member(&'s str),
+    Member(&'s MemberKey),
 }
 
 /// Each parameter decorator's slot after the `count` decorators, with its parameter index.
@@ -58,6 +58,18 @@ impl<'a> Emit<'a> {
             Export::Module => Statement::new_export_declaration(self.span, declaration, &self.ast),
             Export::None | Export::Namespace(_) => Statement::from(declaration),
         }
+    }
+
+    /// `let $$quench_C_k0, …;`: the bindings the class's decorated computed keys are evaluated
+    /// into, declared before the class evaluates them; none for a class with no such key.
+    pub(super) fn computed_key_bindings(&self, bindings: &[String]) -> Option<Statement<'a>> {
+        (!bindings.is_empty()).then(|| {
+            let declarators = bindings
+                .iter()
+                .map(|name| self.declarator(name, None))
+                .collect();
+            self.variables(VariableDeclarationKind::Let, declarators)
+        })
     }
 
     /// `N.C = C;` for a class of namespace `N`.
@@ -123,7 +135,7 @@ impl<'a> Emit<'a> {
     fn member_statements(
         &self,
         class: &str,
-        key: &str,
+        key: &MemberKey,
         is_static: bool,
         has_descriptor: bool,
         values: Vec<Expression<'a>>,
@@ -283,7 +295,8 @@ impl<'a> Emit<'a> {
     fn property_key(&self, site: Site<'_>) -> Expression<'a> {
         match site {
             Site::Class(_) => self.void_zero(),
-            Site::Member(key) => self.string_literal(key),
+            Site::Member(MemberKey::Name(name)) => self.string_literal(name),
+            Site::Member(MemberKey::Computed(binding)) => self.identifier(binding),
         }
     }
 

@@ -89,7 +89,11 @@ impl<'a> Emit<'a> {
         )
     }
 
-    pub(super) fn assign_named(&self, name: &str, value: Expression<'a>) -> Expression<'a> {
+    pub(in super::super) fn assign_named(
+        &self,
+        name: &str,
+        value: Expression<'a>,
+    ) -> Expression<'a> {
         let target = AssignmentTarget::new_assignment_target_identifier(
             self.span,
             self.text(name),
