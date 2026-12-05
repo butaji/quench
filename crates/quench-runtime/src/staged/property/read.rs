@@ -1,12 +1,14 @@
-//! The named read, plan by plan: `read_with` routes a `FieldPlan` to the reader of its family
-//! (the record's own ops and slots, the nested links, the frame's callouts), and `get_field`
+//! The readers `read_with` routes to, plan family by plan family: the record's own ops and slots,
+//! the prototype and arm reads, the nested links, the frame's callouts; and `get_field`, which
 //! reads a `GetField` site through its base and its plan.
 
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::{Form, object_record_at};
-use super::super::{Shaped, Stage, entry, sealed, value};
+use super::super::{ShapeFact, Shaped, Stage, entry, sealed, value};
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
-use super::{Arm, EntryKind, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof};
+use super::{
+    Arm, EntryKind, FieldPlan, Owner, PlanSource, PrototypeProof, PropertyFrame, read_with,
+};
 use crate::bytecode::{FieldBase, FieldLookup};
 use crate::typed_ir::Representation;
 
@@ -40,71 +42,51 @@ pub(in crate::staged) fn base_word<S: Stage, F: PropertyFrame<S>>(
     Some(frame.tagged(stage, base.register_index()?))
 }
 
-/// The value `plan` reads from `owner`'s `object`, or a leave at `miss`; `readable` where the
-/// plan admits a function's record as the receiver. Inlined, so a tier whose plan is static data
-/// (a stencil row's) folds the match to its one arm.
+/// The prototype constants a polymorphic read's arms fold, each held under a code dependency.
 #[inline(always)]
-pub(in crate::staged) fn read_with<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn hold_arms<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (owner, readable): (Owner, bool),
-    object: S::Word,
-    plan: FieldPlan<'_>,
+    plans: &[Arm<'_>],
+    miss: S::Miss,
+) -> Option<()> {
+    for held in plans.iter().filter_map(|arm| arm.holds) {
+        frame.hold_prototype(stage, held, miss)?;
+    }
+    Some(())
+}
+
+/// The arm the frame proved the receiver's shape for, read with the fact that proof holds.
+#[inline(always)]
+pub(super) fn proven_arm<S: Stage>(
+    stage: &mut S,
+    arm: &Arm<'_>,
+    (at, fact): (Reached<S::Word, S::Cond>, ShapeFact),
+    records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    match plan {
-        FieldPlan::Arms(list) => {
-            let at = frame.receiver_record(stage, owner, object, readable, miss)?;
-            for held in list.iter().filter_map(|arm| arm.holds) {
-                frame.hold_prototype(stage, held, miss)?;
-            }
-            let records = frame.object_records(stage);
-            let proven = frame.proven_shape(stage, owner);
-            let hit = proven.and_then(|(shape, fact)| {
-                list.iter()
-                    .find(|arm| arm.shapes.contains(&shape))
-                    .map(|arm| (arm, fact))
-            });
-            match hit {
-                Some((arm, fact)) => {
-                    let at = Reached {
-                        shaped: Some(Shaped::by_fact(at.record, fact)),
-                        ..at
-                    };
-                    ic::run(stage, arm.ops, at, records, miss)
-                }
-                None => {
-                    let shape = ic::shape_word(stage, &at);
-                    arms(
-                        stage,
-                        list,
-                        Reached {
-                            shape: Some(shape),
-                            ..at
-                        },
-                        records,
-                        miss,
-                    )
-                }
-            }
-        }
-        FieldPlan::Ops(_)
-        | FieldPlan::Own { .. }
-        | FieldPlan::Inherited { .. }
-        | FieldPlan::Hinted { .. } => {
-            record_read(stage, frame, (owner, readable), object, plan, miss)
-        }
-        FieldPlan::Readable(_) | FieldPlan::Probed { .. } | FieldPlan::Chain(_) => {
-            nested_read(stage, frame, (owner, readable), object, plan, miss)
-        }
-        _ => callout_read(stage, frame, owner, object, plan, miss),
-    }
+    let at = Reached { shaped: Some(Shaped::by_fact(at.record, fact)), ..at };
+    ic::run(stage, arm.ops, at, records, miss)
+}
+
+/// The arms of a receiver whose shape the frame has not proved: the shape is read once, and the
+/// arms test it.
+#[inline(always)]
+pub(super) fn arms_at<S: Stage>(
+    stage: &mut S,
+    plans: &[Arm<'_>],
+    at: Reached<S::Word, S::Cond>,
+    records: Option<S::Word>,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let shape = ic::shape_word(stage, &at);
+    arms(stage, plans, Reached { shape: Some(shape), ..at }, records, miss)
 }
 
 /// The plans that read the receiver's own record: its ops, its slot, its hinted ops, or a
 /// prototype's constants held under its shape.
 #[inline(always)]
-fn record_read<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn record_read<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, readable): (Owner, bool),
@@ -114,26 +96,12 @@ fn record_read<S: Stage, F: PropertyFrame<S>>(
 ) -> Option<S::Word> {
     match plan {
         FieldPlan::Ops(ops) => ops_read(stage, frame, (owner, readable), object, ops, miss),
-        FieldPlan::Own { layout, slot } => own_read(
-            stage,
-            frame,
-            (owner, readable),
-            object,
-            (layout, slot),
-            miss,
-        ),
-        FieldPlan::Inherited {
-            shape,
-            constants,
-            proof,
-        } => inherited(
-            stage,
-            frame,
-            (owner, readable),
-            object,
-            (shape, constants, proof),
-            miss,
-        ),
+        FieldPlan::Own { layout, slot } => {
+            own_read(stage, frame, (owner, readable), object, (layout, slot), miss)
+        }
+        FieldPlan::Inherited { shape, constants, proof } => {
+            inherited(stage, frame, (owner, readable), object, (shape, constants, proof), miss)
+        }
         FieldPlan::Hinted { ops, entry } => {
             hinted_read(stage, frame, (owner, readable), object, ops, entry, miss)
         }
@@ -143,7 +111,7 @@ fn record_read<S: Stage, F: PropertyFrame<S>>(
 
 /// The plans that read through a nested plan or a chain of links.
 #[inline(always)]
-fn nested_read<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn nested_read<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, readable): (Owner, bool),
@@ -152,9 +120,7 @@ fn nested_read<S: Stage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     match plan {
-        FieldPlan::Readable(inner) => {
-            read_nested(stage, frame, (owner, true), object, *inner, miss)
-        }
+        FieldPlan::Readable(inner) => read_nested(stage, frame, (owner, true), object, *inner, miss),
         FieldPlan::Probed { fast, atom, site } => frame.probed(
             stage,
             owner,
@@ -172,7 +138,7 @@ fn nested_read<S: Stage, F: PropertyFrame<S>>(
 /// The plans the frame answers by a callout of its VM: a proved value, a host read, a geometry,
 /// a length, an entry lookup, a private name, a sealed record's place.
 #[inline(always)]
-fn callout_read<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn callout_read<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     owner: Owner,
@@ -203,6 +169,39 @@ fn read_nested<S: Stage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     read_with(stage, frame, owner, object, plan, miss)
+}
+
+/// The first of `plans` whose shape set holds the record's shape reads it; the last is the guard
+/// of the whole. The member test is the arm's shape guard (`Shaped`): its shapes share the slots
+/// it reads.
+#[inline(always)]
+fn arms<S: Stage>(
+    stage: &mut S,
+    plans: &[Arm<'_>],
+    at: Reached<S::Word, S::Cond>,
+    records: Option<S::Word>,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let ((arm, rest), shaped) = (
+        plans.split_first()?,
+        Reached {
+            shaped: Some(Shaped::of_guard(at.record)),
+            ..at
+        },
+    );
+    let exact = ic::shape_word(stage, &at);
+    let member = stage.shape_in_site(exact, arm.shapes);
+    if rest.is_empty() {
+        stage.guard(member, miss)?;
+        return ic::run(stage, arm.ops, shaped, records, miss);
+    }
+    stage.choose_leaving(
+        member,
+        #[inline(always)]
+        |stage| ic::run(stage, arm.ops, shaped, records, miss),
+        #[inline(always)]
+        |stage| arms(stage, rest, at, records, miss),
+    )
 }
 
 /// `ops` over the receiver's record, which is the read of a record-held plan.
@@ -272,63 +271,35 @@ fn inherited<S: Stage, F: PropertyFrame<S>>(
         PrototypeProof::Watched { holder } => {
             let shaped = guard_receiver_shape(stage, frame, (owner, !readable), &at, shape, miss)?;
             frame.hold_prototype(stage, holder, miss)?;
-            let at = Reached {
-                shaped: Some(shaped),
-                ..Reached::bare(at.record)
-            };
-            ic::run(
-                stage,
-                &[IcOp::PrototypeConstants(constants)],
-                at,
-                None,
-                miss,
-            )
+            let at = Reached { shaped: Some(shaped), ..Reached::bare(at.record) };
+            ic::run(stage, &[IcOp::PrototypeConstants(constants)], at, None, miss)
         }
         PrototypeProof::Linked { expected_link } => {
-            let &[(_, value)] = constants else {
-                return None;
-            };
-            entry::shape_link_matches(
-                stage,
-                at.record,
-                (u64::from(shape), u64::from(expected_link)),
-                miss,
-            )
-            .map(|linked| entry::held_constant(stage, linked, value))
+            linked_constant(stage, &at, (shape, expected_link), constants, miss)
         }
     }
 }
 
-/// The first of `plans` whose shape set holds the record's shape reads it; the last is the guard of the
-/// whole. The member test is the arm's shape guard (`Shaped`): its shapes share the slots it reads.
+/// The constant of a `Linked` inherited read: the receiver's prototype link must still be
+/// `expected_link` (checked on each read), and `constants` holds one value.
 #[inline(always)]
-fn arms<S: Stage>(
+fn linked_constant<S: Stage>(
     stage: &mut S,
-    plans: &[Arm<'_>],
-    at: Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
+    at: &Reached<S::Word, S::Cond>,
+    (shape, expected_link): (u32, u32),
+    constants: &[(u32, u64)],
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let ((arm, rest), shaped) = (
-        plans.split_first()?,
-        Reached {
-            shaped: Some(Shaped::of_guard(at.record)),
-            ..at
-        },
-    );
-    let exact = ic::shape_word(stage, &at);
-    let member = stage.shape_in_site(exact, arm.shapes);
-    if rest.is_empty() {
-        stage.guard(member, miss)?;
-        return ic::run(stage, arm.ops, shaped, records, miss);
-    }
-    stage.choose_leaving(
-        member,
-        #[inline(always)]
-        |stage| ic::run(stage, arm.ops, shaped, records, miss),
-        #[inline(always)]
-        |stage| arms(stage, rest, at, records, miss),
+    let &[(_, value)] = constants else {
+        return None;
+    };
+    entry::shape_link_matches(
+        stage,
+        at.record,
+        (u64::from(shape), u64::from(expected_link)),
+        miss,
     )
+    .map(|linked| entry::held_constant(stage, linked, value))
 }
 
 /// A nested lookup: each link reads from the previous link's value, the first from `owner`'s
@@ -439,18 +410,9 @@ fn inline_plan<S: Stage, F: PropertyFrame<S>>(
         FieldPlan::Own { layout, slot } => {
             own_read(stage, frame, (owner, false), object, (layout, slot), miss)
         }
-        FieldPlan::Inherited {
-            shape,
-            constants,
-            proof,
-        } => inherited(
-            stage,
-            frame,
-            (owner, false),
-            object,
-            (shape, constants, proof),
-            miss,
-        ),
+        FieldPlan::Inherited { shape, constants, proof } => {
+            inherited(stage, frame, (owner, false), object, (shape, constants, proof), miss)
+        }
         FieldPlan::Hinted { ops, entry } => {
             hinted_read(stage, frame, (owner, false), object, ops, entry, miss)
         }

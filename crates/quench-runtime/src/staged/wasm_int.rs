@@ -11,7 +11,7 @@ use super::wasm::{Width, binary_result, integer_binary, unary_result};
 use super::wasm_concrete::ConcreteWasm;
 use super::wasm_operation::{Form, Operand, WasmOperation};
 use crate::bytecode::{Register, WideInstruction};
-use crate::wasm::integer::I64BinaryOperator as Binary;
+use crate::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
 
 /// An integer operation of the family: the rule its record's opcode and operator tag name, with
 /// the record the operands and destination come from.
@@ -83,53 +83,85 @@ fn computed<F: Frame<Concrete>>(
         operation,
         instruction,
     } = operation;
-    let destination = instruction.a();
     let raw = super::raw_representation(instruction.op());
     match operation {
         WasmOperation::Binary {
             operator,
             width,
             form,
-        } => {
-            let operand = rep_of(width, raw);
-            let left = wasm_operand(stage, frame, form.left(instruction), operand)?;
-            let right = match form.right(instruction) {
-                Operand::Register(register) => wasm_operand(stage, frame, register, operand)?,
-                Operand::Constant(value) => ConcreteWasm.constant(width, value),
-            };
-            let word = integer_binary(&mut ConcreteWasm, operator, width, left, right).ok()?;
-            Some((
-                destination,
-                word,
-                rep_of(binary_result(operator, width), raw),
-            ))
-        }
+        } => computed_binary(stage, frame, instruction, raw, operator, width, form),
         WasmOperation::Unary { operator, width } => {
-            let value = wasm_operand(stage, frame, instruction.b(), rep_of(width, raw))?;
-            let word = ConcreteWasm.operate_unary(operator, width, value);
-            Some((
-                destination,
-                word,
-                rep_of(unary_result(operator, width), raw),
-            ))
+            computed_unary(stage, frame, instruction, raw, operator, width)
         }
-        WasmOperation::BitField => {
-            // The shift, then the mask, as the two i32 operators the extraction names.
-            let value = frame.wasm_read(stage, instruction.b(), WasmRep::Int32)?;
-            let shift = ConcreteWasm.constant(Width::I32, i64::from(instruction.c() as i16));
-            let shifted = integer_binary(
-                &mut ConcreteWasm,
-                Binary::ShiftRightUnsigned,
-                Width::I32,
-                value,
-                shift,
-            )
-            .ok()?;
-            let mask = ConcreteWasm.constant(Width::I32, i64::from(instruction.imm() as i32));
-            let word =
-                integer_binary(&mut ConcreteWasm, Binary::And, Width::I32, shifted, mask).ok()?;
-            Some((destination, word, WasmRep::Int32))
-        }
+        WasmOperation::BitField => computed_bit_field(stage, frame, instruction),
         _ => None,
     }
+}
+
+/// `Binary`: the two operands in the operator's width, then the operator's word and its result
+/// representation (a comparison or a width change follows `binary_result`).
+#[inline(always)]
+fn computed_binary<F: Frame<Concrete>>(
+    stage: &mut Concrete,
+    frame: &mut F,
+    instruction: WideInstruction,
+    raw: bool,
+    operator: Binary,
+    width: Width,
+    form: Form,
+) -> Option<Computed> {
+    let operand = rep_of(width, raw);
+    let left = wasm_operand(stage, frame, form.left(instruction), operand)?;
+    let right = match form.right(instruction) {
+        Operand::Register(register) => wasm_operand(stage, frame, register, operand)?,
+        Operand::Constant(value) => ConcreteWasm.constant(width, value),
+    };
+    let word = integer_binary(&mut ConcreteWasm, operator, width, left, right).ok()?;
+    Some((
+        instruction.a(),
+        word,
+        rep_of(binary_result(operator, width), raw),
+    ))
+}
+
+/// `Unary`: the operator on the record's `b` operand, in its width.
+#[inline(always)]
+fn computed_unary<F: Frame<Concrete>>(
+    stage: &mut Concrete,
+    frame: &mut F,
+    instruction: WideInstruction,
+    raw: bool,
+    operator: Unary,
+    width: Width,
+) -> Option<Computed> {
+    let value = wasm_operand(stage, frame, instruction.b(), rep_of(width, raw))?;
+    let word = ConcreteWasm.operate_unary(operator, width, value);
+    Some((
+        instruction.a(),
+        word,
+        rep_of(unary_result(operator, width), raw),
+    ))
+}
+
+/// `BitField`: the i32 shift of `b` by `c`, then its mask from the immediate.
+#[inline(always)]
+fn computed_bit_field<F: Frame<Concrete>>(
+    stage: &mut Concrete,
+    frame: &mut F,
+    instruction: WideInstruction,
+) -> Option<Computed> {
+    // The shift, then the mask, as the two i32 operators the extraction names.
+    let value = frame.wasm_read(stage, instruction.b(), WasmRep::Int32)?;
+    let shift = ConcreteWasm.constant(Width::I32, i64::from(instruction.c() as i16));
+    let shifted = integer_binary(
+        &mut ConcreteWasm,
+        Binary::ShiftRightUnsigned,
+        Width::I32,
+        value,
+        shift,
+    )
+    .ok()?;
+    let mask = ConcreteWasm.constant(Width::I32, i64::from(instruction.imm() as i32));
+    let word = integer_binary(&mut ConcreteWasm, Binary::And, Width::I32, shifted, mask).ok()?;
+    Some((instruction.a(), word, WasmRep::Int32))
 }

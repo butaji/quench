@@ -84,6 +84,26 @@ impl Vm {
         self.push_in_loop_user_entry(p, f, i, pc, target, callee, array_arguments)
     }
 
+    /// The user call `try_inline_user_call` does not push in place: a callee with no in-loop entry (a forwarded
+    /// call, `try_forwarded_user_call`), or a settling entry (`try_settling_entry`).
+    #[cold]
+    #[inline(never)]
+    fn try_user_call_fallback(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+        callee: Value,
+        entry: Option<super::super::InLoopCallTarget>,
+    ) -> Option<Result<StepResult, JsError>> {
+        let Some(entry) = entry else {
+            return self.try_forwarded_user_call(p, f, i, pc, callee);
+        };
+        let target = (entry.program, entry.function, entry.env);
+        self.try_settling_entry(p, f, i, pc, callee, target)
+    }
+
     /// The frame push of an in-loop user call: the window's arguments, or the copied `CallArray` values, run the
     /// callee's compiled entry when it has one, else the frame is pushed (`push_user_call`).
     fn push_in_loop_user_entry(
@@ -209,10 +229,22 @@ impl Vm {
                 CallCompletion::Constructor(this),
             );
         }
-        // A derived class constructor: its frame binds `this` at `super(...)`, and its pending
-        // call applies the derived return rules, as `construct_value` would around a nested run.
+        self.try_inline_derived_construct(p, f, pc, i, callee, arguments)
+    }
+
+    /// A derived class constructor's construction pushed in place: its frame binds `this` at `super(...)`, and its
+    /// pending call applies the derived return rules, as `construct_value` would around a nested run.
+    fn try_inline_derived_construct(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        pc: usize,
+        i: WideInstruction,
+        callee: Value,
+        arguments: *const [Value],
+    ) -> Option<Result<StepResult, JsError>> {
         let (program, id, env) = self.inline_derived_construct_target(p, f, callee)?;
-        // SAFETY: as above.
+        // SAFETY: see `push_general_user_frame`; the window outlives callee setup.
         self.push_in_loop_activation(
             p,
             f,
@@ -357,7 +389,6 @@ impl Vm {
         target
     }
 
-
     #[inline(never)]
     pub(super) fn resolve_in_loop_call_target(
         &mut self,
@@ -377,14 +408,7 @@ impl Vm {
             return None;
         }
         let body = owner.function_get(function as usize)?;
-        let plan = body.call_plan(owner);
-        let push = if plan.in_loop {
-            super::super::InLoopPush::Body
-        } else if plan.settles_in_loop || suspends_in_loop(body) {
-            super::super::InLoopPush::Settles
-        } else {
-            super::super::InLoopPush::Unpushed
-        };
+        let push = in_loop_push_of(owner, body);
         let construct = self.in_loop_construct_kind(callee, body);
         let target = super::super::InLoopCallTarget {
             callee,
@@ -416,5 +440,21 @@ impl Vm {
         } else {
             super::super::ConstructKind::No
         }
+    }
+}
+
+/// How the loop pushes the user function `body` of `owner` (`CallPlan`): its body in place, as a settling
+/// call, or not at all.
+fn in_loop_push_of(
+    owner: &ResidualProgram,
+    body: &crate::bytecode::Function,
+) -> super::super::InLoopPush {
+    let plan = body.call_plan(owner);
+    if plan.in_loop {
+        super::super::InLoopPush::Body
+    } else if plan.settles_in_loop || suspends_in_loop(body) {
+        super::super::InLoopPush::Settles
+    } else {
+        super::super::InLoopPush::Unpushed
     }
 }

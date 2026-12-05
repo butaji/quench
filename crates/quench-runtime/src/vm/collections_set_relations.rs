@@ -1,3 +1,6 @@
+#[path = "collections_set_relations/set_like_walk.rs"]
+mod set_like_walk;
+
 enum SetRecord {
     Native {
         set: Value,
@@ -19,6 +22,9 @@ struct SetResultIndex {
     removed: Vec<bool>,
 }
 
+/// A union's result under construction: the values, their roots, and their index.
+type SetUnionAcc = (Vec<Value>, Vec<RootId>, SetResultIndex);
+
 impl SetResultIndex {
     /// The result list without the removed values, in insertion order.
     fn kept(&self, values: Vec<Value>) -> Vec<Value> {
@@ -28,6 +34,13 @@ impl SetResultIndex {
             .filter(|(_, removed)| !**removed)
             .map(|(value, _)| value)
             .collect()
+    }
+
+    /// Compacts `values` in place, dropping the removed slots, when a removal happened.
+    fn compact_into(&self, values: &mut Vec<Value>) {
+        if self.removed.contains(&true) {
+            *values = self.kept(std::mem::take(values));
+        }
     }
 }
 
@@ -179,107 +192,7 @@ impl Vm {
                 receiver_root,
                 keys_root,
                 ..
-            } => {
-                let receiver = self
-                    .heap
-                    .root_value(*receiver_root)
-                    .unwrap_or(Value::UNDEFINED);
-                let keys = self.heap.root_value(*keys_root).unwrap_or(Value::UNDEFINED);
-                let iterator = match self.call_value(p, keys, receiver, &[]) {
-                    Ok(iterator) if self.is_object_like(iterator) => iterator,
-                    Ok(_) => {
-                        return Err(
-                            self.type_error(p, "Set-like keys did not return an object".into())
-                        );
-                    }
-                    Err(error) => return Err(error),
-                };
-                let iterator_root = self.heap.root(iterator);
-                let next_atom = self.runtime_atoms.next;
-                let next_method = match self.get_property(p, iterator, next_atom) {
-                    Ok(method) if self.is_function(method) => method,
-                    Ok(_) => {
-                        self.heap.release_root(iterator_root);
-                        return Err(
-                            self.type_error(p, "iterator next method is not callable".into())
-                        );
-                    }
-                    Err(error) => {
-                        self.heap.release_root(iterator_root);
-                        return Err(error);
-                    }
-                };
-                let next_root = self.heap.root(next_method);
-                let done_atom = self.runtime_atoms.done;
-                let value_atom = self.runtime_atoms.value;
-                let mut acc = initialize(self)?;
-                loop {
-                    let iterator = self.heap.root_value(iterator_root).unwrap_or(iterator);
-                    let next_method = self.heap.root_value(next_root).unwrap_or(next_method);
-                    let result = match self.iterator_next_with_cached_method(
-                        p,
-                        iterator,
-                        next_method,
-                        &[],
-                    ) {
-                        Ok(result) => result,
-                        Err(error) => {
-                            let error = self.iterator_abrupt(p, iterator, error);
-                            self.heap.release_root(iterator_root);
-                            self.heap.release_root(next_root);
-                            return Err(error);
-                        }
-                    };
-                    let result_root = self.heap.root(result);
-                    let done = match self.get_property(p, result, done_atom) {
-                        Ok(done) => done,
-                        Err(error) => {
-                            self.heap.release_root(result_root);
-                            let iterator = self.heap.root_value(iterator_root).unwrap_or(iterator);
-                            let error = self.iterator_abrupt(p, iterator, error);
-                            self.heap.release_root(iterator_root);
-                            self.heap.release_root(next_root);
-                            return Err(error);
-                        }
-                    };
-                    if self.truthy(done) {
-                        self.heap.release_root(result_root);
-                        self.heap.release_root(iterator_root);
-                        self.heap.release_root(next_root);
-                        return Ok(acc);
-                    }
-                    let value = match self.get_property(p, result, value_atom) {
-                        Ok(value) => value,
-                        Err(error) => {
-                            self.heap.release_root(result_root);
-                            let iterator = self.heap.root_value(iterator_root).unwrap_or(iterator);
-                            let error = self.iterator_abrupt(p, iterator, error);
-                            self.heap.release_root(iterator_root);
-                            self.heap.release_root(next_root);
-                            return Err(error);
-                        }
-                    };
-                    self.heap.release_root(result_root);
-                    match step(self, acc, value) {
-                        Ok(SetRecordStep::Continue(next)) => acc = next,
-                        Ok(SetRecordStep::Stop(done)) => {
-                            let iterator = self.heap.root_value(iterator_root).unwrap_or(iterator);
-                            let close = self.iterator_close(p, iterator);
-                            self.heap.release_root(iterator_root);
-                            self.heap.release_root(next_root);
-                            close?;
-                            return Ok(done);
-                        }
-                        Err(error) => {
-                            let iterator = self.heap.root_value(iterator_root).unwrap_or(iterator);
-                            let error = self.iterator_abrupt(p, iterator, error);
-                            self.heap.release_root(iterator_root);
-                            self.heap.release_root(next_root);
-                            return Err(error);
-                        }
-                    }
-                }
-            }
+            } => self.fold_set_like(p, *receiver_root, *keys_root, initialize, step),
         }
     }
 
@@ -324,6 +237,14 @@ impl Vm {
         }
     }
 
+    /// The size of the receiver set `own`, which must be a Set.
+    fn own_set_size(&mut self, p: &ResidualProgram, own: Value) -> Result<f64, JsError> {
+        match self.heap.set_entries(own) {
+            Some(entries) => Ok(entries.len() as f64),
+            None => Err(self.type_error(p, "Set method called on incompatible receiver".into())),
+        }
+    }
+
     fn apply_set_relation(
         &mut self,
         p: &ResidualProgram,
@@ -333,160 +254,225 @@ impl Vm {
         values: &mut Vec<Value>,
         roots: &mut Vec<RootId>,
     ) -> Result<SetRelationResult, JsError> {
-        let mut index = SetResultIndex::default();
-        let own_size = match self.heap.set_entries(own) {
-            Some(entries) => entries.len() as f64,
-            None => {
-                return Err(self.type_error(p, "Set method called on incompatible receiver".into()));
-            }
-        };
+        let own_size = self.own_set_size(p, own)?;
         match native {
-            Native::SetDifference if own_size <= other.size(self) => {
-                self.for_each_set_snapshot(p, own, |vm, value| {
-                    if !vm.set_record_has(p, other, value)? {
-                        vm.push_set_result(values, roots, &mut index, value);
-                    }
-                    Ok(true)
-                })?;
-            }
-            Native::SetDifference => {
-                for value in self.set_snapshot(own).unwrap_or_default() {
-                    self.push_set_result(values, roots, &mut index, value);
-                }
-                self.fold_set_record(
-                    p,
-                    other,
-                    |_| Ok(()),
-                    |vm, (), value| {
-                        vm.remove_set_result(values, &mut index, value);
-                        Ok(SetRecordStep::Continue(()))
-                    },
-                )?;
-            }
-            Native::SetIntersection if own_size <= other.size(self) => {
-                self.for_each_live_set(p, own, |vm, value| {
-                    if vm.set_record_has(p, other, value)? {
-                        vm.push_set_result(values, roots, &mut index, value);
-                    }
-                    Ok(true)
-                })?;
-            }
+            Native::SetDifference => self.set_difference(p, own, own_size, other, values, roots),
             Native::SetIntersection => {
-                self.fold_set_record(
-                    p,
-                    other,
-                    |_| Ok(()),
-                    |vm, (), value| {
-                        if vm.set_entry_index(own, value).is_some() {
-                            vm.push_set_result(values, roots, &mut index, value);
-                        }
-                        Ok(SetRecordStep::Continue(()))
-                    },
-                )?;
+                self.set_intersection(p, own, own_size, other, values, roots)
             }
-            Native::SetSymmetricDifference | Native::SetUnion => {
-                let (result, result_roots, result_index) = self.fold_set_record(
-                    p,
-                    other,
-                    |vm| {
-                        let mut result = Vec::new();
-                        let mut result_roots = Vec::new();
-                        let mut result_index = SetResultIndex::default();
-                        for value in vm.set_snapshot(own).unwrap_or_default() {
-                            vm.push_set_result(
-                                &mut result,
-                                &mut result_roots,
-                                &mut result_index,
-                                value,
-                            );
-                        }
-                        Ok((result, result_roots, result_index))
-                    },
-                    |vm, (mut result, mut result_roots, mut result_index), value| {
-                        let in_own = vm.set_entry_index(own, value).is_some();
-                        if native == Native::SetSymmetricDifference && in_own {
-                            vm.remove_set_result(&result, &mut result_index, value);
-                        } else if !in_own {
-                            vm.push_set_result(
-                                &mut result,
-                                &mut result_roots,
-                                &mut result_index,
-                                value,
-                            );
-                        }
-                        Ok(SetRecordStep::Continue((
-                            result,
-                            result_roots,
-                            result_index,
-                        )))
-                    },
-                )?;
-                values.extend(result_index.kept(result));
-                roots.extend(result_roots);
-            }
-            Native::SetIsDisjointFrom if own_size <= other.size(self) => {
-                let mut disjoint = true;
-                self.for_each_live_set(p, own, |vm, value| {
-                    if vm.set_record_has(p, other, value)? {
-                        disjoint = false;
-                        return Ok(false);
-                    }
-                    Ok(true)
-                })?;
-                return Ok(SetRelationResult::Boolean(disjoint));
-            }
-            Native::SetIsDisjointFrom => {
-                let found = self.fold_set_record(
-                    p,
-                    other,
-                    |_| Ok(false),
-                    |vm, _, value| {
-                        Ok(if vm.set_entry_index(own, value).is_some() {
-                            SetRecordStep::Stop(true)
-                        } else {
-                            SetRecordStep::Continue(false)
-                        })
-                    },
-                )?;
-                return Ok(SetRelationResult::Boolean(!found));
-            }
-            Native::SetIsSubsetOf => {
-                if own_size > other.size(self) {
-                    return Ok(SetRelationResult::Boolean(false));
-                }
-                let mut is_subset = true;
-                self.for_each_live_set(p, own, |vm, value| {
-                    if !vm.set_record_has(p, other, value)? {
-                        is_subset = false;
-                        return Ok(false);
-                    }
-                    Ok(true)
-                })?;
-                return Ok(SetRelationResult::Boolean(is_subset));
-            }
-            Native::SetIsSupersetOf => {
-                if own_size < other.size(self) {
-                    return Ok(SetRelationResult::Boolean(false));
-                }
-                let missing = self.fold_set_record(
-                    p,
-                    other,
-                    |_| Ok(false),
-                    |vm, _, value| {
-                        Ok(if vm.set_entry_index(own, value).is_some() {
-                            SetRecordStep::Continue(false)
-                        } else {
-                            SetRecordStep::Stop(true)
-                        })
-                    },
-                )?;
-                return Ok(SetRelationResult::Boolean(!missing));
-            }
-            _ => return Err(JsError("invalid Set relation native".into())),
+            Native::SetSymmetricDifference => self.set_union(p, own, other, true, values, roots),
+            Native::SetUnion => self.set_union(p, own, other, false, values, roots),
+            Native::SetIsDisjointFrom => self.set_is_disjoint(p, own, own_size, other),
+            Native::SetIsSubsetOf => self.set_is_subset(p, own, own_size, other),
+            Native::SetIsSupersetOf => self.set_is_superset(p, own, own_size, other),
+            _ => Err(JsError("invalid Set relation native".into())),
         }
-        if index.removed.contains(&true) {
-            *values = index.kept(std::mem::take(values));
+    }
+
+    /// `own` minus `other`: walks the smaller side, `own` or `other`'s keys.
+    fn set_difference(
+        &mut self,
+        p: &ResidualProgram,
+        own: Value,
+        own_size: f64,
+        other: &SetRecord,
+        values: &mut Vec<Value>,
+        roots: &mut Vec<RootId>,
+    ) -> Result<SetRelationResult, JsError> {
+        let mut index = SetResultIndex::default();
+        if own_size <= other.size(self) {
+            self.for_each_set_snapshot(p, own, |vm, value| {
+                if !vm.set_record_has(p, other, value)? {
+                    vm.push_set_result(values, roots, &mut index, value);
+                }
+                Ok(true)
+            })?;
+        } else {
+            for value in self.set_snapshot(own).unwrap_or_default() {
+                self.push_set_result(values, roots, &mut index, value);
+            }
+            self.fold_set_record(
+                p,
+                other,
+                |_| Ok(()),
+                |vm, (), value| {
+                    vm.remove_set_result(values, &mut index, value);
+                    Ok(SetRecordStep::Continue(()))
+                },
+            )?;
+        }
+        index.compact_into(values);
+        Ok(SetRelationResult::Set)
+    }
+
+    /// `own` intersected with `other`: walks the smaller side, `own` or `other`'s keys.
+    fn set_intersection(
+        &mut self,
+        p: &ResidualProgram,
+        own: Value,
+        own_size: f64,
+        other: &SetRecord,
+        values: &mut Vec<Value>,
+        roots: &mut Vec<RootId>,
+    ) -> Result<SetRelationResult, JsError> {
+        let mut index = SetResultIndex::default();
+        if own_size <= other.size(self) {
+            self.for_each_live_set(p, own, |vm, value| {
+                if vm.set_record_has(p, other, value)? {
+                    vm.push_set_result(values, roots, &mut index, value);
+                }
+                Ok(true)
+            })?;
+        } else {
+            self.fold_set_record(
+                p,
+                other,
+                |_| Ok(()),
+                |vm, (), value| {
+                    if vm.set_entry_index(own, value).is_some() {
+                        vm.push_set_result(values, roots, &mut index, value);
+                    }
+                    Ok(SetRecordStep::Continue(()))
+                },
+            )?;
         }
         Ok(SetRelationResult::Set)
+    }
+
+    /// The union of `own` and `other`, or their symmetric difference: `own`'s values first, then
+    /// the values `other` adds (a symmetric difference drops those `own` shares).
+    fn set_union(
+        &mut self,
+        p: &ResidualProgram,
+        own: Value,
+        other: &SetRecord,
+        symmetric: bool,
+        values: &mut Vec<Value>,
+        roots: &mut Vec<RootId>,
+    ) -> Result<SetRelationResult, JsError> {
+        let (result, result_roots, result_index) = self.fold_set_record(
+            p,
+            other,
+            |vm| Ok(vm.set_union_seed(own)),
+            |vm, mut acc, value| {
+                vm.set_union_member(own, symmetric, &mut acc, value);
+                Ok(SetRecordStep::Continue(acc))
+            },
+        )?;
+        values.extend(result_index.kept(result));
+        roots.extend(result_roots);
+        Ok(SetRelationResult::Set)
+    }
+
+    /// A union's starting result: `own`'s values, each once.
+    fn set_union_seed(&mut self, own: Value) -> SetUnionAcc {
+        let mut result = Vec::new();
+        let mut result_roots = Vec::new();
+        let mut result_index = SetResultIndex::default();
+        for value in self.set_snapshot(own).unwrap_or_default() {
+            self.push_set_result(&mut result, &mut result_roots, &mut result_index, value);
+        }
+        (result, result_roots, result_index)
+    }
+
+    /// Folds one value of `other` into a union's result.
+    fn set_union_member(
+        &mut self,
+        own: Value,
+        symmetric: bool,
+        acc: &mut SetUnionAcc,
+        value: Value,
+    ) {
+        let (result, result_roots, result_index) = acc;
+        let in_own = self.set_entry_index(own, value).is_some();
+        if symmetric && in_own {
+            self.remove_set_result(result.as_slice(), result_index, value);
+        } else if !in_own {
+            self.push_set_result(result, result_roots, result_index, value);
+        }
+    }
+
+    /// Whether `own` and `other` share no value.
+    fn set_is_disjoint(
+        &mut self,
+        p: &ResidualProgram,
+        own: Value,
+        own_size: f64,
+        other: &SetRecord,
+    ) -> Result<SetRelationResult, JsError> {
+        let disjoint = if own_size <= other.size(self) {
+            let mut disjoint = true;
+            self.for_each_live_set(p, own, |vm, value| {
+                if vm.set_record_has(p, other, value)? {
+                    disjoint = false;
+                    return Ok(false);
+                }
+                Ok(true)
+            })?;
+            disjoint
+        } else {
+            let found = self.fold_set_record(
+                p,
+                other,
+                |_| Ok(false),
+                |vm, _, value| {
+                    Ok(if vm.set_entry_index(own, value).is_some() {
+                        SetRecordStep::Stop(true)
+                    } else {
+                        SetRecordStep::Continue(false)
+                    })
+                },
+            )?;
+            !found
+        };
+        Ok(SetRelationResult::Boolean(disjoint))
+    }
+
+    /// Whether every value of `own` is in `other`.
+    fn set_is_subset(
+        &mut self,
+        p: &ResidualProgram,
+        own: Value,
+        own_size: f64,
+        other: &SetRecord,
+    ) -> Result<SetRelationResult, JsError> {
+        if own_size > other.size(self) {
+            return Ok(SetRelationResult::Boolean(false));
+        }
+        let mut is_subset = true;
+        self.for_each_live_set(p, own, |vm, value| {
+            if !vm.set_record_has(p, other, value)? {
+                is_subset = false;
+                return Ok(false);
+            }
+            Ok(true)
+        })?;
+        Ok(SetRelationResult::Boolean(is_subset))
+    }
+
+    /// Whether every value of `other` is in `own`.
+    fn set_is_superset(
+        &mut self,
+        p: &ResidualProgram,
+        own: Value,
+        own_size: f64,
+        other: &SetRecord,
+    ) -> Result<SetRelationResult, JsError> {
+        if own_size < other.size(self) {
+            return Ok(SetRelationResult::Boolean(false));
+        }
+        let missing = self.fold_set_record(
+            p,
+            other,
+            |_| Ok(false),
+            |vm, _, value| {
+                Ok(if vm.set_entry_index(own, value).is_some() {
+                    SetRecordStep::Continue(false)
+                } else {
+                    SetRecordStep::Stop(true)
+                })
+            },
+        )?;
+        Ok(SetRelationResult::Boolean(!missing))
     }
 }

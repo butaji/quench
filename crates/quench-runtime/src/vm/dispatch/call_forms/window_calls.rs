@@ -28,7 +28,7 @@ impl Vm {
     /// The calls through registers: a plain call (direct eval included), a forwarding call that passes the
     /// activation's `arguments`, and the calls of a spread array or iterable. The callee and receiver are
     /// registers, and the arguments are the window, the array's elements or the iterable's values.
-    fn call_window_form(
+    pub(super) fn call_window_form(
         &mut self,
         p: &ResidualProgram,
         f: usize,
@@ -55,18 +55,24 @@ impl Vm {
             self.restore_eval_flags(call.previous_eval);
             return result;
         }
+        let value = self.run_window_callee(p, &call, discarded_wasm_frame)?;
+        Ok(self.call_completion(f, i, value, TerminalCall::Function))
+    }
+
+    /// Runs a prepared window call's callee, from the caller's frame or, where the caller's Wasm activation was
+    /// discarded, as a host call; then puts back the state the call set (`end_window_call`).
+    fn run_window_callee(
+        &mut self,
+        p: &ResidualProgram,
+        call: &WindowCall,
+        discarded_wasm_frame: bool,
+    ) -> Result<Value, JsError> {
         let called = if discarded_wasm_frame {
             self.call_value(p, call.callee, call.this, call.args())
         } else {
             self.call_value_from_frame(p, call.callee, call.this, call.args())
         };
-        let value = self.end_window_call(&call, called)?;
-        if i.returns_from_frame() {
-            self.profile.terminal_call(TerminalCall::Function);
-            return Ok(StepResult::Return(value));
-        }
-        self.write(f, i.result_register(), value);
-        Ok(StepResult::Continue)
+        self.end_window_call(call, called)
     }
 
     /// The window call's state before its callee runs: a spread's argument list, the callee and receiver, the

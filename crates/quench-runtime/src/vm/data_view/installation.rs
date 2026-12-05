@@ -47,6 +47,23 @@ impl Vm {
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_realm_native_rows(prototype, Holder::DataViewPrototype, global)?;
+        self.install_data_view_accessors(global, prototype)?;
+        if self
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+            .is_some()
+        {
+            self.install_builtin_to_string_tag(prototype, "DataView")?;
+        }
+        self.install_data_view_global(program, global, constructor)
+    }
+
+    /// Installs `buffer`, `byteLength` and `byteOffset` as accessors of `prototype`.
+    fn install_data_view_accessors(
+        &mut self,
+        global: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
         for (name, native) in DATA_VIEW_ACCESSORS {
             let getter = self.native_with_realm(*native, global, global);
             self.set_builtin_function_name(getter, &format!("get {name}"))?;
@@ -65,32 +82,35 @@ impl Vm {
                 },
             )?;
         }
-        if self
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-            .is_some()
-        {
-            self.install_builtin_to_string_tag(prototype, "DataView")?;
-        }
+        Ok(())
+    }
+
+    /// Binds the `DataView` constructor in `global`: through the realm's global object for the
+    /// main realm, as a plain writable property otherwise.
+    fn install_data_view_global(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        constructor: Value,
+    ) -> Result<(), JsError> {
         if global == self.realm.globals {
-            self.global(program, "DataView", constructor)
-        } else {
-            let atom = self.intern_atom("DataView");
-            self.set_property_with_attributes(
-                global,
-                atom,
-                constructor,
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            )?;
-            Ok(())
+            return self.global(program, "DataView", constructor);
         }
+        let atom = self.intern_atom("DataView");
+        self.set_property_with_attributes(
+            global,
+            atom,
+            constructor,
+            PropertyAttributes {
+                writable: true,
+                enumerable: false,
+                configurable: true,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        )?;
+        Ok(())
     }
 
     /// The prototype a new DataView takes: the realm's `DataView.prototype` when it has one.

@@ -38,7 +38,22 @@ impl Vm {
         }
     }
 
-    //CALL_COMPLETION//
+    /// The step a call's `value` completes: the return from the frame where the call returns from it, else the
+    /// write to the record's result register.
+    fn call_completion(
+        &mut self,
+        f: usize,
+        i: WideInstruction,
+        value: Value,
+        terminal: TerminalCall,
+    ) -> StepResult {
+        if i.returns_from_frame() {
+            self.profile.terminal_call(terminal);
+            return StepResult::Return(value);
+        }
+        self.write(f, i.result_register(), value);
+        StepResult::Continue
+    }
 
     /// A method call through its receiver register (`CallMethod`): the method site loads the method.
     fn call_method_form(
@@ -53,12 +68,7 @@ impl Vm {
         self.frames[f].pc = pc;
         self.frames[f].pc_is_resume = true;
         let value = self.call_method_site_safe(p, f, i.method_site_index(), this)?;
-        if i.returns_from_frame() {
-            self.profile.terminal_call(TerminalCall::Method);
-            return Ok(StepResult::Return(value));
-        }
-        self.write(f, i.result_register(), value);
-        Ok(StepResult::Continue)
+        Ok(self.call_completion(f, i, value, TerminalCall::Method))
     }
 
     /// A method call on the activation's `this` (`CallThisMethod`), its receiver read through the site's path.
@@ -80,12 +90,7 @@ impl Vm {
         self.frames[f].pc = pc;
         self.frames[f].pc_is_resume = true;
         let value = self.call_method_site_safe(p, f, method_site, this)?;
-        if i.returns_from_frame() {
-            self.profile.terminal_call(TerminalCall::ThisMethod);
-            return Ok(StepResult::Return(value));
-        }
-        self.write(f, i.result_register(), value);
-        Ok(StepResult::Continue)
+        Ok(self.call_completion(f, i, value, TerminalCall::ThisMethod))
     }
 
     /// A construction: a plain one with its arguments in registers or an array, which a plain user function
@@ -119,18 +124,31 @@ impl Vm {
                 window_arguments.as_slice()
             }
         };
-        self.frames[f].pc = pc;
-        self.frames[f].pc_is_resume = true;
-        let callee = self.read(f, i.register_b());
-        let v = if i.is_super_construct() {
-            self.construct_super_value(p, callee, args)?
-        } else {
-            self.construct_value(p, callee, args)?
-        };
+        let v = self.construct_record_value(p, f, i, pc, args)?;
         if i.returns_from_frame() {
             return Ok(StepResult::Return(v));
         }
         self.write(f, i.result_register(), v);
         Ok(StepResult::Continue)
+    }
+
+    /// The value of a construction's callee over `args`: `super(...)` constructs the running activation's parent,
+    /// any other construction its callee, with the caller's resume PC recorded first.
+    fn construct_record_value(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        self.frames[f].pc = pc;
+        self.frames[f].pc_is_resume = true;
+        let callee = self.read(f, i.register_b());
+        if i.is_super_construct() {
+            self.construct_super_value(p, callee, args)
+        } else {
+            self.construct_value(p, callee, args)
+        }
     }
 }

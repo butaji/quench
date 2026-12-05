@@ -5,7 +5,7 @@ use super::*;
 impl Vm {
     /// A call of the function the record names (`Callee::Known`), with no receiver: a wasm program's call
     /// compiled or pushed as its frame, else the function's JIT entry, else the user call (or its tail call).
-    fn call_known_form(
+    pub(super) fn call_known_form(
         &mut self,
         p: &ResidualProgram,
         f: usize,
@@ -37,7 +37,6 @@ impl Vm {
         pc: usize,
     ) -> Result<StepResult, JsError> {
         let window = i.call_window();
-        let function_index = i.known_function_index();
         let register_arguments: *const [Value] = self.register_window(f, window);
         let parent = self
             .owner_capture_env(VarOwner::Frame(f), 0)
@@ -46,11 +45,9 @@ impl Vm {
         self.frames[f].pc = pc;
         self.frames[f].pc_is_resume = true;
         let proper_tail = self.known_call_is_proper_tail(p, f, i, pc);
-        // A proper tail call recycles the caller's register buffer before it binds the
-        // arguments, so only that path copies the window. Every other call borrows it, as the
-        // tier's direct call does: the caller's registers are not written during the call.
-        // SAFETY: the window lies in the caller frame, whose registers are not written while
-        // the callee's setup and call run.
+        // A proper tail call recycles the caller's registers before it binds the arguments, so only
+        // that path copies the window; every other call borrows it, as the tier's direct call does.
+        // SAFETY: the window lies in the caller frame, whose registers the callee's setup and call do not write.
         let copied =
             proper_tail.then(|| CallArguments::from_slice(unsafe { &*register_arguments }));
         let args: &[Value] = match &copied {
@@ -62,18 +59,13 @@ impl Vm {
         }
         let value = self.call_user_maybe_async(
             p,
-            u32::from(function_index),
+            u32::from(i.known_function_index()),
             parent,
             Value::UNDEFINED,
             args,
             CallContext::Internal,
         )?;
-        if i.returns_from_frame() {
-            self.profile.terminal_call(TerminalCall::Function);
-            return Ok(StepResult::Return(value));
-        }
-        self.write(f, i.result_register(), value);
-        Ok(StepResult::Continue)
+        Ok(self.call_completion(f, i, value, TerminalCall::Function))
     }
 
     /// The proper tail call of a known function: the callee's frame replaces the caller's (`prepare_user_tail`).

@@ -65,7 +65,11 @@ impl Vm {
     }
 
     /// `toISOString`: the ISO text of a finite time, else the RangeError the spec raises.
-    fn date_iso_string(&mut self, p: &ResidualProgram, milliseconds: f64) -> Result<Value, JsError> {
+    fn date_iso_string(
+        &mut self,
+        p: &ResidualProgram,
+        milliseconds: f64,
+    ) -> Result<Value, JsError> {
         if !milliseconds.is_finite() {
             return Err(self.range_error(p, "Invalid time value".into()));
         }

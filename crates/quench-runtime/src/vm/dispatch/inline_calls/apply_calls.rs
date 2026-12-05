@@ -54,7 +54,16 @@ impl Vm {
         let resolved = self.in_loop_call_target(p, target)?;
         self.profile.call_source(CallSource::Dynamic);
         self.profile.call_target(1, arguments.len());
-        self.push_in_loop_call(p, f, pc, resolved, target, this, arguments, i.result_register())
+        self.push_in_loop_call(
+            p,
+            f,
+            pc,
+            resolved,
+            target,
+            this,
+            arguments,
+            i.result_register(),
+        )
     }
 
     /// The callee, receiver and argument list an inline apply pushes: a forwarded call (`f.call`, a bound function

@@ -3,6 +3,7 @@
 use super::*;
 
 mod iterator_natives;
+mod set_natives;
 mod weak_natives;
 
 impl Vm {
@@ -36,6 +37,19 @@ impl Vm {
             | Native::MapForEach
             | Native::MapGetOrInsert
             | Native::MapGetOrInsertComputed => self.collection_map_native(p, native, this, args),
+            _ => self.call_set_or_weak_native(p, native, this, args),
+        }
+    }
+
+    /// The Set natives, and the weak collection natives after them.
+    fn call_set_or_weak_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
             Native::SetAdd
             | Native::SetDelete
             | Native::SetClear
@@ -51,6 +65,27 @@ impl Vm {
             | Native::SetIsSubsetOf
             | Native::SetIsSupersetOf
             | Native::SetSpeciesGetter => self.collection_set_native(p, native, this, args),
+            Native::WeakMapSet
+            | Native::WeakMapDelete
+            | Native::WeakMapGetOrInsert
+            | Native::WeakMapGetOrInsertComputed
+            | Native::WeakSetAdd
+            | Native::WeakSetDelete
+            | Native::WeakRefDeref => self.collection_weak_native(p, native, this, args),
+            _ => self.call_iterator_native(p, native, this, args),
+        }
+    }
+
+    /// The iterator protocol, helper and prototype natives, and the iterator completion and
+    /// generator natives after them.
+    fn call_iterator_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
             Native::IteratorNext
             | Native::StringIteratorNext
             | Native::RegExpStringIteratorNext
@@ -73,8 +108,22 @@ impl Vm {
             | Native::IteratorSome
             | Native::IteratorConcat
             | Native::IteratorZip
-            | Native::IteratorZipKeyed
-            | Native::IteratorPrototypeConstructorGetter
+            | Native::IteratorZipKeyed => self.collection_iterator_native(p, native, this, args),
+            _ => self.call_iterator_completion_native(p, native, this, args),
+        }
+    }
+
+    /// The `Iterator.prototype` accessors, the iterator completion natives (`next` of array
+    /// iterators, `close`, `return`, `throw`) and the generator natives.
+    fn call_iterator_completion_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::IteratorPrototypeConstructorGetter
             | Native::IteratorPrototypeToStringTagGetter
             | Native::IteratorPrototypeConstructorSetter
             | Native::IteratorPrototypeToStringTagSetter
@@ -90,13 +139,6 @@ impl Vm {
             | Native::AsyncGeneratorNext
             | Native::AsyncGeneratorReturn
             | Native::AsyncGeneratorThrow => self.collection_iterator_native(p, native, this, args),
-            Native::WeakMapSet
-            | Native::WeakMapDelete
-            | Native::WeakMapGetOrInsert
-            | Native::WeakMapGetOrInsertComputed
-            | Native::WeakSetAdd
-            | Native::WeakSetDelete
-            | Native::WeakRefDeref => self.collection_weak_native(p, native, this, args),
             _ => Err(JsError("invalid collection native".into())),
         }
     }
@@ -269,22 +311,41 @@ impl Vm {
                 let canonical_key = canonicalize_keyed_collection_key(key);
                 let computed = self.call_value(p, callback, Value::UNDEFINED, &[canonical_key])?;
                 // The callback may have inserted the key: only then is the miss stale.
-                if let Some(index) = self.map_entry_index_hashed(this, key, key_hash) {
-                    if let Some(entries) = self.heap.map_entries_mut(this) {
-                        entries.set_value(index, computed);
-                    }
+                if self.overwrite_present_map_value(this, key, key_hash, computed) {
                     return Ok(computed);
                 }
                 computed
             }
             _ => unreachable!("Map get-or-insert dispatch is exhaustive"),
         };
+        self.push_map_entry(this, key, key_hash, value);
+        Ok(value)
+    }
+
+    /// Overwrites the value of `key` when the key is present now, returning whether it was.
+    fn overwrite_present_map_value(
+        &mut self,
+        this: Value,
+        key: Value,
+        key_hash: u64,
+        value: Value,
+    ) -> bool {
+        let Some(index) = self.map_entry_index_hashed(this, key, key_hash) else {
+            return false;
+        };
+        if let Some(entries) = self.heap.map_entries_mut(this) {
+            entries.set_value(index, value);
+        }
+        true
+    }
+
+    /// Appends the entry `key` → `value` to the Map `this`, whose hash of `key` is `key_hash`.
+    fn push_map_entry(&mut self, this: Value, key: Value, key_hash: u64, value: Value) {
         self.heap.grow_collection_payload(this, |storage| {
             if let CollectionStorage::Map(entries) = storage {
                 entries.push((key, value), key_hash);
             }
         });
-        Ok(value)
     }
 
     fn collection_computed_callback(
@@ -332,142 +393,6 @@ impl Vm {
                 self.collection_map_get_or_insert(p, native, this, args)
             }
             _ => unreachable!("collection_map_native dispatch is exhaustive"),
-        }
-    }
-
-    fn collection_set_delete(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        self.require_brand(p, this, Brand::Set, "Set.prototype.delete")?;
-        let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let Some(index) = self.set_entry_index(this, value) else {
-            return Ok(Value::FALSE);
-        };
-        let Some(entries) = self.heap.set_entries_mut(this) else {
-            return Err(self.type_error(
-                p,
-                "Set.prototype.delete called on incompatible receiver".into(),
-            ));
-        };
-        if let Some(compaction) = entries.remove(index) {
-            self.heap
-                .move_collection_iterators(this, |slot| compaction.new_slot(slot));
-        }
-        Ok(Value::TRUE)
-    }
-
-    fn collection_set_mutation(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::SetAdd => {
-                if !self.set_add(this, args.first().copied().unwrap_or(Value::UNDEFINED)) {
-                    return Err(self.type_error(
-                        p,
-                        "Set.prototype.add called on incompatible receiver".into(),
-                    ));
-                }
-                Ok(this)
-            }
-            Native::SetDelete => self.collection_set_delete(p, this, args),
-            Native::SetClear => {
-                self.require_brand(p, this, Brand::Set, "Set.prototype.clear")?;
-                let Some(entries) = self.heap.set_entries_mut(this) else {
-                    return Err(self.type_error(
-                        p,
-                        "Set.prototype.clear called on incompatible receiver".into(),
-                    ));
-                };
-                entries.clear();
-                self.heap.move_collection_iterators(this, |_| 0);
-                Ok(Value::UNDEFINED)
-            }
-            _ => unreachable!("collection_set_mutation dispatch is exhaustive"),
-        }
-    }
-
-    /// `Set.prototype.forEach`: calls `args[0]` with each value of the set `this`, in order.
-    fn set_for_each(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
-        self.require_brand(p, this, Brand::Set, "Set.prototype.forEach")?;
-        if !self.is_function(callback) {
-            return Err(self.type_error(p, "callback is not callable".into()));
-        }
-        let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        self.with_prepared_callback(callback, this_arg, |vm, prepared| {
-            vm.walk_collection(this, |vm, value, _| {
-                vm.call_prepared(p, prepared, &[value, value, this])?;
-                Ok(true)
-            })
-        })?;
-        Ok(Value::UNDEFINED)
-    }
-
-    fn collection_set_iteration(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::SetKeys | Native::SetValues => {
-                self.require_brand(p, this, Brand::Set, "Set.prototype.values")?;
-                self.collection_iterator(this, IteratorKind::SetValues)
-            }
-            Native::SetEntries => {
-                self.require_brand(p, this, Brand::Set, "Set.prototype.entries")?;
-                self.collection_iterator(this, IteratorKind::SetEntries)
-            }
-            Native::SetForEach => self.set_for_each(p, this, args),
-            Native::SetDifference
-            | Native::SetIntersection
-            | Native::SetSymmetricDifference
-            | Native::SetUnion
-            | Native::SetIsDisjointFrom
-            | Native::SetIsSubsetOf
-            | Native::SetIsSupersetOf => self.set_relation(p, native, this, args),
-            Native::SetSpeciesGetter => Ok(this),
-            _ => unreachable!("collection_set_iteration dispatch is exhaustive"),
-        }
-    }
-
-    fn collection_set_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::SetAdd | Native::SetDelete | Native::SetClear => {
-                self.collection_set_mutation(p, native, this, args)
-            }
-            Native::SetKeys
-            | Native::SetValues
-            | Native::SetEntries
-            | Native::SetForEach
-            | Native::SetDifference
-            | Native::SetIntersection
-            | Native::SetSymmetricDifference
-            | Native::SetUnion
-            | Native::SetIsDisjointFrom
-            | Native::SetIsSubsetOf
-            | Native::SetIsSupersetOf
-            | Native::SetSpeciesGetter => self.collection_set_iteration(p, native, this, args),
-            _ => unreachable!("collection_set_native dispatch is exhaustive"),
         }
     }
 

@@ -6,7 +6,6 @@ use super::super::{
 };
 use super::Owner;
 use super::read::get_field;
-use crate::bytecode::{FieldBase, FieldLookup, Register};
 use crate::typed_ir::Type;
 
 /// The property operations of `step`: the word each produces, or `Unresolved` where the
@@ -22,61 +21,15 @@ pub(in crate::staged) fn property_step_of<const KIND: u16, S: NumericStage, F: N
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
     let word = match operation {
-        // A read its plan leaves is the VM's named read, where the frame takes it (`CallOut::LoadField`).
-        Operation::GetField {
-            base,
-            lookup,
-            destination,
-        } => {
-            return get_step::<KIND, S, F>(stage, frame, (base, lookup, destination), miss);
+        Operation::GetField { .. } => {
+            return get_step::<KIND, S, F>(stage, frame, operation, miss);
         }
-        // A store its plan leaves is the VM's named store, where the frame takes it (`CallOut::StoreField`). A store
-        // to `this` has no base register: the VM takes `this` where the frame holds it (`Frame::this_value`).
-        Operation::SetField {
-            value,
-            base,
-            atom,
-            site,
-            strict,
-        } => set_step::<KIND, S, F>(stage, frame, (value, base, atom, site, strict), miss),
-        Operation::StoreField {
-            base,
-            value,
-            fact,
-            atom,
-            site,
-        } => store_step::<KIND, S, F>(stage, frame, base, (value, fact), (atom, site), miss),
-        Operation::FieldGetHost { object, atom, site } => {
-            host_get_step::<KIND, S, F>(stage, frame, (object, atom, site), miss)
-        }
-        Operation::FieldAdd {
-            object,
-            atom,
-            site,
-            value,
-        } => add_step::<KIND, S, F>(stage, frame, (object, atom, site, value), miss),
-        Operation::IndexGetHost { base, key } => {
-            index_step::<KIND, S, F>(stage, frame, (base, key), miss)
-        }
-        _ => {
-            if const {
-                op_kind::outside(
-                    KIND,
-                    &[
-                        op_kind::GET_FIELD,
-                        op_kind::SET_FIELD,
-                        op_kind::STORE_FIELD,
-                        op_kind::FIELD_GET_HOST,
-                        op_kind::FIELD_ADD,
-                        op_kind::INDEX_GET_HOST,
-                    ],
-                )
-            } {
-                None
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::SetField { .. } => set_step::<KIND, S, F>(stage, frame, operation, miss),
+        Operation::StoreField { .. } => store_step::<KIND, S, F>(stage, frame, operation, miss),
+        Operation::FieldGetHost { .. } => host_get_step::<KIND, S, F>(stage, frame, operation, miss),
+        Operation::FieldAdd { .. } => add_step::<KIND, S, F>(stage, frame, operation, miss),
+        Operation::IndexGetHost { .. } => index_step::<KIND, S, F>(stage, frame, operation, miss),
+        _ => outside_step::<KIND, S>(),
     };
     word.map_or(Step::Unresolved, Step::Value)
 }
@@ -91,15 +44,23 @@ pub(super) fn property_step<S: NumericStage, F: NumericFrame<S>>(
     property_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
-/// `GetField`: the read through the site's plan, else the VM's named read.
+/// `GetField`: the read through the site's plan; where the plan leaves, the VM's named read.
 #[inline(always)]
 fn get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (base, lookup, destination): (FieldBase, FieldLookup, Register),
+    operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Step<S::Word, F::Control> {
     if const { op_kind::admits(KIND, &[op_kind::GET_FIELD]) } {
+        let Operation::GetField {
+            base,
+            lookup,
+            destination,
+        } = operation
+        else {
+            unreachable!()
+        };
         match get_field(stage, frame, base, lookup, miss) {
             Some(word) => Step::Value(word),
             None => callout::loading(stage, frame, CallOut::LoadField { lookup }, destination),
@@ -109,15 +70,27 @@ fn get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// `SetField`: the store in place by the site's plan, else the VM's named store.
+/// `SetField`: the store in place by the site's plan; where the plan leaves, the VM's named
+/// store. A store to `this` has no base register: the VM takes `this` where the frame holds it
+/// (`Frame::this_value`).
 #[inline(always)]
 fn set_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (value, base, atom, site, strict): (Register, Option<Register>, u32, u16, bool),
+    operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     if const { op_kind::admits(KIND, &[op_kind::SET_FIELD]) } {
+        let Operation::SetField {
+            value,
+            base,
+            atom,
+            site,
+            strict,
+        } = operation
+        else {
+            unreachable!()
+        };
         match property_write::set_field(stage, frame, (value, base), (atom, site), miss) {
             Some(word) => Some(word),
             None if base.is_some() => {
@@ -158,12 +131,20 @@ fn store_callout<S: NumericStage, F: NumericFrame<S>>(
 fn store_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    base: Option<Register>,
-    (value, fact): (S::Word, Type),
-    (atom, site): (u32, u16),
+    operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     if const { op_kind::admits(KIND, &[op_kind::STORE_FIELD]) } {
+        let Operation::StoreField {
+            base,
+            value,
+            fact,
+            atom,
+            site,
+        } = operation
+        else {
+            unreachable!()
+        };
         property_write::store_word(stage, frame, base, (value, fact), (atom, site), miss)
     } else {
         unreachable!()
@@ -175,10 +156,13 @@ fn store_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 fn host_get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (object, atom, site): (S::Word, u32, u16),
+    operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     if const { op_kind::admits(KIND, &[op_kind::FIELD_GET_HOST]) } {
+        let Operation::FieldGetHost { object, atom, site } = operation else {
+            unreachable!()
+        };
         frame.field_probe(stage, Owner::Temporary, object, atom, site, miss)
     } else {
         unreachable!()
@@ -190,10 +174,19 @@ fn host_get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 fn add_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (object, atom, site, value): (S::Word, u32, u16, S::Word),
+    operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     if const { op_kind::admits(KIND, &[op_kind::FIELD_ADD]) } {
+        let Operation::FieldAdd {
+            object,
+            atom,
+            site,
+            value,
+        } = operation
+        else {
+            unreachable!()
+        };
         frame
             .field_add(stage, object, atom, site, value, miss)
             .map(|()| value)
@@ -207,11 +200,36 @@ fn add_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 fn index_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (base, key): (S::Word, S::Word),
+    operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     if const { op_kind::admits(KIND, &[op_kind::INDEX_GET_HOST]) } {
+        let Operation::IndexGetHost { base, key } = operation else {
+            unreachable!()
+        };
         frame.index_get_host(stage, base, key, miss)
+    } else {
+        unreachable!()
+    }
+}
+
+/// The operations of no kind the property rows admit under `KIND`: none reaches a property row.
+#[inline(always)]
+fn outside_step<const KIND: u16, S: NumericStage>() -> Option<S::Word> {
+    if const {
+        op_kind::outside(
+            KIND,
+            &[
+                op_kind::GET_FIELD,
+                op_kind::SET_FIELD,
+                op_kind::STORE_FIELD,
+                op_kind::FIELD_GET_HOST,
+                op_kind::FIELD_ADD,
+                op_kind::INDEX_GET_HOST,
+            ],
+        )
+    } {
+        None
     } else {
         unreachable!()
     }
