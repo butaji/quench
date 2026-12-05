@@ -145,9 +145,6 @@ impl Invocation {
     /// The operands of `instruction`, read with the tables of `context`; `None` for any form no
     /// row runs: an eval, which the host decides, a super construction, and an array of arguments.
     #[inline(always)]
-    // HAND-WRITTEN [list CallForwardingArguments]
-    // Why: tests the CallForwardingArguments opcode by hand to set the forwards flag from the instruction's op.
-    // Delete by: a forwards query on the staged call row in staged/ should answer it; decoding the row carries the flag, not this check.
     pub fn of(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Self> {
         let (callee, receiver, arguments) = Self::operands(instruction, context)?;
         matches!(instruction.result_flags(), 0 | RETURN_REGISTER).then(|| Self {
@@ -156,7 +153,7 @@ impl Invocation {
             arguments,
             result: instruction.result_register(),
             returns: instruction.returns_from_frame(),
-            forwards: instruction.op() == Op::CallForwardingArguments,
+            forwards: matches!(CallForm::of(instruction), Some(CallForm::Forwarding)),
         })
     }
 

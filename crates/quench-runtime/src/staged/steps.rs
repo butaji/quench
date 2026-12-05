@@ -1244,21 +1244,15 @@ pub enum RowStep {
 
 #[cfg(not(stencil_build))]
 /// The part of `step` opcode `op`'s row reaches.
-// HAND-WRITTEN [list Delete; dispatches per opcode or row]
-// Why: matches the Delete operation by name to pick a Keyed row over a Property row, outside the staged decoder.
-// Delete by: the staged decoder for Property rows (staged/steps.rs) should carry the Delete flag, not a name check.
 pub const fn row_step(op: Op) -> RowStep {
     match op.staged() {
         Some(Decoder::Flow) => RowStep::Flow,
         Some(Decoder::Local) => RowStep::Local,
         Some(Decoder::Names) | Some(Decoder::Proved) => RowStep::Names,
-        Some(Decoder::Property) => {
-            if matches!(op, Op::Delete) {
-                RowStep::Keyed
-            } else {
-                RowStep::Property
-            }
-        }
+        Some(Decoder::Property) => match op {
+            Op::Delete => RowStep::Keyed,
+            _ => RowStep::Property,
+        },
         Some(Decoder::Element) => RowStep::Keyed,
         Some(decoder) => decoder_row_step(op, decoder),
         None => RowStep::Full,
@@ -1284,20 +1278,12 @@ const fn decoder_row_step(op: Op, decoder: Decoder) -> RowStep {
 
 #[cfg(not(stencil_build))]
 /// `row_step` of a generic-decoded opcode.
-// HAND-WRITTEN [list Binary; list IntCaseIndex; list NumericAdd; list NumericMultiply; list Unary; dispatches per opcode or row]
-// Why: names IntCaseIndex and the arithmetic operations to route a row to the Number or Arith step by hand.
-// Delete by: the staged decoder assigns the row step per operation, so this fixed list of operation names goes away.
 const fn generic_row_step(op: Op) -> RowStep {
-    // `IntCaseIndex` decodes to a Number operation (`NumberOperation::IntCase`), which the generic step does not run.
-    if matches!(op, Op::IntCaseIndex) {
-        RowStep::Number
-    } else if matches!(
-        op,
-        Op::Unary | Op::Binary | Op::NumericAdd | Op::NumericMultiply
-    ) {
-        RowStep::Arith
-    } else {
-        RowStep::Generic
+    match op {
+        // `IntCaseIndex` decodes to a Number operation (`NumberOperation::IntCase`), which the generic step does not run.
+        Op::IntCaseIndex => RowStep::Number,
+        _ if super::computes_unary(op) || super::computes_arithmetic(op) => RowStep::Arith,
+        _ => RowStep::Generic,
     }
 }
 

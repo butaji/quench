@@ -784,11 +784,8 @@ impl<W, P> Operation<W, P> {
     /// for a tier that holds its constants in a table of its own (the b-jit's Numbers): the
     /// same decode, with the constant left for the tier to look up.
     #[inline(always)]
-    // HAND-WRITTEN [list LoadConst; dispatches per opcode or row]
-    // Why: matches the LoadConst opcode by hand to read its register and constant index, deciding the row here.
-    // Delete by: decode the row with Operation decode from the instruction (staged/decode.rs), not an opcode test in this helper.
     pub fn decode_constant_load(instruction: WideInstruction) -> Option<(Register, usize)> {
-        (instruction.op() == Op::LoadConst)
+        super::loads_constant(instruction.op())
             .then(|| (instruction.result_register(), instruction.constant_index()))
     }
 
@@ -928,11 +925,8 @@ impl<W, P> Operation<W, P> {
     /// except `super(...)`, whose arguments the VM gathers (`spread`). Inlined: a call row decodes
     /// its record on every run, which its constant opcode folds only once the decode is in place.
     #[inline(always)]
-    // HAND-WRITTEN [list Construct]
-    // Why: matches Construct with super calls by hand to route them to the spread path before any call row is built.
-    // Delete by: a staged call row query (staged/call.rs) should own the super-call split, not this branch.
     pub fn decode_call(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Self> {
-        if instruction.op() == Op::Construct && instruction.is_super_construct() {
+        if super::constructs(instruction.op()) && instruction.is_super_construct() {
             return spread::decode(instruction);
         }
         Some(Self::Call(CallOperation::Site(Invocation::of(
@@ -975,11 +969,8 @@ impl<W, P> Operation<W, P> {
     /// Whether an opcode index is the plain call `encode_call` writes: the stop the inliner takes
     /// over once the call site is hot.
     #[inline(always)]
-    // HAND-WRITTEN [list Call]
-    // Why: tests a raw opcode index against the plain Call opcode to choose the inliner stop point.
-    // Delete by: a row query on the staged call row (staged/call.rs) answers the hot stop, so this raw test goes.
     pub const fn is_call_index(opcode: u16) -> bool {
-        opcode == Op::Call as u16
+        opcode == super::CALL_ROW
     }
 
     /// The property operations of `decode`: a plain named read, a named store and `delete`.
@@ -1413,21 +1404,9 @@ impl Operation<u64, ()> {
         })
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
-    /// Whether `instruction` is the named store `SetField` itself (not a store to `this`).
-    // HAND-WRITTEN [list SetField]
-    // Why: tests the raw SetField opcode to decide whether a record stores a named field.
-    // Delete by: a row query on the staged SetField row (staged/property.rs) answers this, not an opcode comparison.
-    pub(crate) fn is_set_field(instruction: WideInstruction) -> bool {
-        instruction.op() == Op::SetField
-    }
-
     /// Whether `instruction` does nothing: a marker that defines and writes nothing.
-    // HAND-WRITTEN [list Nop]
-    // Why: tests the raw Nop opcode to decide whether a record does nothing.
-    // Delete by: a reads/writes query on the staged row (staged/effects.rs) answers emptiness; this opcode test goes.
     pub fn is_nop(instruction: WideInstruction) -> bool {
-        instruction.op() == Op::Nop
+        super::does_nothing(instruction.op())
     }
 
     /// Whether `instruction` is a Number binary operation (`NumericBinary`): its operator is the
@@ -1444,11 +1423,8 @@ impl Operation<u64, ()> {
 
     /// Whether `instruction` is a call through its callee register (`Call`, including the eval
     /// forms that decode to no operation), which an inlined unit plans and admits as a call.
-    // HAND-WRITTEN [list Call]
-    // Why: tests the raw Call opcode to decide whether a record is a plain call.
-    // Delete by: a row query on the staged call row (staged/call.rs) answers this instead of an opcode comparison.
     pub fn is_plain_call(instruction: WideInstruction) -> bool {
-        instruction.op() == Op::Call
+        super::calls(instruction.op())
     }
 
     /// Whether `instruction` is an ordinary call through its callee register, with a window or a
@@ -1458,11 +1434,8 @@ impl Operation<u64, ()> {
     }
 
     /// Whether `instruction` constructs (`Construct`), with its callee and arguments in registers.
-    // HAND-WRITTEN [list Construct]
-    // Why: tests the raw Construct opcode to decide whether a record builds an object.
-    // Delete by: a row query on the staged Construct row (staged/call.rs) answers this; the opcode comparison goes.
     pub(crate) fn is_construction(instruction: WideInstruction) -> bool {
-        instruction.op() == Op::Construct
+        super::constructs(instruction.op())
     }
 
     /// Whether `instruction` throws: its decoded operation is `Throw`, which leaves at the miss edge.
@@ -1495,11 +1468,8 @@ impl Operation<u64, ()> {
     }
 
     /// Whether `instruction` is a named field read (`GetField`), whatever its result flags.
-    // HAND-WRITTEN [list GetField]
-    // Why: tests the raw GetField opcode to decide whether a record is a named read.
-    // Delete by: a reads query on the staged GetField row (staged/effects.rs) replaces this opcode comparison.
     pub fn is_field_read(instruction: WideInstruction) -> bool {
-        instruction.op() == Op::GetField
+        super::reads_named_field(instruction.op())
     }
 
     /// Whether `instruction` is a named field store (`SetField`, `SetThisField`, or a store of a

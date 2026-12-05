@@ -287,11 +287,8 @@ impl BranchTable {
     /// The table `instruction` is: its selector is `a`, and its immediate counts the cases before
     /// the default (`branch_table_entries`), so the entries are that count plus one.
     #[cfg(not(stencil_build))]
-    // HAND-WRITTEN [list WasmBranchTable]
-    // Why: checks the branch table opcode by hand and derives its entry count from the immediate
-    // Delete by: decode the branch table row from the instruction with Operation decode, which holds the entry count as a field
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
-        if instruction.op() != Op::WasmBranchTable {
+        if !super::wasm_branch_table(instruction.op()) {
             return None;
         }
         Some(Self {

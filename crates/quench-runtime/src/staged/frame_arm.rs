@@ -110,9 +110,9 @@ pub(crate) fn arm(op: Op) -> FrameArm {
 
 /// Whether a `JumpFalse`/`JumpTrue` record branches on a truthy operand (`JumpTrue`).
 #[inline(always)]
-// HAND-WRITTEN [list JumpTrue]
-// Why: tests for the JumpTrue opcode by hand to decide whether the jump is taken.
-// Delete by: a taken query on the staged jump row in staged/ should answer it; the instruction should decode to that row.
 pub(crate) fn jump_taken(instruction: WideInstruction) -> bool {
-    instruction.op() == Op::JumpTrue
+    matches!(
+        super::Operation::<(), ()>::decode_flow(instruction, super::DecodeContext::EMPTY),
+        Some(super::Operation::JumpIf { taken: true, .. })
+    )
 }
