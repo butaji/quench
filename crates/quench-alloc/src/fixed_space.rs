@@ -45,6 +45,47 @@ pub fn resume_fixed_space(next: usize) {
     NEXT.store(next, Ordering::Relaxed);
 }
 
+/// The next fixed range mapped with `flags`, or `None` when it lies past the fixed space or the
+/// kernel refuses it; the range is taken either way.
+///
+/// # Safety
+/// As `map_anonymous`.
+#[cfg(target_os = "linux")]
+unsafe fn map_next_fixed(
+    length: usize,
+    protection: libc::c_int,
+    flags: libc::c_int,
+) -> Option<*mut libc::c_void> {
+    let span = length.div_ceil(FIXED_ALIGN) * FIXED_ALIGN;
+    let start = NEXT.fetch_add(span, Ordering::Relaxed);
+    if !start
+        .checked_add(span)
+        .is_some_and(|end| end <= FIXED_SPACE_END)
+    {
+        return None;
+    }
+    // SAFETY: `MAP_FIXED_NOREPLACE` maps only where nothing is mapped.
+    let mapped = unsafe {
+        libc::mmap(
+            start as *mut libc::c_void,
+            length,
+            protection,
+            flags | libc::MAP_FIXED_NOREPLACE,
+            -1,
+            0,
+        )
+    };
+    if mapped as usize == start {
+        return Some(mapped);
+    }
+    if mapped != libc::MAP_FAILED {
+        // A kernel without `MAP_FIXED_NOREPLACE` takes it as a hint and maps elsewhere.
+        // SAFETY: the mapping just made, which nothing names yet.
+        unsafe { libc::munmap(mapped, length) };
+    }
+    None
+}
+
 /// An anonymous private mapping of `length` bytes with `protection` and the extra `flags`
 /// (`MAP_NORESERVE`), at the next fixed range where the kernel grants it; `MAP_FAILED` as
 /// `mmap` answers when no address can be had.
@@ -59,31 +100,9 @@ pub unsafe fn map_anonymous(
     let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | flags;
     #[cfg(target_os = "linux")]
     {
-        let span = length.div_ceil(FIXED_ALIGN) * FIXED_ALIGN;
-        let start = NEXT.fetch_add(span, Ordering::Relaxed);
-        if start
-            .checked_add(span)
-            .is_some_and(|end| end <= FIXED_SPACE_END)
-        {
-            // SAFETY: `MAP_FIXED_NOREPLACE` maps only where nothing is mapped.
-            let mapped = unsafe {
-                libc::mmap(
-                    start as *mut libc::c_void,
-                    length,
-                    protection,
-                    flags | libc::MAP_FIXED_NOREPLACE,
-                    -1,
-                    0,
-                )
-            };
-            if mapped as usize == start {
-                return mapped;
-            }
-            if mapped != libc::MAP_FAILED {
-                // A kernel without `MAP_FIXED_NOREPLACE` takes it as a hint and maps elsewhere.
-                // SAFETY: the mapping just made, which nothing names yet.
-                unsafe { libc::munmap(mapped, length) };
-            }
+        // SAFETY: the caller's contract, as for `map_next_fixed`.
+        if let Some(mapped) = unsafe { map_next_fixed(length, protection, flags) } {
+            return mapped;
         }
         HELD.store(false, Ordering::Relaxed);
     }

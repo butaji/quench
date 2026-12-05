@@ -104,25 +104,16 @@ pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B:
         relation,
         domain,
     };
-    let done = if const { any_double(D, A, B) } {
-        number(
-            &mut frame,
-            value(Domain::Float64),
-            Kind::<{ numeric::kind::RELATION_VALUE }>,
-        )
-    } else if frame.prove_ints() {
-        number(
-            &mut frame,
-            value(Domain::Int32),
-            Kind::<{ numeric::kind::RELATION_VALUE }>,
-        )
+    let domain = if const { any_double(D, A, B) } || !frame.prove_ints() {
+        Domain::Float64
     } else {
-        number(
-            &mut frame,
-            value(Domain::Float64),
-            Kind::<{ numeric::kind::RELATION_VALUE }>,
-        )
+        Domain::Int32
     };
+    let done = number(
+        &mut frame,
+        value(domain),
+        Kind::<{ numeric::kind::RELATION_VALUE }>,
+    );
     finish(frame, done)
 }
 
@@ -249,7 +240,15 @@ pub(crate) fn run<const KIND: u8, const D: u8, const A: u8, const B: u8>(s: S) -
         relation_value_row::<KIND, D, A, B>(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_BITWISE_NOT } {
         bitwise_not_row(Places::new::<D, A, B>(s))
-    } else if const { KIND == STAGED_INIT_LOCAL } {
+    } else {
+        state_run::<KIND, D, A, B>(s)
+    }
+}
+
+/// The rows of the local, guard, `void` and equality operations, the kinds `run` routes after the Number rows.
+#[inline(always)]
+fn state_run<const KIND: u8, const D: u8, const A: u8, const B: u8>(s: S) -> Out {
+    if const { KIND == STAGED_INIT_LOCAL } {
         initialize_local_row(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_COERCIBLE } {
         coercible_row(Places::new::<D, A, B>(s))

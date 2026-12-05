@@ -2,8 +2,8 @@
 //! list, each page with no live object and each dead large object's pages into the pool, and the marks are cleared.
 
 use super::{
-    BITMAP_WORD_BITS, Heap, KINDS, PAGE_LARGE, PAGE_LARGE_BYTES, PAGE_MARK_WORDS, PAGE_POOLED, PAGE_SHIFT, WORD_SHIFT, cells,
-    class_bytes,
+    BITMAP_WORD_BITS, Heap, KINDS, PAGE_LARGE, PAGE_LARGE_BYTES, PAGE_MARK_WORDS, PAGE_POOLED,
+    PAGE_SHIFT, WORD_SHIFT, cells, class_bytes,
 };
 
 impl Heap {
@@ -112,7 +112,10 @@ impl Heap {
             let size = class_bytes(class);
             let start = self.base + (page << PAGE_SHIFT);
             let marks = self.marks.add(page * PAGE_MARK_WORDS);
-            if core::slice::from_raw_parts(marks, PAGE_MARK_WORDS).iter().all(|word| *word == 0) {
+            if core::slice::from_raw_parts(marks, PAGE_MARK_WORDS)
+                .iter()
+                .all(|word| *word == 0)
+            {
                 return self.pool_pages(page, 1);
             }
             let end = start + cells(size) * size;

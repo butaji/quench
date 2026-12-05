@@ -76,6 +76,13 @@ fn set_calendar_date_fields(fields: &mut DateTimeFields, cell: &Cell) {
             calendar.as_str(),
             TemporalKind::PlainMonthDay,
         ),
+        _ => set_year_month_calendar_fields(fields, cell),
+    }
+}
+
+/// The fields of a Temporal year-month cell; other cells carry none.
+fn set_year_month_calendar_fields(fields: &mut DateTimeFields, cell: &Cell) {
+    match cell {
         Cell::TemporalPlainYearMonth {
             year,
             month,

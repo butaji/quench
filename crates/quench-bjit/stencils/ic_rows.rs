@@ -285,17 +285,26 @@ pub(crate) fn run<const KIND: u8, const CHAINED: bool, const D: u8, const A: u8>
     match KIND {
         IC_GET_ROW => get_row::<false, CHAINED, D>(s, payload),
         IC_GET_HOLDER_ROW => get_row::<true, CHAINED, D>(s, payload),
-        IC_SET_INT_ROW => set_row::<true, CHAINED, A>(s, payload),
         IC_PROOF_ROW => proof(s, payload),
         // A known get is always followed by its site row, so its entry flag says instead whether the
         // fact store proved the slot a Number (`false`: proved; `base_region::plan::ic_plan`).
         IC_KNOWN_GET_ROW if CHAINED => known_get::<D, false>(s, payload),
         IC_KNOWN_GET_ROW => known_get::<D, true>(s, payload),
+        IC_KNOWN_GET_FLAT_ROW => known_get_flat::<D>(s, payload),
+        _ => store_run::<KIND, CHAINED, A>(s, payload),
+    }
+}
+
+/// The cache rows that write: the known stores (int32, admitted and flat variants) and the set rows, the generic
+/// set row taking every kind no other arm names.
+#[inline(always)]
+fn store_run<const KIND: u8, const CHAINED: bool, const A: u8>(s: S, payload: usize) -> Out {
+    match KIND {
+        IC_SET_INT_ROW => set_row::<true, CHAINED, A>(s, payload),
         IC_KNOWN_SET_ROW => known_set::<false, A, false, false>(s, payload),
         IC_KNOWN_SET_INT_ROW => known_set::<true, A, false, false>(s, payload),
         IC_KNOWN_SET_ADMITTED_ROW => known_set::<false, A, true, false>(s, payload),
         IC_KNOWN_SET_INT_ADMITTED_ROW => known_set::<true, A, true, false>(s, payload),
-        IC_KNOWN_GET_FLAT_ROW => known_get_flat::<D>(s, payload),
         IC_KNOWN_SET_FLAT_ROW => known_set::<false, A, false, true>(s, payload),
         IC_KNOWN_SET_INT_FLAT_ROW => known_set::<true, A, false, true>(s, payload),
         IC_KNOWN_SET_FLAT_ADMITTED_ROW => known_set::<false, A, true, true>(s, payload),

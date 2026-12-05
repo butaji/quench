@@ -1,7 +1,12 @@
 //! Differential observations of pinned, published npm packages.
 use quench_node_test::case_process::{CaseObservation, observe_command};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::{Path, PathBuf}, process::Command, time::Duration};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
 
 #[derive(Deserialize)]
 struct Inventory {
@@ -121,7 +126,11 @@ fn observe_package(
     let working = tempfile::tempdir().map_err(|e| e.to_string())?;
     let mut command = Command::new(executable);
     command
-        .arg(suite.join(if surface { "surface.mjs" } else { "scenario.mjs" }))
+        .arg(suite.join(if surface {
+            "surface.mjs"
+        } else {
+            "scenario.mjs"
+        }))
         .arg(package_name)
         .current_dir(working.path())
         .env("NO_COLOR", "1")
@@ -148,24 +157,52 @@ fn package_verdict(
     node_function_checks: &Option<serde_json::Value>,
     quench_function_checks: &Option<serde_json::Value>,
 ) -> &'static str {
-    let marker = format!("npm-behavior-ok:{}\n", package.name);
     if surface {
-        let valid = |o: &CaseObservation| {
-            o.exit_code == Some(0)
-                && o.signal.is_none()
-                && !o.timed_out
-                && o.stderr.is_empty()
-                && serde_json::from_slice::<serde_json::Value>(&o.stdout)
-                    .is_ok_and(|v| v["package"].as_str() == Some(package.name.as_str()))
-        };
-        if !valid(node) {
-            "oracle-failed"
-        } else if !valid(quench) || node.stdout != quench.stdout {
-            "surface-diff"
-        } else {
-            "surface-match-unqualified"
-        }
-    } else if String::from_utf8_lossy(&node.stderr).contains("No behavioral scenario for ") {
+        surface_verdict(package, node, quench)
+    } else {
+        scenario_verdict(
+            package,
+            node,
+            quench,
+            node_function_checks,
+            quench_function_checks,
+        )
+    }
+}
+
+/// A surface observation is valid when it exits cleanly with JSON naming the package.
+fn surface_observation_valid(observation: &CaseObservation, package: &Package) -> bool {
+    observation.exit_code == Some(0)
+        && observation.signal.is_none()
+        && !observation.timed_out
+        && observation.stderr.is_empty()
+        && serde_json::from_slice::<serde_json::Value>(&observation.stdout)
+            .is_ok_and(|v| v["package"].as_str() == Some(package.name.as_str()))
+}
+
+fn surface_verdict(
+    package: &Package,
+    node: &CaseObservation,
+    quench: &CaseObservation,
+) -> &'static str {
+    if !surface_observation_valid(node, package) {
+        "oracle-failed"
+    } else if !surface_observation_valid(quench, package) || node.stdout != quench.stdout {
+        "surface-diff"
+    } else {
+        "surface-match-unqualified"
+    }
+}
+
+fn scenario_verdict(
+    package: &Package,
+    node: &CaseObservation,
+    quench: &CaseObservation,
+    node_function_checks: &Option<serde_json::Value>,
+    quench_function_checks: &Option<serde_json::Value>,
+) -> &'static str {
+    let marker = format!("npm-behavior-ok:{}\n", package.name);
+    if String::from_utf8_lossy(&node.stderr).contains("No behavioral scenario for ") {
         "uncovered-scenario"
     } else if !complete_success(node, marker.as_bytes()) {
         "oracle-failed"

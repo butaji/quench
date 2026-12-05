@@ -302,14 +302,15 @@ mod aarch64 {
     /// `CTR_EL0` encodes each cache's line size as log2 of its words.
     const DMIN_LINE_SHIFT: u64 = 16;
     const LINE_FIELD_MASK: u64 = 0xf;
-    const WORD_BYTES: usize = 4;
+    /// Bytes in the words `CTR_EL0` counts a line in.
+    const CTR_WORD_BYTES: usize = 4;
 
     pub(crate) fn flush(start: usize, bytes: usize) {
         let ctr: u64;
         // SAFETY: `CTR_EL0` is readable at EL0 on Linux.
         unsafe { core::arch::asm!("mrs {}, ctr_el0", out(reg) ctr) };
-        let data_line = WORD_BYTES << ((ctr >> DMIN_LINE_SHIFT) & LINE_FIELD_MASK);
-        let instruction_line = WORD_BYTES << (ctr & LINE_FIELD_MASK);
+        let data_line = CTR_WORD_BYTES << ((ctr >> DMIN_LINE_SHIFT) & LINE_FIELD_MASK);
+        let instruction_line = CTR_WORD_BYTES << (ctr & LINE_FIELD_MASK);
         let end = start + bytes;
         for line in (start & !(data_line - 1)..end).step_by(data_line) {
             // SAFETY: cleans a readable line of the executable view.

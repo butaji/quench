@@ -80,15 +80,31 @@ fn site_store_row<const A: u8, const GATED: bool>(
     base: Option<Register>,
 ) -> Out {
     let value = tagged_place::<A, HOLE_A>(&s);
-    // An ungated frame operand is tested: an int32 passes; a double passes where the slot's
-    // observed type holds Number, as hole 3 says (`STORE_ADMITS_DOUBLES`, `STORE_ADMITS_INT32`).
-    if !GATED
+    if leaves_ungated_store::<A, GATED>(value) {
+        return Out::Exit(s);
+    }
+    store_through_site::<A, GATED>(s, payload, base, value)
+}
+
+/// Whether an ungated store leaves on its frame operand `value`: an int32 passes; a double passes where the slot's
+/// observed type holds Number, as hole 3 says (`STORE_ADMITS_DOUBLES`, `STORE_ADMITS_INT32`).
+#[inline(always)]
+fn leaves_ungated_store<const A: u8, const GATED: bool>(value: u64) -> bool {
+    !GATED
         && A == MEM
         && !is_int(value)
         && (value.wrapping_sub(FIRST_TAG) >> TAG_SHIFT) < hole::<HOLE_FOURTH>() as u32 as u64
-    {
-        return Out::Exit(s);
-    }
+}
+
+/// The store of `value` into the site's object through its cache entry (`StoreField`), which leaves
+/// the row where the staged step does not complete.
+#[inline(always)]
+fn store_through_site<const A: u8, const GATED: bool>(
+    s: S,
+    payload: usize,
+    base: Option<Register>,
+    value: u64,
+) -> Out {
     let header = word_at(payload, JS_STEP_PROPERTY_BUFFER) as usize;
     let mut stage = StencilStage::storing(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE), payload);
     let mut places = Places::new::<MEM, A, MEM>(s);
@@ -112,6 +128,25 @@ fn site_store_row<const A: u8, const GATED: bool>(
     Out::Next(places.s)
 }
 
+/// The held receiver a `HELD_ROW` reads: the object (the activation's receiver for an `ENTRY` row, else the
+/// site's), with its shape and prototype link (hole 1) and the link's constant (hole 2).
+#[inline(always)]
+fn held_read<const ENTRY: bool>(s: &S) -> HeldRead {
+    let object = if ENTRY {
+        context_word(s.frame, CONTEXT_THIS)
+    } else {
+        site_object(s)
+    };
+    let receiver = hole64::<HOLE_A>();
+    let link = (receiver >> HELD_LINK_AT) as u32;
+    HeldRead {
+        object,
+        shape: receiver as u32,
+        link,
+        constant: [(link, hole64::<HOLE_B>())],
+    }
+}
+
 /// A prototype-held field folded to its value (hole 2): the object, the activation's receiver for an `ENTRY` row and else
 /// the register the site names, is read as the staged `GetField` of its exact shape and prototype link (hole 1's low and
 /// high halves), which leaves the row otherwise (`PrototypeProof::Linked`, the planned frame of `PlannedPlaces::held`).
@@ -120,19 +155,7 @@ fn site_store_row<const A: u8, const GATED: bool>(
 // Why: builds a GetField operation over a held receiver, with its own shape and link proof, instead of decoding it.
 // Delete by: an edge fact minted for the held receiver at publish, plus decoding the GetField row, replaces building it here.
 fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
-    let object = if ENTRY {
-        context_word(s.frame, CONTEXT_THIS)
-    } else {
-        site_object(&s)
-    };
-    let receiver = hole64::<HOLE_A>();
-    let link = (receiver >> HELD_LINK_AT) as u32;
-    let held = HeldRead {
-        object,
-        shape: receiver as u32,
-        link,
-        constant: [(link, hole64::<HOLE_B>())],
-    };
+    let held = held_read::<ENTRY>(&s);
     let mut stage = StencilStage::from_hole(HOLE_B);
     let mut places = Places::new::<D, MEM, MEM>(s);
     let mut frame = PlannedPlaces {

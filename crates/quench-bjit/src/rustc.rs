@@ -87,33 +87,29 @@ pub fn stencils_not_ending_in_continuation() -> usize {
     library().stencils_not_ending_in_continuation
 }
 
-/// The stencil of the row function `name`, if the object has it.
-pub fn stencil(name: &str) -> Option<Stencil> {
-    let library = library();
-    let (entries, _) = library
-        .index
-        .as_chunks::<{ INDEX_FIELD_BYTES * ROW_FIELDS }>();
-    let field = |entry: &[u8; INDEX_FIELD_BYTES * ROW_FIELDS], k: usize| {
-        u32::from_le_bytes(
-            entry[INDEX_FIELD_BYTES * k..][..INDEX_FIELD_BYTES]
-                .try_into()
-                .unwrap(),
-        ) as usize
-    };
-    let named = |entry: &[u8; INDEX_FIELD_BYTES * ROW_FIELDS]| {
-        &library.names[field(entry, NAME_START)..][..field(entry, NAME_LEN)]
-    };
-    let entry = &entries[entries
-        .binary_search_by(|entry| named(entry).cmp(name.as_bytes()))
-        .ok()?];
-    let code = &library.code[field(entry, CODE_START)..][..field(entry, CODE_LEN)];
-    let hot_len = field(entry, HOT_LEN_FIELD);
+/// One index entry: its `u32` fields, little-endian.
+type IndexEntry = [u8; INDEX_FIELD_BYTES * ROW_FIELDS];
+
+/// The `k`-th `u32` field of an index entry, as a `usize`.
+fn entry_field(entry: &IndexEntry, k: usize) -> usize {
+    u32::from_le_bytes(
+        entry[INDEX_FIELD_BYTES * k..][..INDEX_FIELD_BYTES]
+            .try_into()
+            .unwrap(),
+    ) as usize
+}
+
+/// The name of the row an index entry describes, in `library.names`.
+fn entry_name<'a>(library: &'a RawLibrary, entry: &IndexEntry) -> &'a [u8] {
+    &library.names[entry_field(entry, NAME_START)..][..entry_field(entry, NAME_LEN)]
+}
+
+/// The relocations and absolute immediates of an index entry's code, as a stencil keeps them.
+fn entry_patches(library: &RawLibrary, entry: &IndexEntry) -> (Vec<Reloc>, Vec<Imm32>) {
     let (mut relocs, mut imm32) = (Vec::new(), Vec::new());
-    for raw in library.relocs[RELOC_BYTES * field(entry, RELOC_START)..]
-        [..RELOC_BYTES * field(entry, RELOC_COUNT)]
-        .as_chunks::<RELOC_BYTES>()
-        .0
-    {
+    let raw_relocs = &library.relocs[RELOC_BYTES * entry_field(entry, RELOC_START)..]
+        [..RELOC_BYTES * entry_field(entry, RELOC_COUNT)];
+    for raw in raw_relocs.as_chunks::<RELOC_BYTES>().0 {
         let (offset, kind, index) = (
             u32::from(u16::from_le_bytes([raw[0], raw[1]])),
             raw[RELOC_KIND],
@@ -135,7 +131,21 @@ pub fn stencil(name: &str) -> Option<Stencil> {
             }),
         }
     }
-    let len = code.len();
+    (relocs, imm32)
+}
+
+/// The stencil of the row function `name`, if the object has it.
+pub fn stencil(name: &str) -> Option<Stencil> {
+    let library = library();
+    let (entries, _) = library
+        .index
+        .as_chunks::<{ INDEX_FIELD_BYTES * ROW_FIELDS }>();
+    let entry = &entries[entries
+        .binary_search_by(|entry| entry_name(library, entry).cmp(name.as_bytes()))
+        .ok()?];
+    let code = &library.code[entry_field(entry, CODE_START)..][..entry_field(entry, CODE_LEN)];
+    let hot_len = entry_field(entry, HOT_LEN_FIELD);
+    let (relocs, imm32) = entry_patches(library, entry);
     let (next_jump, tail_len) = match trailing_jump(code, &relocs, hot_len) {
         Some((NEXT, tail)) => (Some(hot_len - tail), tail),
         _ => (None, 0),
@@ -146,7 +156,7 @@ pub fn stencil(name: &str) -> Option<Stencil> {
         imm32,
         next_jump,
         tail_len,
-        raw_len: len,
+        raw_len: code.len(),
         hot_len,
     })
 }

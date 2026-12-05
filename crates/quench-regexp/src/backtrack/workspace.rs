@@ -104,19 +104,7 @@ impl Program {
         let registers = &mut registers[..self.register_count];
         let ran = match self.run_native(text, start, search, registers, native_stack) {
             Some(ran) => ran,
-            None => {
-                stack.clear();
-                stack.push(Frame::Barrier);
-                let (pc, position) = self.entry(text, start);
-                let ran = self.run(text, (pc, start, position), Some(search), registers, stack);
-                if stack.capacity() >= MAXIMUM_STACK_FRAMES && EXHAUSTED.get() {
-                    // No answer; the exhausted search's stack is not kept for the next.
-                    *stack = Vec::new();
-                    registers.fill(UNSET);
-                    return None;
-                }
-                ran
-            }
+            None => self.run_interpreted(text, start, search, registers, stack)?,
         };
         let found = ran.map(|(start, end)| Found {
             start,
@@ -125,6 +113,30 @@ impl Program {
         });
         registers.fill(UNSET);
         found
+    }
+
+    /// The interpreter's run from `start`, where native code gave no answer. `None` where the
+    /// stack is exhausted: no answer is kept, so the stack is dropped and the registers reset.
+    #[cold]
+    #[inline(never)]
+    fn run_interpreted<T: Text + ?Sized>(
+        &self,
+        text: &T,
+        start: usize,
+        search: Search,
+        registers: &mut [usize],
+        stack: &mut Vec<Frame>,
+    ) -> Option<Option<(usize, usize)>> {
+        stack.clear();
+        stack.push(Frame::Barrier);
+        let (pc, position) = self.entry(text, start);
+        let ran = self.run(text, (pc, start, position), Some(search), registers, stack);
+        if stack.capacity() >= MAXIMUM_STACK_FRAMES && EXHAUSTED.get() {
+            *stack = Vec::new();
+            registers.fill(UNSET);
+            return None;
+        }
+        Some(ran)
     }
 
     fn is_class_run(&self) -> bool {

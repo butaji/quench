@@ -98,14 +98,7 @@ impl Vm {
         {
             return Ok(zoned.epoch_nanoseconds);
         }
-        let receiver = self.allocate_cell(Cell::TemporalZonedDateTime {
-            object: Box::new(Self::empty_object(self.object_proto)),
-            instant: Box::new(quench_runtime::library_surface::ZonedInstant {
-                epoch_nanoseconds: zoned.epoch_nanoseconds,
-                time_zone: zoned.time_zone.clone(),
-            }),
-            calendar: Box::new(zoned.calendar.clone()),
-        });
+        let receiver = self.allocate_zoned_record(zoned);
         let result = self.temporal_zoned_date_time_arithmetic(
             p,
             Native::TemporalZonedDateTimeAdd,

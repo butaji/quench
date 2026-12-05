@@ -33,6 +33,7 @@ pub fn wast_to_json(filename: &str, source: &str) -> Result<Value, String> {
     Ok(json!({ "commands": commands }))
 }
 
+/// A module definition or binary-level assertion; execution directives go to `execution_json`.
 fn directive_json(directive: &mut WastDirective<'_>) -> Value {
     match directive {
         WastDirective::Module(module) => {
@@ -59,6 +60,13 @@ fn directive_json(directive: &mut WastDirective<'_>) -> Value {
         WastDirective::AssertUnlinkable { module, .. } => {
             json!({"cmd": "assert_unlinkable", "binary": wat_binary(module)})
         }
+        other => execution_json(other),
+    }
+}
+
+/// Invocations, result and trap assertions, and registrations.
+fn execution_json(directive: &mut WastDirective<'_>) -> Value {
+    match directive {
         WastDirective::Register { name, module, .. } => {
             json!({"cmd": "register", "as": name, "module": module.map(|id| id.name())})
         }
@@ -162,6 +170,16 @@ fn ret_core_json(ret: &WastRetCore<'_>) -> Value {
         }
         WastRetCore::F64(pattern) => float_pattern("f64", pattern, |value: &F64| value.bits),
         WastRetCore::V128(pattern) => v128_pattern(pattern),
+        WastRetCore::Either(options) => json!({
+            "type": "either", "values": options.iter().map(ret_core_json).collect::<Vec<_>>()
+        }),
+        _ => ref_ret_json(ret),
+    }
+}
+
+/// The expected value of a reference result; `ret_core_json` owns the numeric ones.
+fn ref_ret_json(ret: &WastRetCore<'_>) -> Value {
+    match ret {
         WastRetCore::RefNull(_) => json!({"type": "null"}),
         WastRetCore::RefExtern(id) => json!({"type": "externref", "id": id}),
         WastRetCore::RefHost(id) => json!({"type": "hostref", "id": id}),
@@ -171,9 +189,12 @@ fn ret_core_json(ret: &WastRetCore<'_>) -> Value {
         WastRetCore::RefArray => json!({"type": "ref", "heap": "array"}),
         WastRetCore::RefStruct => json!({"type": "ref", "heap": "struct"}),
         WastRetCore::RefI31 | WastRetCore::RefI31Shared => json!({"type": "ref", "heap": "i31"}),
-        WastRetCore::Either(options) => json!({
-            "type": "either", "values": options.iter().map(ret_core_json).collect::<Vec<_>>()
-        }),
+        WastRetCore::I32(_)
+        | WastRetCore::I64(_)
+        | WastRetCore::F32(_)
+        | WastRetCore::F64(_)
+        | WastRetCore::V128(_)
+        | WastRetCore::Either(_) => unreachable!("numeric and choice results are not references"),
     }
 }
 
@@ -193,45 +214,35 @@ fn v128_pattern(pattern: &V128Pattern) -> Value {
     let (lanes, values): (&str, Vec<Value>) = match pattern {
         V128Pattern::I8x16(lanes) => (
             "i8",
-            lanes
-                .iter()
-                .map(|v| bits("i8", u64::from(*v as u8)))
-                .collect(),
+            int_lanes("i8", lanes.iter().map(|v| u64::from(*v as u8))),
         ),
         V128Pattern::I16x8(lanes) => (
             "i16",
-            lanes
-                .iter()
-                .map(|v| bits("i16", u64::from(*v as u16)))
-                .collect(),
+            int_lanes("i16", lanes.iter().map(|v| u64::from(*v as u16))),
         ),
         V128Pattern::I32x4(lanes) => (
             "i32",
-            lanes
-                .iter()
-                .map(|v| bits("i32", u64::from(*v as u32)))
-                .collect(),
+            int_lanes("i32", lanes.iter().map(|v| u64::from(*v as u32))),
         ),
-        V128Pattern::I64x2(lanes) => (
-            "i64",
-            lanes.iter().map(|v| bits("i64", *v as u64)).collect(),
-        ),
+        V128Pattern::I64x2(lanes) => ("i64", int_lanes("i64", lanes.iter().map(|v| *v as u64))),
         V128Pattern::F32x4(lanes) => (
             "f32",
-            lanes
-                .iter()
-                .map(|lane| float_pattern("f32", lane, |value: &F32| u64::from(value.bits)))
-                .collect(),
+            float_lanes("f32", lanes, |value: &F32| u64::from(value.bits)),
         ),
-        V128Pattern::F64x2(lanes) => (
-            "f64",
-            lanes
-                .iter()
-                .map(|lane| float_pattern("f64", lane, |value: &F64| value.bits))
-                .collect(),
-        ),
+        V128Pattern::F64x2(lanes) => ("f64", float_lanes("f64", lanes, |value: &F64| value.bits)),
     };
     json!({"type": "v128", "lanes": lanes, "values": values})
+}
+
+fn int_lanes(ty: &str, lanes: impl Iterator<Item = u64>) -> Vec<Value> {
+    lanes.map(|value| bits(ty, value)).collect()
+}
+
+fn float_lanes<T>(ty: &str, lanes: &[NanPattern<T>], bits_of: impl Fn(&T) -> u64) -> Vec<Value> {
+    lanes
+        .iter()
+        .map(|lane| float_pattern(ty, lane, &bits_of))
+        .collect()
 }
 
 fn heap_name(heap: &HeapType<'_>) -> &'static str {

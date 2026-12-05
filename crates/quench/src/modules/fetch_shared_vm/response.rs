@@ -51,7 +51,7 @@ pub(crate) mod field {
 use field::*;
 
 /// The response types this module makes.
-pub(crate) const DEFAULT: &str = "default";
+pub(crate) const DEFAULT_TYPE: &str = "default";
 pub(crate) const BASIC: &str = "basic";
 use crate::modules::keys::ERROR;
 /// The status range a constructed Response may have, and its OK range.
@@ -350,7 +350,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let state = initialize(
                 c,
                 this,
-                DEFAULT,
+                DEFAULT_TYPE,
                 DEFAULT_STATUS,
                 "",
                 Guard::Response,
@@ -419,7 +419,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let extracted = body::from_bytes(c, text.into_bytes())?;
             let null = c.null();
             let (object, state) =
-                create(c, DEFAULT, DEFAULT_STATUS, "", Guard::Response, null, &[])?;
+                create(c, DEFAULT_TYPE, DEFAULT_STATUS, "", Guard::Response, null, &[])?;
             apply_init(
                 c,
                 state,
@@ -447,7 +447,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
                 return Err(c.throw(error));
             }
             let null = c.null();
-            let (object, state) = create(c, DEFAULT, status, "", Guard::Immutable, null, &[])?;
+            let (object, state) = create(c, DEFAULT_TYPE, status, "", Guard::Immutable, null, &[])?;
             let headers_state = get(c, state, HEADERS_STATE)?;
             headers::append_raw(c, headers_state, "location", parsed.as_str())?;
             Ok(object)

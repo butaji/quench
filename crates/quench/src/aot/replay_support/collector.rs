@@ -27,8 +27,8 @@ const BITMAP_WORD_BITS: usize = 64;
 /// The cell sizes of the size classes, in bytes: every object of at most `SMALL_MOST` bytes takes the least that holds
 /// it, so a cell wastes at most a fifth of itself past the smallest ones.
 const CLASS_BYTES: [usize; CLASSES] = [
-    16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768, 1024, 1280,
-    1536, 2048,
+    16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768,
+    1024, 1280, 1536, 2048,
 ];
 const CLASSES: usize = 25;
 /// The size classes twice over: those past `CLASSES` hold objects with no pointer in them (a string's bytes), whose
@@ -167,7 +167,11 @@ pub(super) fn allocate_unzeroed(bytes: usize, collects: bool, scanned: bool) -> 
     unsafe {
         let heap = &mut *core::ptr::addr_of_mut!(HEAP);
         let Some(class) = small_class(bytes, scanned) else {
-            let large = heap.large(((bytes + WORD_BYTES - 1) >> WORD_SHIFT) << WORD_SHIFT, collects, scanned);
+            let large = heap.large(
+                ((bytes + WORD_BYTES - 1) >> WORD_SHIFT) << WORD_SHIFT,
+                collects,
+                scanned,
+            );
             return (large, 0);
         };
         let cursor = heap.cursor.as_mut_ptr().add(class);
@@ -220,7 +224,8 @@ impl Heap {
             let kinds = super::system::reserve(pages) as usize;
             let spans = super::system::reserve(pages * core::mem::size_of::<u32>()) as usize;
             let marks = super::system::reserve(size / BITMAP_WORD_BITS) as usize;
-            let stack = super::system::reserve(size / CLASS_BYTES[0] * ENTRY_WORDS * WORD_BYTES) as usize;
+            let stack =
+                super::system::reserve(size / CLASS_BYTES[0] * ENTRY_WORDS * WORD_BYTES) as usize;
             if base != 0 && kinds != 0 && spans != 0 && marks != 0 && stack != 0 {
                 self.base = (base + PAGE_BYTES - 1) & !(PAGE_BYTES - 1);
                 self.limit = self.base + size;
@@ -333,7 +338,11 @@ impl Heap {
             self.taken += pages << PAGE_SHIFT;
             let start = self.take_span(pages);
             let first = self.page_index(start);
-            *self.kinds.add(first) = if scanned { PAGE_LARGE } else { PAGE_LARGE_BYTES };
+            *self.kinds.add(first) = if scanned {
+                PAGE_LARGE
+            } else {
+                PAGE_LARGE_BYTES
+            };
             *self.spans.add(first) = pages as u32;
             for page in first + 1..first + pages {
                 *self.kinds.add(page) = PAGE_SPANNED;
@@ -355,7 +364,9 @@ impl Heap {
     unsafe fn collect(&mut self) {
         unsafe {
             self.live = 0;
-            super::frames::each_root(self.stack_base, |slot| self.mark_range(slot, slot + WORD_BYTES));
+            super::frames::each_root(self.stack_base, |slot| {
+                self.mark_range(slot, slot + WORD_BYTES)
+            });
             let text = core::ptr::addr_of!(super::edges::TEXT.0) as usize;
             self.mark_range(text, text + WORD_BYTES);
             if !self.roots.is_null() {
@@ -408,7 +419,9 @@ impl Heap {
             if word < self.base || word >= self.top {
                 return depth;
             }
-            let Some((object, bytes, scanned)) = self.object_at(word) else { return depth };
+            let Some((object, bytes, scanned)) = self.object_at(word) else {
+                return depth;
+            };
             let bit = (object - self.base) >> WORD_SHIFT;
             let slot = self.marks.add(bit / BITMAP_WORD_BITS);
             let mask = 1u64 << (bit % BITMAP_WORD_BITS);
@@ -443,13 +456,19 @@ impl Heap {
             let page_start = self.base + (page << PAGE_SHIFT);
             match kind {
                 PAGE_POOLED => None,
-                PAGE_LARGE | PAGE_LARGE_BYTES => {
-                    Some((page_start, (*self.spans.add(page) as usize) << PAGE_SHIFT, kind == PAGE_LARGE))
-                }
+                PAGE_LARGE | PAGE_LARGE_BYTES => Some((
+                    page_start,
+                    (*self.spans.add(page) as usize) << PAGE_SHIFT,
+                    kind == PAGE_LARGE,
+                )),
                 class => {
                     let size = class_bytes(usize::from(class));
                     let cell = (address - page_start).checked_div(size)?;
-                    (cell < cells(size)).then_some((page_start + cell * size, size, usize::from(class) < CLASSES))
+                    (cell < cells(size)).then_some((
+                        page_start + cell * size,
+                        size,
+                        usize::from(class) < CLASSES,
+                    ))
                 }
             }
         }

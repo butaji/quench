@@ -5031,12 +5031,19 @@ const fn notes_compare_operands(op: u16, flag: u8) -> bool {
 /// The operand pair of comparison jump instance `FLAG`'s record (`row_operands`), its constant from
 /// the record's `mode` where the instance fixes a register and a constant (`compare_operands`).
 #[inline(always)]
-fn compare_jump_operands<const FLAG: u8>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> (Value, Value) {
+fn compare_jump_operands<const FLAG: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+) -> (Value, Value) {
     let unread = Value::integer(0);
     let left = crate::dispatch_fast::operand_value_in_lane(cx, r, i.b).unwrap_or(unread);
     match const { compare_operands(FLAG) } {
         Some(true) => (left, Value::from_bits(i.mode)),
-        _ => (left, crate::dispatch_fast::operand_value_in_lane(cx, r, i.c).unwrap_or(unread)),
+        _ => (
+            left,
+            crate::dispatch_fast::operand_value_in_lane(cx, r, i.c).unwrap_or(unread),
+        ),
     }
 }
 
@@ -6912,6 +6919,10 @@ unsafe fn iterator_pop_in_lane(cx: *mut ()) -> bool {
 }
 
 // `generated_row`'s body, once per shard (`generated_row_shard`).
+/// Whether a generated row's frame trusts the activation's `this`: an untrusted shard reads this,
+/// `trusted_this_rows` declares its own.
+const TRUSTS_THIS: bool = false;
+
 /// The generated rows of the `this` sites the lane trusts (`trusted_this_row`): the same body, whose frame
 /// trusts the activation's `this` as a direct object, which every lane binding of `this` checked once
 /// (`dispatch_fast::note_lane_this`). Any requicken or sibling it takes is an untrusted row's.
@@ -6922,102 +6933,82 @@ pub(crate) mod trusted_this_rows {
 }
 mod generated_rows_0 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_1 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_2 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_3 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_4 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_5 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_6 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_7 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_8 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_9 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_10 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_11 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_12 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_13 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_14 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_15 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_16 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_17 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_18 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 mod generated_rows_19 {
     use super::*;
-    const TRUSTS_THIS: bool = false;
     include!("generated_row.rs");
 }
 

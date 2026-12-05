@@ -1,5 +1,5 @@
 const HEX_ESCAPE_DIGITS: usize = 2;
-const UNICODE_ESCAPE_DIGITS: usize = 4;
+use quench_regexp::UNICODE_ESCAPE_DIGITS;
 const MAX_UNICODE_CODEPOINT: u32 = char::MAX as u32;
 
 /// A pattern's early errors: those its parse finds (`quench_regexp::validate_property_escapes`)

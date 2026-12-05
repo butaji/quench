@@ -12,7 +12,7 @@
 
 use super::{
     AotFunction, AotImage,
-    base::NO_ENTRY,
+    base::UNENTERED_PC_OFFSET,
     file,
     symbols::{Symbol, SymbolTable},
 };
@@ -279,7 +279,7 @@ impl Targets<'_> {
                     .functions
                     .get(function as usize)
                     .and_then(|body| body.base.pc_offsets.get(pc as usize).copied())
-                    .filter(|offset| *offset != NO_ENTRY)
+                    .filter(|offset| *offset != UNENTERED_PC_OFFSET)
                     .ok_or("a lane leaves to a record no control enters")?;
                 let base = *self
                     .bases

@@ -74,8 +74,13 @@ impl Wide for Big {
     fn shifted(mut self, bits: u32) -> Self {
         let (words, rest) = ((bits / LIMB_BITS) as usize, bits % LIMB_BITS);
         for at in (0..LIMBS).rev() {
-            let limb = |back: usize| at.checked_sub(back).and_then(|from| self.limbs.get(from)).map_or(0, |l| u64::from(*l));
-            let shifted = (((limb(words) << LIMB_BITS) | limb(words + 1)) >> (LIMB_BITS - rest)) as u32;
+            let limb = |back: usize| {
+                at.checked_sub(back)
+                    .and_then(|from| self.limbs.get(from))
+                    .map_or(0, |l| u64::from(*l))
+            };
+            let shifted =
+                (((limb(words) << LIMB_BITS) | limb(words + 1)) >> (LIMB_BITS - rest)) as u32;
             if let Some(slot) = self.limbs.get_mut(at) {
                 *slot = shifted;
             }
@@ -195,13 +200,19 @@ fn shortest_digits(magnitude: u64, digits: &mut [u8; SHORTEST_DIGITS]) -> (usize
     let exponent = exponent as i32;
     let bits = (u64::BITS - significand.leading_zeros()) as i32 + exponent;
     match exponent {
-        WIDE_FROM..WIDE_TO => generated(scaled::<u128>(significand, exponent, narrow), bits, digits),
+        WIDE_FROM..WIDE_TO => {
+            generated(scaled::<u128>(significand, exponent, narrow), bits, digits)
+        }
         _ => generated(scaled::<Big>(significand, exponent, narrow), bits, digits),
     }
 }
 
 /// The digits of `value`, of bit length `bits`, into `digits`, as `shortest_digits` gives them.
-fn generated<W: Wide>(mut value: Scaled<W>, bits: i32, digits: &mut [u8; SHORTEST_DIGITS]) -> (usize, i32) {
+fn generated<W: Wide>(
+    mut value: Scaled<W>,
+    bits: i32,
+    digits: &mut [u8; SHORTEST_DIGITS],
+) -> (usize, i32) {
     let k = normalize(&mut value, bits);
     let mut count = 0;
     while count < SHORTEST_DIGITS {
@@ -255,7 +266,10 @@ pub(crate) fn lay_out(digits: &[u8], point: i32, put: &mut impl FnMut(&[u8])) {
     let count = digits.len() as i32;
     // Read without a panic path: an image links no formatting (`aot::replay_support`).
     let at = point.max(0).min(count) as usize;
-    let (head, tail) = (digits.get(..at).unwrap_or_default(), digits.get(at..).unwrap_or_default());
+    let (head, tail) = (
+        digits.get(..at).unwrap_or_default(),
+        digits.get(at..).unwrap_or_default(),
+    );
     if count <= point && point <= PLAIN_POINT_MAX {
         put(digits);
         (count..point).for_each(|_| put(b"0"));
@@ -268,7 +282,10 @@ pub(crate) fn lay_out(digits: &[u8], point: i32, put: &mut impl FnMut(&[u8])) {
         (point..0).for_each(|_| put(b"0"));
         put(digits);
     } else {
-        let (first, rest) = (digits.get(..1).unwrap_or_default(), digits.get(1..).unwrap_or_default());
+        let (first, rest) = (
+            digits.get(..1).unwrap_or_default(),
+            digits.get(1..).unwrap_or_default(),
+        );
         put(first);
         if !rest.is_empty() {
             put(b".");

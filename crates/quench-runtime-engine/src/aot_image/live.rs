@@ -15,7 +15,7 @@ use super::object::{
 };
 use super::{
     AotImage,
-    base::NO_ENTRY,
+    base::UNENTERED_PC_OFFSET,
     symbols::{self, Symbol, SymbolTable},
 };
 use crate::compiled::{CodeMemory, LaneHelper};
@@ -470,7 +470,7 @@ fn base_pc(image: &AotImage, bases: &[u64], function: u32, pc: u32) -> Option<u6
         .base
         .pc_offsets
         .get(pc as usize)?;
-    if offset == NO_ENTRY {
+    if offset == UNENTERED_PC_OFFSET {
         return None;
     }
     bases

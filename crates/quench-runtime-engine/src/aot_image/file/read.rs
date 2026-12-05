@@ -196,7 +196,7 @@ pub(super) fn read_wasm(words: &mut Words<'_>) -> Result<Option<WasmRows>, Strin
         })
         .collect::<Result<_, String>>()?;
     Ok(Some(WasmRows {
-        memory_slot: (slot != NO_SLOT).then_some(slot),
+        memory_slot: (slot != NO_MEMORY_SLOT).then_some(slot),
         functions,
     }))
 }

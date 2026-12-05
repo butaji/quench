@@ -57,7 +57,19 @@ pub fn unit_repeat_back<M: Machine>(
     if !machine.require(enough) {
         return Step::Fail;
     }
-    let pc = at.pc + 1;
+    repeat_frame_back(machine, at.pc + 1, (test, greedy), (floor, deepest, end));
+    Step::Continue(at.then_at(end))
+}
+
+/// The choice frame of a backward repeat that ended at `end`: greedy keeps the units to give
+/// back toward `floor`, lazy the units to take more of, up to `deepest`.
+#[inline(always)]
+fn repeat_frame_back<M: Machine>(
+    machine: &mut M,
+    pc: u32,
+    (test, greedy): (M::Test, bool),
+    (floor, deepest, end): (M::Pos, M::Pos, M::Pos),
+) {
     if greedy {
         let more = machine.before(end, floor);
         machine.when(
@@ -73,7 +85,6 @@ pub fn unit_repeat_back<M: Machine>(
             |machine| machine.push_lazy_back(pc, test, deepest, end),
         );
     }
-    Step::Continue(at.then_at(end))
 }
 
 /// `give_back` read backward: the repeat before `pc` that started at `position` gives back a

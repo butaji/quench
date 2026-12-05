@@ -44,93 +44,133 @@ const _: () = assert!(EXHAUSTED <= 0xffff);
 /// x19-x28 and d8-d15, 160 in all, a multiple of 16 so the frame above it stays aligned.
 const SAVED: usize = 160;
 
+/// The stack limit check (the context's first word: unsigned `sp >= limit` proceeds), then the save of
+/// the link and frame registers and the callee-saved registers the rows clobber (shared by the entry).
+macro_rules! wasm_entry_a64_save {
+    () => {
+        concat!(
+            "ldr x9, [x0]\n",
+            "cmp sp, x9\n",
+            "b.hs 2f\n",
+            "movz w0, #{exhausted}\n",
+            "ret\n",
+            "2:\n",
+            "stp x29, x30, [sp, #-{saved}]!\n",
+            "stp x19, x20, [sp, #16]\n",
+            "stp x21, x22, [sp, #32]\n",
+            "stp x23, x24, [sp, #48]\n",
+            "stp x25, x26, [sp, #64]\n",
+            "stp x27, x28, [sp, #80]\n",
+            "stp d8, d9, [sp, #96]\n",
+            "stp d10, d11, [sp, #112]\n",
+            "stp d12, d13, [sp, #128]\n",
+            "stp d14, d15, [sp, #144]",
+        )
+    };
+}
+
+/// Reserves the frame (hole 0, a multiple of 16) and writes its header: the result pointer, the memory
+/// base and the memory length.
+macro_rules! wasm_entry_a64_frame {
+    () => {
+        concat!(
+            "movz x9, #:abs_g3:{frame}\n",
+            "movk x9, #:abs_g2_nc:{frame}\n",
+            "movk x9, #:abs_g1_nc:{frame}\n",
+            "movk x9, #:abs_g0_nc:{frame}\n",
+            "sub sp, sp, x9\n",
+            "str x4, [sp]\n",
+            "stp x1, x2, [sp, #8]",
+        )
+    };
+}
+
+/// The arguments (hole 1 words) at the first parameter's offset (hole 3), then the registers after them
+/// (hole 2 words), zeroed. `x6` is the first word after the arguments.
+macro_rules! wasm_entry_a64_arguments {
+    () => {
+        concat!(
+            "movz x7, #:abs_g3:{first_parameter}\n",
+            "movk x7, #:abs_g2_nc:{first_parameter}\n",
+            "movk x7, #:abs_g1_nc:{first_parameter}\n",
+            "movk x7, #:abs_g0_nc:{first_parameter}\n",
+            "add x6, sp, x7\n",
+            "mov x5, x3\n",
+            "movz x8, #:abs_g3:{count}\n",
+            "movk x8, #:abs_g2_nc:{count}\n",
+            "movk x8, #:abs_g1_nc:{count}\n",
+            "movk x8, #:abs_g0_nc:{count}\n",
+            "3:\n",
+            "cbz x8, 4f\n",
+            "ldr x9, [x5], #8\n",
+            "str x9, [x6], #8\n",
+            "sub x8, x8, #1\n",
+            "b 3b\n",
+            "4:\n",
+            "movz x8, #:abs_g3:{rest}\n",
+            "movk x8, #:abs_g2_nc:{rest}\n",
+            "movk x8, #:abs_g1_nc:{rest}\n",
+            "movk x8, #:abs_g0_nc:{rest}\n",
+            "5:\n",
+            "cbz x8, 6f\n",
+            "str xzr, [x6], #8\n",
+            "sub x8, x8, #1\n",
+            "b 5b\n",
+            "6:",
+        )
+    };
+}
+
+/// The first row's arguments (frame, context, p1 = memory base, p2 = memory length), then the call.
+macro_rules! wasm_entry_a64_call {
+    () => {
+        concat!(
+            "mov x9, x0\n",
+            "mov x10, x1\n",
+            "mov x11, x2\n",
+            "mov x0, sp\n",
+            "mov x1, x9\n",
+            "mov x3, x10\n",
+            "mov x4, x11\n",
+            "bl {first}",
+        )
+    };
+}
+
+/// The leave returned with its status in w0: releases the frame and restores the saved registers.
+macro_rules! wasm_entry_a64_release {
+    () => {
+        concat!(
+            "movz x9, #:abs_g3:{frame}\n",
+            "movk x9, #:abs_g2_nc:{frame}\n",
+            "movk x9, #:abs_g1_nc:{frame}\n",
+            "movk x9, #:abs_g0_nc:{frame}\n",
+            "add sp, sp, x9\n",
+            "ldp d14, d15, [sp, #144]\n",
+            "ldp d12, d13, [sp, #128]\n",
+            "ldp d10, d11, [sp, #112]\n",
+            "ldp d8, d9, [sp, #96]\n",
+            "ldp x27, x28, [sp, #80]\n",
+            "ldp x25, x26, [sp, #64]\n",
+            "ldp x23, x24, [sp, #48]\n",
+            "ldp x21, x22, [sp, #32]\n",
+            "ldp x19, x20, [sp, #16]\n",
+            "ldp x29, x30, [sp], #{saved}\n",
+            "ret",
+        )
+    };
+}
+
 /// Enters the function: stack limit check, frame, arguments, then the first row.
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn entry_wasm() {
     core::arch::naked_asm!(
-        // The stack limit: the context's first word. Unsigned `sp >= limit` proceeds.
-        "ldr x9, [x0]",
-        "cmp sp, x9",
-        "b.hs 2f",
-        "movz w0, #{exhausted}",
-        "ret",
-        "2:",
-        // Save the link and frame registers and the callee-saved registers the rows clobber.
-        "stp x29, x30, [sp, #-{saved}]!",
-        "stp x19, x20, [sp, #16]",
-        "stp x21, x22, [sp, #32]",
-        "stp x23, x24, [sp, #48]",
-        "stp x25, x26, [sp, #64]",
-        "stp x27, x28, [sp, #80]",
-        "stp d8, d9, [sp, #96]",
-        "stp d10, d11, [sp, #112]",
-        "stp d12, d13, [sp, #128]",
-        "stp d14, d15, [sp, #144]",
-        // Reserve the frame (hole 0), a multiple of 16.
-        "movz x9, #:abs_g3:{frame}",
-        "movk x9, #:abs_g2_nc:{frame}",
-        "movk x9, #:abs_g1_nc:{frame}",
-        "movk x9, #:abs_g0_nc:{frame}",
-        "sub sp, sp, x9",
-        // Header: result pointer, memory base, memory length.
-        "str x4, [sp]",
-        "stp x1, x2, [sp, #8]",
-        // Arguments (hole 1 words) at the first parameter's offset (hole 3); x6 is the first word after them.
-        "movz x7, #:abs_g3:{first_parameter}",
-        "movk x7, #:abs_g2_nc:{first_parameter}",
-        "movk x7, #:abs_g1_nc:{first_parameter}",
-        "movk x7, #:abs_g0_nc:{first_parameter}",
-        "add x6, sp, x7",
-        "mov x5, x3",
-        "movz x8, #:abs_g3:{count}",
-        "movk x8, #:abs_g2_nc:{count}",
-        "movk x8, #:abs_g1_nc:{count}",
-        "movk x8, #:abs_g0_nc:{count}",
-        "3:",
-        "cbz x8, 4f",
-        "ldr x9, [x5], #8",
-        "str x9, [x6], #8",
-        "sub x8, x8, #1",
-        "b 3b",
-        "4:",
-        // The registers after the parameters (hole 2 words), zeroed.
-        "movz x8, #:abs_g3:{rest}",
-        "movk x8, #:abs_g2_nc:{rest}",
-        "movk x8, #:abs_g1_nc:{rest}",
-        "movk x8, #:abs_g0_nc:{rest}",
-        "5:",
-        "cbz x8, 6f",
-        "str xzr, [x6], #8",
-        "sub x8, x8, #1",
-        "b 5b",
-        "6:",
-        // The first row's arguments: frame, context, p1 = memory base, p2 = memory length.
-        "mov x9, x0",
-        "mov x10, x1",
-        "mov x11, x2",
-        "mov x0, sp",
-        "mov x1, x9",
-        "mov x3, x10",
-        "mov x4, x11",
-        "bl {first}",
-        // The leave returned with its status in w0; release the frame and restore the saved registers.
-        "movz x9, #:abs_g3:{frame}",
-        "movk x9, #:abs_g2_nc:{frame}",
-        "movk x9, #:abs_g1_nc:{frame}",
-        "movk x9, #:abs_g0_nc:{frame}",
-        "add sp, sp, x9",
-        "ldp d14, d15, [sp, #144]",
-        "ldp d12, d13, [sp, #128]",
-        "ldp d10, d11, [sp, #112]",
-        "ldp d8, d9, [sp, #96]",
-        "ldp x27, x28, [sp, #80]",
-        "ldp x25, x26, [sp, #64]",
-        "ldp x23, x24, [sp, #48]",
-        "ldp x21, x22, [sp, #32]",
-        "ldp x19, x20, [sp, #16]",
-        "ldp x29, x30, [sp], #{saved}",
-        "ret",
+        wasm_entry_a64_save!(),
+        wasm_entry_a64_frame!(),
+        wasm_entry_a64_arguments!(),
+        wasm_entry_a64_call!(),
+        wasm_entry_a64_release!(),
         frame = sym HOLE_V0,
         count = sym HOLE_V1,
         rest = sym HOLE_V2,

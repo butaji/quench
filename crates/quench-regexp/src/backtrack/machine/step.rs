@@ -17,6 +17,14 @@ pub fn step<M: Machine<Test = UnitTest>>(machine: &mut M, inst: Inst, at: At<M>)
             atomic,
         } => m::unit_repeat(machine, (test, min, max), (greedy, atomic), at),
         Inst::Assert(test) => m::assertion(machine, test, at),
+        inst => control(machine, inst, at),
+    }
+}
+
+/// The instructions that choose or transfer control: splits, the dispatch, jumps and lookarounds.
+#[inline(always)]
+fn control<M: Machine<Test = UnitTest>>(machine: &mut M, inst: Inst, at: At<M>) -> Next<M> {
+    match inst {
         Inst::Split { alternative } => m::split(machine, alternative, at),
         Inst::GuardedSplit { alternative, guard } => {
             let guard = machine.guard(guard);

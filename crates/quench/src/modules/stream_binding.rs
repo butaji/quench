@@ -45,8 +45,8 @@ pub(crate) struct PendingRequest {
     pub(crate) lease: RequestLease,
 }
 pub(crate) const UV_EOF: i32 = -4095;
-const READ: usize = 0;
-const OFFSET: usize = 1;
+const READ_BYTES_OR_ERROR: usize = 0;
+const ARRAY_BUFFER_OFFSET: usize = 1;
 const BYTES: usize = 2;
 const ASYNC: usize = 3;
 const ERROR: usize = 4;
@@ -83,8 +83,8 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let b = c.object_rooted()?;
         set(c, b, "streamBaseState", array)?;
         for (n, i) in [
-            ("kReadBytesOrError", READ),
-            ("kArrayBufferOffset", OFFSET),
+            ("kReadBytesOrError", READ_BYTES_OR_ERROR),
+            ("kArrayBufferOffset", ARRAY_BUFFER_OFFSET),
             ("kBytesWritten", BYTES),
             ("kLastWriteWasAsync", ASYNC),
             ("kLastWriteErr", ERROR),
@@ -508,8 +508,8 @@ pub(crate) fn call_onread(
     count: i32,
     offset: i32,
 ) -> Result<RootId, RootedError> {
-    field(c, READ, count)?;
-    field(c, OFFSET, offset)?;
+    field(c, READ_BYTES_OR_ERROR, count)?;
+    field(c, ARRAY_BUFFER_OFFSET, offset)?;
     let callback = get(c, handle, "onread")?;
     c.call_rooted(callback, handle, &[array_buffer])
 }

@@ -16,19 +16,19 @@
 use std::io::BufWriter;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc;
-use std::time::Duration;
 
 use quench_node_test::case_process::{
-    DEFAULT_CASE_TIMEOUT_SECS, RunResult, cleanup_adopted_children, observe_parallel_case,
-    worker_entry,
+    CaseObservation, DEFAULT_CASE_TIMEOUT_SECS, RunResult, cleanup_adopted_children,
+    observe_parallel_case, worker_entry,
 };
 
 #[path = "run-parallel/checkpoint.rs"]
 mod checkpoint;
+#[path = "run-parallel/pending.rs"]
+mod pending;
 
-use checkpoint::{load_checkpoint, write_checkpoint_record};
+use checkpoint::load_checkpoint;
+use pending::observe_pending_fixtures;
 
 const PARALLEL_DIR: &str = "tests/node/test/parallel";
 
@@ -321,11 +321,7 @@ fn run_all(
     for (path, observation) in entries.iter().zip(observations) {
         let observation =
             observation.unwrap_or_else(|| Err("fixture worker did not return a result".into()));
-        let result = observation
-            .as_ref()
-            .map(|record| record.outcome())
-            .unwrap_or(RunResult::Unclassified);
-        counts[result as usize] += 1;
+        counts[outcome_of(&observation) as usize] += 1;
         results.push((path, observation));
     }
     let [passed, skipped, failed, timeout, crash, unclassified] = counts;
@@ -369,59 +365,11 @@ fn open_checkpoint_writer(
     }
 }
 
-fn observe_pending_fixtures(
-    entries: &[PathBuf],
-    pending_indices: &[usize],
-    jobs: usize,
-    timeout_secs: u64,
-    exe: &PathBuf,
-    observations: &mut [Option<Result<quench_node_test::case_process::CaseObservation, String>>],
-    checkpoint_writer: &mut Option<BufWriter<std::fs::File>>,
-    inventory_hash: u64,
-) -> Option<String> {
-    let mut checkpoint_error = None;
-    let next_entry = AtomicUsize::new(0);
-    let (sender, receiver) = mpsc::channel();
-    std::thread::scope(|scope| {
-        for _ in 0..jobs.min(pending_indices.len()).max(1) {
-            let sender = sender.clone();
-            let entries = &entries;
-            let pending_indices = &pending_indices;
-            let exe = &exe;
-            let next_entry = &next_entry;
-            scope.spawn(move || {
-                loop {
-                    let pending_index = next_entry.fetch_add(1, Ordering::Relaxed);
-                    let Some(&index) = pending_indices.get(pending_index) else {
-                        break;
-                    };
-                    let path = &entries[index];
-                    let observation =
-                        observe_parallel_case(exe, path, Duration::from_secs(timeout_secs));
-                    if sender.send((index, observation)).is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-        drop(sender);
-        for (index, observation) in receiver {
-            let result = observation
-                .as_ref()
-                .map(|record| record.outcome())
-                .unwrap_or(RunResult::Unclassified);
-            println!("{:?} {}", result, entries[index].display());
-            if let Some(writer) = checkpoint_writer.as_mut() {
-                if let Err(error) =
-                    write_checkpoint_record(writer, inventory_hash, &entries[index], &observation)
-                {
-                    checkpoint_error.get_or_insert_with(|| error.to_string());
-                }
-            }
-            observations[index] = Some(observation);
-        }
-    });
-    checkpoint_error
+fn outcome_of(observation: &Result<CaseObservation, String>) -> RunResult {
+    observation
+        .as_ref()
+        .map(|record| record.outcome())
+        .unwrap_or(RunResult::Unclassified)
 }
 
 fn gate_exit(passed: usize, total: usize) -> ExitCode {
@@ -434,10 +382,7 @@ fn gate_exit(passed: usize, total: usize) -> ExitCode {
 
 fn write_results(
     path: &str,
-    results: &[(
-        &PathBuf,
-        Result<quench_node_test::case_process::CaseObservation, String>,
-    )],
+    results: &[(&PathBuf, Result<CaseObservation, String>)],
     inventory_hash: u64,
     timeout_secs: u64,
     jobs: usize,
@@ -447,10 +392,7 @@ fn write_results(
     let records: Vec<_> = results
         .iter()
         .map(|(fixture, observation)| {
-            let result = observation
-                .as_ref()
-                .map(|record| record.outcome())
-                .unwrap_or(RunResult::Unclassified);
+            let result = outcome_of(observation);
             serde_json::json!({"fixture":fixture,"status":result.label(),"observation":observation})
         })
         .collect();

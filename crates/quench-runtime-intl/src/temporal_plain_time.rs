@@ -172,6 +172,17 @@ impl Vm {
         ) {
             return self.temporal_plain_time_difference(p, native, this, args);
         }
+        self.temporal_plain_time_value_method(p, native, this, args)
+    }
+
+    /// The PlainTime methods that format this time or derive a new one from it.
+    fn temporal_plain_time_value_method(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         if matches!(
             native,
             Native::TemporalPlainTimeToString | Native::TemporalPlainTimeToJSON

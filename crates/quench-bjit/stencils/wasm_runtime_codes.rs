@@ -46,27 +46,22 @@ pub const fn simd_more_kind(tag: u32) -> Option<u8> {
     if (tag as usize) >= SIMD_FAMILY_OF.len() {
         return None;
     }
-    let family = SIMD_FAMILY_OF[tag as usize];
-    if family == SimdFamily::MoreBinary as u8 {
-        Some(SIMD_MORE_BINARY)
-    } else if family == SimdFamily::MoreCompare as u8 {
-        Some(SIMD_MORE_COMPARE)
-    } else if family == SimdFamily::MoreFloat as u8 {
-        Some(SIMD_MORE_FLOAT)
-    } else if family == SimdFamily::MoreShift as u8 {
-        Some(SIMD_MORE_SHIFT)
-    } else if family == SimdFamily::MoreTest as u8 {
-        Some(SIMD_MORE_TEST)
-    } else if family == SimdFamily::MoreUnary as u8 {
-        Some(SIMD_MORE_UNARY)
-    } else if family == SimdFamily::MoreWiden as u8 {
-        Some(SIMD_MORE_WIDEN)
-    } else if family == SimdFamily::MoreWide as u8 {
-        Some(SIMD_MORE_WIDE)
-    } else if family == SimdFamily::MoreConvert as u8 {
-        Some(SIMD_MORE_CONVERT)
-    } else {
-        None
+    more_family_kind(SIMD_FAMILY_OF[tag as usize])
+}
+
+/// The `SIMD_MORE_*` row kind of a family, `None` for a family the other `SIMD_*` rows take.
+const fn more_family_kind(family: u8) -> Option<u8> {
+    match family {
+        _ if family == SimdFamily::MoreBinary as u8 => Some(SIMD_MORE_BINARY),
+        _ if family == SimdFamily::MoreCompare as u8 => Some(SIMD_MORE_COMPARE),
+        _ if family == SimdFamily::MoreFloat as u8 => Some(SIMD_MORE_FLOAT),
+        _ if family == SimdFamily::MoreShift as u8 => Some(SIMD_MORE_SHIFT),
+        _ if family == SimdFamily::MoreTest as u8 => Some(SIMD_MORE_TEST),
+        _ if family == SimdFamily::MoreUnary as u8 => Some(SIMD_MORE_UNARY),
+        _ if family == SimdFamily::MoreWiden as u8 => Some(SIMD_MORE_WIDEN),
+        _ if family == SimdFamily::MoreWide as u8 => Some(SIMD_MORE_WIDE),
+        _ if family == SimdFamily::MoreConvert as u8 => Some(SIMD_MORE_CONVERT),
+        _ => None,
     }
 }
 

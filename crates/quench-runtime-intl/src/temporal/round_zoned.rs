@@ -35,6 +35,20 @@ impl Vm {
                 .round_zoned_day_balance(p, fields, smallest, increment, mode, relative)
                 .map(Some);
         }
+        self.round_zoned_time_only(p, fields, largest, smallest, increment, mode, relative)
+    }
+
+    /// Rounds a zoned duration of time units alone into whole days; date fields leave it unrounded.
+    fn round_zoned_time_only(
+        &mut self,
+        p: &ResidualProgram,
+        fields: &[f64; TEMPORAL_DURATION_FIELDS],
+        largest: usize,
+        smallest: usize,
+        increment: i128,
+        mode: &str,
+        relative: &TemporalRelativeDate,
+    ) -> Result<Option<Value>, JsError> {
         let time_only = fields[..=DURATION_DAYS_FIELD]
             .iter()
             .all(|value| *value == 0.0);

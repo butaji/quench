@@ -102,15 +102,25 @@ pub unsafe extern "C" fn native_class_ends(
     if rest.len() > room {
         return CLASS_OVERFLOW;
     }
-    for (index, &end) in rest.iter().rev().enumerate() {
-        // SAFETY: `room` frames fit from `top`.
+    // SAFETY: `room` frames fit from `top`.
+    unsafe { push_choice_frames(top, choice, rest) };
+    rest.len() << CLASS_COUNT_SHIFT | first
+}
+
+/// Writes a choice frame `(choice, end, end)` from `top` for each of `ends`, in reverse, as the
+/// interpreter pushes them.
+///
+/// # Safety
+/// `ends.len()` frames of `NATIVE_FRAME_WORDS` words are writable from `top`.
+unsafe fn push_choice_frames(top: *mut usize, choice: usize, ends: &[usize]) {
+    for (index, &end) in ends.iter().rev().enumerate() {
+        // SAFETY: the caller's contract gives room for every frame.
         unsafe {
             top.add(index * NATIVE_FRAME_WORDS)
                 .cast::<[usize; NATIVE_FRAME_WORDS]>()
                 .write([choice, end, end])
         };
     }
-    rest.len() << CLASS_COUNT_SHIFT | first
 }
 
 /// Where a native search goes once no match starts at its start: back to its caller, which
@@ -438,9 +448,8 @@ impl Program {
         stack: &mut Vec<usize>,
     ) -> Option<(usize, usize)> {
         let offset = self.entry.unwrap_or(0) as usize;
-        if stack.len() < INITIAL_STACK_FRAMES * NATIVE_FRAME_WORDS {
-            stack.resize(INITIAL_STACK_FRAMES * NATIVE_FRAME_WORDS, 0);
-        }
+        let initial = INITIAL_STACK_FRAMES * NATIVE_FRAME_WORDS;
+        stack.resize(stack.len().max(initial), 0);
         loop {
             let limit = stack.as_mut_ptr().wrapping_add(stack.len());
             let mut found = start;
@@ -464,10 +473,14 @@ impl Program {
             // The start whose run overflowed runs again on a larger stack.
             start = found;
             registers.fill(super::UNSET);
-            if stack.len() >= MAXIMUM_STACK_FRAMES * NATIVE_FRAME_WORDS {
-                return None;
-            }
-            stack.resize(stack.len() * STACK_GROWTH, 0);
+            grow_stack(stack)?;
         }
     }
+}
+
+/// Grows `stack` by `STACK_GROWTH` for a run that overflowed it, `None` where it already holds
+/// `MAXIMUM_STACK_FRAMES`.
+fn grow_stack(stack: &mut Vec<usize>) -> Option<()> {
+    (stack.len() < MAXIMUM_STACK_FRAMES * NATIVE_FRAME_WORDS)
+        .then(|| stack.resize(stack.len() * STACK_GROWTH, 0))
 }

@@ -90,7 +90,7 @@ row_kinds! {
     /// Go to `taken` unless the operand is a Number; into a pinned destination an int word, which
     /// it loads; for an int slot destination, an int word.
     Guard = GUARD,
-    /// `Guard` into a pinned destination with its tag test left out (`stencils/numeric.rs`'s `unbox_row`).
+    /// `Guard` into a pinned destination with its tag test left out (`stencils/numeric/guard.rs`'s `unbox_row`).
     Unbox = UNBOX,
     UnboxInt = UNBOX_INT,
     /// Set the high half of the int slot named by hole 0 to the int tag.

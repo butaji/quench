@@ -57,7 +57,7 @@ pub enum LaneCall {
 
 /// A body's or a native run's status word (the `u32` a lane body or entry returns with).
 #[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]  // AUDIT(TOD-2542 #24) open work order (do it, then delete this comment; never delete it unfixed): decode a stop's status once into one enum with payloads (Returned{pc,value}, Threw{pc}, Stopped, NotEntered, Terminated); callers match it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)] // AUDIT(TOD-2542 #24) open work order (do it, then delete this comment; never delete it unfixed): decode a stop's status once into one enum with payloads (Returned{pc,value}, Threw{pc}, Stopped, NotEntered, Terminated); callers match it.
 pub enum LaneStatus {
     /// The body of a stop with a result word naming where (`NATIVE_JS_STOPPED`); also the status
     /// of a callee's leave, whose word is `CALLEE_EXIT`-tagged.

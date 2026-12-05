@@ -349,6 +349,40 @@ pub(crate) unsafe fn backtrack(s: S) -> Way {
     }
 }
 
+/// The start past the units a leading repeat takes (`restart_skip`): the first start it does not.
+#[inline(always)]
+fn skip_leading_repeat(stage: &mut Stencil, mut start: usize) -> usize {
+    let skipped = test_of(stage.program.restart_skip);
+    while matcher::takes_unit(stage, skipped, start) {
+        start += 1;
+    }
+    start
+}
+
+/// The first start after `start`, up to `last`, that the mode admits; none past `last`.
+#[inline(always)]
+fn next_admitted_start<const MODE: u8>(
+    stage: &mut Stencil,
+    mut start: usize,
+    last: usize,
+) -> Option<usize> {
+    let [at_start, at_end, units] = stage.program.restart;
+    let admission = Admission {
+        at_start: at_start != 0,
+        at_end: at_end != 0,
+        units: test_of(units),
+    };
+    loop {
+        start += 1;
+        if start > last {
+            return None;
+        }
+        if MODE == RESTART_EVERY || admits(stage, admission, start) {
+            return Some(start);
+        }
+    }
+}
+
 /// The run from this start failed: the caller finds the next start (`RESTART_CALLER`), or the
 /// row moves to the next position past it (past the units its leading repeat took, where
 /// `SKIPS`) that the mode admits and runs from there above a new barrier (taken: the entry's
@@ -361,27 +395,12 @@ pub(crate) unsafe fn restart<const MODE: u8, const SKIPS: u8>(s: S) -> Way {
     }
     let mut start = stage.context(CONTEXT_START);
     if SKIPS != 0 {
-        let skipped = test_of(stage.program.restart_skip);
-        while matcher::takes_unit(&mut stage, skipped, start) {
-            start += 1;
-        }
+        start = skip_leading_repeat(&mut stage, start);
     }
     let last = stage.context(CONTEXT_LAST);
-    let [at_start, at_end, units] = stage.program.restart;
-    let admission = Admission {
-        at_start: at_start != 0,
-        at_end: at_end != 0,
-        units: test_of(units),
+    let Some(start) = next_admitted_start::<MODE>(&mut stage, start, last) else {
+        return Way::Jump(stage.s, stage.program.fail);
     };
-    loop {
-        start += 1;
-        if start > last {
-            return Way::Jump(stage.s, stage.program.fail);
-        }
-        if MODE == RESTART_EVERY || admits(&mut stage, admission, start) {
-            break;
-        }
-    }
     stage.set_context(CONTEXT_START, start);
     // SAFETY: the entry's found word is the caller's start out-parameter.
     unsafe { *(stage.context(CONTEXT_FOUND) as *mut usize) = start };

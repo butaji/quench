@@ -22,25 +22,7 @@ impl Vm {
                 .copied()
                 .unwrap_or(Value::UNDEFINED),
         )?;
-        let year_value = args
-            .get(REFERENCE_YEAR_ARG_INDEX)
-            .copied()
-            .unwrap_or(Value::UNDEFINED);
-        let year = if year_value.is_undefined() {
-            DEFAULT_REFERENCE_ISO_YEAR
-        } else {
-            self.plain_date_integer(p, year_value)?
-        };
-        let year = if checked_iso_date(year, month, day).is_some() {
-            year
-        } else if calendar == "iso8601"
-            && !(crate::temporal_date::MIN_ISO_YEAR..=crate::temporal_date::MAX_ISO_YEAR)
-                .contains(&year)
-        {
-            DEFAULT_REFERENCE_ISO_YEAR
-        } else {
-            return Err(self.range_error(p, "Invalid PlainMonthDay".into()));
-        };
+        let year = self.month_day_reference_year(p, args, month, day, &calendar)?;
         let prototype =
             self.constructor_prototype(p, new_target, self.temporal_plain_month_day_proto)?;
         Ok(self.allocate_cell(Cell::TemporalPlainMonthDay {
@@ -50,6 +32,36 @@ impl Vm {
             calendar: Box::new(calendar),
             reference_iso_year: year,
         }))
+    }
+
+    /// The reference ISO year of a PlainMonthDay: the supplied year when the month and day are valid in it.
+    fn month_day_reference_year(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+        month: i32,
+        day: i32,
+        calendar: &str,
+    ) -> Result<i32, JsError> {
+        let year_value = args
+            .get(REFERENCE_YEAR_ARG_INDEX)
+            .copied()
+            .unwrap_or(Value::UNDEFINED);
+        let year = if year_value.is_undefined() {
+            DEFAULT_REFERENCE_ISO_YEAR
+        } else {
+            self.plain_date_integer(p, year_value)?
+        };
+        if checked_iso_date(year, month, day).is_some() {
+            Ok(year)
+        } else if calendar == "iso8601"
+            && !(crate::temporal_date::MIN_ISO_YEAR..=crate::temporal_date::MAX_ISO_YEAR)
+                .contains(&year)
+        {
+            Ok(DEFAULT_REFERENCE_ISO_YEAR)
+        } else {
+            Err(self.range_error(p, "Invalid PlainMonthDay".into()))
+        }
     }
 
     fn temporal_plain_month_day_native(

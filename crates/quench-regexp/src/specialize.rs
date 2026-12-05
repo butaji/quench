@@ -83,38 +83,39 @@ pub(super) fn replay<T: Text + ?Sized>(stage: &mut Concrete<'_, T>) -> Replay {
             undo(stage, frame);
             Replay::Undone
         }
-        Some(Frame::Choice { pc, position }) => {
-            resumed(m::resume(stage, Resumed::Choice { pc, position }))
+        Some(frame @ (Frame::GreedyBack { .. } | Frame::LazyBack { .. })) => {
+            replay_back(stage, frame)
         }
-        Some(Frame::Greedy {
+        Some(frame) => resumed(m::resume(stage, resumption(frame))),
+    }
+}
+
+/// The entry a forward choice or repeat frame resumes, as `machine::resume` takes it.
+#[inline]
+fn resumption(frame: Frame) -> Resumed<usize, UnitTest> {
+    match frame {
+        Frame::Choice { pc, position } => Resumed::Choice { pc, position },
+        Frame::Greedy {
             pc,
             floor,
             position,
-        }) => resumed(m::resume(
-            stage,
-            Resumed::Greedy {
-                pc,
-                floor,
-                position,
-            },
-        )),
-        Some(Frame::Lazy {
+        } => Resumed::Greedy {
+            pc,
+            floor,
+            position,
+        },
+        Frame::Lazy {
             pc,
             test,
             ceiling,
             position,
-        }) => resumed(m::resume(
-            stage,
-            Resumed::Lazy {
-                pc,
-                test,
-                ceiling,
-                position,
-            },
-        )),
-        Some(frame @ (Frame::GreedyBack { .. } | Frame::LazyBack { .. })) => {
-            replay_back(stage, frame)
-        }
+        } => Resumed::Lazy {
+            pc,
+            test,
+            ceiling,
+            position,
+        },
+        _ => unreachable!("`replay` resumes only choices and forward repeats"),
     }
 }
 

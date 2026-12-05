@@ -377,36 +377,56 @@ mod tests {
         for locale in ["en-US", "en", "und"] {
             let icu = build_collator(locale, &options).unwrap();
             let weights = AsciiWeights::of(&icu, locale, &options).unwrap();
-            let mut texts = vec![String::new()];
-            for first in 0x20u8..=0x7E {
-                texts.push(char::from(first).to_string());
-                for second in 0x20u8..=0x7E {
-                    texts.push([char::from(first), char::from(second)].iter().collect());
-                }
-            }
-            let mut seed = 0x2545_f491_u32;
-            for _ in 0..4000 {
-                let length = 3 + seed as usize % 6;
-                let text = (0..length).map(|_| {
-                    seed ^= seed << 13;
-                    seed ^= seed >> 17;
-                    seed ^= seed << 5;
-                    char::from(b"aAbB-_ .0129zZ'xX"[seed as usize % 17])
-                });
-                texts.push(text.collect());
-            }
-            for (index, left) in texts.iter().enumerate().step_by(23) {
-                for right in texts.iter().skip(index % 5).step_by(7) {
-                    assert_eq!(
-                        weights.compare(left.as_bytes(), right.as_bytes()),
-                        Some(icu.compare(left, right)),
-                        "{locale}: {left:?} {right:?}"
-                    );
-                }
-            }
+            assert_weights_agree(locale, &icu, &weights, &ascii_test_texts());
         }
         assert!(
             AsciiWeights::of(&build_collator("da", &options).unwrap(), "da", &options).is_none()
         );
+    }
+
+    /// Every printable string of up to two characters, then pseudo-random mixed strings.
+    fn ascii_test_texts() -> Vec<String> {
+        let mut texts = vec![String::new()];
+        for first in 0x20u8..=0x7E {
+            texts.push(char::from(first).to_string());
+            for second in 0x20u8..=0x7E {
+                texts.push([char::from(first), char::from(second)].iter().collect());
+            }
+        }
+        let mut seed = 0x2545_f491_u32;
+        for _ in 0..4000 {
+            texts.push(mixed_text(&mut seed));
+        }
+        texts
+    }
+
+    /// A string of 3 to 8 characters drawn from a fixed alphabet by an xorshift state.
+    fn mixed_text(seed: &mut u32) -> String {
+        let length = 3 + *seed as usize % 6;
+        (0..length)
+            .map(|_| {
+                *seed ^= *seed << 13;
+                *seed ^= *seed >> 17;
+                *seed ^= *seed << 5;
+                char::from(b"aAbB-_ .0129zZ'xX"[*seed as usize % 17])
+            })
+            .collect()
+    }
+
+    fn assert_weights_agree(
+        locale: &str,
+        icu: &CollatorBorrowed<'static>,
+        weights: &AsciiWeights,
+        texts: &[String],
+    ) {
+        for (index, left) in texts.iter().enumerate().step_by(23) {
+            for right in texts.iter().skip(index % 5).step_by(7) {
+                assert_eq!(
+                    weights.compare(left.as_bytes(), right.as_bytes()),
+                    Some(icu.compare(left, right)),
+                    "{locale}: {left:?} {right:?}"
+                );
+            }
+        }
     }
 }

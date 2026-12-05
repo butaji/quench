@@ -357,7 +357,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
         .pinned_revision
         .clone()
         .ok_or_else(|| "benchmark corpus has no pinned revision".to_string())?;
-    let engine_provenance = engine_inputs(&input, &engines);
+    let engine_provenance = engine_inputs(&input, engines);
     let host = input.host;
     let analysis_runtime = format!("quench-bench Rust analyzer; {}", host.rustc);
     let report = AnalysisReport {

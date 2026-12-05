@@ -35,14 +35,12 @@
 //! `DIR/summary.md` aggregate them per engine and per area (a Test262 directory two levels
 //! deep, or a Wasm script) with Quench's ratios to each other engine.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ffi::CString;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::process::ExitCode;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -53,7 +51,6 @@ const ENGINES: [&str; 3] = ["quench", "node", "bun"];
 /// `1 - WIN_MARGIN` of the other's.
 const WIN_MARGIN: f64 = 0.2;
 const DEFAULT_TIMEOUT_MS: u64 = 60_000;
-const WATCHDOG_INTERVAL: Duration = Duration::from_millis(50);
 #[path = "../process_status.rs"]
 mod process_status;
 use process_status::SIGNAL_STATUS_BASE;
@@ -62,15 +59,19 @@ use process_status::SIGNAL_STATUS_BASE;
 mod commands;
 use commands::*;
 const TIMEOUT_STATUS: i32 = -1;
-const KIB: f64 = 1024.0;
-const STDERR_FILE_MODE: libc::mode_t = 0o600;
-/// The line `rss-exec` ends its stderr with: `rss-exec maxrss_kib=N status=S`.
-const RSS_EXEC_PREFIX: &str = "rss-exec maxrss_kib=";
 const MICROS_PER_MILLI: f64 = 1000.0;
 
 #[path = "conformance-compare/markdown.rs"]
 mod markdown;
 use markdown::markdown;
+
+#[path = "conformance-compare/process.rs"]
+mod process;
+use process::measure;
+
+#[path = "conformance-compare/summary.rs"]
+mod summary;
+use summary::{METRICS, summarize};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Suite {
@@ -280,7 +281,7 @@ fn repository() -> PathBuf {
 }
 
 fn test262_cases(options: &Options) -> Result<(Vec<Case>, usize), String> {
-    let root = repository().join("tests/test262/test");  // AUDIT(TOD-2545 #50) open work order (do it, then delete this comment; never delete it unfixed): delete this discovery and call the quench-test262 discovery API instead of reimplementing it.
+    let root = repository().join("tests/test262/test"); // AUDIT(TOD-2545 #50) open work order (do it, then delete this comment; never delete it unfixed): delete this discovery and call the quench-test262 discovery API instead of reimplementing it.
     let mut files = Vec::new();
     collect(&root, "js", &mut files)?;
     files.retain(|path| !path.to_string_lossy().ends_with("_FIXTURE.js"));
@@ -405,423 +406,4 @@ fn environment(engine: usize, options: &Options) -> Vec<CString> {
         .into_iter()
         .filter_map(|(key, value)| CString::new(format!("{key}={value}")).ok())
         .collect()
-}
-
-/// Starts `argv` with `posix_spawn`; stdin and stdout are `/dev/null`, stderr is `stderr`.  // AUDIT(TOD-2545 #50) open work order (do it, then delete this comment; never delete it unfixed): delete this spawn and call the quench-test262 bounded-process spawn primitive instead.
-fn spawn(argv: &[String], environment: &[CString], stderr: &Path) -> Result<libc::pid_t, String> {
-    let arguments = c_arguments(argv)?;
-    let argv = null_terminated_pointers(&arguments);
-    let envp = null_terminated_pointers(environment);
-    let null = CString::new("/dev/null").unwrap();
-    let stderr = CString::new(stderr.as_os_str().as_encoded_bytes())
-        .map_err(|_| "stderr path contains NUL")?;
-    // SAFETY: the file actions are initialized before use and destroyed after the spawn;
-    // argv and envp are null-terminated arrays of C strings that outlive the call.
-    unsafe {
-        let mut actions: libc::posix_spawn_file_actions_t = std::mem::zeroed();
-        libc::posix_spawn_file_actions_init(&mut actions);
-        stdio_actions(&mut actions, &null, &stderr);
-        let mut pid = 0;
-        let spawned = libc::posix_spawn(
-            &mut pid,
-            arguments[0].as_ptr(),
-            &actions,
-            std::ptr::null(),
-            argv.as_ptr(),
-            envp.as_ptr(),
-        );
-        libc::posix_spawn_file_actions_destroy(&mut actions);
-        if spawned != 0 {
-            return Err(format!(
-                "{}: {}",
-                argv_name(&arguments),
-                std::io::Error::from_raw_os_error(spawned)
-            ));
-        }
-        Ok(pid)
-    }
-}
-
-/// `argv` as C strings; an argument with a NUL byte is an error.
-fn c_arguments(argv: &[String]) -> Result<Vec<CString>, String> {
-    argv.iter()
-        .map(|argument| {
-            CString::new(argument.as_str()).map_err(|_| format!("{argument:?} contains NUL"))
-        })
-        .collect::<Result<Vec<_>, _>>()
-}
-
-/// The pointers of `strings`, then a null pointer, as `posix_spawn` takes them.
-fn null_terminated_pointers(strings: &[CString]) -> Vec<*mut libc::c_char> {
-    let mut pointers: Vec<*mut libc::c_char> = strings
-        .iter()
-        .map(|string| string.as_ptr().cast_mut())
-        .collect();
-    pointers.push(std::ptr::null_mut());
-    pointers
-}
-
-/// Stdin and stdout go to `/dev/null`, and stderr to `stderr`, truncated.
-fn stdio_actions(actions: &mut libc::posix_spawn_file_actions_t, null: &CString, stderr: &CString) {
-    // SAFETY: `actions` is initialized, and each path outlives the call that copies it.
-    unsafe {
-        libc::posix_spawn_file_actions_addopen(
-            actions,
-            libc::STDIN_FILENO,
-            null.as_ptr(),
-            libc::O_RDONLY,
-            0,
-        );
-        libc::posix_spawn_file_actions_addopen(
-            actions,
-            libc::STDOUT_FILENO,
-            null.as_ptr(),
-            libc::O_WRONLY,
-            0,
-        );
-        libc::posix_spawn_file_actions_addopen(
-            actions,
-            libc::STDERR_FILENO,
-            stderr.as_ptr(),
-            libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC,
-            STDERR_FILE_MODE,
-        );
-    }
-}
-
-fn argv_name(arguments: &[CString]) -> String {
-    arguments[0].to_string_lossy().into_owned()
-}
-
-/// The thread that kills each registered child past its deadline, until `done` is set.
-fn spawn_watchdog(
-    watchdog: &Arc<Mutex<HashMap<i32, Instant>>>,
-    done: &Arc<AtomicUsize>,
-) -> thread::JoinHandle<()> {
-    let watchdog = watchdog.clone();
-    let done = done.clone();
-    thread::spawn(move || {
-        while done.load(Ordering::Relaxed) == 0 {
-            thread::sleep(WATCHDOG_INTERVAL);
-            let now = Instant::now();
-            for (pid, deadline) in watchdog.lock().unwrap().iter() {
-                if now > *deadline {
-                    // SAFETY: the pid is unreaped while registered (`wait_measured`).
-                    unsafe { libc::kill(*pid, libc::SIGKILL) };
-                }
-            }
-        }
-    })
-}
-
-fn measure(options: &Options, cases: &[Case]) -> Result<Vec<Sample>, String> {
-    let next = AtomicUsize::new(0);
-    let per_round = cases.len() * ENGINES.len();
-    let total = per_round * options.rounds;
-    let samples = Mutex::new(Vec::with_capacity(total));
-    let watchdog = Arc::new(Mutex::new(HashMap::<i32, Instant>::new()));
-    let done = Arc::new(AtomicUsize::new(0));
-    let watch = spawn_watchdog(&watchdog, &done);
-    thread::scope(|scope| {
-        for _ in 0..options.jobs {
-            scope.spawn(|| {
-                loop {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
-                    if index >= total {
-                        break;
-                    }
-                    let round = index / per_round;
-                    let (case, engine) = (index % per_round / ENGINES.len(), index % ENGINES.len());
-                    let mut sample = run_one(options, &cases[case], case, engine, &watchdog);
-                    sample.round = round;
-                    let mut samples = samples.lock().unwrap();
-                    samples.push(sample);
-                    if samples.len() % 1000 == 0 {
-                        eprintln!("progress={}/{total}", samples.len());
-                    }
-                }
-            });
-        }
-    });
-    done.store(1, Ordering::Relaxed);
-    watch.join().map_err(|_| "watchdog panicked")?;
-    let mut samples = samples.into_inner().unwrap();
-    samples.sort_by_key(|sample| (sample.case, sample.engine, sample.round));
-    Ok(samples)
-}
-
-/// The maximum resident size the measuring wrapper reported in `stderr`, else `fallback`.
-fn reported_maxrss(stderr: &Path, fallback: i64) -> i64 {
-    fs::read_to_string(stderr)
-        .ok()
-        .and_then(|text| {
-            text.lines().rev().find_map(|line| {
-                line.strip_prefix(RSS_EXEC_PREFIX)?
-                    .split_whitespace()
-                    .next()?
-                    .parse::<i64>()
-                    .ok()
-            })
-        })
-        .unwrap_or(fallback)
-}
-
-fn run_one(
-    options: &Options,
-    case: &Case,
-    index: usize,
-    engine: usize,
-    watchdog: &Mutex<HashMap<i32, Instant>>,
-) -> Sample {
-    let mut argv = vec![options.rss_exec.display().to_string(), "--".into()];
-    argv.extend(case.commands[engine].iter().cloned());
-    let environment = environment(engine, options);
-    let stderr = options
-        .out
-        .join("scratch")
-        .join(format!("{index}-{engine}.stderr"));
-    let started = Instant::now();
-    let measured = spawn(&argv, &environment, &stderr).map(|pid| {
-        watchdog
-            .lock()
-            .unwrap()
-            .insert(pid, started + options.timeout);
-        wait_measured(pid, watchdog)
-    });
-    let wall_ms = started.elapsed().as_secs_f64() * MICROS_PER_MILLI;
-    let (status, usage) = measured.unwrap_or_else(|_| (SIGNAL_STATUS_BASE, zeroed_usage()));
-    let timed_out = wall_ms >= options.timeout.as_secs_f64() * MICROS_PER_MILLI;
-    let status = if timed_out { TIMEOUT_STATUS } else { status };
-    let passed = status == 0 && outcome_passed(options, case, engine);
-    let maxrss_kib = reported_maxrss(&stderr, usage.ru_maxrss);
-    let _ = fs::remove_file(&stderr);
-    Sample {
-        round: 0,
-        case: index,
-        engine,
-        wall_ms,
-        user_ms: timeval_ms(usage.ru_utime),
-        sys_ms: timeval_ms(usage.ru_stime),
-        maxrss_kib,
-        status,
-        passed,
-    }
-}
-
-/// A Quench Wasm worker exits 0 after scoring; its report (one outcome per directive)
-/// says whether every directive passed. The others' exit status is their verdict.
-fn outcome_passed(options: &Options, case: &Case, engine: usize) -> bool {
-    if options.suite != Suite::Wasm || ENGINES[engine] != "quench" {
-        return true;
-    }
-    let report = PathBuf::from(&case.commands[engine][3]);
-    let passed = fs::read_to_string(&report)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|report| report.as_array().cloned())
-        .is_some_and(|outcomes| outcomes.iter().all(|outcome| outcome["outcome"] == "pass"));
-    let _ = fs::remove_file(&report);
-    passed
-}
-
-fn zeroed_usage() -> libc::rusage {
-    // SAFETY: rusage is plain integers; all-zero is a valid value.
-    unsafe { std::mem::zeroed() }
-}
-
-fn timeval_ms(time: libc::timeval) -> f64 {
-    time.tv_sec as f64 * MICROS_PER_MILLI + time.tv_usec as f64 / MICROS_PER_MILLI
-}
-
-/// Waits for `pid` without reaping it, takes it off the watchdog, then reaps it with its
-/// resource usage, so the watchdog never signals a reused pid.
-fn wait_measured(pid: i32, watchdog: &Mutex<HashMap<i32, Instant>>) -> (i32, libc::rusage) {
-    // SAFETY: siginfo is plain data; waitid fills it.
-    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-    // SAFETY: pid names this process's child; WNOWAIT leaves it reapable.
-    unsafe {
-        libc::waitid(
-            libc::P_PID,
-            pid as libc::id_t,
-            &mut info,
-            libc::WEXITED | libc::WNOWAIT,
-        )
-    };
-    watchdog.lock().unwrap().remove(&pid);
-    let mut status = 0;
-    let mut usage = zeroed_usage();
-    // SAFETY: reaps the exited child and writes its status and usage to live values.
-    unsafe { libc::wait4(pid, &mut status, 0, &mut usage) };
-    let code = if libc::WIFEXITED(status) {
-        libc::WEXITSTATUS(status)
-    } else {
-        SIGNAL_STATUS_BASE + libc::WTERMSIG(status)
-    };
-    (code, usage)
-}
-
-#[derive(Default, Clone)]
-struct Totals {
-    cases: usize,
-    passed: usize,
-    timeouts: usize,
-    wall_ms: f64,
-    cpu_ms: f64,
-    rss: Vec<i64>,
-}
-
-impl Totals {
-    fn add(&mut self, sample: &Sample) {
-        self.cases += 1;
-        self.passed += usize::from(sample.passed);
-        self.timeouts += usize::from(sample.status == TIMEOUT_STATUS);
-        self.wall_ms += sample.wall_ms;
-        self.cpu_ms += sample.user_ms + sample.sys_ms;
-        self.rss.push(sample.maxrss_kib);
-    }
-
-    fn json(&self) -> Value {
-        let mut rss = self.rss.clone();
-        rss.sort_unstable();
-        let percentile = |fraction: f64| {
-            rss.get(((rss.len() as f64 - 1.0) * fraction).round() as usize)
-                .copied()
-                .unwrap_or(0)
-        };
-        json!({
-            "cases": self.cases, "passed": self.passed, "timeouts": self.timeouts,
-            "wall_s": self.wall_ms / MICROS_PER_MILLI, "cpu_s": self.cpu_ms / MICROS_PER_MILLI,
-            "rss_median_mib": percentile(0.5) as f64 / KIB, "rss_p95_mib": percentile(0.95) as f64 / KIB,
-            "rss_max_mib": percentile(1.0) as f64 / KIB,
-            "rss_mean_mib": rss.iter().sum::<i64>() as f64 / rss.len().max(1) as f64 / KIB,
-        })
-    }
-}
-
-/// The metrics compared per area, each lower-is-better.
-const METRICS: [&str; 4] = ["cpu_s", "wall_s", "rss_median_mib", "rss_max_mib"];
-
-/// Each (case, engine)'s rounds as one sample: the median wall time, CPU time (as
-/// `user_ms`) and peak RSS, passing only when every round passed. `samples` is sorted by
-/// case, engine and round.
-fn medians(samples: &[Sample]) -> Vec<Sample> {
-    fn median(mut values: Vec<f64>) -> f64 {
-        values.sort_by(f64::total_cmp);
-        values[values.len() / 2]
-    }
-    samples
-        .chunk_by(|left, right| (left.case, left.engine) == (right.case, right.engine))
-        .map(|rounds| Sample {
-            wall_ms: median(rounds.iter().map(|sample| sample.wall_ms).collect()),
-            user_ms: median(
-                rounds
-                    .iter()
-                    .map(|sample| sample.user_ms + sample.sys_ms)
-                    .collect(),
-            ),
-            sys_ms: 0.0,
-            maxrss_kib: median(
-                rounds
-                    .iter()
-                    .map(|sample| sample.maxrss_kib as f64)
-                    .collect(),
-            ) as i64,
-            status: rounds
-                .iter()
-                .map(|sample| sample.status)
-                .find(|status| *status != 0)
-                .unwrap_or(0),
-            passed: rounds.iter().all(|sample| sample.passed),
-            ..rounds[0].clone()
-        })
-        .collect()
-}
-
-/// One group's totals as JSON: each engine's values, the quench ratio of each metric against the
-/// other engines, and the metrics where a ratio misses the win margin.
-fn compare_totals(totals: &[Totals]) -> Value {
-    let values = totals.iter().map(Totals::json).collect::<Vec<_>>();
-    let mut ratios = serde_json::Map::new();
-    let mut losses = Vec::new();
-    for metric in METRICS {
-        let quench = values[0][metric].as_f64().unwrap_or(0.0);
-        for (engine, other) in values.iter().enumerate().skip(1) {
-            let other = other[metric].as_f64().unwrap_or(0.0);
-            let ratio = if other > 0.0 {
-                quench / other
-            } else {
-                f64::INFINITY
-            };
-            ratios.insert(format!("{metric}/{}", ENGINES[engine]), json!(ratio));
-            if ratio > 1.0 - WIN_MARGIN {
-                losses.push(format!("{metric} vs {} {:.2}x", ENGINES[engine], ratio));
-            }
-        }
-    }
-    json!({
-        "engines": ENGINES.iter().zip(&values).map(|(name, value)| (name.to_string(), value.clone()))
-            .collect::<serde_json::Map<_, _>>(),
-        "quench_ratio": ratios,
-        "below_margin": losses,
-    })
-}
-
-fn summarize(
-    options: &Options,
-    cases: &[Case],
-    samples: &[Sample],
-    excluded: usize,
-    elapsed: Duration,
-) -> Value {
-    let samples = medians(samples);
-    let mut overall = vec![Totals::default(); ENGINES.len()];
-    let mut areas = BTreeMap::<&str, Vec<Totals>>::new();
-    for sample in &samples {
-        overall[sample.engine].add(sample);
-        areas
-            .entry(&cases[sample.case].area)
-            .or_insert_with(|| vec![Totals::default(); ENGINES.len()])[sample.engine]
-            .add(sample);
-    }
-    let host = json!({
-        "cpus": thread::available_parallelism().map_or(0, |jobs| jobs.get()),
-        "cpu_model": fs::read_to_string("/proc/cpuinfo").ok().and_then(|info| info.lines()
-            .find(|line| line.starts_with("model name")).map(|line| line.split(':').nth(1).unwrap_or("").trim().to_owned())),
-        "memory": fs::read_to_string("/proc/meminfo").ok().and_then(|info| info.lines().next().map(str::to_owned)),
-    });
-    json!({
-        "suite": match options.suite { Suite::Test262 => "test262", Suite::Wasm => "wasm" },
-        "mode": options.mode.name(),
-        "jobs": options.jobs,
-        "timeout_ms": options.timeout.as_millis(),
-        "every": options.every,
-        "rounds": options.rounds,
-        "elapsed_s": elapsed.as_secs_f64(),
-        "excluded_cases": excluded,
-        "host": host,
-        "versions": {
-            "quench": git_head(), "quench_binary": options.quench,
-            "node": version(&options.node), "bun": version(&options.bun),
-        },
-        "win_margin": WIN_MARGIN,
-        "overall": compare_totals(&overall),
-        "areas": areas.iter().map(|(area, totals)| (area.to_string(), compare_totals(totals))).collect::<serde_json::Map<_, _>>(),
-    })
-}
-
-fn version(binary: &Path) -> String {
-    Command::new(binary)
-        .arg("--version")
-        .env_remove("BUN_OPTIONS")
-        .output()
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        .unwrap_or_default()
-}
-
-fn git_head() -> String {
-    Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        .unwrap_or_default()
 }

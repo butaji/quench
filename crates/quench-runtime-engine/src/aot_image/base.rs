@@ -18,7 +18,7 @@ use quench_runtime::vm::jit_backend::relocatable_code::{RelocatableCode, Relocat
 pub(crate) use quench_runtime::vm::engine_types::BaseImage;
 
 /// `pc_offsets` value of a record nothing outside the body enters.
-pub(crate) const NO_ENTRY: u32 = u32::MAX;
+pub(crate) const UNENTERED_PC_OFFSET: u32 = u32::MAX;
 
 #[quench_macros::ext(BaseImageOps1)]
 impl BaseImage {
@@ -97,7 +97,7 @@ fn entry_offsets(
     id: u32,
     built: &ImageBody,
 ) -> Result<Vec<u32>, String> {
-    let mut pc_offsets = vec![NO_ENTRY; program.function(id as usize).instructions().count()];
+    let mut pc_offsets = vec![UNENTERED_PC_OFFSET; program.function(id as usize).instructions().count()];
     for &(pc, offset) in built.entries.iter() {
         pc_offsets[pc as usize] = u32::try_from(offset)
             .map_err(|_| format!("code offset {offset} past the image's reach"))?;

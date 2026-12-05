@@ -12,11 +12,11 @@ mod edges;
 mod fdlibm_exponential;
 #[path = "../replay_support/frames.rs"]
 mod frames;
+#[path = "../replay_support/input.rs"]
+mod input;
 /// Standard input's lines (`residual::stdin_lines`), which the edge row `quench_input_line` returns.
 #[path = "../../../../quench-runtime/src/line_units.rs"]
 mod line_units;
-#[path = "../replay_support/input.rs"]
-mod input;
 #[path = "../../../../quench-runtime/src/number_format.rs"]
 #[allow(dead_code)]
 mod number_format;
@@ -223,7 +223,6 @@ fn uncaught(error: usize) -> ! {
     }
 }
 
-
 /// The implicit null check of a residual program run in this process (the support object's
 /// `null_fault`): a fault on the first page is a null object's field read, which throws the
 /// TypeError to its handler or ends the run with it uncaught; any other fault goes to the handler
@@ -336,8 +335,9 @@ mod system {
             .map_or(0.0, |since| since.as_millis() as f64)
     }
 
-    /// The arena grows within one reservation, so memory past a mark stays next to it.
-    pub(super) const CONTIGUOUS: bool = true;
+    /// The arena grows within one reservation, so memory past a mark stays next to it: every
+    /// reservation, down to the least, is one region.
+    pub(super) const CONTIGUOUS: bool = LEAST_RESERVED_BYTES > 0;
 
     pub(super) fn exit(status: i32) -> ! {
         std::process::exit(status)

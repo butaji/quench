@@ -487,7 +487,7 @@ pub fn remainder(left: f64, right: f64) -> f64 {
 mod operator_codes;
 #[path = "number_rows/row_kinds.rs"]
 mod row_kinds;
-#[allow(unused_imports)] // the stencil build's supernode rules name it
-pub(crate) use row_kinds::number_row_kinds;
 pub(crate) use operator_codes::unary_operator;
 pub use operator_codes::{binary_operator, equality_binary_operator, equality_operator};
+#[allow(unused_imports)] // the stencil build's supernode rules name it
+pub(crate) use row_kinds::number_row_kinds;

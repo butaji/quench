@@ -45,6 +45,15 @@ fn calendar_difference_unit(largest: DateUnit) -> quench_intl::CalendarDifferenc
     }
 }
 
+/// Whether a PlainDate difference is counted in the calendar's own months and years.
+fn plain_date_difference_uses_calendar(calendar: &str, settings: &DateDifferenceOptions) -> bool {
+    !matches!(calendar, "iso8601" | "gregory")
+        && settings.largest.counts_months()
+        && matches!(settings.smallest, DateUnit::Auto | DateUnit::Day)
+        && settings.increment == 1.0
+        && is_trunc(settings.rounding_mode)
+}
+
 fn calendar_difference_direction(is_since: bool) -> quench_intl::CalendarDifferenceDirection {
     if is_since {
         quench_intl::CalendarDifferenceDirection::Since
@@ -175,12 +184,7 @@ impl Vm {
         let (start, end, calendar) = self.plain_date_pair(p, this, args)?;
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let settings = self.plain_date_difference_options(p, options)?;
-        if !matches!(calendar.as_str(), "iso8601" | "gregory")
-            && settings.largest.counts_months()
-            && matches!(settings.smallest, DateUnit::Auto | DateUnit::Day)
-            && settings.increment == 1.0
-            && is_trunc(settings.rounding_mode)
-        {
+        if plain_date_difference_uses_calendar(&calendar, &settings) {
             return self.calendar_date_difference(
                 p,
                 native,

@@ -77,49 +77,64 @@ fn action(command: &Value) -> Option<Value> {
     Some(json!([action["field"], args, returns]))
 }
 
-fn run(out: &Path, files: &[PathBuf]) -> Result<(), String> {
-    let write = |path: PathBuf, contents: &[u8]| {
-        fs::create_dir_all(path.parent().expect("output has a parent"))
-            .and_then(|()| fs::write(&path, contents))
-            .map_err(|error| format!("{}: {error}", path.display()))
-    };
-    let mut modules: Vec<Value> = Vec::new();
-    for file in files {
-        let source =
-            fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-        let script = quench_wasm_test::wast_to_json(&file.to_string_lossy(), &source)
-            .map_err(|error| format!("{}: {error}", file.display()))?;
-        // The module later actions invoke, or None after one the corpus skips.
-        let mut current: Option<usize> = None;
-        for command in script["commands"].as_array().into_iter().flatten() {
-            if command["cmd"] == "module" {
-                current = None;
-                let Some(binary) = command["binary"].as_str().and_then(decode_hex) else {
-                    continue;
-                };
-                if !imports_only_host(&binary) {
-                    continue;
-                }
-                let name = format!("m{}.wasm", modules.len());
-                write(out.join(&name), &binary)?;
-                current = Some(modules.len());
-                modules.push(json!({ "file": name, "actions": [] }));
-            } else if let (Some(index), Some(action)) = (current, action(command)) {
-                modules[index]["actions"]
-                    .as_array_mut()
-                    .expect("actions is an array")
-                    .push(action);
-            }
+fn write_file(path: PathBuf, contents: &[u8]) -> Result<(), String> {
+    fs::create_dir_all(path.parent().expect("output has a parent"))
+        .and_then(|()| fs::write(&path, contents))
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// Writes the kept modules of `file` into `out`, recording each one's actions in `modules`.
+fn collect_modules(out: &Path, file: &Path, modules: &mut Vec<Value>) -> Result<(), String> {
+    let source =
+        fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let script = quench_wasm_test::wast_to_json(&file.to_string_lossy(), &source)
+        .map_err(|error| format!("{}: {error}", file.display()))?;
+    // The module later actions invoke, or None after one the corpus skips.
+    let mut current: Option<usize> = None;
+    for command in script["commands"].as_array().into_iter().flatten() {
+        if command["cmd"] == "module" {
+            current = admit_module(out, command, modules)?;
+        } else if let (Some(index), Some(action)) = (current, action(command)) {
+            modules[index]["actions"]
+                .as_array_mut()
+                .expect("actions is an array")
+                .push(action);
         }
     }
-    write(
+    Ok(())
+}
+
+/// Writes the module of a `module` command when it is kept, returning its index in `modules`.
+fn admit_module(
+    out: &Path,
+    command: &Value,
+    modules: &mut Vec<Value>,
+) -> Result<Option<usize>, String> {
+    let Some(binary) = command["binary"].as_str().and_then(decode_hex) else {
+        return Ok(None);
+    };
+    if !imports_only_host(&binary) {
+        return Ok(None);
+    }
+    let name = format!("m{}.wasm", modules.len());
+    write_file(out.join(&name), &binary)?;
+    modules.push(json!({ "file": name, "actions": [] }));
+    Ok(Some(modules.len() - 1))
+}
+
+fn run(out: &Path, files: &[PathBuf]) -> Result<(), String> {
+    let mut modules: Vec<Value> = Vec::new();
+    for file in files {
+        collect_modules(out, file, &mut modules)?;
+    }
+    write_file(
         out.join("corpus.json"),
         Value::Array(modules).to_string().as_bytes(),
     )?;
-    write(out.join("run.mjs"), DRIVER.as_bytes())?;
+    write_file(out.join("run.mjs"), DRIVER.as_bytes())?;
     let package = out.join("node_modules").join(HOST_MODULE);
-    write(package.join("package.json"), SPECTEST_PACKAGE.as_bytes())?;
-    write(package.join("index.js"), SPECTEST.as_bytes())
+    write_file(package.join("package.json"), SPECTEST_PACKAGE.as_bytes())?;
+    write_file(package.join("index.js"), SPECTEST.as_bytes())
 }
 
 fn main() -> ExitCode {

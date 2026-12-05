@@ -170,6 +170,15 @@ impl Vm {
             NUMBER_FORMAT_ROUNDING_MODE_SLOT,
             &options.rounding_mode,
         )?;
+        self.store_option_name_slots(formatter, options)
+    }
+
+    /// The display-option slots that hold one option name each, in slot order.
+    fn store_option_name_slots(
+        &mut self,
+        formatter: Value,
+        options: &NumberFormatOptions,
+    ) -> Result<(), JsError> {
         for (slot, value) in [
             (
                 NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT,

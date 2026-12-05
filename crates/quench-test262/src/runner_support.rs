@@ -175,11 +175,13 @@ pub const WORK_BATCH: usize = 32;
 mod tests {
     use super::*;
 
+    fn parse_phase_metadata() -> TestMetadata {
+        TestMetadata::parse("/*---\nnegative:\n  phase: parse\n  type: SyntaxError\n---*/").unwrap()
+    }
+
     #[test]
-    fn negative_errors_require_exact_type_and_phase() {
-        let metadata =
-            TestMetadata::parse("/*---\nnegative:\n  phase: parse\n  type: SyntaxError\n---*/")
-                .unwrap();
+    fn parse_phase_accepts_only_early_syntax_errors() {
+        let metadata = parse_phase_metadata();
         assert!(expected_failure(
             "quench runtime SyntaxError: invalid token",
             &metadata,
@@ -200,7 +202,11 @@ mod tests {
             &metadata,
             "SyntaxError"
         ));
-        let mut runtime = metadata;
+    }
+
+    #[test]
+    fn runtime_phase_accepts_only_thrown_errors() {
+        let mut runtime = parse_phase_metadata();
         runtime.negative_phase = Some("runtime".into());
         assert!(expected_failure(
             "quench runtime: SyntaxError: thrown at runtime",
@@ -217,16 +223,21 @@ mod tests {
             &runtime,
             "SyntaxError"
         ));
-        runtime.negative_phase = Some("resolution".into());
+    }
+
+    #[test]
+    fn resolution_phase_accepts_only_resolution_errors() {
+        let mut resolution = parse_phase_metadata();
+        resolution.negative_phase = Some("resolution".into());
         assert!(expected_failure(
             "quench resolution SyntaxError: invalid dependency",
-            &runtime,
+            &resolution,
             "SyntaxError"
         ));
-        runtime.negative_phase = Some("parse".into());
+        resolution.negative_phase = Some("parse".into());
         assert!(!expected_failure(
             "quench resolution SyntaxError: invalid dependency",
-            &runtime,
+            &resolution,
             "SyntaxError"
         ));
     }

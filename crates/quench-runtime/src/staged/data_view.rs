@@ -14,11 +14,11 @@ use super::{NumericStage, Stage};
 use crate::heap::NO_KIND;
 
 /// Bytes in a 16-bit element.
-const HALF_WORD_BYTES: usize = 2;
+const HALF_WORD_BYTES: usize = size_of::<u16>();
 /// Bytes in a 32-bit element.
-const WORD_BYTES: usize = 4;
+const WORD_BYTES: usize = size_of::<u32>();
 /// Bytes in a 64-bit element.
-const DOUBLE_WORD_BYTES: usize = 8;
+const DOUBLE_WORD_BYTES: usize = size_of::<u64>();
 /// Bits in a byte.
 const BYTE_BITS: u32 = u8::BITS;
 /// Bits in an int32 word.

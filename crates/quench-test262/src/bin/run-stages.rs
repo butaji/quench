@@ -11,11 +11,11 @@ use std::{
     time::Duration,
 };
 
-use quench_test262::ratchet::{DEFAULT_RATCHET, PassSet, relative_test_path};
-use quench_test262::waivers::{Adjudication, Waivers};
+use quench_test262::ratchet::{DEFAULT_RATCHET, PassSet};
+use quench_test262::waivers::Waivers;
 use quench_test262::{
-    HarnessCache, Test262Runner, Test262RuntimeHost, TestOutcome, discover_js_files,
-    required_timeout_ms, resolve_stages, worker_jobs,
+    HarnessCache, Test262Runner, Test262RuntimeHost, TestOutcome, required_timeout_ms,
+    resolve_stages, worker_jobs,
 };
 use wait_timeout::ChildExt;
 
@@ -25,6 +25,9 @@ const DEFAULT_MAX_FAILURES: usize = 12;
 #[path = "run-stages/batch.rs"]
 mod batch;
 use batch::run_batch;
+#[path = "run-stages/stage.rs"]
+mod stage;
+use stage::{Grading, StageTally, ratchet_regressed, run_stage_batches, stage_files};
 
 #[derive(Debug)]
 struct Args {
@@ -90,136 +93,38 @@ fn run() -> Result<(), String> {
     let timeout = Duration::from_millis(required_timeout_ms()?);
     let executable =
         env::current_exe().map_err(|error| format!("stage executable lookup failed: {error}"))?;
-    let ratchet_path = env::var_os("TEST262_RATCHET")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_RATCHET));
-    // An explicitly selected baseline must exist; the historical default is optional.
-    let baseline = if ratchet_path.exists() || env::var_os("TEST262_RATCHET").is_some() {
-        Some(PassSet::read(&ratchet_path)?)
-    } else {
-        None
-    };
+    let baseline = ratchet_baseline()?;
     let waivers = Waivers::pinned()?;
     let provenance = run_provenance(&executable, timeout)?;
-    let mut total_selected = 0;
-    let mut total_passed = 0;
-    let mut total_waived = 0;
-    let mut total_failed = 0;
+    let mut totals = Totals::default();
     let mut report_outcomes = Vec::new();
-    let mut has_failure = false;
     for stage in &selected_stages {
-        let files = discover_js_files(&stage.root)?
-            .into_iter()
-            .filter(|file| stage.owns_file(file, &stages))
-            .collect::<Vec<_>>();
-        let files = if let Some(needle) = args.filter.as_ref() {
-            files
-                .into_iter()
-                .filter(|path| path.to_string_lossy().contains(needle))
-                .collect()
-        } else {
-            files
+        let files = stage_files(stage, &stages, &args)?;
+        totals.selected += files.len();
+        let grading = Grading {
+            stage,
+            test_root: args.root.join("test"),
+            waivers: &waivers,
+            max_failures: args.max_failures,
         };
-        total_selected += files.len();
-        let mut settled = std::collections::HashSet::new();
-        let mut passed = 0;
-        let mut waived = 0;
-        let mut failed = 0;
-        let mut failures = std::collections::HashMap::<String, FailureFamily>::new();
-        let mut failure_examples = 0;
-        let batch_count = files.len().div_ceil(MAX_CASES_PER_BATCH);
-        for (batch_index, batch) in files.chunks(MAX_CASES_PER_BATCH).enumerate() {
-            let mut batch_passed = 0;
-            let mut batch_waived = 0;
-            let mut batch_failed = 0;
-            let outcomes = run_batch(&executable, &args.root, batch, timeout)?;
-            for (path, outcome) in batch.iter().zip(outcomes) {
-                let relative = relative_test_path(path, &args.root.join("test"));
-                let adjudication = waivers.adjudicate(&relative, &outcome);
-                report_outcomes.push(quench_test262::reporting::case_outcome(
-                    relative.clone(),
-                    stage.id.to_string(),
-                    &outcome,
-                    adjudication.waiver(),
-                ));
-                // Passes and failures exactly as waived settle a frozen expectation.
-                if outcome.is_ok() || adjudication.waiver().is_some() {
-                    settled.insert(relative);
-                }
-                match adjudication {
-                    Adjudication::Pass => {
-                        passed += 1;
-                        batch_passed += 1;
-                    }
-                    Adjudication::Waived(_) => {
-                        waived += 1;
-                        batch_waived += 1;
-                    }
-                    Adjudication::Failed(reason) => {
-                        failed += 1;
-                        batch_failed += 1;
-                        let family = quench_test262::reporting::normalize_failure(&reason);
-                        let entry = failures.entry(family).or_default();
-                        entry.count += 1;
-                        if failure_examples < args.max_failures {
-                            entry.examples.push(path.display().to_string());
-                            failure_examples += 1;
-                        }
-                    }
-                }
-            }
-            println!(
-                "stage {:>3} batch {:>3}/{:<3} passed={} waived={} failed={} total={}",
-                stage.id,
-                batch_index + 1,
-                batch_count,
-                batch_passed,
-                batch_waived,
-                batch_failed,
-                batch.len()
-            );
-        }
-        println!(
-            "stage {:>3}: {} passed={} waived={} failed={} total={}",
-            stage.id,
-            stage.path,
-            passed,
-            waived,
-            failed,
-            passed + waived + failed
-        );
-        total_passed += passed;
-        total_waived += waived;
-        total_failed += failed;
+        let tally = run_stage_batches(
+            &grading,
+            &files,
+            &executable,
+            &args,
+            timeout,
+            &mut report_outcomes,
+        )?;
+        totals.add(&tally);
         write_outcome_report(&report_outcomes, &provenance)?;
-        let mut stage_regressed = false;
-        if let Some(baseline) = &baseline {
-            let regressions = baseline.regressions(&settled, |relative| {
-                let path = args.root.join("test").join(relative);
-                stage.owns_file(&path, &stages)
-                    && args
-                        .filter
-                        .as_ref()
-                        .is_none_or(|needle| path.to_string_lossy().contains(needle))
-            });
-            println!(
-                "stage {} ratchet regressions={}",
-                stage.id,
-                regressions.len()
-            );
-            if !regressions.is_empty() {
-                for path in regressions {
-                    eprintln!("  regression: {path}");
-                }
-                stage_regressed = true;
-            }
-        }
-        let stage_failed = stage_regressed || failed != 0;
-        if failed != 0 {
-            print_failure_families(&failures, failed);
+        let stage_regressed =
+            ratchet_regressed(baseline.as_ref(), stage, &stages, &args, &tally.settled);
+        let stage_failed = stage_regressed || tally.failed != 0;
+        if tally.failed != 0 {
+            print_failure_families(&tally.failures, tally.failed);
         }
         if stage_failed {
-            has_failure = true;
+            totals.has_failure = true;
             if !args.continue_on_failure {
                 let reason = if stage_regressed {
                     "regressed"
@@ -230,21 +135,52 @@ fn run() -> Result<(), String> {
             }
         }
     }
-    if total_selected == 0 {
+    if totals.selected == 0 {
         return Err("stage selection discovered no tests".into());
     }
     println!(
         "stages={} passed={} waived={} failed={} total={}",
         selected_stages.len(),
-        total_passed,
-        total_waived,
-        total_failed,
-        total_passed + total_waived + total_failed
+        totals.passed,
+        totals.waived,
+        totals.failed,
+        totals.passed + totals.waived + totals.failed
     );
-    if has_failure {
+    if totals.has_failure {
         Err("one or more selected stages failed".into())
     } else {
         Ok(())
+    }
+}
+
+/// The counts across every selected stage of one run.
+#[derive(Default)]
+struct Totals {
+    selected: usize,
+    passed: usize,
+    waived: usize,
+    failed: usize,
+    has_failure: bool,
+}
+
+impl Totals {
+    fn add(&mut self, tally: &StageTally) {
+        self.passed += tally.passed;
+        self.waived += tally.waived;
+        self.failed += tally.failed;
+    }
+}
+
+/// The baseline pass set: required when `TEST262_RATCHET` names one, else optional.
+fn ratchet_baseline() -> Result<Option<PassSet>, String> {
+    let ratchet_path = env::var_os("TEST262_RATCHET")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_RATCHET));
+    // An explicitly selected baseline must exist; the historical default is optional.
+    if ratchet_path.exists() || env::var_os("TEST262_RATCHET").is_some() {
+        Ok(Some(PassSet::read(&ratchet_path)?))
+    } else {
+        Ok(None)
     }
 }
 

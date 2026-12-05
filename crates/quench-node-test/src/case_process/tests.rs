@@ -17,8 +17,7 @@ fn parallel_workers_use_checkout_working_directory() {
     )
     .unwrap();
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
-    let observation =
-        observe_parallel_case(&executable, &fixture, Duration::from_secs(5)).unwrap();
+    let observation = observe_parallel_case(&executable, &fixture, Duration::from_secs(5)).unwrap();
     assert_eq!(observation.outcome(), RunResult::Pass);
     assert_eq!(
         String::from_utf8(observation.stdout).unwrap().trim(),
@@ -30,7 +29,6 @@ fn parallel_workers_use_checkout_working_directory() {
 #[test]
 fn completed_workers_cannot_leave_live_children() {
     const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
-    const CLEANUP_TIMEOUT: Duration = Duration::from_secs(1);
     let directory = tempfile::tempdir().unwrap();
     let fixture = directory.path().join("case.js");
     let executable = directory.path().join("worker");
@@ -62,24 +60,31 @@ fn completed_workers_cannot_leave_live_children() {
                 .outcome(),
             expected
         );
-        let pid = fs::read_to_string(&child_pid).unwrap();
-        let stat = format!("/proc/{}/stat", pid.trim());
-        let deadline = Instant::now() + CLEANUP_TIMEOUT;
-        loop {
-            let state = fs::read_to_string(&stat).ok().and_then(|stat| {
-                stat.rsplit_once(") ")
-                    .and_then(|(_, fields)| fields.chars().next())
-            });
-            if state.is_none() {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "worker left live child {}",
-                pid.trim()
-            );
-            std::thread::sleep(Duration::from_millis(10));
+        assert_child_exits(&child_pid);
+    }
+}
+
+/// Waits briefly for the child whose pid is recorded in `child_pid_file` to be reaped.
+#[cfg(target_os = "linux")]
+fn assert_child_exits(child_pid_file: &Path) {
+    const CLEANUP_TIMEOUT: Duration = Duration::from_secs(1);
+    let pid = fs::read_to_string(child_pid_file).unwrap();
+    let stat = format!("/proc/{}/stat", pid.trim());
+    let deadline = Instant::now() + CLEANUP_TIMEOUT;
+    loop {
+        let state = fs::read_to_string(&stat).ok().and_then(|stat| {
+            stat.rsplit_once(") ")
+                .and_then(|(_, fields)| fields.chars().next())
+        });
+        if state.is_none() {
+            break;
         }
+        assert!(
+            Instant::now() < deadline,
+            "worker left live child {}",
+            pid.trim()
+        );
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

@@ -4,21 +4,9 @@ use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{Expr, FnArg, ImplItemFn, Pat, Stmt, parse_macro_input};
 
-struct NativeExportLayout {
-    version: syn::LitInt,
-    prefix: syn::LitStr,
-}
-
-impl syn::parse::Parse for NativeExportLayout {
-    fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
-        let version = input.parse()?;
-        input.parse::<syn::Token![,]>()?;
-        Ok(Self {
-            version,
-            prefix: input.parse()?,
-        })
-    }
-}
+#[path = "native_exports.rs"]
+mod native_exports;
+use native_exports::{NativeExportLayout, derive_native_exports};
 
 /// Generate host exports from the same contiguous opcode inventory as dispatch.
 /// The version owns the call-context, operand and image-table ABI; change it when
@@ -30,116 +18,6 @@ pub fn native_operation_exports(attribute: TokenStream, input: TokenStream) -> T
     derive_native_exports(layout, operations)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
-}
-
-fn derive_native_exports(
-    layout: NativeExportLayout,
-    operations: syn::ItemEnum,
-) -> syn::Result<proc_macro2::TokenStream> {
-    const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-    const FNV1A_PRIME: u64 = 0x100_0000_01b3;
-    const OPCODE_NAME_TERMINATOR: u8 = 0;
-    let version = layout.version.base10_parse::<u32>()?;
-    let prefix = layout.prefix;
-    let mut hash = FNV1A_OFFSET_BASIS;
-    let mut exports = Vec::new();
-    let mut export_arms = Vec::new();
-    for (index, variant) in operations.variants.iter().enumerate() {
-        if !matches!(variant.fields, syn::Fields::Unit) || variant.discriminant.is_some() {
-            return Err(syn::Error::new_spanned(
-                variant,
-                "native opcodes must be contiguous fieldless variants",
-            ));
-        }
-        if variant.attrs.iter().any(|attribute| {
-            attribute.path().is_ident("cfg") || attribute.path().is_ident("cfg_attr")
-        }) {
-            return Err(syn::Error::new_spanned(
-                variant,
-                "native opcode inventory cannot have conditional variants",
-            ));
-        }
-        let name = &variant.ident;
-        let symbol = format!("{}{name}", prefix.value());
-        // The delimiter makes ordered opcode names unambiguous. This is an ABI
-        // compatibility fingerprint, not an adversarial integrity check.
-        for byte in symbol
-            .bytes()
-            .chain(std::iter::once(OPCODE_NAME_TERMINATOR))
-        {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(FNV1A_PRIME);
-        }
-        let export = quote! {
-            #[unsafe(export_name = #symbol)]
-            pub unsafe extern "C" fn #name(
-                context: *mut ::std::ffi::c_void, pc: u64,
-                operands: *const u64, result: *mut u64,
-            ) -> i64 {
-                // SAFETY: forwarded from the generated native entry ABI.
-                unsafe { $crate::native_js_operation_entry::<$host, #index>(context, pc, operands, result) }
-            }
-        };
-        export_arms.push(quote! { (@operation $host:ty, #symbol) => { #export }; });
-        exports.push(export);
-    }
-    let lane_helpers_symbol = format!("{}LaneHelpers_v{version}", prefix.value());
-    let lane_helpers_export = quote! {
-        #[unsafe(export_name = #lane_helpers_symbol)]
-        pub extern "C" fn native_js_lane_helpers_export() -> *const () {
-            $crate::native_js_lane_helpers::<$host>()
-        }
-    };
-    let marker = format!("quench_native_js_abi_v{version}_{hash:016x}");
-    Ok(quote! {
-        #operations
-        #[cfg(feature = "native-execution")]
-        pub const NATIVE_JS_OPERATION_PREFIX: &str = #prefix;
-        #[cfg(feature = "native-execution")]
-        pub const NATIVE_JS_ABI_SYMBOL: &str = #marker;
-        #[cfg(feature = "native-execution")]
-        pub const NATIVE_JS_LANE_HELPERS_SYMBOL: &str = #lane_helpers_symbol;
-        /// The header contains the ABI marker.
-        #[cfg(feature = "native-execution")]
-        pub const NATIVE_JS_IMAGE_HEADER_WORDS: usize = 1;
-
-        /// Export the derived semantic helpers for one host in an executable.
-        /// Invoke once, using a host type path and a module name for the exports.
-        #[cfg(feature = "native-execution")]
-        #[macro_export]
-        macro_rules! export_native_js_operations {
-            ($host:ty, $module:ident) => {
-                #[allow(non_snake_case)]
-                mod $module {
-                    #[allow(unused_imports)]
-                    use super::*;
-                    #[unsafe(export_name = #marker)]
-                    pub extern "C" fn abi_marker() {}
-                    #lane_helpers_export
-                    #(#exports)*
-                }
-            };
-            ($host:ty, $module:ident, [$($operation:tt),* $(,)?]) => {
-                #[allow(non_snake_case)]
-                mod $module {
-                    #[allow(unused_imports)]
-                    use super::*;
-                    $( $crate::export_native_js_operations!(@operation $host, $operation); )*
-                }
-            };
-            (@operation $host:ty, #marker) => {
-                #[unsafe(export_name = #marker)]
-                pub extern "C" fn abi_marker() {}
-            };
-            (@operation $host:ty, #lane_helpers_symbol) => { #lane_helpers_export };
-            // The lane helpers an ahead image's object names one by one (`quench_lane_helper_<Name>`):
-            // instantiating their definitions for the host defines every one.
-            (@operation $host:ty, "quench_lane_helper_symbols") => {
-                #[unsafe(export_name = "quench_lane_helper_symbols")]
-                pub extern "C" fn export_lane_helper_symbols() { $crate::define_lane_helper_symbols() }
-            };
-            #(#export_arms)*
-        }
-    })
 }
 
 /// Derive callable semantic operations and a selector from a method whose first
@@ -242,75 +120,6 @@ fn derive_operations(
     Ok(quote! { #method #selector_method #(#helpers)* })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn native_exports_reject_non_contiguous_or_conditional_variants() {
-        for enumeration in [
-            syn::parse_quote!(
-                enum Op {
-                    First = 7,
-                    Last,
-                }
-            ),
-            syn::parse_quote!(
-                enum Op {
-                    First,
-                    #[cfg(any())]
-                    Last,
-                }
-            ),
-            syn::parse_quote!(
-                enum Op {
-                    First(u32),
-                    Last,
-                }
-            ),
-        ] {
-            assert!(
-                derive_native_exports(
-                    NativeExportLayout {
-                        version: syn::parse_quote!(1),
-                        prefix: syn::parse_quote!("operation_"),
-                    },
-                    enumeration
-                )
-                .is_err()
-            );
-        }
-    }
-
-    #[test]
-    fn rejects_state_dependent_dispatch_guards() {
-        let method = syn::parse_quote! {
-            fn step(&mut self, i: Instruction, enabled: bool) -> Result<(), Error> {
-                match i.op() {
-                    Op::Call if enabled => return Ok(()),
-                    _ => {}
-                }
-                Ok(())
-            }
-        };
-        let error = derive_operations(syn::parse_quote!(resolve), method).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("guards must live inside the operation")
-        );
-    }
-
-    #[test]
-    fn rejects_a_method_without_an_authoritative_operation_match() {
-        let method = syn::parse_quote! {
-            fn step(&mut self) -> Result<(), Error> { Ok(()) }
-        };
-        let error = derive_operations(syn::parse_quote!(resolve), method).unwrap_err();
-        assert!(error.to_string().contains("must begin with an Op match"));
-    }
-}
-
 /// Turns an inherent `impl Type { .. }` into a public extension trait named by the attribute
 /// and its implementation, so the methods can live in a crate other than the one that defines
 /// `Type` (the runtime crate split: the VM core defines `Vm`, its layers add methods to it).
@@ -395,7 +204,7 @@ fn function_declaration(function: &mut ImplItemFn) -> proc_macro2::TokenStream {
     let mut signature = function.sig.clone();
     for input in &mut signature.inputs {
         match input {
-            FnArg::Typed(typed) => typed.pat = Box::new(syn::parse_quote!(_)),
+            FnArg::Typed(typed) => *typed.pat = syn::parse_quote!(_),
             // `mut self` is a pattern, which a declaration may not carry.
             FnArg::Receiver(receiver) if receiver.reference.is_none() => receiver.mutability = None,
             FnArg::Receiver(_) => {}
@@ -490,4 +299,73 @@ fn widen_impl_item(mut item: syn::ImplItem) -> Result<proc_macro2::TokenStream, 
     };
     *vis = syn::parse_quote!(pub);
     Ok(quote!(#item))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_exports_reject_non_contiguous_or_conditional_variants() {
+        for enumeration in [
+            syn::parse_quote!(
+                enum Op {
+                    First = 7,
+                    Last,
+                }
+            ),
+            syn::parse_quote!(
+                enum Op {
+                    First,
+                    #[cfg(any())]
+                    Last,
+                }
+            ),
+            syn::parse_quote!(
+                enum Op {
+                    First(u32),
+                    Last,
+                }
+            ),
+        ] {
+            assert!(
+                derive_native_exports(
+                    NativeExportLayout {
+                        version: syn::parse_quote!(1),
+                        prefix: syn::parse_quote!("operation_"),
+                    },
+                    enumeration
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_state_dependent_dispatch_guards() {
+        let method = syn::parse_quote! {
+            fn step(&mut self, i: Instruction, enabled: bool) -> Result<(), Error> {
+                match i.op() {
+                    Op::Call if enabled => return Ok(()),
+                    _ => {}
+                }
+                Ok(())
+            }
+        };
+        let error = derive_operations(syn::parse_quote!(resolve), method).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("guards must live inside the operation")
+        );
+    }
+
+    #[test]
+    fn rejects_a_method_without_an_authoritative_operation_match() {
+        let method = syn::parse_quote! {
+            fn step(&mut self) -> Result<(), Error> { Ok(()) }
+        };
+        let error = derive_operations(syn::parse_quote!(resolve), method).unwrap_err();
+        assert!(error.to_string().contains("must begin with an Op match"));
+    }
 }

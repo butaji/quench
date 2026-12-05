@@ -94,17 +94,34 @@ impl Compiler {
                 }
             }
         }
+        self.finish_branches(exits);
+        if let (Some(at), Some(ranges)) = (dispatch, ranges) {
+            self.link_dispatch(at, &ranges, &entries)?;
+        }
+        Ok(())
+    }
+
+    /// Points the exit jumps of the branches at the pc after the alternation.
+    fn finish_branches(&mut self, exits: Vec<u32>) {
         let end = self.pc();
         for exit in exits {
             self.instructions[exit as usize] = Inst::Jump(end);
         }
-        if let (Some(at), Some(ranges)) = (dispatch, ranges) {
-            let dispatch = self.dispatch(&ranges, &entries)?;
-            self.dispatches.push(dispatch);
-            self.instructions[at as usize] = Inst::Dispatch {
-                table: self.dispatches.len() as u32 - 1,
-            };
-        }
+    }
+
+    /// Builds the table of `ranges` for the branches entered at `entries`, and makes the
+    /// `Dispatch` placeholder at `at` refer to it.
+    fn link_dispatch(
+        &mut self,
+        at: u32,
+        ranges: &[Vec<(u32, u32)>],
+        entries: &[u32],
+    ) -> Result<(), Unsupported> {
+        let dispatch = self.dispatch(ranges, entries)?;
+        self.dispatches.push(dispatch);
+        self.instructions[at as usize] = Inst::Dispatch {
+            table: self.dispatches.len() as u32 - 1,
+        };
         Ok(())
     }
 

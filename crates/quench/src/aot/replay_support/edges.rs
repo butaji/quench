@@ -344,7 +344,11 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
             if value < 0.0 {
                 put(b"-");
             }
-            super::number_shortest::lay_out(digits.get(..count).unwrap_or_default(), point, &mut put);
+            super::number_shortest::lay_out(
+                digits.get(..count).unwrap_or_default(),
+                point,
+                &mut put,
+            );
             return at;
         }
     };

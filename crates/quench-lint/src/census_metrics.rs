@@ -27,8 +27,6 @@ const FRAME_NAMES: &[&str] = &["Frame", "Activation"];
 const FRAME_SUFFIX: &str = "Frame";
 const COMMENT_PREFIX: &str = "#";
 const UNTAGGED_FLAGS: [&str; 2] = ["MemFlagsData", "trusted"];
-/// The calls that read the process's JIT mode, by their path's last segments.
-
 /// The items of a module tree, nested inline modules flattened, test modules left out.
 pub fn module_items(items: &[Item]) -> Vec<&Item> {
     items

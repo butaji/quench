@@ -56,7 +56,7 @@ pub(crate) struct TimerHandleApi {
     pub(crate) immediate_prototype: RootId,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]  // AUDIT(TOD-2543 #39) open work order (do it, then delete this comment; never delete it unfixed): the scheduler owns ref state as Rust data; derive the JS refed property from it and delete the read-back via api.refed_key.
+#[derive(Clone, Copy, PartialEq, Eq)] // AUDIT(TOD-2543 #39) open work order (do it, then delete this comment; never delete it unfixed): the scheduler owns ref state as Rust data; derive the JS refed property from it and delete the read-back via api.refed_key.
 enum HandleRefState {
     Refed,
     Unrefed,
@@ -65,14 +65,12 @@ enum HandleRefState {
 
 impl HandleRefState {
     fn from_rooted(context: &NativeContext<'_>, value: RootId) -> Self {
-        match context
+        context
             .rooted_value(value)
             .and_then(|value| value.as_bool())
-        {
-            Some(true) => Self::Refed,
-            Some(false) => Self::Unrefed,
-            None => Self::Settled,
-        }
+            .map_or(Self::Settled, |refed| {
+                if refed { Self::Refed } else { Self::Unrefed }
+            })
     }
 
     fn transition(self, refed: bool) -> Option<bool> {
@@ -810,7 +808,7 @@ fn set_timer_ref(
 ) -> Result<RootId, RootedError> {
     let api = timer_handle_api(context)?;
     let current = context.get_property_rooted(receiver, api.refed_key)?;
-    let current = HandleRefState::from_rooted(context, current);  // AUDIT(TOD-2543 #39) open work order (do it, then delete this comment; never delete it unfixed): read the current ref state from the scheduler's record, not from the JS property.
+    let current = HandleRefState::from_rooted(context, current); // AUDIT(TOD-2543 #39) open work order (do it, then delete this comment; never delete it unfixed): read the current ref state from the scheduler's record, not from the JS property.
     let Some(next_refed) = current.transition(refed) else {
         return Ok(receiver);
     };
