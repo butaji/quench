@@ -281,7 +281,7 @@ impl Emitter<'_, '_> {
         let (Val::Union(classes, _), Some(slot)) = (kind, slot) else {
             return Ok(None);
         };
-        let Some((holders, _)) = self.module.analysis.split_field(classes, atom) else {
+        let Some((holders, _)) = self.module.analysis.split_field(&classes.get(), atom) else {
             return Ok(None);
         };
         let (offset, field) = self.module.analysis.field_place(&holders, atom)?;

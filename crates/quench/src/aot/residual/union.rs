@@ -10,7 +10,6 @@ use super::kinds::{register, Analysis, Context, FunctionKinds, Val};
 use quench_runtime::bytecode::{FieldBase, FieldLookup, Register, WideInstruction};
 use quench_runtime::staged::meaning_residual::is_get_field_opcode;
 use quench_runtime::vm::native_rows::object_prototype_has;
-use std::rc::Rc;
 
 /// What a method call on a union does for one receiver class: calls the class's closure (`Call`), or throws the
 /// TypeError of calling the `undefined` its read gives a class with no method (`Throws`).
@@ -36,7 +35,7 @@ pub(super) fn union(a: &[u32], b: &[u32]) -> Val {
     classes.dedup();
     match classes.as_slice() {
         [class] => Val::Object(*class),
-        _ => Val::Union(Rc::from(classes), false),
+        _ => Val::Union(classes.into(), false),
     }
 }
 
@@ -146,7 +145,7 @@ pub(super) fn targets(
         other => return Err(format!("a union's method called on {other:?}")),
     };
     classes
-        .iter()
+        .get().iter()
         .map(|class| match cx.facts.method(*class, atom) {
             Some(Val::Closure(function)) => Ok(Target::Call(*class, *function)),
             None => Ok(Target::Throws(*class)),
@@ -374,7 +373,7 @@ fn held_kinds<'a>(
 /// read (`union_site`).
 pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts) {
     let union_of = |kind: &Val| match kind {
-        Val::Arrays(sites) => Some(sites.to_vec()),
+        Val::Arrays(sites) => Some(sites.get().to_vec()),
         _ => None,
     };
     // `held_kinds`' order, with each function's states read from the unions its solve took of them.
@@ -446,7 +445,7 @@ pub(super) fn union_values(facts: &Facts, sites: &[(u32, u32)]) -> Result<Val, S
 pub(super) fn tagged(functions: &[Option<FunctionKinds>], facts: &Facts) -> Vec<u32> {
     let mut classes: Vec<u32> = held_kinds(functions, facts)
         .filter_map(|kind| match kind {
-            Val::Union(classes, _) => Some(classes.iter().copied()),
+            Val::Union(classes, _) => Some(classes.get().to_vec()),
             _ => None,
         })
         .flatten()
@@ -466,7 +465,7 @@ const SPLIT_FIELDS: &str = "a union's field at different places";
 pub(super) fn align_fields(facts: &mut Facts, functions: &[Option<FunctionKinds>]) {
     let mut unions: Vec<Vec<u32>> = held_kinds(functions, facts)
         .filter_map(|kind| match kind {
-            Val::Union(classes, _) => Some(classes.to_vec()),
+            Val::Union(classes, _) => Some(classes.get().to_vec()),
             _ => None,
         })
         .collect();

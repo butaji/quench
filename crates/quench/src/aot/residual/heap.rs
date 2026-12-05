@@ -847,7 +847,7 @@ pub(super) fn store_field(
             facts.store_field(class, instruction.atom_index(), &value)
         }
         Val::Union(classes, _) => {
-            super::union::store_field(facts, &classes, instruction.atom_index(), &value)
+            super::union::store_field(facts, &classes.get(), instruction.atom_index(), &value)
         }
         Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => {
             facts.store_method(facts.prototype(class), instruction.atom_index(), &value)
@@ -914,7 +914,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
             })
         }
         Val::Union(classes, _) => {
-            super::union::load_field(cx.facts, classes, atom, cx.program.atoms.get(atom as usize))
+            super::union::load_field(cx.facts, &classes.get(), atom, cx.program.atoms.get(atom as usize))
                 .map_err(|reason| {
                     format!(
                         "{reason} {:?} {classes:?}",
@@ -926,7 +926,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         // member's length holds for another's, so it is not a `Length`).
         Val::Arrays(sites) => match cx.program.atoms.get(atom as usize) {
             Some("length") => {
-                super::union::union_site(cx.facts, sites)?;
+                super::union::union_site(cx.facts, &sites.get())?;
                 Ok(Val::Int(
                     IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL),
                 ))
@@ -998,7 +998,7 @@ pub(super) fn store_element(
     }
     let (site, shared) = match register(state, instruction.register_b())? {
         Val::Array(function, pc) => ((function, pc), false),
-        Val::Arrays(sites) => (super::union::union_site(facts, &sites)?, true),
+        Val::Arrays(sites) => (super::union::union_site(facts, &sites.get())?, true),
         // A base no round has solved yet stores nothing so far.
         Val::Unset => return Ok(()),
         other => return Err(format!("an element store into {other:?}")),

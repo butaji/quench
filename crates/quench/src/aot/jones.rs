@@ -45,11 +45,19 @@ pub(super) fn decide(
             graph.files.len()
         )));
     };
-    let built = match stdin_alone {
+    residual_verdict(built(entry, speculated, stdin_alone), staged, work, report)
+}
+
+/// The residual object `decide` links: the `speculated` one, unless every run waited on standard input alone.
+fn built(
+    entry: &Path,
+    speculated: std::thread::JoinHandle<residual::Built>,
+    stdin_alone: bool,
+) -> std::thread::Result<residual::Built> {
+    match stdin_alone {
         false => speculated.join(),
         true => std::panic::catch_unwind(AssertUnwindSafe(|| residual::program_object(entry, true))),
-    };
-    residual_verdict(built, staged, work, report)
+    }
 }
 
 /// Builds the residual object of `entry` for a run that waits on no standard input alone, on a thread with the
