@@ -3,6 +3,9 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+#[path = "staged_ops/call_plan.rs"]
+mod call_plan;
+use call_plan::{admits_call, cached_target, direct_plan, getter_entry, proved_form};
 
 /// `LoadCapture` of the capture at `depth` and `slot` into `destination` (of the root's projected
 /// binding where `root`), by the staged operation: the running function's own slots, else the lane's
@@ -162,69 +165,6 @@ impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFram
     }
 }
 
-/// The plan of `call`'s call to `target`, its `this` bound as `direct_call_this_in_lane` binds it: lexical
-/// (and plain) as the bound `this`, sloppy through `bind_this` with the global object, else as it is.
-#[inline(always)]
-fn direct_plan(
-    call: &LaneCall,
-    target: &ScriptCallTarget,
-    identity: quench_runtime::staged::Identity,
-) -> quench_runtime::staged::CallEntry {
-    let lexical = || {
-        Some(quench_runtime::staged::plan::Bound {
-            this: target.lexical_this.to_bits(),
-            arguments: quench_runtime::staged::plan::WordList { start: 0, count: 0 },
-        })
-    };
-    let (sloppy, bound) = if call.form.plain {
-        // A plain call's receiver is `undefined` by its record, whose `this` is its target's.
-        (None, lexical())
-    } else {
-        match target.this_binding {
-            ThisBinding::Lexical => (None, lexical()),
-            // SAFETY: the realm's global object, read only for a sloppy callee.
-            ThisBinding::Sloppy => (Some(unsafe { *call.globals }.to_bits()), None),
-            _ => (None, None),
-        }
-    };
-    quench_runtime::staged::CallEntry::Direct(quench_runtime::staged::DirectPlan {
-        kind: quench_runtime::staged::CalleeKind::Script,
-        identity,
-        sloppy,
-        registers: target.registers,
-        returned: 0,
-        bound,
-    })
-}
-
-/// A getter's entry (`getters::invoke_getter`), a plain call where it is one: a read that writes its register,
-/// no `with` scope, an entry that activates its registers alone, of the running program; else `Helper`.
-#[inline(always)]
-fn getter_entry(
-    call: &LaneCall,
-    site: &quench_runtime::staged::Invocation,
-) -> quench_runtime::staged::CallEntry {
-    let cx = call.context.cast::<LaneContext>();
-    // SAFETY: the running lane's context; `target` is the entry the read resolved, which outlives the call.
-    let (vm, target) = unsafe { (vm(cx), &*call.target.get()) };
-    let returns = unsafe { (*call.record).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if site.returns
-        || returns
-        || vm.with_scope_entered
-        || !target.entry.activates()
-        || target.forwards()
-        || target.settles()
-        || target.program() != unsafe { (*cx).program }
-    {
-        return quench_runtime::staged::CallEntry::Helper;
-    }
-    direct_plan(
-        call,
-        target,
-        quench_runtime::staged::Identity::Guarded(target.callee.to_bits()),
-    )
-}
-
 /// The call hooks of a call row's frame (`protocol_row`, `LaneCall`): the proved plain call
 /// (`plain_call_activation`) and the proved leaf call
 /// (`script_call_leaf_prove_miss`) as the staged call protocol's rows (`staged::invoke`), in its order:
@@ -305,87 +245,27 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
         &self,
         site: &quench_runtime::staged::Invocation,
     ) -> quench_runtime::staged::CallEntry {
-        use quench_runtime::staged::{Arguments, Callee, Receiver};
+        use quench_runtime::staged::Receiver;
         let Some(call) = &self.call else {
             return quench_runtime::staged::CallEntry::Helper;
         };
         if site.receiver == Receiver::Base {
             return getter_entry(call, site);
         }
-        // The form the proved calls make: a callee and a receiver register and a window. A returning
-        // call is admitted by its form alone (`CallForm::returns`, which `specialize_script_calls` sets
-        // where `returning_call_admitted` holds for the function); a forwarding call is never.
-        let (
-            Callee::Register(callee_register),
-            Receiver::Register(_),
-            Arguments::Window { count, .. },
-        ) = (site.callee, site.receiver, site.arguments)
-        else {
+        let Some((callee_register, count)) = proved_form(call, site) else {
             return quench_runtime::staged::CallEntry::Helper;
         };
-        if site.returns != call.form.returns || site.forwards {
-            return quench_runtime::staged::CallEntry::Helper;
-        }
         // SAFETY: the running lane's stack, which nothing below changes.
         let stack = unsafe { &*call.stack };
-        let entries = &stack.script_targets.entries;
-        // SAFETY: the call record the row runs.
-        let index = usize::from(unsafe { (*call.record).call_link.get() }) & (entries.len() - 1);
-        // SAFETY: the cache's length is a power of two (`SCRIPT_CALL_TARGETS_INITIAL`), so the masked
-        // index lies within it; nothing before the hand-off resolves a target or collects.
-        let linked = unsafe { entries.get_unchecked(index) };
-        // A site meeting another callee than its link names (a polymorphic `this.task.run(p)`) finds the
-        // callee's own entry in its set's two ways (`Vm::script_call_index`), which the link names from then
-        // on: the row admits it as it would the linked one, and only a callee no set holds declines.
         let callee = self.registers.get(callee_register);
-        let target = if linked.callee == callee {
-            linked
-        } else {
-            let Some(set) = stack.script_targets.set(callee) else {
-                return quench_runtime::staged::CallEntry::Helper;
-            };
-            let Some((way, entry)) = [set, set | 1].into_iter().find_map(|way| {
-                entries
-                    .get(way)
-                    .filter(|entry| entry.callee == callee)
-                    .map(|entry| (way, entry))
-            }) else {
-                return quench_runtime::staged::CallEntry::Helper;
-            };
-            // SAFETY: the call record the row runs; the entry count stays below `PLAIN_LINK` (`SCRIPT_CALL_TARGETS`).
-            unsafe {
-                (*call.record)
-                    .call_link
-                    .set(way as u16 | crate::dispatch_fast::PLAIN_LINK)
-            };
-            entry
+        let Some(target) = cached_target(call, stack, callee) else {
+            return quench_runtime::staged::CallEntry::Helper;
         };
         // The callee and the entry's admission are checked here, once, at run time: the plan names the
         // callee folded (`Identity::Folded`), so the staged call reads and compares neither again.
-        if target.admission != stack.admission {
+        if !admits_call(call, stack, target, count) {
             return quench_runtime::staged::CallEntry::Helper;
         }
-        // A static count is the row's (`call_form`), so its tests fold as `script_call_prove_miss`'s `ARGC`.
-        let argc = if call.form.argc == ANY_ARGC {
-            count
-        } else {
-            call.form.argc
-        };
-        let leaf = call.form.leaf;
-        // The target's admission is checked with its callee in the row's one guard (`call_admission`).
-        if (leaf == NOT_LEAF && argc > FIXED_ARGUMENT_COPIES)
-            || (leaf != NOT_LEAF && target.entry != CallEntry::leaf(leaf))
-            || !quench_runtime::staged::call::concrete_fits(
-                u64::from(target.params),
-                u64::from(argc),
-            )
-        {
-            return quench_runtime::staged::CallEntry::Helper;
-        }
-        debug_assert!(
-            leaf != NOT_LEAF || target.entry.activates(),
-            "a proved plain call's entry activates"
-        );
         call.target.set(std::ptr::from_ref(target));
         direct_plan(
             call,

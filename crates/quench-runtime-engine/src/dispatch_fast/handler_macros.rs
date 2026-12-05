@@ -181,14 +181,14 @@ macro_rules! sharded_handler {
 /// (`LaneView::specialize_leaf_returns`): a leaf's records are JavaScript, so its form takes
 /// the context as `script_handler!` does, and only the others load it.
 macro_rules! return_handler {
-    ($(#[$meta:meta])* fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $body:block) => {
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $body:block) => {
         lane_handler!(@define bytes [if LEAF == NOT_LEAF {
             context_in_lane()
         } else {
             let cx: *mut LaneContext = bytes.cast();
             debug_assert_eq!(cx, context_in_lane(), "a JavaScript view carries its context");
             cx
-        }] $(#[$meta])* fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $body);
+        }] $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $body);
     };
 }
 

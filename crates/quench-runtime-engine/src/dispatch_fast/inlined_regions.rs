@@ -85,138 +85,216 @@ pub(super) fn loop_entry_checked_in_lane(
     region: &crate::compiled::LoopRegion,
     entry: &mut crate::compiled::LoopEntry,
 ) -> Result<crate::compiled::ElementViews, RegionDecline> {
-    if !region.captures.is_empty() {
-        let slots = capture_reads(unsafe { (*cx).registers }.capture());
-        for slot in &region.captures {
-            // The activation's `this`, for reads of `this` the region stores (`THIS_CAPTURE`).
-            if *slot == crate::compiled::THIS_CAPTURE {
-                entry.push_capture(unsafe { held_this_in_lane(cx, r) });
-                continue;
-            }
-            // An inlined callee's capture reads its own environment (`Inlining::callee_captures`).
-            if slot & crate::compiled::CALLEE_CAPTURE != 0 {
-                let inlining = region
-                    .inlining
-                    .as_deref()
-                    .ok_or(RegionDecline::CalleeCapture)?;
-                let &(frame, callee_slot) = inlining
-                    .callee_captures
-                    .get(usize::from(slot & !crate::compiled::CALLEE_CAPTURE))
-                    .ok_or(RegionDecline::CalleeCapture)?;
-                let callee = inlined_callee_of_guard(
-                    cx,
-                    r,
-                    inlining
-                        .frames
-                        .get(frame)
-                        .ok_or(RegionDecline::CalleeCapture)?,
-                )
-                .ok_or(RegionDecline::CalleeCapture)?;
-                let vm = unsafe { vm(cx) };
-                // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target.
-                let env = unsafe {
-                    &*vm.script_call_entry(callee)
-                        .ok_or(RegionDecline::CalleeCapture)?
-                }
-                .env;
-                // A top-level binding the global object projects is its property, which the
-                // region keeps only while it stores no field (as the caller's own captures).
-                let value = vm
-                    .environment_capture(env, callee_slot)
-                    .or_else(|| {
-                        (!region.writes_fields())
-                            .then(|| {
-                                vm.environment_capture_env(env, false, 0).and_then(|env| {
-                                    vm.plain_projected_root_binding(env, callee_slot)
-                                })
-                            })
-                            .flatten()
-                    })
-                    .ok_or(RegionDecline::CalleeCapture)?;
-                entry.push_capture(value);
-                continue;
-            }
+    captures_in_lane(cx, r, region, entry)?;
+    let vm = unsafe { vm(cx) };
+    fields_in_lane(cx, r, region, entry, vm)?;
+    let views = loop_tier::loop_arrays_in_lane(vm, r, region, entry).ok_or(RegionDecline::Array)?;
+    loop_field_stores(cx, r, region, entry).ok_or(RegionDecline::FieldStore)?;
+    if region.reads_heap_natively() {
+        push_native_heap_in_lane(vm, entry);
+    }
+    inlined_entries_in_lane(cx, r, region, entry)?;
+    Ok(views)
+}
+
+/// The captures of `region`'s entry, in the region's order: `this`, an inlined callee's capture
+/// (`callee_capture_in_lane`), else an initialized binding the lookup LoadCapture makes resolves.
+fn captures_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    region: &crate::compiled::LoopRegion,
+    entry: &mut crate::compiled::LoopEntry,
+) -> Result<(), RegionDecline> {
+    if region.captures.is_empty() {
+        return Ok(());
+    }
+    let slots = capture_reads(unsafe { (*cx).registers }.capture());
+    for &slot in &region.captures {
+        // The activation's `this`, for reads of `this` the region stores (`THIS_CAPTURE`).
+        let value = if slot == crate::compiled::THIS_CAPTURE {
+            unsafe { held_this_in_lane(cx, r) }
+        } else if slot & crate::compiled::CALLEE_CAPTURE != 0 {
+            callee_capture_in_lane(cx, r, region, slot)?
+        } else {
             // SAFETY: the context's dense slots remain live until the next collection.
             // A cache miss follows the same non-effectful lookup as LoadCapture.
-            let value = unsafe {
-                quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, *slot)
-            }
-            .or_else(|| capture_read_value(cx, 0, *slot))
-            .or_else(|| {
-                // A projected global var aliases its global object's property. Native
-                // field stores could change it after entry, invalidating this snapshot.
-                (!region.writes_fields())
-                    .then(|| projected_capture(cx, 0, *slot))
-                    .flatten()
-            })
-            .ok_or(RegionDecline::Capture)?;
-            entry.push_capture(value);
-        }
-    }
-    let vm = unsafe { vm(cx) };
-    // No guest call or collection occurs in a native run, and an array literal it allocates
-    // is no entry value. Field writes replace guarded own slots, and element stores change
-    // no shape slot. Immutable fields keep their entry values; admitted same-receiver Number
-    // writes update SSA field cells. Other possible aliases are rejected by region
-    // admission. Any miss, accessor, private name or non-Number declines before native
-    // effects. Nested receivers follow the earlier field's value.
-    for (index, field) in region.fields.iter().enumerate() {
-        // A field native code reads at its instruction (`LoopRegion::is_dynamic_field`) takes
-        // its entry value only to seed its representation: a receiver it does not answer for
-        // now (a null child, another shape), or a value its Number representation does not
-        // hold, seeds the representation's own placeholder.
-        let blind = region.seeds_without_receiver(index);
-        let read = (!blind)
-            .then(|| region_field_in_lane(cx, r, field, |index| entry.field_value(region, index)))
-            .flatten();
-        let read_some = read.is_some();
-        let value = match read {
-            Some(value)
-                if field.tagged
-                    || !region.is_dynamic_field(index)
-                    || value.as_number().is_some() =>
-            {
-                value
-            }
-            _ => (region.is_dynamic_field(index)
-                && (blind
-                    || field.tagged
-                    || vm.field_cache_entry(field.cache_site).receiver
-                        != quench_runtime::vm::NO_FIELD_RECEIVER))
-                .then(|| {
-                    if field.tagged {
-                        Value::UNDEFINED
-                    } else {
-                        Value::integer(0)
-                    }
+            let stored = unsafe {
+                quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, slot)
+            };
+            stored
+                .or_else(|| capture_read_value(cx, 0, slot))
+                .or_else(|| {
+                    // A projected global var aliases its global object's property. Native
+                    // field stores could change it after entry, invalidating this snapshot.
+                    (!region.writes_fields())
+                        .then(|| projected_capture(cx, 0, slot))
+                        .flatten()
                 })
-                .ok_or(if read_some {
-                    RegionDecline::FieldNumber
-                } else {
-                    RegionDecline::Field
-                })?,
+                .ok_or(RegionDecline::Capture)?
         };
+        entry.push_capture(value);
+    }
+    Ok(())
+}
+
+/// An inlined callee's capture, read from its own environment (`Inlining::callee_captures`).
+fn callee_capture_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    region: &crate::compiled::LoopRegion,
+    slot: u16,
+) -> Result<Value, RegionDecline> {
+    let inlining = region
+        .inlining
+        .as_deref()
+        .ok_or(RegionDecline::CalleeCapture)?;
+    let &(frame, callee_slot) = inlining
+        .callee_captures
+        .get(usize::from(slot & !crate::compiled::CALLEE_CAPTURE))
+        .ok_or(RegionDecline::CalleeCapture)?;
+    let callee = inlined_callee_of_guard(
+        cx,
+        r,
+        inlining
+            .frames
+            .get(frame)
+            .ok_or(RegionDecline::CalleeCapture)?,
+    )
+    .ok_or(RegionDecline::CalleeCapture)?;
+    let vm = unsafe { vm(cx) };
+    // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target.
+    let env = unsafe {
+        &*vm.script_call_entry(callee)
+            .ok_or(RegionDecline::CalleeCapture)?
+    }
+    .env;
+    callee_environment_value(vm, region, env, callee_slot).ok_or(RegionDecline::CalleeCapture)
+}
+
+/// The value of an inlined callee's capture `slot` in its environment `env`: the binding itself,
+/// else a top-level binding the global object projects, which the region keeps only while it
+/// stores no field.
+fn callee_environment_value(
+    vm: &mut Vm,
+    region: &crate::compiled::LoopRegion,
+    env: Value,
+    slot: u16,
+) -> Option<Value> {
+    vm.environment_capture(env, slot).or_else(|| {
+        (!region.writes_fields())
+            .then(|| {
+                vm.environment_capture_env(env, false, 0)
+                    .and_then(|env| vm.plain_projected_root_binding(env, slot))
+            })
+            .flatten()
+    })
+}
+
+/// The entry's fields, in the region's order, each pushed with its tag. Field writes replace
+/// guarded own slots, and element stores change no shape slot. Immutable fields keep their entry
+/// values; admitted same-receiver Number writes update SSA field cells. Other possible aliases are
+/// rejected by region admission. Any miss, accessor, private name or non-Number declines before
+/// native effects. Nested receivers follow the earlier field's value.
+fn fields_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    region: &crate::compiled::LoopRegion,
+    entry: &mut crate::compiled::LoopEntry,
+    vm: &mut Vm,
+) -> Result<(), RegionDecline> {
+    for (index, field) in region.fields.iter().enumerate() {
+        let value = entry_field_value(cx, r, region, entry, vm, index, field)?;
         entry
             .push_field(value, field.tagged)
             .ok_or(RegionDecline::EntryFull)?;
     }
-    let views = loop_tier::loop_arrays_in_lane(vm, r, region, entry).ok_or(RegionDecline::Array)?;
-    loop_field_stores(cx, r, region, entry).ok_or(RegionDecline::FieldStore)?;
-    if region.reads_heap_natively() {
-        let object_base = vm
-            .heap_reads()
-            .object_record_base()
-            .unwrap_or(std::ptr::null());
-        let (properties_base, properties_len) = vm.heap_reads().native_property_values();
-        let array_base = vm
-            .heap_reads()
-            .array_record_base()
-            .unwrap_or(std::ptr::null());
-        entry.push_native_heap(object_base, properties_base, properties_len, array_base);
+    Ok(())
+}
+
+/// The entry value of `region`'s field `index`: its cached read where that answers, else the seed a
+/// field native code takes only to seed its representation (`seed_field_value`).
+fn entry_field_value(
+    cx: *mut LaneContext,
+    r: Registers,
+    region: &crate::compiled::LoopRegion,
+    entry: &crate::compiled::LoopEntry,
+    vm: &mut Vm,
+    index: usize,
+    field: &crate::compiled::FieldUse,
+) -> Result<Value, RegionDecline> {
+    // A field native code reads at its instruction (`LoopRegion::is_dynamic_field`) takes
+    // its entry value only to seed its representation: a receiver it does not answer for
+    // now (a null child, another shape), or a value its Number representation does not
+    // hold, seeds the representation's own placeholder.
+    let blind = region.seeds_without_receiver(index);
+    let read = (!blind)
+        .then(|| region_field_in_lane(cx, r, field, |earlier| entry.field_value(region, earlier)))
+        .flatten();
+    let read_some = read.is_some();
+    match read {
+        Some(value)
+            if field.tagged || !region.is_dynamic_field(index) || value.as_number().is_some() =>
+        {
+            Ok(value)
+        }
+        _ => seed_field_value(region, vm, index, field, blind, read_some),
     }
+}
+
+/// The seed of a field whose entry read is not taken (`entry_field_value`): the placeholder of its
+/// representation, where the field is dynamic and its receiver is one the region answers for (a
+/// blind seed, a tagged field, or a cache entry with a receiver). Else the decline names why.
+fn seed_field_value(
+    region: &crate::compiled::LoopRegion,
+    vm: &mut Vm,
+    index: usize,
+    field: &crate::compiled::FieldUse,
+    blind: bool,
+    read_some: bool,
+) -> Result<Value, RegionDecline> {
+    (region.is_dynamic_field(index)
+        && (blind
+            || field.tagged
+            || vm.field_cache_entry(field.cache_site).receiver
+                != quench_runtime::vm::NO_FIELD_RECEIVER))
+        .then(|| {
+            if field.tagged {
+                Value::UNDEFINED
+            } else {
+                Value::integer(0)
+            }
+        })
+        .ok_or(if read_some {
+            RegionDecline::FieldNumber
+        } else {
+            RegionDecline::Field
+        })
+}
+
+/// The native heap bases of `vm` that a region reading the heap natively runs on, pushed into its
+/// entry.
+fn push_native_heap_in_lane(vm: &mut Vm, entry: &mut crate::compiled::LoopEntry) {
+    let object_base = vm
+        .heap_reads()
+        .object_record_base()
+        .unwrap_or(std::ptr::null());
+    let (properties_base, properties_len) = vm.heap_reads().native_property_values();
+    let array_base = vm
+        .heap_reads()
+        .array_record_base()
+        .unwrap_or(std::ptr::null());
+    entry.push_native_heap(object_base, properties_base, properties_len, array_base);
+}
+
+/// Leaving at an inlined instruction makes its callee's activation as the call would: each call must
+/// still be one the lane activates in place (`inlined_activation_in_lane`).
+fn inlined_entries_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    region: &crate::compiled::LoopRegion,
+    entry: &crate::compiled::LoopEntry,
+) -> Result<(), RegionDecline> {
     if let Some(inlining) = &region.inlining {
-        // Leaving at an inlined instruction makes its callee's activation as the call would:
-        // each call must still be one the lane activates in place (`inlined_activation_in_lane`).
         for frame in &inlining.frames {
             inlined_target_in_lane(
                 cx,
@@ -227,7 +305,7 @@ pub(super) fn loop_entry_checked_in_lane(
             .ok_or(RegionDecline::Inlined)?;
         }
     }
-    Ok(views)
+    Ok(())
 }
 
 /// A cached data field's value as the region's entry reads it: a hit of the field's cache
@@ -260,22 +338,30 @@ pub(super) fn region_field_in_lane(
         quench_runtime::vm::object::FieldCacheProbe::Hit(value) => Some(value),
         // A site of several shapes answers from its polymorphic entries, own or of the
         // immediate prototype, as the lane's polymorphic read does (`POLYMORPHIC_SITE`).
-        // A typed array's geometry is its intrinsic getter's answer, which only a call (a
-        // detach, a resize, a redefinition) changes, and a call leaves the region.
         _ => vm
             .polymorphic_field_hit(code, receiver, field.cache_site)
-            .or_else(|| vm.typed_array_geometry_read(receiver, field.atom))
-            .or_else(|| {
-                (field.atom == vm.length_atom)
-                    .then(|| {
-                        vm.own_array_length(receiver)
-                            .map(Value::length)
-                            // A string's length is its own, immutable: the region reads it at the instruction too.
-                            .or_else(|| vm.string_length_value(receiver))
-                    })
-                    .flatten()
-            }),
+            .or_else(|| intrinsic_field_value(vm, receiver, field)),
     }
+}
+
+/// The intrinsic read of a field the cache does not hold: a typed array's geometry, which only a
+/// call (a detach, a resize, a redefinition) changes and a call leaves the region for; then an
+/// array's or string's own `length`, which the region reads at the instruction too.
+fn intrinsic_field_value(
+    vm: &mut Vm,
+    receiver: Value,
+    field: &crate::compiled::FieldUse,
+) -> Option<Value> {
+    vm.typed_array_geometry_read(receiver, field.atom)
+        .or_else(|| {
+            (field.atom == vm.length_atom)
+                .then(|| {
+                    vm.own_array_length(receiver)
+                        .map(Value::length)
+                        .or_else(|| vm.string_length_value(receiver))
+                })
+                .flatten()
+        })
 }
 
 /// The call target of an inlined `frame`'s callee, when `script_call_prove_miss` would activate it
@@ -363,13 +449,30 @@ pub(super) fn inlined_activation_in_lane(
         .expect("entry checked the receiver's effect-free binding");
     let (registers, _) =
         push_activation_in_lane::<false, false>(cx, r, call, target, arguments, receiver, false);
-    let inlining = region.inlining.as_ref().expect("an inlining region");
     // The admitted target is the function the region compiled for this callee (`frame.function`,
     // fixed at analysis): the guard named the same callee, which holds one function.
     debug_assert_eq!(
         target.function, frame.function,
         "the entry's target is the inlined function"
     );
+    seed_inlined_registers(cx, r, (region, entry), &frame, target, registers, callee_pc);
+    // SAFETY: the activation's view holds a record for each of its function's PCs.
+    unsafe { (*cx).base.add(callee_pc as usize) }
+}
+
+/// Seeds the callee's `registers` of an inlined `frame` that leaves at `callee_pc`: a parameter bound
+/// to a caller register takes that register's value, each register live at `callee_pc` the value
+/// native code left in the scratch window, and any other register `undefined`.
+fn seed_inlined_registers(
+    cx: *mut LaneContext,
+    r: Registers,
+    (region, entry): (&crate::compiled::LoopRegion, &crate::compiled::LoopEntry),
+    frame: &crate::compiled::InlineFrame,
+    target: &ScriptCallTarget,
+    registers: Registers,
+    callee_pc: u32,
+) {
+    let inlining = region.inlining.as_ref().expect("an inlining region");
     // SAFETY: the context's program outlives the lane run.
     let live = unsafe { &*(*cx).code }
         .register_root_masks(target.function)
@@ -388,6 +491,4 @@ pub(super) fn inlined_activation_in_lane(
         };
         registers.set(register, bound.or_else(held).unwrap_or(Value::UNDEFINED));
     }
-    // SAFETY: the activation's view holds a record for each of its function's PCs.
-    unsafe { (*cx).base.add(callee_pc as usize) }
 }

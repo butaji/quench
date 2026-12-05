@@ -1,5 +1,6 @@
 //! The heap answers of a closed frame: indexed element reads and stores (`ElementFrame`) and property reads (`PropertyFrame`).
 use super::*;
+use super::frame::ClosedFrame;
 
 /// The element of a planned read at an int32 key that is in its bounds or absent. A fixed literal's word is read at
 /// the clamped `index` (0 where absent, so the load stays in the array) and selected; a growing array's is read in
@@ -86,6 +87,48 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             ElementAt::Through { values, element } => self.keyed_read(stage, values, key, element),
         }
     }
+    /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
+    /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts). A
+    /// growing array's store past its length makes room first (`store_past_length`).
+    fn planned_element_store(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        base: Register,
+        key: Register,
+        value: Register,
+    ) -> Option<ir::Value> {
+        let store = self.plans.element_store?;
+        let array = self.word(stage, base);
+        let (word, rep) = self.operand(stage, Operand::register(value))?;
+        let word = match (rep, store.place.held) {
+            // An int32-or-absent value in a binary64 element is the Number it reads as.
+            (Rep::Optional, staged::sealed::Held::Float64) => {
+                closed_code::optional_as_number(stage.builder, word)
+            }
+            _ if store.widen => widened(stage, word, store.place.held),
+            _ => word,
+        };
+        if let Some(step) = store.step {
+            return self.stepped_store(stage, step, store.place, word);
+        }
+        match store.grow {
+            Some(grow) => store_past_length(stage, self.homes, grow, store.place, word),
+            None => {
+                let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
+                    return None;
+                };
+                let elements = match store.through {
+                    Some(register) => self.homes.grown_values(stage.builder, register),
+                    None => array,
+                };
+                write_element(stage, elements, index, store.place, word);
+            }
+        }
+        Some(word)
+    }
+}
+
+impl<H: Homes> ClosedFrame<'_, H> {
     /// The element of the literal at `base` that `place` names (`ElementAt::Sealed`).
     fn sealed_read(
         &mut self,
@@ -136,45 +179,6 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         };
         let address = staged::sealed::element_signed(stage, step.address, index);
         Some(staged::sealed::read_element(stage, address, element))
-    }
-    /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
-    /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts). A
-    /// growing array's store past its length makes room first (`store_past_length`).
-    fn planned_element_store(
-        &mut self,
-        stage: &mut Emit<'_, '_>,
-        base: Register,
-        key: Register,
-        value: Register,
-    ) -> Option<ir::Value> {
-        let store = self.plans.element_store?;
-        let array = self.word(stage, base);
-        let (word, rep) = self.operand(stage, Operand::register(value))?;
-        let word = match (rep, store.place.held) {
-            // An int32-or-absent value in a binary64 element is the Number it reads as.
-            (Rep::Optional, staged::sealed::Held::Float64) => {
-                closed_code::optional_as_number(stage.builder, word)
-            }
-            _ if store.widen => widened(stage, word, store.place.held),
-            _ => word,
-        };
-        if let Some(step) = store.step {
-            return self.stepped_store(stage, step, store.place, word);
-        }
-        match store.grow {
-            Some(grow) => store_past_length(stage, self.homes, grow, store.place, word),
-            None => {
-                let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
-                    return None;
-                };
-                let elements = match store.through {
-                    Some(register) => self.homes.grown_values(stage.builder, register),
-                    None => array,
-                };
-                write_element(stage, elements, index, store.place, word);
-            }
-        }
-        Some(word)
     }
 }
 

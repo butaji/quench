@@ -6,11 +6,11 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+mod job_run;
 mod job_window;
-use super::generator_windows::{cached_window_plan, open_window_locals, store_window_plan};
-use job_window::JobWindow;
+use job_run::DispatchFastJobRunVm;
 use quench_runtime::vm::activation::{FrameRecord, JobResume, JobRoot};
-use quench_runtime::vm::dispatch_frame::{ExecutingProgram, LaneExit};
+use quench_runtime::vm::dispatch_frame::ExecutingProgram;
 
 /// The frame index of no frame: reads that look a frame up find none, and any other is a state
 /// a job's lane excludes while its activations run.
@@ -28,6 +28,36 @@ impl Drop for LaneTlsGuard {
         LANE_FUEL.with(|current| current.set(self.outer_fuel));
         LANE_CONTEXT.with(|current| current.set(self.outer_context));
     }
+}
+
+/// Makes `cx` the running lane's context and fuel, returning the outer ones it replaces and the
+/// guard that restores them if the run unwinds.
+fn enter_lane_tls(cx: *mut LaneContext) -> (*mut (), *mut u32, LaneTlsGuard) {
+    let outer_context = LANE_CONTEXT.with(|current| current.replace(cx.cast()));
+    // SAFETY: `cx` outlives the run, which restores the outer fuel before it ends.
+    let outer_fuel = LANE_FUEL.with(|current| current.replace(unsafe { &raw mut (*cx).fuel }));
+    let guard = LaneTlsGuard {
+        outer_context,
+        outer_fuel,
+    };
+    (outer_context, outer_fuel, guard)
+}
+
+/// Retires the outer lane's binding when a collection this run made left it stale. A collection
+/// ran under this run's own context, not the outer one, which resumes now: it drops what it
+/// resolved before (`retire_lane_binding`).
+fn retire_outer_binding(outer: *mut (), collected: bool) {
+    if outer.is_null() || !collected {
+        return;
+    }
+    // SAFETY: every active context has the repr(C) prefix, whose callback owns its Host.
+    unsafe {
+        (outer
+            .cast::<LaneBinding>()
+            .as_ref()
+            .unwrap_unchecked()
+            .retire)(outer)
+    };
 }
 
 #[quench_macros::ext(LaneRootOps1)]
@@ -83,35 +113,6 @@ pub(crate) struct LaneStart<'a> {
     pub(crate) script_calls: bool,
     pub(crate) script_constructs: bool,
     pub(crate) floor: *const std::sync::atomic::AtomicUsize,
-}
-
-/// The lane start of `job`'s run over `window`, whose root is the job: its function's dispatch class
-/// decides whether the lane constructs script callees.
-fn job_start<'a>(
-    code: &'a ResidualProgram,
-    job: JobRoot,
-    window: &JobWindow,
-    (pending, executing): (*mut Vec<PendingGeneralCall>, *mut ExecutingProgram),
-    floor: *const std::sync::atomic::AtomicUsize,
-) -> LaneStart<'a> {
-    LaneStart {
-        code,
-        program: window.entry.program,
-        root: LaneRoot::Job(job),
-        registers: Registers(window.registers),
-        base: window.base,
-        this: window.entry.this,
-        pending,
-        executing,
-        inline_calls: true,
-        script_calls: true,
-        script_constructs: code
-            .function_get(window.entry.function as usize)
-            .is_some_and(|function| {
-                function.dispatch == quench_runtime::bytecode::DispatchClass::General
-            }),
-        floor,
-    }
 }
 
 pub(crate) use quench_runtime::vm::engine_types::JobEnd;
@@ -297,13 +298,7 @@ impl Vm {
         // the outer run's resumes after this one.
         let outer_script_calls = self.lane_stack.script_calls_allowed();
         self.lane_stack.set_script_calls(context.script_calls);
-        let outer = LANE_CONTEXT.with(|current| current.replace(cx.cast()));
-        // SAFETY: `cx` outlives the run, which restores the outer fuel before it ends.
-        let outer_fuel = LANE_FUEL.with(|current| current.replace(unsafe { &raw mut (*cx).fuel }));
-        let tls_guard = LaneTlsGuard {
-            outer_context: outer,
-            outer_fuel,
-        };
+        let (outer, outer_fuel, tls_guard) = enter_lane_tls(cx);
         let _proofs = quench_runtime::tier_surface::LaneProofScope::enter();
         let (first, left) = exited(start(cx));
         let ip = if left || !cfg!(feature = "jit") {
@@ -314,23 +309,11 @@ impl Vm {
         self.materialize_lane_exit(cx);
         std::mem::forget(tls_guard);
         LANE_FUEL.with(|current| current.set(outer_fuel));
-        // A collection this run made ran under its own context, not the outer one, which
-        // resumes now: it drops what it resolved before (`retire_lane_binding`).
-        if !outer.is_null() && self.cache_epochs.gc != epoch {
-            // SAFETY: every active context has the repr(C) prefix, whose callback owns its Host.
-            unsafe {
-                (outer
-                    .cast::<LaneBinding>()
-                    .as_ref()
-                    .unwrap_unchecked()
-                    .retire)(outer)
-            };
-        }
+        retire_outer_binding(outer, self.cache_epochs.gc != epoch);
         self.leave_lane(outer, entered);
         self.lane_stack.set_script_calls(outer_script_calls);
         ip
     }
-
 
     /// Makes the lane that was running, whose context was `outer`, the running one again, and
     /// restores the floor this run raised (`entered`).
@@ -419,186 +402,4 @@ impl Vm {
         };
         Ok(self.drive_job_window(code, job, window, resume, pending))
     }
-
-    /// The lane run of `job`'s activation over `window`, which `admit_job` admitted, entered
-    /// with `resume`, its general calls pending on `pending`, which it leaves empty. How the
-    /// run ended (`job_end`).
-    fn drive_job_window(
-        &mut self,
-        code: &ResidualProgram,
-        job: JobRoot,
-        window: JobWindow,
-        resume: JobResume,
-        pending: &mut Vec<PendingGeneralCall>,
-    ) -> JobEnd {
-        let mut executing = ExecutingProgram {
-            id: window.entry.program,
-            retained: None,
-        };
-        let caller_registers = self.active_registers;
-        let entered = self.enter_lane_floor(code, window.entry.program);
-        let start = job_start(
-            code,
-            job,
-            &window,
-            (std::ptr::from_mut(pending), &raw mut executing),
-            entered.cell,
-        );
-        let mut context = self.context_for_start(start);
-        let ip = self.drive_lane(&mut context, entered, |cx| match resume {
-            JobResume::Sends(_) => window.enter(cx),
-            JobResume::Throws(error) => window.enter_raising(cx, error),
-        });
-        let end = self.job_end(code, job, &context, ip, pending, executing);
-        pending.clear();
-        self.active_registers = caller_registers;
-        end
-    }
-
-    /// The window `job`'s activation runs over, once the lane admits the run, and the frame's
-    /// owner has started it: the function lays out as a window (`window_layout`) and has a
-    /// view, and the stack has room. `frame` is the suspended frame of `job`'s owner
-    /// (`Vm::job_frame`), looked up by the caller. `None` changes nothing.
-    fn admit_job(
-        &mut self,
-        code: &ResidualProgram,
-        job: JobRoot,
-        frame: *const FrameRecord,
-        sent: Value,
-    ) -> Option<JobWindow> {
-        // `code` is the active program's (`run_lane_job`).
-        if !self.admits_in_lane(self.active_program, code)
-            || code.kind == quench_runtime::bytecode::ProgramKind::Wasm
-        {
-            return None;
-        }
-        // SAFETY: the owner holds the frame boxed, which nothing moves or drops before the resume
-        // below: the caller looked it up with the job rooted and ran no collection since.
-        let frame = unsafe { &*frame };
-        let (program, function, this, pc) = (frame.program, frame.function, frame.this(), frame.pc);
-        let cached = cached_window_plan(self, code, frame)?;
-        let (view, parent, locals, capture, environment) = (
-            cached.0.view,
-            cached.0.parent,
-            cached.0.locals(),
-            cached.0.capture,
-            cached.0.environment,
-        );
-        let this = self.window_this(code.function(function as usize), this, parent)?;
-        let stack = quench_runtime::stack::StackGuard::enter().ok()?;
-        self.check_execution_interrupt().ok()?;
-        let frame = self.resume_job_window(job, sent)?;
-        store_window_plan(frame, cached);
-        if let Some(locals) = locals {
-            open_window_locals(self, frame, locals);
-        }
-        // SAFETY: the owner keeps the frame, and so its registers, until the run ends.
-        let record = unsafe { &mut *frame };
-        let (receiver, registers, size) = (
-            record.this().to_bits(),
-            record.registers.as_mut_ptr(),
-            record.registers.len(),
-        );
-        // SAFETY: the program store keeps a derived view alive with its program.
-        let base = unsafe { (*view).records() };
-        let entry = PreparedEntry {
-            view,
-            env: parent,
-            capture,
-            this,
-            registers: size,
-            passed: 0,
-            argc: 0,
-            keeps: false,
-            size,
-            program,
-            function,
-        };
-        let activation = job_activation(&entry, base, registers, job, receiver, environment, frame);
-        Some(JobWindow {
-            frame,
-            registers,
-            base,
-            pc,
-            entry,
-            activation,
-            _stack: stack,
-        })
-    }
-
-    /// How the lane run of `job`'s activation ended, which left the lane at the record `ip`: it
-    /// returned or awaited in the lane, or its activations became frames, which the general
-    /// loop finishes down to the bottom one.
-    fn job_end(
-        &mut self,
-        code: &ResidualProgram,
-        job: JobRoot,
-        context: &LaneContext,
-        ip: Ip,
-        pending: &mut Vec<PendingGeneralCall>,
-        executing: ExecutingProgram,
-    ) -> JobEnd {
-        if let Some(value) = self.lane_completion.take_native_returned() {
-            self.finish_job_window(job);
-            return JobEnd::Returned(value);
-        }
-        if let Some(value) = self.lane_completion.take_suspended() {
-            if self.yielded_async_generator(job) {
-                return JobEnd::Yielded(value);
-            }
-            return JobEnd::Suspended(value);
-        }
-        // A raise the lane settled left the job's root in place: no activation became a frame.
-        if matches!(context.root, LaneRoot::Job(_))
-            && let Some(error) = self.lane_completion.take_raised()
-        {
-            return JobEnd::Threw(error);
-        }
-        // SAFETY: handlers only return records of the active view, which is the innermost
-        // frame's, the lane's activations having become frames.
-        let pc = unsafe { pc_in_view(context.base, ip) };
-        let frame = context.frame();
-        self.frames[frame].pc = pc;
-        let raised = self.lane_completion.take_raised();
-        JobEnd::Frames(self.run_frames_after_lane_exit(
-            code,
-            frame,
-            pending,
-            LaneExit { executing, raised },
-        ))
-    }
-}
-
-/// The activation of `job`'s frame, the bottom of its lane run, over the window at `window` of
-/// the function `entry` names, whose records start at `base`. No call record or caller state is
-/// its own: it names the first record as its call and the window as its caller's registers,
-/// which its return, the end of the run, restores and nothing reads.
-fn job_activation(
-    entry: &PreparedEntry,
-    base: Ip,
-    window: *mut Value,
-    job: JobRoot,
-    receiver: u64,
-    environment: bool,
-    record: *mut FrameRecord,
-) -> Activation {
-    let mut activation = Activation::of_parts(
-        entry.function,
-        base,
-        base,
-        Registers(window),
-        entry.program,
-        ActivationKind::Script(ScriptActivation {
-            callee: job.object,
-            argc: 0,
-            completion: Completion::ResumesJob,
-            forwards: false,
-            kept: 0,
-            environment,
-            record,
-        }),
-    );
-    activation.this = receiver;
-    activation.window = window.addr();
-    activation
 }

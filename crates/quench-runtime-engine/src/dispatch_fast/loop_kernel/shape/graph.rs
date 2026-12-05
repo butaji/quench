@@ -1,5 +1,6 @@
 //! The symbolic pass over a loop body (`Graph`): every instruction's value as a node of the
 //! dataflow graph, with the body's forward branches if-converted under their paths' predicates.
+use super::symbolic::shifted;
 use super::*;
 use quench_runtime::bytecode::OperandKind;
 

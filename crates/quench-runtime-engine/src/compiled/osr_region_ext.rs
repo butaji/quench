@@ -61,6 +61,16 @@ pub(super) fn captures_key(vm: &Vm, frame: usize) -> (usize, u64) {
 /// The values one lane run binds, the same whether it resumes the parked dispatch or builds one:
 /// the activation's program, function and frame, its registers and interrupt, and the lane's
 /// context and direct-call policy (`lend`, where the callees are entered).
+#[derive(Clone, Copy)]
+struct LaneRun {
+    vm: *mut Vm,
+    activation: (ProgramId, u32, usize),
+    registers: *mut quench_runtime::value::Value,
+    interrupt: *const quench_runtime::execution_interrupt::ExecutionInterrupt,
+    lane: (usize, Option<bool>),
+    body: (BodyEntry, u64),
+}
+
 /// The loop a lane run binds: its region and loop entry, whether its calls are the region's
 /// direct ones, and the dense capture copy it refills (`dense`).
 struct LoopBinding<'a> {

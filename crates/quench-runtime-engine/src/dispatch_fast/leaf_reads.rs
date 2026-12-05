@@ -69,32 +69,6 @@ impl FieldHit {
     }
 }
 
-/// The read a `CallEntry::reads` body answers with, by the state its records quickened to.
-#[derive(Clone, Copy)]
-pub(super) enum LeafRead {
-    /// Its returning `GetField` (`returning_miss` of `kind`) on the object `base` names: the
-    /// kind's hit (`returning_field_hit`), or for a holder a record prototype's method read
-    /// with no call.
-    Field { base: u16, kind: u8, cache: u16 },
-    /// Its nested own read (`nested_own_field_hit`) of field site `site`.
-    Nested { site: u32 },
-    /// Its field record's hit, then the dense element the parameter `index` names.
-    Element {
-        base: u16,
-        field: FieldHit,
-        index: u16,
-    },
-    /// Its returning private field read (`RETURNING_FIELD_PRIVATE`) of `atom` at its record
-    /// `site`, under the home the callee's environment `environment` finds.
-    Private {
-        base: u16,
-        atom: quench_runtime::bytecode::Atom,
-        site: usize,
-        environment: Value,
-        function: u32,
-    },
-}
-
 impl LeafRead {
     /// The read `target`'s records answer with now; `None` for a record state no read hits.
     ///

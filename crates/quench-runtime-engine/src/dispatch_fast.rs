@@ -40,22 +40,23 @@ use quench_runtime::staged::compare::{IN_OPERATOR, INSTANCEOF_OPERATOR};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
 use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
-use quench_runtime::vm::engine_types::CallOperand;
-use quench_runtime::vm::engine_types::EnvironmentWindow;
-use quench_runtime::vm::engine_types::FieldOperand;
-use quench_runtime::vm::engine_types::IndirectSlot;
-use quench_runtime::vm::engine_types::Ip;
-pub(crate) use quench_runtime::vm::engine_types::LaneInstruction;
-use quench_runtime::vm::engine_types::LaneOperand;
-pub(crate) use quench_runtime::vm::engine_types::LaneView;
-use quench_runtime::vm::engine_types::LeafForm;
-pub(crate) use quench_runtime::vm::engine_types::LoopSite;
-use quench_runtime::vm::engine_types::NO_CALL_LINK;
-use quench_runtime::vm::engine_types::NOTED_SITE_CALLEES;
-pub(crate) use quench_runtime::vm::engine_types::RegionDecline;
-use quench_runtime::vm::engine_types::TargetBody;
-pub(crate) use quench_runtime::vm::engine_types::WINDOW_ENVIRONMENT;
-pub(crate) use quench_runtime::vm::engine_types::WINDOW_SLOTS;
+use quench_runtime::vm::engine_types::{
+    ACC_A, ACC_B, ACC_C, ActivationKind, ActivationShape, Admission, CONSTRUCT_PLANS, CallOperand,
+    CallbackHeader, CallbackTrampoline, Completion, EMPTY_SCRIPT_CALL_TARGET, EnvironmentWindow,
+    FIXED_ARGUMENT_COPIES, FUNCTION_TARGETS, FieldOperand, ForOfTest, ForwardedResolution,
+    FrameStorage, IndirectSlot, Ip, LANE_STACK_ACTIVATIONS, LaneBinding, LaneBody, LaneContext,
+    LaneOperand, LeafCall, LeafForm, MemoLeaf, MemoRead, MemoryView, NO_CALL_LINK,
+    NO_FORWARDED_METHOD, NOTED_SITE_CALLEES, NativeBoundary, OuterWalk, PreparedEntry,
+    PreparedShape, ReadMemo, Registers, SCRIPT_CALL_TARGETS_INITIAL, SCRIPT_TARGET_WAYS,
+    ScriptActivation, ScriptGeneration, ScriptTargets, Slot, TargetBody, WIDEST_DIRECT_ACCESS,
+    WINDOW_FILL_BLOCK,
+};
+pub(crate) use quench_runtime::vm::engine_types::{
+    Activation, CONSTRUCT_PLAN_FIELDS, DeferredLaneCall, FieldSiteTier, JS_IMPORT_ARGUMENTS,
+    JsImportPlan, KIND_OFFSET, LaneInstruction, LaneNativeCall, LaneRecoverySpace, LaneStack,
+    LaneView, LoopSite, PlainFrames, PreparedLaneCallback, RegionDecline, ScriptCallTarget,
+    SkippedForwarder, ToWasmCall, WINDOW_ENVIRONMENT, WINDOW_SLOTS,
+};
 pub(crate) use quench_runtime::vm::engine_types::{WINDOW_LOCALS, WINDOW_STORAGE};
 use quench_runtime::vm::iterators::InPlaceStep;
 use quench_runtime::vm::tier_events::Event;
@@ -133,29 +134,9 @@ use quench_runtime::staged::frame::{
     CONTEXT_BODY, CONTEXT_CALL, CONTEXT_CALLEE, CONTEXT_CALLER_BASE, CONTEXT_CALLER_REGISTERS,
     CONTEXT_CAPTURE, CONTEXT_ENV, CONTEXT_PACKED, CONTEXT_THIS,
 };
-pub(crate) use quench_runtime::vm::engine_types::Activation;
-use quench_runtime::vm::engine_types::ActivationKind;
-use quench_runtime::vm::engine_types::ActivationShape;
-use quench_runtime::vm::engine_types::Completion;
-use quench_runtime::vm::engine_types::FIXED_ARGUMENT_COPIES;
-pub(crate) use quench_runtime::vm::engine_types::JS_IMPORT_ARGUMENTS;
-pub(crate) use quench_runtime::vm::engine_types::JsImportPlan;
 /// The tags of `ActivationKind`: the discriminants, which emitted code writes as the first
 /// word of the kind (`NATIVE_TAG`) and the lane reads to tell a native frame from an activation.
-pub(crate) use quench_runtime::vm::engine_types::KIND_OFFSET;
-use quench_runtime::vm::engine_types::LANE_STACK_ACTIVATIONS;
-use quench_runtime::vm::engine_types::LaneBody;
-pub(crate) use quench_runtime::vm::engine_types::LaneRecoverySpace;
-use quench_runtime::vm::engine_types::MemoryView;
-use quench_runtime::vm::engine_types::Registers;
-use quench_runtime::vm::engine_types::ScriptActivation;
-pub(crate) use quench_runtime::vm::engine_types::ScriptCallTarget;
-pub(crate) use quench_runtime::vm::engine_types::SkippedForwarder;
-use quench_runtime::vm::engine_types::Slot;
-pub(crate) use quench_runtime::vm::engine_types::ToWasmCall;
 /// The widest access a lane record makes directly.
-use quench_runtime::vm::engine_types::WIDEST_DIRECT_ACCESS;
-use quench_runtime::vm::engine_types::WINDOW_FILL_BLOCK;
 pub use quench_runtime::vm::engine_types::copy_arguments;
 pub use quench_runtime::vm::engine_types::fill_window;
 pub(crate) mod call_entry;
@@ -164,31 +145,7 @@ use call_entry::CallEntry;
 #[path = "call_body_forms.rs"]
 pub(crate) mod call_body_forms;
 use call_body_forms::{body_entry, leaf_body};
-use quench_runtime::vm::engine_types::ACC_A;
-use quench_runtime::vm::engine_types::ACC_B;
-use quench_runtime::vm::engine_types::ACC_C;
-use quench_runtime::vm::engine_types::Admission;
-pub(crate) use quench_runtime::vm::engine_types::CONSTRUCT_PLAN_FIELDS;
-use quench_runtime::vm::engine_types::CONSTRUCT_PLANS;
-pub(crate) use quench_runtime::vm::engine_types::DeferredLaneCall;
-use quench_runtime::vm::engine_types::EMPTY_SCRIPT_CALL_TARGET;
-use quench_runtime::vm::engine_types::FUNCTION_TARGETS;
-use quench_runtime::vm::engine_types::ForwardedResolution;
-use quench_runtime::vm::engine_types::FrameStorage;
-use quench_runtime::vm::engine_types::LaneBinding;
-use quench_runtime::vm::engine_types::LaneContext;
-pub(crate) use quench_runtime::vm::engine_types::LaneNativeCall;
 /// A `ConstructPlan::epoch` no epoch reaches: the entry plans nothing.
-pub(crate) use quench_runtime::vm::engine_types::LaneStack;
-use quench_runtime::vm::engine_types::LeafCall;
-use quench_runtime::vm::engine_types::NO_FORWARDED_METHOD;
-use quench_runtime::vm::engine_types::NativeBoundary;
-use quench_runtime::vm::engine_types::OuterWalk;
-pub(crate) use quench_runtime::vm::engine_types::PlainFrames;
-use quench_runtime::vm::engine_types::SCRIPT_CALL_TARGETS_INITIAL;
-use quench_runtime::vm::engine_types::SCRIPT_TARGET_WAYS;
-use quench_runtime::vm::engine_types::ScriptGeneration;
-use quench_runtime::vm::engine_types::ScriptTargets;
 #[path = "dispatch_fast/lane_frame.rs"]
 pub(crate) mod lane_frame;
 pub(crate) mod protocol_misses;
@@ -212,7 +169,6 @@ pub(crate) mod capture_append;
 pub(crate) mod mapped_windows;
 pub(crate) mod string_case_filter;
 use quench_runtime::staged::HINTED_FORM;
-pub(crate) use quench_runtime::vm::engine_types::FieldSiteTier;
 #[path = "vector_region.rs"]
 pub(crate) mod vector_region;
 pub(crate) mod wasm_instance;
@@ -278,19 +234,10 @@ use crate::compiled::tier_policy::{LANE_ENTRY_MIN_CALL_RUN, LANE_ENTRY_MIN_RUN};
 #[cfg(feature = "jit")]
 use crate::jit_routes::handler_in_lane;
 use quench_runtime::bytecode::FORWARDED_APPLY_ARGUMENTS;
-use quench_runtime::vm::engine_types::ForOfTest;
-use quench_runtime::vm::engine_types::MemoLeaf;
-use quench_runtime::vm::engine_types::MemoRead;
-use quench_runtime::vm::engine_types::ReadMemo;
 pub(crate) mod int_kinds;
 pub(crate) mod int_steps;
-pub(crate) mod loop_kernel;
-use quench_runtime::vm::engine_types::CallbackHeader;
-use quench_runtime::vm::engine_types::CallbackTrampoline;
-use quench_runtime::vm::engine_types::PreparedEntry;
-pub(crate) use quench_runtime::vm::engine_types::PreparedLaneCallback;
-use quench_runtime::vm::engine_types::PreparedShape;
 pub(crate) mod lane_dispatch;
+pub(crate) mod loop_kernel;
 use lane_dispatch::dispatch_in_lane;
 #[cfg(test)]
 pub(crate) mod instruction_set_tests;
@@ -474,3 +421,29 @@ pub use {
     read_memo_rows::*, registers::*, resumption::*, script_call_entries::*, script_call_misses::*,
     script_call_target_tables::*, site_ids::*, stack_access::*, store_and_loop_rows::*,
 };
+
+/// The read a `CallEntry::reads` body answers with, by the state its records quickened to.
+#[derive(Clone, Copy)]
+pub(super) enum LeafRead {
+    /// Its returning `GetField` (`returning_miss` of `kind`) on the object `base` names: the
+    /// kind's hit (`returning_field_hit`), or for a holder a record prototype's method read
+    /// with no call.
+    Field { base: u16, kind: u8, cache: u16 },
+    /// Its nested own read (`nested_own_field_hit`) of field site `site`.
+    Nested { site: u32 },
+    /// Its field record's hit, then the dense element the parameter `index` names.
+    Element {
+        base: u16,
+        field: FieldHit,
+        index: u16,
+    },
+    /// Its returning private field read (`RETURNING_FIELD_PRIVATE`) of `atom` at its record
+    /// `site`, under the home the callee's environment `environment` finds.
+    Private {
+        base: u16,
+        atom: quench_runtime::bytecode::Atom,
+        site: usize,
+        environment: Value,
+        function: u32,
+    },
+}

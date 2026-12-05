@@ -1,6 +1,6 @@
 //! Running a loop kernel: entry facts, the trip count, chunks of columns, the scalar pass
 //! over recurrences, the chunk's stores, and the registers written back.
-use super::shape::{Arg, NodeOp, Scalar, Store, Stride};
+use super::shape::{Arg, NodeOp, Stride};
 use super::typed;
 use super::*;
 #[allow(unused_imports)]
@@ -8,20 +8,19 @@ use crate::ext_traits::*;
 use quench_runtime::tier_surface::TypedArrayKind;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
+mod entry;
 mod ops;
 pub(crate) mod state;
+mod store;
 mod trips;
 
 use ops::{Column, operate};
 pub(crate) use ops::{apply, arith, exact_int32};
-use state::Span;
 pub(crate) use state::State;
 pub use state::StateOps1;
-use trips::{fits, hazard, trip_count};
 
 /// Iterations per chunk: each column holds this many f64s.
 pub(crate) const CHUNK: usize = 256;
-use crate::compiled::tier_policy::KERNEL_MIN_TRIP;
 /// The shortest chunk a load/store distance may impose.
 const MIN_CHUNK: usize = 16;
 /// Most distinct base arrays a kernel reads or writes.
@@ -96,181 +95,6 @@ impl LoopKernel {
             }
         }
         done
-    }
-
-    /// The run's entry facts, or `None` where the kernel runs nothing.
-    /// Every slot the shape uses is written here or by the run before it is read; the rest
-    /// keep what an earlier run left and are never read.
-    fn enter(&self, cx: *mut LaneContext, r: Registers, state: &mut State) -> Option<()> {
-        let shape = &self.shape;
-        state.chunk = CHUNK;
-        for (slot, affine) in shape.affines.iter().enumerate() {
-            state.firsts[slot] =
-                i64::from(r.get(affine.register).as_int()?) + i64::from(affine.offset);
-            state.steps[slot] = stride(affine.step, r)?;
-        }
-        let int32_trips = self.int32_trips(r)?;
-        let start = state.firsts[usize::from(shape.counter)];
-        self.scalars(cx, state, r)?;
-        let step = state.steps[usize::from(shape.counter)];
-        state.trip = trip_count(
-            start as f64,
-            step as f64,
-            shape.relation,
-            state.scalars[usize::from(shape.bound)],
-        )
-        .min(int32_trips);
-        if state.trip < KERNEL_MIN_TRIP {
-            self.declines.set(self.declines.get() + 1);
-            state.chunk = DECLINE_COUNTED;
-            return None;
-        }
-        for (slot, &(register, _)) in shape.phis.iter().enumerate() {
-            state.phis[slot] = r.get(register).as_number()?;
-        }
-        // SAFETY: the running VM; the spans stay valid while the run calls and allocates nothing.
-        let vm = unsafe { vm(cx) };
-        for (slot, &register) in shape.bases.iter().enumerate() {
-            state.spans[slot] = span(vm, r.get(register))?;
-        }
-        state.limit = self.limit(state)?;
-        state.chunk = self.chunk_length(state)?;
-        Some(())
-    }
-
-    /// The iterations every induction stays an int32 for. Every induction steps an int32 by an
-    /// int32 (`i += 1`, `i -= h`), including one no element access reads (`s += h` over a string
-    /// is no induction, and declines here). One that would leave int32 ends the run before it
-    /// does: the loop's own records widen it, and their row notes the widening at its site
-    /// (`operand_feedback`), which a run in f64 would hide.
-    fn int32_trips(&self, r: Registers) -> Option<u64> {
-        let mut trips = u64::MAX;
-        for &(register, step) in &self.shape.inductions {
-            let entry = i64::from(r.get(register).as_int()?);
-            let step = stride(step, r)?;
-            let room = if step > 0 {
-                i64::from(i32::MAX) - entry
-            } else {
-                entry - i64::from(i32::MIN)
-            };
-            // A step of zero never leaves int32.
-            if let Some(span) = room.checked_div(step.abs()) {
-                trips = trips.min(span as u64);
-            }
-        }
-        Some(trips)
-    }
-
-    /// The scalars' values at entry: constants, unwritten registers, and the loop-invariant
-    /// arithmetic over them.
-    fn scalars(&self, cx: *mut LaneContext, state: &mut State, r: Registers) -> Option<()> {
-        for (slot, scalar) in self.shape.scalars.iter().enumerate() {
-            state.scalars[slot] = match *scalar {
-                Scalar::Const(value) => value,
-                Scalar::Register(register) => r.get(register).as_number()?,
-                Scalar::Capture(imm) => {
-                    let (depth, slot) = (
-                        ImmediateLayout::capture_depth(imm),
-                        ImmediateLayout::capture_slot(imm),
-                    );
-                    super::super::capture_read_value(cx, depth, slot)?.as_number()?
-                }
-                Scalar::Length { register, atom } => {
-                    // SAFETY: the running VM.
-                    let vm = unsafe { vm(cx) };
-                    let base = r.get(register);
-                    // Another name is an own data field of a plain object, read once: the body calls
-                    // nothing and stores only elements, so the field holds for the whole run.
-                    let length = if atom == vm.length_atom {
-                        super::super::own_length(vm, base)
-                            .or_else(|| vm.typed_array_geometry_read(base, atom))
-                    } else {
-                        None
-                    };
-                    match length {
-                        Some(length) => length.as_number()?,
-                        None => {
-                            let cache = vm.own_data_field_hint::<false>(base, atom)?;
-                            vm.record_field_entry_hit(cache, base)?.as_number()?
-                        }
-                    }
-                }
-                Scalar::Computed { op, a, b } => apply(
-                    op,
-                    state.scalars[usize::from(a)],
-                    state.scalars[usize::from(b)],
-                ),
-            };
-        }
-        Some(())
-    }
-
-    /// The iterations every access stays in bounds for, at most the trip count.
-    fn limit(&self, state: &State) -> Option<u64> {
-        let shape = &self.shape;
-        let mut limit = state.trip;
-        for node in &shape.nodes {
-            if let NodeOp::Load { base, index } = node.op {
-                let step = state.steps[usize::from(index)];
-                limit = limit.min(fits(
-                    state.firsts[usize::from(index)],
-                    step,
-                    state.spans[usize::from(base)].readable,
-                ));
-            }
-        }
-        for store in &shape.stores {
-            let step = state.steps[usize::from(store.index)];
-            limit = limit.min(fits(
-                state.firsts[usize::from(store.index)],
-                step,
-                state.spans[usize::from(store.base)].writable,
-            ));
-        }
-        (limit >= KERNEL_MIN_TRIP).then_some(limit)
-    }
-
-    /// The chunk length that keeps every load of a stored array from reading an element an
-    /// earlier iteration of the chunk (or the same one, earlier in the body) stores.
-    fn chunk_length(&self, state: &State) -> Option<usize> {
-        let shape = &self.shape;
-        let mut chunk = CHUNK;
-        for (n, store) in shape.stores.iter().enumerate() {
-            let stored = state.spans[usize::from(store.base)].base;
-            // Two stores into one array through two registers would commit out of order.
-            // Stores through one register were proved disjoint (`disjoint_stores`).
-            if shape.stores[..n].iter().any(|other| {
-                other.base != store.base && state.spans[usize::from(other.base)].base == stored
-            }) {
-                return None;
-            }
-            // A typed array's buffer may be another view's: only its own view reads it.
-            if let Some((_, bytes)) = state.spans[usize::from(store.base)].typed {
-                let shared = |span: &Span| {
-                    span.base != stored
-                        && span.typed.is_some_and(|(_, other)| overlaps(bytes, other))
-                };
-                if state.spans[..shape.bases.len()].iter().any(shared) {
-                    return None;
-                }
-            }
-            let step = state.steps[usize::from(store.index)];
-            for &(node, order) in &shape.loads {
-                let NodeOp::Load { base, index } = shape.nodes[usize::from(node)].op else {
-                    continue;
-                };
-                if state.spans[usize::from(base)].base != stored {
-                    continue;
-                }
-                if state.steps[usize::from(index)] != step {
-                    return None;
-                }
-                let distance =
-                    state.firsts[usize::from(index)] - state.firsts[usize::from(store.index)];
-                chunk = chunk.min(hazard(distance, step, order < store.order)?);
-            }
-        }
-        Some(chunk)
     }
 
     /// One chunk of `len` iterations from iteration `done`; `false` where it committed nothing.
@@ -350,9 +174,8 @@ impl LoopKernel {
         }
     }
 
-    /// Node `id`'s operator over the columns and scalars it reads. A recurrence it reads is
-    /// a column `depth` iterations late (`lagged`): before that, the values at entry of the
-    /// recurrences it was copied through.
+    /// Node `id`'s operator over the columns and scalars it reads. A lagged recurrence before
+    /// its lag reads the values at entry (`lagged`).
     fn operator_column(&self, state: &State, scratch: &mut [f64], id: usize, len: usize) {
         let node = self.shape.nodes[id];
         let base = scratch.as_mut_ptr();
@@ -372,30 +195,33 @@ impl LoopKernel {
             },
             Arg::Affine(_) => unreachable!("a column operation reads no affine value"),
         };
-        let depth = |arg: Arg| {
-            if let Arg::Phi(p) = arg {
-                self.lagged(p).1
-            } else {
-                0
-            }
-        };
-        let head = depth(node.a).max(depth(node.b)).min(len);
+        let head = self
+            .lagged_depth(node.a)
+            .max(self.lagged_depth(node.b))
+            .min(len);
         // SAFETY: as above.
         let out = unsafe { std::slice::from_raw_parts_mut(base.add(id * CHUNK), len) };
-        for k in 0..head {
+        let mut operate_range = |from: usize, to: usize| {
             operate(
                 node.op,
-                &mut out[k..k + 1],
-                column(node.a, k, k + 1),
-                column(node.b, k, k + 1),
-            );
+                &mut out[from..to],
+                column(node.a, from, to),
+                column(node.b, from, to),
+            )
+        };
+        for k in 0..head {
+            operate_range(k, k + 1);
         }
-        operate(
-            node.op,
-            &mut out[head..],
-            column(node.a, head, len),
-            column(node.b, head, len),
-        );
+        operate_range(head, len);
+    }
+
+    /// How many iterations late operand `arg` reads a column: a lagged recurrence's depth, else none.
+    fn lagged_depth(&self, arg: Arg) -> usize {
+        if let Arg::Phi(p) = arg {
+            self.lagged(p).1
+        } else {
+            0
+        }
     }
 
     /// A lagged recurrence's column and how many iterations late it reads it.
@@ -440,91 +266,6 @@ impl LoopKernel {
         unsafe { quench_runtime::word_read_run(values, (first, step), out) }
     }
 
-    /// Whether every element the chunk's stores replace is present.
-    fn stores_present(&self, state: &State, done: u64, len: usize) -> bool {
-        self.shape.stores.iter().all(|store| {
-            let span = state.spans[usize::from(store.base)];
-            if span.typed.is_some() {
-                return true;
-            }
-            let first = self.index(state, store.index, done);
-            let step = state.steps[usize::from(store.index)];
-            // SAFETY: `limit` keeps every index below the span's writable length.
-            if span.double {
-                return unsafe {
-                    quench_runtime::double_stores_present(span.values.cast(), (first, step), len)
-                };
-            }
-            unsafe { quench_runtime::word_stores_present(span.values, (first, step), len) }
-        })
-    }
-
-    /// The chunk's stores, as `ArrayStorageProofs::replace` makes them.
-    fn commit(&self, state: &State, scratch: &[f64], done: u64, len: usize) {
-        for store in &self.shape.stores {
-            self.commit_store(state, scratch, store, done, len);
-        }
-    }
-
-    /// The chunk's stores to one array, as `ArrayStorageProofs::replace` makes them (`commit`).
-    fn commit_store(&self, state: &State, scratch: &[f64], store: &Store, done: u64, len: usize) {
-        let span = state.spans[usize::from(store.base)];
-        let values = span.values;
-        let first = self.index(state, store.index, done) as isize;
-        let step = state.steps[usize::from(store.index)] as isize;
-        if let Some((kind, _)) = span.typed {
-            let numbers = (0..len).map(|k| self.value(state, scratch, store.value, k, done));
-            // SAFETY: `limit` keeps every index below the span's writable length.
-            unsafe { typed::store(kind, values.cast(), first, step, numbers) };
-            return;
-        }
-        // SAFETY: `limit` keeps every index below the span's writable length.
-        if span.double {
-            unsafe {
-                quench_runtime::double_write_run(
-                    values.cast(),
-                    (first as i64, step as i64),
-                    len,
-                    |k| self.value(state, scratch, store.value, k, done),
-                )
-            };
-            return;
-        }
-        // SAFETY: as in `stores_present`; a Number needs no write barrier.
-        unsafe {
-            match store.value {
-                Arg::Col(node) if step == 1 => {
-                    let mut bits = [0u64; CHUNK];
-                    let column = &scratch[usize::from(node) * CHUNK..][..len];
-                    for (bits, &x) in bits.iter_mut().zip(column) {
-                        *bits = Value::number_unpredictable(x).to_bits();
-                    }
-                    quench_runtime::staged::elements::concrete_replace_run(
-                        values,
-                        first as usize,
-                        &bits[..len],
-                    )
-                }
-                Arg::Col(node) => {
-                    let column = scratch[usize::from(node) * CHUNK..][..len]
-                        .iter()
-                        .map(|&x| Value::number_unpredictable(x));
-                    quench_runtime::staged::elements::concrete_replace_elements(
-                        values, first, step, column,
-                    )
-                }
-                value => {
-                    let numbers = (0..len).map(|k| {
-                        Value::number_unpredictable(self.value(state, scratch, value, k, done))
-                    });
-                    quench_runtime::staged::elements::concrete_replace_elements(
-                        values, first, step, numbers,
-                    )
-                }
-            }
-        };
-    }
-
     /// The written registers' values at the chunk's last iteration.
     fn finals(&self, state: &mut State, scratch: &[f64], done: u64, len: usize) {
         let shape = &self.shape;
@@ -559,45 +300,4 @@ fn stride(step: Stride, r: Registers) -> Option<i64> {
             Some(if negative { -value } else { value })
         }
     }
-}
-
-/// Whether two byte ranges, (start, length), share a byte.
-fn overlaps((a, a_length): (usize, usize), (b, b_length): (usize, usize)) -> bool {
-    a < b + b_length && b < a + a_length
-}
-
-/// The span of an array kernel accesses: a record array's or a typed array's elements.
-fn span(vm: &mut Vm, base: Value) -> Option<Span> {
-    // A double backing first: `array_storage_span` treats it as no span, and reads one only by
-    // widening it for good.
-    if let Some((words, readable, writable)) = vm.array_double_span(base) {
-        return Some(Span {
-            base,
-            values: words.as_ptr().cast(),
-            readable,
-            writable,
-            typed: None,
-            double: true,
-        });
-    }
-    if let Some((values, readable, writable)) = vm.array_storage_span(base) {
-        return Some(Span {
-            base,
-            values: values.as_ptr(),
-            readable,
-            writable,
-            typed: None,
-            double: false,
-        });
-    }
-    let typed = vm.typed_array_span(base)?;
-    let writable = if typed.writable { typed.length } else { 0 };
-    Some(Span {
-        base,
-        values: typed.first.cast(),
-        readable: typed.length,
-        writable,
-        typed: Some((typed.kind, typed.store)),
-        double: false,
-    })
 }

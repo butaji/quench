@@ -7,8 +7,17 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 pub(crate) mod plans;
+mod step_results;
+mod window_plans;
 pub(crate) use plans::window_plan;
 use quench_runtime::vm::activation::{FrameRecord, GeneratorRecord};
+pub(crate) use step_results::{
+    delegate_in_place_in_lane, generator_returned_in_lane, suspend_generator_in_lane,
+};
+pub use window_plans::WindowPlanOps1;
+pub(crate) use window_plans::{
+    WindowLocals, cached_window_plan, record_window_plan, store_window_plan,
+};
 
 #[quench_macros::ext(ActivationOps4)]
 impl Activation {
@@ -197,162 +206,9 @@ pub(crate) fn start_called_generator(
     }
 }
 
-/// How a resumed generator's window carries its locals (`FrameRecord::open_environment_window`):
-/// its function's captured-slot mask and, for a frame that made its environment, the slot storage
-/// of that environment.
-#[derive(Clone, Copy)]
-pub(crate) struct WindowLocals {
-    captured: u64,
-    own_slots: Option<*const quench_runtime::tier_surface::EnvironmentSlots>,
-}
-
-/// The collection epoch (the capture's remembered environment), program-store epoch (its
-/// view) and environment, made or not, a `WindowPlan` holds under.
-type PlanKey = (u64, u64, Value, bool);
-
 pub(crate) use quench_runtime::vm::engine_types::WindowPlan;
 
-const _: () = assert!(size_of::<Option<WindowPlan>>() <= 72);
-
-#[quench_macros::ext(WindowPlanOps1)]
-impl WindowPlan {
-    fn new(
-        key: PlanKey,
-        view: *const LaneView,
-        parent: Value,
-        locals: Option<WindowLocals>,
-        capture: *const usize,
-        environment: bool,
-    ) -> Self {
-        let (collection_epoch, context_epoch, key_env, key_captured) = key;
-        let WindowLocals {
-            captured: locals_captured,
-            own_slots,
-        } = locals.unwrap_or(WindowLocals {
-            captured: 0,
-            own_slots: None,
-        });
-        Self {
-            collection_epoch,
-            context_epoch,
-            key_env,
-            view,
-            parent,
-            capture,
-            locals_captured,
-            own_slots: own_slots.unwrap_or(std::ptr::null()),
-            key_captured,
-            has_locals: locals.is_some(),
-            has_own_slots: own_slots.is_some(),
-            environment,
-        }
-    }
-
-    /// Whether it was derived under `key`.
-    #[inline(always)]
-    fn holds(&self, key: PlanKey) -> bool {
-        (
-            self.collection_epoch,
-            self.context_epoch,
-            self.key_env,
-            self.key_captured,
-        ) == key
-    }
-
-    /// How the window carries its locals, where it carries an environment.
-    #[inline(always)]
-    pub(crate) fn locals(&self) -> Option<WindowLocals> {
-        self.has_locals.then_some(WindowLocals {
-            captured: self.locals_captured,
-            own_slots: self.has_own_slots.then_some(self.own_slots),
-        })
-    }
-}
-
-/// `window_plan` of a suspended `frame`, of the active program: its record's own while it
-/// holds, else the last one derived for its function under the same environment
-/// (`LaneStack::last_window_plan`), else laid out as its function's plan says
-/// (`Vm::window_layout`). Whether the record needs it stored (`store_window_plan`): only a
-/// plan it does not hold already.
-#[inline(always)]
-pub(crate) fn cached_window_plan(
-    vm: &mut Vm,
-    code: &ResidualProgram,
-    frame: &FrameRecord,
-) -> Option<(WindowPlan, bool)> {
-    let key = (
-        vm.heap_reads().collection_epoch(),
-        vm.programs.context_epoch(),
-        frame.env,
-        frame.captured,
-    );
-    if let Some(plan) = frame.window_plan.filter(|plan| plan.holds(key)) {
-        return Some((plan, false));
-    }
-    shared_window_plan(vm, code, frame, key).map(|plan| (plan, true))
-}
-
-/// The plan a windowed resume of `frame` runs under, kept on its record: the record's own while
-/// its key holds, else the one `cached_window_plan` finds or derives, stored there first, so a
-/// resume reads the fields it needs in place and copies no plan. `None`, before any effect, where
-/// the function has no view or environment layout.
-///
-/// # Safety
-/// The owner keeps `frame` boxed, and nothing else accesses it, while the reference lives.
-#[inline(always)]
-pub(crate) unsafe fn record_window_plan<'a>(
-    vm: &mut Vm,
-    code: &ResidualProgram,
-    frame: *mut FrameRecord,
-) -> Option<&'a WindowPlan> {
-    // SAFETY: as the caller guarantees.
-    let record = unsafe { &mut *frame };
-    let key = (
-        vm.heap_reads().collection_epoch(),
-        vm.programs.context_epoch(),
-        record.env,
-        record.captured,
-    );
-    if !matches!(&record.window_plan, Some(plan) if plan.holds(key)) {
-        record.window_plan = Some(shared_window_plan(vm, code, record, key)?);
-    }
-    record.window_plan.as_ref()
-}
-
 pub(crate) use quench_runtime::vm::engine_types::SHARED_PLANS;
-
-/// `cached_window_plan` of a frame whose record holds no plan under `key`.
-#[inline(never)]
-fn shared_window_plan(
-    vm: &mut Vm,
-    code: &ResidualProgram,
-    frame: &FrameRecord,
-    key: PlanKey,
-) -> Option<WindowPlan> {
-    let shared = (vm.active_program, frame.function);
-    let slot = frame.function as usize % SHARED_PLANS;
-    if frame.program == vm.active_program
-        && let Some((.., plan)) = vm.lane_stack.last_window_plan[slot]
-            .filter(|(program, function, plan)| (*program, *function) == shared && plan.holds(key))
-    {
-        return Some(plan);
-    }
-    let environment = vm.window_layout(frame, code)?;
-    let plan = window_plan(vm, code, frame, environment)?;
-    if !frame.captured {
-        vm.lane_stack.last_window_plan[slot] = Some((shared.0, shared.1, plan));
-    }
-    Some(plan)
-}
-
-/// Keeps `plan` on the record of `frame` when `cached_window_plan` derived it anew.
-#[inline(always)]
-pub(crate) fn store_window_plan(frame: *mut FrameRecord, (plan, fresh): (WindowPlan, bool)) {
-    if fresh {
-        // SAFETY: the owner keeps the frame boxed for the run.
-        unsafe { (*frame).window_plan = Some(plan) };
-    }
-}
 
 /// The activation of `generator`, a suspended generator the lane admits
 /// (`Vm::window_layout`) that `method` steps (`steps_as_generator`), made over its
@@ -384,67 +240,76 @@ pub(crate) fn resume_generator_in_lane(
     )?;
     // SAFETY: the record keeps the frame boxed, and the reference ends with the statement.
     let plan = *unsafe { record_window_plan(vm, code, frame) }?;
-    let (view, parent, locals, capture, environment) = (
-        plan.view,
-        plan.parent,
-        plan.locals(),
-        plan.capture,
-        plan.environment,
-    );
     vm.resume_generator_window((generator, record), suspended, method, sent, depth);
-    if let Some(locals) = locals {
+    Some(enter_generator_window(
+        cx,
+        vm,
+        (r, ip, depth),
+        (generator, completion, payload),
+        plan,
+        frame,
+    ))
+}
+
+/// The window of the suspended `frame` that `plan` lays out, entered as the lane's activation at
+/// `depth` (`push_generator_window`): its locals open first, and the frame resumes at its pc.
+#[inline]
+fn enter_generator_window(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    (r, ip, depth): (Registers, Ip, usize),
+    (generator, completion, payload): (Value, Completion, super::lane_frames::SidePayload),
+    plan: WindowPlan,
+    frame: *mut FrameRecord,
+) -> (Registers, Ip) {
+    if let Some(locals) = plan.locals() {
         open_window_locals(vm, frame, locals);
     }
+    // SAFETY: the record keeps the frame boxed, and the reference ends with the statement.
+    let entry = generator_entry(plan, unsafe { &*frame });
     // SAFETY: the record keeps the frame, and so its registers, until the activation ends; the
     // window, laid out above, moves the registers no more.
-    let (window, size) = unsafe {
-        (
-            (&mut (*frame).registers).as_mut_ptr(),
-            (&(*frame).registers).len(),
-        )
-    };
-    let (this, pc, function, program) = unsafe {
-        (
-            (*frame).this(),
-            (*frame).pc,
-            (*frame).function,
-            (*frame).program,
-        )
-    };
+    let (window, pc) = unsafe { ((&mut (*frame).registers).as_mut_ptr(), (*frame).pc) };
     push_generator_window(
         cx,
         vm,
         (r, ip, depth),
         GeneratorWindow {
-            this: this.to_bits(),
+            this: entry.this.to_bits(),
             window: window.addr(),
-            function,
+            function: entry.function,
             generator,
             completion,
-            environment,
+            environment: plan.environment,
             record: frame,
         },
         payload,
     );
-    let entry = PreparedEntry {
-        view,
-        env: parent,
-        capture,
-        this,
+    // SAFETY: the window holds the suspended registers, which nothing else writes while it runs,
+    // and `pc` is where the frame resumes in its function's view.
+    let start = unsafe { enter_suspended_in_lane(cx, &entry, window, pc) };
+    (Registers(window), start)
+}
+
+/// The entry of `plan`'s window over the suspended `frame`: its receiver, registers, function and
+/// program, as the frame holds them.
+#[inline]
+fn generator_entry(plan: WindowPlan, frame: &FrameRecord) -> PreparedEntry {
+    let size = frame.registers.len();
+    PreparedEntry {
+        view: plan.view,
+        env: plan.parent,
+        capture: plan.capture,
+        this: frame.this(),
         registers: size,
         passed: 0,
         argc: 0,
         keeps: false,
         size,
-        program,
-        function,
-    };
-    // SAFETY: the window holds the suspended registers, which nothing else writes while it runs,
-    // and `pc` is where the frame resumes in its function's view.
-    let start = unsafe { enter_suspended_in_lane(cx, &entry, window, pc) };
-    Some((Registers(window), start))
+        program: frame.program,
+        function: frame.function,
+    }
 }
-
 /// `generator`'s record and its suspended frame, with the register that takes the value the
 /// resume sends, when the frame resumes in this realm and program. The record found is the one
 /// `Vm::generator_record_mut` keeps for the next lookups (`LaneStack::last_generator`).
@@ -551,124 +416,4 @@ fn generator_activation(
     activation.this = window.this;
     activation.window = window.window;
     activation
-}
-
-/// `yield` (or the pass-on of a `yield*`) of the running generator activation: its frame, resuming
-/// at `pc`, suspends into its record, where the value the generator receives next goes to
-/// `destination`, and the activation pops. The caller resumes with the step's result: the
-/// iterator result of a yield of `value`, or `passed_on`, a delegate's own result object.
-#[inline(never)]
-pub(crate) fn suspend_generator_in_lane(
-    cx: *mut LaneContext,
-    pc: usize,
-    destination: quench_runtime::bytecode::Register,
-    value: Value,
-    passed_on: Option<Value>,
-) -> Resumed {
-    let vm = unsafe { vm(cx) };
-    let depth = vm.lane_stack.activation_count() - 1;
-    // Read where it is (no spill): a generator's frame is a heap-window record. It is read once,
-    // as it pops, after its frame took back what it held.
-    let running = vm
-        .lane_stack
-        .top_frame()
-        .and_then(|frame| frame.script())
-        .expect("a generator runs as a script activation");
-    vm.suspend_generator_window(
-        (running.callee, running.record),
-        pc,
-        destination,
-        value,
-        depth,
-    );
-    let frame = vm
-        .lane_stack
-        .pop_activation()
-        .expect("a running generator's activation");
-    let (memory, _) = restore_caller_in_lane(cx, &frame);
-    resume_generated_in_lane(vm, &frame, memory, (value, false), passed_on)
-}
-
-/// The return of the generator activation (`frame`, its return words), popped with its caller
-/// restored (`memory`), with `value`: the generator completes, and its caller resumes with the
-/// step's final result.
-pub(crate) fn generator_returned_in_lane(
-    cx: *mut LaneContext,
-    frame: &ActivationView,
-    memory: MemoryView,
-    value: Value,
-) -> Resumed {
-    let vm = unsafe { vm(cx) };
-    vm.finish_generator_window(frame.callee());
-    resume_generated_in_lane(vm, frame, memory, (value, true), None)
-}
-
-/// The caller of a generator `frame` it left (`suspend_generator_in_lane`,
-/// `generator_returned_in_lane`) resumes with the step's `value` and `done`, or the delegate's own
-/// result `passed_on`: a for-of step's reads take them in their registers and the caller goes
-/// on past them (`Completion::StepReads`), as `iterator_step_reads_miss` makes an array's step;
-/// any other caller takes the step's result object after its call, in the call's register, or,
-/// for a delegate's step, at the `yield*` itself in its state register.
-fn resume_generated_in_lane(
-    vm: &mut Vm,
-    frame: &ActivationView,
-    memory: MemoryView,
-    (value, done): (Value, bool),
-    passed_on: Option<Value>,
-) -> Resumed {
-    let completion = frame.completion();
-    let (call, caller) = (frame.call(), frame.caller_registers());
-    if let (Some(Completion::StepReads(form)), None) = (completion, passed_on) {
-        // SAFETY: the step's records follow its call in the caller's live view (`for_of_step_in_lane`).
-        let (done_read, value_read) =
-            unsafe { (&*call.add(FOR_OF_DONE_READ), &*call.add(form.value_read())) };
-        caller.set(done_read.a, if done { Value::TRUE } else { Value::FALSE });
-        if done {
-            return resume_at_in_lane(frame, memory, unsafe { call.add(form.exit()) }, None);
-        }
-        caller.set(value_read.a, value);
-        return resume_at_in_lane(frame, memory, unsafe { call.add(form.records()) }, None);
-    }
-    let result = passed_on.unwrap_or_else(|| {
-        vm.generator_step_result(
-            value,
-            done,
-            completion.is_some_and(Completion::reuses_result),
-        )
-    });
-    // The result may be a fresh allocation, which the caller's safepoints collect after.
-    note_allocation(vm);
-    if completion == Some(Completion::Delegates) {
-        // SAFETY: the `yield*` record belongs to the caller's live view.
-        let (state, _) = ImmediateLayout::register_pair(unsafe { (*call).imm() });
-        return resume_at_in_lane(frame, memory, call, Some((state, result)));
-    }
-    resume_after_call_in_lane(frame, memory, result)
-}
-
-/// The `next` step of the delegate `delegate` by `method` with `input`, a `yield*` at `ip` of
-/// the running generator activation with registers `r` makes in place (the lane frame's answer to
-/// `CallFrame::delegation_in_place`): a delegate generator resumes as an activation whose fresh
-/// result waits in the record's state register for this record, run again
-/// (`Completion::Delegates`, `resume_generated_in_lane`). `None`, before any effect, where the
-/// delegate is no generator `method` steps, or the lane has no room or view for it.
-pub(crate) fn delegate_in_place_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    (delegate, method, input): (Value, Value, Value),
-) -> Option<Resumed> {
-    if !unsafe { vm(cx) }.steps_as_generator(delegate, method) {
-        return None;
-    }
-    let (registers, start) = resume_generator_in_lane(
-        cx,
-        r,
-        ip,
-        delegate,
-        method,
-        input,
-        (Completion::Delegates, super::lane_frames::SidePayload::None),
-    )?;
-    Some(Resumed::At(registers, start, Carried::script(cx)))
 }

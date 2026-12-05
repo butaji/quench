@@ -16,13 +16,7 @@ impl Vm {
         }
         let site = self.lane_native?;
         let cx: *mut LaneContext = site.cx.cast();
-        if site.frames != self.frames.len()
-            || context_in_lane() != cx
-            || self.lane_stack.activation_count() != 0
-            || self.with_scope_entered
-            // SAFETY: the lane's context lives while its native runs.
-            || !self.lane_stack.admits_program(unsafe { (*cx).program })
-        {
+        if !self.prepared_site_admitted(site, cx) {
             return None;
         }
         let stack = quench_runtime::stack::StackGuard::enter().ok()?;
@@ -101,6 +95,17 @@ impl Vm {
             self.set_active_program(program);
         }
         Some(outcome)
+    }
+
+    /// Whether a native's lane site still admits a prepared loop: the frame depth it saw, its context being the
+    /// lane's, no activation or scope of the lane open, and the context's program admitted by the lane.
+    fn prepared_site_admitted(&self, site: LaneNativeCall, cx: *mut LaneContext) -> bool {
+        site.frames == self.frames.len()
+            && context_in_lane() == cx
+            && self.lane_stack.activation_count() == 0
+            && !self.with_scope_entered
+            // SAFETY: the lane's context lives while its native runs.
+            && self.lane_stack.admits_program(unsafe { (*cx).program })
     }
 
     /// Points the lane's pending and executing state at a prepared callback's run and starts its activation.
@@ -211,16 +216,7 @@ impl Vm {
         let raised = self.lane_completion.take_raised();
         // SAFETY: as `native_callback_in_lane`'s; the copy holds no drop glue.
         unsafe { restore_context_in_lane(cx, std::ptr::read(&prepared.caller)) };
-        // SAFETY: the lane's program outlives its run.
-        let code = unsafe { &*prepared.caller.code };
-        // The program the run left in: a frame call the lane made into another program
-        // switched it (`push_frame_call_in_lane`), and the general loop resumes there.
-        let executing = quench_runtime::vm::dispatch_frame::ExecutingProgram {
-            id: std::mem::replace(&mut prepared.executing.id, program),
-            retained: prepared.executing.retained.take(),
-        };
-        let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
-        let result = self.run_frames_after_lane_exit(code, frame, &mut prepared.pending, exited);
+        let result = self.run_exited_callback(prepared, program, frame, raised);
         debug_assert_eq!(
             self.frames.len(),
             site.frames + 1,
@@ -229,6 +225,26 @@ impl Vm {
         prepared.pending.clear();
         self.complete_user_frame(result, false)
             .and_then(FrameOutcome::into_value)
+    }
+
+    /// Runs the loop on from a prepared callback's exit in its materialized `frame`, under the program the
+    /// run left in: a frame call the lane made into another program switched it (`push_frame_call_in_lane`),
+    /// and the general loop resumes there.
+    fn run_exited_callback(
+        &mut self,
+        prepared: &mut PreparedLaneCallback,
+        program: ProgramId,
+        frame: usize,
+        raised: Option<JsError>,
+    ) -> Result<FrameOutcome, JsError> {
+        // SAFETY: the lane's program outlives its run.
+        let code = unsafe { &*prepared.caller.code };
+        let executing = quench_runtime::vm::dispatch_frame::ExecutingProgram {
+            id: std::mem::replace(&mut prepared.executing.id, program),
+            retained: prepared.executing.retained.take(),
+        };
+        let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
+        self.run_frames_after_lane_exit(code, frame, &mut prepared.pending, exited)
     }
 }
 

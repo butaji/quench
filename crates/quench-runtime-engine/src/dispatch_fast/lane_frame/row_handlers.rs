@@ -1,0 +1,217 @@
+//! The row handlers of each by-name, scoped, closure and register form, and the row tests over them.
+
+use super::*;
+
+/// The hand handler of checked local access `op` (`row_miss`), which the lane takes for a record
+/// whose slot its frame's locals do not hold (an environment's, a mapped `arguments`' or a self
+/// binding's), as the row would only leave there.
+pub(crate) fn checked_local_hand(op: Op) -> Handler {
+    row_miss::<FLAG_UNREAD>(op)
+}
+
+/// Where opcode `op`'s row leaves when its words do not decide it: the VM's general step, or for
+/// a capture read the lane's walk, which requickens the record to the root binding it finds
+/// (`load_capture_walk_miss`), for a store the first-run resolution of a global name
+/// (`store_name_first_miss`).
+pub(crate) const fn row_miss<const FLAG: u8>(op: Op) -> Handler {
+    // A numeric local target's result is the general step's to complete (`Vm::run_row_completed`).
+    if local_result_site(op as u16, FLAG) {
+        return general_step_in_lane;
+    }
+    // A `Binary` the row leaves tries the lane's pure operation before the general step.
+    if quench_runtime::staged::computes_binary(op)
+        && matches!(
+            quench_runtime::staged::miss(op),
+            quench_runtime::staged::Miss::General
+        )
+    {
+        return super::super::binary_miss_in_lane;
+    }
+    match quench_runtime::staged::miss(op) {
+        quench_runtime::staged::Miss::WalkScopes => super::super::load_capture_walk_miss,
+        quench_runtime::staged::Miss::StoreNameFirst => match FLAG {
+            // A window's store the scope does not take leaves to the general step.
+            FLAG_SCOPE => super::super::exit_lane as Handler,
+            _ => super::super::store_name_first_miss as Handler,
+        },
+        quench_runtime::staged::Miss::NameLoad(load) => name_load_miss::<FLAG>(load),
+        quench_runtime::staged::Miss::General | quench_runtime::staged::Miss::CompareChain => {
+            general_step_in_lane
+        }
+    }
+}
+
+/// The row handler of by-name load `load` for a record in binding state `FLAG` (`generated_row`'s
+/// instantiation over the load's opcode, with an accumulator-free record, since a load answers
+/// no accumulator).
+pub(crate) const fn name_row<const FLAG: u8>(load: quench_runtime::staged::NameLoad) -> Handler {
+    match load {
+        quench_runtime::staged::NameLoad::Read => {
+            generated_row!(quench_runtime::staged::LOAD_NAME_ROW, ACC_NONE, FLAG) as Handler
+        }
+        quench_runtime::staged::NameLoad::Call => {
+            generated_row!(quench_runtime::staged::LOAD_NAME_CALL_ROW, ACC_NONE, FLAG) as Handler
+        }
+        quench_runtime::staged::NameLoad::Typeof => {
+            generated_row!(quench_runtime::staged::LOAD_NAME_TYPEOF_ROW, ACC_NONE, FLAG) as Handler
+        }
+    }
+}
+
+/// Where a by-name load's row leaves when its binding does not answer it: the first run (and a
+/// native's, which is resolved again) resolves the name (`load_name_resolve_miss`); a global's
+/// read takes its refresh (`global_name_refresh_miss`); an undefined or intrinsic read takes
+/// the general path, which the lane exits to.
+pub(super) const fn name_load_miss<const FLAG: u8>(load: quench_runtime::staged::NameLoad) -> Handler {
+    match load {
+        quench_runtime::staged::NameLoad::Read => name_miss_kind::<FLAG, { super::super::LOAD_NAME }>(),
+        quench_runtime::staged::NameLoad::Call => {
+            name_miss_kind::<FLAG, { super::super::LOAD_NAME_CALL }>()
+        }
+        quench_runtime::staged::NameLoad::Typeof => {
+            name_miss_kind::<FLAG, { super::super::LOAD_NAME_TYPEOF }>()
+        }
+    }
+}
+
+/// `name_load_miss` for the by-name load of kind `KIND`.
+pub(super) const fn name_miss_kind<const FLAG: u8, const KIND: u8>() -> Handler {
+    match FLAG {
+        FLAG_NAME_GLOBAL | FLAG_NAME_LEXICAL => {
+            super::super::global_name_refresh_miss::<KIND, false> as Handler
+        }
+        FLAG_NAME_GLOBAL_SCOPED => super::super::global_name_refresh_miss::<KIND, true> as Handler,
+        FLAG_NAME_UNDEFINED | FLAG_NAME_INTRINSIC | FLAG_SCOPE => super::super::exit_lane as Handler,
+        FLAG_PROBE => super::super::probe_handler::<KIND>(),
+        _ => super::super::load_name_resolve_miss::<KIND> as Handler,
+    }
+}
+
+/// The row handler of a window's by-name store (`GLOBAL_WRITE_ROW` at `FLAG_SCOPE`): the scope's store first.
+pub(crate) const fn scoped_store_row() -> Handler {
+    generated_row!(
+        quench_runtime::staged::GLOBAL_WRITE_ROW,
+        ACC_NONE,
+        FLAG_SCOPE
+    ) as Handler
+}
+
+/// The row handler of a window's environment-local store (`STORE_ENV_LOCAL_ROW`) at `FLAG`.
+pub(crate) const fn scoped_local_row<const FLAG: u8>() -> Handler {
+    generated_row!(quench_runtime::staged::STORE_ENV_LOCAL_ROW, ACC_NONE, FLAG) as Handler
+}
+
+/// The row handler of a closure (`MAKE_CLOSURE_ROW`) in a window, at `FLAG`.
+pub(crate) const fn closure_row<const FLAG: u8>() -> Handler {
+    generated_row!(quench_runtime::staged::MAKE_CLOSURE_ROW, ACC_NONE, FLAG) as Handler
+}
+
+/// Opcode `OP`'s row handler for a record of which the view proved its row's fact (`FLAG_SET`),
+/// where `handler` is the plain row (`FLAG_UNREAD`, no accumulator field): a capture access at
+/// depth 0 then reads its slot without testing the depth.
+pub(crate) fn row_near<const OP: u16>(handler: *const ()) -> Option<Handler> {
+    (handler == generated_row!(OP, ACC_NONE, FLAG_UNREAD) as Handler as *const ())
+        .then_some(generated_row!(OP, ACC_NONE, FLAG_SET) as Handler)
+}
+
+/// Whether both operand fields of record `i` are registers (their tags are the register tag, 0).
+#[inline(always)]
+pub(crate) fn register_operands(i: &LaneInstruction) -> bool {
+    (i.b | i.c) >> 14 == 0
+}
+
+/// Opcode `OP`'s row at `FLAG_REGISTERS` for `handler`, its plain row (`FLAG_UNREAD`) at any accumulator field.
+pub(crate) fn registers_row<const OP: u16>(handler: *const ()) -> Option<Handler> {
+    row_at_flag::<OP, FLAG_REGISTERS>(handler)
+}
+
+/// Whether `handler` is opcode `OP`'s generated row handler (`generated_row`), at any accumulator field:
+/// the passes that fuse a record by its handler find the row whichever field the view carried.
+pub(crate) fn is_row<const OP: u16>(handler: *const ()) -> bool {
+    is_row_flagged::<OP, FLAG_UNREAD>(handler)
+        || is_row_flagged::<OP, FLAG_CLEAR>(handler)
+        || is_row_flagged::<OP, FLAG_SET>(handler)
+}
+
+/// `is_row` at one `FLAG`.
+pub(super) fn is_row_flagged<const OP: u16, const FLAG: u8>(handler: *const ()) -> bool {
+    let rows: [Handler; ACC_POSITIONS] = [
+        generated_row!(OP, ACC_NONE, FLAG),
+        generated_row!(OP, ACC_A, FLAG),
+        generated_row!(OP, ACC_B, FLAG),
+        generated_row!(OP, ACC_C, FLAG),
+        generated_row!(OP, ACC_PAIR, FLAG),
+    ];
+    rows.iter().any(|row| *row as *const () == handler)
+}
+
+/// The row of a local read of a keeping activation's `arguments` binding (`handler`, a local read row at its unread
+/// flag, any accumulator) at the kept flag: `FLAG_KEPT_OBJECT` where the binding makes an object (`object`), else
+/// `FLAG_KEPT_MARKER`. `None` where `handler` is no local read row. Subsumes the forwarded and kept-object loads
+/// (`lane_load_forwarded_arguments`, `lane_load_kept_arguments_object`) of the lane's hand handlers.
+pub(crate) fn kept_row(handler: *const (), object: bool) -> Option<Handler> {
+    kept_row_of::<{ quench_runtime::staged::LOCAL_LOAD_ROW }>(handler, object).or_else(|| {
+        kept_row_of::<{ quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW }>(handler, object)
+    })
+}
+
+/// `kept_row` for opcode `OP`'s rows.
+pub(super) fn kept_row_of<const OP: u16>(handler: *const (), object: bool) -> Option<Handler> {
+    if object {
+        row_at_flag::<OP, FLAG_KEPT_OBJECT>(handler)
+    } else {
+        row_at_flag::<OP, FLAG_KEPT_MARKER>(handler)
+    }
+}
+
+/// Opcode `OP`'s row at `FLAG` for the accumulator field its unread row (`handler`) carries: the
+/// kept rows (`kept_row_of`) and the registers rows (`registers_row`).
+pub(super) fn row_at_flag<const OP: u16, const FLAG: u8>(handler: *const ()) -> Option<Handler> {
+    let unread: [Handler; ACC_POSITIONS] = [
+        generated_row!(OP, ACC_NONE, FLAG_UNREAD),
+        generated_row!(OP, ACC_A, FLAG_UNREAD),
+        generated_row!(OP, ACC_B, FLAG_UNREAD),
+        generated_row!(OP, ACC_C, FLAG_UNREAD),
+        generated_row!(OP, ACC_PAIR, FLAG_UNREAD),
+    ];
+    let kept: [Handler; ACC_POSITIONS] = [
+        generated_row!(OP, ACC_NONE, FLAG),
+        generated_row!(OP, ACC_A, FLAG),
+        generated_row!(OP, ACC_B, FLAG),
+        generated_row!(OP, ACC_C, FLAG),
+        generated_row!(OP, ACC_PAIR, FLAG),
+    ];
+    unread
+        .iter()
+        .position(|row| *row as *const () == handler)
+        .map(|position| kept[position])
+}
+/// Whether `handler` is opcode `OP`'s plain row in any direction: its value row with no
+/// accumulator field, or its jump row.
+pub(crate) fn plain_row<const OP: u16>(handler: *const ()) -> bool {
+    if const { jumps_by_row(LaneFields::<OP>::OPCODE) } {
+        return handler == jump_row::<OP>(false) as *const ()
+            || handler == jump_row::<OP>(true) as *const ();
+    }
+    is_row_flagged_plain::<OP>(handler)
+}
+
+/// Whether `handler` is opcode `OP`'s row with no accumulator field at any flag.
+pub(super) fn is_row_flagged_plain<const OP: u16>(handler: *const ()) -> bool {
+    [
+        generated_row!(OP, ACC_NONE, FLAG_UNREAD) as Handler,
+        generated_row!(OP, ACC_NONE, FLAG_CLEAR),
+        generated_row!(OP, ACC_NONE, FLAG_SET),
+    ]
+    .iter()
+    .any(|row| *row as *const () == handler)
+}
+
+/// Whether `handler` is opcode `OP`'s backward jump row.
+pub(super) fn jump_row_backward<const OP: u16>(handler: *const ()) -> bool {
+    if const { jumps_by_row(LaneFields::<OP>::OPCODE) } {
+        handler == jump_row::<OP>(true) as *const ()
+    } else {
+        false
+    }
+}

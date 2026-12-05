@@ -351,6 +351,9 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::this_binding::ThisBindingOps1 as _;
     pub use crate::dispatch_fast::vector_region::VectorRegionOps1 as _;
     pub use crate::dispatch_fast::window_owner::DispatchFastWindowOwnerVm as _;
+    pub use crate::dispatch_fast::DispatchFastCallTargets as _;
+    pub use crate::dispatch_fast::DispatchFastScriptCalls as _;
+    pub use crate::dispatch_fast::DispatchFastStackAccess as _;
     pub use crate::dispatch_fast::with_scopes::DispatchFastWithScopesVm as _;
     pub use crate::dispatch_fast::with_scopes::LaneStackOps7 as _;
     pub use crate::lifted::AheadImagesLifted160 as _;

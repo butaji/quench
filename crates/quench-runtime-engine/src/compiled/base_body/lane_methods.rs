@@ -75,7 +75,7 @@ fn base_lane_method(
         framed: true,
         caller_registers: registers,
         frame_reach: body.scratch,
-        amortizes: base_amortizes(tiers, &body, &direct),
+        amortizes,
         direct,
         proven_calls: false,
         closed,

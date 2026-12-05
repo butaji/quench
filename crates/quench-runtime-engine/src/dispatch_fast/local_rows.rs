@@ -10,14 +10,7 @@ use super::*;
 pub(super) fn binding_step_in_lane(decoded: &[WideInstruction], pc: usize) -> bool {
     let result = decoded[pc].result_register();
     let record = |offset: usize| decoded.get(pc + offset).copied();
-    let reads_result = |offset: usize| {
-        record(offset).is_some_and(|read| {
-            quench_runtime::staged::reads_named_field(read.op())
-                && read.result_flags() == 0
-                && read.b() == result
-        })
-    };
-    let (Some(done), Some(flag), Some(test), Some(value)) = (
+    let (Some(done_read), Some(flag), Some(test), Some(value)) = (
         record(BINDING_DONE_READ),
         record(BINDING_DONE_MOVE),
         record(BINDING_DONE_TEST),
@@ -25,20 +18,38 @@ pub(super) fn binding_step_in_lane(decoded: &[WideInstruction], pc: usize) -> bo
     ) else {
         return false;
     };
-    let done = done.result_register();
-    reads_result(BINDING_DONE_READ)
-        && reads_result(BINDING_VALUE_READ)
-        && quench_runtime::staged::copies_register(flag.op())
+    let done = done_read.result_register();
+    reads_result(done_read, result)
+        && reads_result(value, result)
+        && moves_done_flag(flag, done, result)
+        && tests_done_flag(test, done, pc)
+        && value.result_register() != done
+        && value.result_register() != flag.a()
+        && pc + BINDING_VALUE_READ + 1 < decoded.len()
+}
+
+/// Whether `read` is a plain read of the named field of the result register `result` (`reads_named_field`),
+/// stored to another register.
+fn reads_result(read: WideInstruction, result: u16) -> bool {
+    quench_runtime::staged::reads_named_field(read.op())
+        && read.result_flags() == 0
+        && read.b() == result
+}
+
+/// Whether `flag` moves the `done` register to a register that is neither `done` nor `result`.
+fn moves_done_flag(flag: WideInstruction, done: u16, result: u16) -> bool {
+    quench_runtime::staged::copies_register(flag.op())
         && flag.result_flags() == 0
         && flag.b() == done
         && flag.a() != done
         && flag.a() != result
-        && quench_runtime::staged::truth_jump(test.op()) == Some(true)
+}
+
+/// Whether `test` jumps when the `done` register is true, past the step's value read (`BINDING_VALUE_READ`).
+fn tests_done_flag(test: WideInstruction, done: u16, pc: usize) -> bool {
+    quench_runtime::staged::truth_jump(test.op()) == Some(true)
         && test.a() == done
         && test.jump_target() as usize > pc + BINDING_VALUE_READ
-        && value.result_register() != done
-        && value.result_register() != flag.a()
-        && pc + BINDING_VALUE_READ + 1 < decoded.len()
 }
 
 /// The row of a `Binary` or `NumericAdd` record whose only result flag is a numeric local target

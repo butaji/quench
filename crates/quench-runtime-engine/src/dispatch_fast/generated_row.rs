@@ -1,5 +1,6 @@
 // The body of `generated_row`, included once per shard module (`lane_frame::generated_rows_*`,
 // `generated_row_handler`): each module is its own codegen unit.
+include!("generated_row_store_miss.rs");
 view_handler! {
     /// The lane handler of every opcode `admits_row` admits, generated from its staged row
     /// rather than written: the record decodes by the row family's one decoder
@@ -33,7 +34,6 @@ view_handler! {
         let store = const { LaneFields::<OP, FLAG>::OPCODE.field_store().is_some() };
         let this_store = const { matches!(LaneFields::<OP, FLAG>::OPCODE.field_store(),
             Some(quench_runtime::bytecode::FieldStore { receiver: quench_runtime::bytecode::StoreReceiver::This, .. })) };
-        include!("generated_row_store_miss.rs");
         if property && !store {
             // A returning site's result carries its return; no other read's carries a flag: a record with
             // other flags holds the general step from its edge on (`derive_lane_view`, `requicken`).
@@ -157,7 +157,7 @@ view_handler! {
             let records = unsafe { vm(script) }.heap_reads().live_object_records() as u64;
             // A method cache that may name the atom must see the store (`store_admitted`); an add
             // leaves that to the VM's adds, which admit it themselves.
-            if const { FLAG != crate::dispatch_fast::ADD_SITE } && unsafe { vm(script) }.method_caches_may_name(i.imm()) { store_miss!() }
+            if const { FLAG != crate::dispatch_fast::ADD_SITE } && unsafe { vm(script) }.method_caches_may_name(i.imm()) { store_miss!(OP, FLAG, r, ip, view, this_store) }
             // `this` as the VM's own-field hit resolves it (`fixed_this_in_lane`), so a fixed one stores;
             // a plain own-field store row keeps the record's `this` and no call on its path.
             if this_store {
@@ -417,7 +417,7 @@ view_handler! {
                 }
                 next!(script, r, following(ip), Carried::script_in(script, view))
             }
-            Step::Unresolved if store => store_miss!(),
+            Step::Unresolved if store => store_miss!(OP, FLAG, r, ip, view, this_store),
             Step::Value(value) if property && const { crate::dispatch_fast::returning_field_site(FLAG) } => {
                 // A returning read's value completes its activation as a returning record does
                 // (`lane_return_value!`), so it writes no register.

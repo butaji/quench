@@ -76,39 +76,51 @@ fn activation_storage_tracks_mixed_push_pop_and_empty_stack() {
     for kinds in [Kinds::Script, Kinds::Wasm, Kinds::Mixed] {
         let mut stack = LaneStack::default();
         stack.activations_mut().reserve(ACTIVATIONS);
-        let mut expected = 0;
-        for index in 0..ACTIVATIONS {
-            let caller = if index == 0 {
-                std::ptr::null_mut()
-            } else {
-                window(&mut stack, index - 1)
-            };
-            let entry = activation(kinds, index, caller);
-            let bytes = if entry.script().is_some() {
-                0
-            } else {
-                WASM_STORAGE_BYTES
-            };
-            expected += bytes;
-            // SAFETY: capacity was reserved for the complete batch.
-            let at = window(&mut stack, index);
-            unsafe { stack.push_activation(entry, at) };
-            assert_eq!(stack.wasm_storage_bytes, expected);
-        }
-        for index in (0..ACTIVATIONS).rev() {
-            let entry = stack.pop_activation().unwrap();
-            assert_eq!(entry.function(), index as u32);
-            assert_eq!(entry.window_ptr(), window(&mut stack, index));
-            assert_eq!(entry.caller_program(), ProgramId::MAIN);
-            let bytes = if entry.completion().is_some() {
-                0
-            } else {
-                WASM_STORAGE_BYTES
-            };
-            expected -= bytes;
-            assert_eq!(stack.wasm_storage_bytes, expected);
-        }
-        assert!(stack.pop_activation().is_none());
-        assert_eq!(stack.wasm_storage_bytes, 0);
+        let expected = push_batch(&mut stack, kinds);
+        pop_batch(&mut stack, expected);
     }
+}
+
+/// Pushes a full batch of `kinds` onto `stack`, checking the storage each push books; returns the
+/// frame storage the batch holds.
+fn push_batch(stack: &mut LaneStack, kinds: Kinds) -> usize {
+    let mut expected = 0;
+    for index in 0..ACTIVATIONS {
+        let caller = if index == 0 {
+            std::ptr::null_mut()
+        } else {
+            window(stack, index - 1)
+        };
+        let entry = activation(kinds, index, caller);
+        let bytes = if entry.script().is_some() {
+            0
+        } else {
+            WASM_STORAGE_BYTES
+        };
+        expected += bytes;
+        // SAFETY: capacity was reserved for the complete batch.
+        let at = window(stack, index);
+        unsafe { stack.push_activation(entry, at) };
+        assert_eq!(stack.wasm_storage_bytes, expected);
+    }
+    expected
+}
+
+/// Pops the batch that `push_batch` pushed, from `expected` frame storage down to none.
+fn pop_batch(stack: &mut LaneStack, mut expected: usize) {
+    for index in (0..ACTIVATIONS).rev() {
+        let entry = stack.pop_activation().unwrap();
+        assert_eq!(entry.function(), index as u32);
+        assert_eq!(entry.window_ptr(), window(stack, index));
+        assert_eq!(entry.caller_program(), ProgramId::MAIN);
+        let bytes = if entry.completion().is_some() {
+            0
+        } else {
+            WASM_STORAGE_BYTES
+        };
+        expected -= bytes;
+        assert_eq!(stack.wasm_storage_bytes, expected);
+    }
+    assert!(stack.pop_activation().is_none());
+    assert_eq!(stack.wasm_storage_bytes, 0);
 }

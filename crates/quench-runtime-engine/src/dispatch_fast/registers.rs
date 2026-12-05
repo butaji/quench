@@ -147,24 +147,34 @@ impl MemoryView {
     }
 }
 
-/// Whether each opcode's field A is its result register (`FieldLayout::ResultRegister`), indexed by the
-/// opcode's catalog index. Built from the catalog once, so a general step reads one entry for it instead of
+/// Whether each opcode's field A is its result register (`FieldLayout::ResultRegister`), one bit per
+/// opcode's catalog index. Built from the catalog once, so a general step reads one bit for it instead of
 /// looking up the operand layout per step (`Carried::stepped`).
-pub(super) const RESULT_A_OPS: [bool; quench_runtime::bytecode::Op::COUNT] = {
-    let mut table = [false; quench_runtime::bytecode::Op::COUNT];
+pub(super) const RESULT_A_OPS: [u64; quench_runtime::bytecode::Op::COUNT
+    .div_ceil(u64::BITS as usize)] = {
+    let mut words = [0; quench_runtime::bytecode::Op::COUNT.div_ceil(u64::BITS as usize)];
     let mut index = 0;
     while index < quench_runtime::bytecode::Op::COUNT {
-        table[index] = match quench_runtime::bytecode::Op::from_index(index) {
+        let result = match quench_runtime::bytecode::Op::from_index(index) {
             Some(op) => matches!(
                 op.field_layout(InstructionField::A),
                 FieldLayout::ResultRegister
             ),
             None => panic!("catalog index is below the opcode count"),
         };
+        if result {
+            words[index / u64::BITS as usize] |= 1 << (index % u64::BITS as usize);
+        }
         index += 1;
     }
-    table
+    words
 };
+
+/// Whether the opcode at catalog index `op` answers its result in field A.
+#[inline]
+pub(super) fn result_in_field_a(op: usize) -> bool {
+    RESULT_A_OPS[op / u64::BITS as usize] >> (op % u64::BITS as usize) & 1 != 0
+}
 
 /// The state handlers carry from one to the next in machine registers.
 #[derive(Clone, Copy)]
@@ -223,7 +233,7 @@ impl Carried {
         r: Registers,
         instruction: WideInstruction,
     ) -> Self {
-        let produced = RESULT_A_OPS[instruction.op() as usize];
+        let produced = result_in_field_a(instruction.op() as usize);
         let acc = if produced {
             Slot::of(r.get(instruction.result_register()))
         } else {

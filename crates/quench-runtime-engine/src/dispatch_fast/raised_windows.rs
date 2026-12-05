@@ -32,14 +32,7 @@ pub(crate) fn settle_raised_window(cx: *mut LaneContext, record: Ip) -> Option<I
     {
         return None;
     }
-    // SAFETY: the context's program outlives the lane run, and `record` is one of the running
-    // function's records.
-    let (code, call_pc) = unsafe { (&*(*cx).code, record_pc(cx, record) as u32) };
-    if code
-        .function(activation.function() as usize)
-        .handler_at(call_pc)
-        .is_some()
-    {
+    if handler_covers(cx, record, activation.function() as usize) {
         return None;
     }
     let owner = unsafe { (*cx).root };
@@ -55,4 +48,13 @@ pub(crate) fn settle_raised_window(cx: *mut LaneContext, record: Ip) -> Option<I
             raised_exit_in_lane(cx, activation.call())
         }
     })
+}
+
+/// Whether function `function` has a handler at the call site `record` names, which takes the
+/// exception before any window settles it.
+fn handler_covers(cx: *mut LaneContext, record: Ip, function: usize) -> bool {
+    // SAFETY: the context's program outlives the lane run, and `record` is one of the running
+    // function's records.
+    let (code, call_pc) = unsafe { (&*(*cx).code, record_pc(cx, record) as u32) };
+    code.function(function).handler_at(call_pc).is_some()
 }

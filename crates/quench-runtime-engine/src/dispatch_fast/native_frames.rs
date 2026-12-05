@@ -149,13 +149,31 @@ fn link_header(cx: *mut LaneContext, window: Registers, index: usize) {
     let stack = &mut vm.lane_stack;
     // SAFETY: the table entry was written by the push that made the header; its descriptor outlives the run.
     let callee = unsafe { &*(stack.native_table[index] as *const crate::compiled::DirectCallee) };
-    let argc = ImmediateLayout::argument_count(unsafe { (*(callee.call as Ip)).imm() });
-    let completion = if callee.forwarder.is_some() {
-        Completion::Forwarder
-    } else {
-        Completion::Plain
-    };
+    write_header_words(window, callee);
+    let (env, capture) = crate::compiled::direct_callee::header_closure(
+        unsafe { super::vm(cx) },
+        unsafe { &*(*cx).code },
+        callee,
+        window.0,
+    );
+    window.set_env(env);
+    window.set_capture(capture);
     let program = unsafe { (*cx).program };
+    let mut side = super::lane_frames::Side::plain(callee_completion(callee), program);
+    side.native = index;
+    if let Some(skipped) = callee.forwarder {
+        side.payload = super::lane_frames::SidePayload::Forwarder(skipped);
+    }
+    // SAFETY: the sides are written through `&mut self`'s stack, and no walk runs during a link.
+    unsafe { (*stack.sides.get()).push(side) };
+    vm.programs
+        .record_js_jit_lane_entry(callee.target.program(), callee.target.function);
+}
+
+/// The words a native header's window takes from its descriptor: its call record, caller base and
+/// packed word with the argument count and completion flag (`link_header`).
+fn write_header_words(window: Registers, callee: &DirectCallee) {
+    let argc = ImmediateLayout::argument_count(unsafe { (*(callee.call as Ip)).imm() });
     let packed = header_packed(window);
     // SAFETY: the header's words lie below its window.
     unsafe {
@@ -167,30 +185,20 @@ fn link_header(cx: *mut LaneContext, window: Registers, index: usize) {
         *words.sub(CONTEXT_PACKED).cast::<u64>() =
             flags | (u64::from(argc) << quench_runtime::staged::frame::ARGC_SHIFT);
     }
-    let (env, capture) = crate::compiled::direct_callee::header_closure(
-        unsafe { super::vm(cx) },
-        unsafe { &*(*cx).code },
-        callee,
-        window.0,
-    );
-    window.set_env(env);
-    window.set_capture(capture);
-    let mut side = super::lane_frames::Side::plain(completion, program);
-    side.native = index;
-    if let Some(skipped) = callee.forwarder {
-        side.payload = super::lane_frames::SidePayload::Forwarder(skipped);
-    }
-    // SAFETY: the sides are written through `&mut self`'s stack, and no walk runs during a link.
-    unsafe { (*stack.sides.get()).push(side) };
-    vm.programs
-        .record_js_jit_lane_entry(callee.target.program(), callee.target.function);
 }
 
-/// Links the native frame at `depth`: the `Script` activation its call would have made. Its
-/// caller is the frame below it where that one has a descriptor, else the running context,
-/// which is the state of the activation the body runs in. A link never advances the context.
-pub(crate) fn link_on_observe(cx: *mut LaneContext, depth: usize) {
-    let vm = unsafe { vm(cx) };
+/// How a frame of `callee` completes: a forwarding constructor's skip, or a plain return.
+fn callee_completion(callee: &DirectCallee) -> Completion {
+    if callee.forwarder.is_some() {
+        Completion::Forwarder
+    } else {
+        Completion::Plain
+    }
+}
+
+/// The caller state of the frame at `depth` when it links: the frame below it where that one has a
+/// descriptor, else the running context (`link_on_observe`).
+fn linking_caller(cx: *mut LaneContext, vm: &mut Vm, depth: usize) -> CallerState {
     // SAFETY: each slot below the top holds at least its prefix.
     let below = depth
         .checked_sub(1)
@@ -199,10 +207,18 @@ pub(crate) fn link_on_observe(cx: *mut LaneContext, depth: usize) {
             (record.callee, record.window)
         })
         .filter(|&(callee, _)| !callee.is_null());
-    let caller = below.map_or_else(
+    below.map_or_else(
         || CallerState::of_context(cx),
         |(callee, window)| CallerState::of_frame(callee, window),
-    );
+    )
+}
+
+/// Links the native frame at `depth`: the `Script` activation its call would have made. Its
+/// caller is the frame below it where that one has a descriptor, else the running context,
+/// which is the state of the activation the body runs in. A link never advances the context.
+pub(crate) fn link_on_observe(cx: *mut LaneContext, depth: usize) {
+    let vm = unsafe { vm(cx) };
+    let caller = linking_caller(cx, vm, depth);
     let slot = vm.lane_stack.records_mut().slot(depth);
     // SAFETY: the frame names the caller-owned callee, whose call record lies in its caller's view.
     let (callee_at, this, body, window_at) = unsafe {
@@ -211,11 +227,6 @@ pub(crate) fn link_on_observe(cx: *mut LaneContext, depth: usize) {
     };
     let callee = unsafe { &*callee_at };
     let argc = ImmediateLayout::argument_count(unsafe { (*(callee.call as Ip)).imm() });
-    let completion = if callee.forwarder.is_some() {
-        Completion::Forwarder
-    } else {
-        Completion::Plain
-    };
     // SAFETY: the slot lies within the activations' capacity, below the top.
     unsafe {
         slot.write(Activation {
@@ -231,7 +242,7 @@ pub(crate) fn link_on_observe(cx: *mut LaneContext, depth: usize) {
             kind: ActivationKind::Script(ScriptActivation {
                 callee: callee.target.callee,
                 argc,
-                completion,
+                completion: callee_completion(callee),
                 forwards: false,
                 kept: 0,
                 environment: false,
@@ -324,9 +335,35 @@ fn advance_into_native_frames(
         vm.lane_stack.record_native_depth_in_run(headers),
         vm.lane_stack.record_count(),
     );
-    // The innermost frame's callee, body and window, as the frames leave it.
-    let mut innermost: Option<(*const DirectCallee, usize, usize)> = None;
-    for depth in len - count..len {
+    let mut innermost = leave_native_records(vm, len - count..len);
+    let advanced = advance_native_headers(vm, headers);
+    if let Some(&frame) = advanced.first() {
+        innermost = Some(frame);
+    }
+    for &(callee, _, window) in &advanced {
+        note_native_this(vm, callee, window);
+    }
+    let (callee_at, body, window) = innermost?;
+    CallerState::of_frame(callee_at, window).install(cx);
+    // The body the call ran is the cell's at that moment, not the descriptor's; the caller's
+    // code lease pins a named callee body through recovery, and the view pins every body it published.
+    let callee = unsafe { &*callee_at };
+    Some(unsafe {
+        (
+            &*callee.target.view,
+            &*(body as *const crate::compiled::LaneMethod),
+        )
+    })
+}
+
+/// Leaves the native records in `range`, outermost first, each becoming an activation of the lane: returns
+/// the innermost one's callee, body and window, as the frames leave it.
+fn leave_native_records(
+    vm: &mut Vm,
+    range: std::ops::Range<usize>,
+) -> Option<(*const DirectCallee, usize, usize)> {
+    let mut innermost = None;
+    for depth in range {
         let slot = vm.lane_stack.records_mut().slot(depth);
         // SAFETY: a linked frame holds its prefix; its callee outlives the run.
         let (callee, body, window) = unsafe {
@@ -345,51 +382,42 @@ fn advance_into_native_frames(
         }
         innermost = Some((callee, body, window));
     }
-    // The plain headers that are native, innermost first: each is advanced into and its side names no
-    // callee after (`Side::native`); the innermost's prefix is the one the lane continues in.
-    let mut advanced = smallvec::SmallVec::<[(*const DirectCallee, usize); 4]>::new();
-    if headers != 0 {
-        let stack = &mut vm.lane_stack;
-        let depth = stack.plain.depth.get();
-        let base = stack.frames_below_plain();
-        let mut window = Registers(stack.plain.registers.get());
-        for above in 0..headers {
-            let index = base + depth - 1 - above;
-            let side_at = unsafe { (*stack.sides.get()).len() } - 1 - above;
-            let side = unsafe { &mut (&mut *stack.sides.get())[side_at] };
-            let desc =
-                unsafe { &*(stack.native_table[index] as *const crate::compiled::DirectCallee) };
-            unsafe { &*desc.target.view }.note_native_leave();
-            let frame = (
-                desc as *const DirectCallee,
-                stack.body_table[index],
-                window.0.addr(),
-            );
-            advanced.push((frame.0, frame.2));
-            if let Some(skipped) = desc.forwarder {
-                side.payload = super::lane_frames::SidePayload::Forwarder(skipped);
-            }
-            side.native = super::lane_frames::NO_NATIVE;
-            if above == 0 {
-                innermost = Some(frame);
-            }
-            window = window.plain_caller().1;
+    innermost
+}
+
+/// The `headers` native headers on top of the plain run, innermost first: each is advanced into and its
+/// side names no callee after (`Side::native`). Each is returned with its callee, body and window, the
+/// innermost first.
+fn advance_native_headers(
+    vm: &mut Vm,
+    headers: usize,
+) -> smallvec::SmallVec<[(*const DirectCallee, usize, usize); 4]> {
+    let mut advanced = smallvec::SmallVec::new();
+    if headers == 0 {
+        return advanced;
+    }
+    let stack = &mut vm.lane_stack;
+    let depth = stack.plain.depth.get();
+    let base = stack.frames_below_plain();
+    let mut window = Registers(stack.plain.registers.get());
+    for above in 0..headers {
+        let index = base + depth - 1 - above;
+        let side_at = unsafe { (*stack.sides.get()).len() } - 1 - above;
+        let side = unsafe { &mut (&mut *stack.sides.get())[side_at] };
+        let desc = unsafe { &*(stack.native_table[index] as *const crate::compiled::DirectCallee) };
+        unsafe { &*desc.target.view }.note_native_leave();
+        advanced.push((
+            desc as *const DirectCallee,
+            stack.body_table[index],
+            window.0.addr(),
+        ));
+        if let Some(skipped) = desc.forwarder {
+            side.payload = super::lane_frames::SidePayload::Forwarder(skipped);
         }
+        side.native = super::lane_frames::NO_NATIVE;
+        window = window.plain_caller().1;
     }
-    for (callee, window) in advanced {
-        note_native_this(vm, callee, window);
-    }
-    let (callee_at, body, window) = innermost?;
-    CallerState::of_frame(callee_at, window).install(cx);
-    // The body the call ran is the cell's at that moment, not the descriptor's; the caller's
-    // code lease pins a named callee body through recovery, and the view pins every body it published.
-    let callee = unsafe { &*callee_at };
-    Some(unsafe {
-        (
-            &*callee.target.view,
-            &*(body as *const crate::compiled::LaneMethod),
-        )
-    })
+    advanced
 }
 
 /// `note_lane_this` for a native frame of `callee` at `window` the lane takes over: compiled code bound its

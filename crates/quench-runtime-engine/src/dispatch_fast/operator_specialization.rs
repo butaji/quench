@@ -2,6 +2,10 @@
 #![allow(unused_imports)]
 use super::*;
 
+#[path = "operator_specialization/proved_arrays.rs"]
+mod proved_arrays;
+pub(super) use proved_arrays::{proof_span, proved_row, specialize_proved_arrays};
+
 /// Gives each `Binary` record that a `Return` consumes its returning form
 /// (`specialize_returning_operator`, the calls thread's). Every other record keeps the handler
 /// its generated row or jump row gave it: operand kinds and operators are the rows' own decode
@@ -83,14 +87,7 @@ fn specialize_operator_record(
     speculating: &mut Vec<(u32, *const (), *const ())>,
 ) {
     use lane_frame::OPERANDS_REGISTER_INT32;
-    macro_rules! row_at {
-        ($acc:expr) => {
-            generated_row!(quench_runtime::staged::BINARY_ROW, $acc, FLAG_UNREAD) as Handler
-                as *const ()
-        };
-    }
-    let plain = [row_at!(ACC_NONE), row_at!(ACC_B), row_at!(ACC_C)];
-    let Some(acc) = plain.iter().position(|row| *row == record.handler) else {
+    let Some(acc) = plain_operator_accumulator(record.handler) else {
         return;
     };
     if accumulator_free && acc != 0 {
@@ -103,12 +100,8 @@ fn specialize_operator_record(
     let form = operand_form(constants, left, right);
     // The int32 form's constant, folded into the record (`operator_row` reads it from `mode`, which
     // no fused record has here: fusion runs after this pass and assigns `mode` with its handler).
-    if form == OPERANDS_REGISTER_INT32
-        && let Some(constant) = constants
-            .get(usize::from(right.payload()))
-            .and_then(|constant| constant.as_int())
-    {
-        record.mode = u64::from(constant as u32);
+    if form == OPERANDS_REGISTER_INT32 {
+        fold_int32_constant(constants, right, record);
     }
     if let Some(handler) = arithmetic_row(acc, form, instruction.binary_operator()) {
         record.handler = handler as *const ();
@@ -118,6 +111,33 @@ fn specialize_operator_record(
     } else if instruction.binary_operator() == oxc_ast::ast::BinaryOperator::StrictInequality as u32
     {
         record.handler = strict_equality_row::<true> as Handler as *const ();
+    }
+}
+
+/// The accumulator index (`0` none, `1` B, `2` C) of a plain `Binary` record still running its
+/// generated row, or `None` once another row has taken the record.
+fn plain_operator_accumulator(handler: *const ()) -> Option<usize> {
+    macro_rules! row_at {
+        ($acc:expr) => {
+            generated_row!(quench_runtime::staged::BINARY_ROW, $acc, FLAG_UNREAD) as Handler
+                as *const ()
+        };
+    }
+    let plain = [row_at!(ACC_NONE), row_at!(ACC_B), row_at!(ACC_C)];
+    plain.iter().position(|row| *row == handler)
+}
+
+/// Folds the int32 constant that operand `right` names into `record.mode`, where the int32 form reads it.
+fn fold_int32_constant(
+    constants: &[Value],
+    right: quench_runtime::bytecode::Operand,
+    record: &mut LaneInstruction,
+) {
+    if let Some(constant) = constants
+        .get(usize::from(right.payload()))
+        .and_then(|constant| constant.as_int())
+    {
+        record.mode = u64::from(constant as u32);
     }
 }
 
@@ -151,66 +171,40 @@ fn operand_form(
 /// The arithmetic operator row of `operator` for the record's accumulator `acc` and operand `form`
 /// (`specialize_operator_record`).
 fn arithmetic_row(acc: usize, form: u8, operator: u32) -> Option<Handler> {
-    use lane_frame::{
-        OPERANDS_ANY, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32,
-        OPERANDS_REGISTERS,
-    };
-    macro_rules! at_form {
-        ($acc:expr, $op:expr) => {
-            match form {
-                OPERANDS_REGISTERS => {
-                    operator_row::<
-                        { quench_runtime::bytecode::BINARY_ROW as u16 },
-                        { $acc },
-                        { $op as u8 },
-                        OPERANDS_REGISTERS,
-                    > as Handler
-                }
-                OPERANDS_REGISTER_INT32 => {
-                    operator_row::<
-                        { quench_runtime::bytecode::BINARY_ROW as u16 },
-                        { $acc },
-                        { $op as u8 },
-                        OPERANDS_REGISTER_INT32,
-                    > as Handler
-                }
-                OPERANDS_REGISTER_CONSTANT => {
-                    operator_row::<
-                        { quench_runtime::bytecode::BINARY_ROW as u16 },
-                        { $acc },
-                        { $op as u8 },
-                        OPERANDS_REGISTER_CONSTANT,
-                    > as Handler
-                }
-                OPERANDS_INT32 => {
-                    operator_row::<
-                        { quench_runtime::bytecode::BINARY_ROW as u16 },
-                        { $acc },
-                        { $op as u8 },
-                        OPERANDS_INT32,
-                    > as Handler
-                }
-                _ => {
-                    operator_row::<
-                        { quench_runtime::bytecode::BINARY_ROW as u16 },
-                        { $acc },
-                        { $op as u8 },
-                        OPERANDS_ANY,
-                    > as Handler
-                }
-            }
-        };
-    }
     macro_rules! pick {
         ($op:expr) => {
             match acc {
-                0 => at_form!(ACC_NONE, $op),
-                1 => at_form!(ACC_B, $op),
-                _ => at_form!(ACC_C, $op),
+                0 => operator_form_row::<ACC_NONE, { $op as u8 }>(form),
+                1 => operator_form_row::<ACC_B, { $op as u8 }>(form),
+                _ => operator_form_row::<ACC_C, { $op as u8 }>(form),
             }
         };
     }
     arithmetic_operators!(operator, pick)
+}
+
+/// The row of arithmetic operator `OPERATOR` at accumulator `ACC` for the operand form `form`
+/// (`OPERANDS_*`): the form is a runtime choice among the instances of one operator row.
+fn operator_form_row<const ACC: u8, const OPERATOR: u8>(form: u8) -> Handler {
+    use lane_frame::{
+        OPERANDS_ANY, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32,
+        OPERANDS_REGISTERS,
+    };
+    match form {
+        OPERANDS_REGISTERS => binary_instance::<ACC, OPERATOR, OPERANDS_REGISTERS>(),
+        OPERANDS_REGISTER_INT32 => binary_instance::<ACC, OPERATOR, OPERANDS_REGISTER_INT32>(),
+        OPERANDS_REGISTER_CONSTANT => {
+            binary_instance::<ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT>()
+        }
+        OPERANDS_INT32 => binary_instance::<ACC, OPERATOR, OPERANDS_INT32>(),
+        _ => binary_instance::<ACC, OPERATOR, OPERANDS_ANY>(),
+    }
+}
+
+/// The instance of the `BINARY_ROW` operator row for accumulator `ACC`, operator `OPERATOR` and
+/// operand form `FORM` (`OPERANDS_*`).
+const fn binary_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> Handler {
+    operator_row::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC, OPERATOR, FORM> as Handler
 }
 
 /// The proven form of the generic operator record `record` at `pc` (`specialize_plain_operators`), or
@@ -223,58 +217,84 @@ fn specialize_proven_operator(
     kinds: Option<&int_kinds::IntKinds>,
     speculating: &mut Vec<(u32, *const (), *const ())>,
 ) {
-    use lane_frame::{
-        OPERANDS_GUARDED, OPERANDS_PROVEN, OPERANDS_PROVEN_INT32, OPERANDS_REGISTER_INT32,
-        OPERANDS_REGISTERS,
-    };
     let generic = record.handler;
     let (left, right) = (instruction.operand_b(), instruction.operand_c());
-    // The proven form, where the kinds prove each register operand an int32.
-    let proven = |operand: quench_runtime::bytecode::Operand| {
-        operand
-            .register_index()
-            .is_some_and(|register| kinds.is_some_and(|kinds| kinds.proven(pc, register)))
+    let Some(proven_form) = proven_operand_form(pc, kinds, (form, acc), (left, right)) else {
+        specialize_guarded_operator(instruction, record, form, acc);
+        return;
     };
-    let speculative = |operand: quench_runtime::bytecode::Operand| {
-        operand.register_index().is_some_and(|register| {
-            kinds.is_some_and(|kinds| kinds.of(pc, register) == int_kinds::Kind::Speculative)
-        })
+    let Some(proven_handler) = proven_operator_row(proven_form, instruction.binary_operator())
+    else {
+        return;
     };
-    let proven_form = match form {
+    if speculative_register(kinds, pc, left) || speculative_register(kinds, pc, right) {
+        speculating.push((pc as u32, proven_handler as *const (), generic));
+    }
+    record.handler = proven_handler as *const ();
+}
+
+/// The proven operand form of a record at `pc` (`OPERANDS_PROVEN`, `OPERANDS_PROVEN_INT32`): the kinds
+/// prove each register operand an int32, and the record runs no accumulator field.
+fn proven_operand_form(
+    pc: usize,
+    kinds: Option<&int_kinds::IntKinds>,
+    (form, acc): (u8, usize),
+    (left, right): (
+        quench_runtime::bytecode::Operand,
+        quench_runtime::bytecode::Operand,
+    ),
+) -> Option<u8> {
+    use lane_frame::{
+        OPERANDS_PROVEN, OPERANDS_PROVEN_INT32, OPERANDS_REGISTER_INT32, OPERANDS_REGISTERS,
+    };
+    let proven = |operand| proven_register(kinds, pc, operand);
+    match form {
         OPERANDS_REGISTERS if acc == 0 && proven(left) && proven(right) => Some(OPERANDS_PROVEN),
         OPERANDS_REGISTER_INT32 if acc == 0 && proven(left) => Some(OPERANDS_PROVEN_INT32),
         _ => None,
-    };
+    }
+}
+
+/// Whether `operand` is a register that the kinds prove an int32 at `pc`.
+fn proven_register(
+    kinds: Option<&int_kinds::IntKinds>,
+    pc: usize,
+    operand: quench_runtime::bytecode::Operand,
+) -> bool {
+    operand
+        .register_index()
+        .is_some_and(|register| kinds.is_some_and(|kinds| kinds.proven(pc, register)))
+}
+
+/// Whether `operand` is a register that the kinds mark speculative at `pc`.
+fn speculative_register(
+    kinds: Option<&int_kinds::IntKinds>,
+    pc: usize,
+    operand: quench_runtime::bytecode::Operand,
+) -> bool {
+    operand.register_index().is_some_and(|register| {
+        kinds.is_some_and(|kinds| kinds.of(pc, register) == int_kinds::Kind::Speculative)
+    })
+}
+
+/// The proven arithmetic row of `operator` at `proven_form` (`proven_operand_form`).
+fn proven_operator_row(proven_form: u8, operator: u32) -> Option<Handler> {
     macro_rules! proven_at {
         ($op:expr) => {
-            if proven_form == Some(OPERANDS_PROVEN) {
-                operator_row::<
-                    { quench_runtime::bytecode::BINARY_ROW as u16 },
-                    ACC_NONE,
-                    { $op as u8 },
-                    OPERANDS_PROVEN,
-                > as Handler
-            } else {
-                operator_row::<
-                    { quench_runtime::bytecode::BINARY_ROW as u16 },
-                    ACC_NONE,
-                    { $op as u8 },
-                    OPERANDS_PROVEN_INT32,
-                > as Handler
-            }
+            proven_form_row::<{ $op as u8 }>(proven_form)
         };
     }
-    if proven_form.is_some()
-        && let Some(proven_handler) =
-            arithmetic_operators!(instruction.binary_operator(), proven_at)
-    {
-        if speculative(left) || speculative(right) {
-            speculating.push((pc as u32, proven_handler as *const (), generic));
-        }
-        record.handler = proven_handler as *const ();
-    }
-    if proven_form.is_none() {
-        specialize_guarded_operator(instruction, record, form, acc);
+    arithmetic_operators!(operator, proven_at)
+}
+
+/// The instance of the proven operator row of `OPERATOR` at `proven_form` (`OPERANDS_PROVEN` or
+/// `OPERANDS_PROVEN_INT32`).
+fn proven_form_row<const OPERATOR: u8>(proven_form: u8) -> Handler {
+    use lane_frame::{OPERANDS_PROVEN, OPERANDS_PROVEN_INT32};
+    if proven_form == OPERANDS_PROVEN {
+        binary_instance::<ACC_NONE, OPERATOR, OPERANDS_PROVEN>()
+    } else {
+        binary_instance::<ACC_NONE, OPERATOR, OPERANDS_PROVEN_INT32>()
     }
 }
 
@@ -332,123 +352,4 @@ pub(super) fn specialize_constant_returns(records: &mut [LaneInstruction]) {
             ) as *const ();
         }
     }
-}
-
-/// The proved row of the element record running `handler` (`specialize_proved_arrays`): the row of
-/// the same opcode with `FLAG_SET`, which reads or replaces its base's element through the proof of
-/// the array's storage (`proof_span`) and runs its own full check where that declines.
-pub(super) fn proved_row(handler: *const ()) -> Option<Handler> {
-    if plain_row::<ELEMENT_READ>(handler) {
-        return Some(generated_row!(ELEMENT_READ, ACC_NONE, FLAG_SET));
-    }
-    // A store keeps its generic record (`set_index_miss`) until a proof names it: the keyed store
-    // has no row of its own in the lane, so this is the one place a store's row is installed.
-    if handler
-        == protocol_row!(ELEMENT_WRITE, ACC_NONE, {
-            protocol_family::ELEMENT | protocol_misses::element::SET_INDEX as u16
-        }) as Handler as *const ()
-    {
-        return Some(generated_row!(ELEMENT_WRITE, ACC_NONE, FLAG_SET));
-    }
-    None
-}
-
-/// The span of the array a proved element row (`proved_row`) reads or stores through the proof of its
-/// base register's slot (`ArrayStorageProofs::read_span`, `write_span`), proving the array first where
-/// the slot holds another. `None` where the array takes the row's own check instead.
-///
-/// # Safety
-/// `context` is the running lane context of `H`, live for the row.
-pub(super) unsafe fn proof_span(
-    context: *mut u8,
-    register: u16,
-    base: Value,
-    writable: bool,
-) -> Option<(std::ptr::NonNull<Value>, usize)> {
-    let cx = context.cast::<LaneContext>();
-    // SAFETY: the context's proofs and its VM are distinct, both live for the run.
-    let (proofs, vm) = unsafe { (&mut (*cx).proofs, vm(cx)) };
-    if !proofs.holds(register, base) && !vm.prove_array_storage(proofs, register, base) {
-        return None;
-    }
-    if writable {
-        proofs.write_span(register, base)
-    } else {
-        proofs.read_span(register, base)
-    }
-}
-
-/// Gives each element read and store whose register base its innermost loop does not
-/// redefine the proved row (`proved_row`), which reaches the element through the
-/// run's proof of the array's storage (`ArrayStorageProofs`) instead of decoding the array:
-/// the loop proves the array once, at its first access, and each access after checks only
-/// that its slot still proves the base. A base whose proof slot another such base of the
-/// same loop takes keeps its record, as their accesses would evict each other's proofs.
-/// V8-v7 NavierStokes, whose `lin_solve` row loop reads four elements and stores one each
-/// iteration: 795.3 -> 717.4 instructions per element stored, Callgrind, no-JIT static
-/// production build, compile cache and startup snapshot off, x86_64 4 vCPU, 2026-11-01;
-/// Crypto -4.7% instructions at fixed iterations, the other six within +0.06%.
-///
-/// The proofs alone decide soundness, whatever control flow does: a base the loop
-/// redefines through a definition `defined_register` does not report only misses its
-/// proof, and its record takes the generic one. Aggregate profiles count each generic
-/// store, so they keep the generic records.
-pub(super) fn specialize_proved_arrays(
-    decoded: &[WideInstruction],
-    records: &mut [LaneInstruction],
-) {
-    if cfg!(feature = "profile-aggregate") {
-        return;
-    }
-    let loops = loop_ranges(decoded);
-    let candidates = proved_candidates(decoded, records, &loops);
-    for &(pc, proved, base, index) in &candidates {
-        let slot = quench_runtime::tier_surface::ArrayStorageProofs::slot(base);
-        let shared = candidates.iter().any(|&(_, _, other, other_index)| {
-            other_index == index
-                && other != base
-                && quench_runtime::tier_surface::ArrayStorageProofs::slot(other) == slot
-        });
-        if !shared {
-            records[pc].handler = proved as *const ();
-        }
-    }
-}
-
-/// The loop bodies of `decoded`: the ranges from a backward jump's target to the jump.
-fn loop_ranges(decoded: &[WideInstruction]) -> Vec<std::ops::RangeInclusive<usize>> {
-    decoded
-        .iter()
-        .enumerate()
-        .filter(|(pc, instruction)| {
-            instruction.op().immediate_role() == ImmediateRole::JumpTarget
-                && instruction.imm() as usize <= *pc
-        })
-        .map(|(pc, instruction)| instruction.imm() as usize..=pc)
-        .collect()
-}
-
-/// The candidates of `specialize_proved_arrays`: where no instruction of a record's innermost loop defines its
-/// base register.
-fn proved_candidates(
-    decoded: &[WideInstruction],
-    records: &[LaneInstruction],
-    loops: &[std::ops::RangeInclusive<usize>],
-) -> Vec<(usize, Handler, u16, usize)> {
-    // Each candidate: its record, proved row, base register and innermost loop.
-    (0..records.len())
-        .filter_map(|pc| {
-            let proved = proved_row(records[pc].handler)?;
-            let base = records[pc].b;
-            let (index, _) = loops
-                .iter()
-                .enumerate()
-                .filter(|(_, body)| body.contains(&pc))
-                .min_by_key(|(_, body)| body.end() - body.start())?;
-            decoded[loops[index].clone()]
-                .iter()
-                .all(|instruction| instruction.defined_register() != Some(base))
-                .then_some((pc, proved, base, index))
-        })
-        .collect()
 }

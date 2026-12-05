@@ -293,30 +293,41 @@ pub(super) unsafe fn requicken_nested(
     {
         return;
     }
-    // Each hop's class is its object's layout's (a flat run of tagged words or packed inline values,
-    // `nested_hop_class`), whose words the row then reads with no decode (`own_site_decodes`).
-    let Some(base) = (unsafe { field_base_in_lane(cx, r, site.base) }) else {
-        return;
-    };
-    let Some(base_record) = machine.heap_reads().record_object_value(base) else {
-        return;
-    };
     let second_layout = record.layout_id();
-    let (Some(first_class), Some(second_class)) = (
-        nested_hop_class(base_record.layout_id()),
-        nested_hop_class(second_layout),
-    ) else {
+    let Some(handler) = (unsafe { formed_nested_handler(cx, r, ip, site.base, second_layout) })
+    else {
         return;
     };
-    // A loop header keeps its site in the record, and a header's `mode` is the loop's: it keeps the generic row.
-    if holds_loop_site(ip) {
-        return;
-    }
     // The formed row reads its second hop and base from the record (`nested_mode`), not from the site
     // and the cache: the hops' guards are the check, so a stale word only misses.
     // SAFETY: as `requicken`; an unfused field record's `mode` is zero and no fusion names it.
     unsafe { (*ip.cast_mut()).mode = nested_mode(second_layout, entry.slot, site.base) };
-    requicken(ip, nested_formed_handler(first_class, second_class));
+    requicken(ip, handler);
+}
+
+/// The formed row of the nested read at `ip`, whose base is `base` and whose intermediate object has
+/// layout `second_layout`: `None` for a loop header, whose `mode` is the loop's, or a hop of another form.
+///
+/// # Safety
+/// As `requicken_nested`.
+unsafe fn formed_nested_handler(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    base: quench_runtime::bytecode::FieldBase,
+    second_layout: u32,
+) -> Option<Handler> {
+    // Each hop's class is its object's layout's (a flat run of tagged words or packed inline values,
+    // `nested_hop_class`), whose words the row then reads with no decode (`own_site_decodes`).
+    let base = unsafe { field_base_in_lane(cx, r, base) }?;
+    let base_record = unsafe { vm(cx) }.heap_reads().record_object_value(base)?;
+    let first_class = nested_hop_class(base_record.layout_id())?;
+    let second_class = nested_hop_class(second_layout)?;
+    // A loop header keeps its site in the record, and a header's `mode` is the loop's: it keeps the generic row.
+    if holds_loop_site(ip) {
+        return None;
+    }
+    Some(nested_formed_handler(first_class, second_class))
 }
 
 /// The `mode` word of a formed nested record: the intermediate object's layout id (bits 0..32) and its slot

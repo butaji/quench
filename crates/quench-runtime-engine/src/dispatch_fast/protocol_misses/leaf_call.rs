@@ -55,51 +55,25 @@ pub(crate) const fn leaf_call_miss_of(parameters: u8) -> Handler {
 
 /// The leaf call body of a leaf-form payload (`leaf_parameters`).
 const fn leaf_miss_of_form(payload: u8) -> Handler {
-    match (payload >> LEAF_SHIFT, payload & ARGC_MASK) {
-        (PLAIN_LEAF, 0) => script_call_leaf_prove_miss::<PLAIN_LEAF, 0> as Handler,
-        (PLAIN_LEAF, 1) => script_call_leaf_prove_miss::<PLAIN_LEAF, 1> as Handler,
-        (PLAIN_LEAF, ARGC_2) => {
-            script_call_leaf_prove_miss::<PLAIN_LEAF, { ARGC_2 as u16 }> as Handler
-        }
-        (PLAIN_LEAF, ARGC_3) => {
-            script_call_leaf_prove_miss::<PLAIN_LEAF, { ARGC_3 as u16 }> as Handler
-        }
-        (PLAIN_LEAF, ARGC_4) => {
-            script_call_leaf_prove_miss::<PLAIN_LEAF, { ARGC_4 as u16 }> as Handler
-        }
-        (CAPTURE_LEAF, 0) => script_call_leaf_prove_miss::<CAPTURE_LEAF, 0> as Handler,
-        (CAPTURE_LEAF, 1) => script_call_leaf_prove_miss::<CAPTURE_LEAF, 1> as Handler,
-        (CAPTURE_LEAF, ARGC_2) => {
-            script_call_leaf_prove_miss::<CAPTURE_LEAF, { ARGC_2 as u16 }> as Handler
-        }
-        (CAPTURE_LEAF, ARGC_3) => {
-            script_call_leaf_prove_miss::<CAPTURE_LEAF, { ARGC_3 as u16 }> as Handler
-        }
-        (CAPTURE_LEAF, ARGC_4) => {
-            script_call_leaf_prove_miss::<CAPTURE_LEAF, { ARGC_4 as u16 }> as Handler
-        }
-        (CONTEXT_LEAF, 0) => script_call_leaf_prove_miss::<CONTEXT_LEAF, 0> as Handler,
-        (CONTEXT_LEAF, 1) => script_call_leaf_prove_miss::<CONTEXT_LEAF, 1> as Handler,
-        (CONTEXT_LEAF, ARGC_2) => {
-            script_call_leaf_prove_miss::<CONTEXT_LEAF, { ARGC_2 as u16 }> as Handler
-        }
-        (CONTEXT_LEAF, ARGC_3) => {
-            script_call_leaf_prove_miss::<CONTEXT_LEAF, { ARGC_3 as u16 }> as Handler
-        }
-        (CONTEXT_LEAF, ARGC_4) => {
-            script_call_leaf_prove_miss::<CONTEXT_LEAF, { ARGC_4 as u16 }> as Handler
-        }
-        (THIS_LEAF, 0) => script_call_leaf_prove_miss::<THIS_LEAF, 0> as Handler,
-        (THIS_LEAF, 1) => script_call_leaf_prove_miss::<THIS_LEAF, 1> as Handler,
-        (THIS_LEAF, ARGC_2) => {
-            script_call_leaf_prove_miss::<THIS_LEAF, { ARGC_2 as u16 }> as Handler
-        }
-        (THIS_LEAF, ARGC_3) => {
-            script_call_leaf_prove_miss::<THIS_LEAF, { ARGC_3 as u16 }> as Handler
-        }
-        (THIS_LEAF, ARGC_4) => {
-            script_call_leaf_prove_miss::<THIS_LEAF, { ARGC_4 as u16 }> as Handler
-        }
+    let argc = payload & ARGC_MASK;
+    match payload >> LEAF_SHIFT {
+        PLAIN_LEAF => leaf_argc_miss_of::<PLAIN_LEAF>(argc),
+        CAPTURE_LEAF => leaf_argc_miss_of::<CAPTURE_LEAF>(argc),
+        CONTEXT_LEAF => leaf_argc_miss_of::<CONTEXT_LEAF>(argc),
+        THIS_LEAF => leaf_argc_miss_of::<THIS_LEAF>(argc),
+        _ => script_call_full_miss,
+    }
+}
+
+/// The leaf call body of form `LEAF` at argument count `argc`, where the counts the rows name
+/// (0, 1, `ARGC_2`..`ARGC_4`) each take their own instance and any other count is the full miss.
+const fn leaf_argc_miss_of<const LEAF: u8>(argc: u8) -> Handler {
+    match argc {
+        0 => script_call_leaf_prove_miss::<LEAF, 0> as Handler,
+        1 => script_call_leaf_prove_miss::<LEAF, 1> as Handler,
+        ARGC_2 => script_call_leaf_prove_miss::<LEAF, { ARGC_2 as u16 }> as Handler,
+        ARGC_3 => script_call_leaf_prove_miss::<LEAF, { ARGC_3 as u16 }> as Handler,
+        ARGC_4 => script_call_leaf_prove_miss::<LEAF, { ARGC_4 as u16 }> as Handler,
         _ => script_call_full_miss,
     }
 }

@@ -101,32 +101,37 @@ impl Fusion {
     ) {
         self.eval(a, scalars, scratch, len, iotas, out);
         let mut right = [0i32; CHUNK];
-        let right = &mut right[..len];
         let constant = match b {
             Arg::Scalar(slot) => Some(int32_word(scalars[usize::from(slot)])),
             _ => {
-                self.eval(b, scalars, scratch, len, iotas, right);
+                self.eval(b, scalars, scratch, len, iotas, &mut right[..len]);
                 None
             }
         };
-        macro_rules! combine {
-            ($f:expr) => {
-                match constant {
-                    Some(c) => out.iter_mut().for_each(|o| *o = $f(*o, c)),
-                    None => out
-                        .iter_mut()
-                        .zip(right.iter())
-                        .for_each(|(o, &r)| *o = $f(*o, r)),
-                }
-            };
-        }
-        match op {
-            NumberBitwise::And => combine!(|l: i32, r: i32| l & r),
-            NumberBitwise::Or => combine!(|l: i32, r: i32| l | r),
-            NumberBitwise::Xor => combine!(|l: i32, r: i32| l ^ r),
-            _ => combine!(
-                |l: i32, r: i32| quench_runtime::vm::operations::int32_bitwise_bits(op, l, r)
-            ),
+        combine_words(op, out, constant, &right[..len]);
+    }
+}
+
+/// Combines a fused bitwise node's left words `out` by `op` with its right operand: the broadcast
+/// word `constant`, else the words `right` (`Fusion::eval_fused`).
+fn combine_words(op: NumberBitwise, out: &mut [i32], constant: Option<i32>, right: &[i32]) {
+    macro_rules! combine {
+        ($f:expr) => {
+            match constant {
+                Some(c) => out.iter_mut().for_each(|o| *o = $f(*o, c)),
+                None => out
+                    .iter_mut()
+                    .zip(right.iter())
+                    .for_each(|(o, &r)| *o = $f(*o, r)),
+            }
+        };
+    }
+    match op {
+        NumberBitwise::And => combine!(|l: i32, r: i32| l & r),
+        NumberBitwise::Or => combine!(|l: i32, r: i32| l | r),
+        NumberBitwise::Xor => combine!(|l: i32, r: i32| l ^ r),
+        _ => {
+            combine!(|l: i32, r: i32| quench_runtime::vm::operations::int32_bitwise_bits(op, l, r))
         }
     }
 }

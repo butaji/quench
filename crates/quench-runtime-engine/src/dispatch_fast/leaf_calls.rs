@@ -9,6 +9,10 @@ use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_leaf::LeafWindow;
 
+#[path = "leaf_calls/cross.rs"]
+mod cross;
+pub(crate) use cross::cross_leaf_call_in_lane;
+
 script_handler! {
     /// `script_call_leaf_prove_miss` of a site whose link is not proved: the target it links, whose
     /// entry, where it is this form's leaf, is proved (`Admission::UNPROVEN` cleared), its cell
@@ -57,13 +61,7 @@ script_handler! {
         // Only a leaf reading its receiver binds it here; any other binds it if it
         // materializes (`materialize_leaf_in_lane`), which a binding past the receiver's own
         // bits could not.
-        let receiver = r.get(i.c);
-        let this = if leaf_binds_this(LEAF) {
-            direct_call_this_in_lane(vm, target, receiver)
-        } else {
-            binds_directly_in_lane(target, receiver).then_some(receiver)
-        };
-        let Some(this) = this else {
+        let Some(this) = leaf_this_in_lane(vm, target, LEAF, r.get(i.c)) else {
             sibling!(script_call_full_miss, r, ip, Carried::script(cx))
         };
         // The cached target is of the running program (`Vm::script_call_holds`).
@@ -129,50 +127,67 @@ fn other_leaf_form<const ARGC: u16>(entry: CallEntry) -> Handler {
     leaf_arm(entry.leaf_form(), ARGC)
 }
 
+/// The protocol row of a leaf call of the literal form `$form` at argument count `$argc` for
+/// `leaf_arm`: its `LEAF_CALL` miss is `script_call_leaf_prove_miss` of the same form and count.
+macro_rules! leaf_row_of_form {
+    ($form:ident, $argc:expr) => {
+        match $argc {
+            0 => protocol_handler::<
+                { quench_runtime::bytecode::CALL_ROW as u16 },
+                ACC_NONE,
+                {
+                    protocol_family::LEAF_CALL
+                        | protocol_misses::leaf_call::leaf_parameters($form, 0) as u16
+                },
+            >(),
+            1 => protocol_handler::<
+                { quench_runtime::bytecode::CALL_ROW as u16 },
+                ACC_NONE,
+                {
+                    protocol_family::LEAF_CALL
+                        | protocol_misses::leaf_call::leaf_parameters($form, 1) as u16
+                },
+            >(),
+            2 => protocol_handler::<
+                { quench_runtime::bytecode::CALL_ROW as u16 },
+                ACC_NONE,
+                {
+                    protocol_family::LEAF_CALL
+                        | protocol_misses::leaf_call::leaf_parameters($form, 2) as u16
+                },
+            >(),
+            3 => protocol_handler::<
+                { quench_runtime::bytecode::CALL_ROW as u16 },
+                ACC_NONE,
+                {
+                    protocol_family::LEAF_CALL
+                        | protocol_misses::leaf_call::leaf_parameters($form, 3) as u16
+                },
+            >(),
+            4 => protocol_handler::<
+                { quench_runtime::bytecode::CALL_ROW as u16 },
+                ACC_NONE,
+                {
+                    protocol_family::LEAF_CALL
+                        | protocol_misses::leaf_call::leaf_parameters($form, 4) as u16
+                },
+            >(),
+            _ => call_row::<
+                { protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 },
+            >(),
+        }
+    };
+}
+
 /// The protocol row of a leaf call of `leaf` form and argument count `argc` (the `Call` record's
 /// `LEAF_CALL` miss is `script_call_leaf_prove_miss` of the same form and count, `leaf_call_miss_of`), or,
 /// for no leaf or an argument count past `FIXED_ARGUMENT_COPIES`, `script_call_full_miss`.
 fn leaf_arm(leaf: LeafForm, argc: u16) -> Handler {
-    use protocol_misses::leaf_call::leaf_parameters;
-    macro_rules! leaf {
-        ($form:ident) => {
-            match argc {
-                0 => protocol_handler::<
-                    { quench_runtime::bytecode::CALL_ROW as u16 },
-                    ACC_NONE,
-                    { protocol_family::LEAF_CALL | leaf_parameters($form, 0) as u16 },
-                >(),
-                1 => protocol_handler::<
-                    { quench_runtime::bytecode::CALL_ROW as u16 },
-                    ACC_NONE,
-                    { protocol_family::LEAF_CALL | leaf_parameters($form, 1) as u16 },
-                >(),
-                2 => protocol_handler::<
-                    { quench_runtime::bytecode::CALL_ROW as u16 },
-                    ACC_NONE,
-                    { protocol_family::LEAF_CALL | leaf_parameters($form, 2) as u16 },
-                >(),
-                3 => protocol_handler::<
-                    { quench_runtime::bytecode::CALL_ROW as u16 },
-                    ACC_NONE,
-                    { protocol_family::LEAF_CALL | leaf_parameters($form, 3) as u16 },
-                >(),
-                4 => protocol_handler::<
-                    { quench_runtime::bytecode::CALL_ROW as u16 },
-                    ACC_NONE,
-                    { protocol_family::LEAF_CALL | leaf_parameters($form, 4) as u16 },
-                >(),
-                _ => call_row::<
-                    { protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 },
-                >(),
-            }
-        };
-    }
     match leaf {
-        PLAIN_LEAF => leaf!(PLAIN_LEAF),
-        CAPTURE_LEAF => leaf!(CAPTURE_LEAF),
-        CONTEXT_LEAF => leaf!(CONTEXT_LEAF),
-        THIS_LEAF => leaf!(THIS_LEAF),
+        PLAIN_LEAF => leaf_row_of_form!(PLAIN_LEAF, argc),
+        CAPTURE_LEAF => leaf_row_of_form!(CAPTURE_LEAF, argc),
+        CONTEXT_LEAF => leaf_row_of_form!(CONTEXT_LEAF, argc),
+        THIS_LEAF => leaf_row_of_form!(THIS_LEAF, argc),
         _ => {
             call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(
             )
@@ -250,20 +265,13 @@ impl LeafWindow<Concrete> for FilledWindow {
     #[inline(always)]
     fn fill(&mut self, _: &mut Concrete, _: u64) {}
 }
-
-/// Make the call record `call` of `caller`'s registers the running leaf of `target` in `form`
-/// with `argc` values on `window` (`LaneContext::leaf`): the staged leaf call
-/// (`call_leaf::step_leaf_call_of`) on machine words fills the window (`window_fill`) and writes
-/// the leaf record and the window's context words its form makes the callee's (`this` where it
-/// binds its receiver, the target's environment and captures where it swaps them);
-/// `caller_program` is the program a crossing leaf's return enters again. The context's
-/// registers and records become the callee's: its window and its first record, which the
-/// caller dispatches.
+/// Makes the call record `call` of `caller`'s registers the running leaf of `target` in `form` with
+/// `argc` values on `window` (`LaneContext::leaf`): `step_leaf_call_of` fills the window and writes
+/// the leaf record and context words; `caller_program` is the program a crossing leaf's return enters.
 ///
 /// # Safety
-/// `cx` is the running lane's context, and `window` the callee's window with its context words
-/// below it and the target's admitted room past it; the program store keeps the target's
-/// derived view alive with its program, and the tier claims no leaf's view.
+/// `cx` is the running lane's context; `window` is the callee's window, with its context words below
+/// it and the target's admitted room past it, and the program store keeps the target's view alive.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete>>(
@@ -279,43 +287,76 @@ pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete>>(
     caller_program: Option<ProgramId>,
     checked: bool,
 ) -> (Registers, Ip) {
-    use quench_runtime::staged::call_leaf::{LeafContext, LeafEntry, step_leaf_call_of};
-    // A form that binds the receiver writes the leaf's `this` (`call_leaf::binds_this`); any other reads none.
-    // A call row's hand-off checked `this` where it bound it (`checked`, `call_hand_over`).
-    if !checked && quench_runtime::staged::call_leaf::binds_this(form) {
-        // SAFETY: the running lane's context; the program store keeps the view alive.
-        note_lane_this(unsafe { vm(cx) }, this, || unsafe {
-            (*target.view).this_rows
-        });
-    }
+    note_leaf_this(cx, this, target, form, checked);
     // SAFETY: the function's contract.
     unsafe {
-        let entry = LeafEntry {
-            call: call.expose_provenance() as u64,
-            caller_registers: caller.0.expose_provenance() as u64,
-            caller_base: (*cx).base.expose_provenance() as u64,
-            target: std::ptr::from_ref(target).expose_provenance() as u64,
-            argc: u64::from(argc),
-            form,
-        };
-        let context = LeafContext {
-            this: this.to_bits(),
-            env: target.env.to_bits(),
-            capture: target.capture.expose_provenance() as u64,
-        };
         let leaf = std::ptr::addr_of_mut!((*cx).leaf);
-        step_leaf_call_of(
+        quench_runtime::staged::call_leaf::step_leaf_call_of(
             &mut Concrete::new(std::ptr::null()),
             &mut window_fill,
             leaf.expose_provenance() as u64,
             window.0.expose_provenance() as u64,
-            entry,
-            context,
+            leaf_entry_of(call, caller, (*cx).base, target, form, argc),
+            leaf_context_of(this, target),
         );
         (*leaf).caller_program = caller_program;
         let base = (*target.view).records();
         ((*cx).registers, (*cx).base) = (window, base);
         (window, base)
+    }
+}
+
+/// Notes the receiver `this` a leaf of `form` entered by `target` binds, as its view's rows decide
+/// (`note_lane_this`). A call row's hand-off checked `this` where it bound it (`checked`, `call_hand_over`).
+#[inline]
+fn note_leaf_this(
+    cx: *mut LaneContext,
+    this: Value,
+    target: &ScriptCallTarget,
+    form: LeafForm,
+    checked: bool,
+) {
+    // A form that binds the receiver writes the leaf's `this` (`call_leaf::binds_this`); any other reads none.
+    if checked || !quench_runtime::staged::call_leaf::binds_this(form) {
+        return;
+    }
+    // SAFETY: the running lane's context; the program store keeps the view alive.
+    note_lane_this(unsafe { vm(cx) }, this, || unsafe {
+        (*target.view).this_rows
+    });
+}
+
+/// The leaf record of a leaf call from `caller` at `call`, whose context's base is `caller_base`, into
+/// `target` in `form` with `argc` values (`call_leaf::LeafEntry`).
+#[inline]
+fn leaf_entry_of(
+    call: Ip,
+    caller: Registers,
+    caller_base: Ip,
+    target: &ScriptCallTarget,
+    form: LeafForm,
+    argc: u16,
+) -> quench_runtime::staged::call_leaf::LeafEntry {
+    quench_runtime::staged::call_leaf::LeafEntry {
+        call: call.expose_provenance() as u64,
+        caller_registers: caller.0.expose_provenance() as u64,
+        caller_base: caller_base.expose_provenance() as u64,
+        target: std::ptr::from_ref(target).expose_provenance() as u64,
+        argc: u64::from(argc),
+        form,
+    }
+}
+
+/// The receiver and captures a leaf of `target` runs with (`call_leaf::LeafContext`).
+#[inline]
+fn leaf_context_of(
+    this: Value,
+    target: &ScriptCallTarget,
+) -> quench_runtime::staged::call_leaf::LeafContext {
+    quench_runtime::staged::call_leaf::LeafContext {
+        this: this.to_bits(),
+        env: target.env.to_bits(),
+        capture: target.capture.expose_provenance() as u64,
     }
 }
 
@@ -398,64 +439,19 @@ pub(crate) fn materialize_running_leaf_in_lane(cx: *mut LaneContext) {
     }
 }
 
-/// A plain call record `i` of `target`, another program's leaf (`CallEntry::leaf`), run as
-/// `script_call_leaf_prove_miss` runs its own program's: its records on a window at the lane
-/// stack's top without an activation, in its program, which its return leaves
-/// (`complete_leaf_in_lane`) and its materialization records as a crossing activation's
-/// (`Completion::Cross`). `None`, which changes nothing, for a call the leaf form does not
-/// make (more values than `FIXED_ARGUMENT_COPIES` or past the parameters, a receiver whose
-/// binding reads the heap, no room, a call returning its completion, refused cached calls).
-#[inline(always)]
-pub(crate) fn cross_leaf_call_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
+/// The receiver `this` a leaf of `form` binds for `receiver`: `direct_call_this_in_lane` where the
+/// form binds its receiver, else the receiver itself when `binds_directly_in_lane` takes it. `None`
+/// where the binding reads the heap.
+#[inline]
+fn leaf_this_in_lane(
+    vm: &Vm,
     target: &ScriptCallTarget,
-) -> Option<(Registers, Ip)> {
-    let form = target.entry.leaf_form();
-    let argc = ImmediateLayout::argument_count(i.imm());
-    if form == NOT_LEAF
-        || argc > FIXED_ARGUMENT_COPIES
-        || i.a & quench_runtime::bytecode::RETURN_REGISTER != 0
-    {
-        return None;
-    }
-    let vm = unsafe { vm(cx) };
-    if vm.with_scope_entered || vm.lane_stack.refuses() || !unsafe { (*cx).leaf.call }.is_null() {
-        return None;
-    }
-    let receiver = r.get(i.c);
-    let this = if leaf_binds_this(form) {
-        direct_call_this_in_lane(vm, target, receiver)?
+    form: LeafForm,
+    receiver: Value,
+) -> Option<Value> {
+    if leaf_binds_this(form) {
+        direct_call_this_in_lane(vm, target, receiver)
     } else {
-        binds_directly_in_lane(target, receiver).then_some(receiver)?
-    };
-    if !admits_window_in_lane(vm, target, argc) {
-        return None;
-    }
-    vm.programs
-        .record_js_jit_lane_entry(target.program(), target.function);
-    // SAFETY: as `script_call_leaf_prove_miss`'s window and leaf.
-    unsafe {
-        let window = Registers(vm.lane_stack.values.top());
-        let passed =
-            r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())));
-        let caller_program = (*cx).program;
-        let entered = lane_enter_leaf(
-            cx,
-            AdmittedWindow::of(target, passed, argc),
-            window,
-            ip,
-            r,
-            target,
-            form,
-            argc,
-            this,
-            Some(caller_program),
-            false,
-        );
-        enter_program_in_lane(cx, target.program());
-        Some(entered)
+        binds_directly_in_lane(target, receiver).then_some(receiver)
     }
 }

@@ -58,7 +58,9 @@ pub(super) fn native_value_in_lane(
         Native::GeneratorNext
         | Native::GeneratorReturn
         | Native::GeneratorThrow
-        | Native::WasmExportedFunction => call_native_in_lane(cx, ip, native, callee, receiver, args),
+        | Native::WasmExportedFunction => {
+            call_native_in_lane(cx, ip, native, callee, receiver, args)
+        }
         // Neither a string method nor a pure native: the promise shortcut, else the native.
         Native::PromiseThen | Native::PromiseCatch | Native::PromiseResolve => {
             promise_native_call_in_lane(cx, ip, native, callee, receiver, args)
@@ -345,7 +347,13 @@ fn call_native_with_arguments(
     held: bool,
 ) -> Result<Value, JsError> {
     if held {
-        vm.call_native_from_lane_arguments_held(code, native, receiver, arguments.as_slice(), callee)
+        vm.call_native_from_lane_arguments_held(
+            code,
+            native,
+            receiver,
+            arguments.as_slice(),
+            callee,
+        )
     } else {
         vm.call_native_from_lane(code, native, receiver, arguments.as_slice(), callee)
     }

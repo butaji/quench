@@ -186,13 +186,7 @@ pub(super) fn row_index_write(
 
 /// The stores of `row_index_write` that the record's hole, symbol, dense and typed paths serve, in
 /// the order they are tried.
-fn symbol_or_element_store(
-    vm: &mut Vm,
-    ip: Ip,
-    object: Value,
-    key: Value,
-    value: Value,
-) -> bool {
+fn symbol_or_element_store(vm: &mut Vm, ip: Ip, object: Value, key: Value, value: Value) -> bool {
     vm.try_fill_record_hole(object, key, value)
         || vm.site_symbol_set(ip.addr(), object, key, value)
         || vm.try_replace_dense_element(object, key, value)

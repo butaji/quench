@@ -85,13 +85,22 @@ pub(crate) fn length_read(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> 
     }
     // The read takes the string's place, so no other use can observe it; else liveness must
     // show nothing reads the call's result after it.
-    field.result_register() == result
-        || code
-            .register_root_masks(function)
-            .and_then(|masks| masks.get(pc + AFTER_CALL_READ))
-            .is_some_and(|after| {
-                quench_runtime::compile::liveness::register_dead(after, usize::from(result))
-            })
+    field.result_register() == result || result_dead_after_read(code, function, pc, result)
+}
+
+/// Whether nothing reads register `result` after the record `AFTER_CALL_READ` past the call at
+/// `pc` of `function`, by the function's liveness.
+fn result_dead_after_read(
+    code: &ResidualProgram,
+    function: u32,
+    pc: usize,
+    result: quench_runtime::bytecode::Register,
+) -> bool {
+    code.register_root_masks(function)
+        .and_then(|masks| masks.get(pc + AFTER_CALL_READ))
+        .is_some_and(|after| {
+            quench_runtime::compile::liveness::register_dead(after, usize::from(result))
+        })
 }
 
 /// `RegExp.prototype.exec` or `test`, or `String.prototype.replace` or `match` of a RegExp, made in

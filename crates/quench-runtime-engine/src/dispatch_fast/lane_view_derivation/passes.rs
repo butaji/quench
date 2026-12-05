@@ -2,11 +2,21 @@
 //! which each pass reads and rewrites until the lane view takes it.
 use super::*;
 
+#[path = "passes/hazards.rs"]
+mod hazards;
+#[path = "passes/view_facts.rs"]
+mod view_facts;
+use hazards::{hazard, plain_served};
+use view_facts::{
+    fresh_prologue, has_operand_feedback_in, hinted_records, loop_backedge_index,
+    loop_kernel_handles, osr_table, plain_backward_jump_count, reads_through_this,
+};
+
 /// The farthest a fused record's reach may lie before a reader of the accumulator.
 const FUSED_REACH: usize = 6;
 
-/// The state the passes of one derivation share, from the record scan on.
-pub(super) struct Lane<'a, 'live> {
+/// The facts of a function and its program that the record scan and the passes read, derived once.
+struct FunctionFacts<'a, 'live> {
     function: &'a Function,
     constants: &'a [Value],
     live: &'a dyn Fn() -> Option<
@@ -20,12 +30,11 @@ pub(super) struct Lane<'a, 'live> {
     admits_returns: bool,
     memory_register: Option<u16>,
     entered: InstructionSet,
-    records: Box<[LaneInstruction]>,
-    selected: Vec<*const ()>,
-    exits: Vec<bool>,
-    reads_accumulator: Vec<bool>,
-    accumulator_registers: Vec<u16>,
-    produced: Vec<Option<u16>>,
+}
+
+/// What the specialization passes fill in, empty until each one runs.
+#[derive(Default)]
+struct Specialized {
     vector_regions: Box<[vector_region::VectorRegion]>,
     environment_window: Option<EnvironmentWindow>,
     loops: Box<[LoopSite]>,
@@ -38,6 +47,13 @@ pub(super) struct Lane<'a, 'live> {
     returns_from_entry: bool,
 }
 
+/// The state the passes of one derivation share, from the record scan on.
+pub(super) struct Lane<'a, 'live> {
+    facts: FunctionFacts<'a, 'live>,
+    scanned: Scanned,
+    spec: Specialized,
+}
+
 /// The register masks of `live`, which the lane derives on first use.
 fn live_masks<'l>(
     live: &dyn Fn() -> Option<&'l std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
@@ -45,116 +61,9 @@ fn live_masks<'l>(
     live().map(|masks| &**masks)
 }
 
-/// The direction and accumulator field (among `accs`) of the plain handler serving `op`
-/// that `handler` is, for an instruction whose handler depends on its jump's direction.
-fn plain_served(handler: *const (), op: u16, accs: &[u8]) -> Option<(bool, u8)> {
-    [false, true].into_iter().find_map(|backward| {
-        accs.iter()
-            .copied()
-            .find(|&acc| {
-                handler_in_lane(backward, acc, usize::from(op))
-                    .is_some_and(|served| handler == served.handler as *const ())
-            })
-            .map(|acc| (backward, acc))
-    })
-}
-
-/// Whether the change at `head` can leave the reader at `pc` without the carry it expects.
-fn hazard(fused_last: &[Option<usize>], head: usize, pc: usize, publishes: bool) -> bool {
-    match fused_last[head] {
-        Some(last) if last + 1 < pc => false,
-        Some(last) if last + 1 == pc => !publishes,
-        _ => true,
-    }
-}
-
-/// Whether a record reads a field through `this`: the trusted rows' sites (`note_lane_this`).
-fn reads_through_this(
-    decoded: &[WideInstruction],
-    sites: &[quench_runtime::bytecode::FieldSite],
-) -> bool {
-    decoded.iter().any(|instruction| {
-        instruction
-            .op()
-            .traits()
-            .has(quench_runtime::bytecode::Traits::THIS_RECEIVER)
-            || match instruction.field_lookup() {
-            Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => {
-                base == quench_runtime::bytecode::FieldBase::THIS
-            }
-            Some(quench_runtime::bytecode::FieldLookup::Site(index)) => sites
-                .get(index)
-                .is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS),
-            None => false,
-        } || [instruction.a(), instruction.b(), instruction.c()]
-            .into_iter()
-            .any(|word| {
-                let operand = Operand(word);
-                operand.kind() == Some(quench_runtime::bytecode::OperandKind::Field)
-                    && sites
-                        .get(usize::from(operand.payload()))
-                        .is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS)
-            })
-    })
-}
-
-/// The instructions whose field hints the lane records: the field accesses (`names` false) or the
-/// global name accesses (`names` true), except a hookable loop header.
-fn hinted_records(decoded: &[WideInstruction], loops: &[LoopSite], names: bool) -> Box<[u32]> {
-    decoded
-        .iter()
-        .enumerate()
-        .filter(|&(pc, instruction)| {
-            holds_field_hint(instruction.op())
-                && is_global_name_access(instruction.op()) == names
-                && !loops
-                    .iter()
-                    .any(|site| site.hookable && site.header as usize == pc)
-        })
-        .map(|(pc, _)| pc as u32)
-        .collect()
-}
-
-/// The loops' backedges, each with the first loop closing there, sorted by backedge.
-fn loop_backedge_index(loops: &[LoopSite]) -> Box<[(u32, u32)]> {
-    let mut loop_at_backedge: Vec<(u32, u32)> = loops
-        .iter()
-        .enumerate()
-        .map(|(index, site)| (site.backedge, index as u32))
-        .collect();
-    loop_at_backedge.sort_unstable();
-    loop_at_backedge.dedup_by_key(|&mut (backedge, _)| backedge);
-    loop_at_backedge.into_boxed_slice()
-}
-
-/// The lane's prologue record: an empty instruction that the lane runs before the first one.
-fn fresh_prologue() -> std::cell::UnsafeCell<LaneInstruction> {
-    std::cell::UnsafeCell::new(LaneInstruction {
-        handler: std::ptr::null(),
-        operand: LaneOperand { imm: 0 },
-        a: 0,
-        b: 0,
-        c: 0,
-        call_link: std::cell::Cell::new(NO_CALL_LINK),
-        mode: 0,
-    })
-}
-
-/// The number of plain backward jumps in the body.
-fn plain_backward_jump_count(decoded: &[WideInstruction]) -> usize {
-    decoded
-        .iter()
-        .enumerate()
-        .filter(|(pc, instruction)| {
-            quench_runtime::staged::jumps(instruction.op())
-                && instruction.jump_target() <= *pc as u32
-        })
-        .count()
-}
-
-impl<'a, 'live> Lane<'a, 'live> {
-    /// The record scan: one record per instruction, with the facts its passes read.
-    pub(super) fn scan(
+impl<'a, 'live> FunctionFacts<'a, 'live> {
+    /// The facts of one derivation's function, decoded and derived once here.
+    fn of(
         function: &'a Function,
         constants: &'a [Value],
         live: &'a dyn Fn() -> Option<
@@ -175,29 +84,6 @@ impl<'a, 'live> Lane<'a, 'live> {
         let wasm = kind == quench_runtime::bytecode::ProgramKind::Wasm;
         let memory_register = wasm.then(|| memory_register(function)).flatten();
         let entered = entered_records(&decoded, function.parameter_end_pc);
-        let resolves_names = function.has_dynamic_scope_access();
-        // One function-wide fact, consulted per local load; it scans the whole body.
-        let kept_arguments = std::cell::OnceCell::new();
-        let Scanned {
-            records,
-            exits,
-            reads_accumulator,
-            accumulator_registers,
-            produced,
-        } = scan_records(Scan {
-            function,
-            decoded: &decoded,
-            constants,
-            live,
-            memory_register,
-            entries: &entered,
-            wasm,
-            resolves_names,
-            kept_arguments: &kept_arguments,
-        });
-        // Each record's handler before any fusion: a record still holding it runs only its own instruction.
-        let records = records.into_boxed_slice();
-        let selected = records.iter().map(|record| record.handler).collect();
         Self {
             function,
             constants,
@@ -206,26 +92,62 @@ impl<'a, 'live> Lane<'a, 'live> {
             wasm,
             loop_tier: plan.loop_sites,
             speculates: plan.speculates,
-            resolves_names,
+            resolves_names: function.has_dynamic_scope_access(),
             admits_returns,
             memory_register,
             entered,
-            records,
-            selected,
-            exits,
-            reads_accumulator,
-            accumulator_registers,
-            produced,
-            vector_regions: Box::default(),
-            environment_window: None,
-            loops: Box::default(),
-            osr_rejections: Vec::new(),
-            loop_kernels: Box::default(),
-            int_kinds: None,
-            int_speculating: Vec::new(),
-            proven_counters: Vec::new(),
-            entries: Box::default(),
-            returns_from_entry: false,
+        }
+    }
+
+    /// The record scan's view of these facts, which fills `kept_arguments` (`Scan`).
+    fn scan<'s>(
+        &'s self,
+        kept_arguments: &'s std::cell::OnceCell<Option<quench_runtime::bytecode::KeptArguments>>,
+    ) -> Scan<'s, 'live> {
+        Scan {
+            function: self.function,
+            decoded: &self.decoded,
+            constants: self.constants,
+            live: self.live,
+            memory_register: self.memory_register,
+            entries: &self.entered,
+            wasm: self.wasm,
+            resolves_names: self.resolves_names,
+            kept_arguments,
+        }
+    }
+}
+
+impl Specialized {
+    /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
+    fn speculative_registers(&self) -> Box<[u16]> {
+        self.int_kinds
+            .as_ref()
+            .map(|kinds| kinds.speculative().collect())
+            .unwrap_or_default()
+    }
+}
+
+impl<'a, 'live> Lane<'a, 'live> {
+    /// The record scan: one record per instruction, with the facts its passes read.
+    pub(super) fn scan(
+        function: &'a Function,
+        constants: &'a [Value],
+        live: &'a dyn Fn() -> Option<
+            &'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>,
+        >,
+        kind: quench_runtime::bytecode::ProgramKind,
+        plan: crate::compiled::admission::RecordPlan,
+        proper_tail_calls: bool,
+    ) -> Self {
+        let facts = FunctionFacts::of(function, constants, live, kind, plan, proper_tail_calls);
+        // One function-wide fact, consulted per local load; it scans the whole body.
+        let kept_arguments = std::cell::OnceCell::new();
+        let scanned = scan_records(facts.scan(&kept_arguments));
+        Self {
+            facts,
+            scanned,
+            spec: Specialized::default(),
         }
     }
 
@@ -236,46 +158,48 @@ impl<'a, 'live> Lane<'a, 'live> {
         &mut self,
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     ) {
-        let vectors = self.wasm
-            && self.decoded.iter().any(|instruction| {
+        let vectors = self.facts.wasm
+            && self.facts.decoded.iter().any(|instruction| {
                 quench_runtime::staged::wasm_simd(instruction.op())
                     || quench_runtime::staged::wasm_simd_shuffle(instruction.op())
             });
-        let regions: Box<[vector_region::VectorRegion]> = match vectors.then(self.live).flatten() {
-            Some(live) => vector_region::vector_regions(
-                &self.decoded,
-                self.constants,
-                heap,
-                self.memory_register,
-                live,
-                &self.entered,
-                &self.exits,
-                &self.produced,
-            ),
-            None => Vec::new(),
-        }
-        .into_boxed_slice();
+        let regions: Box<[vector_region::VectorRegion]> =
+            match vectors.then(self.facts.live).flatten() {
+                Some(live) => vector_region::vector_regions(
+                    &self.facts.decoded,
+                    self.facts.constants,
+                    heap,
+                    self.facts.memory_register,
+                    live,
+                    &self.facts.entered,
+                    &self.scanned.exits,
+                    &self.scanned.produced,
+                ),
+                None => Vec::new(),
+            }
+            .into_boxed_slice();
         for region in &regions {
-            self.records[region.first()].handler = vector_region::region_handler() as *const ();
-            self.records[region.first()].operand = LaneOperand { region };
+            self.scanned.records[region.first()].handler =
+                vector_region::region_handler() as *const ();
+            self.scanned.records[region.first()].operand = LaneOperand { region };
         }
-        self.vector_regions = regions;
+        self.spec.vector_regions = regions;
     }
 
     /// A Wasm table follows its selected entry's jump, so every entry must run in the lane.
     pub(super) fn wasm_branch_tables(&mut self) {
-        if !self.wasm {
+        if !self.facts.wasm {
             return;
         }
-        for (pc, &instruction) in self.decoded.iter().enumerate() {
+        for (pc, &instruction) in self.facts.decoded.iter().enumerate() {
             if quench_runtime::staged::wasm_branch_table(instruction.op())
                 && quench_runtime::bytecode::branch_table_entries(pc, instruction)
-                    .any(|entry| self.exits[entry])
+                    .any(|entry| self.scanned.exits[entry])
             {
-                self.records[pc].handler = exit_lane as Handler as *const ();
-                self.exits[pc] = true;
-                self.reads_accumulator[pc] = false;
-                self.accumulator_registers[pc] = NO_ACCUMULATOR;
+                self.scanned.records[pc].handler = exit_lane as Handler as *const ();
+                self.scanned.exits[pc] = true;
+                self.scanned.reads_accumulator[pc] = false;
+                self.scanned.accumulator_registers[pc] = NO_ACCUMULATOR;
             }
         }
     }
@@ -287,26 +211,34 @@ impl<'a, 'live> Lane<'a, 'live> {
         sites: &[quench_runtime::bytecode::FieldSite],
         diagnostics: (bool, &'static Tiers),
     ) {
-        let _entry_jumps = branch_table_entry_records(&self.decoded);
-        specialize_returning_binaries(&self.decoded, self.constants, &mut self.records);
-        specialize_frame_locals(self.function, &mut self.records);
-        specialize_captures(&mut self.records);
+        let _entry_jumps = branch_table_entry_records(&self.facts.decoded);
+        specialize_returning_binaries(
+            &self.facts.decoded,
+            self.facts.constants,
+            &mut self.scanned.records,
+        );
+        specialize_frame_locals(self.facts.function, &mut self.scanned.records);
+        specialize_captures(&mut self.scanned.records);
         // A Wasm view's records take no JavaScript context (`script_handler!`): it has no environment windows.
-        self.environment_window = if self.wasm {
+        self.spec.environment_window = if self.facts.wasm {
             None
         } else {
-            specialize_environment_window(self.function, &self.decoded, &mut self.records)
+            specialize_environment_window(
+                self.facts.function,
+                &self.facts.decoded,
+                &mut self.scanned.records,
+            )
         };
-        (self.loops, self.osr_rejections) = if self.loop_tier && !self.wasm {
+        (self.spec.loops, self.spec.osr_rejections) = if self.facts.loop_tier && !self.facts.wasm {
             install_loop_sites(
                 function_id,
-                self.function,
-                &self.decoded,
-                self.constants,
+                self.facts.function,
+                &self.facts.decoded,
+                self.facts.constants,
                 sites,
-                self.live,
+                self.facts.live,
                 diagnostics,
-                &mut self.records,
+                &mut self.scanned.records,
             )
         } else {
             Default::default()
@@ -316,29 +248,29 @@ impl<'a, 'live> Lane<'a, 'live> {
     /// The script handlers of a JavaScript body, then its loop kernels.
     pub(super) fn specialize_script_handlers(&mut self) {
         // The fused records are script handlers; Wasm bodies run none.
-        if !self.wasm {
-            specialize_constant_returns(&mut self.records);
+        if !self.facts.wasm {
+            specialize_constant_returns(&mut self.scanned.records);
             specialize_script_calls(
-                &mut self.records,
-                self.function.undefined_register,
-                self.admits_returns,
+                &mut self.scanned.records,
+                self.facts.function.undefined_register,
+                self.facts.admits_returns,
             );
-            specialize_proved_arrays(&self.decoded, &mut self.records);
+            specialize_proved_arrays(&self.facts.decoded, &mut self.scanned.records);
         }
         // Loop kernels take their test records last, keeping each record's final handler.
         // Every mode runs them: a loop a kernel takes parks its tier site (`install_loop_sites`), since
         // the compiled tiers project the interpreter's fastest form of the loop, its kernel; the kernel
         // places the site where it stands down (`LoopKernel::stand_down`).
-        self.loop_kernels = if self.wasm {
+        self.spec.loop_kernels = if self.facts.wasm {
             Box::default()
         } else {
-            let masks = live_masks(self.live);
+            let masks = live_masks(self.facts.live);
             loop_kernel::install_loop_kernels(
-                &self.decoded,
-                self.constants,
-                self.function,
-                &self.exits,
-                (&mut *self.records, &*self.loops),
+                &self.facts.decoded,
+                self.facts.constants,
+                self.facts.function,
+                &self.scanned.exits,
+                (&mut *self.scanned.records, &*self.spec.loops),
                 masks,
             )
         };
@@ -348,42 +280,53 @@ impl<'a, 'live> Lane<'a, 'live> {
     pub(super) fn specialize_operators(&mut self) {
         // The int32 kinds of the registers (`int_kinds`), which pick the operator records' proven forms.
         // A loop kernel or vector region writes its registers from its own code, under no kind.
-        self.int_kinds =
-            (!self.wasm && self.loop_kernels.is_empty() && self.vector_regions.is_empty())
-                .then(|| {
-                    int_kinds::analyze(
-                        &self.decoded,
-                        self.constants,
-                        live_masks(self.live),
-                        usize::from(self.function.registers),
-                        self.resolves_names,
-                        self.speculates,
-                        !self.function.handlers.is_empty(),
-                    )
-                })
-                .flatten();
-        if !self.wasm {
-            // A plain `Binary` record with no accumulator field runs its operator's row rather than fusing
-            // (`operator_row`): its operator and operand tests fold, which a fused pair's or chain's run-time
-            // operator does not.
-            let before: Vec<*const ()> = self.records.iter().map(|record| record.handler).collect();
-            specialize_plain_operators(
-                &self.decoded,
-                self.constants,
-                &mut self.records,
-                true,
-                self.int_kinds.as_ref(),
-                &mut self.int_speculating,
-            );
-            for ((record, selected), before) in self
-                .records
-                .iter()
-                .zip(self.selected.iter_mut())
-                .zip(before)
-            {
-                if record.handler != before {
-                    *selected = record.handler;
-                }
+        self.spec.int_kinds = (!self.facts.wasm
+            && self.spec.loop_kernels.is_empty()
+            && self.spec.vector_regions.is_empty())
+        .then(|| {
+            int_kinds::analyze(
+                &self.facts.decoded,
+                self.facts.constants,
+                live_masks(self.facts.live),
+                usize::from(self.facts.function.registers),
+                self.facts.resolves_names,
+                self.facts.speculates,
+                !self.facts.function.handlers.is_empty(),
+            )
+        })
+        .flatten();
+        if !self.facts.wasm {
+            self.specialize_plain_records();
+        }
+    }
+
+    /// A plain `Binary` record with no accumulator field runs its operator's row rather than fusing
+    /// (`operator_row`): its operator and operand tests fold, which a fused pair's or chain's run-time
+    /// operator does not. A record whose handler changes here runs its new handler as selected.
+    fn specialize_plain_records(&mut self) {
+        let before: Vec<*const ()> = self
+            .scanned
+            .records
+            .iter()
+            .map(|record| record.handler)
+            .collect();
+        specialize_plain_operators(
+            &self.facts.decoded,
+            self.facts.constants,
+            &mut self.scanned.records,
+            true,
+            self.spec.int_kinds.as_ref(),
+            &mut self.spec.int_speculating,
+        );
+        for ((record, selected), before) in self
+            .scanned
+            .records
+            .iter()
+            .zip(self.scanned.selected.iter_mut())
+            .zip(before)
+        {
+            if record.handler != before {
+                *selected = record.handler;
             }
         }
     }
@@ -396,33 +339,34 @@ impl<'a, 'live> Lane<'a, 'live> {
         // accumulator hazard check, which recognizes only generated rows.
         let fused = crate::jit_routes::jit().map_or_else(Vec::new, |routes| {
             (routes.fuse)(
-                &mut self.records,
-                &self.decoded,
-                self.constants,
-                live_masks(self.live),
-                self.loop_tier,
-                self.function.handlers.is_empty(),
+                &mut self.scanned.records,
+                &self.facts.decoded,
+                self.facts.constants,
+                live_masks(self.facts.live),
+                self.facts.loop_tier,
+                self.facts.function.handlers.is_empty(),
             )
         });
-        self.proven_counters = self
+        self.spec.proven_counters = self
+            .spec
             .int_kinds
             .as_ref()
             .map(|kinds| {
                 int_steps::prove_loop_steps(
-                    &self.decoded,
-                    self.constants,
-                    &mut self.records,
+                    &self.facts.decoded,
+                    self.facts.constants,
+                    &mut self.scanned.records,
                     kinds,
-                    &mut self.int_speculating,
+                    &mut self.spec.int_speculating,
                 )
             })
             .unwrap_or_default();
-        if let Some(kinds) = self.int_kinds.as_ref() {
+        if let Some(kinds) = self.spec.int_kinds.as_ref() {
             prove_compare_jumps(
-                self.constants,
-                &mut self.records,
+                self.facts.constants,
+                &mut self.scanned.records,
                 kinds,
-                &mut self.int_speculating,
+                &mut self.spec.int_speculating,
             );
         }
         fused
@@ -438,54 +382,59 @@ impl<'a, 'live> Lane<'a, 'live> {
     /// there, as long as the link publishes the register the reader takes. A change that reports no
     /// span (`fuse_target_backedges`) counts as one.
     pub(super) fn fall_back_hazards(&mut self, fused: Vec<(usize, usize)>) {
-        if self.wasm {
+        if self.facts.wasm {
             return;
         }
         let changed: Vec<bool> = self
+            .scanned
             .records
             .iter()
-            .zip(&self.selected)
+            .zip(&self.scanned.selected)
             .map(|(record, &selected)| record.handler != selected)
             .collect();
-        let mut fused_last: Vec<Option<usize>> = vec![None; self.records.len()];
+        let mut fused_last: Vec<Option<usize>> = vec![None; self.scanned.records.len()];
         for (head, last) in fused {
             fused_last[head] = Some(last);
         }
-        for pc in 1..self.records.len() {
-            let publishes = self.produced[pc - 1].is_some()
-                && lane_frame::row_produces(self.decoded[pc - 1].op());
-            if !(pc.saturating_sub(FUSED_REACH)..pc)
-                .any(|head| changed[head] && hazard(&fused_last, head, pc, publishes))
-            {
+        for pc in 1..self.scanned.records.len() {
+            if !self.reaches_hazard(&changed, &fused_last, pc) {
                 continue;
             }
-            let op = self.decoded[pc].op() as u16;
+            let op = self.facts.decoded[pc].op() as u16;
             let Some((backward, _)) = plain_served(
-                self.records[pc].handler,
+                self.scanned.records[pc].handler,
                 op,
                 &[ACC_A, ACC_B, ACC_C, ACC_PAIR],
             ) else {
                 continue;
             };
             if let Some(plain) = handler_in_lane(backward, ACC_NONE, usize::from(op)) {
-                self.records[pc].handler = plain.handler as *const ();
+                self.scanned.records[pc].handler = plain.handler as *const ();
             }
         }
+    }
+
+    /// Whether a change within reach of the reader at `pc` can leave it without the carry it expects.
+    fn reaches_hazard(&self, changed: &[bool], fused_last: &[Option<usize>], pc: usize) -> bool {
+        let publishes = self.scanned.produced[pc - 1].is_some()
+            && lane_frame::row_produces(self.facts.decoded[pc - 1].op());
+        (pc.saturating_sub(FUSED_REACH)..pc)
+            .any(|head| changed[head] && hazard(fused_last, head, pc, publishes))
     }
 
     /// The operator specializations that run last, past the fusions and the accumulator check.
     pub(super) fn specialize_tail(&mut self) {
         // Last, so the fusions above and the accumulator check see each record's generated row.
-        if !self.wasm {
+        if !self.facts.wasm {
             specialize_plain_operators(
-                &self.decoded,
-                self.constants,
-                &mut self.records,
+                &self.facts.decoded,
+                self.facts.constants,
+                &mut self.scanned.records,
                 false,
                 None,
-                &mut self.int_speculating,
+                &mut self.spec.int_speculating,
             );
-            specialize_register_operands(&mut self.records);
+            specialize_register_operands(&mut self.scanned.records);
         }
     }
 
@@ -496,21 +445,49 @@ impl<'a, 'live> Lane<'a, 'live> {
         // continues there; a Wasm body resumes nowhere, and following its jumps only made more
         // of its PCs entries, whose lane runs a `return_call` chain left at once (TOD-19:
         // `return_call_ref.wast` 510 -> 797 ms).
-        let min_run = if closes_loop(&self.decoded, &self.exits) {
+        let min_run = if closes_loop(&self.facts.decoded, &self.scanned.exits) {
             LANE_ENTRY_MIN_RUN
         } else {
             LANE_ENTRY_MIN_CALL_RUN
         };
-        let runs = runs_ahead_in_lane(&self.decoded, &self.exits, min_run, !self.wasm);
+        let runs = runs_ahead_in_lane(
+            &self.facts.decoded,
+            &self.scanned.exits,
+            min_run,
+            !self.facts.wasm,
+        );
         let mut entries = vec![0u64; runs.len().div_ceil(u64::BITS as usize)];
-        for (pc, (run, reads)) in runs.iter().zip(&self.reads_accumulator).enumerate() {
+        for (pc, (run, reads)) in runs.iter().zip(&self.scanned.reads_accumulator).enumerate() {
             if *run >= min_run && !reads {
                 entries[pc / u64::BITS as usize] |= 1 << (pc % u64::BITS as usize);
             }
         }
-        self.entries = entries.into_boxed_slice();
-        self.returns_from_entry = self.reads_accumulator.first() == Some(&false)
-            && entry_run_returns(&self.decoded, &self.exits);
+        self.spec.entries = entries.into_boxed_slice();
+        self.spec.returns_from_entry = self.scanned.reads_accumulator.first() == Some(&false)
+            && entry_run_returns(&self.facts.decoded, &self.scanned.exits);
+    }
+
+    /// The records of the finished view, with their string filters specialized and their declared
+    /// feedback seeded.
+    fn finish_records(
+        &mut self,
+        heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
+    ) -> (
+        Records,
+        Box<[quench_runtime::vm::engine_types::StringCaseFilter]>,
+    ) {
+        let filters = string_case_filter::specialize(
+            heap,
+            self.facts.constants,
+            &self.facts.decoded,
+            &mut self.scanned.records,
+        );
+        let records = Records::new(
+            std::mem::take(&mut self.scanned.records).into_boxed_slice(),
+            has_operand_feedback_in(&self.facts.decoded),
+        );
+        seed_declared_feedback(self.facts.function, &records);
+        (records, filters)
     }
 
     /// The finished lane view: the records with their string filters and feedback, and the
@@ -521,58 +498,35 @@ impl<'a, 'live> Lane<'a, 'live> {
         sites: &[quench_runtime::bytecode::FieldSite],
         tiers: &'static Tiers,
     ) -> LaneView {
-        let string_case_filters =
-            string_case_filter::specialize(heap, self.constants, &self.decoded, &mut self.records);
-        let records = Records::new(
-            self.records,
-            self.decoded.iter().fold(false, |seen, instruction| {
-                seen || has_operand_feedback(instruction.op())
-            }),
-        );
-        seed_declared_feedback(self.function, &records);
-        let (field_records, name_records) = (
-            hinted_records(&self.decoded, &self.loops, false),
-            hinted_records(&self.decoded, &self.loops, true),
-        );
-        let first = records.base();
-        let loop_at_backedge = loop_backedge_index(&self.loops);
+        let (records, string_case_filters) = self.finish_records(heap);
         LaneView {
+            start: std::cell::Cell::new(records.base()),
+            loop_at_backedge: loop_backedge_index(&self.spec.loops),
+            field_records: hinted_records(&self.facts.decoded, &self.spec.loops, false),
+            name_records: hinted_records(&self.facts.decoded, &self.spec.loops, true),
+            this_rows: reads_through_this(&self.facts.decoded, sites),
+            activation: ActivationShape::of(self.facts.function),
+            memory_register: self.facts.memory_register,
+            plain_backward_jump_sites: plain_backward_jump_count(&self.facts.decoded),
+            speculative_registers: self.spec.speculative_registers(),
             records,
-            entries: self.entries,
             tiers,
-            memory_register: self.memory_register,
-            activation: ActivationShape::of(self.function),
-            this_rows: reads_through_this(&self.decoded, sites),
             target_body: std::cell::OnceCell::new(),
             _string_case_filters: string_case_filters,
-            environment_window: self.environment_window,
-            returns_from_entry: self.returns_from_entry,
-            loops: self.loops,
-            loop_at_backedge,
-            vector_regions: self.vector_regions,
-            _loop_kernels: self
-                .loop_kernels
-                .into_iter()
-                .map(|kernel| kernel as Box<dyn std::any::Any>)
-                .collect(),
-            start: std::cell::Cell::new(first),
             prologue: fresh_prologue(),
             tier_direct: std::cell::Cell::new(None),
             tier: std::cell::OnceCell::new(),
             entry: crate::compiled::entry_cell::EntryCell::new(),
-            accumulator_registers: self.accumulator_registers.into_boxed_slice(),
-            plain_backward_jump_sites: plain_backward_jump_count(&self.decoded),
-            osr_rejections: (!self.osr_rejections.is_empty())
-                .then(|| self.osr_rejections.into_boxed_slice()),
-            field_records,
-            name_records,
-            int_speculating: self.int_speculating.into_boxed_slice(),
-            proven_counters: self.proven_counters.into_boxed_slice(),
-            speculative_registers: self
-                .int_kinds
-                .as_ref()
-                .map(|kinds| kinds.speculative().collect())
-                .unwrap_or_default(),
+            accumulator_registers: self.scanned.accumulator_registers.into_boxed_slice(),
+            _loop_kernels: loop_kernel_handles(self.spec.loop_kernels),
+            osr_rejections: osr_table(self.spec.osr_rejections),
+            int_speculating: self.spec.int_speculating.into_boxed_slice(),
+            proven_counters: self.spec.proven_counters.into_boxed_slice(),
+            entries: self.spec.entries,
+            environment_window: self.spec.environment_window,
+            returns_from_entry: self.spec.returns_from_entry,
+            loops: self.spec.loops,
+            vector_regions: self.spec.vector_regions,
         }
     }
 }

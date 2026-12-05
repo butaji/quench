@@ -26,11 +26,29 @@ pub(crate) struct Fold {
 const SERIES_DIVISOR: i64 = 2;
 /// A subtraction from a constant alternates between two values: the period of `value_after`.
 const ALTERNATION_PERIOD: usize = 2;
+/// Binary64's exact integer limit, 2^53: sums of integers below it are exact (`run_exact`).
+const EXACT: f64 = (1u64 << f64::MANTISSA_DIGITS) as f64;
 
 /// Whether a fold's entry value is an int32 and its induction's words, from `start` to `end`, are
 /// int32s too (`Fold::run_words`).
 fn words_fit(entry: f64, start: i64, end: i64) -> bool {
     f64::from(entry as i32) == entry && i32::try_from(start).is_ok() && i32::try_from(end).is_ok()
+}
+
+/// The int32 value after `len` steps of `f` from `value`, the induction `x` stepped by `step`
+/// (`Fold::run_words`).
+fn word_chain(
+    mut value: i32,
+    mut x: i32,
+    step: i32,
+    len: usize,
+    f: impl Fn(i32, i32) -> i32,
+) -> i32 {
+    for _ in 0..len {
+        value = f(value, x);
+        x = x.wrapping_add(step);
+    }
+    value
 }
 
 #[quench_macros::ext(FoldOps1)]
@@ -54,39 +72,39 @@ impl Fold {
         if !words_fit(phis[0], start, end) {
             return false;
         }
-        let (mut value, mut x, step) = (phis[0] as i32, start as i32, step as i32);
-        macro_rules! words {
-            ($f:expr) => {
-                for _ in 0..len {
-                    value = $f(value, x);
-                    x = x.wrapping_add(step);
-                }
-            };
-        }
-        match (self.op, self.left) {
-            (NumberArithmetic::Add, _) => words!(|v: i32, x: i32| v.wrapping_add(x)),
-            (NumberArithmetic::Subtract, true) => words!(|v: i32, x: i32| v.wrapping_sub(x)),
-            (NumberArithmetic::Subtract, false) => words!(|v: i32, x: i32| x.wrapping_sub(v)),
+        let (x, step) = (start as i32, step as i32);
+        let entry = phis[0] as i32;
+        let value = match (self.op, self.left) {
+            (NumberArithmetic::Add, _) => word_chain(entry, x, step, len, i32::wrapping_add),
+            (NumberArithmetic::Subtract, true) => {
+                word_chain(entry, x, step, len, i32::wrapping_sub)
+            }
+            (NumberArithmetic::Subtract, false) => {
+                word_chain(entry, x, step, len, |v, x| x.wrapping_sub(v))
+            }
             _ => return false,
-        }
+        };
         if len > 0 && self.lasts != [None, None] {
-            // The last iteration's nodes, for the registers whose final value they are: the
-            // value before it (the words' step undone), its sum, and that sum's int32.
-            let last_x = end as i32;
-            let before = match (self.op, self.left) {
-                (NumberArithmetic::Add, _) => value.wrapping_sub(last_x),
-                (_, true) => value.wrapping_add(last_x),
-                _ => last_x.wrapping_sub(value),
-            };
-            let sum = if self.left {
-                arith(self.op, f64::from(before), f64::from(last_x))
-            } else {
-                arith(self.op, f64::from(last_x), f64::from(before))
-            };
-            self.write_lasts(scratch, len, [sum, f64::from(value)]);
+            self.write_word_lasts(scratch, len, value, end as i32);
         }
         phis[0] = f64::from(value);
         true
+    }
+
+    /// The last iteration's nodes of a word chain (`run_words`): the value before it (the words'
+    /// step undone), its sum and that sum's int32, written for the registers that hold them.
+    fn write_word_lasts(&self, scratch: &mut [f64], len: usize, value: i32, last_x: i32) {
+        let before = match (self.op, self.left) {
+            (NumberArithmetic::Add, _) => value.wrapping_sub(last_x),
+            (_, true) => value.wrapping_add(last_x),
+            _ => last_x.wrapping_sub(value),
+        };
+        let sum = if self.left {
+            arith(self.op, f64::from(before), f64::from(last_x))
+        } else {
+            arith(self.op, f64::from(last_x), f64::from(before))
+        };
+        self.write_lasts(scratch, len, [sum, f64::from(value)]);
     }
 
     /// Writes the last iteration's values of the nodes whose final value a register holds
@@ -112,7 +130,6 @@ impl Fold {
         len: usize,
         iotas: Iotas,
     ) -> bool {
-        const EXACT: f64 = 9007199254740992.0;
         let Arg::Col(_) = self.operand else {
             return false;
         };
@@ -126,11 +143,7 @@ impl Fold {
         let Some(sum) = self.exact_sum(words_dag, entry, scalars, scratch, len, iotas) else {
             return false;
         };
-        let value = if subtract {
-            entry as i64 - sum
-        } else {
-            entry as i64 + sum
-        };
+        let value = entry as i64 + if subtract { -sum } else { sum };
         // `-0 + 0` is +0, as is the integer sum's binary64.
         let result = value as f64;
         if len > 0 {
@@ -153,7 +166,6 @@ impl Fold {
         len: usize,
         iotas: Iotas,
     ) -> Option<i64> {
-        const EXACT: f64 = 9007199254740992.0;
         if let Some(slot) = words_dag.root_iota() {
             let (first, step) = (
                 iotas.firsts[usize::from(slot)],
@@ -304,54 +316,97 @@ impl Fold {
                 },
             )
         };
-        let mut value = phis[0];
-        // The value before the last iteration, from which the last's nodes are redone.
-        let mut before = value;
-        if self.outs == [None, None] {
-            match self.operand {
-                Arg::Col(n) => {
-                    for &x in &scratch[usize::from(n) * CHUNK..][..len] {
-                        before = value;
-                        value = step(value, x).1;
-                    }
-                }
-                _ => {
-                    let x = self.scalar(scalars);
-                    (0..len).for_each(|_| {
-                        before = value;
-                        value = step(value, x).1;
-                    });
-                }
-            }
+        let (value, before) = if self.outs == [None, None] {
+            self.fold_plain(&step, phis[0], scalars, scratch, len)
         } else {
-            for k in 0..len {
-                let x = match self.operand {
-                    Arg::Col(n) => scratch[usize::from(n) * CHUNK + k],
-                    _ => self.scalar(scalars),
-                };
-                let (first, last) = step(value, x);
-                before = value;
-                value = last;
-                for (out, result) in self.outs.iter().zip([first, last]) {
-                    if let Some(id) = out {
-                        scratch[usize::from(*id) * CHUNK + k] = result;
-                    }
-                }
-            }
-        }
+            self.fold_recorded(&step, phis[0], scalars, scratch, len)
+        };
         if len > 0 && self.lasts != [None, None] {
-            let x = match self.operand {
-                Arg::Col(n) => scratch[usize::from(n) * CHUNK + len - 1],
-                _ => self.scalar(scalars),
-            };
-            let (first, last) = step(before, x);
-            for (out, result) in self.lasts.iter().zip([first, last]) {
-                if let Some(id) = out {
-                    scratch[usize::from(*id) * CHUNK + len - 1] = result;
-                }
-            }
+            self.write_last_step(&step, before, scalars, scratch, len);
         }
         phis[0] = value;
+    }
+
+    /// The steps of a fold that writes no column (`outs`): the value after them, and the value
+    /// before the last one (`fold`).
+    #[inline]
+    fn fold_plain(
+        &self,
+        step: &impl Fn(f64, f64) -> (f64, f64),
+        entry: f64,
+        scalars: &[f64],
+        scratch: &[f64],
+        len: usize,
+    ) -> (f64, f64) {
+        let mut value = entry;
+        let mut before = value;
+        match self.operand {
+            Arg::Col(n) => {
+                for &x in &scratch[usize::from(n) * CHUNK..][..len] {
+                    before = value;
+                    value = step(value, x).1;
+                }
+            }
+            _ => {
+                let x = self.scalar(scalars);
+                (0..len).for_each(|_| {
+                    before = value;
+                    value = step(value, x).1;
+                });
+            }
+        }
+        (value, before)
+    }
+
+    /// The steps of a fold that writes its nodes' columns (`outs`), each step's values at its
+    /// iteration: the value after them, and the value before the last one (`fold`).
+    #[inline]
+    fn fold_recorded(
+        &self,
+        step: &impl Fn(f64, f64) -> (f64, f64),
+        entry: f64,
+        scalars: &[f64],
+        scratch: &mut [f64],
+        len: usize,
+    ) -> (f64, f64) {
+        let mut value = entry;
+        let mut before = value;
+        for k in 0..len {
+            let x = self.operand_at(scalars, scratch, k);
+            let (first, last) = step(value, x);
+            before = value;
+            value = last;
+            for (out, result) in self.outs.iter().zip([first, last]) {
+                if let Some(id) = out {
+                    scratch[usize::from(*id) * CHUNK + k] = result;
+                }
+            }
+        }
+        (value, before)
+    }
+
+    /// The last iteration's nodes (`lasts`), redone from the value before the last step.
+    #[inline]
+    fn write_last_step(
+        &self,
+        step: &impl Fn(f64, f64) -> (f64, f64),
+        before: f64,
+        scalars: &[f64],
+        scratch: &mut [f64],
+        len: usize,
+    ) {
+        let x = self.operand_at(scalars, scratch, len - 1);
+        let (first, last) = step(before, x);
+        self.write_lasts(scratch, len, [first, last]);
+    }
+
+    /// The fold's operand at iteration `k`: its column's element, or the scalar.
+    #[inline]
+    fn operand_at(&self, scalars: &[f64], scratch: &[f64], k: usize) -> f64 {
+        match self.operand {
+            Arg::Col(n) => scratch[usize::from(n) * CHUNK + k],
+            _ => self.scalar(scalars),
+        }
     }
 
     fn scalar(&self, scalars: &[f64]) -> f64 {

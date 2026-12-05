@@ -81,7 +81,7 @@ fn number_text(vm: &mut Vm, receiver: Value, args: &[Value]) -> Option<Value> {
 /// `String.prototype.localeCompare` of two strings under the default collation, once a call
 /// without locales or options has made it (`Vm::locale_compare_collation`): neither string
 /// converts and no guest code runs.
-pub(super) fn default_locale_compare(vm: &Vm, receiver: Value, args: &[Value]) -> Option<Value> {
+fn default_locale_compare(vm: &Vm, receiver: Value, args: &[Value]) -> Option<Value> {
     // Its locales and options, the only arguments it reads past the other string, are absent.
     let [other, settings @ ..] = args else {
         return None;
