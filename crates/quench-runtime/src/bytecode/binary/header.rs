@@ -214,24 +214,45 @@ fn read_compact_names(
 }
 
 fn read_constants(input: &mut BinaryReader<'_>) -> Result<Vec<Constant>, String> {
-    input.list(|input| match input.u8()? {
-        WASM_BITS64_TAG => Ok(Constant::WasmBits64(input.u64()?)),
-        WASM_V128_TAG => Ok(Constant::WasmV128(
-            input.take(crate::wasm::V128_BYTES)?.try_into().unwrap(),
-        )),
-        CONSTANT_NUMBER => Ok(Constant::Number(f64::from_bits(input.u64()?))),
-        CONSTANT_STRING => Ok(Constant::String(input.string()?.into())),
-        CONSTANT_STRING_UNITS => Ok(Constant::StringUnits(input.u16s()?.into())),
-        CONSTANT_BIG_INT => Ok(Constant::BigInt(Box::new(
-            input
-                .string()?
-                .parse()
-                .map_err(|_| "invalid residual BigInt constant")?,
-        ))),
+    input.list(read_constant)
+}
+
+/// One constant, by its tag: its wasm payloads, its values with a payload, or a keyword value.
+fn read_constant(input: &mut BinaryReader<'_>) -> Result<Constant, String> {
+    match input.u8()? {
+        tag @ (WASM_BITS64_TAG | WASM_V128_TAG) => read_wasm_constant(input, tag),
+        tag @ (CONSTANT_NUMBER | CONSTANT_STRING | CONSTANT_STRING_UNITS | CONSTANT_BIG_INT) => {
+            read_payload_constant(input, tag)
+        }
         CONSTANT_TRUE => Ok(Constant::Boolean(true)),
         CONSTANT_FALSE => Ok(Constant::Boolean(false)),
         CONSTANT_NULL => Ok(Constant::Null),
         CONSTANT_UNDEFINED => Ok(Constant::Undefined),
         _ => Err("invalid residual constant".into()),
-    })
+    }
+}
+
+/// A wasm constant's payload: its 64 bits, or its 128-bit vector.
+fn read_wasm_constant(input: &mut BinaryReader<'_>, tag: u8) -> Result<Constant, String> {
+    if tag == WASM_BITS64_TAG {
+        return Ok(Constant::WasmBits64(input.u64()?));
+    }
+    Ok(Constant::WasmV128(
+        input.take(crate::wasm::V128_BYTES)?.try_into().unwrap(),
+    ))
+}
+
+/// A constant that carries a number, string or big integer payload.
+fn read_payload_constant(input: &mut BinaryReader<'_>, tag: u8) -> Result<Constant, String> {
+    match tag {
+        CONSTANT_NUMBER => Ok(Constant::Number(f64::from_bits(input.u64()?))),
+        CONSTANT_STRING => Ok(Constant::String(input.string()?.into())),
+        CONSTANT_STRING_UNITS => Ok(Constant::StringUnits(input.u16s()?.into())),
+        _ => Ok(Constant::BigInt(Box::new(
+            input
+                .string()?
+                .parse()
+                .map_err(|_| "invalid residual BigInt constant")?,
+        ))),
+    }
 }

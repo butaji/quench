@@ -52,37 +52,6 @@ pub(crate) trait MethodArguments {
     fn arguments(&self, site: usize) -> RegisterSet;
 }
 
-impl MethodArguments for [MethodSite] {
-    fn arguments(&self, site: usize) -> RegisterSet {
-        self[site]
-            .2
-            .iter()
-            .copied()
-            .fold(RegisterSet::default(), |mask, register| {
-                mask | register_bit(register)
-            })
-    }
-}
-
-impl MethodArguments for super::SiteTable<'_, MethodSite> {
-    fn arguments(&self, site: usize) -> RegisterSet {
-        self.as_slice().arguments(site)
-    }
-}
-
-impl MethodArguments for crate::bytecode::ResidualProgram {
-    fn arguments(&self, site: usize) -> RegisterSet {
-        let site = &self.method_sites[site];
-        let start = site.argument_start as usize;
-        self.method_arguments[start..start + usize::from(site.argument_count)]
-            .iter()
-            .copied()
-            .fold(RegisterSet::default(), |mask, register| {
-                mask | register_bit(register)
-            })
-    }
-}
-
 /// Whether the `Call` `instruction` at `pc` writes its result to a register (no result flags)
 /// that is dead after the call, under `live`: a lane call may let the callee skip building a
 /// result nothing reads (`ImmediateLayout::LANE_CALL_RESULT_UNUSED_FLAG`).

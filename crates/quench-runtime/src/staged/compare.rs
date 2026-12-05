@@ -263,57 +263,43 @@ fn by_vm_operator<S: NumericStage, F: NumericFrame<S>>(
     [left, right]: [Operand; 2],
 ) -> Option<S::Cond> {
     let both_registers = left.register_index().is_some() && right.register_index().is_some();
-    match comparison {
-        Comparison::Relation { relation, .. } => vm_decision(
-            stage,
-            frame,
-            CallOut::Binary {
-                left,
-                right,
-                operator: relation.binary_operator(),
-            },
-        ),
-        Comparison::Operator(operator) => vm_decision(
-            stage,
-            frame,
-            CallOut::Binary {
-                left,
-                right,
-                operator,
-            },
-        ),
+    let call = by_vm_call(comparison, [left, right], both_registers)?;
+    vm_decision(stage, frame, call)
+}
+
+/// The VM's call for `comparison` of `[left, right]` the words leave: a relation or an operator is `CallOut::Binary`
+/// (which takes constants), an equality `CallOut::Equality` (a constant operand the words do not hold), a bitwise
+/// test `Decide` or `DecideOperand`. A comparison of two registers the VM already decided is no call.
+#[cfg(not(stencil_build))]
+fn by_vm_call(
+    comparison: Comparison,
+    [left, right]: [Operand; 2],
+    both_registers: bool,
+) -> Option<CallOut> {
+    let binary = |operator| CallOut::Binary {
+        left,
+        right,
+        operator,
+    };
+    Some(match comparison {
+        Comparison::Relation { relation, .. } => binary(relation.binary_operator()),
+        Comparison::Operator(operator) => binary(operator),
         Comparison::Instanceof | Comparison::Membership | Comparison::Decided(_)
             if !both_registers =>
         {
-            let operator = comparison.operator()?;
-            vm_decision(
-                stage,
-                frame,
-                CallOut::Binary {
-                    left,
-                    right,
-                    operator,
-                },
-            )
+            binary(comparison.operator()?)
         }
-        // An equality the words leave (a constant operand the frame's words do not hold): the VM's equality.
-        Comparison::Equality { strict, negated } => vm_decision(
-            stage,
-            frame,
-            CallOut::Equality {
-                left,
-                right,
-                strict,
-                negated,
-            },
-        ),
-        Comparison::Bitwise(operation) => vm_decision(
-            stage,
-            frame,
-            bitwise_decision([left, right], operation.binary_operator()),
-        ),
-        _ => None,
-    }
+        Comparison::Equality { strict, negated } => CallOut::Equality {
+            left,
+            right,
+            strict,
+            negated,
+        },
+        Comparison::Bitwise(operation) => {
+            bitwise_decision([left, right], operation.binary_operator())
+        }
+        _ => return None,
+    })
 }
 
 /// The VM's decision of `call` (a comparison the words leave): whether its answer is `true`.

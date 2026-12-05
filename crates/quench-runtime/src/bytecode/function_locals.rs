@@ -1,0 +1,404 @@
+//! Local slots, declared atoms, and the activation bindings a function reads.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl Function {
+    /// Reusing an activation is observable while its call is protected by a handler.
+    /// A terminal return may skip its following Return instruction without being a
+    /// proper tail call: the caller must still catch the callee's abrupt completion.
+    pub(crate) fn permits_js_tail_call_at(&self, pc: u32) -> bool {
+        self.strict && !self.class_initializer && self.handler_at(pc).is_none()
+    }
+
+    pub fn handler_at(&self, pc: u32) -> Option<Handler> {
+        self.handlers
+            .iter()
+            .find(|handler| pc >= handler.start && pc < handler.end)
+            .copied()
+    }
+
+    pub fn promoted_register(&self, local: u16) -> Option<Register> {
+        self.local_registers
+            .binary_search_by_key(&local, |entry| entry.local)
+            .ok()
+            .map(|index| self.local_registers[index].register)
+    }
+
+    /// How many leading parameters live in registers in place, parameter `k` in register `k`,
+    /// where every promoted local is such a parameter (and none is a rest parameter, whose
+    /// array its frame makes): the layout a function that makes closures gets for the
+    /// parameters none of them names (`Compiler::promoted_local_plan`'s `parameters_only`).
+    /// An environment activation fills those registers as a call fills a plain activation's
+    /// (`call_environment::EnvironmentPassed::in_registers`). 0 for any other layout.
+    pub fn parameters_promoted_in_place(&self) -> u16 {
+        let in_place = self
+            .local_registers
+            .iter()
+            .enumerate()
+            .all(|(index, entry)| {
+                usize::from(entry.local) == index
+                    && usize::from(entry.register) == index
+                    && entry.local < self.params
+                    && !(self.rest && entry.local + 1 == self.params)
+            });
+        if in_place {
+            u16::try_from(self.local_registers.len()).unwrap_or(0)
+        } else {
+            0
+        }
+    }
+
+    /// Whether the instruction at `pc` returns `register`. A call is in tail position only
+    /// when the instruction after it returns that call's own result.
+    /// Whether its rest parameter is read only by `RestGet`, `RestLength` and `CallRest`
+    /// (`compile::rest_reads`): an entry that keeps the values passed leaves the rest
+    /// register `undefined` and makes no array.
+    /// Derived once (`LazyFlag::RestView`): every frame entry of a rest function asks.
+    #[inline]
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: checks whether the body reads rest arguments by matching the RestGet, RestLength and CallRest ops itself.
+    // Delete by: a reads query on the staged row (staged/effects.rs) answers this instead of scanning the op list.
+    pub fn rest_view(&self) -> bool {
+        self.rest
+            && self.lazy_flag(LazyFlag::RestView, || {
+                self.instructions_of(|op| matches!(op, Op::RestGet | Op::RestLength | Op::CallRest))
+                    .next()
+                    .is_some()
+            })
+    }
+
+    pub(crate) fn has_restricted_legacy_caller_access(&self) -> bool {
+        self.strict || !self.constructible || self.is_class_constructor
+    }
+
+    pub(crate) fn arguments_are_mapped(&self) -> bool {
+        !self.is_arrow && !self.strict && self.simple_parameters
+    }
+
+    /// Whether the `arguments` object's indices alias the parameters: a mapped object
+    /// whose mapping some write could observe (`unaliased_arguments`).
+    pub fn arguments_alias_parameters(&self) -> bool {
+        self.arguments_are_mapped() && !self.unaliased_arguments
+    }
+
+    /// Parameters an activation binds into frame locals.
+    pub(crate) const fn local_parameter_count(&self) -> u16 {
+        if self.parameter_registers.is_some() {
+            0
+        } else {
+            self.params
+        }
+    }
+
+    pub(crate) fn plain_local_context_is_safe(&self) -> bool {
+        self.plain_local_context_ineligibility().is_none()
+    }
+
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: decides local-context eligibility by matching the MakeClosure and env-local ops per instruction.
+    // Delete by: an edge fact minted at publish carries the activation split, replacing this per-row scan.
+    pub(crate) fn plain_local_context_ineligibility(
+        &self,
+    ) -> Option<PlainLocalContextIneligibility> {
+        let selective = self.selective_capture_slots.is_some();
+        // A root's locals are its script's global bindings, unless it is a module body whose
+        // activation splits (only a module body's may): then its uncaptured locals are its own.
+        if self.parent.is_none() && !selective {
+            return Some(PlainLocalContextIneligibility::RootFunction);
+        }
+        let has_legacy_environment_access = self.code.iter().any(|instruction| {
+            instruction.op() == Op::MakeClosure && !selective
+                || instruction.op().addresses_env_local() && !selective
+        }) || self.wide.iter().any(|instruction| {
+            instruction.op() == Op::MakeClosure && !selective
+                || instruction.op().addresses_env_local() && !selective
+        });
+        if has_legacy_environment_access {
+            return Some(PlainLocalContextIneligibility::LegacyCaptureLayout);
+        }
+        let has_dynamic_name_resolution = self
+            .code
+            .iter()
+            .any(|instruction| self.widened(*instruction).resolves_dynamic_scope())
+            || self
+                .wide
+                .iter()
+                .any(|instruction| instruction.resolves_dynamic_scope());
+        has_dynamic_name_resolution.then_some(PlainLocalContextIneligibility::DynamicNameResolution)
+    }
+
+    /// Which local slots are plain: read and written only through the frame's local array,
+    /// with no environment, mapped-argument or dynamic-scope observer, and no read inside a
+    /// temporal dead zone (`initialization`). Compilation specializes these slots'
+    /// operations, validation re-derives the same proof, and the interpreter memoizes it in
+    /// `plain_locals` to read plain local operands directly.
+    pub(crate) fn plain_local_slots(
+        &self,
+        superinstructions: &[Superinstruction],
+    ) -> crate::bitset::BitSet {
+        self.plain_local_slots_in(superinstructions, &initialization::FlowCell::new())
+    }
+
+    /// `plain_local_slots` over the shared control-flow blocks `flow` (`initialization::FlowCell`).
+    pub(crate) fn plain_local_slots_in(
+        &self,
+        superinstructions: &[Superinstruction],
+        flow: &initialization::FlowCell,
+    ) -> crate::bitset::BitSet {
+        let locals = usize::from(self.locals);
+        if !self.plain_local_context_is_safe() {
+            return crate::bitset::BitSet::new(locals);
+        }
+        let plain =
+            crate::bitset::BitSet::from_fn(locals, |slot| self.plain_local_slot_is_safe(slot));
+        let mut dead_zone = crate::bitset::BitSet::new(locals);
+        for instruction in self.instructions_of(|op| op == Op::InitializeTdz) {
+            if plain.contains(instruction.local_slot()) {
+                dead_zone.insert(instruction.local_slot());
+            }
+        }
+        let initialized = initialization::initialized_before_reads(
+            self,
+            superinstructions,
+            &dead_zone,
+            &Default::default(),
+            flow,
+        );
+        crate::bitset::BitSet::from_fn(locals, |slot| {
+            plain.contains(slot) && (!dead_zone.contains(slot) || initialized.contains(slot))
+        })
+    }
+
+    pub(super) fn declared_atoms(&self) -> &DeclaredAtomSets {
+        self.caches().declared_atom_sets.get_or_init(|| {
+            let global_lexical: rustc_hash::FxHashSet<Atom> =
+                self.global_lexical_atoms().iter().copied().collect();
+            let global_var: rustc_hash::FxHashSet<Atom> =
+                self.global_var_atoms().iter().copied().collect();
+            let slots = self
+                .local_atoms
+                .iter()
+                .map(|atom| SlotDeclaration {
+                    global_var: global_var.contains(atom),
+                    global_lexical: global_lexical.contains(atom),
+                })
+                .collect();
+            Box::new(DeclaredAtomSets {
+                global_lexical,
+                global_var,
+                global_immutable: self.global_immutable_atoms().iter().copied().collect(),
+                environment: self.environment_atoms.iter().copied().collect(),
+                slots,
+                local_slots: (self.local_atoms.len() > LOCAL_SLOT_SCAN).then(|| {
+                    let mut slots = rustc_hash::FxHashMap::default();
+                    for (slot, atom) in self.local_atoms.iter().enumerate().rev() {
+                        slots.insert(*atom, slot as u32);
+                    }
+                    slots
+                }),
+            })
+        })
+    }
+
+    /// The first local slot named `atom`: one probe in a function with many locals, where a
+    /// scan per global write made a script of N declarations cost N^2.
+    pub(crate) fn local_slot(&self, atom: Atom) -> Option<usize> {
+        if self.local_atoms.len() <= LOCAL_SLOT_SCAN {
+            return self
+                .local_atoms
+                .iter()
+                .position(|candidate| *candidate == atom);
+        }
+        self.declared_atoms()
+            .local_slots
+            .as_ref()?
+            .get(&atom)
+            .map(|slot| *slot as usize)
+    }
+
+    /// The declaration kinds of local `slot`'s name (none for a slot outside the function).
+    pub(crate) fn slot_declaration(&self, slot: usize) -> SlotDeclaration {
+        let (var, lexical) = (self.global_var_atoms(), self.global_lexical_atoms());
+        if var.len() <= LOCAL_SLOT_SCAN && lexical.len() <= LOCAL_SLOT_SCAN {
+            return self
+                .local_atoms
+                .get(slot)
+                .map_or_else(SlotDeclaration::default, |atom| SlotDeclaration {
+                    global_var: var.contains(atom),
+                    global_lexical: lexical.contains(atom),
+                });
+        }
+        self.declared_atoms()
+            .slots
+            .get(slot)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Whether `atom` is among `global_lexical_atoms`.
+    pub(crate) fn declares_global_lexical(&self, atom: Atom) -> bool {
+        let atoms: &[Atom] = self.global_lexical_atoms();
+        if atoms.len() <= LOCAL_SLOT_SCAN {
+            return atoms.contains(&atom);
+        }
+        self.declared_atoms().global_lexical.contains(&atom)
+    }
+
+    /// Whether `atom` is among `global_var_atoms`.
+    pub(crate) fn declares_global_var(&self, atom: Atom) -> bool {
+        let atoms: &[Atom] = self.global_var_atoms();
+        if atoms.len() <= LOCAL_SLOT_SCAN {
+            return atoms.contains(&atom);
+        }
+        self.declared_atoms().global_var.contains(&atom)
+    }
+
+    /// Whether `atom` is among `global_immutable_atoms`.
+    pub(crate) fn declares_global_immutable(&self, atom: Atom) -> bool {
+        let atoms: &[Atom] = self.global_immutable_atoms();
+        if atoms.len() <= LOCAL_SLOT_SCAN {
+            return atoms.contains(&atom);
+        }
+        self.declared_atoms().global_immutable.contains(&atom)
+    }
+
+    /// Whether `atom` is among `environment_atoms`.
+    pub(crate) fn declares_environment_atom(&self, atom: Atom) -> bool {
+        let atoms: &[Atom] = &self.environment_atoms[..];
+        if atoms.len() <= LOCAL_SLOT_SCAN {
+            return atoms.contains(&atom);
+        }
+        self.declared_atoms().environment.contains(&atom)
+    }
+
+    /// Whether anything can read an activation's implicit `new.target` and lexical-this
+    /// bindings: by-name resolution or direct eval in the body, closures or cloned scopes
+    /// that can capture the activation, `with` scopes, and constructors, initializers,
+    /// generators or async bodies whose `this` or activation outlives ordinary dispatch.
+    /// Otherwise the frame's own `this` is authoritative and the bindings are never read.
+    /// By-name loads of source names resolve only their own atom; the implicit `this` and
+    /// `new.target` bindings are reachable by name only through engine-internal atoms.
+    /// Whether the activation's implicit `this` and `new.target` bindings can be read: by
+    /// its own name lookups (`activation_binding_reads`) or by an arrow function it makes,
+    /// which inherits them. Any other closure has its own. `functions` is the owning
+    /// program's table.
+    pub fn activation_bindings_observable(&self, tables: &impl FactTables) -> bool {
+        self.lazy_flag(LazyFlag::ActivationBindings, || {
+            self.derive_activation_bindings_observable(tables)
+        })
+    }
+
+    /// Whether the activation's own reads or the arrows it makes read its implicit bindings
+    /// (`activation_bindings_observable` counts every arrow it makes): an arrow chain that reads
+    /// none (`arrow_chain_reads_implicit_bindings`), as `xs.map(x => x * 2)` does, needs no
+    /// `this` kept for it.
+    /// `arrow_chain_reads_implicit_bindings` of this function, `id` of `code`, cached.
+    pub fn arrow_reads_implicit_bindings(&self, code: &ResidualProgram, id: u32) -> bool {
+        self.lazy_flag(LazyFlag::ArrowReads, || {
+            arrow_chain_reads_implicit_bindings(code, id)
+        })
+    }
+
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: scans for MakeClosure rows and their arrow chains to decide whether the maker reads its bindings.
+    // Delete by: a reads query on the staged row (staged/effects.rs) answers the closure capture question per row.
+    pub fn maker_bindings_read(&self, code: &ResidualProgram) -> bool {
+        self.lazy_flag(LazyFlag::MakerBindings, || {
+            self.activation_binding_reads(code)
+                || self
+                    .instructions_of(|op| op == Op::MakeClosure)
+                    .any(|instruction| {
+                        let id = instruction.closure_function_index();
+                        code.function_is_arrow(id as usize)
+                            .is_none_or(|is_arrow| is_arrow)
+                            && arrow_chain_reads_implicit_bindings(code, id)
+                    })
+        })
+    }
+
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: matches MakeClosure rows to see whether an arrow callee makes the activation bindings observable.
+    // Delete by: the staged row effects query plus an edge fact minted at publish replaces this scan.
+    pub(super) fn derive_activation_bindings_observable(&self, tables: &impl FactTables) -> bool {
+        self.activation_binding_reads(tables)
+            || self
+                .instructions_of(|op| op == Op::MakeClosure)
+                .any(|instruction| {
+                    tables
+                        .function_is_arrow(instruction.closure_function_index() as usize)
+                        .is_none_or(|is_arrow| is_arrow)
+                })
+    }
+
+    /// Whether the activation itself may read its implicit bindings through a name or scope
+    /// operation, or must keep them for its kind of activation.
+    pub(super) fn activation_binding_reads(&self, tables: &impl FactTables) -> bool {
+        self.is_class_constructor || self.binding_reads_beside_class(tables)
+    }
+
+    /// `activation_binding_reads` but for a class constructor's own kind: a base class
+    /// constructor's body that reaches none of its implicit bindings (`new.target`, `super`
+    /// and the like read hidden names) needs none to run frameless when constructed.
+    pub(super) fn binding_reads_beside_class(&self, tables: &impl FactTables) -> bool {
+        self.is_async || self.is_generator || self.body_binding_reads(tables)
+    }
+
+    /// `binding_reads_beside_class` but for a suspendable kind's own: what the body itself
+    /// reads. A non-suspending async body reaching none runs as an ordinary one would
+    /// (`CallPlan::settles_in_loop`), its promise held by its call.
+    pub(super) fn body_binding_reads(&self, tables: &impl FactTables) -> bool {
+        self.body_binding_reads_beside_clones(tables)
+            || self
+                .instructions_of(|op| op == Op::CloneEnv)
+                .next()
+                .is_some()
+    }
+
+    /// `body_binding_reads` but for the iteration copies of its environment (`CloneEnv`),
+    /// which share the implicit bindings the environment holds rather than read them: an
+    /// environment activation's window keeps those its closures may observe in the
+    /// environment it makes (`window_environment`), which a copy shares as a frame's does.
+    pub(super) fn body_binding_reads_beside_clones(&self, tables: &impl FactTables) -> bool {
+        self.evals_in_scope() || self.reads_implicit_bindings(tables)
+    }
+
+    /// Whether the function runs a direct eval, which declares `var`s in its variable
+    /// environment and reads its scope by name, or records binding sites, the lexical scope
+    /// its closures and evals resolve names in.
+    pub(crate) fn evals_in_scope(&self) -> bool {
+        self.lazy_flag(LazyFlag::EvalsInScope, || self.derive_evals_in_scope())
+    }
+
+    pub(super) fn derive_evals_in_scope(&self) -> bool {
+        !self.binding_sites.is_empty()
+            || self
+                .instructions_of(Op::is_call_with_eval_flags)
+                .any(|instruction| instruction.direct_eval() || instruction.parameter_eval())
+    }
+
+    /// The implicit bindings (`new.target`, `super`, the home object, a derived constructor's
+    /// `this`) the body reads by a hidden name or a scope operation, which a window activation
+    /// leaves to the frame it becomes: not those of a direct eval, which its record serves.
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: matches name and scope ops such as DeleteName and StoreVarBinding to decide whether implicit bindings are read.
+    // Delete by: a reads and writes query on the staged row (staged/effects.rs) answers this, not a match on op names.
+    pub(super) fn reads_implicit_bindings(&self, tables: &impl FactTables) -> bool {
+        self.derived_constructor
+            // A field initializer or static block keeps its instance's implicit bindings; an
+            // arrow inside one (also `class_initializer`) binds none of its own.
+            || (self.class_initializer && !self.is_arrow)
+            || self.instance_initializer().is_some()
+            || self.inherited_with_scope
+            || self.instructions_of(name_bindings::may_read_binding).any(|instruction| {
+                name_bindings::reads_hidden_name(instruction, tables)
+                    || matches!(
+                        instruction.op(),
+                        Op::DeleteName | Op::StoreResolvedName | Op::StoreVarBinding | Op::InitializeThis | Op::SuperCallCheck
+                    ) && !crate::staged::strict_reference_step(instruction)
+            })
+            // A direct eval beside names resolved through a scope may declare dynamic bindings, which only
+            // a frame (or a suspended record) keeps: the scope's other names the window's handlers serve.
+            || self.evals_in_scope() && self.instructions_of(|op| matches!(op, Op::ResolveName | Op::LoadResolvedName)).next().is_some()
+    }
+}

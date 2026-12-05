@@ -1,0 +1,241 @@
+//! Ordinary object and array records: their header, storage forms and native layout facts.
+
+use super::*;
+
+/// The header words of an object with prototype `proto` and inline storage of `shape`, as
+/// `Object::with_property_storage` sets them: derived once by a construct plan, so each
+/// planned construction allocates without encoding the prototype or the storage again.
+#[derive(Clone, Copy)]
+pub struct InlineObjectHeader {
+    /// The interned header (`Object::layout`).
+    pub(super) layout: u32,
+}
+
+impl InlineObjectHeader {
+    /// The inline shape this header stores.
+    #[inline]
+    pub(crate) fn shape(self) -> u32 {
+        ValueVec::from_parts(0, super::super::layouts::word(self.layout) as u32).auxiliary()
+    }
+
+    /// No receiver's header: an unplanned entry's, which no construction reads.
+    pub(crate) const EMPTY: Self = Self { layout: 0 };
+
+    pub fn of(proto: Value, shape: u32) -> Self {
+        Self::of_storage(proto, ValueVec::inline_property_storage(shape))
+    }
+
+    /// The header words of an object with prototype `proto` whose `shape`'s values live in an
+    /// arena run (`Object::from_run_header`), as `Object::with_property_storage` sets them
+    /// apart from the run's position.
+    pub fn of_run(proto: Value, shape: u32) -> Self {
+        Self::of_storage(proto, ValueVec::from_parts(0, shape))
+    }
+
+    pub(super) fn of_storage(proto: Value, storage: ValueVec) -> Self {
+        // Its inline values are `undefined`, which the payload word holds, so the object has
+        // no extras and nothing to drop.
+        let object = std::mem::ManuallyDrop::new(Object::with_property_storage(
+            proto,
+            storage,
+            [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
+        ));
+        Self {
+            layout: object.layout,
+        }
+    }
+}
+
+#[repr(C)]
+/// Where an object outside dictionary storage keeps its values (`Object::exact_storage`).
+#[derive(Clone, Copy)]
+pub(crate) enum ExactStorage {
+    /// No extras and no inline storage: an arena run from this start.
+    Plain(usize),
+    /// No extras: the inline slots, narrow, in the payload word.
+    PackedInline,
+    /// Behind extras, as a prototype's or an object with a wide inline value: the inline
+    /// slots there, or an arena run (`Object::properties`).
+    Extended { inline: bool },
+    /// No extras: a narrow run (`value_vec::NARROW_FORM`) from this start.
+    Narrow,
+}
+
+#[repr(C, packed(4))]
+/// An ordinary object's record. Its words are `ObjectHead` (`staged::record_heads`), which the
+/// stencils read by offset: the payload word (`ObjectHead::payload`: with `ObjectExtras`,
+/// `EXTRAS_TAG` and a pointer to them; without, the inline values, the storage position, or an
+/// array's element backing) and the layout id (`ObjectHead::layout`, interned in `heap::layouts`,
+/// which keeps the prototype, the `OBJECT_*` flags and the shape, so the record keeps four bytes
+/// for them where it kept eight). Field accesses reach the head through `Deref`.
+pub struct Object {
+    pub(super) head: ObjectHead,
+}
+
+impl std::ops::Deref for Object {
+    type Target = ObjectHead;
+    #[inline(always)]
+    fn deref(&self) -> &ObjectHead {
+        &self.head
+    }
+}
+
+impl std::ops::DerefMut for Object {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut ObjectHead {
+        &mut self.head
+    }
+}
+
+/// Inline property values held by `ObjectExtras`; undefined until an object moves its own in.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct DisplacedInline([Value; INLINE_PROPERTY_COUNT]);
+
+impl Default for DisplacedInline {
+    fn default() -> Self {
+        Self([Value::UNDEFINED; INLINE_PROPERTY_COUNT])
+    }
+}
+
+/// The storage position of an object without property values (`ValueVec::new`): the only
+/// one an array without extras has, as its payload word holds its element backing instead.
+pub(super) const EMPTY_POSITION: u32 = ValueVec::new().into_parts().0 & VALUE_VEC_START_BITS;
+
+/// Storage forms whose complete layout is in the ordinary object's record.
+/// This is an observation until a native receiver guard establishes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlainPropertyStorage {
+    PackedInline,
+    Arena,
+}
+
+/// Layout facts for the generated read-only ordinary-object field path. Keep these derived
+/// from the authoritative storage declarations; native code checks the object and extras
+/// representation bits before using any offset below.
+pub(in crate::heap) const NATIVE_OBJECT_RECORD_SIZE: usize = std::mem::size_of::<Object>();
+
+pub(in crate::heap) const NATIVE_OBJECT_RECORD_ALIGN: usize = std::mem::align_of::<Object>();
+
+/// Where a record keeps its layout id; the header words are in the layout's table entry
+/// (`heap::layouts::table_base`), `meta` at `NATIVE_OBJECT_META_OFFSET` and `auxiliary` at
+/// `NATIVE_OBJECT_AUXILIARY_OFFSET` within it.
+pub(in crate::heap) const NATIVE_OBJECT_LAYOUT_OFFSET: usize =
+    std::mem::offset_of!(Object, head) + std::mem::offset_of!(ObjectHead, layout);
+
+pub(in crate::heap) const NATIVE_OBJECT_META_OFFSET: usize =
+    crate::staged::object_encoding::META_OFFSET;
+
+pub(in crate::heap) const NATIVE_OBJECT_AUXILIARY_OFFSET: usize = 0;
+
+/// An object's two header words as its layout's entry holds them (`heap::layouts`): the
+/// auxiliary word low, `meta` high.
+#[inline(always)]
+pub(super) const fn header_word(meta: u32, auxiliary: u32) -> u64 {
+    auxiliary as u64 | (meta as u64) << u32::BITS
+}
+
+pub(in crate::heap) const NATIVE_OBJECT_PAYLOAD_OFFSET: usize =
+    std::mem::offset_of!(Object, head) + std::mem::offset_of!(ObjectHead, payload);
+
+/// Where the extras head's fields are: the head is the record's first field (`ObjectExtras::head`).
+pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET: usize = std::mem::offset_of!(
+    ObjectExtras,
+    head
+) + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>, arena_start);
+
+pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET: usize = std::mem::offset_of!(
+    ObjectExtras,
+    head
+) + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>, inline_properties)
+    + std::mem::offset_of!(DisplacedInline, 0);
+
+pub(in crate::heap) const NATIVE_OBJECT_INLINE_STORAGE_MASK: u32 = OBJECT_INLINE_STORAGE;
+
+pub(in crate::heap) const NATIVE_OBJECT_INLINE_FORM: u32 = crate::value_vec::INLINE_FORM;
+
+pub(in crate::heap) const NATIVE_OBJECT_NARROW_RUN_TAG: u64 = NARROW_RUN_TAG;
+
+pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_FORM: u32 = crate::value_vec::EXTRAS_FORM;
+
+pub(in crate::heap) const NATIVE_OBJECT_ARRAY_MASK: u32 = OBJECT_ARRAY;
+
+pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_TAG: u64 = EXTRAS_TAG;
+
+pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_TAG_MASK: u64 = EXTRAS_TAG_MASK;
+
+pub(in crate::heap) const NATIVE_OBJECT_PROTO_MASK: u32 = PROTO_INDEX_BITS;
+
+pub(in crate::heap) const NATIVE_OBJECT_PROTO_RECORD_BASE: u32 = PROTO_OBJECT_RECORD_BASE;
+
+pub(in crate::heap) const NATIVE_OBJECT_PROTO_RECORD_END: u32 = PROTO_ARRAY_RECORD_BASE;
+
+impl Clone for Object {
+    fn clone(&self) -> Self {
+        // The word copies bit for bit; a copy with extras gets its own.
+        let payload = match self.extras() {
+            Some(extras) => Self::tag_extras(Box::new(extras.clone())),
+            // An array's word is its element backing, which the object alone does not own
+            // (`ArrayObject::clone` copies it).
+            None if self.meta() & OBJECT_ARRAY != 0 => u64::from(EMPTY_POSITION),
+            None => self.payload,
+        };
+        Self {
+            head: ObjectHead {
+                payload,
+                layout: self.layout,
+            },
+        }
+    }
+}
+
+impl Drop for Object {
+    fn drop(&mut self) {
+        if let Some(extras) = self.extras_pointer() {
+            // SAFETY: the pointer came from `Box::into_raw` in `extras_mut` and is owned by
+            // this object alone.
+            drop(unsafe { Box::from_raw(extras) });
+        }
+    }
+}
+
+/// An array: its object, which keeps named properties in the arena, and its dense element
+/// backing. The backing has no field of its own: without extras, the object's payload word
+/// is its header pointer (`ArrayElements::into_raw`), as an array without extras holds no
+/// property store (`Object::set_storage_position`); with extras, they hold it
+/// (`ObjectExtras::elements`). `OBJECT_ARRAY` tells the object's own readers which.
+#[repr(C)]
+pub struct ArrayObject {
+    pub(super) object: Object,
+}
+
+/// Native read-only layout facts for `ArrayObject`, kept beside its field declarations.
+pub(in crate::heap) const NATIVE_ARRAY_RECORD_SIZE: usize = std::mem::size_of::<ArrayObject>();
+
+pub(in crate::heap) const NATIVE_ARRAY_RECORD_ALIGN: usize = std::mem::align_of::<ArrayObject>();
+
+/// Where an array record without extras keeps its backing's header pointer: its object's
+/// payload word. With extras (`NATIVE_OBJECT_EXTRAS_TAG`), the word points at them, and
+/// they hold it at `NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET`.
+pub(in crate::heap) const NATIVE_ARRAY_ELEMENTS_OFFSET: usize =
+    std::mem::offset_of!(ArrayObject, object) + NATIVE_OBJECT_PAYLOAD_OFFSET;
+
+pub(in crate::heap) const NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET: usize = std::mem::offset_of!(
+    ObjectExtras,
+    head
+) + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>, elements);
+
+/// Where an array record's object part (`Object`: meta, auxiliary, payload) starts.
+pub(in crate::heap) const NATIVE_ARRAY_OBJECT_OFFSET: usize =
+    std::mem::offset_of!(ArrayObject, object);
+
+pub(in crate::heap) const NATIVE_FUNCTION_RECORD_SIZE: usize =
+    std::mem::size_of::<FunctionRecord>();
+
+pub(in crate::heap) const NATIVE_FUNCTION_OBJECT_OFFSET: usize =
+    std::mem::offset_of!(FunctionRecord, object);
+
+pub(in crate::heap) const NATIVE_COLLECTION_RECORD_SIZE: usize =
+    std::mem::size_of::<CollectionRecord>();
+
+pub(in crate::heap) const NATIVE_COLLECTION_OBJECT_OFFSET: usize =
+    std::mem::offset_of!(CollectionRecord, object);

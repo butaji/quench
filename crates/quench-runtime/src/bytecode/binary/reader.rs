@@ -76,9 +76,9 @@ impl<'a> BinaryReader<'a> {
         const FIELD: usize = size_of::<u16>();
         let record = self.array::<INSTRUCTION_BYTES>()?;
         let field = |index: usize| u16::from_le_bytes([record[index * FIELD], record[index * FIELD + 1]]);
-        let op = Op::from_index(usize::from(field(0))).ok_or_else(|| String::from("invalid residual opcode"))?;
-        let (a, b, c) = (field(1), field(2), field(3));
-        let encoded = u32::from_le_bytes(record[4 * FIELD..].try_into().expect("a record ends in its immediate"));
+        let [op, a, b, c] = std::array::from_fn::<u16, INSTRUCTION_FIELDS, _>(field);
+        let op = Op::from_index(usize::from(op)).ok_or_else(|| String::from("invalid residual opcode"))?;
+        let encoded = u32::from_le_bytes(record[INSTRUCTION_FIELDS * FIELD..].try_into().expect("a record ends in its immediate"));
         let imm = if op.immediate_names_atom(b) { self.atom_id(encoded)? } else { encoded };
         Ok((op, a, b, c, imm))
     }

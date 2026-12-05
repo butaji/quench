@@ -1,0 +1,128 @@
+//! Object extras: the cold fields of an object, and its exotic, branded and host state.
+
+use super::*;
+
+/// A prototype starts in setup mode; named native-info lookup makes its
+/// accessor layout observable through getter-free diagnostic reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum PrototypeLookupState {
+    #[default]
+    Ordinary,
+    Setup,
+    Ready,
+}
+
+/// An object's extras. The head native code reads comes first (`staged::object_extras`), and `Deref`
+/// forwards its fields, so `extras.arena_start` and the rest read as before.
+#[derive(Clone, Debug, Default)]
+#[repr(C)]
+pub(super) struct ObjectExtras {
+    pub(super) head: ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>,
+    pub(super) prototype_lookup: PrototypeLookupState,
+    /// What has been recorded about the object's properties beside its shape; bits are set
+    /// once and never cleared (`ElementFacts`).
+    pub(super) element_facts: ElementFacts,
+    /// A prototype's subject in its heap's dependency table, which its layout and element
+    /// changes retire (`Object::note_prototype_layout_change`).
+    pub(super) watch: super::super::dependencies::Watch,
+    /// What few objects carry (`RareExtras`), behind one more pointer: most extras belong to
+    /// arrays with named properties (typescript-lib's NodeArrays with `pos` and `end`), which
+    /// carry none of it, and the whole set inline made each such array's extras 368 bytes.
+    pub(super) rare: Option<Box<RareExtras>>,
+}
+
+impl std::ops::Deref for ObjectExtras {
+    type Target = ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>;
+    #[inline(always)]
+    fn deref(&self) -> &Self::Target {
+        &self.head
+    }
+}
+
+impl std::ops::DerefMut for ObjectExtras {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.head
+    }
+}
+
+/// The extras of exotic, branded, host and module objects (`ObjectExtras::rare`).
+#[derive(Clone, Debug, Default)]
+pub(super) struct RareExtras {
+    pub(super) arguments_map: Option<Vec<u16>>,
+    /// The depth of the lane activation whose window holds this arguments object, as its latest
+    /// push recorded it (`Vm::record_window_owner`); stale once that activation ends, which its
+    /// reader checks against the activation's own binding.
+    pub(super) window_depth: Option<u32>,
+    pub(super) brand: ObjectBrand,
+    pub(super) external_address: Option<usize>,
+    pub(super) boxed_primitive: Option<Value>,
+    /// A function's creation realm when it differs from the VM's main realm (`FunctionRecord`
+    /// keeps no realm of its own); `Some(Value::NULL)` is an explicit null realm.
+    pub(super) function_realm: Option<Value>,
+    pub(super) structured_serialization: StructuredSerialization,
+    pub(super) structured_transfer_forbidden: bool,
+    pub(super) module_bindings: Vec<(Atom, ProgramId, u16)>,
+    pub(super) deferred_module: Option<crate::ModuleSource>,
+    pub(super) stack_data: Option<StackData>,
+    /// A global object's table of the values code read from it by name (`global_values`).
+    pub(super) global_values: Option<Box<global_values::GlobalValues>>,
+}
+
+impl ObjectExtras {
+    #[inline]
+    pub(super) fn rare(&self) -> Option<&RareExtras> {
+        self.rare.as_deref()
+    }
+
+    #[inline]
+    pub(super) fn rare_mut_existing(&mut self) -> Option<&mut RareExtras> {
+        self.rare.as_deref_mut()
+    }
+
+    pub(super) fn rare_mut(&mut self) -> &mut RareExtras {
+        self.rare.get_or_insert_with(Box::default)
+    }
+}
+
+/// How structured serialization treats an object (HTML [[Serializable]] and
+/// [[Transferable]] host objects).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum StructuredSerialization {
+    /// Serialized by its own properties or builtin data.
+    #[default]
+    Ordinary,
+    /// Never serializable (host-marked uncloneable, or an external).
+    Forbidden,
+    /// Serializable only when listed for transfer (a MessagePort).
+    TransferRequired,
+}
+
+impl ObjectExtras {
+    pub(super) fn allocated_bytes(&self) -> usize {
+        std::mem::size_of::<Self>() + self.rare().map_or(0, RareExtras::allocated_bytes)
+    }
+}
+
+impl RareExtras {
+    pub(super) fn allocated_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + self
+                .arguments_map
+                .as_ref()
+                .map_or(0, |mapping| mapping.capacity() * std::mem::size_of::<u16>())
+            + self.module_bindings.capacity() * std::mem::size_of::<(Atom, ProgramId, u16)>()
+            + self.deferred_module.as_ref().map_or(0, |module| {
+                module.name.capacity()
+                    + module.source.len()
+                    + module
+                        .original_bytes
+                        .as_ref()
+                        .map_or(0, |bytes| bytes.len())
+            })
+            + self
+                .stack_data
+                .as_ref()
+                .map_or(0, StackData::allocated_bytes)
+    }
+}

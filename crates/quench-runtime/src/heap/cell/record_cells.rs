@@ -1,0 +1,129 @@
+//! Record cells of collections, iterators, functions and views.
+
+use super::*;
+
+/// A Map or a Set: its ordinary object and its entries. The heap keeps it in the collection
+/// record family (`Heap::map_entries`, `Heap::set_entries`).
+#[derive(Clone, Debug)]
+pub(crate) struct CollectionRecord {
+    pub(crate) object: Object,
+    pub(crate) entries: CollectionStorage,
+}
+
+/// The entries of a `CollectionRecord`: a Map's key-value pairs or a Set's values. Most
+/// collections stay empty (jsdom-d3: 107K of 132K Maps, 152K of 153K Sets), so the record
+/// holds the entries inline beside its object.
+#[derive(Clone, Debug)]
+pub enum CollectionStorage {
+    Map(super::super::Entries<(Value, Value)>),
+    Set(super::super::Entries<Value>),
+}
+
+impl CollectionStorage {
+    /// The entry storage this collection owns, which allocation and live weight charge
+    /// (`Cell::payload_bytes`).
+    pub(crate) fn payload_bytes(&self) -> usize {
+        match self {
+            Self::Map(entries) => entries.payload_bytes(),
+            Self::Set(entries) => entries.payload_bytes(),
+        }
+    }
+}
+
+impl CollectionRecord {
+    /// The kind a Map or Set reports as.
+    pub(crate) fn cell_kind(&self) -> super::super::CellKind {
+        match self.entries {
+            CollectionStorage::Map(_) => super::super::CellKind::Map,
+            CollectionStorage::Set(_) => super::super::CellKind::Set,
+        }
+    }
+}
+
+/// An iterator object: built-in iterators, iterator helpers and generators. The heap keeps
+/// it in the iterator record family (`Heap::iterator`).
+#[derive(Clone, Debug)]
+pub struct IteratorRecord {
+    pub object: Object,
+    pub source: Value,
+    pub kind: IteratorKind,
+    /// Low half of the position within `source`; `IteratorExt::position` joins it with
+    /// the upper half.
+    pub index: u32,
+    pub done: bool,
+    pub ext: IteratorExt,
+}
+
+impl IteratorRecord {
+    /// A suspended generator's program, which stays alive with it.
+    pub(crate) fn program_references(&self, mut visit: impl FnMut(ProgramId)) {
+        if let Some(continuation) = self
+            .ext
+            .generator
+            .as_ref()
+            .and_then(|generator| generator.continuation())
+        {
+            visit(continuation.program());
+        }
+    }
+}
+
+/// A function: its ordinary object, creation realm, code and closure environment. The
+/// heap keeps it in the function record family (`Heap::function`), where a dead closure
+/// costs its occupancy bit; a heap whose record range is unavailable boxes it in a
+/// `Cell::Function` slot. Its layout is `staged::record_heads::FunctionRecord`, instantiated with the
+/// runtime's `Object`, `FunctionKind` and `Value`, so its fields are named there.
+pub type FunctionRecord = crate::staged::record_heads::FunctionRecord<Object, FunctionKind, Value>;
+
+impl FunctionRecord {
+    /// The program whose code this function runs, which keeps that program alive.
+    pub(crate) fn program(&self) -> Option<ProgramId> {
+        match self.kind {
+            FunctionKind::User(program, _) => Some(program),
+            FunctionKind::Native(_) => None,
+        }
+    }
+
+    /// The creation realm this function carries when it is not the VM's main realm; `None`
+    /// means the main realm (`Vm::record_realm`).
+    pub(crate) fn realm_override(&self) -> Option<Value> {
+        self.object.function_realm_override()
+    }
+
+    /// The record with `realm` stored as its creation realm, whatever `realm` is (`Value::NULL`
+    /// included). `Vm::alloc_function_in` stores one only off the main realm.
+    #[quench_macros::test_visible]
+    pub(crate) fn with_realm(mut self, realm: Value) -> Self {
+        self.object.set_function_realm_override(realm);
+        self
+    }
+}
+
+/// A typed array's or DataView's ordinary object and byte offset into its buffer, boxed
+/// together so the view cell keeps four words. The native prefix comes first: a typed array's
+/// table entry (`TypedViewTable`) addresses it, and `NATIVE_TYPED_ARRAY_LAYOUT` names its fields.
+#[quench_macros::test_visible]
+#[derive(Clone, Debug)]
+#[repr(C)]
+pub(crate) struct BufferViewObject {
+    pub(crate) native: super::super::typed_view::NativeView,
+    pub(crate) object: Object,
+    pub(crate) offset: usize,
+}
+
+/// Where the native prefix starts in a view record: the record's address itself.
+pub(in crate::heap) const NATIVE_VIEW_OFFSET: usize =
+    std::mem::offset_of!(BufferViewObject, native);
+
+impl std::ops::Deref for BufferViewObject {
+    type Target = Object;
+    fn deref(&self) -> &Object {
+        &self.object
+    }
+}
+
+impl std::ops::DerefMut for BufferViewObject {
+    fn deref_mut(&mut self) -> &mut Object {
+        &mut self.object
+    }
+}

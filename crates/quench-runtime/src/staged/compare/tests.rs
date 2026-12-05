@@ -208,20 +208,21 @@ const RELATIONS: [NumberRelation; 6] = [
 
 /// `JumpBinaryFalse` decodes to a jump on the failing comparison: an equality to its strictness
 /// and negation, a relational operator to its relation, any other operator to itself.
+/// The operation `operator`'s `JumpBinaryFalse` (over registers 1 and 2, jumping to 9) decodes to.
+fn decode_comparison_jump(operator: BinaryOperator) -> Option<Operation<u64, ()>> {
+    let (left, right) = (Operand::register(1).0, Operand::register(2).0);
+    let instruction = WideInstruction::new(Op::JumpBinaryFalse, operator as u16, left, right, 9);
+    Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::EMPTY)
+}
+
 #[test]
 fn jump_binary_false_decodes_to_a_jump_where_the_comparison_fails() {
-    let decode = |operator: BinaryOperator| {
-        let (left, right) = (Operand::register(1).0, Operand::register(2).0);
-        let instruction =
-            WideInstruction::new(Op::JumpBinaryFalse, operator as u16, left, right, 9);
-        Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::EMPTY)
-    };
     let Some(Operation::CompareJump {
         comparison,
         left,
         right,
         negate,
-    }) = decode(BinaryOperator::LessThan)
+    }) = decode_comparison_jump(BinaryOperator::LessThan)
     else {
         panic!("a comparison jump decodes")
     };
@@ -236,13 +237,19 @@ fn jump_binary_false_decodes_to_a_jump_where_the_comparison_fails() {
         (left.register_index(), right.register_index(), negate),
         (Some(1), Some(2), true)
     );
+    equality_operators_decode_to_equality_comparisons();
+    instanceof_and_in_decode_to_the_vm_comparisons();
+}
+
+fn equality_operators_decode_to_equality_comparisons() {
     for (operator, strict, negated) in [
         (BinaryOperator::Equality, false, false),
         (BinaryOperator::Inequality, false, true),
         (BinaryOperator::StrictEquality, true, false),
         (BinaryOperator::StrictInequality, true, true),
     ] {
-        let Some(Operation::CompareJump { comparison, .. }) = decode(operator) else {
+        let Some(Operation::CompareJump { comparison, .. }) = decode_comparison_jump(operator)
+        else {
             panic!("a comparison jump decodes")
         };
         assert_eq!(comparison, Comparison::Equality { strict, negated });
@@ -252,7 +259,12 @@ fn jump_binary_false_decodes_to_a_jump_where_the_comparison_fails() {
             "the VM decides it by its own operator"
         );
     }
-    let Some(Operation::CompareJump { comparison, .. }) = decode(BinaryOperator::Instanceof) else {
+}
+
+fn instanceof_and_in_decode_to_the_vm_comparisons() {
+    let Some(Operation::CompareJump { comparison, .. }) =
+        decode_comparison_jump(BinaryOperator::Instanceof)
+    else {
         panic!("a comparison jump decodes")
     };
     assert_eq!(
@@ -262,7 +274,9 @@ fn jump_binary_false_decodes_to_a_jump_where_the_comparison_fails() {
             Some(BinaryOperator::Instanceof as u32)
         )
     );
-    let Some(Operation::CompareJump { comparison, .. }) = decode(BinaryOperator::In) else {
+    let Some(Operation::CompareJump { comparison, .. }) =
+        decode_comparison_jump(BinaryOperator::In)
+    else {
         panic!("a comparison jump decodes")
     };
     assert_eq!(comparison, Comparison::Operator(BinaryOperator::In as u32));

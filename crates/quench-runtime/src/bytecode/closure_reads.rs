@@ -311,10 +311,11 @@ impl ClosureReads {
     /// What a closure of `function` needs of the environment `distance` (at least 1)
     /// activations out of its own.
     pub(crate) fn demand(&self, function: u32, distance: u32) -> EnvironmentDemand<'_> {
-        let Some(closure) = self.functions.get(function as usize) else {
-            return EnvironmentDemand::Whole;
-        };
-        let Some(reads) = closure.reads.as_deref() else {
+        let Some(reads) = self
+            .functions
+            .get(function as usize)
+            .and_then(|closure| closure.reads.as_deref())
+        else {
             return EnvironmentDemand::Whole;
         };
         let Some((owner, owner_reads, lexical_this)) = self.demand_owner(function, distance) else {

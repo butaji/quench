@@ -115,41 +115,40 @@ fn write_module_imports(out: &mut BinaryWriter, program: &crate::bytecode::Resid
 fn write_constants(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
     out.u32(program.constants.len() as u32);
     for value in &program.constants {
-        match value {
-            Constant::WasmV128(bits) => {
-                out.u8(WASM_V128_TAG);
-                out.bytes.extend_from_slice(bits);
-            }
-            Constant::WasmBits64(bits) => {
-                out.u8(WASM_BITS64_TAG);
-                out.u64(*bits);
-            }
-            Constant::Number(value) => {
-                out.u8(CONSTANT_NUMBER);
-                out.u64(value.to_bits());
-            }
-            Constant::String(value) => {
-                out.u8(CONSTANT_STRING);
-                out.string(value);
-            }
-            Constant::StringUnits(value) => {
-                out.u8(CONSTANT_STRING_UNITS);
-                out.u16s(value);
-            }
-            Constant::BigInt(value) => {
-                out.u8(CONSTANT_BIG_INT);
-                out.string(&value.to_string());
-            }
-            Constant::Boolean(value) => {
-                out.u8(if *value {
-                    CONSTANT_TRUE
-                } else {
-                    CONSTANT_FALSE
-                });
-            }
-            Constant::Null => out.u8(CONSTANT_NULL),
-            Constant::Undefined => out.u8(CONSTANT_UNDEFINED),
+        write_constant(out, value);
+    }
+}
+
+/// One constant: its tag, then its payload.
+fn write_constant(out: &mut BinaryWriter, value: &Constant) {
+    match value {
+        Constant::WasmV128(bits) => {
+            out.u8(WASM_V128_TAG);
+            out.bytes.extend_from_slice(bits);
         }
+        Constant::WasmBits64(bits) => {
+            out.u8(WASM_BITS64_TAG);
+            out.u64(*bits);
+        }
+        Constant::Number(value) => {
+            out.u8(CONSTANT_NUMBER);
+            out.u64(value.to_bits());
+        }
+        Constant::String(value) => {
+            out.u8(CONSTANT_STRING);
+            out.string(value);
+        }
+        Constant::StringUnits(value) => {
+            out.u8(CONSTANT_STRING_UNITS);
+            out.u16s(value);
+        }
+        Constant::BigInt(value) => {
+            out.u8(CONSTANT_BIG_INT);
+            out.string(&value.to_string());
+        }
+        Constant::Boolean(value) => out.u8(if *value { CONSTANT_TRUE } else { CONSTANT_FALSE }),
+        Constant::Null => out.u8(CONSTANT_NULL),
+        Constant::Undefined => out.u8(CONSTANT_UNDEFINED),
     }
 }
 

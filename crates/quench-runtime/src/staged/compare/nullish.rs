@@ -2,6 +2,7 @@
 //! holds one, else by its tag, and the equal edge refines the register.
 
 use super::*;
+use crate::bytecode::Register;
 use crate::staged::value::{is_direct_array, is_direct_object, is_heap};
 use crate::staged::{Edge, generic};
 use crate::typed_ir::{Type, language_bit};
@@ -76,9 +77,32 @@ fn nullish<S: NumericStage, F: NumericFrame<S>>(
         None => false,
     };
     let equal = nullish_test(stage, frame, word, (expected, strict), nullable_object)?;
-    let refined = refined_nullish(expected, strict, nullable_object);
+    refine_nullish::<S, F>(
+        frame,
+        register,
+        (expected, strict, nullable_object),
+        equal_edge,
+    );
+    Some(equal)
+}
+
+/// Refines the tested `register` on its equal edge to the nullish type the test makes it, and where it is a direct
+/// object (`nullable_object`) on the other edge to the direct object family: that edge's reads of it test no tag.
+#[inline(always)]
+fn refine_nullish<S: NumericStage, F: NumericFrame<S>>(
+    frame: &mut F,
+    register: Register,
+    (expected, strict, nullable_object): (ValueType, bool, bool),
+    equal_edge: Edge,
+) {
+    let refined = if nullable_object {
+        Type::language(ValueType::Null)
+    } else if strict {
+        Type::language(expected)
+    } else {
+        Type::NULLISH
+    };
     frame.refine(register, refined, equal_edge);
-    // Where it is not `null` it is a direct object: the other edge's reads of it test no tag.
     if nullable_object {
         let other = if matches!(equal_edge, Edge::Target) {
             Edge::Following
@@ -87,7 +111,6 @@ fn nullish<S: NumericStage, F: NumericFrame<S>>(
         };
         frame.refine(register, Type::DIRECT_OBJECT_FAMILY, other);
     }
-    Some(equal)
 }
 
 /// Whether the tagged `word` is nullish: one compare where it is strictly `expected` (or `null`, where it is a
@@ -109,19 +132,6 @@ fn nullish_test<S: NumericStage, F: NumericFrame<S>>(
         Some(stage.eq_imm(word, nullish_value(compared).to_bits()))
     } else {
         loosely_nullish(stage, frame, word)
-    }
-}
-
-/// The type the tested register refines to on its equal edge: `null` where the test is exact for
-/// a direct object, the strict `expected` type, else either nullish type.
-#[inline(always)]
-fn refined_nullish(expected: ValueType, strict: bool, nullable_object: bool) -> Type {
-    if nullable_object {
-        Type::language(ValueType::Null)
-    } else if strict {
-        Type::language(expected)
-    } else {
-        Type::NULLISH
     }
 }
 

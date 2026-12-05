@@ -38,6 +38,28 @@ pub(super) fn equality<S: NumericStage, F: NumericFrame<S>>(
     let (decided, equal) = generic::decide(stage, words, strict);
     let holds = if negated { stage.not(equal) } else { equal };
     let (decision, _) = frame.boolean(stage, holds);
+    let value = equality_word(
+        stage,
+        frame,
+        [left, right],
+        (strict, negated),
+        decided,
+        decision,
+    )?;
+    Some(stage.eq_imm(value, Value::TRUE.to_bits()))
+}
+
+/// The word of an equality the words left `decided` (`decision` is their boolean): the VM's call where the
+/// words leave it, the frame's miss edge where no call carries the pair (an operand that is no register).
+#[inline(always)]
+fn equality_word<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    [left, right]: [Operand; 2],
+    (strict, negated): (bool, bool),
+    decided: S::Cond,
+    decision: S::Word,
+) -> Option<S::Word> {
     let call = match [left.register_index(), right.register_index()] {
         [Some(left), Some(right)] => Some(CallOut::Decide {
             left,
@@ -53,20 +75,18 @@ pub(super) fn equality<S: NumericStage, F: NumericFrame<S>>(
         }),
         _ => None,
     };
-    let value = match call {
+    match call {
         Some(call) => stage.choose_leaving(
             decided,
             |_| Some(decision),
-            #[inline(always)]
             |stage| vm_word(stage, frame, call),
-        )?,
+        ),
         None => {
             let miss = frame.miss();
             stage.guard(decided, miss)?;
-            decision
+            Some(decision)
         }
-    };
-    Some(stage.eq_imm(value, Value::TRUE.to_bits()))
+    }
 }
 
 /// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `negated`.

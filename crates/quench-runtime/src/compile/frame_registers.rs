@@ -223,6 +223,17 @@ fn exclude_unpromotable_slots(
             exclude(instruction.local_slot());
         }
     }
+    exclude_resolved_locals(function, &mut by_name, eligible);
+    scratch.by_name = by_name;
+}
+
+/// Drops from `eligible` the slots of the locals whose atoms `by_name` holds: by-name accesses
+/// resolve them.
+fn exclude_resolved_locals(
+    function: &Function,
+    by_name: &mut Vec<u32>,
+    eligible: &mut crate::bitset::BitSet,
+) {
     by_name.sort_unstable();
     by_name.dedup();
     function
@@ -230,8 +241,7 @@ fn exclude_unpromotable_slots(
         .iter()
         .enumerate()
         .filter(|(_, local)| by_name.binary_search(local).is_ok())
-        .for_each(|(slot, _)| exclude(slot));
-    scratch.by_name = by_name;
+        .for_each(|(slot, _)| eligible.remove(slot));
 }
 
 /// Whether the local access `instruction` may move its slot into a register: a dead-zone opening,
@@ -267,6 +277,22 @@ fn number_promoted_slots(
     // register: nothing reads or writes it, and each register costs every activation a fill.
     let mut accessed = std::mem::take(&mut scratch.accessed);
     accessed.reset(eligible.len());
+    mark_accessed_slots(function, &mut accessed);
+    let mut next = function.registers;
+    registers.clear();
+    registers.resize(eligible.len(), None);
+    for (slot, register) in registers.iter_mut().enumerate() {
+        if eligible.contains(slot) && accessed.contains(slot) && register_fits(next, uncovered) {
+            *register = Some(next);
+            next += 1;
+        }
+    }
+    scratch.accessed = accessed;
+    next
+}
+
+/// Marks in `accessed` the local slots that `function`'s instructions and handlers name.
+fn mark_accessed_slots(function: &Function, accessed: &mut crate::bitset::BitSet) {
     let mut access = |slot: usize| {
         accessed.checked_insert(slot);
     };
@@ -280,22 +306,14 @@ fn number_promoted_slots(
             access(usize::from(slot));
         }
     }
-    let mut next = function.registers;
-    registers.clear();
-    registers.resize(eligible.len(), None);
-    for (slot, register) in registers.iter_mut().enumerate() {
-        if eligible.contains(slot)
-            && accessed.contains(slot)
-            && (uncovered || next < ROOT_MAP_REGISTERS)
-            && next <= Operand::PAYLOAD_MASK
-            && next <= REGISTER_MASK
-        {
-            *register = Some(next);
-            next += 1;
-        }
-    }
-    scratch.accessed = accessed;
-    next
+}
+
+/// Whether a promoted slot may take the register `next`: past the root map's width only when
+/// `uncovered`, and always within what an operand can name.
+fn register_fits(next: Register, uncovered: bool) -> bool {
+    (uncovered || next < ROOT_MAP_REGISTERS)
+        && next <= Operand::PAYLOAD_MASK
+        && next <= REGISTER_MASK
 }
 
 /// Rewrites `function`'s code with its promoted slots in `registers`: the entry loads of
@@ -321,14 +339,25 @@ fn rewrite_promoted_frame(
     );
     let register = |slot: usize| registers.get(slot).copied().flatten();
     let map = scratch.remap(old.len());
+    rewrite_instructions(function, &old, &register, &mut code, map);
+    map[old.len()] = code.len();
+    relocate_promoted(function, &mut code, map, &old, &register);
+    function.code = code;
+    scratch.recycle_code(old);
+}
+
+/// Rewrites each instruction of `old` into `code` (`rewrite_promoted`), noting in `map` where the
+/// instruction at each old pc begins.
+fn rewrite_instructions(
+    function: &mut Function,
+    old: &[Instr],
+    register: &impl Fn(usize) -> Option<Register>,
+    code: &mut Vec<Instr>,
+    map: &mut Vec<usize>,
+) {
     for (pc, &packed) in old.iter().enumerate() {
         map[pc] = code.len();
-        match rewrite_promoted(
-            function.widened(packed),
-            &register,
-            &mut code,
-            &mut function.wide,
-        ) {
+        match rewrite_promoted(function.widened(packed), register, code, &mut function.wide) {
             Rewritten::Dropped => {}
             Rewritten::Kept => code.push(packed),
             Rewritten::Changed(instruction) => {
@@ -336,20 +365,28 @@ fn rewrite_promoted_frame(
             }
         }
     }
-    map[old.len()] = code.len();
+}
+
+/// Relocates `function`'s jumps, handlers and positions over its rewritten `code` (`map` moves
+/// each old pc), and points its handlers' thrown values at the registers their slots took.
+fn relocate_promoted(
+    function: &mut Function,
+    code: &mut [Instr],
+    map: &[usize],
+    old: &[Instr],
+    register: &impl Fn(usize) -> Option<Register>,
+) {
     relocate(
-        &mut code,
+        code,
         &mut function.wide,
-        &*map,
+        map,
         &mut function.handlers,
         &mut function.parameter_end_pc,
         &mut function.binding_sites,
         &mut function.source_positions,
-        &old,
+        old,
     );
-    retarget_handler_slots(&mut function.handlers, &register);
-    function.code = code;
-    scratch.recycle_code(old);
+    retarget_handler_slots(&mut function.handlers, register);
 }
 
 /// The promoted slots a read can reach before any store (`prepare_registers_for`). A frame slot

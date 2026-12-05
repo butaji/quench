@@ -1,0 +1,289 @@
+//! The residual program’s record access: constants, function records, and lowering.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl ResidualProgram {
+    /// The index of Number constant `value` in the constant table, appended where the table holds none equal to it
+    /// (bitwise, so `-0` and `0` stay apart) and has room; `None` where it has none: a value a build proved of the closed program becomes a `LoadConst`.
+    pub fn number_constant(&mut self, value: f64) -> Option<u32> {
+        let held = self
+            .constants
+            .iter()
+            .position(|constant| matches!(constant, Constant::Number(number) if number.to_bits() == value.to_bits()));
+        let at = match held {
+            Some(at) => at,
+            None => {
+                if self.constants.spare() == 0 && !self.constants.reserve_unshared(1) {
+                    return None;
+                }
+                self.constants
+                    .append(std::iter::once(Constant::Number(value)));
+                self.constants.len() - 1
+            }
+        };
+        u32::try_from(at).ok()
+    }
+
+    /// The keys, in order, of object literal `site`'s shape (`MakeObject2`, `MakeObjectLiteral`).
+    pub fn object_site_atoms(&self, site: usize) -> Option<&[Atom]> {
+        self.object_sites
+            .get(site)
+            .map(|site| site.atoms.as_slice())
+    }
+
+    /// Original compiler text used by diagnostics and Function.prototype.toString.
+    pub fn source_text(&self) -> Option<&str> {
+        self.source.as_ref().map(|source| source.text.as_ref())
+    }
+
+    /// The source from compiled byte `start` on, where a data script's literal starts
+    /// (`LiteralStep::Json`); `None` when the program keeps no text there.
+    pub(crate) fn data_literal_text(&self, start: u32) -> Option<&str> {
+        let source = self.source.as_ref()?;
+        let text: &str = source.text.as_ref();
+        text.get(start.checked_sub(source.base)? as usize..)
+    }
+
+    /// Resolve source-derived native error descriptions before publication.
+    pub fn freeze_native_diagnostics(&self) {
+        crate::vm::freeze_call_sites(self);
+    }
+    /// The bindings a module's import declarations make, in source order; none for a script.
+    pub fn module_imports(&self) -> &[ModuleImportBinding] {
+        &self.module_imports
+    }
+    /// The record of function `index`, compiled again from source on its first read when
+    /// the program released it.
+    #[inline(always)]
+    pub fn function(&self, index: usize) -> &Function {
+        let slot = &self.functions[index];
+        match slot.record() {
+            Some(function) => function,
+            None => self.recompile_function(index),
+        }
+    }
+
+    /// `function`, for an index that may lie outside the table.
+    #[inline(always)]
+    pub fn function_get(&self, index: usize) -> Option<&Function> {
+        (index < self.functions.len()).then(|| self.function(index))
+    }
+
+    /// The atom of the root's global lexical declaration `declaration` (`GlobalLexicalIndex`), which
+    /// a record that reaches the binding by index names (`staged::global_lexical_access`).
+    pub fn global_lexical_atom(&self, declaration: u32) -> Option<Atom> {
+        self.function_get(0)?
+            .global_lexical_atoms()
+            .get(declaration as usize)
+            .copied()
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(super) fn recompile_function(&self, index: usize) -> &Function {
+        let lowered = || {
+            &**self.functions[index]
+                .record
+                .get_or_init(|| std::rc::Rc::new(self.built_record(index, RecordUse::Kept)))
+        };
+        self.tier0_record(index).unwrap_or_else(lowered)
+    }
+
+    #[quench_macros::test_visible]
+    /// `write` applied to `index`'s record: the record itself when it is compiled, else one
+    /// built for this call alone and dropped after it. Encoding a program reads every
+    /// record once; compiling its released ones all again for that held them all at once
+    /// (typescript.js: 21.7K functions, +38 MB at a cold compile's peak).
+    pub(crate) fn with_record<R>(&self, index: usize, write: impl FnOnce(&Function) -> R) -> R {
+        // A record running unlowered (`tier0`) is not the lowered one encoding reads.
+        match self.functions[index].record.get() {
+            Some(function) => write(function),
+            None => write(&self.built_record(index, RecordUse::Transient)),
+        }
+    }
+
+    /// `index`'s record, from its unlowered form, its encoded entry or its source; the host
+    /// counts each as work (`set_record_built`).
+    pub(super) fn built_record(&self, index: usize, purpose: RecordUse) -> Function {
+        let function = self.build_record(index, purpose);
+        if let Some(action) = RECORD_BUILT.get() {
+            action();
+        }
+        function
+    }
+
+    /// The record of a lazily lowered Wasm function, or `None` for a function that is not one.
+    pub(super) fn wasm_lazy_record(&self, index: usize) -> Option<Function> {
+        #[cfg(feature = "jit")]
+        if let Some(lazy) = &self.wasm_lazy {
+            let function = lazy.lower(index, &self.constants);
+            function.decoded.prime_loop(&function.code, &function.wide);
+            return Some(function);
+        }
+        #[cfg(not(feature = "jit"))]
+        if self.wasm_lazy.is_some() {
+            panic!(
+                "native Wasm function {index} of {} was not lowered before linking",
+                self.source_name
+            );
+        }
+        None
+    }
+
+    pub(super) fn build_record(&self, index: usize, purpose: RecordUse) -> Function {
+        let unlowered = self.take_unlowered(index, purpose);
+        if let Some(unlowered) = unlowered {
+            if !crate::DYNAMIC_EXECUTION_ENABLED {
+                panic!(
+                    "native function {index} of {} was not lowered before linking",
+                    self.source_name
+                );
+            }
+            let rewrites_pending = self.rewrite_ranges.defers(index);
+            let function = self.lower_unlowered(index, unlowered, rewrites_pending);
+            function.decoded.prime_loop(&function.code, &function.wide);
+            return function;
+        }
+        // A Wasm module's function lowers from its bytes through the frontend, which a build
+        // without `jit` does not carry: its images archive every record.
+        if let Some(function) = self.wasm_lazy_record(index) {
+            return function;
+        }
+        let deferred = self
+            .encoded_records
+            .as_deref()
+            .and_then(|records| binary::decode_deferred_function(records, index));
+        let function = match deferred {
+            Some(decoded) => self.archived_record(index, decoded),
+            None => self.recompile_record(index),
+        };
+        // As `ResidualProgram::prime_loop_decoding` primes an installed program's records.
+        function.decoded.prime_loop(&function.code, &function.wide);
+        function
+    }
+
+    /// The unlowered record `index` for a load of `purpose`, taken from its slot.
+    pub(super) fn take_unlowered(&self, index: usize, purpose: RecordUse) -> Option<Function> {
+        let header = self.functions[index].header();
+        let slot = &self.functions[index].unlowered;
+        match purpose {
+            RecordUse::Kept => slot.take().map(|unlowered| unlowered.into_function(header)),
+            RecordUse::Transient => {
+                slot.with(|unlowered| unlowered.map(|unlowered| unlowered.function(header)))
+            }
+        }
+    }
+
+    /// The archived record `index`, decoded: lowered again when its load deferred lowering.
+    pub(super) fn archived_record<E: std::fmt::Display>(
+        &self,
+        index: usize,
+        decoded: Result<Function, E>,
+    ) -> Function {
+        let function = decoded.unwrap_or_else(|error| {
+            panic!(
+                "function {index} of {} does not decode: {error}",
+                self.source_name
+            )
+        });
+        let entry = self
+            .encoded_records
+            .as_deref()
+            .and_then(|records| records.ranges.get(index).copied().flatten());
+        let function = match entry {
+            Some(record) if record.unlowered() => {
+                self.lower_unlowered(index, function, record.rewrites_pending())
+            }
+            _ => function,
+        };
+        if let (Some(action), Some(bytes)) = (
+            RECORD_READ.get(),
+            self.encoded_records
+                .as_deref()
+                .and_then(|records| binary::deferred_record_bytes(records, index)),
+        ) {
+            action(bytes);
+        }
+        function
+    }
+
+    /// A record with no archived bytes: compiled again from the source, which only a build
+    /// with `jit` carries.
+    pub(super) fn recompile_record(&self, index: usize) -> Function {
+        #[cfg(not(feature = "jit"))]
+        panic!(
+            "native function {index} of {} has no archived record and this build compiles no source",
+            self.source_name
+        );
+        #[cfg(feature = "jit")]
+        {
+            if !crate::DYNAMIC_EXECUTION_ENABLED {
+                panic!(
+                    "native function {index} of {} has no archived record",
+                    self.source_name
+                );
+            }
+            crate::compile::replay::recompile(self, index as u32)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "function {index} of {} does not compile again: {error}",
+                        self.source_name
+                    )
+                })
+                .function
+        }
+    }
+
+    /// An unlowered record lowered against the finished program's tables, as its load
+    /// would have lowered it (`compile::lower_settled`), with its register roots. Where
+    /// `rewrites_pending`, the record's rewrites run first, as the load deferred them
+    /// (`compile::settle_deferred_rewrite`): the rewrites come before lowering, as the load's
+    /// own order has them.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn lower_unlowered(
+        &self,
+        index: usize,
+        mut function: Function,
+        rewrites_pending: bool,
+    ) -> Function {
+        if rewrites_pending {
+            crate::compile::settle_deferred_rewrite(self, index as u32, &mut function);
+        }
+        let solved = crate::compile::lower_settled(
+            &mut function,
+            &crate::compile::LoweringTables {
+                object_sites: &self.object_sites,
+                methods: self,
+                field_sites: &self.field_sites,
+                superinstructions: &self.superinstructions,
+                specialized: self.specialized,
+                undefined_constant: self.undefined_constant_index(),
+            },
+            |atom| self.atoms.get(atom),
+            &mut crate::compile::CompileScratch::default(),
+        );
+        function.register_roots = crate::compile::liveness::register_roots_from(
+            &function,
+            self,
+            &self.field_sites,
+            &self.superinstructions,
+            solved,
+        );
+        function.shrink_to_fit();
+        function
+    }
+
+    /// The index of this program's `undefined` constant, found on first use.
+    pub(super) fn undefined_constant_index(&self) -> u32 {
+        *self.undefined_constant.get_or_init(|| {
+            let index = self
+                .constants
+                .iter()
+                .position(|constant| matches!(constant, Constant::Undefined))
+                .expect("a program with an unlowered record holds the `undefined` constant");
+            u32::try_from(index).expect("constant index fits u32")
+        })
+    }
+}

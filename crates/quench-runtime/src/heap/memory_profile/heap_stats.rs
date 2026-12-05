@@ -109,7 +109,7 @@ impl Heap {
                 + self.collection_records.high_water()
                 + self.v128_records.high_water()
                 + self.wasm_gc_records.high_water(),
-            self.slots.capacity() * size_of::<super::Slot>(),
+            self.slots.capacity() * size_of::<crate::heap::Slot>(),
             self.free_by_slab.capacity() * size_of::<FreeSlotBitmap>()
                 + self.free_slabs.capacity() * size_of::<u32>(),
             dynamic,

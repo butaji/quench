@@ -1,0 +1,182 @@
+//! Hot decoding caches, declared atom sets, slot declarations, and global declarations of a function.
+
+#[allow(unused_imports)]
+use super::*;
+
+/// Entries after which a function's packed code is expanded into fixed-width instructions.
+/// Decoding costs 1.5x the packed code's memory, so cold bootstrap and one-shot code keeps
+/// decoding on the fly while repeatedly entered functions skip the per-dispatch unpacking.
+/// A function with a loop is primed to expand on its first entry instead (`prime_loop`):
+/// one entry can dispatch without bound.
+pub(super) const HOT_DECODE_ENTRIES: u32 = 64;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct HotDecoding {
+    pub(super) entries: std::cell::Cell<u32>,
+    // A thin pointer: every `Function` pays for this field, almost all stay cold.
+    #[allow(clippy::box_collection)]
+    pub(super) code: std::cell::OnceCell<Box<Vec<WideInstruction>>>,
+}
+
+impl HotDecoding {
+    /// Counts one entry and returns the expanded code once the function is hot.
+    #[inline(always)]
+    pub(crate) fn on_entry(
+        &self,
+        code: &[Instr],
+        wide: &[WideInstruction],
+    ) -> Option<&[WideInstruction]> {
+        if let Some(decoded) = self.code.get() {
+            return Some(decoded);
+        }
+        let entries = self.entries.get() + 1;
+        self.entries.set(entries);
+        if entries >= HOT_DECODE_ENTRIES {
+            return Some(self.expand(code, wide));
+        }
+        None
+    }
+
+    /// Makes a function whose code loops expand on its first entry. Priming at installation
+    /// leaves the entry path itself unchanged.
+    pub(crate) fn prime_loop(&self, code: &[Instr], wide: &[WideInstruction]) {
+        if self.entries.get() == 0
+            && back_edges_of(code.iter().map(|&packed| widen(packed, wide)))
+                .next()
+                .is_some()
+        {
+            self.entries.set(HOT_DECODE_ENTRIES - 1);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(super) fn expand(&self, code: &[Instr], wide: &[WideInstruction]) -> &[WideInstruction] {
+        self.code
+            .get_or_init(|| {
+                code.iter()
+                    .map(|packed| {
+                        if packed.is_wide() {
+                            wide[packed.wide_index()]
+                        } else {
+                            packed.as_wide()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .into()
+            })
+            .as_slice()
+    }
+}
+
+/// The back edges of a sequence of fixed-width instructions, in source order: each jump whose
+/// target is its own or an earlier instruction, as (source pc, target pc). The one definition
+/// of a loop's back edge; handler edges are not jumps and are not listed here.
+pub fn back_edges_of(
+    instructions: impl Iterator<Item = WideInstruction>,
+) -> impl Iterator<Item = (usize, usize)> {
+    instructions.enumerate().filter_map(|(pc, instruction)| {
+        control_flow::jump_edge(instruction)
+            .filter(|&target| target <= pc)
+            .map(|target| (pc, target))
+    })
+}
+
+/// A byte range of a program's source text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceSpan {
+    pub start: u32,
+    pub end: u32,
+}
+
+/// Membership views of a function's declared-name lists, which stay the authority for
+/// their order and serialization: a name's declaration kind is one lookup, not a scan.
+/// Made only for a function with a list longer than `LOCAL_SLOT_SCAN`: a short list is
+/// scanned, where a box of sets per called function held 9.6 MB of jsdom-d3-startup's peak.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DeclaredAtomSets {
+    pub(super) global_lexical: rustc_hash::FxHashSet<Atom>,
+    pub(super) global_var: rustc_hash::FxHashSet<Atom>,
+    pub(super) global_immutable: rustc_hash::FxHashSet<Atom>,
+    pub(super) environment: rustc_hash::FxHashSet<Atom>,
+    /// Per local slot: whether its name is a global var or global lexical declaration.
+    pub(super) slots: Box<[SlotDeclaration]>,
+    /// Each local name's first slot, for a function with more than `LOCAL_SLOT_SCAN` locals
+    /// (a script root declaring thousands of globals); a smaller one scans its names.
+    pub(super) local_slots: Option<rustc_hash::FxHashMap<Atom, u32>>,
+}
+
+/// Locals a name's slot is found among by a scan (`Function::local_slot`).
+pub(super) const LOCAL_SLOT_SCAN: usize = 32;
+
+/// Whether a local slot's name is among `global_var_atoms` and `global_lexical_atoms`.
+/// What a root environment slot holds for the reads through it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RootSlotRule {
+    /// The binding itself.
+    Binding,
+    /// A Script's global lexical binding of this name: the slot itself until the realm
+    /// retains the name, the realm's record from then on.
+    GlobalLexical(Atom),
+    /// A global var of this name: a property of the global object, which reads go through.
+    GlobalVar(Atom),
+    /// A module import, which reads go through.
+    Import,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct SlotDeclaration {
+    pub(crate) global_var: bool,
+    pub(crate) global_lexical: bool,
+}
+
+/// The names a Script's or eval's GlobalDeclarationInstantiation (EvalDeclarationInstantiation)
+/// creates: lexical bindings, var-scoped names, hoisted functions, Annex B function vars and
+/// the immutable (const and class) lexical names.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GlobalDeclarations {
+    pub lexical: Vec<Atom>,
+    pub var: Vec<Atom>,
+    pub function: Vec<Atom>,
+    pub annex_b_var: Vec<Atom>,
+    pub immutable: Vec<Atom>,
+    /// The realm index each lexical's binding holds, parallel to `lexical`. The declaration
+    /// index a `LoadGlobalLexical` or `StoreGlobalLexical` op carries names it. Mapped at each
+    /// instantiation (`Vm::map_global_lexical_slots`) and refreshed on a by-name fallback; a
+    /// stale index is caught by the atom check of the read and costs only the by-name path.
+    pub(crate) slots: Box<[std::cell::Cell<u16>]>,
+}
+
+impl GlobalDeclarations {
+    /// The declarations, with no lexical mapped to a realm binding yet.
+    pub fn new(
+        lexical: Vec<Atom>,
+        var: Vec<Atom>,
+        function: Vec<Atom>,
+        annex_b_var: Vec<Atom>,
+        immutable: Vec<Atom>,
+    ) -> Self {
+        let slots: Box<[std::cell::Cell<u16>]> = lexical
+            .iter()
+            .map(|_| std::cell::Cell::new(NO_REALM_BINDING))
+            .collect();
+        Self {
+            lexical,
+            var,
+            function,
+            annex_b_var,
+            immutable,
+            slots,
+        }
+    }
+
+    /// The declarations, boxed only when there are any.
+    pub fn boxed(self) -> Option<Box<Self>> {
+        let empty = self.lexical.is_empty()
+            && self.var.is_empty()
+            && self.function.is_empty()
+            && self.annex_b_var.is_empty()
+            && self.immutable.is_empty();
+        (!empty).then(|| Box::new(self))
+    }
+}
