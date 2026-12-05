@@ -534,12 +534,11 @@ impl Vm {
         Ok(())
     }
 
-    /// The running function's own frame, for the steps that read state only a frame has (its
-    /// `arguments` object). A step made beside frameless activations (`in_place_in_lane`) has the
-    /// caller's frame innermost: the activations become frames first, as guest code would make them.
     /// The length (`key` `None`) or element of the running activation `owner`'s `arguments`
-    /// binding in local `slot`. A window or record reads the object its locals hold; only an
-    /// arguments object never made, which a frame keeps as its passed values, takes the frame.
+    /// binding in local `slot`. A window or record reads the object its locals hold; any other
+    /// binding takes the frame: an arguments object never made, which a frame keeps as its passed
+    /// values, or a forwarding activation's, whose values follow its registers and whose slot holds
+    /// no object (`dispatch_fast::kept_arguments_in_lane`).
     fn owner_arguments_read(
         &mut self,
         p: &ResidualProgram,
@@ -550,14 +549,17 @@ impl Vm {
         let binding = self.load_local_binding(p, owner, usize::from(slot), None)?;
         match owner {
             VarOwner::Frame(frame) => self.read_arguments_binding(p, frame, binding, key),
-            _ if binding == Value::UNMATERIALIZED_ARGUMENTS => {
+            _ if binding.heap_reference().is_some() => self.arguments_object_read(p, binding, key),
+            _ => {
                 let frame = self.own_frame();
                 self.owner_arguments_read(p, VarOwner::Frame(frame), slot, key)
             }
-            _ => self.arguments_object_read(p, binding, key),
         }
     }
 
+    /// The running function's own frame, for the steps that read state only a frame has (its
+    /// `arguments` object). A step made beside frameless activations (`in_place_in_lane`) has the
+    /// caller's frame innermost: the activations become frames first, as guest code would make them.
     pub(super) fn own_frame(&mut self) -> usize {
         self.materialize_deferred_lane();
         self.frames.len() - 1

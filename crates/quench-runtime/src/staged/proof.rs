@@ -337,6 +337,17 @@ impl<W: Copy> Int32<W> {
 }
 
 impl<W: Copy> Float64<W> {
+    /// The binary64 of the tagged word `tagged` that `_fact` already proved a Number (a pinned double a
+    /// spill wrote canonical): an int-tagged word widens, any other is its own double. The decode reads the
+    /// representation only; the proof is the fact's, so no word leaves, unlike `guard`.
+    #[inline(always)]
+    pub fn of_number<S: NumericStage<Word = W>>(stage: &mut S, tagged: W, _fact: NumberFact) -> Self {
+        let int = super::value::is_int(stage, tagged);
+        let low = stage.narrow(tagged);
+        let widened = stage.i32_to_f64(low);
+        let double = stage.f64_from_bits(tagged);
+        Float64(stage.select(int, widened, double))
+    }
     /// The binary64 an int32 is.
     #[inline]
     pub fn of_int<S: NumericStage<Word = W>>(stage: &mut S, int: Int32<W>) -> Self {

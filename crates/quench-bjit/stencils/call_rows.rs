@@ -251,24 +251,22 @@ macro_rules! direct_row {
 }
 
 
-/// A pinned register back from the tagged word a `Spill` row wrote to the frame slot at hole 0:
-/// the proof (an int word, a Number) was made by the spill, so it is not made again. Backend glue:
-/// the planner's spill slots, which no protocol row names.
+/// A pinned register back from the tagged word a `Spill` row wrote to the frame slot at hole 0. The spill
+/// proved the word (an int word, a Number), so the reload proves nothing again: an int pin takes its low
+/// 32 bits, a double pin the binary64 the Number fact decodes (`Float64::of_number`). Backend glue: the
+/// planner's spill slots, which no protocol row names.
 #[inline(always)]
 unsafe fn reload<const P: u8>(s: S) -> S {
     let mut s = s;
     let mut stage = StencilStage::from_hole(0);
     let at = stage.site(0); // the spill's frame slot (first value hole), holding the word the spill wrote
     let word = stage.load_site(Region::Frame.mutable(), s.frame as u64, at);
-    let int = crate::staged::value::is_int(&mut stage, word);
     match P {
         PIN..=LAST_INT_PIN => s.p[(P - PIN) as usize] = word as u32 as usize,
         _ => {
-            s.f[(P - PINF) as usize] = if int {
-                f64::from(word as u32 as i32)
-            } else {
-                f64::from_bits(word)
-            }
+            let fact = crate::staged::NumberFact::float64_home();
+            let number = crate::staged::Float64::of_number(&mut stage, word, fact);
+            s.f[(P - PINF) as usize] = f64::from_bits(number.word());
         }
     }
     s
