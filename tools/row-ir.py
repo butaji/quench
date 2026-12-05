@@ -156,9 +156,16 @@ def main():
             base += f" {other:>12,} {count - other:>12,}"
         print(base)
 
-    print("\nb-jit Ir per row kind (label):")
+    # Per row kind: Ir, the row entries (sum of each row's first-instruction Ir), and Ir per entry.
+    kind_execs = collections.Counter()
+    for _, _, _, _, rows in blocks:
+        for start_addr, _, _, _, _, label in rows:
+            kind_execs[label] += ir.get(start_addr, 0)
+    print("\nb-jit Ir per row kind (label):   Ir  entries  Ir/entry")
     for label, count in per_kind.most_common():
-        print(f"  {count:>12,}  {label}")
+        entries = kind_execs[label]
+        per = f"{count / entries:9.1f}" if entries else "        -"
+        print(f"  {count:>12,} {entries:>12,} {per}  {label}")
 
 
 if __name__ == "__main__":

@@ -103,7 +103,7 @@ fn a_short_circuit_that_would_still_branch_stays_two_tests() {
     builder.ins().return_(&[x]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
+    let before = function.display().to_string();
     assert!(!after_branches(&mut function));
-    cranelift_codegen::verify_function(&function, &*isa).unwrap();
-    assert!(function.layout.block_insts(second).count() == 2);
+    assert_eq!(function.display().to_string(), before);
 }

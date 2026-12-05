@@ -78,9 +78,8 @@ fn entry_reads_at<
     let instruction = function
         .instructions()
         .find(|i| {
-            matches!(
-                crate::vm::compiled::decoded_completed(i),
-                Some(crate::staged::Operation::GetField { .. })
+            crate::staged::meaning_facts::is_get_field_operation(
+                crate::vm::compiled::decoded_completed(i).as_ref(),
             )
         })
         .unwrap();

@@ -227,9 +227,10 @@ pub fn run_in_background<T: Send + 'static>(
         let _ = deliver.send(work());
     });
     let pending = Pending { result, ended };
-    // Tests read what a compile published right after the entry that started it, and a
+    // Tests (and the engine's, through `test-support`) read what a compile published right after the entry that
+    // started it, and a
     // fixed-work measurement (`QUENCH_DEV=sync-compile`) sees the code a run installs.
-    if cfg!(test) || crate::trace::Dev::SyncCompile.on() {
+    if cfg!(any(test, feature = "test-support")) || crate::trace::Dev::SyncCompile.on() {
         job();
         return pending;
     }
