@@ -2454,6 +2454,36 @@ fn aliases_arguments(function: &quench_runtime::bytecode::Function) -> bool {
     function.arguments_slot.is_some() && function.arguments_alias_parameters()
 }
 
+/// The slot storage of the innermost activation where it is an environment window, its environment
+/// (`DELETED` until a closure or frame makes one) and its function: the storage address the window
+/// keeps (`WINDOW_SLOTS`) names its in-place storage before the environment is made and the
+/// environment's after, so a captured slot reads the same way either side (`window_environment`).
+///
+/// # Safety
+/// `cx` is the running lane's context, whose registers are the innermost activation's.
+#[inline(always)]
+unsafe fn window_storage<'a>(
+    cx: *mut LaneContext,
+) -> Option<(
+    *mut quench_runtime::tier_surface::EnvironmentSlots,
+    Value,
+    &'a quench_runtime::bytecode::Function,
+)> {
+    let activation = unsafe { vm(cx) }.lane_stack.top_frame()?;
+    activation.script().filter(|script| script.environment)?;
+    let function = unsafe { &*(*cx).code }.function(activation.function() as usize);
+    // SAFETY: the activation's window follows its registers (`activate_environment_in_lane`).
+    let entries = unsafe { (*cx).registers.0.add(usize::from(function.registers)) };
+    let (storage, environment) = unsafe {
+        (
+            *entries.add(usize::from(WINDOW_SLOTS)),
+            *entries.add(usize::from(WINDOW_ENVIRONMENT)),
+        )
+    };
+    let storage = storage.to_bits() as *mut quench_runtime::tier_surface::EnvironmentSlots;
+    Some((storage, environment, function))
+}
+
 /// `EnvironmentReads::slot_read`: slot `slot` of the frame's environment storage where its function
 /// keeps that slot there (`Function::local_slot_uses_environment`), as `Vm::load_local_binding`
 /// reads it; a binding in its dead zone, or any other function `environment_of` declines, is the
@@ -2465,7 +2495,18 @@ fn aliases_arguments(function: &quench_runtime::bytecode::Function) -> bool {
 unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Value> {
     let cx = cx.cast::<LaneContext>();
     if !unsafe { (*cx).registers }.env().is_deleted() {
-        return None;
+        let (storage, _, function) = unsafe { window_storage(cx) }?;
+        if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
+            return None;
+        }
+        let mut stage = Concrete::new(std::ptr::null());
+        return quench_runtime::staged::environment::environment_slot(
+            &mut stage,
+            storage as u64,
+            slot,
+            (),
+        )
+        .map(Value::from_bits);
     }
     let storage = super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
@@ -2495,12 +2536,29 @@ unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Value> {
 #[inline(never)]
 unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value) -> bool {
     let cx = cx.cast::<LaneContext>();
-    if !unsafe { (*cx).registers }.env().is_deleted() {
-        return false;
-    }
     let vm = unsafe { vm(cx) };
     if vm.with_scope_entered {
         return false;
+    }
+    if !unsafe { (*cx).registers }.env().is_deleted() {
+        let Some((storage, environment, function)) = (unsafe { window_storage(cx) }) else {
+            return false;
+        };
+        if !function.local_slot_uses_environment(usize::from(slot))
+            || aliases_arguments(function)
+            || function.is_self_binding_slot(usize::from(slot))
+        {
+            return false;
+        }
+        // Storage the window holds in place takes no barrier; a made environment's does.
+        if !environment.is_deleted() {
+            vm.write_barrier(environment);
+        }
+        return unsafe {
+            quench_runtime::staged::environment::concrete_environment_slot_store(
+                storage, slot, value,
+            )
+        };
     }
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     // Only an activation that owns its environment keeps its slots there: an uncaptured frame's
