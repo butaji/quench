@@ -290,19 +290,28 @@ fn merge(
 }
 
 
-/// Merges each chain of short-circuit tests over total values into one test (`merge_link`). Merging only removes
-/// edges, so the original CFG stays conservative for its single-entry tests. Returns the merges.
-fn merge_tests(function: &mut ir::Function) -> usize {
+/// Merges each chain of short-circuit tests over total values into one test (`merge_link`), except at the heads in
+/// `skipped`. Merging only removes edges, so the original CFG stays conservative for its single-entry tests. Returns
+/// the heads that merged.
+fn merge_tests(function: &mut ir::Function, skipped: &[ir::Block]) -> Vec<ir::Block> {
     let used = used_values(function);
     let cfg = ControlFlowGraph::with_function(function);
-    let heads: Vec<_> = function.layout.blocks().collect();
-    let mut merged = 0;
+    let heads: Vec<_> = function.layout.blocks().filter(|head| !skipped.contains(head)).collect();
+    let mut merged = Vec::new();
     for head in heads {
         while function.layout.is_block_inserted(head) && merge_link(function, &cfg, &used, head) {
-            merged += 1;
+            if merged.last() != Some(&head) {
+                merged.push(head);
+            }
         }
     }
     merged
+}
+
+/// Whether `head` still ends in a conditional branch.
+fn branches(function: &ir::Function, head: ir::Block) -> bool {
+    let last = function.layout.is_block_inserted(head).then(|| function.layout.last_inst(head)).flatten();
+    last.is_some_and(|inst| function.dfg.insts[inst].opcode() == ir::Opcode::Brif)
 }
 
 fn arm(
@@ -351,12 +360,27 @@ fn arm(
 /// The pass after Cranelift folds known branches (`Context::after_branches`): merges each chain of short-circuit
 /// tests (`merge_tests`), then predicates the diamonds the merged tests leave (`convert`). Returns whether it changed
 /// the graph.
+///
+/// A merge pays only where its head then stops branching: a merged test still branching materializes both truths,
+/// joins them and tests the join, more instructions than the two tests it replaced (the first of which often decides
+/// alone). Each round therefore merges and predicates a copy, and the heads that still branch there are skipped in
+/// the next round; the first round with none left is kept. The skipped heads only grow, so the rounds end.
 pub(super) fn after_branches(function: &mut ir::Function) -> bool {
-    let merged = merge_tests(function) > 0;
-    if merged {
-        convert(function);
+    let mut skipped = Vec::new();
+    loop {
+        let mut trial = function.clone();
+        let merged = merge_tests(&mut trial, &skipped);
+        if merged.is_empty() {
+            return false;
+        }
+        convert(&mut trial);
+        let before = skipped.len();
+        skipped.extend(merged.into_iter().filter(|head| branches(&trial, *head)));
+        if skipped.len() == before {
+            *function = trial;
+            return true;
+        }
     }
-    merged
 }
 
 // HAND-WRITTEN [emits machine code by hand]

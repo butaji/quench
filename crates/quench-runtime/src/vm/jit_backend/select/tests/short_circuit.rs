@@ -74,3 +74,36 @@ fn a_link_with_an_effect_stays_a_branch() {
     assert!(!after_branches(&mut function));
     cranelift_codegen::verify_function(&function, &*isa).unwrap();
 }
+
+/// `if ((x & 5) != 0 || x == 2) *p = x; return x`: the joined edge stores, so the merged test could not be predicated
+/// and would still branch, costing more than the two tests. `after_branches` keeps both branches.
+#[test]
+fn a_short_circuit_that_would_still_branch_stays_two_tests() {
+    #[cfg(feature = "jit")]
+    let publication = super::super::super::CodePublication::ExecutableMemory;
+    #[cfg(not(feature = "jit"))]
+    let publication = super::super::super::CodePublication::RelocatableObject;
+    let isa = super::super::super::target_isa_for("speed", publication).unwrap();
+    let mut function = typed_fixture_function(&*isa, &[ir::types::I64, ir::types::I64], ir::types::I64);
+    let mut context = FunctionBuilderContext::new();
+    let mut builder = FunctionBuilder::new(&mut function, &mut context);
+    let [entry, second, store, join] = [(); 4].map(|()| builder.create_block());
+    builder.append_block_params_for_function_params(entry);
+    builder.switch_to_block(entry);
+    let (x, p) = (builder.block_params(entry)[0], builder.block_params(entry)[1]);
+    let masked = builder.ins().band_imm_u(x, 5);
+    builder.ins().brif(masked, store, &[], second, &[]);
+    builder.switch_to_block(second);
+    let two = builder.ins().icmp_imm_s(ir::condcodes::IntCC::Equal, x, 2);
+    builder.ins().brif(two, store, &[], join, &[]);
+    builder.switch_to_block(store);
+    builder.ins().store(ir::MemFlagsData::new(), x, p, 0);
+    builder.ins().jump(join, &[]);
+    builder.switch_to_block(join);
+    builder.ins().return_(&[x]);
+    builder.seal_all_blocks();
+    builder.finalize(isa.frontend_config());
+    assert!(!after_branches(&mut function));
+    cranelift_codegen::verify_function(&function, &*isa).unwrap();
+    assert!(function.layout.block_insts(second).count() == 2);
+}
