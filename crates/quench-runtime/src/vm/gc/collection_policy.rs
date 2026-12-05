@@ -47,6 +47,7 @@ impl Vm {
             .shrink_to(POOLED_FRAMES_KEPT_BY_FULL_COLLECTIONS);
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn collect_slow(&mut self, program: &ResidualProgram, full: bool) {
         self.collect_inner(program, full);
     }

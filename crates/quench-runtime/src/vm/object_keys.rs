@@ -312,6 +312,7 @@ impl Vm {
     /// The general EnumerableOwnProperties of `object` (boxed first): each own string key's
     /// enumerability and value through [[Get]]. The plain body (`plain_enumerable_own_properties`)
     /// is tried by the caller before this, so this is the fallback for what it declines.
+    #[quench_macros::test_visible]
     pub(super) fn enumerable_own_properties(
         &mut self,
         p: &ResidualProgram,

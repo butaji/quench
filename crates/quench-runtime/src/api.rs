@@ -87,6 +87,7 @@ impl Engine {
 /// The process status of an entry whose top-level await never settled.
 pub const UNSETTLED_TOP_LEVEL_AWAIT_EXIT: u8 = 13;
 
+#[quench_macros::test_visible]
 pub struct Runtime<H: Host> {
     vm: Vm,
     host: std::marker::PhantomData<fn() -> H>,
@@ -379,9 +380,6 @@ pub enum RuntimeError {
     Execution(JsError),
 }
 
-#[cfg(test)]
-#[path = "api_tests.rs"]
-mod tests;
 
 #[cfg(test)]
 #[path = "api_promise_tests.rs"]

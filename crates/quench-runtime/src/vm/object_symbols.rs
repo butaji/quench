@@ -8,6 +8,7 @@ mod symbol_set;
 
 const INTERNAL_PROPERTY_PREFIX: &str = "\0quench:";
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PropertyCopyKind {
     Set,
@@ -125,6 +126,7 @@ impl Vm {
         values
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn proxy_own_keys(
         &mut self,
         p: &ResidualProgram,

@@ -38,9 +38,8 @@ mod object_payload_tests;
 mod object_state;
 mod object_storage;
 pub use await_state::{AwaitKind, AwaitRole, AwaitState};
-#[cfg(any(test, feature = "test-support"))]
-#[quench_macros::test_visible]
-pub(crate) use global_values::new_table;
+#[cfg(feature = "test-support")]
+pub use global_values::new_table;
 #[allow(unused_imports)]
 pub use global_values::{
     GlobalCell, GlobalFact, GlobalLayoutFact, global_layout_fact, global_value_fact,
@@ -671,6 +670,7 @@ impl std::fmt::Debug for WasmObjectSlot {
 
 /// What a Wasm host function runs: an embedder operation, or a JavaScript callable
 /// imported through the `WebAssembly` namespace.
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub(crate) enum WasmHostTarget {
     Host(crate::WasmHostFunctionId),
@@ -680,6 +680,7 @@ pub(crate) enum WasmHostTarget {
     JsEmscriptenMemcpy(Box<WasmHostMemcpyTarget>),
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub(crate) struct WasmHostMemcpyTarget {
     pub(crate) function: Value,
@@ -1407,12 +1408,14 @@ pub struct PrivateBrand {
     pub name: Atom,
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub(crate) struct FinalizationEntry {
     pub target: WeakHandle,
     pub held: Value,
     pub token: Option<WeakHandle>,
 }
+#[quench_macros::test_visible]
 #[derive(Clone, Debug, Default)]
 pub(crate) struct FinalizationEntries(pub(crate) Vec<FinalizationEntry>);
 impl std::ops::Deref for FinalizationEntries {
@@ -1690,6 +1693,7 @@ pub(crate) const ENVIRONMENT_PREFIX_WORDS: usize = 2;
 /// slots it does not share with one owner. A module root with thousands of bindings would
 /// otherwise copy every one into each loop iteration's environment a closure keeps; smaller
 /// environments stay dense, whose slot reads need no search.
+#[quench_macros::test_visible]
 pub(crate) const SPARSE_CLONE_MIN_SLOTS: usize = 64;
 /// Where a sparse storage's listed pairs start: after its length and default owner.
 const SPARSE_ENTRIES_START: usize = 2;
@@ -1711,6 +1715,7 @@ impl From<Vec<(Atom, Value)>> for EnvironmentBindings {
 /// An iterator's protocol caches, helper state and generator record: needed by
 /// helpers, wrapped iterators and generators, while built-in stepping only reads
 /// `source`, `kind`, `index` and `done`.
+#[quench_macros::test_visible]
 #[derive(Debug, Clone, Default)]
 pub struct IteratorExt {
     /// Upper half of the iterator position; nonzero only for array-likes iterated past
@@ -1831,6 +1836,7 @@ impl FunctionRecord {
 
     /// The record with `realm` stored as its creation realm, whatever `realm` is (`Value::NULL`
     /// included). `Vm::alloc_function_in` stores one only off the main realm.
+    #[quench_macros::test_visible]
     pub(crate) fn with_realm(mut self, realm: Value) -> Self {
         self.object.set_function_realm_override(realm);
         self
@@ -1840,6 +1846,7 @@ impl FunctionRecord {
 /// A typed array's or DataView's ordinary object and byte offset into its buffer, boxed
 /// together so the view cell keeps four words. The native prefix comes first: a typed array's
 /// table entry (`TypedViewTable`) addresses it, and `NATIVE_TYPED_ARRAY_LAYOUT` names its fields.
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 #[repr(C)]
 pub(crate) struct BufferViewObject {
@@ -1882,6 +1889,7 @@ pub struct ZonedInstant {
 
 /// A RegExp's source text, flags, legacy-constructor owner and compiled matcher: all fixed
 /// at creation and replaced together by `RegExp.prototype.compile`.
+#[quench_macros::test_visible]
 #[derive(Clone)]
 pub(crate) struct RegExpMeta {
     pub(crate) source: JsString,
@@ -1930,6 +1938,7 @@ impl RegExpLegacyOwner {
 
 /// Native host-private keys remain symbol primitives, but do not participate in
 /// ordinary property reflection, inheritance, or proxy interception.
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub struct SymbolData {
     // Descriptions are immutable; a slice avoids String capacity metadata so

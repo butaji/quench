@@ -67,6 +67,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn rooted_iterator_step_value(
         &mut self,
         p: &ResidualProgram,

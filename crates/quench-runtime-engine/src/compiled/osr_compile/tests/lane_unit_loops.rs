@@ -35,47 +35,6 @@ fn a_return_inside_a_regions_loop_leaves_at_its_return() {
 }
 
 
-/// The immediate values of `program`'s constants, undefined where a constant is not immediate.
-fn immediate_constants(program: &quench_runtime::ResidualProgram) -> Vec<quench_runtime::Value> {
-    program
-        .constants
-        .iter()
-        .map(|constant| {
-            super::super::super::facts::immediate(constant)
-                .unwrap_or(quench_runtime::Value::UNDEFINED)
-        })
-        .collect()
-}
-
-/// The header and the back edge of the loop of the caller function `caller_id`.
-fn caller_loop_edges(program: &quench_runtime::ResidualProgram, caller_id: u32) -> (u32, u32) {
-    let function = program.function(caller_id as usize);
-    let decoded: Vec<_> = function.instructions().collect();
-    let (header, backedge) = decoded
-        .iter()
-        .enumerate()
-        .find_map(|(pc, instruction)| {
-            (instruction.op().immediate_role()
-                == quench_runtime::bytecode::ImmediateRole::JumpTarget
-                && (instruction.jump_target() as usize) <= pc)
-                .then(|| (instruction.jump_target(), pc as u32))
-        })
-        .expect("the caller has a loop");
-    (header, backedge)
-}
-
-/// Checks a lane unit inlined from a loop region: one frame, inlined origins and a call marker.
-fn assert_inlined_unit(unit: &lane_unit::Unit) {
-    assert_eq!(unit.frames.len(), 1, "one inlined frame");
-    assert!(
-        unit.origins
-            .iter()
-            .any(|origin| matches!(origin, lane_unit::Origin::Inlined { .. })),
-        "inlined origins"
-    );
-    assert!(!unit.markers.is_empty(), "the call marker");
-}
-
 /// An inlined callee's loop executes through the lane unit when it lowers.
 #[test]
 fn an_inlined_call_loop_runs_through_the_lane_unit() {

@@ -90,14 +90,6 @@ impl Vm {
         if entry.push == super::super::InLoopPush::Settles {
             return self.try_settling_entry(p, f, i, pc, callee, target);
         }
-        #[cfg(feature = "profile-lane-exits")]
-        super::super::lane_exits::call_target(
-            self.active_program.raw(),
-            self.frames[f].function,
-            pc as u32,
-            callee,
-            target.1,
-        );
         self.profile.call_source(CallSource::Dynamic);
         // CallArray's input is an already materialized argument array. Copy its
         // indexed values before pushing the frame, just as `Vm::step` does. The
@@ -373,83 +365,19 @@ impl Vm {
         callee: Value,
     ) -> Option<super::super::InLoopCallTarget> {
         let Some(heap_index) = callee.heap_index() else {
-            #[cfg(feature = "profile-lane-exits")]
-            super::super::lane_exits::call_eligibility(
-                super::super::lane_exits::CallEligibility::NonHeapCallee,
-            );
             return None;
         };
         let index = heap_index as usize & (super::super::CALL_TARGET_CACHE_SIZE - 1);
         let cached = self.call_targets[index];
         if cached.callee == callee && cached.push != super::super::InLoopPush::Unpushed {
-            #[cfg(feature = "profile-lane-exits")]
-            super::super::lane_exits::call_eligibility(
-                super::super::lane_exits::CallEligibility::PositiveCacheHit,
-            );
             return Some(cached);
         }
         let target = self
             .resolve_in_loop_call_target(p, callee, index)
             .filter(|target| target.push != super::super::InLoopPush::Unpushed);
-        #[cfg(feature = "profile-lane-exits")]
-        if target.is_some() {
-            super::super::lane_exits::call_eligibility(
-                super::super::lane_exits::CallEligibility::PositiveResolution,
-            );
-        } else {
-            self.record_call_eligibility_miss(p, callee);
-        }
         target
     }
 
-    #[cfg(feature = "profile-lane-exits")]
-    pub(super) fn record_call_eligibility_miss(&self, p: &ResidualProgram, callee: Value) {
-        let Some(record) = self.heap.function(callee) else {
-            super::super::lane_exits::call_eligibility(
-                super::super::lane_exits::CallEligibility::NativeOrWrongRealmOrNonCallable,
-            );
-            return;
-        };
-        let FunctionKind::User(program, function) = &record.kind else {
-            super::super::lane_exits::call_eligibility(
-                super::super::lane_exits::CallEligibility::NativeOrWrongRealmOrNonCallable,
-            );
-            return;
-        };
-        if self.record_realm(record) != self.realm.globals {
-            super::super::lane_exits::call_eligibility(
-                super::super::lane_exits::CallEligibility::NativeOrWrongRealmOrNonCallable,
-            );
-            return;
-        }
-        let Some(owner) = (if *program == self.active_program {
-            Some(p)
-        } else {
-            self.programs.residual(*program)
-        }) else {
-            super::super::lane_exits::call_eligibility(
-                super::super::lane_exits::CallEligibility::MissingProgramOrFunction,
-            );
-            return;
-        };
-        let unsupported = owner.function_get(*function as usize).is_none_or(|body| {
-            let plan = body.call_plan(owner);
-            !plan.in_loop && !plan.settles_in_loop
-        });
-        if *function == super::super::ROOT_FUNCTION_ID
-            || owner.kind == crate::bytecode::ProgramKind::Wasm
-            || unsupported
-        {
-            super::super::lane_exits::call_eligibility(
-                super::super::lane_exits::CallEligibility::UnsupportedCallPlan,
-            );
-        } else {
-            // Keep this bucket conservative if a new resolver rejection is added.
-            super::super::lane_exits::call_eligibility(
-                super::super::lane_exits::CallEligibility::MissingProgramOrFunction,
-            );
-        }
-    }
 
     #[inline(never)]
     pub(super) fn resolve_in_loop_call_target(

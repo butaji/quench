@@ -417,6 +417,7 @@ pub struct WasmSignatures {
 }
 
 impl WasmSignatures {
+    #[quench_macros::test_visible]
     pub(crate) fn with_imports(
         name: &str,
         imports: &[WasmFunctionImport],
@@ -544,6 +545,7 @@ impl WasmSignatures {
         self.function_count() - self.imports.len()
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn function_count(&self) -> usize {
         self.functions.len()
     }

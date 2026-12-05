@@ -135,8 +135,8 @@ impl Vm {
         self.reference_error(p, format!("{} is not defined", self.atom_name(atom)))
     }
 
-    /// The reference base of `atom` that a by-name assignment in the activation `owner` resolves (`ResolveName`):
-    /// the object or environment that binds it, a global lexical or unresolvable marker, or the global object.
+    #[quench_macros::test_visible]
+    /// ResolveName from the running activation `owner`: the reference base of `atom`.
     pub(in crate::vm) fn resolve_name(
         &mut self,
         p: &ResidualProgram,
@@ -145,10 +145,8 @@ impl Vm {
         strict: bool,
     ) -> Result<Value, JsError> {
         // Only the global object can bind the name, and owns it: no scope to walk (`names_resolve_to_global_object`).
-        if strict
-            && self.names_resolve_to_global_object(p, owner, atom)
-            && self.own_property(self.realm.globals, atom).is_some()
-        {
+        let global = strict && self.names_resolve_to_global_object(p, owner, atom);
+        if global && self.own_property(self.realm.globals, atom).is_some() {
             return Ok(self.realm.globals);
         }
         if strict && !self.has_name_binding(p, owner, atom)? {
@@ -170,17 +168,19 @@ impl Vm {
             return Ok(true);
         }
         let caller = self.owner_view(owner);
-        Ok(self.dynamic_binding(caller, atom).is_some()
+        let scoped = self.dynamic_binding(caller, atom).is_some()
             || self.realm.global_lexical_declarations.contains(&atom)
             || self.function_environment_binding(p, caller.function(), atom)
             || self.name_binding(caller, atom).is_some()
             || self
                 .outer_environment_binding(self.captured_parent_environment(caller), atom)
-                .is_some()
-            || self.has_global_object_binding(p, atom)?)
+                .is_some();
+        Ok(scoped || self.has_global_object_binding(p, atom)?)
     }
 
-    fn resolve_name_reference(
+    /// The reference base of `atom` from `owner`: a `with` object, the environment of an
+    /// eval-declared binding, an outer dynamic scope, or the global lexical scope or object.
+    pub(super) fn resolve_name_reference(
         &mut self,
         p: &ResidualProgram,
         owner: VarOwner,
@@ -190,18 +190,19 @@ impl Vm {
             return Ok(object);
         }
         let caller = self.owner_view(owner);
-        if self
+        let owns_binding = self
             .own_dynamic_bindings(caller)
-            .is_some_and(|bindings| bindings.iter().any(|(candidate, _)| *candidate == atom))
-        {
-            return Ok(self.promote_owner_environment(owner));
+            .is_some_and(|bindings| bindings.iter().any(|(candidate, _)| *candidate == atom));
+        if owns_binding && let Some(environment) = self.owner_binding_environment(owner) {
+            return Ok(environment);
         }
+        let caller = self.owner_view(owner);
         if !self.activation_has_static_binding(caller, atom)
             && let Some((env, _)) = self.outer_dynamic_binding(caller, atom)
         {
             return Ok(env);
         }
-        if let Some(binding) = self.name_binding(caller, atom) {
+        if let Some(binding) = self.name_binding(self.owner_view(owner), atom) {
             return self.eval_binding_reference(owner, binding);
         }
         if self.realm.global_lexical_declarations.contains(&atom) {

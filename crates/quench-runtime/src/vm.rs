@@ -209,8 +209,6 @@ pub mod dispatch_wasm;
 pub mod dynamic_strings;
 pub mod embedding;
 mod embedding_values;
-#[cfg(feature = "profile-lane-exits")]
-pub mod lane_exits;
 mod tier0_promotion;
 pub use embedding_values::Detach;
 pub mod caller_view;
@@ -246,32 +244,23 @@ pub mod provenance;
 pub mod root_bindings;
 pub mod site_table;
 pub mod var_owner;
+#[quench_macros::test_visible]
 use group_by::GroupByKind;
 use property_definition::PropertyDefinitionKind;
 mod byte_census;
 pub mod cache_epochs;
 #[cfg(test)]
 mod call_out_tests;
-#[cfg(test)]
-mod catch_tests;
 pub mod enumerable_key_memo;
-#[cfg(test)]
-mod float_slot_tests;
 pub mod intact_fuses;
 pub mod iterator_proofs;
 pub mod iterators;
 pub mod json;
 #[cfg(test)]
-mod lane_entry_tests;
-#[cfg(test)]
-mod lane_loop_tests;
-#[cfg(test)]
 mod lane_native_callback_tests;
 pub mod method_cache;
 pub mod module;
 pub mod name_atom_memo;
-#[cfg(test)]
-mod native_frame_tests;
 pub mod number;
 pub mod number_parse;
 pub mod object;
@@ -295,8 +284,6 @@ pub mod property_key;
 #[cfg(test)]
 mod shape_attribute_tests;
 pub mod shape_memo;
-#[cfg(test)]
-mod shape_stability_tests;
 pub mod symbol_load_proof;
 pub mod symbol_write_proof;
 use call_arguments::CallArguments;
@@ -311,10 +298,9 @@ pub(crate) use regexp::RegExpFlags;
 use root_bindings::RootBinding;
 use var_owner::{EvalCaller, VarOwner};
 pub mod host_frames;
+#[quench_macros::test_visible]
 mod module_graph;
 pub mod operations;
-#[cfg(all(test, feature = "bench-primitives"))]
-pub mod primitive_bench;
 pub mod primitives;
 pub mod program_store;
 pub mod promise;
@@ -360,8 +346,6 @@ mod lane_semantics_tests;
 mod name_scope_tests;
 #[cfg(test)]
 mod storage_tests;
-#[cfg(test)]
-mod tests;
 
 /// A native's callback prepared for a loop of calls (`Vm::with_prepared_callback`): the
 /// callee and receiver every call passes, and how its calls run (`CallbackProof`).
@@ -480,6 +464,7 @@ const _: () = assert!(CAPTURE_WALKS.is_power_of_two());
 /// fills it.
 /// A remembered capture walk: `depth` layers out from `cache.env`, as `CaptureCache` holds
 /// the innermost one.
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Default)]
 pub(super) struct CaptureWalk {
     depth: u16,
@@ -576,6 +561,7 @@ impl Frame {
         self.initialized_registers = self.initialized_registers.max(count);
     }
 
+    #[quench_macros::test_visible]
     #[inline(always)]
     fn prepare_registers(&mut self, count: u16, initial: crate::bytecode::InitialRegister) {
         self.registers.clear();
@@ -605,6 +591,7 @@ impl Frame {
     /// activations whose suspended registers are scanned whole, are cleared.
     /// A body whose registers start at a value other than `undefined` (Wasm's i32 zero) relies
     /// on that fill, so it is always cleared.
+    #[quench_macros::test_visible]
     #[inline(always)]
     fn prepare_registers_for(&mut self, function: &crate::bytecode::Function) {
         self.js_jit_skip_entry_once = false;
@@ -741,6 +728,7 @@ pub struct ActiveIterator {
 /// index and name (`lane_load_root_lexical`) needs no hash.
 type GlobalLexicalBindings = indexmap::IndexMap<Atom, Value, rustc_hash::FxBuildHasher>;
 
+#[quench_macros::test_visible]
 pub struct Realm {
     pub globals: Value,
     /// Every global lexical name of the realm, including every bound one
@@ -784,6 +772,7 @@ impl Realm {
     }
 }
 
+#[quench_macros::test_visible]
 #[derive(Default)]
 pub struct RealmIntrinsics {
     arguments_objects: FxHashMap<(Value, bool), ArgumentsObjectTemplate>,
@@ -1234,6 +1223,7 @@ const NO_OBJECT_SHAPE: u32 = u32::MAX;
 const FIELD_CACHE_SPARSE_RESET_SHARE: usize = 8;
 // Bound each site's overflow to 256 recorded shapes; unseen shapes keep the generic fallback.
 const FIELD_MEGAMORPHIC_LIMIT: usize = 256;
+#[quench_macros::test_visible]
 struct FieldCacheSet {
     len: u8,  // AUDIT(TOD-2542 #51) open work order (do it, then delete this comment; never delete it unfixed): replace the five sentinel tables with enum FieldSite {Uninit, Mono, Poly, Mega(Hashed|Saturated)}; a saturated insert must not drop silently.
     /// Whether any entry recorded an own field (`NO_FIELD_HOLDER`); a set without one names
@@ -1260,6 +1250,7 @@ struct MethodGuard {
     slot: u16,
     depth: u16,
 }
+#[quench_macros::test_visible]
 struct MethodCacheSet {
     site: usize,
     len: u8,
@@ -1387,6 +1378,7 @@ const EMPTY_CONSTRUCT_TARGET: ConstructTarget = ConstructTarget {
 pub static NO_CALL_TARGETS: [InLoopCallTarget; CALL_TARGET_CACHE_SIZE] =
     [EMPTY_CALL_TARGET; CALL_TARGET_CACHE_SIZE];
 /// The code units below which a unit is ASCII.
+#[quench_macros::test_visible]
 #[derive(Clone, Copy)]
 enum ShapeTransition {
     Root,
@@ -1475,6 +1467,7 @@ impl Hash for DataAttributes {
 }
 impl DataAttributes {
     /// `attributes` when they describe a data property.
+    #[quench_macros::test_visible]
     fn of(attributes: PropertyAttributes) -> Option<Self> {
         (!attributes.accessor).then_some(Self {
             writable: attributes.writable,
@@ -1673,6 +1666,7 @@ impl ShapeTransition {
 /// `ReadableStream`, `Headers`, `Error`, a framework's classes) without evicting one another.
 pub(crate) const INSTANCEOF_CONSTRUCTOR_LAYOUTS: usize = 16;
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DictionaryTrigger {
     PropertyCount,
@@ -1791,6 +1785,7 @@ impl ShapeLookupIndex {
 /// keeps it. Two bytes, so `Shape` keeps its size; bits 10 and 11 hold the shape's child count
 /// (`CHILDREN_MASK`, not inherited), and the top three bits its dictionary trigger
 /// (`DICTIONARY_MASK`).
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Default)]
 struct ShapeFacts(u16);
 impl ShapeFacts {
@@ -1932,6 +1927,7 @@ impl ShapeFacts {
     fn deletions(self) -> bool {
         self.0 & Self::DELETIONS != 0
     }
+    #[quench_macros::test_visible]
     fn may_have_gc_roots(self) -> bool {
         self.0 & Self::MAY_HAVE_GC_ROOTS != 0
     }
@@ -1967,6 +1963,7 @@ fn shape_layouts(shapes: &[Shape]) -> Vec<(usize, Option<(u32, usize)>)> {
         .collect()
 }
 
+#[quench_macros::test_visible]
 struct Shape {
     /// The shape this one extends; `NO_PARENT_SHAPE` for the root.
     parent: u32,
@@ -2036,11 +2033,13 @@ impl Shape {
         (self.parent != NO_PARENT_SHAPE).then_some(self.parent)
     }
 
+    #[quench_macros::test_visible]
     fn storage_len(&self) -> usize {
         self.storage_len as usize
     }
 
     /// What made this shape and its descendants dictionaries, if anything did.
+    #[quench_macros::test_visible]
     #[inline(always)]
     fn dictionary_trigger(&self) -> Option<DictionaryTrigger> {
         self.facts.dictionary_trigger()
@@ -2227,6 +2226,7 @@ struct InvalidatedMethod {
     target: CallTarget,
     reason: u8,
 }
+#[quench_macros::test_visible]
 const EMPTY_METHOD_GUARD: MethodGuard = MethodGuard {
     owner: Value::NULL,
     owner_shape: u32::MAX,
@@ -2267,6 +2267,7 @@ const DEFAULT_SHAPE_ATTRIBUTES: ShapeAttributes = ShapeAttributes {
     accessor: false,
     accessors: NO_SHAPE_ACCESSORS,
 };
+#[quench_macros::test_visible]
 const DEFAULT_PROPERTY_ATTRIBUTES: PropertyAttributes = PropertyAttributes {
     writable: true,
     enumerable: true,
@@ -2791,6 +2792,7 @@ pub struct Vm {
     random_state: u64,
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy)]
 struct IteratorRealmPrototypes {
     helper: Value,
@@ -2801,11 +2803,13 @@ struct IteratorRealmPrototypes {
 
 impl Vm {
     /// Record a method-cache name, as a call site's first call does (tests).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
+    #[quench_macros::test_visible]
     pub(crate) fn name_method_atom(&mut self, atom: crate::bytecode::Atom) {
         self.method_cache_atoms.name(atom);
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn execution_interrupt_handle(&self) -> crate::ExecutionInterrupt {
         self.execution_interrupt.clone()
     }
@@ -2977,15 +2981,18 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn root(&mut self, value: Value) -> RootId {
         self.heap.root(value)
     }
     pub(crate) fn update_root(&mut self, root: RootId, value: Value) -> bool {
         self.heap.update_root(root, value)
     }
+    #[quench_macros::test_visible]
     pub(crate) fn root_value(&self, root: RootId) -> Option<Value> {
         self.heap.root_value(root)
     }
+    #[quench_macros::test_visible]
     pub(crate) fn enqueue_job(&mut self, callback: Value, args: Vec<Value>) {
         self.realm.jobs.push_back(PendingJob::Call {
             callback,
@@ -2993,6 +3000,7 @@ impl Vm {
             args,
         });
     }
+    #[quench_macros::test_visible]
     pub(crate) fn release_root(&mut self, root: RootId) -> bool {
         self.heap.release_root(root)
     }
@@ -3016,6 +3024,7 @@ impl Vm {
         !self.realm.shadows_global_name(atom)
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn execute(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
         self.execute_with_job_drain(program, &[], true)
     }
@@ -3118,11 +3127,13 @@ impl Vm {
     }
 
     /// The host as its own type (the VM holds it erased).
+    #[quench_macros::test_visible]
     #[allow(dead_code)]
     pub(crate) fn host_as<T: Host>(&mut self) -> &mut T {
         crate::host::host_as::<T>(&mut *self.host)
     }
 
+    #[quench_macros::test_visible]
     #[allow(dead_code)]
     pub(crate) fn host_ref<T: Host>(&self) -> &T {
         crate::host::host_ref_as::<T>(&*self.host)

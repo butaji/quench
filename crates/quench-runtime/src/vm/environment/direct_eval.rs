@@ -139,9 +139,11 @@ impl Vm {
         binding: crate::bytecode::EvalBinding,
     ) -> Result<Value, JsError> {
         let (environment, slot) = match binding.location {
-            crate::bytecode::EvalBindingLocation::Local(slot) => {
-                (self.promote_owner_environment(owner), slot)
-            }
+            crate::bytecode::EvalBindingLocation::Local(slot) => (
+                self.owner_binding_environment(owner)
+                    .ok_or_else(|| JsError("invalid named reference".into()))?,
+                slot,
+            ),
             crate::bytecode::EvalBindingLocation::Capture { depth, slot } => (
                 self.owner_capture_env(owner, depth)
                     .ok_or_else(|| JsError("invalid named reference".into()))?,
@@ -157,6 +159,16 @@ impl Vm {
             slot,
             kind: binding.kind,
         }))
+    }
+
+    /// The environment holding `owner`'s own bindings: a frame's, promoted if it has none, or a
+    /// record's or a captured window's. `None` for a window that made none (`window_environment`).
+    pub(super) fn owner_binding_environment(&mut self, owner: VarOwner) -> Option<Value> {
+        if let Some(frame) = self.owner_frame(owner) {
+            return Some(self.promote_frame_environment(frame));
+        }
+        let view = self.owner_view(owner);
+        view.owns_environment().then(|| view.environment())
     }
 
     pub(in crate::vm) fn store_direct_eval_var_binding(

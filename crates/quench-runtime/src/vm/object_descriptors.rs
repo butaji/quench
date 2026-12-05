@@ -33,6 +33,7 @@ mod proxy_descriptor;
 mod typed_array_definition;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(super) fn object_get_own_property_descriptor(
         &mut self,
         p: &ResidualProgram,
@@ -68,6 +69,7 @@ impl Vm {
         outcome
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn object_get_own_property_descriptors(
         &mut self,
         p: &ResidualProgram,

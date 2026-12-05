@@ -1,6 +1,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(super) fn call_reflect_native(
         &mut self,
         p: &ResidualProgram,
@@ -149,6 +150,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn reflect_define_property(
         &mut self,
         p: &ResidualProgram,

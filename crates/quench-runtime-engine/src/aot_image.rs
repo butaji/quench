@@ -72,13 +72,12 @@ pub(crate) fn lower(
         program.lowered_function(index);
     }
     let mut symbols = symbols::SymbolTable::new(program);
-    let frozen = crate::compiled::ClosedFrozen::of(program);
     let mut sites = std::collections::BTreeMap::new();
     let functions = (0..program.function_count() as u32)
         .map(|id| {
             lower_function(
                 program,
-                (facts, &frozen),
+                facts,
                 target,
                 id,
                 (&mut symbols, &mut sites),
@@ -308,7 +307,7 @@ fn interpreted_functions(program: &ResidualProgram) -> Vec<AotFunction> {
 #[cfg(feature = "jit")]
 fn lower_function(
     program: &ResidualProgram,
-    (facts, frozen): (&AotFacts, &crate::compiled::ClosedFrozen),
+    facts: &AotFacts,
     target: &ImageTarget,
     id: u32,
     (symbols, sites): (
@@ -319,7 +318,7 @@ fn lower_function(
     let (mut base, calls) = base::lower(program, target, id, symbols)?;
     let (mut lane, lane_calls) = join::lower_lane(
         program,
-        (facts, frozen),
+        facts,
         target,
         id,
         (&base, &calls),

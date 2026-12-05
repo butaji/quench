@@ -1,11 +1,36 @@
 //! The core's build configuration (`quench-runtime/build_shared.rs`) for this layer: lane tail
 //! calls and the profiled cfg must agree with the core's, since both compile the same lane code.
-use std::env;
 use std::path::Path;
+use std::{env, fs, process::Command};
 
 #[path = "../quench-runtime/build_shared.rs"]
 mod shared;
-use shared::{FNV_OFFSET, lane_cfgs, mix, mix_file, rustc_version, sibling_calls, source_files};
+use shared::{lane_cfgs, sibling_calls, source_files};
+
+/// FNV-1a parameters of the build ID.
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+fn mix(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME)
+    })
+}
+
+/// `hash` mixed with a source file's path and bytes.
+fn mix_file(hash: u64, path: &Path) -> u64 {
+    let hash = mix(hash, path.as_os_str().as_encoded_bytes());
+    mix(hash, &fs::read(path).unwrap_or_default())
+}
+
+/// The compiler's version text (`rustc -vV`), which a build ID names.
+fn rustc_version() -> Vec<u8> {
+    Command::new(env::var_os("RUSTC").unwrap_or_default())
+        .arg("-vV")
+        .output()
+        .map(|output| output.stdout)
+        .unwrap_or_default()
+}
 
 /// Names this build of the engine and the core under it: ahead images are machine code for one
 /// build's layouts and helper addresses, and the engine emits and loads them, so an edit to

@@ -35,6 +35,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn construct_regexp_native(
         &mut self,
         p: &ResidualProgram,
@@ -285,6 +286,7 @@ impl Vm {
         Ok(object)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn regexp_compile_native(
         &mut self,
         p: &ResidualProgram,

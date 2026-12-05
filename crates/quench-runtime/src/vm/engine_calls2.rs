@@ -8,7 +8,7 @@ use super::engine_types::*;
 use super::*;
 use crate::bytecode::Function;
 
-unsafe extern "Rust" {
+crate::vm::layer_hooks::engine_hooks! {
     safe fn quench_engine2_aheadimages_compile(
         program: &ResidualProgram,
     ) -> Result<AheadImages, String>;

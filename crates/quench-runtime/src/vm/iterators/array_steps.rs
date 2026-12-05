@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn array_iterator_native(
         &mut self,
         p: &ResidualProgram,

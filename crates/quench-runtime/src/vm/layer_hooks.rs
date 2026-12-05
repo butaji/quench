@@ -7,6 +7,38 @@
 //! the core links its layers too (the `quench-runtime` facade).
 use super::*;
 
+/// The calls from the core into its engine layer (`quench-runtime-engine`), an `extern "Rust"`
+/// block of symbols the engine defines (`#[unsafe(no_mangle)]`). The core's own library tests
+/// link no engine: there each symbol is defined to panic by name, so a test that runs a
+/// program through the engine fails at once (it belongs in the engine's `core_tests`).
+macro_rules! engine_hooks {
+    ($($(#[$meta:meta])* $safety:ident fn $name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)?;)*) => {
+        unsafe extern "Rust" {
+            $($(#[$meta])* $safety fn $name($($arg: $ty),*) $(-> $ret)?;)*
+        }
+        /// The engine's symbols in the core's library tests, which link no engine.
+        #[cfg(test)]
+        mod engine_absent {
+            #[allow(unused_imports)]
+            use super::*;
+            $(
+                $(#[$meta])*
+                #[unsafe(no_mangle)]
+                unsafe fn $name($(_: $ty),*) $(-> $ret)? {
+                    crate::vm::layer_hooks::engine_absent(stringify!($name))
+                }
+            )*
+        }
+    };
+}
+pub(crate) use engine_hooks;
+
+/// What an engine entry does in the core's library tests (`engine_hooks!`).
+#[cfg(test)]
+pub(crate) fn engine_absent(name: &str) -> ! {
+    panic!("`{name}`: the core's library tests link no engine; a test that runs a program belongs in quench-runtime-engine's core_tests")
+}
+
 macro_rules! layer_hooks {
     ($($(#[$meta:meta])* fn $name:ident => $symbol:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         unsafe extern "Rust" {

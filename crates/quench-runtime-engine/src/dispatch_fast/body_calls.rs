@@ -616,15 +616,6 @@ pub(crate) fn activation_form(
     (form.plain || form.keeping || form.environment).then_some(form)
 }
 
-/// The `this` a callee's body is entered with: the deleted marker where it reads a lexical one.
-#[inline]
-fn body_this_in_lane(target: &ScriptCallTarget, this: Value) -> Value {
-    Value::from_bits(quench_runtime::staged::call_body::concrete_body_this(
-        this.to_bits(),
-        target.this_binding == ThisBinding::Lexical,
-    ))
-}
-
 /// The activation of `target` a lane body's call (`constructs`: `new`) makes, run by the target's
 /// own body where it has one (`body_run_in_lane`). It is pushed by the form the activation row chose
 /// (`how`, `activation_form`: `staged::call_body::activation`), consumed here, each form's

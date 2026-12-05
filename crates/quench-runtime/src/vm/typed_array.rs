@@ -74,6 +74,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn typed_array_native(
         &mut self,
         p: &ResidualProgram,

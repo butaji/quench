@@ -647,6 +647,7 @@ impl<'a> Units<'a> {
     }
 
     /// The units as UTF-16, borrowed when they already are.
+    #[quench_macros::test_visible]
     pub(crate) fn wide(self) -> Cow<'a, [u16]> {
         match self {
             Self::Ascii(bytes) | Self::Latin1(bytes) => {

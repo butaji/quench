@@ -13,6 +13,7 @@ impl AtomSet {
 
     /// Whether `atom` is in the set; an empty set, a realm with no global lexical name,
     /// answers with one test.
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(super) fn contains(&self, atom: &Atom) -> bool {
         let index = *atom as usize;
@@ -24,6 +25,7 @@ impl AtomSet {
     }
 
     /// Adds `atom`; whether it was absent.
+    #[quench_macros::test_visible]
     pub(super) fn insert(&mut self, atom: Atom) -> bool {
         let index = atom as usize;
         let word = index / Self::WORD_BITS;

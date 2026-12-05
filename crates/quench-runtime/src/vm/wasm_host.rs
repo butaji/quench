@@ -9,6 +9,7 @@ mod invocation;
 
 impl Vm {
     /// A host function of an embedding signature, whose types name no declarations.
+    #[quench_macros::test_visible]
     pub(crate) fn create_wasm_host_function(
         &mut self,
         name: &str,
@@ -325,5 +326,3 @@ struct WasmJsImport<'a> {
     memcpy_fast_path_hits: *mut u64,
 }
 
-#[cfg(test)]
-mod tests;

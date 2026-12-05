@@ -133,10 +133,5 @@ pub(crate) unsafe fn case_index_in_lane(
         },
         None => vm.string_case_index(value, cases),
     };
-    #[cfg(feature = "profile-lane-exits")]
-    quench_runtime::vm::lane_exits::record_detail(format!(
-        "case-filter cases={} index={}",
-        count, index
-    ));
     index
 }

@@ -57,6 +57,7 @@ const _: () = assert!(
 pub(super) const MIXED_BIGINT_TYPES: &str =
     "Cannot mix BigInt and other types, use explicit conversions";
 
+#[quench_macros::test_visible]
 pub(super) enum ArrayLikeElementKind {
     Any,
     PropertyKey,

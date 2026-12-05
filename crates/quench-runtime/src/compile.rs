@@ -65,6 +65,7 @@ use source_shapes::*;
 mod annex_b_targets;
 pub mod aot_facts;
 mod arrow;
+#[quench_macros::test_visible]
 mod ast;
 mod atoms;
 mod native_sources;
@@ -111,6 +112,7 @@ pub(crate) use program_shape::EvalContext;
 use program_shape::ParsedProgramShape;
 mod deferred_rewrite;
 mod function_table;
+#[quench_macros::test_visible]
 mod object_registers;
 pub(crate) mod program_profile;
 pub(crate) mod regexp;
@@ -126,6 +128,7 @@ pub(crate) use deferred_rewrite::{
     FIELD_SITE_WINDOW, SUPERINSTRUCTION_WINDOW, settle_deferred_rewrite,
 };
 mod rest_alias;
+#[quench_macros::test_visible]
 mod rewrite;
 mod scratch;
 pub(crate) use scratch::{CompileScratch, code_capacity_hint, trim_slack};

@@ -1283,16 +1283,12 @@ pub fn step(
         // A literal decodes under its allocation's proof, whose miss is the frame's.
         Some(Decoder::Literal) => staged::Operation::<ir::Value, EmitProof>::decode_literal(
             instruction,
-            EmitProof::Allocation { miss },
+            EmitProof::Allocation,
         ),
         // A name read decodes under its binding's proof: a name the caller proved unbound (`ClosedPlans::unbound`).
         Some(Decoder::Proved) => staged::Operation::<ir::Value, EmitProof>::decode_load_name(
             instruction,
-            EmitProof::GlobalRead {
-                miss: None,
-                binding: staged::GlobalBinding::Unbound,
-                slot: None,
-            },
+            EmitProof::GlobalRead,
         ),
         _ => staged::Operation::<ir::Value, EmitProof>::decode(instruction, context),
     };

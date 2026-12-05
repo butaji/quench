@@ -4,14 +4,18 @@ use super::{WasmReferenceKind, WasmTrap, WasmType, WasmValue};
 use crate::Value;
 
 pub(crate) const I31_BITS: u32 = i32::BITS - 1;
+#[quench_macros::test_visible]
 pub(crate) const I31_MASK: i32 = (u32::MAX >> (u32::BITS - I31_BITS)) as i32;
 const I31_SIGN_EXTENSION_SHIFT: u32 = i32::BITS - I31_BITS;
 
+#[quench_macros::test_visible]
 pub(crate) fn bits(value: Value) -> Option<i32> {
     value.as_int().filter(|bits| (0..=I31_MASK).contains(bits))
 }
 
+#[quench_macros::test_visible]
 pub(crate) const SIGNED_MIN: i32 = -(1 << (I31_BITS - 1));
+#[quench_macros::test_visible]
 pub(crate) const SIGNED_MAX: i32 = (1 << (I31_BITS - 1)) - 1;
 
 pub(crate) fn signed(bits: i32) -> i32 {

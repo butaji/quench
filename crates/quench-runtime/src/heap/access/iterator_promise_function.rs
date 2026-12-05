@@ -139,6 +139,7 @@ impl Heap {
         value.direct_string_index().is_some()
     }
 
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn await_state_mut(&mut self, value: Value) -> Option<&mut AwaitState> {
         if let Some(record_id) = value.direct_await_index() {

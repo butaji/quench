@@ -580,21 +580,12 @@ use construct_plan::{
     planned_construction_in_lane, planned_inline_quick_in_lane, record_forwarded_resolution,
     return_constructed_in_lane, watch_construct_plan,
 };
-pub(crate) use construct_plan::{
-    body_construction_in_lane, body_receiver_in_lane, construct_plan_holds,
-    context_constructs_in_lane, scalar_construct_plan,
-};
 pub(crate) mod lane_capture_store;
 pub(crate) mod list_calls;
 pub(crate) mod loop_runs;
 pub(crate) mod unary_values;
-use lane_capture_store::{store_to_capture, store_to_environment};
 use list_calls::{apply_activation_in_lane, list_activation_in_lane, spread_native_call_in_lane};
 use unary_values::{unary_value, unary_values};
-
-#[cfg(all(test, feature = "bench-primitives"))]
-#[path = "dispatch_fast/primitive_bench/windows.rs"]
-pub(crate) mod window_primitives;
 
 #[cfg(test)]
 #[path = "dispatch_fast/primitive_bench/activations.rs"]
@@ -607,10 +598,6 @@ pub(crate) mod commutative_read_primitives;
 #[cfg(test)]
 #[path = "dispatch_fast/primitive_bench/indexed_forwarding.rs"]
 pub(crate) mod indexed_forwarding_primitives;
-
-#[cfg(all(test, feature = "bench-primitives"))]
-#[path = "dispatch_fast/primitive_bench/indexed_compositions.rs"]
-pub(crate) mod indexed_compositions;
 
 pub(crate) mod body_calls;
 pub(crate) mod body_forms;
@@ -869,15 +856,6 @@ impl LaneView {
             .count()
     }
 
-    /// The address range its records span (`lane_exits::register_view`).
-    #[cfg(feature = "profile-lane-exits")]
-    pub(crate) fn record_range(&self) -> (usize, usize) {
-        let start = self.records().addr();
-        (
-            start,
-            start + self.records.len() * std::mem::size_of::<LaneInstruction>(),
-        )
-    }
 
     /// The record a frameless activation starts at: the first, or the tier prologue.
     #[inline(always)]
@@ -2984,24 +2962,6 @@ script_handler! {
         // binding slot read in place) are gone: every read takes the walk, which answers the same
         // value through `read_capture_value`. Their record requickening went with them.
         let value = read_capture_value::<true>(cx, depth, slot);
-        #[cfg(feature = "profile-lane-exits")]
-        {
-            let vm = unsafe { vm(cx) };
-            let env = unsafe { (*cx).registers }.env();
-            let code = unsafe { &*(*cx).code };
-            let function = running_function_in_lane(cx);
-            let body = code.function_get(function as usize);
-            let shape = vm.current_capture_slots(unsafe { (*cx).frame() }).map(|(slots, root)| {
-                (root.is_some(), unsafe { &*slots }.dense().is_some(), unsafe { &*slots }.len())
-            });
-            quench_runtime::vm::lane_exits::record_detail(format!(
-                "capture walk in {} {} span={:?} depth={depth} frame_run={} (root, dense)={shape:?}",
-                vm.programs.source_name(unsafe { (*cx).program }).unwrap_or_default(),
-                body.and_then(|body| body.name).map(|atom| code.atoms[atom as usize].to_string()).unwrap_or_default(),
-                body.and_then(|body| body.source_span).map(|span| span.start),
-                env.is_deleted(),
-            ));
-        }
         if let Some(value) = value {
             r.set(i.a, value);
             // A walk that settled on a root binding requickens the record to its root row (`FLAG_ROOT`),
@@ -4556,11 +4516,6 @@ impl Vm {
         if !self.lane_stack.has_frames() {
             return;
         }
-        #[cfg(feature = "profile-lane-exits")]
-        quench_runtime::vm::lane_exits::record_detail(format!(
-            "materialize depth {}",
-            self.lane_stack.activation_count()
-        ));
         // Every frame taken off the stack where it is, each as the record its frame becomes reads
         // it, with what its side record carries (one-frame-one-call.md F4 (3)): no spill.
         let (activations, payloads): (Vec<Activation>, Vec<SidePayload>) =
@@ -4597,8 +4552,8 @@ impl Vm {
         let steps = std::mem::take(&mut self.lane_stack.steps).into_iter();
         let iterators = std::mem::take(&mut self.lane_stack.iterators);
         let scopes = std::mem::take(&mut self.lane_stack.with_objects);
-        // Each frame holds the environment its eval promoted; the records go with the activations.
-        let records = std::mem::take(&mut self.lane_stack.records);
+        // The records the lane's frames were eval-promoted into end with the lane's run.
+        self.lane_stack.records.clear();
         let states = ActivationState::of(activations, cx);
         // A deferred native's caller activations below its callback take the lane's outer
         // pending calls and executing program (`NativeBoundary`).
@@ -4612,7 +4567,6 @@ impl Vm {
                 steps,
                 iterators,
                 scopes,
-                records,
                 boundary,
                 before,
             },
@@ -5307,20 +5261,6 @@ impl Vm {
             return Some(target);
         }
         let numeric = self.numeric_body(program, function);
-        #[cfg(feature = "profile-lane-exits")]
-        if let Some(body) = self.programs.residual(program).and_then(|code| {
-            let body = code.function_get(function as usize)?;
-            Some(format!(
-                "resolve {} span={:?} cross={}",
-                body.name
-                    .map(|atom| code.atoms[atom as usize].to_string())
-                    .unwrap_or_default(),
-                body.source_span.map(|span| span.start),
-                program != self.active_program
-            ))
-        }) {
-            quench_runtime::vm::lane_exits::record_detail(body);
-        }
         // A callee of another program runs its own residual, which the program store keeps
         // alive with the program for the lane run; a closure of a program the lane admits,
         // plain or numeric, activates across programs.
@@ -5408,37 +5348,6 @@ impl Vm {
         } else {
             self.view_any_in_lane(program, function)
         };
-        #[cfg(feature = "profile-lane-exits")]
-        if view.is_none() {
-            let closures = body
-                .code
-                .iter()
-                .any(|packed| body.widened(*packed).op().makes_closure());
-            quench_runtime::vm::lane_exits::record_detail(format!(
-                "frame entry {} plain={} registers_only={} env_activation={} environment={} arrow={} rest={} closures={} arguments={} handlers={} class_ctor={} derived={} async={} generator={} locals_promoted={} simple_params={} selective={} cross={} numeric={}",
-                body.name
-                    .map(|atom| code.atoms[atom as usize].to_string())
-                    .unwrap_or_default(),
-                plan.plain,
-                plan.registers_only,
-                plan.environment_activation,
-                environment,
-                body.is_arrow,
-                body.rest,
-                closures,
-                body.arguments_slot.is_some(),
-                !body.handlers.is_empty(),
-                body.is_class_constructor,
-                body.derived_constructor,
-                body.is_async,
-                body.is_generator,
-                body.local_registers.len(),
-                body.simple_parameters,
-                body.selective_capture_slots.is_some(),
-                cross,
-                numeric,
-            ));
-        }
         let Some(view) = view else {
             // The function needs a frame, which the target records so its calls take one
             // without resolving it again.
@@ -6014,8 +5923,6 @@ script_handler! {
         let Some(this) = direct_call_this_in_lane(vm, target, r.get(i.c)) else {
             sibling!(script_call_general_miss, r, ip, Carried::script_in(cx, view))
         };
-        #[cfg(feature = "profile-lane-exits")]
-        profile_script_call_target(cx, ip, callee, target);
         let arguments = ImmediateLayout::call_window_base(i.imm());
         let argc = ImmediateLayout::argument_count(i.imm());
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
@@ -6078,8 +5985,6 @@ script_handler! {
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
             return exit(ip);
         };
-        #[cfg(feature = "profile-lane-exits")]
-        profile_script_call_target(cx, ip, callee, target);
         let arguments = ImmediateLayout::call_window_base(i.imm());
         match activate_in_lane(cx, r, ip, target, arguments, this, false) {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
@@ -6117,8 +6022,6 @@ script_handler! {
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
             return exit(ip);
         };
-        #[cfg(feature = "profile-lane-exits")]
-        profile_script_call_target(cx, ip, callee, target);
         // SAFETY: the call's window is registers of the running function.
         let passed = unsafe { call_window_in_lane(r, i) };
         match activate_environment_in_lane(cx, r, ip, target, passed, (this, false)) {
@@ -6168,8 +6071,6 @@ script_handler! {
         let Some(this) = call_this_in_lane(vm, &target, r.get(i.c)) else {
             return exit(ip);
         };
-        #[cfg(feature = "profile-lane-exits")]
-        profile_script_call_target(cx, ip, callee, &target);
         // Without lifecycle hooks the promise's allocation runs no guest code and collects
         // nothing (`note_allocation` makes a collection due at the next frame boundary).
         let root = if ImmediateLayout::call_result_awaited_in_lane(i.imm()) {
@@ -6372,12 +6273,8 @@ script_handler! {
         let target = unsafe { &*target };
         // A callee that needs a frame takes it as `frame_call_in_lane` pushes one.
         if !target.entry.activates_across() && target.entry != CallEntry::Environment {
-            #[cfg(feature = "profile-lane-exits")]
-            quench_runtime::vm::lane_exits::record_detail(format!("cross call to frame entry={:?}", target.entry as u8));
             sibling!(frame_call_in_lane, r, ip, Carried::script_in(cx, view))
         }
-        #[cfg(feature = "profile-lane-exits")]
-        profile_script_call_target(cx, ip, callee, target);
         // A leaf runs on a window without an activation, as its own program's calls run it.
         if let Some((registers, base)) = leaf_calls::cross_leaf_call_in_lane(cx, r, ip, i, target) {
             next!(cx, registers, base, Carried::script(cx))
@@ -7034,12 +6931,11 @@ pub(crate) mod value_steps;
 #[cfg_attr(not(feature = "jit"), allow(unreachable_code, unused_variables))]
 pub(crate) mod vm_steps;
 pub(crate) use vm_steps::{
-    body_general_step, body_string_concat, decide_comparison, lane_allocate_step,
+    body_general_step, body_string_concat, lane_allocate_step,
     lane_body_step_packed, owner_step, vm_operation_step,
 };
 pub(crate) mod handler_edges;
 use array_steps::*;
-pub(crate) use handler_edges::handler_edge;
 use native_calls::{math_field_call_handlers, native_call_handler, reflect_get_call_handler};
 pub(crate) mod wasm_gc;
 
@@ -9722,8 +9618,6 @@ struct MaterializeRun {
     steps: std::vec::IntoIter<quench_runtime::vm::engine_types::LaneArrayStep>,
     iterators: Vec<(usize, quench_runtime::vm::ActiveIterator)>,
     scopes: Vec<(usize, Value)>,
-    /// The records the lane's frames were eval-promoted into, which go with the activations.
-    records: Vec<(usize, Box<quench_runtime::vm::activation::FrameRecord>)>,
     boundary: Option<NativeBoundary>,
     before: usize,
 }

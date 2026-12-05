@@ -27,6 +27,7 @@ use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod chain_cell;
+#[quench_macros::test_visible]
 pub(crate) use chain_cell::ChainCell;
 
 /// The length past which a subject's cell list drops the cells already retired, at each power

@@ -151,6 +151,7 @@ impl Vm {
     }
 
     /// Join two string values directly; primitive string identity is not observable.
+    #[quench_macros::test_visible]
     pub(super) fn intern_dynamic_concat(&mut self, left: Value, right: Value) -> Option<Value> {
         let (Some(left), Some(right)) = (self.heap.string(left), self.heap.string(right)) else {
             return None;

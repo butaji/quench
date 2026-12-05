@@ -330,16 +330,6 @@ pub(super) fn call_native_out_in_lane(
     {
         return call_deferred_native_in_lane(cx, call_pc, call);
     }
-    #[cfg(feature = "profile-lane-exits")]
-    if vm.lane_stack.has_frames() {
-        quench_runtime::vm::lane_exits::record_detail(match native {
-            Native::HostFunction => format!(
-                "materializes for host {}",
-                vm.host_function_name(callee).unwrap_or_default()
-            ),
-            native => format!("materializes for native {native:?}"),
-        });
-    }
     call_from_frame_in_lane(cx, ip, call)
 }
 

@@ -358,9 +358,6 @@ impl Vm {
                 Err(LaneBodyOutcome::Short)
             }
             super::admission::Decision::Declined => Err(LaneBodyOutcome::Declined),
-            super::admission::Decision::Unpaid | super::admission::Decision::Base => {
-                unreachable!("a stencil body's gate decides only Short or Declined")
-            }
         }
     }
 

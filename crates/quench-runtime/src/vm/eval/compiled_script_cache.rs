@@ -377,6 +377,7 @@ impl Vm {
         Ok(Some(id))
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn compile_embedding_host_script(
         &mut self,
         source: &str,
@@ -404,6 +405,7 @@ impl Vm {
         Ok(crate::CompiledScript { state })
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn compiled_script_is_current(&self, script: &crate::CompiledScript) -> bool {
         script.state.program.atoms.belongs_to(&self.atom_sequence)
             && self.programs.owns_script(&script.state)

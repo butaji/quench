@@ -6,41 +6,7 @@ use super::*;
 use crate::ext_traits::*;
 
 
-/// Installs a method cache entry for `owner.atom`, as a call site's first call does.
-fn name_in_a_method_cache(vm: &mut Vm, owner: Value, atom: Atom) {
-    let callee = vm.own_property(owner, atom).unwrap();
-    let shape = vm.heap_reads().object_record(owner).unwrap().shape();
-    let target = vm.call_target(callee).unwrap();
-    let slot = vm.shape_slot(shape, atom).unwrap() as u16;
-    let site = vm.method_caches.len();
-    vm.method_caches
-        .push([quench_runtime::vm::EMPTY_METHOD_CACHE; 2]);
-    vm.record_method_cache(
-        site,
-        quench_runtime::vm::MethodCache {
-            shape,
-            atom,
-            proto: owner,
-            callee,
-            guard: quench_runtime::vm::MethodGuard {
-                owner,
-                owner_shape: shape,
-                slot,
-                depth: 0,
-            },
-            target: Some(target),
-        },
-    );
-}
 
-
-
-/// The prototype of the object the global `name` holds.
-fn prototype_of(vm: &mut Vm, name: &str) -> Value {
-    let atom = vm.intern_atom(name);
-    let instance = vm.own_property(vm.realm.globals, atom).unwrap();
-    vm.heap_reads().object(instance).unwrap().proto()
-}
 
 
 /// Stable facts change while compiled bodies hold them: a prototype's value, written by a
@@ -157,3 +123,4 @@ fn global_bindings_changed_under_compiled_bodies_read_as_the_interpreter_reads()
         );
     }
 }
+

@@ -23,6 +23,7 @@ pub(in crate::vm) enum ThenCapability {
 }
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn promise_then(
         &mut self,
         p: &ResidualProgram,

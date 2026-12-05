@@ -155,6 +155,7 @@ impl Vm {
         Ok(promise)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn promise_resolve_for_constructor(
         &mut self,
         p: &ResidualProgram,

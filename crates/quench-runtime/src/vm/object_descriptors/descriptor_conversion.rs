@@ -20,6 +20,7 @@ impl Vm {
         clippy::wrong_self_convention,
         reason = "named for the spec abstract operation, which may run guest code"
     )]
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn to_property_descriptor(
         &mut self,
         p: &ResidualProgram,
@@ -189,6 +190,7 @@ impl Vm {
         clippy::wrong_self_convention,
         reason = "named for the spec abstract operation (FromPropertyDescriptor), which allocates on the VM heap"
     )]
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn from_property_descriptor(
         &mut self,
         record: PropertyDescriptorRecord,

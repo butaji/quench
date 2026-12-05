@@ -1,6 +1,7 @@
 use crate::intl_prelude::*;
 
 mod likely;
+#[quench_macros::test_visible]
 pub(crate) mod locale_object;
 mod tags;
 

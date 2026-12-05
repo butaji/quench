@@ -311,8 +311,6 @@ impl Vm {
         } else {
             dispatch_in_lane(cx, first)
         };
-        #[cfg(feature = "profile-lane-exits")]
-        self.record_lane_exit(cx, ip);
         self.materialize_lane_exit(cx);
         std::mem::forget(tls_guard);
         LANE_FUEL.with(|current| current.set(outer_fuel));
@@ -333,32 +331,6 @@ impl Vm {
         ip
     }
 
-    /// The census detail of a lane exit at the record `ip` of the innermost activation.
-    #[cfg(feature = "profile-lane-exits")]
-    fn record_lane_exit(&self, cx: *mut LaneContext, ip: Ip) {
-        let Some(activation) = self.lane_stack.top_frame() else {
-            return;
-        };
-        // SAFETY: the context's program outlives the run; `ip` is a record of
-        // the innermost activation's view.
-        let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
-        let Some(body) = code.function_get(activation.function() as usize) else {
-            return;
-        };
-        let instruction = body.instructions().nth(pc);
-        super::lane_exits::record_detail_args(format_args!(
-            "exit in activation {:?} {} {:?} {} @{:?} pc={pc}",
-            instruction,
-            self.programs
-                .source_name(unsafe { (*cx).program })
-                .unwrap_or_default(),
-            instruction
-                .filter(|instruction| quench_runtime::staged::reads_named_field(instruction.op()))
-                .and_then(|instruction| code.atoms.get(instruction.imm() as usize)),
-            body.name.map_or("", |atom| &code.atoms[atom as usize]),
-            body.source_span.map(|span| span.start),
-        ));
-    }
 
     /// Makes the lane that was running, whose context was `outer`, the running one again, and
     /// restores the floor this run raised (`entered`).

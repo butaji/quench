@@ -39,6 +39,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn store_resolved_name(
         &mut self,
         p: &ResidualProgram,
@@ -201,7 +202,7 @@ impl Vm {
                 .global_immutable_atoms()
                 .contains(&atom)
         }) {
-            return Err(self.type_error(p, "assignment to constant binding".into()));
+            return Err(self.type_error(p, "Assignment to constant variable.".into()));
         }
         Ok(false)
     }
@@ -353,7 +354,7 @@ impl Vm {
                 .contains(&atom)
                 && !initializing
             {
-                return Err(self.type_error(p, "assignment to constant binding".into()));
+                return Err(self.type_error(p, "Assignment to constant variable.".into()));
             }
             let binding = p.function(function as usize).local_atoms[slot];
             if self.is_self_binding(binding) {

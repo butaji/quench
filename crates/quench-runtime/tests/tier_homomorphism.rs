@@ -10,10 +10,11 @@
 //! rows and states through `Emit` (Cranelift) and compares each with Concrete. The b-jit stencil run
 //! needs a stencil build and is not compared yet. Design: `/mnt/project-files/v2-merged/s114/design.md`.
 
-/// Each mount uses part of it: the Emit comparison reads operand representations, this test the references.
+/// The rows, states and frame both mounts share, and the references only this test reads.
 #[allow(dead_code)]
 mod shared {
     include!("tier_homomorphism/shared.rs");
+    include!("tier_homomorphism/reference.rs");
 }
 
 use shared::{

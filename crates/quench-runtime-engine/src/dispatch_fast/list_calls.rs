@@ -27,28 +27,6 @@ pub(crate) fn apply_activation_in_lane(
         Native::FunctionApply => (r.get(i.c), argument(0), argument(1)),
         _ => (argument(0), argument(1), *args.get(ARRAYLIKE_ARGUMENT)?),
     };
-    #[cfg(feature = "profile-lane-exits")]
-    {
-        let vm = unsafe { vm(cx) };
-        super::lane_exits::record_detail(format!(
-            "apply callee={:?} array={} arguments_object={} sparse={} holes={} activations={}",
-            vm.function_record(callee).map(|record| match record.kind {
-                FunctionKind::User(..) => "user",
-                FunctionKind::Native(_) => "native",
-            }),
-            vm.heap_reads().array(list).is_some(),
-            vm.heap_reads()
-                .array(list)
-                .is_some_and(|array| array.is_arguments_object()),
-            vm.heap.sparse_length(list).is_some(),
-            vm.heap_reads().array(list).is_some_and(|array| array
-                .elements()
-                .as_slice()
-                .iter()
-                .any(|value| value.is_deleted())),
-            vm.lane_stack.activation_count(),
-        ));
-    }
     let absent = native == Native::FunctionApply && (list.is_undefined() || list.is_null());
     list_activation_in_lane(
         cx,
@@ -108,14 +86,10 @@ pub(crate) fn list_activation_in_lane(
             ..
         }) = vm.forwarded_call(callee, receiver, elements)
         else {
-            #[cfg(feature = "profile-lane-exits")]
-            super::lane_exits::record_detail("applied forwarding declined".into());
             return None;
         };
         let args = args.as_slice();
         if !matches!(kind, Some(FunctionKind::User(..))) {
-            #[cfg(feature = "profile-lane-exits")]
-            super::lane_exits::record_detail("applied forwarding to a native".into());
             return None;
         }
         let Some(activated) = passed_target_in_lane(cx, target, args.len()) else {
@@ -131,8 +105,6 @@ pub(crate) fn list_activation_in_lane(
             .into_loop()));
         };
         let Some(this) = call_this_in_lane(vm, &activated, receiver) else {
-            #[cfg(feature = "profile-lane-exits")]
-            super::lane_exits::record_detail("applied forwarding this declined".into());
             return Some(Err(exit(ip)));
         };
         return Some(activate_passed_in_lane(cx, r, ip, &activated, args, this));

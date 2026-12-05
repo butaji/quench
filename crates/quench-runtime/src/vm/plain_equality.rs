@@ -21,6 +21,7 @@ impl Vm {
     /// constructor, the tag and the enumerable keys (Node's `isDeepStrictEqual`) reaches
     /// this answer. `false` proves nothing: other values, cycles and nesting beyond
     /// `PLAIN_EQUAL_DEPTH` are left to the caller's general comparison.
+    #[quench_macros::test_visible]
     pub(crate) fn plain_data_equal(&self, left: Value, right: Value) -> bool {
         if self.same_value(left, right) {
             return true;

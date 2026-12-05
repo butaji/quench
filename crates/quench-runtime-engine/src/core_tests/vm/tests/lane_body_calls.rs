@@ -1,0 +1,281 @@
+//! VM regressions: lane body calls.
+
+use super::*;
+
+/// The `source` text of `lane_body_returns_ssa_values_from_a_vm_owned_frame`.
+const LANE_BODY_RETURNS_SSA_VALUES_FROM_A_VM_OWNED_FRAME_SOURCE: &str = r#"
+        function sum(first, second, limit) {
+            let total = 0;
+            for (let index = 0; index < limit; index++) {
+                first.value = first.value + 1;
+                total += second.value;
+            }
+            return total;
+        }
+        const item = { value: 0 };
+        for (let pass = 0; pass < 512; pass++) {
+            const before = item.value;
+            const result = sum(item, item, 40);
+            if (result !== before * 40 + 820) throw 'stale SSA return';
+        }
+        globalThis.answer = item.value;
+    "#;
+
+#[test]
+fn lane_body_returns_ssa_values_from_a_vm_owned_frame() {
+    let source = LANE_BODY_RETURNS_SSA_VALUES_FROM_A_VM_OWNED_FRAME_SOURCE;
+    let program = Engine::specialize(
+        &format!("(function(){{{source}}})();"),
+        "osr-frame-return.js",
+    )
+    .unwrap();
+    for mode in [
+        quench_runtime::ExecutionMode::Interpreted,
+        quench_runtime::ExecutionMode::Compiled,
+    ] {
+        let mut vm = Vm::new(TestHost::default());
+        vm.set_execution_mode(mode);
+        vm.programs.enable_js_lane_methods();
+        #[cfg(not(quench_profiled))]
+        vm.programs.enable_js_jit_diagnostics();
+        vm.execute(&program).unwrap();
+        let answer = vm.intern_atom("answer");
+        assert_eq!(
+            vm.own_property(vm.realm.globals, answer),
+            Some(Value::integer(20480))
+        );
+        #[cfg(not(quench_profiled))]
+        if mode == quench_runtime::ExecutionMode::Compiled {
+            assert_return_completes_in_lane_body(&vm);
+        }
+    }
+}
+
+/// Requires that the SSA return of function 2 completed in the lane body of `vm`.
+#[cfg(not(quench_profiled))]
+fn assert_return_completes_in_lane_body(vm: &Vm) {
+    let view = vm
+        .programs
+        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .unwrap()
+        .get(2)
+        .and_then(super::super::program_store::derived_lane_view)
+        .unwrap();
+    let report = view
+        .tier()
+        .body_stats
+        .report(0, view.body_state_in_lane(), &|_, _| None)
+        .expect("the return must run in the lane body");
+    assert!(
+        !report.contains("\"completed\":0,"),
+        "SSA returns must complete: {report}"
+    );
+}
+
+#[test]
+fn lane_calls_passing_extra_values_keep_them_only_for_legacy_reflection() {
+    // A lane call passing more values than its callee's parameters keeps them for a sloppy
+    // callee, whose `f.arguments` and caller's `arguments` read them, and passes a strict
+    // function, an arrow or a method its parameters alone (`drops_extra_arguments`).
+    let source = r#"
+      function sloppy(a) { return sloppy.arguments.length + ":" + Array.prototype.join.call(sloppy.arguments, ","); }
+      function viaCaller(a) { return inner(); }
+      function inner() { return Array.prototype.join.call(inner.caller.arguments, ","); }
+      function strict(a, b) { "use strict"; return a + b; }
+      const arrow = (a) => a * 2;
+      const object = { method(a) { return a + 1; } };
+      function run() {
+        let out = "";
+        let sum = 0;
+        for (let i = 0; i < 2000; i++) {
+          out = sloppy(i, 2, 3) + "|" + viaCaller(i, 5, 6);
+          sum += strict(i, 1, 2, 3) + arrow(i, 9, 9) + object.method(i, 8);
+        }
+        return out + "|" + sum;
+      }
+      print(run());
+    "#;
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    let program = Engine::specialize(source, "lane-extra-values.js").unwrap();
+    vm.execute(&program).unwrap();
+    assert_eq!(output.borrow().as_slice(), ["3:1999,2,3|1999,5,6|8000000"]);
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn lane_calls_with_materialized_array_arguments_keep_their_result() {
+    let padding = "padding = padding + 1;\n".repeat(80);
+    let source = format!(
+        "function add(left, right) {{ return left + right; }}\
+         function drive() {{ let padding = 0; {padding}\
+         const result = add(1, ...[padding]); return result + 1; }}\
+         var total = 0; for (let index = 0; index < 12000; index++) total = drive();\
+         if (total !== 82) throw Error('array call lost its result');"
+    );
+    assert_lane_matches_interpreter(&source, "js-jit-call-array.js", &["total"]);
+}
+
+
+/// The program source of `lane_bodies_match_the_interpreter_across_exits_and_accumulator_resumes`.
+const LANE_BODIES_MATCH_THE_INTERPRETER_ACROSS_EXITS_AND_ACCUMULATOR_RESUMES_SOURCE: &str = r#"(function () {
+      const HELD = 4, SUSPENDED = 2, LIMIT = 3, SCALE = 7;
+      function Task(id) { this.id = id; this.state = 0; this.count = 0; this.label = "t" + id; this.next = null; this.sum = 0; }
+      Task.prototype.release = function () { this.state = this.state & ~HELD; return this.state; };
+      Task.prototype.step = function (n) {
+        this.count++;
+        this.sum = this.sum + n * SCALE;
+        if ((this.state & HELD) != 0 || this.state == SUSPENDED) { this.sum = this.sum - 1; }
+        if (this.count < LIMIT) { this.state = this.state | HELD; return this.sum + this.count; }
+        this.count = 0;
+        this.state = this.state & ~HELD;
+        this.sum = (this.sum + this.state + this.id) & 65535;
+        return this.sum;
+      };
+      Task.prototype.walk = function (k) {
+        let n = k;
+        for (let t = this; t !== null; t = t.next) { n += t.id; n = n & 1023; }
+        this.sum = this.sum + n;
+        this.count = this.count + 0;
+        return n + this.state + this.id + this.count;
+      };
+      Task.prototype.spin = function (k) {
+        let a = k, b = 0;
+        for (let i = 0; i < 5; i++) { b = (b + i) | 0; a++; }
+        return a + b + this.id;
+      };
+      let head = null;
+      for (let i = 0; i < 8; i++) { const t = new Task(i); t.next = head; head = t; }
+      let total = 0;
+      for (let round = 0; round < 3000; round++) {
+        for (let t = head; t !== null; t = t.next) {
+          total = (total + t.step(round & 15)) & 1048575;
+          if (round % 50 === 0) total = (total + t.walk(round)) & 1048575;
+          total = (total + t.spin(round % 7 === 0 ? 0.5 : round & 7)) % 1048575;
+          if (round === 1500) t.state = "odd";
+          if (round === 1501) t.state = 0;
+          if (round === 2000) t.sum = 0.5;
+        }
+      }
+      globalThis.answer = total;
+    })();"#;
+
+/// Lane bodies (`compiled/lane_region.rs`) run declined call-free methods on their lane
+/// activations' registers and leave at exact PCs: at unsupported records, at failed guards
+/// and at records that read the carried accumulator. Every result must equal the interpreter's.
+#[test]
+fn lane_bodies_match_the_interpreter_across_exits_and_accumulator_resumes() {
+    let source = LANE_BODIES_MATCH_THE_INTERPRETER_ACROSS_EXITS_AND_ACCUMULATOR_RESUMES_SOURCE;
+    let run = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED);
+    assert!(run.outcome.answer.is_some());
+    assert!(
+        run.events.count(Event::Published) > 0,
+        "a declined method runs as a lane body"
+    );
+}
+
+/// Lane bodies call the callees they do not inline natively (`dispatch_fast::body_call_helper`):
+/// a callee that completes in its own body returns its value to the caller's native code; one
+/// that leaves continues in the lane in its own activation; a callee with no body, a host
+/// function or a throwing one leaves the caller at the call. Every result must equal the
+/// interpreter's.
+#[test]
+fn lane_bodies_call_natively_and_match_the_interpreter_across_callee_exits() {
+    let source = r#"(function () {
+      const MASK = 65535, DEPTH = 3;
+      function Node(id) { this.id = id; this.v = 0; this.next = null; this.tag = "n"; }
+      Node.prototype.inner = function (k) { let a = 0; for (let i = 0; i < 3; i++) { a = (a + i + k) | 0; } this.v = (this.v + a) & MASK; return a; };
+      Node.prototype.outer = function (k) {
+        let r = this.inner(k) + this.inner(k + 1);
+        if (k === 13) { this.tag = this.tag + k; }
+        return (r + this.v) & MASK;
+      };
+      Node.prototype.deep = function (d) { if (d === 0) return this.id; return (this.deep(d - 1) + d) & MASK; };
+      Node.prototype.risky = function (k) { if (k === 99) throw new Error("x" + k); return k + this.id; };
+      let shared = 0;
+      Node.prototype.bump = function (k) { for (let i = 0; i < 2; i++) { shared = (shared + k + i) & MASK; } return shared; };
+      Node.prototype.reads = function (k) { const before = shared; const r = this.bump(k); return (before + shared + r) & MASK; };
+      Node.prototype.tail = function (k) { const j = (k + this.id) & 7; if (j === 3) { return this.deep(1); } return this.outer(j); };
+      Node.prototype.chain = function () { return this.next === null ? this.id : this.next.v & 15; };
+      Node.prototype.grow = function (k) { if (k === 40 && this.extra === undefined) { this.extra = k; } return 1; };
+      Node.prototype.copy = function (k) {
+        this.v = (this.v + 1) & MASK;
+        this.grow(k);
+        this.v = (this.v + 2) & MASK;
+        this.mirror = this.next === null ? 0 : this.next.v;
+        if (this.next !== null) { this.peer = this.next.next; }
+        return this.v + (this.mirror & 3);
+      };
+      Node.prototype.top = function (k) {
+        let s = this.outer(k);
+        s = (s + this.deep(DEPTH)) & MASK;
+        s = (s + Math.max(k, this.id)) & MASK;
+        s = (s + this.reads(k)) & MASK;
+        s = (s + this.tail(k) + this.chain()) & MASK;
+        s = (s + this.copy(k)) & MASK;
+        try { s = (s + this.risky(k)) & MASK; } catch (e) { s = s + 1; }
+        this.v = (this.v + s) & MASK;
+        return s;
+      };
+      let head = null;
+      for (let i = 0; i < 6; i++) { const n = new Node(i); n.next = head; head = n; }
+      let total = 0;
+      for (let round = 0; round < 2000; round++) {
+        for (let n = head; n !== null; n = n.next) {
+          total = (total + n.top(round % 101)) & 1048575;
+          if (round === 1200) n.v = 0.25;
+        }
+      }
+      globalThis.answer = total + head.tag.length;
+    })();"#;
+    let run = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED);
+    assert!(run.outcome.answer.is_some());
+}
+
+/// Lane bodies call through every form of a call record (`dispatch_fast::BodyCall`): a method site
+/// (`this.add(z, x)`, whose receiver is `this`, and `cell.add(...)`'s register) whose argument
+/// registers are the site's own list, not a window, in an order no window has, and a call whose
+/// arguments are consecutive. Every result must equal the interpreter's, and no run may leave its
+/// body at a method call.
+#[test]
+fn lane_bodies_call_method_sites_with_listed_arguments_like_the_interpreter() {
+    let program =
+        Engine::specialize(LANE_METHOD_SITES_SOURCE, "lane-body-method-sites.js").unwrap();
+    #[cfg(not(quench_profiled))]
+    let drive = program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == "drive")
+        })
+        .unwrap();
+    let mut answers = Vec::new();
+    for mode in [
+        quench_runtime::ExecutionMode::Interpreted,
+        quench_runtime::ExecutionMode::Compiled,
+    ] {
+        let mut vm = Vm::new(TestHost::default());
+        vm.programs.enable_js_lane_methods();
+        #[cfg(not(quench_profiled))]
+        vm.programs.enable_js_jit_diagnostics();
+        vm.set_execution_mode(mode);
+        vm.execute(&program).unwrap();
+        let global = vm.realm.globals;
+        let atom = vm.intern_atom("answer");
+        answers.push(vm.own_property(global, atom).and_then(Value::as_number));
+        if mode == quench_runtime::ExecutionMode::Compiled
+            && quench_runtime::vm::tier_policy::tier_may_run(vm.memory_policy(), quench_runtime::jit_mode::Tier::ANY)
+        {
+            assert!(
+                vm.tier_events().count(Event::Published) > 0,
+                "a method making method calls runs as a lane body"
+            );
+            #[cfg(not(quench_profiled))]
+            assert_drive_leaves_no_method_call(&vm, &program, drive);
+        }
+    }
+    assert!(answers[0].is_some());
+    assert_eq!(answers[0], answers[1]);
+}

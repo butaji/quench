@@ -14,8 +14,6 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 pub(crate) mod encrypted;
-#[cfg(all(test, feature = "bench-primitives"))]
-mod primitive_bench;
 pub(crate) mod transport_poll;
 
 const FIRST_TRANSPORT_ID: u64 = 1;

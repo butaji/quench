@@ -2,6 +2,7 @@
 //! completion, compatibility and the conflicts a redefinition may raise.
 use super::*;
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy)]
 pub struct PropertyDescriptorRecord {
     pub(in crate::vm) value: Option<Value>,
@@ -13,6 +14,7 @@ pub struct PropertyDescriptorRecord {
 }
 
 impl PropertyDescriptorRecord {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn data(value: Value) -> Self {
         Self {
             value: Some(value),

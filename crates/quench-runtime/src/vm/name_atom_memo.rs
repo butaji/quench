@@ -7,9 +7,6 @@
 
 use super::Atom;
 
-#[cfg(all(test, feature = "bench-primitives"))]
-mod primitive_bench;
-
 #[cfg(feature = "profile-memory")]
 #[derive(Clone, Copy)]
 #[repr(usize)]

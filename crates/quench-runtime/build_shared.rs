@@ -1,11 +1,9 @@
 //! The build configuration the core (`build.rs`) and the engine (`quench-runtime-engine/build.rs`)
-//! share: both compile the same lane code, so their lane tail calls, profiled cfg and build ID
-//! rules must agree. Each build script includes this file by path.
+//! share: both compile the same lane code, so their lane tail calls and profiled cfg must agree. Each build script includes this file by path.
 
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 /// Optimization levels at which LLVM forms sibling calls.
@@ -24,16 +22,6 @@ const PROFILING_FEATURES: &[&str] = &[
     "PROFILE_MEMORY",
     "PROFILE_GC_TIME",
 ];
-
-/// FNV-1a parameters of the build ID.
-pub const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-
-pub fn mix(hash: u64, bytes: &[u8]) -> u64 {
-    bytes.iter().fold(hash, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME)
-    })
-}
 
 /// Whether a source path is a test: a `tests.rs` or `*_tests.rs` file, or anything under a `tests/`
 /// or `*_tests/` directory. No build of the runtime's behaviour compiles these in.
@@ -67,21 +55,6 @@ pub fn source_files(directory: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// `hash` mixed with a source file's path and bytes.
-pub fn mix_file(hash: u64, path: &Path) -> u64 {
-    let hash = mix(hash, path.as_os_str().as_encoded_bytes());
-    mix(hash, &fs::read(path).unwrap_or_default())
-}
-
-/// The compiler's version text (`rustc -vV`), which a build ID names.
-pub fn rustc_version() -> Vec<u8> {
-    Command::new(env::var_os("RUSTC").unwrap_or_default())
-        .arg("-vV")
-        .output()
-        .map(|output| output.stdout)
-        .unwrap_or_default()
-}
-
 /// Whether lane handlers dispatch their successor as a sibling call: without one each dispatch
 /// would nest a frame, so they return to the lane loop.
 pub fn sibling_calls() -> bool {
@@ -94,7 +67,6 @@ pub fn sibling_calls() -> bool {
 /// Declares the cfgs both crates read and sets the lane ones this build selects.
 pub fn lane_cfgs() {
     println!("cargo::rustc-check-cfg=cfg(quench_lane_tail_calls)");
-    println!("cargo::rustc-check-cfg=cfg(quench_runtime_core)");
     println!("cargo::rustc-check-cfg=cfg(quench_profiled)");
     println!("cargo::rustc-check-cfg=cfg(stencil_build)");
     println!("cargo::rustc-check-cfg=cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\"))");

@@ -127,6 +127,7 @@ pub(super) struct GenerationalPacing {
 /// weight after a minor collection counts this collection's first survivors, less the aged
 /// survivors of the previous one that died since. Under `First`, nothing survives young, and
 /// it is first survival exactly, as before ages existed.
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PromotionAge {
     /// Every minor survivor is promoted: no cell or record is young after a collection.
@@ -137,11 +138,14 @@ pub(crate) enum PromotionAge {
 
 impl PromotionAge {
     /// Every age, youngest first.
+    #[quench_macros::test_visible]
     pub(crate) const ALL: [Self; 2] = [Self::First, Self::Second];
     /// The most minor collections any policy lets an object survive young.
+    #[quench_macros::test_visible]
     pub(crate) const OLDEST: Self = Self::ALL[Self::ALL.len() - 1];
 
     /// The minor collections a survivor needs to become old.
+    #[quench_macros::test_visible]
     pub(crate) const fn minors(self) -> u8 {
         self as u8
     }

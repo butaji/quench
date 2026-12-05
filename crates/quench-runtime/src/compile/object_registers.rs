@@ -295,5 +295,3 @@ fn replacement(
     Some(replacements)
 }
 
-#[cfg(test)]
-mod tests;
