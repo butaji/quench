@@ -167,8 +167,7 @@ fn string_registers(
         .collect()
 }
 
-/// Starts the region's compile from the facts observed: a b-jit region for `base`, a u-jit region
-/// otherwise, over the calls and in-place stores its program plans from.
+/// Starts the region's compile from its observed facts: a b-jit region for `base`, else a u-jit one.
 fn start_region(
     cx: *mut LaneContext,
     machine: &mut Vm,
@@ -179,36 +178,34 @@ fn start_region(
     facts: &RegionFacts,
 ) -> Option<crate::compiled::PendingOsrRegion> {
     let program = machine.programs.get(machine.active_program);
+    let program = program.as_deref();
     let function = site.function();
-    let policy = machine.heap_reads().memory_policy();
-    let (calls, stores) = region_plans(cx, machine, program.as_deref(), function, base);
+    let (calls, stores) = region_plans(cx, machine, program, function, base);
     let admitted =
         crate::compiled::admission::specialize(crate::compiled::admission::UnitRequest {
-            kind: crate::compiled::admission::UnitKind::Region(policy),
+            kind: crate::compiled::admission::UnitKind::Region(
+                machine.heap_reads().memory_policy(),
+            ),
             facts: Default::default(),
         })
         .compiled();
-    let observation = facts.observation();
-    program
-        .as_deref()
-        .zip(admitted)
-        .and_then(|(program, admitted)| {
-            crate::compiled::start_osr_region(
-                region,
-                tier.views,
-                &observation,
-                machine.programs.tiers(),
-                program,
-                function,
-                crate::compiled::process_lane_helpers(),
-                &mut |unit, table| machine.global_table(program, function, unit, table),
-                (&tier.widened, stores.as_ref()),
-                calls,
-                base,
-                admitted,
-                online_constants(cx, base),
-            )
-        })
+    program.zip(admitted).and_then(|(program, admitted)| {
+        crate::compiled::start_osr_region(
+            region,
+            tier.views,
+            &facts.observation(),
+            machine.programs.tiers(),
+            program,
+            function,
+            crate::compiled::process_lane_helpers(),
+            &mut |unit, table| machine.global_table(program, function, unit, table),
+            (&tier.widened, stores.as_ref()),
+            calls,
+            base,
+            admitted,
+            online_constants(cx, base),
+        )
+    })
 }
 
 /// The calls and the in-place store atoms a region's compile plans from. A b-jit region inlines the

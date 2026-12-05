@@ -90,29 +90,33 @@ impl Vm {
             ActivationKind::Native => {
                 unreachable!("native frames link before the activations become frames")
             }
+            // The lane reserved this payload while it was frameless; its materialized
+            // frame holds the same weighted guard until the call returns.
             ActivationKind::Wasm { .. } => {
-                // The lane reserved this payload while it was frameless; its materialized
-                // frame holds the same weighted guard until the call returns.
                 let env = self.frames[run.caller].env;
-                Some(self.push_wasm_frame_with_registers(
-                    frame.code,
-                    env,
-                    frame.activation.function(),
-                    frame.window,
-                ))
+                self.push_wasm_activation_frame(frame, env)
             }
             // The export's frame, as `lane_wasm_export_frame` pushes it when it cannot
             // activate the callee: over the instance environment, with the pending call
             // that converts its result.
             ActivationKind::WasmEntry { instance, .. } => {
-                Some(self.push_wasm_frame_with_registers(
-                    frame.code,
-                    instance,
-                    frame.activation.function(),
-                    frame.window,
-                ))
+                self.push_wasm_activation_frame(frame, instance)
             }
         }
+    }
+
+    /// The frame of a Wasm activation over `env`, with the window its registers and parameters hold.
+    fn push_wasm_activation_frame(
+        &mut self,
+        frame: &ActivationFrame,
+        env: Value,
+    ) -> Option<quench_runtime::stack::GuestCallGuard> {
+        Some(self.push_wasm_frame_with_registers(
+            frame.code,
+            env,
+            frame.activation.function(),
+            frame.window,
+        ))
     }
 
     /// The frame of a windowed script activation, which is its owner's: it takes the iterators and scope
@@ -182,11 +186,7 @@ impl Vm {
             frame.activation.function(),
             frame.state.env,
             frame.state.this,
-            if script.completion.constructs() {
-                CallContext::user_function(frame.activation.function(), script.callee).constructed()
-            } else {
-                CallContext::user_function(frame.activation.function(), script.callee)
-            },
+            activation_context(frame, script),
             passed,
             frame.window,
         );
@@ -198,7 +198,16 @@ impl Vm {
                 argc,
             );
         }
-        // Its frame closes the iterators its loops pushed (`LaneStack::iterators`).
+        self.adopt_frame_scopes(run, frame);
+        // The activation counted within `LaneStack::activation_limit`; its frame
+        // takes the guest-call guard its push would have.
+        quench_runtime::stack::GuestCallGuard::enter().ok()
+    }
+
+    /// Adopt the iterators and scope objects a script activation's loops pushed: its frame closes the
+    /// iterators (`LaneStack::iterators`), and the scope chain it entered sits on the VM's scope stack
+    /// above its base.
+    fn adopt_frame_scopes(&mut self, run: &MaterializeRun, frame: &ActivationFrame) {
         let pushed = self
             .frames
             .last_mut()
@@ -209,16 +218,12 @@ impl Vm {
                 .filter(|(owner, _)| *owner == frame.depth)
                 .map(|(_, iterator)| *iterator),
         );
-        // The scope chain it entered sits on the VM's scope stack above its base.
         self.with_stack.extend(
             run.scopes
                 .iter()
                 .filter(|(owner, _)| *owner == frame.depth)
                 .map(|(_, object)| *object),
         );
-        // The activation counted within `LaneStack::activation_limit`; its frame
-        // takes the guest-call guard its push would have.
-        quench_runtime::stack::GuestCallGuard::enter().ok()
     }
 
     /// A construction's forwarder activation becomes the frame its forwarding constructor would have been,
@@ -250,21 +255,7 @@ impl Vm {
             passed,
             &constructor_registers,
         );
-        pending.push(PendingGeneralCall {
-            caller: ret.caller,
-            caller_cursor: None,
-            call_pc: ret.call_pc as u32,
-            destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
-            completion: CallCompletion::Constructor(frame.state.this),
-            returns: ret.result & quench_runtime::bytecode::RETURN_REGISTER != 0,
-            call_guard: quench_runtime::stack::GuestCallGuard::enter().ok(),
-            caller_program: None,
-        });
-        ret.caller = ret.caller.wrapping_add(1);
-        ret.call_pc = forwarder.method.call_pc as usize;
-        ret.result = forwarder.method.call_result;
-        self.frames[ret.caller].pc = ret.call_pc + 1;
-        self.frames[ret.caller].pc_is_resume = true;
+        pend_forwarding_call(pending, ret, frame.state.this, forwarder.method);
     }
 
     /// Gives the frame an environment activation became its environment and locals: the frame its
@@ -298,7 +289,23 @@ impl Vm {
             .expect("the activation pushed a frame");
         frame.env = environment;
         frame.captured = true;
+        self.copy_environment_locals(code, activation, held, argc);
+    }
+
+    /// Copy the environment activation's locals from its window, after its `held` registers and the
+    /// window's locals, and give `arguments` its object with the parameters aliased.
+    fn copy_environment_locals(
+        &mut self,
+        code: &ResidualProgram,
+        activation: &Activation,
+        held: usize,
+        argc: usize,
+    ) {
         let locals = held + usize::from(WINDOW_LOCALS);
+        let frame = self
+            .frames
+            .last_mut()
+            .expect("the activation pushed a frame");
         let count = frame.locals.len();
         // The activation never binds `arguments`: its body only reads the
         // values passed and its parameters (`Function::reads_passed_arguments_only`),
@@ -323,4 +330,38 @@ impl Vm {
             }
         }
     }
+}
+
+/// The context a script activation's frame runs under: a user function's, constructed when the
+/// activation constructs.
+fn activation_context(frame: &ActivationFrame, script: ScriptActivation) -> CallContext {
+    let context = CallContext::user_function(frame.activation.function(), script.callee);
+    if script.completion.constructs() {
+        context.constructed()
+    } else {
+        context
+    }
+}
+
+/// Pend the forwarding call a skipped constructor's method makes (`ForwardedThisMethod`) at the
+/// return record's caller, which the method's frame then runs inside.
+fn pend_forwarding_call(
+    pending: &mut Vec<PendingGeneralCall>,
+    ret: &mut ReturnRecord,
+    this: Value,
+    method: quench_runtime::bytecode::ForwardedThisMethod,
+) {
+    pending.push(PendingGeneralCall {
+        caller: ret.caller,
+        caller_cursor: None,
+        call_pc: ret.call_pc as u32,
+        destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
+        completion: CallCompletion::Constructor(this),
+        returns: ret.result & quench_runtime::bytecode::RETURN_REGISTER != 0,
+        call_guard: quench_runtime::stack::GuestCallGuard::enter().ok(),
+        caller_program: None,
+    });
+    ret.caller = ret.caller.wrapping_add(1);
+    ret.call_pc = method.call_pc as usize;
+    ret.result = method.call_result;
 }

@@ -2,13 +2,13 @@
 
 use super::*;
 
-impl<const ACC: u8> LaneFrame<ACC> {
-    /// A frame for an operation that reads no `this`.
-    #[inline(always)]
-    pub(crate) fn new(registers: Registers, view: Carried) -> Self {
-        Self {
-            registers,
-            view,
+/// The frame `LaneFrame::new` starts from: every hook unset, the registers and the view given. Its fields are
+/// listed once, here, so the constructor stays one expression.
+macro_rules! vacant_frame {
+    ($registers:expr, $view:expr) => {
+        LaneFrame {
+            registers: $registers,
+            view: $view,
             accumulated: NO_ACCUMULATOR,
             this: Value::DELETED,
             trust_this: false,
@@ -57,6 +57,14 @@ impl<const ACC: u8> LaneFrame<ACC> {
             call: None,
             returns: None,
         }
+    };
+}
+
+impl<const ACC: u8> LaneFrame<ACC> {
+    /// A frame for an operation that reads no `this`.
+    #[inline(always)]
+    pub(crate) fn new(registers: Registers, view: Carried) -> Self {
+        vacant_frame!(registers, view)
     }
 
     /// A frame whose allocation and deletion rows make their values in the lane context `cx`.
@@ -186,20 +194,23 @@ impl<const ACC: u8> LaneFrame<ACC> {
             // reach the same accessor and decline it.
             // A getter the lane cannot answer in place is the activation's to call
             // (`getter_activation_in_lane`); only a virtual field may still answer.
-            probe => match unsafe { super::super::AccessorCall::of(cx).getter_read(object, atom, site) } {
-                Some(Some(value)) => Some(value),
-                Some(None) => unsafe { vm(cx) }.pure_virtual_field(object, atom),
-                // SAFETY: the context outlives the lane run.
-                None => Self::cached_miss(
-                    unsafe { vm(cx) },
-                    code,
-                    object,
-                    atom,
-                    site,
-                    probe,
-                    unsafe { (*cx).registers }.env(),
-                ),
-            },
+            probe => {
+                match unsafe { super::super::AccessorCall::of(cx).getter_read(object, atom, site) }
+                {
+                    Some(Some(value)) => Some(value),
+                    Some(None) => unsafe { vm(cx) }.pure_virtual_field(object, atom),
+                    // SAFETY: the context outlives the lane run.
+                    None => Self::cached_miss(
+                        unsafe { vm(cx) },
+                        code,
+                        object,
+                        atom,
+                        site,
+                        probe,
+                        unsafe { (*cx).registers }.env(),
+                    ),
+                }
+            }
         }
     }
 
