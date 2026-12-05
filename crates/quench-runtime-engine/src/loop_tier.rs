@@ -422,7 +422,7 @@ pub(crate) fn method_call_region_in_lane(
         site.header,
         site.backedge,
         crate::compiled::MethodCalls::Exit,
-        &|pc| natives.get(pc).copied().unwrap_or(false),
+        &|pc| natives.contains(pc),
     )
     .ok()
 }
@@ -436,21 +436,17 @@ fn inline_native_calls(
     code: &ResidualProgram,
     function_index: u32,
     decoded: &[WideInstruction],
-) -> Vec<bool> {
+) -> quench_runtime::bitset::BitSet {
     let members = machine.native_callees(code, function_index, decoded);
-    (0..decoded.len())
-        .map(|pc| {
-            crate::compiled::native_method_call(machine, decoded, pc)
-                || members[pc].is_some_and(|(_, native, _)| {
-                    crate::compiled::inlines_in_loop_call(
-                        native,
-                        quench_runtime::bytecode::ImmediateLayout::argument_count(
-                            decoded[pc].imm(),
-                        ),
-                    )
-                })
-        })
-        .collect()
+    quench_runtime::bitset::BitSet::from_fn(decoded.len(), |pc| {
+        crate::compiled::native_method_call(machine, decoded, pc)
+            || members[pc].is_some_and(|(_, native, _)| {
+                crate::compiled::inlines_in_loop_call(
+                    native,
+                    quench_runtime::bytecode::ImmediateLayout::argument_count(decoded[pc].imm()),
+                )
+            })
+    })
 }
 
 /// Whether `site`, inside an admitted loop (`LoopSite::inside_admitted_loop`), leaves the region to it: while

@@ -13,7 +13,7 @@ mod truth_words;
 mod typeof_kind;
 use tag_ops::MachineTags;
 pub use tag_ops::TagOps;
-use truth_words::{immediate_absence, int32_truth, truth_state, unheaped_truth};
+use truth_words::{immediate_truth, int32_truth, truth_state};
 pub use typeof_kind::{TypeofKind, language_typeof_index};
 
 /// The family field is the word's top bits, so a family test is one shift and a compare with
@@ -250,16 +250,7 @@ pub fn tagged_truthiness<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S:
                 #[inline(always)]
                 |stage| int32_truth(stage, bits),
                 #[inline(always)]
-                |stage| {
-                    let past = is_double(stage, bits);
-                    let tagged = stage.not(past);
-                    let (null, undefined, deleted, false_word) = immediate_absence(stage, bits);
-                    let nullish = stage.any(null, undefined);
-                    let absent = stage.any(deleted, false_word);
-                    let falsy = stage.any(nullish, absent);
-                    let unheaped_truthy = unheaped_truth(stage, bits, tagged, falsy);
-                    truth_state(stage, unheaped_truthy, FALSY)
-                },
+                |stage| immediate_truth(stage, bits),
             )
         },
     );

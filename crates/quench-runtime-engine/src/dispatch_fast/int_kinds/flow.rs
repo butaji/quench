@@ -1,6 +1,7 @@
 //! The forward flow of the int32 kinds (`int_kinds`): each pc's kinds of the followed registers,
 //! solved over the function's normal control flow, and the kinds one instruction leaves.
 use super::*;
+use quench_runtime::bitset::BitSet;
 
 /// The most kinds `flow` keeps (pcs times registers): past it a function keeps one per register.
 const MOST_FLOW_KINDS: usize = 1 << 20;
@@ -25,7 +26,7 @@ pub(super) fn flow(
     let mut state = FlowState::entered(len, followed, entry);
     let (mut file, mut out) = (kinds.to_vec(), vec![Kind::Int32; width]);
     while let Some(pc) = state.work.pop() {
-        state.queued[pc] = false;
+        state.queued.remove(pc);
         step(
             decoded[pc],
             defs[pc],
@@ -48,8 +49,8 @@ pub(super) fn flow(
 struct FlowState {
     at: Vec<Kind>,
     width: usize,
-    reached: Vec<bool>,
-    queued: Vec<bool>,
+    reached: BitSet,
+    queued: BitSet,
     work: Vec<usize>,
 }
 
@@ -67,11 +68,12 @@ impl FlowState {
         let mut state = Self {
             at,
             width,
-            reached: vec![false; len],
-            queued: vec![false; len],
+            reached: BitSet::new(len),
+            queued: BitSet::new(len),
             work: vec![0],
         };
-        (state.reached[0], state.queued[0]) = (true, true);
+        state.reached.insert(0);
+        state.queued.insert(0);
         state
     }
 
@@ -81,10 +83,9 @@ impl FlowState {
         let Some(slot) = self.at.get_mut(next * width..(next + 1) * width) else {
             return;
         };
-        let mut changed = !self.reached[next];
+        let mut changed = self.reached.insert(next);
         if changed {
             slot.copy_from_slice(out);
-            self.reached[next] = true;
         }
         for (kind, &left) in slot.iter_mut().zip(out) {
             if left > *kind {
@@ -92,8 +93,8 @@ impl FlowState {
                 changed = true;
             }
         }
-        if changed && !self.queued[next] {
-            self.queued[next] = true;
+        if changed && !self.queued.contains(next) {
+            self.queued.insert(next);
             self.work.push(next);
         }
     }

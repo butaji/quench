@@ -22,6 +22,7 @@ use crate::compiled::{CodeMemory, LaneHelper};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_bjit::call_record::CallRecord;
+use quench_runtime::bitset::BitSet;
 use quench_runtime::code_dependencies::Invalidation;
 use quench_runtime::folded_roots::FoldedRoots;
 use quench_runtime::vm::Vm;
@@ -108,7 +109,7 @@ pub(crate) fn install(image: &AotImage, vm: &mut Vm) -> Result<LiveImage, String
     let layout = layout(image);
     let invalidation = Invalidation::default();
     let calls = BoundCalls::of(image);
-    let mut linked = vec![false; image.functions.len()];
+    let mut linked = BitSet::new(image.functions.len());
     let value_bytes = value_words(image) * std::mem::size_of::<u64>();
     let code = CodeMemory::assemble(
         layout.length + value_bytes + veneer_bytes(image),
@@ -133,7 +134,7 @@ fn fill_code(
     image: &AotImage,
     vm: &mut Vm,
     layout: &Layout,
-    linked: &mut [bool],
+    linked: &mut BitSet,
     (invalidation, calls): (&Invalidation, &BoundCalls),
     pointer: *mut u8,
     out: &mut [u8],
@@ -193,7 +194,7 @@ fn check_bases_placed(image: &AotImage, unresolved: &[(u32, u32)]) -> Result<(),
 fn live_image(
     code: CodeMemory,
     layout: &Layout,
-    linked: &[bool],
+    linked: &BitSet,
     invalidation: Invalidation,
     calls: BoundCalls,
 ) -> LiveImage {
@@ -202,8 +203,11 @@ fn live_image(
     let lanes: Box<[Option<usize>]> = layout
         .lanes
         .iter()
-        .zip(linked)
-        .map(|(lane, linked)| lane.filter(|_| *linked).map(|at| start + at))
+        .enumerate()
+        .map(|(function, lane)| {
+            lane.filter(|_| linked.contains(function))
+                .map(|at| start + at)
+        })
         .collect();
     let entries = bases
         .iter()
@@ -355,7 +359,7 @@ fn place(
     vm: &mut Vm,
     layout: &Layout,
     (start, places): (usize, &Places<'_>),
-    (out, linked): (&mut [u8], &mut [bool]),
+    (out, linked): (&mut [u8], &mut BitSet),
     unresolved: &[(u32, u32)],
     veneers: &mut Veneers<'_>,
 ) -> Result<(), String> {
@@ -370,8 +374,11 @@ fn place(
             veneers,
         )?;
         if let (Some(lane), Some(at)) = (&body.lane, layout.lanes[function]) {
-            linked[function] = require_placed(&lane.code, unresolved).is_ok()
-                && link_into(out, start, at, &lane.code, &mut address, veneers).is_ok();
+            if require_placed(&lane.code, unresolved).is_ok()
+                && link_into(out, start, at, &lane.code, &mut address, veneers).is_ok()
+            {
+                linked.insert(function);
+            }
         }
     }
     Ok(())

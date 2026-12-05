@@ -8,20 +8,19 @@ impl Vm {
         // can remain in transition history only below its latest Delete;
         // newest-first shape lookup treats that tombstone as absence even if
         // the heap later reuses the symbol's slot for a different symbol.
-        let mut reachable = vec![false; self.shapes.len()];
-        reachable[0] = true;
+        let mut reachable = crate::bitset::BitSet::new(self.shapes.len());
+        reachable.insert(0);
         for &object_shape in live_shapes {
             let mut current = Some(object_shape);
             while let Some(id) = current {
                 let index = id as usize;
-                if reachable[index] {
+                if !reachable.insert(index) {
                     break;
                 }
-                reachable[index] = true;
                 current = self.shapes[index].parent();
             }
         }
-        let unreachable = reachable.iter().filter(|live| !**live).count();
+        let unreachable = self.shapes.len() - reachable.iter().count();
         shape_reclaim_threshold_met(self.shapes.len(), unreachable)
     }
 

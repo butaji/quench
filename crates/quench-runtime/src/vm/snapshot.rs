@@ -95,15 +95,7 @@ impl Vm {
         self.read_heap(&mut reader)?;
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("snapshot_heap");
-        quench_alloc::align_dump_phase();
-        self.read_realm(&mut reader)?;
-        self.read_runtime_tables(&mut reader)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("snapshot_realm");
-        quench_alloc::align_dump_phase();
-        self.programs = ProgramStore::read_snapshot(&mut reader, &bytes, &self.atom_sequence)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("snapshot_programs");
+        self.read_realm_and_programs(&mut reader, &bytes)?;
         quench_alloc::align_dump_phase();
         self.read_shapes(&mut reader)?;
         #[cfg(feature = "profile-memory")]
@@ -116,6 +108,24 @@ impl Vm {
         reader.finish()?;
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("snapshot_host");
+        Ok(())
+    }
+
+    /// Reads the realm, its runtime tables and then the programs, each after a dump-phase boundary.
+    fn read_realm_and_programs(
+        &mut self,
+        reader: &mut Reader<'_>,
+        bytes: &crate::KeptBytes,
+    ) -> SnapshotResult<()> {
+        quench_alloc::align_dump_phase();
+        self.read_realm(reader)?;
+        self.read_runtime_tables(reader)?;
+        #[cfg(feature = "profile-memory")]
+        self.report_memory_if_enabled("snapshot_realm");
+        quench_alloc::align_dump_phase();
+        self.programs = ProgramStore::read_snapshot(reader, bytes, &self.atom_sequence)?;
+        #[cfg(feature = "profile-memory")]
+        self.report_memory_if_enabled("snapshot_programs");
         Ok(())
     }
 
