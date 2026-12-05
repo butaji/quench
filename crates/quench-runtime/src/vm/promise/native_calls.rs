@@ -68,6 +68,20 @@ impl Vm {
         })
     }
 
+    /// The realm the native `callee` runs in: a realm's own natives run in that realm; a native
+    /// shared by every realm runs in its caller's, which is the realm whose objects it builds.
+    pub fn native_realm(&self, callee: Value) -> Value {
+        match self.heap.function(callee) {
+            Some(record)
+                if self.record_realm(record) == self.realm.globals
+                    || !self.is_shared_native(callee) =>
+            {
+                self.record_realm(record)
+            }
+            _ => self.realm.globals,
+        }
+    }
+
     /// Runs `body` as the native `callee` of kind `native` runs: in its realm, under its
     /// native activation, which stack traces and `caller` read, and its stack guard.
     pub(in crate::vm) fn as_native_activation<R>(
@@ -90,18 +104,7 @@ impl Vm {
         lane_stack: Option<crate::stack::StackLimit>,
         body: impl FnOnce(&mut Self) -> Result<R, JsError>,
     ) -> Result<R, JsError> {
-        // A realm's own natives run in that realm; a native shared by every realm runs in
-        // its caller's, which is the realm whose objects it builds.
-        let realm = match self.heap.function(callee) {
-            Some(record)
-                if self.record_realm(record) == self.realm.globals
-                    || !self.is_shared_native(callee) =>
-            {
-                self.record_realm(record)
-            }
-            _ => self.realm.globals,
-        };
-        let previous_global = self.switch_realm_global(realm);
+        let previous_global = self.switch_realm_global(self.native_realm(callee));
         let boundary = match native {
             Native::FunctionCall
             | Native::FunctionApply
