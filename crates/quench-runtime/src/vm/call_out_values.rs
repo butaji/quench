@@ -18,11 +18,11 @@ impl Vm {
         match step {
             ValueStep::ResolveName { atom, strict } => self
                 .at_binding_site(site.owner, site.resume, |vm| {
-                    vm.resolve_name(p, atom, strict)
+                    vm.resolve_name(p, site.owner, atom, strict)
                 })
                 .map(Some),
             ValueStep::DeleteName { atom } => self
-                .at_binding_site(site.owner, site.resume, |vm| vm.delete_name(p, atom))
+                .at_binding_site(site.owner, site.resume, |vm| vm.delete_name(p, site.owner, atom))
                 .map(Some),
             ValueStep::IteratorCleanupPush { .. } | ValueStep::IteratorCleanupPop => {
                 self.iterator_cleanup_step(step).map(|()| None)

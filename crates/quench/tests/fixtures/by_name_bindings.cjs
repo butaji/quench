@@ -1,6 +1,6 @@
 // By-name stores and loads in sloppy functions against Node: a block-scoped local never captures the
 // function's by-name store to the same name outside its block (fuzzer seed 1622), and with, eval, arguments
-// and self-name bindings keep their own resolution.
+// and self-name bindings keep their own resolution, and a generator resolves names in its own scope, not its caller's.
 const out = [];
 function t(name, f) { try { out.push(name + ":" + JSON.stringify(f())); } catch (e) { out.push(name + ":E" + e.constructor.name); } }
 t("block-shadow", function () { r1 = 1; { let r1 = 2; } return [typeof globalThis.r1, r1]; });
@@ -23,4 +23,10 @@ t("tdz-with", function () { with ({}) { q = 1; } let q; return q; });
 t("loop-let-with", function () { let s = []; for (let i = 0; i < 2; i++) { with ({}) { i = i; } s.push(i); } return s; });
 t("block-shadow-read", function () { r2 = 3; const a = r2; { let r2 = 4; } return a; });
 t("nested-closure", function () { { let w = 1; var f = () => { with ({}) { w = 6; } }; f(); return w; } });
+t("eval-var-generator", function () { function* g() { eval("var gv = 11"); var read = () => gv; yield read; gv = 12; yield read; } const it = g(); const read = it.next().value; it.next(); return [read(), typeof globalThis.gv]; });
+t("eval-var-generator-delete", function () { function* g() { eval("var gd = 1"); yield delete gd; yield typeof gd; } const it = g(); return [it.next().value, it.next().value]; });
+t("with-generator", function () { function* g() { var o = { gw: 1 }; with (o) { gw = 2; yield o.gw; } } return g().next().value; });
+const vm = require("vm");
+t("root-var-closure", () => vm.runInThisContext("var trace = []; function f() { trace.push(1); } f(); f(); trace.length + ':' + typeof globalThis.trace"));
+t("root-block-shadow", () => vm.runInThisContext("rootImplicit = 3; { let rootImplicit = 4; } rootImplicit + ':' + globalThis.rootImplicit"));
 console.log(out.join("\n"));

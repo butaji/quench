@@ -21,14 +21,7 @@ impl Vm {
                     self.programs
                         .get(super::super::program_store::ProgramId::from_raw(program))
                 })
-                && let Some(metadata) = environment_program.function_get(*function as usize)
-                && if *function == super::super::ROOT_FUNCTION_ID {
-                    metadata.declares_global_lexical(atom)
-                        || self.root_local_var_binding(&environment_program, *function, atom)
-                } else {
-                    metadata.declares_environment_atom(atom)
-                }
-                && let Some(slot) = self.local_binding_slot(&environment_program, *function, atom)
+                && let Some(slot) = self.own_binding_slot(&environment_program, *function, atom)
                 && slot < slots.len()
             {
                 return Some((env, slot));
@@ -38,31 +31,31 @@ impl Vm {
         None
     }
 
+    /// Deletes `atom` from the bindings the activation `owner` reaches: `Some(false)` for a binding a
+    /// deletion fails on, `Some(true)` once deleted, `None` when no environment binding holds it.
     pub(in crate::vm) fn delete_environment_binding(
         &mut self,
         p: &ResidualProgram,
-        frame: usize,
+        owner: VarOwner,
         atom: Atom,
     ) -> Option<bool> {
-        let activation = self.frames.get(frame)?;
-        if self.own_binding_slot(p, activation.function, atom).is_some() {
+        let caller = self.owner_view(owner);
+        if self.own_binding_slot(p, caller.function(), atom).is_some() {
             return Some(false);
         }
-        let caller = self.frame_caller(frame);
         if let Some(index) = self
             .own_dynamic_bindings(caller)?
             .iter()
             .rposition(|(candidate, _)| *candidate == atom)
         {
-            self.owner_bindings_mut(VarOwner::Frame(frame))?
-                .remove(index);
+            self.owner_bindings_mut(owner)?.remove(index);
             return Some(true);
         }
         if self.name_binding(caller, atom).is_some() && self.dynamic_binding(caller, atom).is_none()
         {
             return Some(false);
         }
-        let env = self.frames[frame].env;
+        let env = caller.environment();
         let static_owner = self
             .outer_environment_binding(env, atom)
             .map(|(env, _)| env);

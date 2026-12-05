@@ -25,8 +25,9 @@ impl Vm {
     }
 
     /// The slot of `atom` among frame function `function`'s own bindings, which a by-name load, store or
-    /// deletion in it reaches: a name its function scope declares, a global lexical or a root's local var. A
-    /// block-scoped local is no such binding: outside its block the name is the enclosing scope's.
+    /// deletion in it reaches: a name a function's scope declares, a global lexical or a root's local var. A
+    /// block-scoped local is no such binding: outside its block the name is the enclosing scope's. A script
+    /// root's other declarations are the global object's properties, not its slots.
     pub(in crate::vm) fn own_binding_slot(
         &self,
         p: &ResidualProgram,
@@ -34,7 +35,7 @@ impl Vm {
         atom: Atom,
     ) -> Option<usize> {
         let metadata = p.function_get(function as usize)?;
-        (metadata.declares_environment_atom(atom)
+        (function != super::super::ROOT_FUNCTION_ID && metadata.declares_environment_atom(atom)
             || metadata.declares_global_lexical(atom)
             || self.root_local_var_binding(p, function, atom))
         .then(|| self.local_binding_slot(p, function, atom))

@@ -300,7 +300,7 @@ fn global_declarations_survive_abrupt_script_evaluation() {
         vm.realm.global_lexical_bindings.get(&atom),
         Some(&Value::DELETED)
     );
-    let reference = vm.resolve_name(&program, atom, true).unwrap();
+    let reference = vm.resolve_name(&program, crate::vm::VarOwner::Frame(vm.frames.len().saturating_sub(1)), atom, true).unwrap();
     let error = vm
         .store_resolved_name(&program, reference, atom, Value::number(2.0), true)
         .unwrap_err();

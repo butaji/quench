@@ -34,6 +34,14 @@ pub(crate) enum ValueStep {
     StringCaseIndex { start: usize, count: u16 },
 }
 
+impl ValueStep {
+    /// Whether the step resolves a name through the running activation's scope (`Vm::resolve_name`,
+    /// `Vm::delete_name`), which its owner names (`CallOut::names_activation`).
+    pub(crate) const fn names_activation(self) -> bool {
+        matches!(self, Self::ResolveName { .. } | Self::DeleteName { .. })
+    }
+}
+
 #[cfg(not(stencil_build))]
 /// The step `instruction` denotes among these opcodes, with the register it defines and its (at
 /// most two) operand registers, which `Vm::call_out` reads; `None` for any other opcode.

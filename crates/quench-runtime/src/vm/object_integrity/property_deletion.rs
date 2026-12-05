@@ -4,23 +4,24 @@ use super::*;
 use std::ops::ControlFlow;
 
 impl Vm {
+    /// `delete atom` in the activation `owner` (`DeleteName`): its result.
     pub(in crate::vm) fn delete_name(
         &mut self,
         p: &ResidualProgram,
+        owner: VarOwner,
         atom: Atom,
     ) -> Result<Value, JsError> {
         if self.atom_name(atom).starts_with('\0') {
             return Ok(Value::TRUE);
         }
-        let frame = self.frames.len().saturating_sub(1);
         let key = self.heap.alloc_string(self.atom_name(atom).into());
-        let with_objects = self.with_objects_before_binding(self.frame_caller(frame), atom);
+        let with_objects = self.with_objects_before_binding(self.owner_view(owner), atom);
         for object in with_objects.into_iter().rev() {
             if self.with_binding(p, object, key, atom)? {
                 return self.object_delete_property(p, &[object, key]);
             }
         }
-        if let Some(deleted) = self.delete_environment_binding(p, frame, atom) {
+        if let Some(deleted) = self.delete_environment_binding(p, owner, atom) {
             return Ok(if deleted { Value::TRUE } else { Value::FALSE });
         }
         if self.realm.global_lexical_bindings.contains_key(&atom) {

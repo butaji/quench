@@ -316,14 +316,19 @@ impl Vm {
 
     /// The environment of `owner`'s activation, made if it has none: a frame promotes its locals
     /// (`promote_frame_environment`); a record's was promoted when the lane entered the eval
-    /// (`lane_eval::promote_window`), so it holds one.
+    /// (`lane_eval::promote_window`), so it holds one, as a window does once its eval or closures made it.
     pub(super) fn promote_owner_environment(&mut self, owner: VarOwner) -> Value {
-        match owner {
+        match self.live_owner(owner) {
             VarOwner::Frame(frame) => self.promote_frame_environment(frame),
             VarOwner::Record(_) => self.owner_view(owner).environment(),
-            VarOwner::Window => unreachable!(
-                "a window's environment is made by its closures (`window_environment`)"
-            ),
+            VarOwner::Window => {
+                let window = self.owner_view(owner);
+                assert!(
+                    window.owns_environment(),
+                    "a window's environment is made by its closures (`window_environment`)"
+                );
+                window.environment()
+            }
         }
     }
 }

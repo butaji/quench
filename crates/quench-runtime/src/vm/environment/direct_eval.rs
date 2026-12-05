@@ -132,18 +132,18 @@ impl Vm {
             .or_else(|| self.dynamic_binding(self.owner_view(caller), atom))
     }
 
-    /// The reference object to the eval-declared `binding` that frame `frame` names.
+    /// The reference object to the eval-declared `binding` that the activation `owner` names.
     pub(super) fn eval_binding_reference(
         &mut self,
-        frame: usize,
+        owner: VarOwner,
         binding: crate::bytecode::EvalBinding,
     ) -> Result<Value, JsError> {
         let (environment, slot) = match binding.location {
             crate::bytecode::EvalBindingLocation::Local(slot) => {
-                (self.promote_frame_environment(frame), slot)
+                (self.promote_owner_environment(owner), slot)
             }
             crate::bytecode::EvalBindingLocation::Capture { depth, slot } => (
-                self.owner_capture_env(VarOwner::Frame(frame), depth)
+                self.owner_capture_env(owner, depth)
                     .ok_or_else(|| JsError("invalid named reference".into()))?,
                 slot,
             ),
