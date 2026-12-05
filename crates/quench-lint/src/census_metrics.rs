@@ -554,7 +554,7 @@ pub fn mode_reads(file: &syn::File) -> usize {
         syn::Expr::Call(call) => {
             matches!(&*call.func, syn::Expr::Path(callee) if MODE_READERS.iter().any(|reader| ends_with(&callee.path, reader)))
         }
-        syn::Expr::Binary(binary) if matches!(binary.op, syn::BinOp::Eq(_) | syn::BinOp::Ne(_)) => {
+        syn::Expr::Binary(binary) if crate::is_equality(&binary.op) => {
             [&*binary.left, &*binary.right].into_iter().any(names_execution_mode)
         }
         _ => false,

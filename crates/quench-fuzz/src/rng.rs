@@ -6,7 +6,6 @@ pub struct Rng(u64);
 const GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 const MIX_A: u64 = 0xBF58_476D_1CE4_E5B9;
 const MIX_B: u64 = 0x94D0_49BB_1331_11EB;
-const PER_MILLE: u64 = 1000;
 
 impl Rng {
     pub fn new(seed: u64) -> Self {
@@ -26,9 +25,9 @@ impl Rng {
         (self.next() % n as u64) as usize
     }
 
-    /// Whether an event of `permille` parts per thousand happens.
-    pub fn chance(&mut self, permille: u64) -> bool {
-        self.next() % PER_MILLE < permille
+    /// Whether an event of odds one in `n` happens; `n` is positive.
+    pub fn one_in(&mut self, n: usize) -> bool {
+        self.below(n) == 0
     }
 
     pub fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {

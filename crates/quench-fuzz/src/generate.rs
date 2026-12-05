@@ -86,8 +86,8 @@ fn stmt(rng: &mut Rng, limits: &Limits, scope: Scope) -> Stmt {
         }
         8 if nested => Stmt::If(e(rng), block(rng, limits, inner), block(rng, limits, inner)),
         9 if nested => Stmt::Try(block(rng, limits, inner)),
-        10 if rng.chance(300) => Stmt::Throw(e(rng)),
-        11 if rng.chance(300) => Stmt::Return(e(rng)),
+        10 if rng.one_in(3) => Stmt::Throw(e(rng)),
+        11 if rng.one_in(3) => Stmt::Return(e(rng)),
         _ => Stmt::Set(rng.below(usize::from(LOCALS)) as u8, e(rng)),
     }
 }
@@ -97,7 +97,7 @@ fn local(rng: &mut Rng) -> Expr {
 }
 
 fn expr(rng: &mut Rng, scope: Scope, depth: u8) -> Expr {
-    if depth == 0 || rng.chance(250) {
+    if depth == 0 || rng.one_in(4) {
         return leaf(rng, scope);
     }
     let sub = |rng: &mut Rng| Box::new(expr(rng, scope, depth - 1));
@@ -106,13 +106,19 @@ fn expr(rng: &mut Rng, scope: Scope, depth: u8) -> Expr {
         4 => Expr::Unary(rng.pick(UNARY), sub(rng)),
         5 => Expr::Field(sub(rng), rng.below(usize::from(FIELDS)) as u8),
         6 => Expr::Element(sub(rng), sub(rng)),
-        // Calls only outside loops, so a program's work stays linear in its call graph's size.
-        7 if scope.function > 0 && scope.loops == 0 => {
-            Expr::Call(rng.below(usize::from(scope.function)) as u8, sub(rng), sub(rng))
-        }
-        7 => Expr::Make(*rng.pick(&[Shape::First, Shape::Second, Shape::Literal]), sub(rng)),
+        7 => call_or_make(rng, scope, sub),
         8 => Expr::Array((0..rng.below(4)).map(|_| expr(rng, scope, depth - 1)).collect()),
         _ => Expr::Choose(sub(rng), sub(rng), sub(rng)),
+    }
+}
+
+/// A call of an earlier function, only outside loops so a program's work stays linear in its call graph's
+/// size; otherwise an object.
+fn call_or_make(rng: &mut Rng, scope: Scope, sub: impl Fn(&mut Rng) -> Box<Expr>) -> Expr {
+    if scope.function > 0 && scope.loops == 0 {
+        Expr::Call(rng.below(usize::from(scope.function)) as u8, sub(rng), sub(rng))
+    } else {
+        Expr::Make(*rng.pick(&[Shape::First, Shape::Second, Shape::Literal]), sub(rng))
     }
 }
 

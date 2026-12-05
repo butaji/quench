@@ -179,9 +179,7 @@ impl Expr {
         match self {
             Expr::Lit(text) => (*text).to_owned(),
             Expr::Int(value) => format!("({value})"),
-            Expr::Read(Slot::Param(index)) => format!("a{index}"),
-            Expr::Read(Slot::Local(index)) => format!("x{index}"),
-            Expr::Read(Slot::Counter(depth)) => format!("i{depth}"),
+            Expr::Read(slot) => slot.render(),
             Expr::Binary(op, left, right) => format!("({} {op} {})", left.render(), right.render()),
             Expr::Unary(op, operand) => format!("({op}({}))", operand.render()),
             Expr::Field(object, field) => format!("({}).f{field}", object.render()),
@@ -190,6 +188,16 @@ impl Expr {
             Expr::Make(shape, value) => shape.render(&value.render()),
             Expr::Array(items) => format!("[{}]", items.iter().map(Expr::render).collect::<Vec<_>>().join(", ")),
             Expr::Choose(test, yes, no) => format!("({} ? {} : {})", test.render(), yes.render(), no.render()),
+        }
+    }
+}
+
+impl Slot {
+    fn render(self) -> String {
+        match self {
+            Slot::Param(index) => format!("a{index}"),
+            Slot::Local(index) => format!("x{index}"),
+            Slot::Counter(depth) => format!("i{depth}"),
         }
     }
 }
