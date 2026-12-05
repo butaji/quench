@@ -99,8 +99,10 @@ impl<'ast> Visit<'ast> for Costs {
         syn::visit::visit_path(self, path);
     }
 
+    /// A search takes one predicate; `Stage::any`/`all` of two conditions are boolean
+    /// operators, not scans.
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
-        self.scan += usize::from(named(SCANS, &call.method));
+        self.scan += usize::from(named(SCANS, &call.method) && call.args.len() == 1);
         self.alloc += usize::from(named(ALLOCATING_METHODS, &call.method));
         syn::visit::visit_expr_method_call(self, call);
     }
@@ -120,6 +122,17 @@ impl<'ast> Visit<'ast> for Costs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stage_conditions_are_not_scans() {
+        let body: syn::Block = syn::parse_quote!({
+            let both = stage.all(left, right);
+            items.iter().any(|item| *item == both)
+        });
+        let mut costs = Costs::default();
+        costs.visit_block(&body);
+        assert_eq!(costs.scan, 1);
+    }
 
     #[test]
     fn test_is_hot() {
