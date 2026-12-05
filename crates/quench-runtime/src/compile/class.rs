@@ -575,9 +575,7 @@ impl FunctionCompiler<'_, '_> {
         if let Some(binding) = class_binding {
             self.initialize_class_binding(binding, class_value);
         }
-
-        // A static element's key, value and call are dead once it is defined.
-        let temporaries = self.next_reg;
+        let temporaries = self.next_reg; // An element's temporaries die once it is defined.
         for element in &class.body.body {
             self.next_reg = temporaries;
             match element {
@@ -657,7 +655,6 @@ impl FunctionCompiler<'_, '_> {
                 _ => {}
             }
         }
-        self.next_reg = temporaries;
         if has_private_bindings {
             self.pop_lexical_scope();
         }
