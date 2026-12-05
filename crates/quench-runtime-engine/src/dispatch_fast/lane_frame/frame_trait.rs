@@ -26,7 +26,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         fixed: usize,
         key: Option<Register>,
     ) -> Option<(u64, Self::Fact)> {
-        self.frame_rest_view(_stage, get, fixed, key, ) -> Option<(u64, Self)
+        self.frame_rest_view(_stage, get, fixed, key)
     }
 
     #[inline(always)]
@@ -99,7 +99,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         slot: u16,
         _miss: Option<()>,
     ) -> Option<(u64, Boxing)> {
-        self.frame_load_local(_stage, slot, _miss, ) -> Option<(u64, Boxing)
+        self.frame_load_local(_stage, slot, _miss)
     }
 
     #[inline(always)]
@@ -146,7 +146,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         start: u32,
         count: u16,
     ) -> Option<(u64, Self::Fact)> {
-        self.frame_case_index(_stage, source, start, count, ) -> Option<(u64, Self)
+        self.frame_case_index(_stage, source, start, count)
     }
 
     #[inline(always)]
@@ -156,7 +156,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         iterator: Register,
         done: Register,
     ) -> Option<()> {
-        self.frame_iterator_push(_stage, iterator, done, ) -> Option<()
+        self.frame_iterator_push(_stage, iterator, done)
     }
 
     #[inline(always)]
@@ -179,7 +179,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn heap_records(&mut self, _stage: &mut Concrete) -> Option<(u64, u64, u64)> {
-        self.frame_heap_records(_stage, u64, u64)
+        self.frame_heap_records(_stage)
     }
 
     /// The `typeof` kind of the heap value `word` (`type_of_in_lane`), for a `typeof` row.
@@ -223,7 +223,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         operation: CallOut,
         _result: Option<Register>,
     ) -> Option<(u64, Boxing)> {
-        self.frame_vm_step(stage, operation, _result, ) -> Option<(u64, Boxing)
+        self.frame_vm_step(stage, operation, _result)
     }
 
     #[inline(always)]
@@ -237,14 +237,14 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// value after the running function's registers (`kept`), in range of the activation's count.
     #[inline(always)]
     fn argument(&mut self, _stage: &mut Concrete, slot: u16, index: u64) -> Option<(u64, Boxing)> {
-        self.frame_argument(_stage, slot, index, Boxing)
+        self.frame_argument(_stage, slot, index)
     }
 
     /// The keeping activation's `arguments` binding in local `slot` (`kept_binding`): the marker a forwarding
     /// read passes on, the object it makes at its last read, or a frame's binding as the Vm reads it.
     #[inline(always)]
     fn arguments_binding(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, Boxing)> {
-        self.frame_arguments_binding(_stage, slot, Boxing)
+        self.frame_arguments_binding(_stage, slot)
     }
 
     /// `value instanceof constructor` by the VM's proof of the constructor's chain, else the ordinary walk
@@ -264,7 +264,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         receiver: Option<Register>,
         atom: u32,
     ) -> Option<()> {
-        self.frame_scoped_name(_stage, destination, receiver, atom, ) -> Option<()
+        self.frame_scoped_name(_stage, destination, receiver, atom)
     }
 
     /// The store of `value` to the `with` object the window's scope holds the name in (`ScopeReads::store`).
@@ -294,7 +294,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         slot: u16,
         root: bool,
     ) -> Option<(u64, Boxing)> {
-        self.frame_capture_slot(_stage, depth, slot, root, ) -> Option<(u64, Boxing)
+        self.frame_capture_slot(_stage, depth, slot, root)
     }
 
     #[inline(always)]
@@ -311,7 +311,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Boxing)> {
-        self.frame_environment(_stage, Boxing)
+        self.frame_environment(_stage)
     }
 
     #[inline(always)]
@@ -322,7 +322,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         value: u64,
         initialize: bool,
     ) -> Option<()> {
-        self.frame_environment_write(_stage, slot, value, initialize, ) -> Option<()
+        self.frame_environment_write(_stage, slot, value, initialize)
     }
 
     /// A Wasm scalar read straight from the register file (never the carried accumulator, which
@@ -449,7 +449,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         _stage: &mut Concrete,
         register: Register,
     ) -> Option<(&mut [u8], bool)> {
-        self.frame_wasm_memory(_stage, register, ) -> Option<(&mut [u8], bool)
+        self.frame_wasm_memory(_stage, register)
     }
 
     /// The page size of the Wasm memory value in `register`, through the lane context.

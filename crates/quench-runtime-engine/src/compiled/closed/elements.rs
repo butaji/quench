@@ -1,6 +1,6 @@
 //! The heap answers of a closed frame: indexed element reads and stores (`ElementFrame`) and property reads (`PropertyFrame`).
-use super::*;
 use super::frame::ClosedFrame;
+use super::*;
 
 /// The element of a planned read at an int32 key that is in its bounds or absent. A fixed literal's word is read at
 /// the clamped `index` (0 where absent, so the load stays in the array) and selected; a growing array's is read in

@@ -80,18 +80,8 @@ fn scan_record<'live>(
     let acc = carried.map_or(ACC_NONE, |register| {
         accumulator_field(instruction, register)
     });
-    let backward_jump = backward_jump_of(scan.decoded, pc, instruction, op);
     let has_operand = operand.is_some();
-    let selected = selected_handler(
-        scan,
-        pc,
-        instruction,
-        op,
-        binds_memory,
-        has_operand,
-        acc,
-        backward_jump,
-    );
+    let selected = selected_handler(scan, pc, instruction, binds_memory, has_operand, acc);
     *producer = selected
         .filter(|selected| selected.produces)
         .map(|_| instruction.a());

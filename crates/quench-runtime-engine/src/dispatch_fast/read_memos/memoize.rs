@@ -36,12 +36,7 @@ fn forward_memo_read(
         this,
     );
     let receiver = base.and_then(|base| vm.record_field_entry_hit(field, base));
-    let read = match receiver
-        .and_then(|receiver| receiver_this_in_lane(vm, inner.this_binding, receiver))
-    {
-        Some(method_this) => leaf.formed(vm, arguments.within(target.params), method_this),
-        None => leaf,
-    };
+    let read = method_leaf(vm, target, inner, receiver, leaf, arguments);
     Some(MemoRead::Forward {
         base: forward.base,
         field: base.map_or(field, |base| vm.formed_entry(field, base)),
@@ -52,6 +47,22 @@ fn forward_memo_read(
         method,
         read,
     })
+}
+
+/// The leaf a forwarding memo runs for the method's receiver: formed on the call's parameters
+/// when the method binds `this` to that receiver (`receiver_this_in_lane`), else as it is.
+fn method_leaf(
+    vm: &Vm,
+    target: &ScriptCallTarget,
+    inner: &ScriptCallTarget,
+    receiver: Option<Value>,
+    leaf: MemoLeaf,
+    arguments: ReadArguments,
+) -> MemoLeaf {
+    match receiver.and_then(|receiver| receiver_this_in_lane(vm, inner.this_binding, receiver)) {
+        Some(method_this) => leaf.formed(vm, arguments.within(target.params), method_this),
+        None => leaf,
+    }
 }
 
 /// The memo read of `target` for a call with `arguments` on `this`: a forwarding target's
@@ -89,6 +100,20 @@ fn store_read_memo(memos: &mut Vec<ReadMemo>, site: Ip, memo: ReadMemo) {
     }
 }
 
+/// Names `target`'s callee at the call record `site`, which a memo answers from now on: no call
+/// of it links its record, and the bodies that inline it read the callee from the record
+/// (`site_targets_in_lane`).
+fn note_memo_callee(vm: &Vm, site: Ip, target: &ScriptCallTarget) {
+    // SAFETY: `site` is a record of the running view.
+    vm.note_site_callee(
+        unsafe { &(*site).call_link },
+        crate::compiled::CallTarget {
+            callee: crate::compiled::CalleeBinding::Identity(target.callee),
+            function: target.function,
+        },
+    );
+}
+
 /// The memo of the read `target` just answered at `site` for `arguments` and `this`, and the
 /// site's memo form (`script_call_memo_miss`); nothing for an arrow's own `this`, which the
 /// memo does not hold, or a read whose records no longer hit.
@@ -103,16 +128,7 @@ pub(super) fn memoize_read_in_lane(
 ) {
     // SAFETY: the context's program outlives the lane run.
     let (vm, code) = unsafe { (vm(cx), &*(*cx).code) };
-    // The memo answers the site from now on, so no call of it links its record: its record
-    // names the callee for the bodies that inline it (`site_targets_in_lane`).
-    // SAFETY: `site` is a record of the running view.
-    vm.note_site_callee(
-        unsafe { &(*site).call_link },
-        crate::compiled::CallTarget {
-            callee: crate::compiled::CalleeBinding::Identity(target.callee),
-            function: target.function,
-        },
-    );
+    note_memo_callee(vm, site, target);
     if target.this_binding == ThisBinding::Lexical {
         return;
     }

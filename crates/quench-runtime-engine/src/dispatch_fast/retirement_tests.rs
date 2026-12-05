@@ -39,9 +39,9 @@ fn osr_publications_on_shape(
     publications
 }
 
+/// A VM whose `run` loop has gone hot, so its OSR field code reads the owner's shape.
 #[cfg(test)]
-#[test]
-fn osr_shape_retirement_unlinks_actual_code_and_keeps_recovery_alive() {
+fn vm_with_hot_osr_loop() -> Vm {
     let program = quench_runtime::Engine::specialize(
         "var owner={value:1}; var list=[owner]; function run(list,n){var s=0;for(var i=0;i<n;i++){var o=list[i&0];s=(s+o.value)|0;}return s;} for(var j=0;j<50;j++)run(list,1000);",
         "osr-shape-retirement.js").unwrap();
@@ -49,6 +49,13 @@ fn osr_shape_retirement_unlinks_actual_code_and_keeps_recovery_alive() {
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
+    vm
+}
+
+#[cfg(test)]
+#[test]
+fn osr_shape_retirement_unlinks_actual_code_and_keeps_recovery_alive() {
+    let mut vm = vm_with_hot_osr_loop();
     let atom = vm.intern_atom("owner");
     let owner = vm.own_property(vm.realm.globals, atom).unwrap();
     let shape = vm.heap_reads().object(owner).unwrap().shape();

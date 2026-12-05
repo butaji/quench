@@ -1,6 +1,6 @@
 //! The Number answers of a closed frame (`staged::NumericFrame`) and the Number row of an operation (`number`).
-use super::*;
 use super::frame::ClosedFrame;
+use super::*;
 
 impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// An int32 register as itself; an int32-or-absent word (`closed_code::ABSENT_INT32`) as its low half, with the

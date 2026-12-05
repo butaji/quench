@@ -55,9 +55,9 @@ use builtin::BuiltinCall;
 pub(crate) use chain::ChainRead;
 use chain::chained_reads;
 use direct_rows::direct_part;
-use parts::{helper_part, part};
 #[cfg(test)]
 use parts::slot;
+use parts::{helper_part, part};
 pub(crate) use parts::{reload_part, spill_part};
 use quench_bjit::call::{self, CallRow, ThisRow};
 use quench_bjit::call_record::{

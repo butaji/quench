@@ -4,7 +4,7 @@ use super::*;
 
 impl<const ACC: u8> LaneFrame<ACC> {
     #[inline]
-    pub(super) fn frame_scoped_name(&mut self, _stage: &mut Concrete, destination: Register, receiver: Option<Register>, atom: u32, ) -> Option<() > {
+    pub(super) fn frame_scoped_name(&mut self, _stage: &mut Concrete, destination: Register, receiver: Option<Register>, atom: u32) -> Option<()> {
         let ScopeReads {
             context,
             ip,
@@ -28,7 +28,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_scoped_store(&mut self, _stage: &mut Concrete, atom: u32, value: u64) -> Option<() > {
+    pub(super) fn frame_scoped_store(&mut self, _stage: &mut Concrete, atom: u32, value: u64) -> Option<()> {
         let ScopeReads {
             context, ip, store, ..
         } = self.scope?;
@@ -37,7 +37,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_scoped_local_store(&mut self, _stage: &mut Concrete, slot: u16, value: u64) -> Option<() > {
+    pub(super) fn frame_scoped_local_store(&mut self, _stage: &mut Concrete, slot: u16, value: u64) -> Option<()> {
         let ScopeReads {
             context, ip, local, ..
         } = self.scope?;
@@ -46,7 +46,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_capture_slot(&mut self, _stage: &mut Concrete, depth: u16, slot: u16, root: bool, ) -> Option<(u64, Boxing) > {
+    pub(super) fn frame_capture_slot(&mut self, _stage: &mut Concrete, depth: u16, slot: u16, root: bool) -> Option<(u64, Boxing)> {
         // The own scope's slot first, each test its own branch: the read is the hot capture.
         if depth == 0 && !root
             && let Some(slots) = self.capture_slots
@@ -63,7 +63,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Boxing) > {
+    pub(super) fn frame_environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Boxing)> {
         let EnvironmentReads { context, read, .. } = self.environment?;
         // SAFETY: the running lane's context, live for the row's step.
         let storage = unsafe { read(context) }?;
@@ -71,7 +71,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_environment_write(&mut self, _stage: &mut Concrete, slot: u16, value: u64, initialize: bool, ) -> Option<() > {
+    pub(super) fn frame_environment_write(&mut self, _stage: &mut Concrete, slot: u16, value: u64, initialize: bool) -> Option<()> {
         // A window whose names resolve through its scope leaves its local stores to the scope's rules (`scoped_local_store`).
         if self.scope.is_some() {
             return None;
@@ -150,7 +150,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_wasm_global_store(&mut self, _stage: &mut Concrete, binding: u64, value: u64) -> Option<() > {
+    pub(super) fn frame_wasm_global_store(&mut self, _stage: &mut Concrete, binding: u64, value: u64) -> Option<()> {
         let globals = self.globals?;
         // SAFETY: as for `wasm_global_load`.
         let stored = unsafe {
@@ -200,7 +200,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_wasm_memory(&mut self, _stage: &mut Concrete, register: Register, ) -> Option<(&mut [u8], bool) > {
+    pub(super) fn frame_wasm_memory(&mut self, _stage: &mut Concrete, register: Register) -> Option<(&mut [u8], bool)> {
         let WasmMemories {
             context, resolve, ..
         } = self.memories?;

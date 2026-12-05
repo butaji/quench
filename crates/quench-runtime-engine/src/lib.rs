@@ -32,12 +32,12 @@ extern crate quench_stencils;
 /// The core's staged forms, at the path the stencil layout files the tests mount name them by.
 #[cfg(test)]
 pub(crate) use quench_runtime::staged;
-/// The differential oracle the engine's tier tests run a program through.
-#[cfg(test)]
-pub(crate) mod test_oracle;
 /// The core's tests that run programs, which need the engine linked (`core_tests`).
 #[cfg(test)]
 mod core_tests;
+/// The differential oracle the engine's tier tests run a program through.
+#[cfg(test)]
+pub(crate) mod test_oracle;
 
 /// What every layer module sees: the VM core, the layer's modules and its extension traits.
 #[allow(unused_imports)]
@@ -262,6 +262,9 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::AdmissionOps1 as _;
     pub use crate::dispatch_fast::CallbackTrampolineOps1 as _;
     pub use crate::dispatch_fast::CompletionOps1 as _;
+    pub use crate::dispatch_fast::DispatchFastCallTargets as _;
+    pub use crate::dispatch_fast::DispatchFastScriptCalls as _;
+    pub use crate::dispatch_fast::DispatchFastStackAccess as _;
     pub use crate::dispatch_fast::DispatchFastVm as _;
     pub use crate::dispatch_fast::DispatchFastVm2 as _;
     pub use crate::dispatch_fast::DispatchFastVm3 as _;
@@ -351,9 +354,6 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::this_binding::ThisBindingOps1 as _;
     pub use crate::dispatch_fast::vector_region::VectorRegionOps1 as _;
     pub use crate::dispatch_fast::window_owner::DispatchFastWindowOwnerVm as _;
-    pub use crate::dispatch_fast::DispatchFastCallTargets as _;
-    pub use crate::dispatch_fast::DispatchFastScriptCalls as _;
-    pub use crate::dispatch_fast::DispatchFastStackAccess as _;
     pub use crate::dispatch_fast::with_scopes::DispatchFastWithScopesVm as _;
     pub use crate::dispatch_fast::with_scopes::LaneStackOps7 as _;
     pub use crate::lifted::AheadImagesLifted160 as _;
@@ -379,8 +379,8 @@ pub mod api {
     pub use crate::native_object::{
         NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
         NativeDataAddress, NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,
-        emit_native_module, emit_native_module_for, emit_native_module_with_sites, emit_native_object, lower_native_js_module,
-        lower_native_js_module_for,
+        emit_native_module, emit_native_module_for, emit_native_module_with_sites,
+        emit_native_object, lower_native_js_module, lower_native_js_module_for,
     };
     pub use crate::native_program::NativeJsProgramOps1;
 }

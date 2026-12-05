@@ -1,7 +1,7 @@
 //! The staged step of a closed instruction (`step`): which row families its plans admit, its decoded operation, and what
 //! its outcome defines in the caller's homes.
-use super::*;
 use super::frame::ClosedFrame;
+use super::*;
 use quench_runtime::bytecode::Decoder;
 
 /// What a register or flow step did: defined its registers, ended in control the caller realizes, or

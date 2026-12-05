@@ -1,7 +1,7 @@
 //! The register answers of a closed frame (`staged::Frame`): registers, constants, truthiness, control, environment,
 //! frame locals and allocations.
-use super::*;
 use super::frame::ClosedFrame;
+use super::*;
 
 impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     type Fact = Rep;

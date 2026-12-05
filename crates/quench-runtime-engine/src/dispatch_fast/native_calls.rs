@@ -8,8 +8,12 @@ use quench_runtime::staged::call_complete::{
     concrete_returns_callee_completion, concrete_write_call_result,
 };
 use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
+mod body_natives;
+mod in_place_bodies;
 mod in_place_handlers;
 mod math_calls;
+pub(crate) use body_natives::body_native_call_in_lane;
+pub(crate) use in_place_bodies::in_place_row_value;
 use in_place_handlers::IN_PLACE_HANDLERS;
 use math_calls::{MATH_ROWS, math_handler};
 pub(crate) use math_calls::{
@@ -209,64 +213,6 @@ script_handler! {
     }
 }
 
-/// The in-place body of an `in_place_rows` native, called directly with its receiver and
-/// arguments. Each arm is the body `Vm::in_place_native_value` reaches for that native, with
-/// the same arguments and the same preconditions. `None` leaves the call to the native.
-#[inline(always)]
-pub(crate) fn in_place_row_value(
-    vm: &mut Vm,
-    code: &ResidualProgram,
-    native: Native,
-    receiver: Value,
-    args: &[Value],
-) -> Option<Value> {
-    // A new attempt clears any flag a previous attempt left for its general native.
-    vm.declined_fast = None;
-    let first = args.first().copied().unwrap_or(Value::UNDEFINED);
-    match native {
-        Native::ArraySlice => {
-            let sliced = vm.plain_array_slice(receiver, args);
-            vm.fast_declined(native, sliced)
-        }
-        Native::ArrayConcat => {
-            let joined = vm.array_concat_dense(receiver, args);
-            vm.fast_declined(native, joined)
-        }
-        Native::ArrayIndexOf | Native::ArrayIncludes => {
-            let found = vm.dense_search_resume(native, receiver, args);
-            vm.fast_search_declined(native, found)
-        }
-        Native::ArrayJoin => vm.plain_array_join(receiver, args),
-        Native::ArrayAt => vm.plain_array_at(receiver, args),
-        Native::ArrayFill => vm.plain_array_fill(receiver, args),
-        Native::ObjectKeys => {
-            let listed = vm.plain_enumerable_own_properties(
-                first,
-                quench_runtime::vm::object_keys::EnumerableOwnPropertyKind::Key,
-            );
-            vm.fast_declined(native, listed)
-        }
-        Native::ObjectAssign => {
-            let copied = vm.plain_object_assign(args);
-            vm.fast_declined(native, copied)
-        }
-        // Each string row's body, folded to it by `pure_string_method_call`'s inlining.
-        Native::StringSplit => {
-            let parts = vm.pure_string_method_call(code, native, receiver, args);
-            vm.fast_declined(native, parts)
-        }
-        Native::StringTrim
-        | Native::StringIndexOf
-        | Native::StringSlice
-        | Native::StringToUpperCase
-        | Native::StringToLowerCase
-        | Native::StringPadStart
-        | Native::StringStartsWith
-        | Native::StringIncludes => vm.pure_string_method_call(code, native, receiver, args),
-        _ => None,
-    }
-}
-
 script_handler! {
     /// A `Call` site whose callee was the native of lean row `ROW` (`in_place_rows`): the
     /// native's admission (`native_admitted`, one compare of the callee word), then its in-place
@@ -439,90 +385,32 @@ pub(crate) fn native_call_handler(
             ACC_NONE,
             { protocol_family::ENTRY | protocol_misses::entry::CALL_MATH as u16 },
         >(),
-        native if native.is_array_callback() && result_dead() => protocol_handler::<
-            { quench_runtime::staged::forms::PLAIN_CALL_ROW },
-            ACC_NONE,
-            {
-                protocol_family::ENTRY
-                    | protocol_misses::entry::CALL_ARRAY_CALLBACK_DISCARDING as u16
-            },
-        >(),
-        native if native.is_array_callback() => protocol_handler::<
-            { quench_runtime::staged::forms::PLAIN_CALL_ROW },
-            ACC_NONE,
-            { protocol_family::ENTRY | protocol_misses::entry::CALL_ARRAY_CALLBACK as u16 },
-        >(),
+        native if native.is_array_callback() => array_callback_handler(result_dead()),
         _ => call_row::<
             { protocol_family::NATIVE_CALL | protocol_misses::native_call::NATIVE as u16 },
         >(),
     }
 }
 
-/// A lane body's call of a native: one that completes in place (`Vm::in_place_native_value`: no
-/// guest code, no raised error, no frame observed) writes its value to the call's register, which
-/// the body reads as it reads a completed script call's, so the body stays native across
-/// `Math.imul`, a string method or a collection read. Any other native is called out
-/// (`body_native_out_in_lane`). A call that returns its result is a miss, which leaves the body at the call.
-/// And whether the native answered in place, which pushed no frame (`body_calls::body_call_status`).
-pub(crate) fn body_native_call_in_lane(
-    cx: *mut LaneContext,
-    call: &super::body_forms::BodyCall,
-    callee: Value,
-    receiver: Value,
-) -> (u64, bool) {
-    use crate::compiled::LANE_CALL_COMPLETED;
-    let vm = unsafe { vm(cx) };
-    let Some(FunctionRecord {
-        kind: FunctionKind::Native(native),
-        ..
-    }) = vm.function_record(callee)
-    else {
-        return (
-            super::lane_body_stats::miss(vm, super::lane_body_stats::Miss::NativeNotNative),
-            false,
-        );
-    };
-    let native = *native;
-    // SAFETY: the context's program outlives the lane run; the values are registers of the
-    // running function, which the native reads before anything can move them. A RegExp method takes the interpreter's steady call (`steady_regexp_in_lane`).
-    let (code, args) = unsafe { (&*(*cx).code, call.values()) };
-    if quench_runtime::fallback::on() {
-        crate::compiled::fallback_sites::opaque_native(cx, call, code, native);
+/// The handler of an array callback method's call site: the form that may discard its result where
+/// `result_dead` (`call_array_callback_miss`'s `DISCARDS`).
+fn array_callback_handler(result_dead: bool) -> Handler {
+    if result_dead {
+        protocol_handler::<
+            { quench_runtime::staged::forms::PLAIN_CALL_ROW },
+            ACC_NONE,
+            {
+                protocol_family::ENTRY
+                    | protocol_misses::entry::CALL_ARRAY_CALLBACK_DISCARDING as u16
+            },
+        >()
+    } else {
+        protocol_handler::<
+            { quench_runtime::staged::forms::PLAIN_CALL_ROW },
+            ACC_NONE,
+            { protocol_family::ENTRY | protocol_misses::entry::CALL_ARRAY_CALLBACK as u16 },
+        >()
     }
-    let Some(value) = vm
-        .in_place_native_value(code, native, callee, receiver, &args)
-        .or_else(|| {
-            super::regexp_calls::steady_regexp_in_lane(
-                cx,
-                unsafe { &*call.ip },
-                native,
-                receiver,
-                &args,
-            )
-            .and_then(Result::ok)
-        })
-    else {
-        // A returning call the native makes out of line is the lane's to complete.
-        if call.site.returns {
-            return (
-                super::lane_body_stats::miss(vm, super::lane_body_stats::Miss::Returning),
-                false,
-            );
-        }
-        return (
-            body_native_out_in_lane(cx, call, native, (callee, receiver), &args),
-            false,
-        );
-    };
-    // A returning call's value completes the body: it reads the call's register, as it does a
-    // returning script call's (`Lowering::return_register`, `steps::completing`).
-    note_allocation(vm);
-    concrete_write_call_result(
-        call.registers.0.expose_provenance() as u64,
-        call.site.result,
-        value,
-    );
-    (LANE_CALL_COMPLETED, true)
 }
 
 script_handler! {
@@ -564,43 +452,4 @@ pub(crate) fn reflect_get_call_handler() -> Handler {
         ACC_NONE,
         { protocol_family::LEAF_CALL | REFLECT_GET_KIND as u16 },
     >()
-}
-
-/// `body_native_call_in_lane` of a native that is not in place: the lane's own call of it
-/// (`call_native_in_lane`), beside the body's activations where the native allows, else from the
-/// frame, so the callbacks it makes run as activations of the lane above the body
-/// (`Vm::deferred_callback_in_lane`, `Vm::native_callback_in_lane`) and their returns go back to the
-/// native, which returns to the body. `LANE_CALL_COMPLETED` with the value in the call's
-/// register; `LANE_CALL_LEFT` where the native made the body's activations frames, whose
-/// registers then hold it and which continue at the next record; `LANE_CALL_MISSED` where the
-/// native is not one the lane calls or raised (the error stashed in `Vm::lane_raised` for the
-/// general path, as `lane_body_value_step`'s).
-fn body_native_out_in_lane(
-    cx: *mut LaneContext,
-    call: &super::body_forms::BodyCall,
-    native: Native,
-    (callee, receiver): (Value, Value),
-    args: &[Value],
-) -> u64 {
-    use crate::compiled::LANE_CALL_COMPLETED;
-    let ip = call.ip;
-    // An array callback method's callbacks are activations of the lane (`begin_array_iteration_in_lane`).
-    if native.is_array_callback()
-        && let Some(status) = body_array_iteration_in_lane(cx, ip, native, receiver, args)
-    {
-        return status;
-    }
-    let Some(value) = call_native_in_lane(cx, ip, native, callee, receiver, args) else {
-        return super::lane_body_stats::miss(
-            unsafe { vm(cx) },
-            super::lane_body_stats::Miss::NativeNotCompleted,
-        );
-    };
-    // Guest code the native ran may have made the activations frames, whose registers these are.
-    let after = unsafe { (*cx).registers };
-    concrete_write_call_result(after.0.expose_provenance() as u64, call.site.result, value);
-    if after.0 == call.registers.0 {
-        return LANE_CALL_COMPLETED;
-    }
-    super::body_calls::left_at(cx, following(ip), value)
 }
