@@ -24,7 +24,7 @@ impl LoopBody {
         attempts: 0,
     };
 
-    /// A new loop site's body: none is planned while loop bodies are off (`tier_policy::LOOP_BODIES`)
+    /// A new loop site's body: none is planned while loop bodies are off
     /// outside `tier-stress`, which keeps compiling every eligible body,
     /// or where the process runs no Cranelift function tiers (`--b-jit`).
     pub(crate) fn initial(tiers: &Tiers) -> Self {
@@ -153,7 +153,7 @@ impl LoopBody {
 const LONG_TRIP_WARMUPS: u64 = 4;
 
 /// Makes `site`'s loop a body's once, where its call boundary has no region (no inlinable
-/// script callee): loop bodies are off where a region runs the loop (`tier_policy::LOOP_BODIES`),
+/// script callee): loop bodies are off where a region runs the loop,
 /// but here none can, and without a body the loop interprets every iteration. Whether it did.
 /// Each call must be one the body runs inline (a Math function, a string builtin) or a script
 /// function's, which it inlines or calls by its entry, by the callee its register holds now: a

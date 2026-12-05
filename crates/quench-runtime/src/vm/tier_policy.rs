@@ -46,16 +46,6 @@ pub(crate) const TIER0_RUNS: u8 = 4;
 /// which its lane view derives from the unlowered record (`ResidualProgram::tier0_blocked`).
 pub(crate) const TIER0_BLOCKED_RUNS: u8 = 16;
 
-/// Whether a hot loop plans a lane body of its own (`dispatch_fast::loop_body`). Off until a
-/// loop body is measured against the region or interpreter it replaces, as function bodies are
-/// (P7: a tier runs only where it is cheaper): weighed by plan and compile cost alone, loop
-/// bodies lost on every row measured. JS3 default, 5 iterations, with -> without: regexp-octane
-/// 57.8 -> 132, crypto 119 -> 201, delta-blue 37.8 -> 61.1, Box2D 12.4 -> 22.0, navier-stokes
-/// 249 -> 365, hash-map 30.8 -> 39.4, richards 47.9 -> 44.3; V8-v7 default/no-JIT CPU: earley
-/// 1.76 -> 1.21, regexp 1.56 -> 1.08, raytrace 1.43 -> 1.19, crypto 1.10 -> 0.85, deltablue
-/// 1.12 -> 0.96, richards 1.09 -> 1.04.
-pub const LOOP_BODIES: bool = false;
-
 /// Stitch-inlining: the callee rows the b-jit stitcher splices in place of a direct-cell call row
 /// (`base_region::inline_plan`).
 pub struct Stitch {
@@ -476,18 +466,6 @@ pub const KERNEL_MIN_TRIP: u64 = 16;
 pub const KERNEL_SHORT_DECLINES: u32 = 64;
 
 // Lane bodies: compile admission (compiled/lane_compile, lane_region, lane_unit)
-/// A replanned body inlines with this fraction of the budget whose compile failed.
-pub const REPLAN_BUDGET_DIVISOR: usize = 2;
-
-/// The IR size above which a lane body's registers are allocated in one pass. The backtracking
-/// allocator's scratch memory grows with the function, and a body this large (JetStream-scale
-/// units of 23k-28k IR instructions) set the process's peak resident size while its code
-/// compiled: V8-v7 raytrace peaked at 40.0 MB with it and 33.0 MB without, richards and
-/// deltablue, whose largest bodies are 17k, keep it and the speed it buys (2026-11-11, lane
-/// mode, 5 interleaved runs). Smaller bodies keep backtracking: single-pass for all lost 20-30%
-/// on richards and deltablue.
-pub const LANE_BACKTRACKING_MAX_INSTS: usize = 20_000;
-
 /// The executable memory a lane body may take, a resource limit: the code and compile time a
 /// hot loop's inlined call graph (Richards' ~900 instructions) costs. A larger body is planned
 /// again with less inlined (`Vm::compile_lane_method`).
@@ -512,10 +490,6 @@ mod test_support;
 pub use test_support::*;
 #[cfg(test)]
 mod tests;
-
-/// The call depth a recursion is followed to: `lane_facts::recursion_cycle` weighs a cycle through
-/// more functions than this as straight-line code.
-pub const RECURSION_DEPTH: usize = 4;
 
 /// The machine bytes an inlined instruction of a lane body costs at most, with its guards and
 /// exits: what a unit's instruction budget (`lane_unit::MAX_UNIT_INLINED_INSTRUCTIONS`) is
