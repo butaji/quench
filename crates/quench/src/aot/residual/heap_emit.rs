@@ -339,10 +339,12 @@ impl Emitter<'_, '_> {
                     == ControlFlowLayout::ConditionalJump
                     || (number.is_none() && self.compares(state, instruction));
                 let truncated = self.truncating(state, instruction);
+                let absence = self.absence(state, instruction);
                 return Ok(ClosedPlans {
                     generic,
                     number,
                     truncated,
+                    absence,
                     ..ClosedPlans::default()
                 });
             }
@@ -635,7 +637,10 @@ impl Emitter<'_, '_> {
         Ok(match field {
             Val::Optional(..) => Some((slot, self.optional_word(slot, &value), Rep::Optional)),
             _ if int32 => None,
-            Val::NumberOptional(_) => Some((slot, code::number(self.b, f64::NAN), Rep::Float64)),
+            Val::NumberOptional(_) => {
+                let held = self.read(slot, &value);
+                Some((slot, self.absent_number(held, &value), Rep::Float64))
+            }
             Val::Str => {
                 let held = self.read(slot, &value);
                 let string = super::print::string(self, held, &value)?;
@@ -672,7 +677,7 @@ impl Emitter<'_, '_> {
     fn optional_word(&mut self, slot: usize, value: &Val) -> ir::Value {
         match self.read(slot, value) {
             Held::Number(int32, kinds::RANK_INT32) => code::sign_extended(self.b, int32),
-            _ => code::constant(self.b, ir::types::I64, code::ABSENT_INT32),
+            held => self.absent_optional(held, value),
         }
     }
 
@@ -748,7 +753,7 @@ impl Emitter<'_, '_> {
 
     /// `new Error(message)` (`heap::construct`): an error record (`unwind::ERROR_WORDS`): its class word, then its
     /// message's bytes and length, which the text rows build from the message's pieces (`print::Sink::Text`).
-    fn failure(
+    pub(super) fn failure(
         &mut self,
         pc: usize,
         state: &[Val],

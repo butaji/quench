@@ -5,7 +5,7 @@ use super::kinds::{self, Argc, Context, FunctionKinds, RANK_INT32, RANK_NUMBER, 
 use super::lower::{EDGES, Edge, Key, Module, Variables};
 use super::builtins;
 use super::ops;
-use quench_layers::engine::closed::{ClosedPlans, Rep};
+use quench_layers::engine::closed::{Absence, ClosedPlans, Rep};
 use quench_layers::engine::closed_code::{
     self as code,
     frontend::FunctionBuilder,
@@ -167,7 +167,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
             if let Some(block) = self.blocks[pc] {
                 self.enter_block(block, pc);
             }
-            self.instruction(pc)?;
+            // A refusal names where it is, unless the row that refused named it already.
+            let index = self.index;
+            self.instruction(pc).map_err(|refusal| match refusal.contains(" pc ") {
+                true => refusal,
+                false => format!("{refusal} (function {index} pc {pc})"),
+            })?;
         }
         for copy in 0..self.copies.len() {
             self.emit_copy(copy)?;
@@ -298,7 +303,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// Goes from the instruction at `from` to `to`, widening what `to`'s kinds widen.
     pub(super) fn jump(&mut self, from: usize, to: usize) -> Result<(), String> {
         let after = self.after(from)?;
-        self.enter(&after, Some(from), to)
+        // The kinds the edge leaves, as the analysis narrowed them where it joined them into `to` (`heap::narrowed`:
+        // a maybe-null object is `null` on its falsy edge).
+        let cx = self.context();
+        let edge = super::heap::narrowed(&cx, &after, (from, self.code[from]), to != from + 1)
+            .map(std::borrow::Cow::into_owned);
+        self.enter(edge.as_deref().unwrap_or(&after), Some(from), to)
     }
 
     /// Goes from `from` (`None` at the entry) to the instruction at `to` with the kinds `after`, widening what `to`'s kinds
@@ -536,7 +546,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// `held`, of kind `have`, as kind `want` holds it: a closure or `null` that a closure set joins is the set's
     /// word, its record address (0 for none) tagged with its function's (`Val::Closures`); any other as it is.
     pub(super) fn conform(&mut self, held: Held, have: &Val, want: &Val) -> Result<Held, String> {
-        if let Some(absent) = self.conform_absent(have, want) {
+        if let Some(absent) = self.conform_absent(held, have, want) {
             return Ok(absent);
         }
         // A boolean the build knows, joined with others, is its byte.
@@ -560,7 +570,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// `undefined` or `null` as a kind that holds it absent: `undefined` an object kind joins is its word
     /// (`register_emit::UNDEFINED_WORD`, `Val::Nullish`); one an int32 kind joins is its absent word (`Val::Optional`),
     /// a Number kind's NaN. `None` for any other value.
-    fn conform_absent(&mut self, have: &Val, want: &Val) -> Option<Held> {
+    fn conform_absent(&mut self, held: Held, have: &Val, want: &Val) -> Option<Held> {
         if matches!(
             (have, want),
             (Val::Undefined, Val::Nullish(_) | Val::Union(_, true))
@@ -573,13 +583,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
             )));
         }
         match want {
-            Val::Optional(..) if absent(have) => Some(Held::Number(
-                code::constant(self.b, types::I64, code::ABSENT_INT32),
-                super::kinds::RANK_OPTIONAL,
-            )),
-            Val::NumberOptional(_) if absent(have) => {
-                Some(Held::Number(code::number(self.b, f64::NAN), RANK_NUMBER))
+            Val::Optional(..) if absent(have) => {
+                Some(Held::Number(self.absent_optional(held, have), super::kinds::RANK_OPTIONAL))
             }
+            Val::NumberOptional(_) if absent(have) => Some(Held::Number(self.absent_number(held, have), RANK_NUMBER)),
             // `undefined`, like `null`, is a closure set's absent member, its word 0: a set that may be absent is
             // called only where a test has cleared it (`Val::closures`), and a strict equality declines
             // (`heap::pointer_comparison`).
@@ -890,6 +897,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
         ops::decided_comparison(instruction.binary_operator_field(), &left, &right)
     }
 
+    /// How the operator at `instruction` reads an operand that may be absent (`ops::absence`).
+    pub(super) fn absence(&self, state: &[Val], instruction: WideInstruction) -> Absence {
+        let cx = self.context();
+        let kind = |operand| kinds::operand(&cx, state, operand).unwrap_or(Val::Unset);
+        ops::absence(instruction, [&kind(instruction.operand_b()), &kind(instruction.operand_c())])
+    }
+
     /// Whether a binary operator compares two values its kinds hold as numbers or addresses (`ops::comparison`).
     pub(super) fn compares(&self, state: &[Val], instruction: WideInstruction) -> bool {
         let cx = self.context();
@@ -1175,6 +1189,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     self.capture(pc as u32, 0, held, &kind);
                 }
                 Ok(Held::Known)
+            }
+            Val::Constructor(intrinsic) if super::heap::ERRORS.contains(&intrinsic) => {
+                Ok(Held::Pointer(self.failure(pc, state, intrinsic, window)?))
             }
             // Standard input's next line; `createInterface`'s interface, a value the build holds whole (`stdin_lines`).
             Val::LineNext => self.next_line(),
@@ -1481,6 +1498,34 @@ fn leaders(code: &[WideInstruction]) -> Vec<bool> {
         }
     }
     leaders
+}
+
+impl Emitter<'_, '_> {
+    /// The word an int32-or-absent kind holds `undefined` or `null` (`have`, held as `held`) as: `undefined`'s
+    /// absent word (`closed_code::ABSENT_INT32`), `null`'s own (`closed_code::NULL_INT32`), which a relation reads as
+    /// 0; a value that may be either picks by its word (0 for `null`).
+    pub(super) fn absent_optional(&mut self, held: Held, have: &Val) -> ir::Value {
+        let null = code::constant(self.b, types::I64, code::NULL_INT32);
+        let undefined = code::constant(self.b, types::I64, code::ABSENT_INT32);
+        match (have, held) {
+            (Val::Null, _) => null,
+            (Val::Nullish(None), Held::Pointer(word)) => code::nonzero_or(self.b, word, undefined, null),
+            _ => undefined,
+        }
+    }
+
+    /// The binary64 a Number-or-absent kind holds `undefined` or `null` (`have`, held as `held`) as: `undefined`'s
+    /// NaN, `null`'s own NaN (`closed_code::NULL_NUMBER`), which a relation reads as 0; a value that may be either
+    /// picks by its word (0 for `null`).
+    pub(super) fn absent_number(&mut self, held: Held, have: &Val) -> ir::Value {
+        let null = code::number(self.b, f64::from_bits(code::NULL_NUMBER));
+        let undefined = code::number(self.b, f64::NAN);
+        match (have, held) {
+            (Val::Null, _) => null,
+            (Val::Nullish(None), Held::Pointer(word)) => code::nonzero_or(self.b, word, undefined, null),
+            _ => undefined,
+        }
+    }
 }
 
 /// Whether `kind` is `undefined` or `null` alone, which an `Optional` holds as its absent word

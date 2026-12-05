@@ -104,7 +104,7 @@ pub(super) fn widen(b: &mut FunctionBuilder<'_>, value: ir::Value, from: u8, to:
         (from, to) if from == to => value,
         (RANK_INT32, RANK_OPTIONAL) => code::sign_extended(b, value),
         (RANK_OPTIONAL, RANK_INT32) => code::truncated(b, value),
-        (RANK_OPTIONAL, _) => code::optional_number(b, value),
+        (RANK_OPTIONAL, _) => code::optional_as_number(b, value),
         (_, RANK_OPTIONAL) => code::optional_of_number(b, value),
         (RANK_INT32, _) => code::widen(b, value),
         _ => code::narrow(b, value),
@@ -266,7 +266,7 @@ impl Homes for Registers<'_> {
                 Some(Type::DIRECT_OBJECT_FAMILY)
             }
             Val::Union(_, true) if self.loose => Some(Type::NULLABLE_DIRECT_OBJECT),
-            Val::Text(_) | Val::Concat(_) => {
+            Val::Text(_) | Val::Concat(_) | Val::Str => {
                 Some(Type::language(quench_runtime::ValueType::String))
             }
             _ => None,

@@ -346,6 +346,15 @@ impl Val {
         Self::Real(low, high, negative_zero, false)
     }
 
+    /// The kind a word that crosses a function or a field holds a value of this kind as: a concatenation as the string
+    /// value it makes (`Emitter::conform`), whose pieces are captures of one function's frame; any other kind as itself.
+    pub(super) fn as_word(&self) -> Val {
+        match self {
+            Self::Concat(_) => Self::Str,
+            kind => kind.clone(),
+        }
+    }
+
     /// Whether it is a Number or `undefined` (an `Optional` or a `NumberOptional`, which a growing array's holes join):
     /// what an element of an array may hold, numeric as `rank` reads it.
     pub(super) fn numeric_or_undefined(&self) -> bool {
@@ -1372,7 +1381,7 @@ fn enter(
         .map(|at| {
             let (param, argument) = (
                 known.params.get(at).unwrap_or(&Val::Unset),
-                arguments.get(at).unwrap_or(&Val::Undefined),
+                &arguments.get(at).map_or(Val::Undefined, Val::as_word),
             );
             if exact { param.hull(argument) } else { param.join(argument) }
         })
