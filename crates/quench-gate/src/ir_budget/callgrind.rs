@@ -5,9 +5,9 @@ use super::*;
 
 /// One callgrind dump: its total, and the self instructions of each function in it.
 #[derive(Default)]
-pub(super) struct Dump {
+pub(crate) struct Dump {
     pub(super) total: u64,
-    functions: BTreeMap<String, u64>,
+    pub(crate) functions: BTreeMap<String, u64>,
     /// Entries into lane handlers (callgrind counts a handler's tail jump to the next as a call):
     /// the records the interpreter dispatched.
     pub(super) entries: u64,
@@ -64,7 +64,7 @@ fn path_segments(full: &str) -> Vec<&str> {
 
 /// Every callgrind dump in `directory`, in dump order. Callgrind compresses a name to `(id)`
 /// after its first use, across the dumps of one run, so the dumps are read in order.
-pub(super) fn dumps(directory: &Path) -> Result<Vec<Dump>, String> {
+pub(crate) fn dumps(directory: &Path) -> Result<Vec<Dump>, String> {
     let mut numbered = Vec::new();
     for entry in
         fs::read_dir(directory).map_err(|error| format!("{}: {error}", directory.display()))?

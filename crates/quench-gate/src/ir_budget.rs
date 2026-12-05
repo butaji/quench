@@ -62,7 +62,7 @@ use modes::*;
 use report::*;
 use tier_faults::tiers;
 
-mod callgrind;
+pub(crate) mod callgrind;
 mod debt;
 mod judge;
 mod measure;

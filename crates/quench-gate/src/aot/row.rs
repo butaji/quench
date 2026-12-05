@@ -17,6 +17,19 @@ use crate::{
 
 /// Each timed binary runs this many times; the fastest run is its time.
 const REPEATS: usize = 3;
+/// A binary and the arguments it runs with.
+pub struct Run {
+    pub binary: PathBuf,
+    pub arguments: Vec<String>,
+}
+/// A measured analogue: its wall-clock ratio, the directory its binaries live in, and the two runs
+/// the ratio timed.
+pub struct Measured {
+    pub ratio: f64,
+    pub directory: PathBuf,
+    pub c: Run,
+    pub aot: Run,
+}
 const COMPILE_OPTION: &str = "--build-aot";
 const ENGINE_FALLBACK_OPTION: &str = "--engine-fallback";
 const OUTPUT_OPTION: &str = "-o";
@@ -153,6 +166,18 @@ fn best(config: &Config, program: &Path, arguments: &[String]) -> Result<Duratio
     fastest.ok_or_else(|| "no timed run".to_owned())
 }
 
+/// The AOT binary's run must print what the interpreter printed and exit as it did.
+fn agree(config: &Config, aot: &Path, expected: &Finished) -> Result<(), String> {
+    let actual = process::run(&mut config.command(aot))?;
+    if actual.stdout != expected.stdout || actual.code != expected.code {
+        return Err(format!(
+            "the AOT binary printed {:?} and exited {:?}; the interpreter printed {:?} and exited {:?}",
+            actual.stdout, actual.code, expected.stdout, expected.code
+        ));
+    }
+    Ok(())
+}
+
 /// Measures `analogue`: the AOT binary's wall-clock time over C's, once its output matches the
 /// interpreter's. `host` is the interpreter, `compiler` the AOT-enabled `quench-node`.
 pub fn measure(
@@ -160,7 +185,7 @@ pub fn measure(
     analogue: &Analogue,
     host: &Path,
     compiler: &Path,
-) -> Result<f64, String> {
+) -> Result<Measured, String> {
     let directory = scratch(config, &analogue.row);
     fresh(&directory)?;
     let script = directory.join(PROGRAM_NAME);
@@ -172,18 +197,24 @@ pub fn measure(
         config.command(host).arg(INTERPRETER).arg(&script),
         "the interpreter",
     )?;
-    let actual = process::run(&mut config.command(&aot))?;
-    if actual.stdout != expected.stdout || actual.code != expected.code {
-        return Err(format!(
-            "the AOT binary printed {:?} and exited {:?}; the interpreter printed {:?} and exited {:?}",
-            actual.stdout, actual.code, expected.stdout, expected.code
-        ));
-    }
-    let c_arguments = [
-        analogue.iterations.to_string(),
-        config.jetstream.display().to_string(),
-    ];
-    let c_time = best(config, &c, &c_arguments)?;
-    let aot_time = best(config, &aot, &[])?;
-    Ok(aot_time.as_secs_f64() / c_time.as_secs_f64())
+    agree(config, &aot, &expected)?;
+    let c = Run {
+        binary: c,
+        arguments: vec![
+            analogue.iterations.to_string(),
+            config.jetstream.display().to_string(),
+        ],
+    };
+    let aot = Run {
+        binary: aot,
+        arguments: Vec::new(),
+    };
+    let c_time = best(config, &c.binary, &c.arguments)?;
+    let aot_time = best(config, &aot.binary, &aot.arguments)?;
+    Ok(Measured {
+        ratio: aot_time.as_secs_f64() / c_time.as_secs_f64(),
+        directory,
+        c,
+        aot,
+    })
 }

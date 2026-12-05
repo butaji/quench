@@ -25,7 +25,6 @@ use crate::{build::NODE, config::Config, cparity, process, step::Verdict, tiers:
 /// The violations, one `program higher>lower` per line, sorted.
 pub const LIST: &str = "crates/quench-tier-corpus/tier_order.txt";
 const EXTRA_CORPUS: &str = "QUENCH_TIER_ORDER_CORPUS";
-const VALGRIND: &str = "valgrind";
 /// The JIT tiers patch the code they emit (call links, stubs): valgrind must see each write, or it runs
 /// a stale translation and the program crashes partway with a total that counts only that part.
 const CALLGRIND: [&str; 4] = [
@@ -87,7 +86,7 @@ fn instructions(
     flag: Option<&str>,
     program: &Path,
 ) -> Result<u64, String> {
-    let mut command = config.command(VALGRIND);
+    let mut command = config.command(process::VALGRIND);
     command
         .args(CALLGRIND)
         .arg(host)

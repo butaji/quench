@@ -10,7 +10,6 @@ use std::{collections::BTreeMap, fs, path::Path};
 use crate::{build::NODE, config::Config, cparity, process, step::Verdict, tiers::INTERPRETER};
 
 const RATCHET: &str = "crates/quench-tier-corpus/no_jit_ir.txt";
-const VALGRIND: &str = "valgrind";
 const CALLGRIND: [&str; 2] = ["--tool=callgrind", "--callgrind-out-file=/dev/null"];
 /// The line callgrind ends its report with, before the total.
 const COLLECTED: &str = "Collected : ";
@@ -25,7 +24,7 @@ const SAME_COUNT_DIVISOR: u64 = 333;
 
 /// The total Ir of `kernel` run by the interpreter.
 fn instructions(config: &Config, host: &Path, kernel: &Path) -> Result<u64, String> {
-    let mut command = config.command(VALGRIND);
+    let mut command = config.command(process::VALGRIND);
     command
         .args(CALLGRIND)
         .arg(host)
