@@ -20,9 +20,7 @@ pub(super) const SPARSE_ENTRY_SLOTS: usize = size_of::<(usize, Value)>() / size_
 pub(super) fn dense_storage_fits(present: usize, length: usize) -> bool {
     present.saturating_mul(SPARSE_ENTRY_SLOTS) >= length
 }
-#[quench_macros::test_visible]
-pub(crate) use pacing::PromotionAge;
-pub use pacing::{MemoryPolicy, memory_mix_has};
+
 /// The prototypes `Heap::mark_prototype` remembers: an ordinary object's and an array's,
 /// whose allocations alternate (array literals and objects in one request handler), so one
 /// remembered prototype would look the other up on nearly every allocation.

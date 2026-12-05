@@ -15,88 +15,10 @@ impl Vm {
             let property = self.detail_string(key);
             return Err(self.nullish_assignment_error(p, object, &property));
         }
-        if let Some(index) = self.array_index_key(key) {
-            let index = index as usize;
-            if self.store_plain_element(object, index, value) {
-                return Ok(());
-            }
-            // A typed array's integer-indexed [[Set]] is TypedArraySetElement: its indices
-            // carry no descriptors, accessors or integrity state for the checks below.
-            if self.typed_array_set(p, object, index, value)? {
-                return Ok(());
-            }
-            if let Some((atom, attributes)) = self.array_descriptor_entry(object, index)
-                && attributes.accessor
-            {
-                if strict && attributes.setter.is_none() {
-                    return Err(self.type_error(p, "array index has no setter".into()));
-                }
-                return self.set_property_with_program(p, object, atom, value);
-            }
-            // An index the array does not hold is OrdinarySet's to answer whenever a prototype
-            // claims it.
-            if self.heap.array(object).is_some()
-                && !self.has_own_array_index(object, index)
-                && !self.inherited_index_unclaimed(object, index)
-            {
-                let atom = self.index_key_atom(index);
-                return self.set_property_with_program_mode(p, object, atom, value, strict);
-            }
-            if self
-                .array_descriptor(object, index)
-                .is_some_and(|attributes| !attributes.writable)
-            {
-                return if strict {
-                    Err(self.type_error(p, "array index is not writable".into()))
-                } else {
-                    Ok(())
-                };
-            }
-            if let Some(array_object) = self.heap.array(object) {
-                let elements = array_object.elements();
-                let existing = index < elements.len()
-                    && elements.get(index).is_some_and(|value| !value.is_deleted())
-                    || self
-                        .heap
-                        .sparse_get(object, index)
-                        .is_some_and(|value| !value.is_deleted());
-                let integrity = self.object_data(object);
-                if integrity.is_some_and(Object::is_frozen)
-                    || integrity.is_some_and(|object| !object.is_extensible()) && !existing
-                {
-                    let atom = self.index_key_atom(index);
-                    return self.set_property_with_program_mode(p, object, atom, value, strict);
-                }
-                // An array cannot gain an index at or past a non-writable length
-                // (ArrayDefineOwnProperty step 3.f), so the store fails.
-                if !existing
-                    && self
-                        .own_array_length(object)
-                        .is_some_and(|length| index >= length)
-                    && self
-                        .property_attributes(object, PropertyKey::string(self.length_atom))
-                        .is_some_and(|attributes| !attributes.writable)
-                {
-                    return if strict {
-                        Err(self.type_error(p, "array length is not writable".into()))
-                    } else {
-                        Ok(())
-                    };
-                }
-            }
-            if self.heap.array(object).is_some()
-                && !self.has_own_array_index(object, index)
-                && self.set_array_element(object, index, value)
-            {
-                return Ok(());
-            }
-            let replaces = self.heap.array_elements(object).is_some_and(|elements| {
-                elements.get(index).is_some_and(|value| !value.is_deleted())
-            });
-            if replaces {
-                self.replace_dense_element(object, index, value);
-                return Ok(());
-            }
+        if let Some(index) = self.array_index_key(key)
+            && self.set_array_index(p, object, index as usize, value, strict)?
+        {
+            return Ok(());
         }
         // A symbol or an existing non-index name that the plain chain walk decides, as the
         // lane stores it: no guest code runs and nothing fails before the slow path would.
@@ -106,6 +28,160 @@ impl Vm {
             return Ok(());
         }
         self.set_index_slow(p, object, key, value, strict)
+    }
+
+    /// The store at array index `index`: `Ok(true)` once settled, `Ok(false)` where no element,
+    /// descriptor or refusal decides it and the key falls to `set_index_slow`.
+    fn set_array_index(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        index: usize,
+        value: Value,
+        strict: bool,
+    ) -> Result<bool, JsError> {
+        if self.store_plain_element(object, index, value) {
+            return Ok(true);
+        }
+        // A typed array's integer-indexed [[Set]] is TypedArraySetElement: its indices
+        // carry no descriptors, accessors or integrity state for the checks below.
+        if self.typed_array_set(p, object, index, value)? {
+            return Ok(true);
+        }
+        if self.set_described_index(p, object, index, value, strict)?
+            || self.settle_refused_array_store(p, object, index, value, strict)?
+        {
+            return Ok(true);
+        }
+        Ok(self.store_plain_array_element(object, index, value))
+    }
+
+    /// The store at `index` that an own accessor, a claiming prototype or a non-writable element
+    /// decides. `Ok(false)` when the element's own descriptors say nothing about it.
+    fn set_described_index(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        index: usize,
+        value: Value,
+        strict: bool,
+    ) -> Result<bool, JsError> {
+        if let Some((atom, attributes)) = self.array_descriptor_entry(object, index)
+            && attributes.accessor
+        {
+            if strict && attributes.setter.is_none() {
+                return Err(self.type_error(p, "array index has no setter".into()));
+            }
+            return self
+                .set_property_with_program(p, object, atom, value)
+                .map(|()| true);
+        }
+        // An index the array does not hold is OrdinarySet's to answer whenever a prototype
+        // claims it.
+        if self.is_unclaimed_array_index(object, index) {
+            let atom = self.index_key_atom(index);
+            return self
+                .set_property_with_program_mode(p, object, atom, value, strict)
+                .map(|()| true);
+        }
+        if self
+            .array_descriptor(object, index)
+            .is_some_and(|attributes| !attributes.writable)
+        {
+            return if strict {
+                Err(self.type_error(p, "array index is not writable".into()))
+            } else {
+                Ok(true)
+            };
+        }
+        Ok(false)
+    }
+
+    /// A plain array that holds no own element at `index` and that no prototype claims: the store
+    /// is OrdinarySet's to answer.
+    fn is_unclaimed_array_index(&self, object: Value, index: usize) -> bool {
+        self.heap.array(object).is_some()
+            && !self.has_own_array_index(object, index)
+            && !self.inherited_index_unclaimed(object, index)
+    }
+
+    /// The refusals of a store at `index` by a frozen or non-extensible array, and by a
+    /// non-writable length. `Ok(false)` leaves the store to the element write.
+    fn settle_refused_array_store(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        index: usize,
+        value: Value,
+        strict: bool,
+    ) -> Result<bool, JsError> {
+        let Some(array_object) = self.heap.array(object) else {
+            return Ok(false);
+        };
+        let existing = self.element_present(object, array_object.elements(), index);
+        if self.integrity_refuses_store(object, existing) {
+            let atom = self.index_key_atom(index);
+            return self
+                .set_property_with_program_mode(p, object, atom, value, strict)
+                .map(|()| true);
+        }
+        // An array cannot gain an index at or past a non-writable length
+        // (ArrayDefineOwnProperty step 3.f), so the store fails.
+        if !existing
+            && self
+                .own_array_length(object)
+                .is_some_and(|length| index >= length)
+            && self
+                .property_attributes(object, PropertyKey::string(self.length_atom))
+                .is_some_and(|attributes| !attributes.writable)
+        {
+            return if strict {
+                Err(self.type_error(p, "array length is not writable".into()))
+            } else {
+                Ok(true)
+            };
+        }
+        Ok(false)
+    }
+
+    /// The element store of an array past its refusals: a new own index that no prototype
+    /// claims, or the replacement of a present dense element.
+    fn store_plain_array_element(&mut self, object: Value, index: usize, value: Value) -> bool {
+        if self.heap.array(object).is_some()
+            && !self.has_own_array_index(object, index)
+            && self.set_array_element(object, index, value)
+        {
+            return true;
+        }
+        let replaces = self.heap.array_elements(object).is_some_and(|elements| {
+            elements.get(index).is_some_and(|value| !value.is_deleted())
+        });
+        if replaces {
+            self.replace_dense_element(object, index, value);
+            return true;
+        }
+        false
+    }
+
+    /// Whether `object` holds an element at `index`: a present dense one, or a sparse entry.
+    fn element_present(
+        &self,
+        object: Value,
+        elements: &crate::heap::ArrayElements,
+        index: usize,
+    ) -> bool {
+        index < elements.len() && elements.get(index).is_some_and(|value| !value.is_deleted())
+            || self
+                .heap
+                .sparse_get(object, index)
+                .is_some_and(|value| !value.is_deleted())
+    }
+
+    /// Whether a frozen array, or a non-extensible one that lacks the index, refuses a store.
+    fn integrity_refuses_store(&self, object: Value, existing: bool) -> bool {
+        let integrity = self.object_data(object);
+        integrity.is_some_and(Object::is_frozen)
+            || integrity.is_some_and(|object| !object.is_extensible()) && !existing
     }
 
     #[inline(never)]
@@ -123,66 +199,100 @@ impl Vm {
             self.to_property_key(p, key)?
         };
         if self.heap.is_symbol(key) {
-            let succeeded =
-                self.set_symbol_property_with_receiver(p, object, key, value, object)?;
-            return if succeeded || !strict {
-                Ok(())
-            } else {
-                Err(self.type_error(p, "cannot assign symbol property".into()))
-            };
+            return self.set_symbol_key(p, object, key, value, strict);
         }
+        self.set_string_key(p, object, key, value, strict)
+    }
+
+    fn set_symbol_key(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        key: Value,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
+        let succeeded = self.set_symbol_property_with_receiver(p, object, key, value, object)?;
+        return if succeeded || !strict {
+            Ok(())
+        } else {
+            Err(self.type_error(p, "cannot assign symbol property".into()))
+        };
+    }
+
+    /// The [[Set]] of a string key of `set_index_slow`: an array index named by the key first,
+    /// then the named property.
+    fn set_string_key(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        key_value: Value,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
+        let key = self.coerce_js_string(p, key_value)?;
         if self.heap.array(object).is_some() && self.prototype_chain_contains_proxy(object) {
-            let key = self.coerce_js_string(p, key)?;
             let atom = self.intern_js_atom(&key);
             return self.set_property_with_program(p, object, atom, value);
         }
-
-        let key_value = key;
-        let key = self.coerce_js_string(p, key)?;
         if let Some(index) = super::super::object_static::array_index(key.host_string())
             && self.heap.array(object).is_some()
-            && !self.has_own_array_index(object, index as usize)
-            && !self.inherited_index_unclaimed(object, index as usize)
+            && self.set_array_index_string_key(p, object, index as usize, &key, value, strict)?
         {
-            let atom = self.intern_js_atom(&key);
-            return self.set_property_with_program_mode(p, object, atom, value, strict);
-        }
-        if let Some(index) = super::super::object_static::array_index(key.host_string())
-            && self.heap.array(object).is_some()
-        {
-            if self
-                .array_descriptor(object, index as usize)
-                .is_some_and(|attributes| attributes.accessor)
-            {
-                if strict
-                    && self
-                        .array_descriptor(object, index as usize)
-                        .is_some_and(|attributes| attributes.setter.is_none())
-                {
-                    return Err(self.type_error(p, "array index has no setter".into()));
-                }
-                let atom = self.intern_js_atom(&key);
-                return self.set_property_with_program(p, object, atom, value);
-            }
-            if self
-                .array_descriptor(object, index as usize)
-                .is_some_and(|attributes| !attributes.writable)
-            {
-                return if strict {
-                    Err(self.type_error(p, "array index is not writable".into()))
-                } else {
-                    Ok(())
-                };
-            }
-            if self.set_array_element(object, index as usize, value) {
-                return Ok(());
-            }
+            return Ok(());
         }
         let atom = match self.string_key_atom(key_value) {
             Some(atom) => atom,
             None => self.intern_js_atom(&key),
         };
         self.set_property_with_program_mode(p, object, atom, value, strict)
+    }
+
+    /// The store of an array index named by a string key: an unclaimed index goes to
+    /// OrdinarySet, an accessor to its setter, a non-writable element is refused, and the
+    /// element store settles the rest. `Ok(false)` leaves the key to the named-property store.
+    fn set_array_index_string_key(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        index: usize,
+        key: &JsString,
+        value: Value,
+        strict: bool,
+    ) -> Result<bool, JsError> {
+        if self.is_unclaimed_array_index(object, index) {
+            let atom = self.intern_js_atom(key);
+            return self
+                .set_property_with_program_mode(p, object, atom, value, strict)
+                .map(|()| true);
+        }
+        if self
+            .array_descriptor(object, index)
+            .is_some_and(|attributes| attributes.accessor)
+        {
+            if strict
+                && self
+                    .array_descriptor(object, index)
+                    .is_some_and(|attributes| attributes.setter.is_none())
+            {
+                return Err(self.type_error(p, "array index has no setter".into()));
+            }
+            let atom = self.intern_js_atom(key);
+            return self
+                .set_property_with_program(p, object, atom, value)
+                .map(|()| true);
+        }
+        if self
+            .array_descriptor(object, index)
+            .is_some_and(|attributes| !attributes.writable)
+        {
+            return if strict {
+                Err(self.type_error(p, "array index is not writable".into()))
+            } else {
+                Ok(true)
+            };
+        }
+        Ok(self.set_array_element(object, index, value))
     }
 
     /// The stores of index `index` needing no [[Set]] step past a plain array's own elements:
@@ -259,8 +369,7 @@ impl Vm {
         let Some(array_object) = self.heap.array(object) else {
             return false;
         };
-        let elements = array_object.elements();
-        let dense_len = elements.len();
+        let dense_len = array_object.elements().len();
         if index < dense_len {
             let Some(array_object) = self.heap.array_store_mut(object, value) else {
                 unreachable!()
@@ -273,6 +382,14 @@ impl Vm {
             self.sync_mapped_argument(object, index, value);
             return true;
         }
+        self.store_past_dense_length(object, index, value, dense_len);
+        self.sync_mapped_argument(object, index, value);
+        true
+    }
+
+    /// The store at `index` at or past the dense length: a sparse entry where the array keeps
+    /// its indices sparse, otherwise the dense backing grows to hold it.
+    fn store_past_dense_length(&mut self, object: Value, index: usize, value: Value, dense_len: usize) {
         let sparse = self.array_index_uses_sparse_storage(object, index, dense_len);
         if sparse {
             self.heap.sparse_set(object, index, value);
@@ -287,8 +404,6 @@ impl Vm {
                 elements.set(index, value);
             });
         }
-        self.sync_mapped_argument(object, index, value);
-        true
     }
 
     pub(in crate::vm) fn check_array_element_write(
@@ -299,17 +414,8 @@ impl Vm {
         let Some(array_object) = self.heap.array(object) else {
             return Err(JsError("array receiver is not array".into()));
         };
-        let elements = array_object.elements();
-        let existing = index < elements.len()
-            && elements.get(index).is_some_and(|value| !value.is_deleted())
-            || self
-                .heap
-                .sparse_get(object, index)
-                .is_some_and(|value| !value.is_deleted());
-        let integrity = self.object_data(object);
-        if integrity.is_some_and(Object::is_frozen)
-            || integrity.is_some_and(|object| !object.is_extensible()) && !existing
-        {
+        let existing = self.element_present(object, array_object.elements(), index);
+        if self.integrity_refuses_store(object, existing) {
             return Err(JsError("cannot write sealed or frozen array".into()));
         }
         Ok(())

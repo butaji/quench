@@ -1847,7 +1847,7 @@ impl<'a> Compiler<'a> {
         context: replay::PlainFunctionContext,
     ) -> u32 {
         let (saved_names, nesting) = self.reparse_nesting();
-        let reparsed = lazy_bodies::reparse(
+        let Some(mut reparsed) = (match lazy_bodies::reparse(
             allocator,
             text,
             offset,
@@ -1855,8 +1855,7 @@ impl<'a> Compiler<'a> {
             self.source_type,
             nesting,
             saved_names,
-        );
-        let Some(mut reparsed) = (match reparsed {
+        ) {
             Ok(reparsed)
                 if reparsed
                     .function()

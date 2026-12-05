@@ -265,8 +265,7 @@ impl Vm {
         )
     }
 
-    /// Moves a static module's record toward evaluation according to its state. `false` when the
-    /// state already settles the evaluation: it is complete, deferred, or still waiting.
+    /// Moves a static module's record toward evaluation; `false` when its state already settles it.
     fn static_module_begins_evaluation(
         &mut self,
         p: &ResidualProgram,
@@ -289,9 +288,7 @@ impl Vm {
                     .begin_evaluation();
             }
             Some(ModuleOutcome::Pending(ModulePhase::WaitingForDependencies)) => {
-                if !self.resume_waiting_static_module(p, module, cache_key)? {
-                    return Ok(false);
-                }
+                return self.resume_waiting_static_module(p, module, cache_key);
             }
             Some(ModuleOutcome::Evaluated(_) | ModuleOutcome::Pending(_)) => return Ok(false),
             Some(ModuleOutcome::Deferred(namespace)) => {
@@ -450,4 +447,41 @@ impl Vm {
         };
         Err(JsError::thrown(reason, "module evaluation threw".into()))
     }
+}
+
+/// The loader's memoized view, derived from a compiler result the VM admitted.
+fn admitted_static_module_analysis(
+    program: &ResidualProgram,
+) -> crate::compile::StaticModuleAnalysis {
+    crate::compile::StaticModuleAnalysis {
+        early_error: None,
+        plan: Some(crate::compile::StaticModulePlan {
+            link_plan: program.module_link_plan.clone(),
+            requests: program.module_requests.clone(),
+            has_top_level_await: program.function(0).is_async,
+        }),
+    }
+}
+
+/// A static module analysis the host's compile cache keeps under `parts`; a miss runs
+/// `analyze` and keeps its result there.
+fn host_compiled_static_module_analysis(
+    host: &mut dyn crate::Host,
+    name: &str,
+    parts: &[&str],
+    analyze: &dyn Fn() -> crate::compile::StaticModuleAnalysis,
+) -> crate::compile::StaticModuleAnalysis {
+    if let Some(analysis) = host
+        .kept_compiled_program(name, parts)
+        .and_then(|bytes| crate::bytecode::decode_static_module_analysis((*bytes).as_ref()).ok())
+    {
+        return analysis;
+    }
+    let analysis = analyze();
+    host.keep_compiled_program(
+        name,
+        parts,
+        &crate::bytecode::encode_static_module_analysis(&analysis),
+    );
+    analysis
 }
