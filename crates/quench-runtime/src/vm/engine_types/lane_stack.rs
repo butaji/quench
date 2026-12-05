@@ -154,9 +154,6 @@ pub struct LaneStack {
     pub generation_key: (u64, Value),
     /// The boundary below a deferred native's callback while it runs (`NativeBoundary`).
     pub native_boundary: Option<NativeBoundary>,
-    /// The frame the innermost activation a body's call runs in the lane became, once a
-    /// materialization made it one (`body_calls::finish`): its return leaves the lane.
-    pub body_boundary: Option<usize>,
     /// The frames the boundary's caller activations became, once a materialization made them.
     pub boundary_frames: Option<usize>,
     /// The exported Wasm function a JavaScript call last entered (`Vm::wasm_export_frame_call`),
@@ -245,7 +242,6 @@ impl Default for LaneStack {
             refused: 0,
             generation_key: (0, Value::UNDEFINED),
             native_boundary: None,
-            body_boundary: None,
             boundary_frames: None,
             wasm_export: None,
             last_window_plan: [None; SHARED_PLANS],
