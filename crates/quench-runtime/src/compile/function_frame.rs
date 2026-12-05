@@ -269,7 +269,9 @@ impl<'a> Compiler<'a> {
             &plan.promoted.promoted_local_slots,
             &plan.promoted.clobbered_local_slots,
         );
-        function.code.reserve(code_capacity_hint(options.source_span));
+        function
+            .code
+            .reserve(code_capacity_hint(options.source_span));
         if let Some((name, binding)) = layout.name_binding {
             function.push_function_name_binding(name, binding);
         }
@@ -419,10 +421,12 @@ impl FunctionCompiler<'_, '_> {
             (captures_locals && self.owner.arrows_reach_arguments(self.function_id, *slot))
                 || self.dynamic_eval
                 || self.code.iter().any(|instruction| {
-                    reads_binding(instruction.op()) && instruction.local_slot() == usize::from(*slot)
+                    reads_binding(instruction.op())
+                        && instruction.local_slot() == usize::from(*slot)
                 })
                 || self.wide.iter().any(|instruction| {
-                    reads_binding(instruction.op()) && instruction.local_slot() == usize::from(*slot)
+                    reads_binding(instruction.op())
+                        && instruction.local_slot() == usize::from(*slot)
                 })
         })
     }

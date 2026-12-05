@@ -1321,6 +1321,7 @@ impl<'a> Compiler<'a> {
         early::annex_b_lexical_collisions(body, &self.eval_annex_b_collisions)
     }
 
+    #[rustfmt::skip]
     fn new(
         source: &'a str,
         text: &'a str,
@@ -1330,68 +1331,28 @@ impl<'a> Compiler<'a> {
     ) -> Self {
         let atoms = CompilerAtoms::new(atom_prefix, source.len() / SOURCE_BYTES_PER_ATOM_HINT);
         Self {
-            source,
-            text,
-            source_comments: Vec::new(),
-            declared_types: crate::bytecode::DeclaredTypes::default(),
-            type_names: None,
-            checked_parameters: typescript::checked_parameters(text),
-            mode,
-            root_strict: false,
-            module_goal: false,
-            capture_script_completion: false,
-            eval_context: None,
-            provided_text: None,
-            eval_annex_b_collisions: early::AnnexBCollisions::default(),
-            root_lexical_atoms: std::borrow::Cow::Borrowed(&[]),
-            atoms,
-            capture_markers: FxHashMap::default(),
-            private_name_references: 0,
-            private_name_ids,
-            prototype_unobservable: FxHashSet::default(),
-            lazy_bodies: FxHashSet::default(),
-            lazy_compiled: Vec::new(),
-            checked_bodies: Vec::new(),
-            lazy_arenas: Vec::new(),
-            streamed: FxHashSet::default(),
-            stream_candidates: FxHashSet::default(),
-            body_stream: None,
-            stream_run: None,
+            source, text, mode, atoms, private_name_ids,
+            source_comments: Vec::new(), declared_types: crate::bytecode::DeclaredTypes::default(), type_names: None,
+            checked_parameters: typescript::checked_parameters(text), root_strict: false, module_goal: false,
+            capture_script_completion: false, eval_context: None, provided_text: None,
+            eval_annex_b_collisions: early::AnnexBCollisions::default(), root_lexical_atoms: std::borrow::Cow::Borrowed(&[]),
+            capture_markers: FxHashMap::default(), private_name_references: 0,
+            prototype_unobservable: FxHashSet::default(), lazy_bodies: FxHashSet::default(), lazy_compiled: Vec::new(),
+            checked_bodies: Vec::new(), lazy_arenas: Vec::new(), streamed: FxHashSet::default(),
+            stream_candidates: FxHashSet::default(), body_stream: None, stream_run: None,
             #[cfg(feature = "verify-replay")]
             free_names: FxHashMap::default(),
-            private_name_labels: FxHashMap::default(),
-            private_name_overrides: FxHashMap::default(),
-            constants: SiteTable::default(),
-            constant_index: replay::ConstantIndex::default(),
-            functions: replay::FunctionTable::default(),
-            deferred_rewrite_code: 0,
-            kept_rewrites: Vec::new(),
-            errors: vec![],
-            cache_sites: 0,
-            name_shared_sites: NameSharedSites::default(),
-            template_sites: 0,
-            method_sites: SiteTable::default(),
-            field_sites: SiteTable::default(),
-            object_sites: SiteTable::default(),
-            regexp_literal_sites: SiteTable::default(),
-            literal_templates: SiteTable::default(),
-            data_literal: None,
-            superinstructions: SiteTable::default(),
-            deferred_name_bindings: FxHashMap::default(),
-            captured_name_scopes: FxHashMap::default(),
-            function_exits: Default::default(),
-            function_facts: Default::default(),
-            dynamic_binding_scopes: 0,
-            early_replays: FxHashMap::default(),
-            invoked_functions: FxHashSet::default(),
-            scratch: CompileScratch::default(),
-            replay_calls: FxHashMap::default(),
-            replay_target: None,
-            source_type: oxc_span::SourceType::default(),
-            replay_program: None,
-            replayable_source: false,
-            first_call: first_call::Stubs::default(),
-            load_encoding: None,
+            private_name_labels: FxHashMap::default(), private_name_overrides: FxHashMap::default(),
+            constants: SiteTable::default(), constant_index: replay::ConstantIndex::default(), functions: replay::FunctionTable::default(),
+            deferred_rewrite_code: 0, kept_rewrites: Vec::new(), errors: vec![],
+            cache_sites: 0, name_shared_sites: NameSharedSites::default(), template_sites: 0,
+            method_sites: SiteTable::default(), field_sites: SiteTable::default(), object_sites: SiteTable::default(),
+            regexp_literal_sites: SiteTable::default(), literal_templates: SiteTable::default(), data_literal: None,
+            superinstructions: SiteTable::default(), deferred_name_bindings: FxHashMap::default(), captured_name_scopes: FxHashMap::default(),
+            function_exits: Default::default(), function_facts: Default::default(), dynamic_binding_scopes: 0,
+            early_replays: FxHashMap::default(), invoked_functions: FxHashSet::default(), scratch: CompileScratch::default(),
+            replay_calls: FxHashMap::default(), replay_target: None, source_type: oxc_span::SourceType::default(),
+            replay_program: None, replayable_source: false, first_call: first_call::Stubs::default(), load_encoding: None,
         }
     }
 
@@ -2891,12 +2852,15 @@ impl<'a> Compiler<'a> {
             return id;
         }
         let id = self.functions.reserve();
-        let unseen = (parent.is_none(), streamed.is_some(), expression_body.is_some());
+        let unseen = (
+            parent.is_none(),
+            streamed.is_some(),
+            expression_body.is_some(),
+        );
         let mut layout = self.scope_layout(id, parent, &options, params, body, unseen);
         let mut plan = self.register_plan(parent, &options, &layout, body, expression_body);
         let mut function = self.open_function(id, parent, scopes, &options, &mut layout, &plan);
-        let parameter_end_pc =
-            function.emit_prologue(&options, &layout, &plan, parent, body);
+        let parameter_end_pc = function.emit_prologue(&options, &layout, &plan, parent, body);
         function.emit_body(&options, &layout, body, expression_body, streamed);
         let record = function.into_record(
             name,
