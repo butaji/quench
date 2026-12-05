@@ -1227,6 +1227,7 @@ fn analyze_bodies(
     super::stdin_lines::link(program, entry, &mut facts);
     let mut reach = Reach::default();
     let mut reuse = super::reuse::Reuse::default();
+    let mut declines = super::declines::Declines::new(bodies.count());
     for round in 0..MOST_ROUNDS {
         reach.observe(round, functions.iter().flatten().count());
         reuse.observe(&facts, LATE_WIDENING.with(std::cell::Cell::get));
@@ -1239,7 +1240,7 @@ fn analyze_bodies(
             out.facts.parents[copy] = facts.parents[origin];
         }
         let prior = functions.clone();
-        solve_round((program, &bodies), &mut functions, &facts, &mut out, &mut reuse)?;
+        solve_round((program, &bodies), &mut functions, &facts, &mut out, (&mut reuse, &mut declines));
         let calls = std::mem::take(&mut out.calls);
         enter_calls((program, &bodies, entry, &out.facts), &mut functions, calls, (splits, round < EXACT_ARGUMENT_ROUNDS), &mut reuse)?;
         let mut changed = functions != prior;
@@ -1252,6 +1253,7 @@ fn analyze_bodies(
             continue;
         }
         if !changed {
+            declines.verdict()?;
             super::stdin_lines::confined(program, &bodies, &functions, &facts)?;
             super::regions::mark_regions(&bodies, &mut functions, &facts);
             let tagged = super::union::tagged(&functions, &facts);
@@ -1266,6 +1268,7 @@ fn analyze_bodies(
             });
         }
     }
+    declines.verdict()?;
     Err("the kinds did not settle".into())
 }
 
@@ -1301,16 +1304,17 @@ fn enter_calls(
 }
 
 /// Solves each reached function once, in order, over the round's `facts`: a function none of whose inputs changed
-/// since its last solve takes that solve's kinds and calls (`reuse::Reuse`).
+/// since its last solve takes that solve's kinds and calls (`reuse::Reuse`). A function that declines is noted in
+/// `declines` and keeps its kinds, so the others solve on and one pass names every decline.
 fn solve_round(
     (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
     functions: &mut [Option<FunctionKinds>],
     facts: &super::heap::Facts,
     out: &mut Out,
-    reuse: &mut super::reuse::Reuse,
-) -> Result<(), String> {
+    (reuse, declines): (&mut super::reuse::Reuse, &mut super::declines::Declines),
+) {
     for index in 0..functions.len() {
-        let Some(current) = functions[index].as_ref() else {
+        let Some(current) = functions[index].as_ref().filter(|_| !declines.declined(index)) else {
             continue;
         };
         if let Some(calls) = reuse.hit(index, current) {
@@ -1318,7 +1322,15 @@ fn solve_round(
             continue;
         }
         let first = out.calls.len();
-        let mut solved = solve((program, bodies), index, current, functions, facts, out)?;
+        let mut solved = match solve((program, bodies), index, current, functions, facts, out) {
+            Ok(solved) => solved,
+            // The calls it made before the decline stay: their callees are solved too, so a decline
+            // in a caller hides none in its callees.
+            Err(reason) => {
+                declines.note(index, reason);
+                continue;
+            }
+        };
         // A late round widens what a function answers against its last answer, as it widens its joins: a recursion
         // whose result grows a step a round (`1 + f(tail)`) would otherwise never settle.
         if LATE_WIDENING.with(std::cell::Cell::get) {
@@ -1333,7 +1345,6 @@ fn solve_round(
         }
         functions[index] = Some(solved);
     }
-    Ok(())
 }
 
 impl Reach {

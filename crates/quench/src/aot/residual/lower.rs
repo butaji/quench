@@ -301,11 +301,21 @@ fn define_functions(
         provenance += emitted;
         let name = match index == module.analysis.entry {
             true => "main".to_owned(),
-            false => format!("quench_residual_function_{index}"),
+            false => symbol(module, index),
         };
         defined[at] = Some(NativeFunction::Definition { name, function });
     }
     Ok((defined.into_iter().flatten().collect(), provenance))
+}
+
+/// The symbol of body `index`: its index, which keeps it unique, then the JavaScript name of the function it
+/// specializes, so a profile of the image (callgrind, perf) reads per source function beside its C twin.
+fn symbol(module: &Module<'_>, index: u32) -> String {
+    let function = module.program.function(module.analysis.bodies.origin(index));
+    let named = function.name.or(function.inferred_name);
+    let source = named.and_then(|atom| module.program.atoms.get(atom as usize)).unwrap_or_default();
+    let name: String = source.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    format!("quench_residual_function_{index}_{name}")
 }
 
 /// A variable's key: a frame slot (a register, then an environment local) and the numeric
