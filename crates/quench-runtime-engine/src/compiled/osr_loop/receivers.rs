@@ -18,16 +18,7 @@ pub(crate) fn captured(
         let Some(register) = instruction.defined_register() else {
             continue;
         };
-        let captures = matches!(
-            crate::compiled::decoded(instruction),
-            Some(
-                quench_runtime::staged::Operation::LoadCapture { .. }
-                    | quench_runtime::staged::Operation::StoreCapture { .. }
-            )
-        );
-        let slot =
-            (captures && instruction.capture_depth() == 0 && instruction.result_flags() == 0)
-                .then(|| instruction.capture_slot());
+        let slot = depth_zero_capture_slot(instruction);
         slots
             .entry(register)
             .and_modify(|held| {
@@ -52,6 +43,20 @@ pub(crate) fn captured(
             ))
         })
         .collect()
+}
+
+/// The capture slot of `instruction` when it loads or stores a depth-0 capture into a result
+/// with no flags; `None` for any other instruction.
+fn depth_zero_capture_slot(instruction: &WideInstruction) -> Option<u16> {
+    let captures = matches!(
+        crate::compiled::decoded(instruction),
+        Some(
+            quench_runtime::staged::Operation::LoadCapture { .. }
+                | quench_runtime::staged::Operation::StoreCapture { .. }
+        )
+    );
+    (captures && instruction.capture_depth() == 0 && instruction.result_flags() == 0)
+        .then(|| instruction.capture_slot())
 }
 
 #[quench_macros::ext(FieldReceiverOps1)]

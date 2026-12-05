@@ -173,35 +173,40 @@ pub(super) unsafe extern "C" fn define_element_step(
     context: u64,
     call_pc: u64,
 ) -> u64 {
-    use quench_runtime::vm::engine_types::LaneContext;
-    let cx = context as usize as *mut LaneContext;
+    let cx = context as usize as *mut quench_runtime::vm::engine_types::LaneContext;
     let defined = crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
-        // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
-        let body = crate::dispatch_fast::running_body_in_lane(cx);
-        let Some(quench_runtime::staged::Operation::DefineElement {
-            array,
-            index,
-            value,
-        }) = quench_runtime::staged::Operation::<(), ()>::decode_literal(
-            body.widened(body.code[call_pc as usize]).without_return(),
-            (),
-        )
-        else {
-            return super::LANE_CALL_MISSED;
-        };
-        // SAFETY: the running lane's context.
-        let (r, vm) = unsafe { ((*cx).registers, &mut *(*cx).vm) };
-        if vm.define_literal_element(r.get(array), index as usize, r.get(value)) {
-            super::LANE_CALL_COMPLETED
-        } else {
-            super::LANE_CALL_MISSED
-        }
+        define_element_in_frame(cx, call_pc)
     });
     if defined == super::LANE_CALL_COMPLETED {
         return defined;
     }
     // SAFETY: the caller's contract, which the general step shares.
     unsafe { crate::dispatch_fast::body_general_step(vm, residual, context, call_pc) }
+}
+
+/// The element define at `call_pc` of the running body, made in its innermost frame: `LANE_CALL_COMPLETED` where the
+/// element is defined, else `LANE_CALL_MISSED`.
+fn define_element_in_frame(cx: *mut quench_runtime::vm::engine_types::LaneContext, call_pc: u64) -> u64 {
+    // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
+    let body = crate::dispatch_fast::running_body_in_lane(cx);
+    let Some(quench_runtime::staged::Operation::DefineElement {
+        array,
+        index,
+        value,
+    }) = quench_runtime::staged::Operation::<(), ()>::decode_literal(
+        body.widened(body.code[call_pc as usize]).without_return(),
+        (),
+    )
+    else {
+        return super::LANE_CALL_MISSED;
+    };
+    // SAFETY: the running lane's context.
+    let (r, vm) = unsafe { ((*cx).registers, &mut *(*cx).vm) };
+    if vm.define_literal_element(r.get(array), index as usize, r.get(value)) {
+        super::LANE_CALL_COMPLETED
+    } else {
+        super::LANE_CALL_MISSED
+    }
 }
 
 /// The staged call-out of the record at `call_pc` of the running body (`LaneHelper::CallOutStep`), made by the VM in place
@@ -262,38 +267,44 @@ pub(super) unsafe extern "C" fn closure_step(
         };
     }
     let status = crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
-        // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
-        let body = crate::dispatch_fast::running_body_in_lane(cx);
-        let instruction = body.widened(body.code[call_pc as usize]).without_return();
-        let Some((destination, quench_runtime::staged::Allocation::Closure { function })) =
-            quench_runtime::staged::Allocation::decode(instruction, &[])
-        else {
-            return super::LANE_CALL_MISSED;
-        };
-        // SAFETY: the running lane's context and a record of its body.
-        let (ip, frame) = unsafe { ((*cx).base.add(call_pc as usize), (*cx).frame()) };
-        let made = crate::dispatch_fast::in_place_in_lane(cx, ip, |vm, code| {
-            vm.owner_closure(
-                code,
-                quench_runtime::vm::var_owner::VarOwner::Frame(frame),
-                function,
-                call_pc as usize + 1,
-            )
-        });
-        let Some(closure) = made else {
-            return super::LANE_CALL_MISSED;
-        };
-        // The owner's captured locals moved into its environment: the capture caches that named the old slots go.
-        crate::dispatch_fast::handler_edges::drop_environment_caches(cx);
-        // SAFETY: no guest code ran, so the lane's register file is the activation's still.
-        unsafe { (*cx).registers }.set(destination, closure);
-        super::LANE_CALL_COMPLETED
+        make_closure_in_frame(cx, call_pc)
     });
     unsafe {
         crate::dispatch_fast::refresh_body_bases(context);
         crate::dispatch_fast::refresh_region_bases_of(context)
     };
     status
+}
+
+/// The closure the `MakeClosure` record at `call_pc` of the running body makes in its innermost frame, written to the
+/// record's destination: `LANE_CALL_COMPLETED`, or `LANE_CALL_MISSED` for any other record or where it makes none.
+fn make_closure_in_frame(cx: *mut quench_runtime::vm::engine_types::LaneContext, call_pc: u64) -> u64 {
+    // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
+    let body = crate::dispatch_fast::running_body_in_lane(cx);
+    let instruction = body.widened(body.code[call_pc as usize]).without_return();
+    let Some((destination, quench_runtime::staged::Allocation::Closure { function })) =
+        quench_runtime::staged::Allocation::decode(instruction, &[])
+    else {
+        return super::LANE_CALL_MISSED;
+    };
+    // SAFETY: the running lane's context and a record of its body.
+    let (ip, frame) = unsafe { ((*cx).base.add(call_pc as usize), (*cx).frame()) };
+    let made = crate::dispatch_fast::in_place_in_lane(cx, ip, |vm, code| {
+        vm.owner_closure(
+            code,
+            quench_runtime::vm::var_owner::VarOwner::Frame(frame),
+            function,
+            call_pc as usize + 1,
+        )
+    });
+    let Some(closure) = made else {
+        return super::LANE_CALL_MISSED;
+    };
+    // The owner's captured locals moved into its environment: the capture caches that named the old slots go.
+    crate::dispatch_fast::handler_edges::drop_environment_caches(cx);
+    // SAFETY: no guest code ran, so the lane's register file is the activation's still.
+    unsafe { (*cx).registers }.set(destination, closure);
+    super::LANE_CALL_COMPLETED
 }
 
 /// The value step at `call_pc` of the running body (`LaneHelper::ValueStep`: a `Binary`, `Unary` or comparison jump over
@@ -368,20 +379,7 @@ pub(crate) fn image_body(program: &ResidualProgram, function: u32) -> Result<Ima
         .function_get(function as usize)
         .ok_or("no such function")?;
     let code: Vec<WideInstruction> = body.instructions().collect();
-    // A dense int `switch` lowers to a `WasmBranchTable`, which the base body plans as a compare tree
-    // (`Step::Switch`); every other Wasm opcode is the Wasm tiers'.
-    let planned = |instruction: &WideInstruction| {
-        quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::BranchTable,
-        ) || super::base_region::covers(std::slice::from_ref(instruction))
-    };
-    if let Some(wasm) = code.iter().find(|instruction| !planned(instruction)) {
-        return Err(format!(
-            "function {function}: the wasm instruction {:?} has no base row",
-            wasm.op()
-        ));
-    }
+    reject_wasm_without_base_row(function, &code)?;
     // The base body takes no proven call: its direct rows' image records are not wired (see
     // `image_calls`), and the lane body inlines the calls it proves itself. The base body is the
     // lane body's join target, which needs no call of its own.
@@ -395,40 +393,8 @@ pub(crate) fn image_body(program: &ResidualProgram, function: u32) -> Result<Ima
     let region = LoopRegion::of_whole_function(code, &[], live).ok_or_else(|| {
         format!("function {function} ({length} instructions) has no base span: {reason}")
     })?;
-    // An image names no heap value by its address: its constant loads take the immediates alone (`undefined`, `null`, a
-    // boolean, a Number), and any other constant is the deleted marker, which no constant row takes (`value_row`).
-    let constants: Vec<Value> = program
-        .constants
-        .iter()
-        .map(|constant| super::facts::immediate(constant).unwrap_or(Value::DELETED))
-        .collect();
-    let known = Known {
-        program,
-        stitch: &super::tier_policy::STATIC_ROWS.stitch,
-        stores: None,
-        reads: None,
-        adds: None,
-        names: None,
-        invalidation: None,
-        constants: &constants,
-        typeof_names: &[],
-        instanceofs: None,
-        presences: None,
-        fields: None,
-        globals: None,
-        classes: &[],
-        shapes: &[],
-    };
-    let spec = BodySpec {
-        function,
-        registers: body.registers,
-        known,
-        realm: None,
-        widened: &[],
-        seen: &[],
-        kinds: &[],
-        typed: &[],
-    };
+    let constants = image_constants(program);
+    let spec = image_spec(program, function, body.registers, &constants);
     // SAFETY: a proven callee names no entry cell (its record is the image's, `Callees::proven`).
     let built = unsafe { build_body(&region, &spec, &callees, LaneHelpers::Ahead) }?;
     let calls = image_calls(&built)?;
@@ -440,6 +406,71 @@ pub(crate) fn image_body(program: &ResidualProgram, function: u32) -> Result<Ima
         generic: built.generic,
         calls,
     })
+}
+
+/// Rejects a Wasm instruction the base body has no row for. A dense int `switch` lowers to a `WasmBranchTable`, which
+/// the base body plans as a compare tree (`Step::Switch`); every other Wasm opcode is the Wasm tiers'.
+fn reject_wasm_without_base_row(function: u32, code: &[WideInstruction]) -> Result<(), String> {
+    let planned = |instruction: &WideInstruction| {
+        quench_runtime::staged::meaning::means(
+            instruction,
+            quench_runtime::staged::meaning::Meaning::BranchTable,
+        ) || super::base_region::covers(std::slice::from_ref(instruction))
+    };
+    if let Some(wasm) = code.iter().find(|instruction| !planned(instruction)) {
+        return Err(format!(
+            "function {function}: the wasm instruction {:?} has no base row",
+            wasm.op()
+        ));
+    }
+    Ok(())
+}
+
+/// The program's constants as an image's code sees them: an image names no heap value by its address, so its constant
+/// loads take the immediates alone (`undefined`, `null`, a boolean, a Number), and any other constant is the deleted
+/// marker, which no constant row takes (`value_row`).
+fn image_constants(program: &ResidualProgram) -> Vec<Value> {
+    program
+        .constants
+        .iter()
+        .map(|constant| super::facts::immediate(constant).unwrap_or(Value::DELETED))
+        .collect()
+}
+
+/// The body spec of an image's function: no profile, no folded fact and no realm, over the `constants` of `image_constants`.
+fn image_spec<'a>(
+    program: &'a ResidualProgram,
+    function: u32,
+    registers: u16,
+    constants: &'a [Value],
+) -> BodySpec<'a> {
+    let known = Known {
+        program,
+        stitch: &super::tier_policy::STATIC_ROWS.stitch,
+        stores: None,
+        reads: None,
+        adds: None,
+        names: None,
+        invalidation: None,
+        constants,
+        typeof_names: &[],
+        instanceofs: None,
+        presences: None,
+        fields: None,
+        globals: None,
+        classes: &[],
+        shapes: &[],
+    };
+    BodySpec {
+        function,
+        registers,
+        known,
+        realm: None,
+        widened: &[],
+        seen: &[],
+        kinds: &[],
+        typed: &[],
+    }
 }
 
 /// Each direct row's record with its site and callee: the rows' `Symbol::CallRecord`s in code order are

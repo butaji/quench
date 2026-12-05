@@ -22,42 +22,60 @@ impl Emitter {
         continuation: u32,
     ) -> Option<()> {
         // Unit PCs of each instruction of the function, and past its last.
-        let root = frame.is_none();
-        let flat = self.flat_pcs(plan, root);
-        let target_of = |target: u32| flat.get(target as usize).copied();
-        let register = |register: Register| base + register;
+        let flat = self.flat_pcs(plan, frame.is_none());
         for (pc, (instruction, calls)) in plan.code.iter().copied().zip(&plan.calls).enumerate() {
-            let origin = origin_of(frame, pc as u32);
-            if !calls.is_empty() {
-                self.emit_call(
-                    plan,
-                    frame,
-                    pc,
-                    instruction,
-                    calls,
-                    origin,
-                    base,
-                    &flat,
-                    result,
-                    continuation,
-                )?;
-                continue;
-            }
-            if root {
-                self.emit_caller_instruction(instruction, origin, &target_of)?;
-                continue;
-            }
-            self.emit_inlined(
-                instruction,
-                origin,
-                &register,
-                receiver,
-                result,
-                continuation,
-                &target_of,
+            self.emit_pc(
+                plan,
+                frame,
+                pc,
+                (instruction, calls.as_slice()),
+                &flat,
+                (base, receiver, result, continuation),
             )?;
         }
         Some(())
+    }
+
+    /// Emits the instruction at `pc` of `plan`: a call with its inlined alternatives, else the
+    /// instruction itself (kept in the caller, renamed into an inlined frame).
+    fn emit_pc(
+        &mut self,
+        plan: &Plan,
+        frame: Option<usize>,
+        pc: usize,
+        (instruction, calls): (WideInstruction, &[InlinedPlan]),
+        flat: &[u32],
+        (base, receiver, result, continuation): (Register, Register, Register, u32),
+    ) -> Option<()> {
+        let origin = origin_of(frame, pc as u32);
+        let target_of = |target: u32| flat.get(target as usize).copied();
+        if !calls.is_empty() {
+            return self.emit_call(
+                plan,
+                frame,
+                pc,
+                instruction,
+                calls,
+                origin,
+                base,
+                flat,
+                result,
+                continuation,
+            );
+        }
+        if frame.is_none() {
+            return self.emit_caller_instruction(instruction, origin, &target_of);
+        }
+        let register = |register: Register| base + register;
+        self.emit_inlined(
+            instruction,
+            origin,
+            &register,
+            receiver,
+            result,
+            continuation,
+            &target_of,
+        )
     }
 
     fn emit_caller_instruction(
@@ -112,12 +130,11 @@ impl Emitter {
         result: Register,
         continuation: u32,
     ) -> Option<()> {
-        let root = frame.is_none();
         // A returning call's callee completes what makes the call: an inlined callee
         // completes the call that inlined it, so its result and continuation pass
         // through; the caller uses its original final Return so SourcePc recovery
         // can never execute an already-completed Call again.
-        let (call_result, call_continuation) = Self::call_completion(
+        let completion = Self::call_completion(
             plan,
             pc,
             instruction,
@@ -125,9 +142,34 @@ impl Emitter {
             flat,
             result,
             continuation,
-            root,
+            frame.is_none(),
         )?;
-        let keeps = plan.keeps_call(pc, root);
+        self.push_call_alternatives(
+            plan,
+            frame,
+            pc,
+            instruction,
+            calls,
+            origin,
+            base,
+            completion,
+        )
+    }
+
+    /// Pushes the inlined `calls` of the call at `pc`, each completing to `completion` (its
+    /// result register and continuation), then the call's own instruction where it keeps one.
+    fn push_call_alternatives(
+        &mut self,
+        plan: &Plan,
+        frame: Option<usize>,
+        pc: usize,
+        instruction: WideInstruction,
+        calls: &[InlinedPlan],
+        origin: Origin,
+        base: Register,
+        (call_result, call_continuation): (Register, u32),
+    ) -> Option<()> {
+        let keeps = plan.keeps_call(pc, frame.is_none());
         for (alternative, call) in calls.iter().enumerate() {
             let more = alternative + 1 < calls.len() + usize::from(keeps);
             self.push_inlined_alternative(
@@ -164,8 +206,7 @@ impl Emitter {
         call_continuation: u32,
     ) -> Option<()> {
         let index = self.unit.frames.len();
-        let marker = self.unit.instructions.len();
-        self.unit.markers.push(marker);
+        let marker = self.push_marker(origin);
         let callee_base = Register::try_from(call.base).ok()?;
         let next = more.then(|| marker + 1 + call.plan.length(false) as usize);
         let frame_record = Self::inlined_call_record(
@@ -180,13 +221,6 @@ impl Emitter {
             next,
         );
         self.unit.frames.push(frame_record);
-        // The marker: the call's guards and bindings (`Lowering::inline_call`); a
-        // callee other than this frame's goes to the next alternative, and past the
-        // last leaves at the call itself, before any of its effects.
-        self.unit
-            .instructions
-            .push(super::super::meaning_compiled::nop_record());
-        self.unit.origins.push(origin);
         self.emit(
             &call.plan,
             Some(index),
@@ -194,8 +228,20 @@ impl Emitter {
             frame_record.receiver,
             call_result,
             call_continuation,
-        )?;
-        Some(())
+        )
+    }
+
+    /// Pushes the marker of an inlined alternative and returns its unit PC: the call's guards
+    /// and bindings (`Lowering::inline_call`); a callee other than this frame's goes to the next
+    /// alternative, and past the last leaves at the call itself, before any of its effects.
+    fn push_marker(&mut self, origin: Origin) -> usize {
+        let marker = self.unit.instructions.len();
+        self.unit.markers.push(marker);
+        self.unit
+            .instructions
+            .push(super::super::meaning_compiled::nop_record());
+        self.unit.origins.push(origin);
+        marker
     }
 
     /// The frame record of the inlined alternative `call` of the call at `pc`: its unit starts
@@ -283,6 +329,19 @@ impl Emitter {
             target: target_of,
             completion: unfold::Completion::Always,
         };
+        self.push_inlined(instruction, origin, register, &frame)
+    }
+
+    /// Pushes the parts of an inlined callee's `instruction` in `frame`: the lane's kept operands
+    /// (`lane_kept`) or the parts `unfold::into` splits it into.
+    fn push_inlined(
+        &mut self,
+        instruction: WideInstruction,
+        origin: Origin,
+        register: &dyn Fn(Register) -> Register,
+        frame: &quench_runtime::bytecode::unfold::Frame<'_>,
+    ) -> Option<()> {
+        use quench_runtime::bytecode::unfold;
         let parts = match lane_kept(instruction, register) {
             // A returning nested lookup computes into its own register, then completes as its `Return` would.
             Some(kept) if super::super::osr_loop::inlined_returning(instruction) => {
@@ -295,12 +354,12 @@ impl Emitter {
                         0,
                         0,
                     ),
-                    &frame,
+                    frame,
                 )?);
                 parts
             }
             Some(kept) => smallvec::smallvec![kept],
-            None => unfold::into(instruction, &frame)?,
+            None => unfold::into(instruction, frame)?,
         };
         for part in parts {
             self.unit.instructions.push(part);
@@ -333,20 +392,13 @@ fn lane_kept(
     let returning = super::super::osr_loop::inlined_returning(instruction);
     Some(match () {
         _ if returning && !site_field_read(instruction) => return None,
-        _ if Operation::<u64, ()>::is_throw(instruction)
-            || matches!(
-                Operation::<u64, ()>::decode_load_name(instruction, ()),
-                Some(Operation::LoadName { receiver: None, .. })
-            ) =>
-        {
-            WideInstruction::new(
-                instruction.op(),
-                register(instruction.a()),
-                instruction.b(),
-                instruction.c(),
-                instruction.imm(),
-            )
-        }
+        _ if is_exit_or_unreceivered_load(instruction) => WideInstruction::new(
+            instruction.op(),
+            register(instruction.a()),
+            instruction.b(),
+            instruction.c(),
+            instruction.imm(),
+        ),
         _ if super::super::meaning_compiled::is_construct(instruction) => {
             super::super::meaning_compiled::construct_record(
                 register(instruction.a()),
@@ -355,24 +407,43 @@ fn lane_kept(
                 instruction.imm(),
             )
         }
-        _ if site_field_read(instruction) && returning => WideInstruction::new(
+        _ if site_field_read(instruction) => kept_field_read(instruction, register, returning),
+        _ => return None,
+    })
+}
+
+/// Whether `instruction` is a throw or a `LoadName` without a receiver: an exit-only operation the lowering leaves at.
+fn is_exit_or_unreceivered_load(instruction: WideInstruction) -> bool {
+    Operation::<u64, ()>::is_throw(instruction)
+        || matches!(
+            Operation::<u64, ()>::decode_load_name(instruction, ()),
+            Some(Operation::LoadName { receiver: None, .. })
+        )
+}
+
+/// The kept field read of a `site_field_read` instruction: a returning lookup renames only its
+/// result, any other keeps the lookup record with its flags.
+fn kept_field_read(
+    instruction: WideInstruction,
+    register: &dyn Fn(Register) -> Register,
+    returning: bool,
+) -> WideInstruction {
+    if returning {
+        return WideInstruction::new(
             instruction.op(),
             register(instruction.result_register()),
             instruction.b(),
             instruction.c(),
             instruction.imm(),
-        ),
-        _ if site_field_read(instruction) => {
-            let flags = instruction.result_flags();
-            super::super::meaning_compiled::get_field_record(
-                flags | register(instruction.result_register()),
-                instruction.b(),
-                instruction.c(),
-                instruction.imm(),
-            )
-        }
-        _ => return None,
-    })
+        );
+    }
+    let flags = instruction.result_flags();
+    super::super::meaning_compiled::get_field_record(
+        flags | register(instruction.result_register()),
+        instruction.b(),
+        instruction.c(),
+        instruction.imm(),
+    )
 }
 
 /// `function` (`function_id`) with each call `targets` names (by function and PC), whose

@@ -2,6 +2,7 @@
 //! termination requests, and starting a worker's thread.
 
 use super::*;
+use crate::modules::js::node_host;
 
 fn find_worker(c: &mut Context<'_>, object: RootId) -> Result<Option<usize>, RootedError> {
     let workers: Vec<RootId> = state(c)

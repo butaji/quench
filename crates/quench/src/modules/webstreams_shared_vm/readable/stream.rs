@@ -1,0 +1,252 @@
+//! The stream: its state, its locking, queued requests, cancel, close and error, and its constructor, `getReader`, `values`-free accessors and inspection.
+
+use super::*;
+
+pub(crate) fn state(c: &mut Context<'_>, stream: RootId) -> Result<State, RootedError> {
+    Ok(State::from(num(c, stream, STATE)?))
+}
+
+fn set_state(c: &mut Context<'_>, stream: RootId, state: State) -> Done {
+    put_num(c, stream, STATE, state as usize as f64)
+}
+
+/// `createReadableStreamState()` on `object`, which becomes a ReadableStream.
+fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome {
+    let closed = deferred(c)?;
+    let state = record(c, &[SELF, CLOSED_PROMISE], &[object, closed])?;
+    set_state(c, state, State::Readable)?;
+    put_flag(c, state, DISTURBED, false)?;
+    attach(c, object, Brand::ReadableStream, state)?;
+    // `stream[kIsClosedPromise]`, which the stream utilities' `finished` reads.
+    let holder = literal(c, &[PROMISE], &[closed])?;
+    let key = intrinsic(c, key::IS_CLOSED)?;
+    c.define_data_property_rooted(object, key, holder, true, true, true)?;
+    Ok(state)
+}
+
+fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
+    let key = intrinsic(c, key::ERROR_FUNCTION)?;
+    c.define_data_property_rooted(object, key, function, true, true, true)?;
+    Ok(())
+}
+
+pub(crate) fn is_locked(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {
+    let reader = get(c, stream, READER)?;
+    Ok(!is_undefined(c, reader))
+}
+
+/// The reader's internal slots when the stream has a reader of `brand`.
+fn reader_of(
+    c: &mut Context<'_>,
+    stream: RootId,
+    brand: Brand,
+) -> Result<Option<RootId>, RootedError> {
+    let reader = get(c, stream, READER)?;
+    if is_undefined(c, reader) {
+        return Ok(None);
+    }
+    state_of(c, reader, brand)
+}
+
+pub(crate) fn has_default_reader(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {
+    Ok(reader_of(c, stream, Brand::DefaultReader)?.is_some())
+}
+
+pub(crate) fn has_byob_reader(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {
+    Ok(reader_of(c, stream, Brand::ByobReader)?.is_some())
+}
+
+/// The number of requests queued on the stream's reader.
+pub(crate) fn queued_requests(c: &mut Context<'_>, stream: RootId) -> Result<usize, RootedError> {
+    let reader = get(c, stream, READER)?;
+    if is_undefined(c, reader) {
+        return Ok(0);
+    }
+    let reader = slots(c, reader)?;
+    let requests = get(c, reader, REQUESTS)?;
+    list::len(c, requests)
+}
+
+pub(crate) fn add_request(c: &mut Context<'_>, stream: RootId, request: RootId) -> Done {
+    let reader = get(c, stream, READER)?;
+    let reader = slots(c, reader)?;
+    let requests = get(c, reader, REQUESTS)?;
+    list::push(c, requests, request)
+}
+
+/// `readableStreamFulfillReadRequest` and `readableStreamFulfillReadIntoRequest`.
+pub(crate) fn fulfill_request(
+    c: &mut Context<'_>,
+    stream: RootId,
+    chunk: RootId,
+    done: bool,
+) -> Done {
+    let reader = get(c, stream, READER)?;
+    let reader = slots(c, reader)?;
+    let requests = get(c, reader, REQUESTS)?;
+    let request = list::shift(c, requests)?;
+    if done {
+        close_steps(c, request, chunk)
+    } else {
+        chunk_steps(c, request, chunk)
+    }
+}
+
+/// `readableStreamCancel(stream, reason)`.
+pub(crate) fn cancel(c: &mut Context<'_>, stream: RootId, reason: RootId) -> Outcome {
+    put_flag(c, stream, DISTURBED, true)?;
+    match state(c, stream)? {
+        State::Closed => return resolved_undefined(c),
+        State::Errored => {
+            let error = get(c, stream, STORED_ERROR)?;
+            return rejected(c, error);
+        }
+        State::Readable => {}
+    }
+    close(c, stream)?;
+    if let Some(reader) = reader_of(c, stream, Brand::ByobReader)? {
+        let requests = get(c, reader, REQUESTS)?;
+        let undefined = c.undefined();
+        for request in list::drain(c, requests)? {
+            close_steps(c, request, undefined)?;
+        }
+    }
+    let controller = get(c, stream, CONTROLLER)?;
+    let result = if flag(c, controller, byte::field::BYTE)? {
+        byte::cancel_steps(c, controller, reason)?
+    } else {
+        default_cancel_steps(c, controller, reason)?
+    };
+    upon(c, result, Some(Member::Ignore), None, &[])
+}
+
+/// `readableStreamClose(stream)`.
+pub(crate) fn close(c: &mut Context<'_>, stream: RootId) -> Done {
+    set_state(c, stream, State::Closed)?;
+    let closed = get(c, stream, CLOSED_PROMISE)?;
+    settle_undefined(c, closed)?;
+    let reader = get(c, stream, READER)?;
+    if is_undefined(c, reader) {
+        return Ok(());
+    }
+    let reader_state = slots(c, reader)?;
+    let promise = get(c, reader_state, CLOSED)?;
+    settle_undefined(c, promise)?;
+    if has_default_reader(c, stream)? {
+        let requests = get(c, reader_state, REQUESTS)?;
+        let undefined = c.undefined();
+        for request in list::drain(c, requests)? {
+            close_steps(c, request, undefined)?;
+        }
+    }
+    Ok(())
+}
+
+/// `readableStreamError(stream, error)`.
+pub(crate) fn error(c: &mut Context<'_>, stream: RootId, error: RootId) -> Done {
+    set_state(c, stream, State::Errored)?;
+    put(c, stream, STORED_ERROR, error)?;
+    let closed = get(c, stream, CLOSED_PROMISE)?;
+    mark_handled(c, closed)?;
+    fail(c, closed, error)?;
+    let reader = get(c, stream, READER)?;
+    if is_undefined(c, reader) {
+        return Ok(());
+    }
+    let reader_state = slots(c, reader)?;
+    let promise = get(c, reader_state, CLOSED)?;
+    mark_handled(c, promise)?;
+    fail(c, promise, error)?;
+    let requests = get(c, reader_state, REQUESTS)?;
+    for request in list::drain(c, requests)? {
+        error_steps(c, request, error)?;
+    }
+    Ok(())
+}
+
+fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+    let source = dictionary(c, args, 0, "source", Dictionary::Objects)?;
+    let strategy = dictionary(c, args, 1, "strategy", Dictionary::ObjectsAndNull)?;
+    let stream = initialize_stream(c, this)?;
+    let nop = function(c, Member::Nop, "", &[])?;
+    set_error_function(c, this, nop)?;
+    let size = optional(c, strategy, SIZE)?;
+    let high_water_mark = optional(c, strategy, HIGH_WATER_MARK)?;
+    let kind = optional(c, source, "type")?;
+    let kind_text = c.to_string(kind)?;
+    if kind_text == "bytes" {
+        if !is_undefined(c, size) {
+            return Err(throw(c, WebError::ArgValueRange("strategy.size", size)));
+        }
+        let high_water_mark = high_water_mark(c, high_water_mark, 0.0)?;
+        byte::setup_from_source(c, stream, source, high_water_mark)?;
+    } else {
+        if !is_undefined(c, kind) {
+            return Err(throw(c, WebError::ArgValue("source.type", kind)));
+        }
+        let high_water_mark = high_water_mark(c, high_water_mark, 1.0)?;
+        let size = size_algorithm(c, size)?;
+        let start = optional(c, source, "start")?;
+        let pull = if is_nullish(c, source) {
+            c.undefined()
+        } else {
+            callback(c, source, PULL, "source.pull")?
+        };
+        let cancel = if is_nullish(c, source) {
+            c.undefined()
+        } else {
+            callback(c, source, CANCEL, "source.cancel")?
+        };
+        let algorithms = [(PULL, pull), (CANCEL, cancel), (algorithm::SOURCE, source)];
+        setup_default_controller(
+            c,
+            stream,
+            &algorithms,
+            false,
+            high_water_mark,
+            size,
+            |c, controller| {
+                if c.truthy_rooted(start)? {
+                    c.call_rooted(start, source, &[controller])
+                } else {
+                    Ok(c.undefined())
+                }
+            },
+        )?;
+    }
+    Ok(c.undefined())
+}
+
+fn stream_of(c: &mut Context<'_>, this: RootId) -> Outcome {
+    this_state(c, this, Brand::ReadableStream)
+}
+
+fn get_reader(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+    let stream = stream_of(c, this)?;
+    let options = dictionary(c, args, 0, "options", Dictionary::ObjectsAndNull)?;
+    let mode = optional(c, options, "mode")?;
+    if is_undefined(c, mode) {
+        return default_reader(c, stream);
+    }
+    if c.to_string(mode)? != "byob" {
+        return Err(throw(c, WebError::ArgValue("options.mode", mode)));
+    }
+    byob_reader(c, stream)
+}
+
+fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+    let stream = stream_of(c, this)?;
+    let locked = is_locked(c, stream)?;
+    let locked = c.boolean(locked);
+    let state = state(c, stream)?.name();
+    let state = c.string_rooted(state);
+    let controller = get(c, stream, CONTROLLER)?;
+    let byob = !is_undefined(c, controller) && flag(c, controller, byte::field::BYTE)?;
+    let byob = c.boolean(byob);
+    let data = literal(
+        c,
+        &["locked", "state", "supportsBYOB"],
+        &[locked, state, byob],
+    )?;
+    custom_inspect(c, this, Brand::ReadableStream.name(), data, args)
+}

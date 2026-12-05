@@ -128,85 +128,11 @@ pub(crate) fn stitch(
     let changed = parts.iter().any(|part| part.what.changes_globals());
     let starts = starts(region, &parts, changed);
     let leaves = outside(region, &parts, ending);
-    let tops = parts.iter().filter_map(|part| {
-        if let What::Site(site) = &part.what {
-            Some(site.top as usize)
-        } else {
-            None
-        }
-    });
-    let rows = starts[starts.len() - 1] as usize;
-    let capacity = rows + leaves.len();
-    // A folded read has no first row to resume at: its PC re-enters nowhere (the interpreter takes it).
-    let folded: Vec<u32> = parts
-        .iter()
-        .filter(|part| matches!(part.what, What::Folded))
-        .map(|part| part.pc)
-        .collect();
-    let mut stitched = Stitched {
-        rows: Vec::with_capacity(capacity),
-        origins: Vec::with_capacity(capacity),
-        live: Live::new(tops.fold(usize::from(registers), usize::max)),
-        frames: Vec::new(),
-        copies: Vec::new(),
-        facts: Vec::new(),
-        entries: (region.header..)
-            .zip(&starts)
-            .take(starts.len() - 1)
-            .filter(|(pc, _)| !folded.contains(pc))
-            .map(|(pc, row)| (pc, *row))
-            .collect(),
-    };
-    let row_of = |target: u32| match target
-        .checked_sub(region.header)
-        .filter(|local| (*local as usize) < starts.len() - 1)
-    {
-        Some(local) => starts[local as usize],
-        None => {
-            (rows
-                + leaves
-                    .iter()
-                    .position(|leave| *leave == target)
-                    .expect("a leave row for each target outside")) as u32
-        }
-    };
+    let mut stitched = Stitched::new(region, &parts, &starts, registers, leaves.len());
+    let row_of = |target: u32| target_row(region, &starts, &leaves, target);
+    let invalidation = invalidation.filter(|_| changed);
     for part in parts {
-        match part.what {
-            What::Row(row) => {
-                let row = Decoded {
-                    target: row.target.map(row_of),
-                    ..row
-                };
-                stitched.push(
-                    row,
-                    Origin::Caller(part.pc),
-                    callers(region, part.pc, registers),
-                );
-            }
-            What::Resume(row, resume) => {
-                let row = Decoded {
-                    target: row.target.map(row_of),
-                    ..row
-                };
-                // The row resumes the interpreter at `resume`, so the registers a leave writes back are live
-                // there. The row itself runs at its own PC, where the webs it reads (a copy into a call
-                // window, say) are also live and must clash with the webs it defines.
-                let own = callers(region, part.pc, registers);
-                stitched.push(
-                    row,
-                    Origin::Caller(resume),
-                    callers(region, resume, registers).chain(own),
-                );
-            }
-            What::Folded => {}
-            What::Site(site) => stitched.site(
-                region,
-                part.pc,
-                registers,
-                site,
-                invalidation.filter(|_| changed),
-            ),
-        }
+        place_part(&mut stitched, region, part, registers, invalidation, &row_of);
     }
     for pc in leaves {
         stitched.push(
@@ -218,7 +144,103 @@ pub(crate) fn stitch(
     stitched
 }
 
+/// The row a jump to `target` lands on: the first row of its PC in the span, else its leave row past the span's rows.
+fn target_row(region: &LoopRegion, starts: &[u32], leaves: &[u32], target: u32) -> u32 {
+    let rows = starts[starts.len() - 1] as usize;
+    match target
+        .checked_sub(region.header)
+        .filter(|local| (*local as usize) < starts.len() - 1)
+    {
+        Some(local) => starts[local as usize],
+        None => (rows
+            + leaves
+                .iter()
+                .position(|leave| *leave == target)
+                .expect("a leave row for each target outside")) as u32,
+    }
+}
+
+/// Lays one caller part into `stitched`: its row (with its jump targets mapped by `row_of`), its resume row, or its
+/// inlined site, which folds facts under `invalidation`.
+fn place_part(
+    stitched: &mut Stitched,
+    region: &LoopRegion,
+    part: Part,
+    registers: u16,
+    invalidation: Option<usize>,
+    row_of: &impl Fn(u32) -> u32,
+) {
+    match part.what {
+        What::Row(row) => {
+            let row = Decoded {
+                target: row.target.map(row_of),
+                ..row
+            };
+            stitched.push(
+                row,
+                Origin::Caller(part.pc),
+                callers(region, part.pc, registers),
+            );
+        }
+        What::Resume(row, resume) => {
+            let row = Decoded {
+                target: row.target.map(row_of),
+                ..row
+            };
+            // The row resumes the interpreter at `resume`, so the registers a leave writes back are live
+            // there. The row itself runs at its own PC, where the webs it reads (a copy into a call
+            // window, say) are also live and must clash with the webs it defines.
+            let own = callers(region, part.pc, registers);
+            stitched.push(
+                row,
+                Origin::Caller(resume),
+                callers(region, resume, registers).chain(own),
+            );
+        }
+        What::Folded => {}
+        What::Site(site) => stitched.site(region, part.pc, registers, site, invalidation),
+    }
+}
+
 impl Stitched {
+    /// The empty program of `parts` over `starts`, with room for its rows and `leaves` leave rows. Its entries are the
+    /// first row of each PC that has rows (`starts`), but a folded read's, which the interpreter takes.
+    fn new(
+        region: &LoopRegion,
+        parts: &[Part],
+        starts: &[u32],
+        registers: u16,
+        leaves: usize,
+    ) -> Self {
+        let tops = parts.iter().filter_map(|part| {
+            if let What::Site(site) = &part.what {
+                Some(site.top as usize)
+            } else {
+                None
+            }
+        });
+        let rows = starts[starts.len() - 1] as usize;
+        let folded: Vec<u32> = parts
+            .iter()
+            .filter(|part| matches!(part.what, What::Folded))
+            .map(|part| part.pc)
+            .collect();
+        Self {
+            rows: Vec::with_capacity(rows + leaves),
+            origins: Vec::with_capacity(rows + leaves),
+            live: Live::new(tops.fold(usize::from(registers), usize::max)),
+            frames: Vec::new(),
+            copies: Vec::new(),
+            facts: Vec::new(),
+            entries: (region.header..)
+                .zip(starts)
+                .take(starts.len() - 1)
+                .filter(|(pc, _)| !folded.contains(pc))
+                .map(|(pc, row)| (pc, *row))
+                .collect(),
+        }
+    }
+
     fn push(&mut self, row: Decoded, origin: Origin, live: impl Iterator<Item = Register>) {
         // A row that folds a global member holds its cell's fact: the body subscribes to it, so a reassignment retires the body.
         self.facts.extend(row.cell.map(|cell| cell.fact));

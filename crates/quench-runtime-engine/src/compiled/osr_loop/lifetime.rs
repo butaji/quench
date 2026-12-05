@@ -47,17 +47,31 @@ pub(crate) fn admit_lifetime_roles(
     let Some(canonical) = canonical_arrays(&flow, &values) else {
         return declined(header, "an array read has no single entry root");
     };
-    let roots = analysis_roots(&values, &flow);
-    let Some((identities, original)) = identities(&values, &flow, &roots, &pinned) else {
-        return declined(header, "too many value identities");
+    let renaming = match Renaming::of(flow, values, pinned) {
+        Ok(renaming) => renaming,
+        Err(reason) => return declined(header, reason),
     };
-    let mut renaming = Renaming {
-        flow,
-        values,
-        pinned,
-        identities,
-        original,
-    };
+    admit_renamed(
+        renaming,
+        canonical,
+        constants,
+        sites,
+        header,
+        objects,
+        method_calls,
+    )
+}
+
+/// `renaming`'s loop admitted on its analysis registers, then named by VM registers again.
+fn admit_renamed(
+    mut renaming: Renaming,
+    canonical: Vec<WideInstruction>,
+    constants: &[Value],
+    sites: &[FieldSite],
+    header: u32,
+    objects: &BTreeSet<Register>,
+    method_calls: MethodCalls,
+) -> Option<Result<LoopRegion, RegionAnalysisFailure>> {
     let analysis = renaming.instructions(header, &canonical)?;
     let mut region = match admit_register_roles(
         analysis,
@@ -266,6 +280,24 @@ fn analysis_roots(values: &Webs, flow: &LoopRegion) -> Vec<Definition> {
 }
 
 impl Renaming {
+    /// The renaming of `flow`'s webs, or the reason it declines when the identities overflow.
+    fn of(
+        flow: LoopRegion,
+        values: Webs,
+        pinned: BTreeSet<Register>,
+    ) -> Result<Self, &'static str> {
+        let roots = analysis_roots(&values, &flow);
+        let (identities, original) =
+            identities(&values, &flow, &roots, &pinned).ok_or("too many value identities")?;
+        Ok(Self {
+            flow,
+            values,
+            pinned,
+            identities,
+            original,
+        })
+    }
+
     /// The loop's `canonical` instructions naming analysis registers; `None` (declined) where an
     /// operand does not rename.
     fn instructions(

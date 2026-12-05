@@ -247,8 +247,19 @@ mod tests {
             "function f(n){let s=0;for(let i=0;i<n;i++){s=s+i;}return s;} f(4);",
             "f",
         );
+        let built = built_body(&program, id, &region);
+        check_stubs(&region, &built.code, &built.resumes);
+    }
+
+    /// The region built as a body of `program`'s function `id`, with the facts its loop proves at entry.
+    #[cfg(target_arch = "x86_64")]
+    fn built_body(
+        program: &quench_runtime::bytecode::ResidualProgram,
+        id: usize,
+        region: &LoopRegion,
+    ) -> function::Body {
         let known = Known {
-            program: &program,
+            program,
             stitch: &crate::compiled::tier_policy::STATIC_ROWS.stitch,
             stores: None,
             reads: None,
@@ -276,17 +287,22 @@ mod tests {
         };
         let helpers = crate::compiled::process_lane_helpers();
         // SAFETY: the region has no callees, so no entry cell is read.
-        let built = unsafe {
+        unsafe {
             function::build_region(
-                &region,
+                region,
                 &spec,
                 ElementViews::Dense,
                 &callees::Callees::default(),
                 helpers,
             )
         }
-        .expect("the loop has a row for each instruction");
-        let (code, table) = (&built.code, &built.resumes);
+        .expect("the loop has a row for each instruction")
+    }
+
+    /// A built region has a stub at each of its PCs a row of its own runs, in order, inside the code and behind its
+    /// rows, and its resume thunk is the `entry_resume` routine at the end of the code.
+    #[cfg(target_arch = "x86_64")]
+    fn check_stubs(region: &LoopRegion, code: &[u8], table: &ResumeTable) {
         assert!(
             table.pcs().first() == Some(&region.header)
                 && table.pcs().windows(2).all(|pair| pair[0] < pair[1])
@@ -318,6 +334,8 @@ mod tests {
                 .all(|offset| *offset > thunk_len() && *offset < table.thunk())
         );
         assert_eq!(table.stub(region.backedge + 1), None);
+    }
+
     }
 
     #[cfg(all(test, target_arch = "x86_64"))]

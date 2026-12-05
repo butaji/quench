@@ -132,49 +132,65 @@ fn run(
             call == GcCall::RefCast,
         ),
         GcCall::StructGet | GcCall::StructGetSigned | GcCall::ArrayGet | GcCall::ArrayGetSigned => {
-            let field = field_of(imm)?;
-            let structure = matches!(call, GcCall::StructGet | GcCall::StructGetSigned);
-            let signed = matches!(call, GcCall::StructGetSigned | GcCall::ArrayGetSigned);
-            let (aggregate, index) = if structure {
-                (Aggregate::Struct, u64::from(field.index()))
-            } else {
-                (Aggregate::Array, b)
-            };
-            let access = if signed {
-                GcFieldAccess::ReadSigned
-            } else {
-                GcFieldAccess::Read
-            };
-            let word = field_read(
-                &mut HeapStage { vm: &mut *vm },
-                aggregate,
-                a,
-                index,
-                field,
-                access,
-                None,
-            )?;
-            Ok(read_bits(field, word))
+            read_field_call(vm, call, imm, a, b)
         }
-        GcCall::StructSet | GcCall::ArraySet => {
-            let field = field_of(imm)?;
-            let (aggregate, index) = if call == GcCall::StructSet {
-                (Aggregate::Struct, u64::from(field.index()))
-            } else {
-                (Aggregate::Array, b)
-            };
-            field_write(
-                &mut HeapStage { vm: &mut *vm },
-                aggregate,
-                a,
-                index,
-                field,
-                c,
-                None,
-            )?;
-            Ok(0)
-        }
+        GcCall::StructSet | GcCall::ArraySet => write_field_call(vm, call, imm, a, b, c),
     }
+}
+
+/// A struct or array field read (`struct.get`, `array.get`, and their sign-extending forms): the
+/// read field's Wasm bits.
+fn read_field_call(vm: &mut Vm, call: GcCall, imm: u32, a: u64, b: u64) -> Result<u64, JsError> {
+    let field = field_of(imm)?;
+    let structure = matches!(call, GcCall::StructGet | GcCall::StructGetSigned);
+    let signed = matches!(call, GcCall::StructGetSigned | GcCall::ArrayGetSigned);
+    let (aggregate, index) = if structure {
+        (Aggregate::Struct, u64::from(field.index()))
+    } else {
+        (Aggregate::Array, b)
+    };
+    let access = if signed {
+        GcFieldAccess::ReadSigned
+    } else {
+        GcFieldAccess::Read
+    };
+    let word = field_read(
+        &mut HeapStage { vm: &mut *vm },
+        aggregate,
+        a,
+        index,
+        field,
+        access,
+        None,
+    )?;
+    Ok(read_bits(field, word))
+}
+
+/// A struct or array field write (`struct.set`, `array.set`): the write's result is 0.
+fn write_field_call(
+    vm: &mut Vm,
+    call: GcCall,
+    imm: u32,
+    a: u64,
+    b: u64,
+    c: u64,
+) -> Result<u64, JsError> {
+    let field = field_of(imm)?;
+    let (aggregate, index) = if call == GcCall::StructSet {
+        (Aggregate::Struct, u64::from(field.index()))
+    } else {
+        (Aggregate::Array, b)
+    };
+    field_write(
+        &mut HeapStage { vm: &mut *vm },
+        aggregate,
+        a,
+        index,
+        field,
+        c,
+        None,
+    )?;
+    Ok(0)
 }
 
 /// The GC callout of the b-jit's rows (`CallContext` holds the VM and the program): decodes the

@@ -253,6 +253,26 @@ impl Emitter<'_, '_> {
                 ((OPERAND_SECTIONS * count + 1) * WORD) as u32,
                 WORD.trailing_zeros() as u8,
             ));
+        self.spill_operands(slot, spilled);
+        let Slot::Binding(tag_slot) = self.plan.operand(pc) else {
+            unreachable!("the analysis admits a construction whose tag is a binding");
+        };
+        let context = self.body.core.context;
+        let tag = self.constant(Width::I64, i64::from(tag_slot));
+        let operands = self.slot_address(slot, 0);
+        let count_word = self.constant(Width::I64, count as i64);
+        let out = self.slot_address(slot, (OPERAND_SECTIONS * count * WORD) as i32);
+        let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionNew;
+        let status = self.call_leaf(target, &[context, tag, operands, count_word, out]);
+        self.propagate(status);
+        let bits = self.load_word(Width::I64, MemFlagsData::trusted(), out, 0);
+        self.write(instruction.a(), Kind::Reference, bits);
+    }
+
+    /// Spills each operand of a construction into `slot`: its register, its kind and its Wasm bits,
+    /// each in its own run of `count` words (`OPERAND_SECTIONS` runs in all).
+    fn spill_operands(&mut self, slot: ir::StackSlot, spilled: &[(u16, Kind)]) {
+        let count = spilled.len();
         for (index, (register, kind)) in spilled.iter().enumerate() {
             let bits = match kind {
                 Kind::I32 => {
@@ -272,19 +292,6 @@ impl Emitter<'_, '_> {
                 self.store_word(MemFlagsData::trusted(), value, address, 0);
             }
         }
-        let Slot::Binding(tag_slot) = self.plan.operand(pc) else {
-            unreachable!("the analysis admits a construction whose tag is a binding");
-        };
-        let context = self.body.core.context;
-        let tag = self.constant(Width::I64, i64::from(tag_slot));
-        let operands = self.slot_address(slot, 0);
-        let count_word = self.constant(Width::I64, count as i64);
-        let out = self.slot_address(slot, (OPERAND_SECTIONS * count * WORD) as i32);
-        let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionNew;
-        let status = self.call_leaf(target, &[context, tag, operands, count_word, out]);
-        self.propagate(status);
-        let bits = self.load_word(Width::I64, MemFlagsData::trusted(), out, 0);
-        self.write(instruction.a(), Kind::Reference, bits);
     }
 
     /// The catch's test as `exception_match_callout`: the flag is written as an i32.

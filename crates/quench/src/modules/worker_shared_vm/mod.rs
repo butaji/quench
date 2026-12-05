@@ -25,7 +25,7 @@ pub(crate) const NATIVE_ENTRY_UNAVAILABLE: &str =
     "native worker entry is not linked into this image";
 
 use crate::host::NodeHost;
-use crate::modules::js::{Context, node_host, node_state};
+use crate::modules::js::{Context, node_state};
 pub(crate) use api::{
     broadcast_close, broadcast_constructor, broadcast_inspect, broadcast_name,
     broadcast_post_message, broadcast_ref, broadcast_unref, channel_constructor,
