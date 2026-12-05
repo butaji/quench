@@ -2,7 +2,15 @@
 //! stencil build (`quench-bjit/build.rs`) compiles the same trait the interpreter and the
 //! specializers use.
 
-use super::region::{Access, Region};
+#[path = "stage/table.rs"]
+mod table;
+#[path = "stage/window.rs"]
+mod window;
+
+pub use table::{ImageWord, Table};
+pub use window::{Passed, fill_by_rows};
+
+use super::region::Access;
 
 /// Bytes in one word of memory a stage addresses (a register of a window is one).
 const WORD_BYTES: u32 = std::mem::size_of::<u64>() as u32;

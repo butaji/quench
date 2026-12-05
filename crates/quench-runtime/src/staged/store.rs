@@ -238,49 +238,8 @@ pub(crate) unsafe fn concrete_own_store(
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_object_record(record_id) };
     if hinted {
-        // A hinted store's layout id (`Object::hint_shape`) names the shape and the form: one
-        // compare of the record's own word, then the form the id's entry tells picks the arm,
-        // as `own_store` does for a hint, without its second compare.
         // SAFETY: a live record, read before any write.
-        if unsafe { (*record).layout_id() } != shape {
-            return false;
-        }
-        let form = super::ic::layout_form(shape);
-        if form == OBJECT.inline_form {
-            // Packed: the value's narrow form into its half of the payload word, behind the gate.
-            let record = record as u64;
-            let mut stage = super::Concrete::storing(heap);
-            if gate_open(
-                &mut stage,
-                u64::from(record_id),
-                (value.to_bits(), Type::ANY),
-                (),
-            )
-            .is_none()
-            {
-                return false;
-            }
-            return own_store_formed(&mut stage, (record, 0, slot), value.to_bits(), true, ())
-                .is_some();
-        }
-        if form != 0 {
-            // Extras or a narrow run: the general store.
-            return false;
-        }
-        // The arena form: the payload is the run's start (`Object::plain_arena_start`).
-        // SAFETY: a live record, read before any write.
-        let start = unsafe { (*record).proved_arena_start() };
-        if !heap.store_unlogged(super::StagedRecordSpace::Object, record_id, value) {
-            return false;
-        }
-        // SAFETY: the layout matched, so its run holds `slot`; the gate admitted the write.
-        unsafe {
-            heap.arena_values_base()
-                .cast_mut()
-                .add(start + usize::from(slot))
-                .write(value)
-        };
-        return true;
+        return unsafe { hinted_own_store(heap, record, record_id, shape, slot, value) };
     }
     // The common form first, as `own_store` takes it: a plain object's arena run, whose start
     // is the payload itself, after the same store gate. An exact shape equals the record's
@@ -289,17 +248,8 @@ pub(crate) unsafe fn concrete_own_store(
     // store, which changes nothing on a miss.
     // SAFETY: a live record, read before any write.
     if let Some(start) = unsafe { (*record).formed_plain_start(shape) } {
-        if !heap.store_unlogged(super::StagedRecordSpace::Object, record_id, value) {
-            return false;
-        }
-        // SAFETY: the shape matched, so its run holds `slot`; the gate admitted the write.
-        unsafe {
-            heap.arena_values_base()
-                .cast_mut()
-                .add(start + usize::from(slot))
-                .write(value)
-        };
-        return true;
+        // SAFETY: the shape matched, so its run holds `slot`.
+        return unsafe { arena_own_store(heap, record_id, start, slot, value) };
     }
     let record = record as u64;
     let mut stage = super::Concrete::storing(heap);
@@ -314,6 +264,82 @@ pub(crate) unsafe fn concrete_own_store(
         (),
     )
     .is_some()
+}
+
+#[cfg(not(stencil_build))]
+/// `concrete_own_store` of a hinted store. A hinted store's layout id (`Object::hint_shape`)
+/// names the shape and the form: one compare of the record's own word, then the form the id's
+/// entry tells picks the arm, as `own_store` does for a hint, without its second compare.
+///
+/// # Safety
+/// `record` is the live object record of `record_id` (`unlogged_object_record`).
+#[inline(always)]
+unsafe fn hinted_own_store(
+    heap: &mut crate::heap::Heap,
+    record: *mut crate::heap::Object,
+    record_id: u32,
+    shape: u32,
+    slot: u16,
+    value: crate::Value,
+) -> bool {
+    // SAFETY: a live record, read before any write.
+    if unsafe { (*record).layout_id() } != shape {
+        return false;
+    }
+    let form = super::ic::layout_form(shape);
+    if form == OBJECT.inline_form {
+        // Packed: the value's narrow form into its half of the payload word, behind the gate.
+        let record = record as u64;
+        let mut stage = super::Concrete::storing(heap);
+        if gate_open(
+            &mut stage,
+            u64::from(record_id),
+            (value.to_bits(), Type::ANY),
+            (),
+        )
+        .is_none()
+        {
+            return false;
+        }
+        return own_store_formed(&mut stage, (record, 0, slot), value.to_bits(), true, ())
+            .is_some();
+    }
+    if form != 0 {
+        // Extras or a narrow run: the general store.
+        return false;
+    }
+    // The arena form: the payload is the run's start (`Object::plain_arena_start`).
+    // SAFETY: a live record, read before any write.
+    let start = unsafe { (*record).proved_arena_start() };
+    // SAFETY: the layout matched, so its run holds `slot`.
+    unsafe { arena_own_store(heap, record_id, start, slot, value) }
+}
+
+#[cfg(not(stencil_build))]
+/// `value` into `slot` of the plain arena run starting at `start` of record `record_id`, behind
+/// the store gate; false changes nothing when the gate refuses it.
+///
+/// # Safety
+/// `start` is the run start of a layout that holds `slot`.
+#[inline(always)]
+unsafe fn arena_own_store(
+    heap: &mut crate::heap::Heap,
+    record_id: u32,
+    start: usize,
+    slot: u16,
+    value: crate::Value,
+) -> bool {
+    if !heap.store_unlogged(super::StagedRecordSpace::Object, record_id, value) {
+        return false;
+    }
+    // SAFETY: the layout holds `slot` in its run; the gate admitted the write.
+    unsafe {
+        heap.arena_values_base()
+            .cast_mut()
+            .add(start + usize::from(slot))
+            .write(value)
+    };
+    true
 }
 
 #[cfg(not(stencil_build))]

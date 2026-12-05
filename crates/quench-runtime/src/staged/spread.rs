@@ -26,60 +26,70 @@ pub enum Passing {
     Rest,
 }
 
-#[cfg(not(stencil_build))]
 /// The call-out row of a spread call or a super construction; `None` for any other instruction,
 /// and for a direct eval, which the host decides.
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub(super) fn decode<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
-    let destination = || instruction.result_register();
-    Some(match instruction.op() {
+    match instruction.op() {
         Op::CallSpread | Op::CallArray | Op::CallRest
             if !instruction.direct_eval() && !instruction.parameter_eval() =>
         {
-            let window = instruction.call_window();
-            let passing = match instruction.op() {
-                Op::CallSpread => Passing::Iterable,
-                Op::CallRest => Passing::Rest,
-                _ => Passing::Array,
-            };
-            Operation::SpreadCall {
-                destination: destination(),
-                callee: instruction.register_b(),
-                receiver: instruction.register_c(),
-                arguments: Arguments::Window {
-                    first: window.base,
-                    count: window.count,
-                },
-                passing,
-            }
+            Some(spread_call(instruction))
         }
-        Op::Construct if instruction.is_super_construct() => {
-            let (arguments, passing) = match instruction.construct_arguments() {
-                ConstructArguments::Registers(window) => (
-                    Arguments::Window {
-                        first: window.base,
-                        count: window.count,
-                    },
-                    Passing::Values,
-                ),
-                ConstructArguments::Array(register) => (
-                    Arguments::Window {
-                        first: register,
-                        count: 1,
-                    },
-                    Passing::Array,
-                ),
-            };
-            Operation::SuperCall {
-                destination: destination(),
-                callee: instruction.register_b(),
-                arguments,
-                passing,
-            }
-        }
-        _ => return None,
-    })
+        Op::Construct if instruction.is_super_construct() => Some(super_call(instruction)),
+        _ => None,
+    }
+}
+
+/// A spread call row: the callee and receiver are registers `b` and `c`, the arguments the window
+/// of the immediate, and the opcode says how the window's register passes them.
+#[cfg(not(stencil_build))]
+fn spread_call<W, P>(instruction: WideInstruction) -> Operation<W, P> {
+    let window = instruction.call_window();
+    let passing = match instruction.op() {
+        Op::CallSpread => Passing::Iterable,
+        Op::CallRest => Passing::Rest,
+        _ => Passing::Array,
+    };
+    Operation::SpreadCall {
+        destination: instruction.result_register(),
+        callee: instruction.register_b(),
+        receiver: instruction.register_c(),
+        arguments: Arguments::Window {
+            first: window.base,
+            count: window.count,
+        },
+        passing,
+    }
+}
+
+/// A super construction row: the arguments are the window of values the construction holds, or
+/// the one register of an applied array.
+#[cfg(not(stencil_build))]
+fn super_call<W, P>(instruction: WideInstruction) -> Operation<W, P> {
+    let (arguments, passing) = match instruction.construct_arguments() {
+        ConstructArguments::Registers(window) => (
+            Arguments::Window {
+                first: window.base,
+                count: window.count,
+            },
+            Passing::Values,
+        ),
+        ConstructArguments::Array(register) => (
+            Arguments::Window {
+                first: register,
+                count: 1,
+            },
+            Passing::Array,
+        ),
+    };
+    Operation::SuperCall {
+        destination: instruction.result_register(),
+        callee: instruction.register_b(),
+        arguments,
+        passing,
+    }
 }
 
 /// Run a spread call or a super construction: the VM's own, defining `destination`.
@@ -153,6 +163,10 @@ mod tests {
             );
             assert_eq!(operands.registers(&[]).collect::<Vec<_>>(), [5, 6, 7]);
         }
+    }
+
+    #[test]
+    fn a_direct_eval_spread_call_is_the_hosts() {
         let eval = ImmediateLayout::call_immediate(7, 1, true, false);
         assert!(
             decoded(Op::CallSpread, eval).is_none(),
@@ -161,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn a_super_construction_passes_a_window_of_values_or_an_array() {
+    fn a_super_construction_passes_a_window_of_values() {
         let values = decoded(
             Op::Construct,
             ImmediateLayout::construct_immediate(2, true, false),
@@ -180,6 +194,10 @@ mod tests {
             call.operands().registers(&[]).collect::<Vec<_>>(),
             [5, 6, 7]
         );
+    }
+
+    #[test]
+    fn an_applied_super_construction_passes_its_array() {
         let array = decoded(
             Op::Construct,
             ImmediateLayout::construct_immediate(0, true, true),
@@ -194,6 +212,10 @@ mod tests {
                 passing: Passing::Array
             }
         );
+    }
+
+    #[test]
+    fn an_ordinary_construction_is_not_a_call_out() {
         assert!(
             decoded(
                 Op::Construct,

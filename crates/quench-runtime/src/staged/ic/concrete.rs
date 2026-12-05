@@ -40,18 +40,14 @@ pub unsafe fn concrete_global_field_hit(
     let mut stage = Concrete::new(property_values);
     let record = object as *const crate::heap::Object as u64;
     let word = auxiliary_word(&mut stage, record);
+    let shaped = Shaped::of_guard(record);
     // Each arm's form is a constant, so its layout tests no bit.
     let layout = if word == u64::from(shape) {
-        proved_own_layout(
-            &mut stage,
-            Shaped::of_guard(record),
-            0,
-            usize::from(slot) + 1,
-        )
+        proved_own_layout(&mut stage, shaped, 0, usize::from(slot) + 1)
     } else if word == u64::from(shape | OBJECT.extras_form) {
         proved_own_layout(
             &mut stage,
-            Shaped::of_guard(record),
+            shaped,
             OBJECT.extras_form,
             usize::from(slot) + 1,
         )
