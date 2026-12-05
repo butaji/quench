@@ -90,13 +90,7 @@ impl StoppedRecordSweep<'_> {
     /// The object records. A dead object's storage is released in place; a survivor lists its
     /// property run's owner for a compaction, or for the evacuation of its young run.
     fn sweep_objects(&mut self) -> (usize, usize) {
-        let SweepFlags {
-            full,
-            age,
-            compacts,
-            young_runs,
-            ..
-        } = self.flags;
+        let flags = self.flags;
         let dispose = |_record_id: RecordId, object: &Object| {
             #[cfg(feature = "profile-memory")]
             self.memory_profile.freed_record_cell(
@@ -106,18 +100,18 @@ impl StoppedRecordSweep<'_> {
             object.release_storage(self.properties)
         };
         self.object_records.sweep_disposing(
-            full,
-            age,
-            records::sweep_support::objects_visited(young_runs, compacts),
+            flags.full,
+            flags.age,
+            records::sweep_support::objects_visited(flags.young_runs, flags.compacts),
             dispose,
             |record| match record {
                 RecordSweep::Keep(record_id, object) => {
-                    if compacts && object.properties().has_compact_range() {
+                    if flags.compacts && object.properties().has_compact_range() {
                         self.lists.direct_property_owners.push((
                             object.properties().start_offset(),
                             Value::direct_object(record_id),
                         ));
-                    } else if young_runs.hold(object.properties()) {
+                    } else if flags.young_runs.hold(object.properties()) {
                         note_young_owner(
                             &mut self.lists.young_owners,
                             object.properties().start_offset(),
@@ -134,26 +128,19 @@ impl StoppedRecordSweep<'_> {
     /// The function records, which take a young run of their own properties
     /// (`Heap::finished_run_object`) as well: their survivors are listed when they do.
     fn sweep_functions(&mut self) -> (usize, usize) {
-        let SweepFlags {
-            full,
-            age,
-            compacts,
-            young_runs,
-            young_function_runs,
-            ..
-        } = self.flags;
+        let flags = self.flags;
         self.function_records.sweep(
-            full,
-            age,
-            full || compacts || young_function_runs,
+            flags.full,
+            flags.age,
+            flags.full || flags.compacts || flags.young_function_runs,
             |record| match record {
                 RecordSweep::Keep(record_id, function) => {
-                    if compacts && function.object.properties().has_compact_range() {
+                    if flags.compacts && function.object.properties().has_compact_range() {
                         self.lists.direct_property_owners.push((
                             function.object.properties().start_offset(),
                             Value::direct_function(record_id),
                         ));
-                    } else if young_runs.hold(function.object.properties()) {
+                    } else if flags.young_runs.hold(function.object.properties()) {
                         note_young_owner(
                             &mut self.lists.young_owners,
                             function.object.properties().start_offset(),
@@ -267,10 +254,20 @@ impl StoppedRecordSweep<'_> {
 
     /// The array records. A dead array is released in place, and one owning nothing its drop
     /// frees is forgotten, as a young array whose elements its young cycle takes back is. The
-    /// survivors are listed by `list_surviving_array`.
+    /// dead arrays with sparse elements are listed for `forget_dead_sparse`.
     fn sweep_arrays(&mut self) -> (usize, usize) {
-        let flags = self.flags;
         let mut dead_arrays = Vec::new();
+        self.array_records
+            .warm_before_drop(records::sweep_support::warm_array_elements);
+        let swept = self.sweep_array_records(&mut dead_arrays);
+        self.forget_dead_sparse(dead_arrays);
+        swept
+    }
+
+    /// Sweeps the array records: the disposal of the dead ones, and the listing of the survivors
+    /// (`list_surviving_array`).
+    fn sweep_array_records(&mut self, dead_arrays: &mut Vec<Value>) -> (usize, usize) {
+        let flags = self.flags;
         let sparse = self.sparse_arrays.is_some();
         let dispose = |record_id: RecordId, array: &ArrayObject| {
             // An empty array without extras releases nothing (`ArrayObject::owns_nothing`).
@@ -289,9 +286,7 @@ impl StoppedRecordSweep<'_> {
             }
             array.needs_drop()
         };
-        self.array_records
-            .warm_before_drop(records::sweep_support::warm_array_elements);
-        let swept = self.array_records.sweep_disposing(
+        self.array_records.sweep_disposing(
             flags.full,
             flags.age,
             true,
@@ -307,9 +302,7 @@ impl StoppedRecordSweep<'_> {
                 // Released in place: dropping it frees what it owns.
                 RecordSweep::Dead(..) => {}
             },
-        );
-        self.forget_dead_sparse(dead_arrays);
-        swept
+        )
     }
 
     /// Forgets the sparse elements of the dead arrays, and the sparse table once none is left.

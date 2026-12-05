@@ -65,26 +65,6 @@ const fn context_at(word: usize) -> i32 {
     -((word * frame::VALUE_WORD_BYTES) as i32)
 }
 
-/// Push a plain activation whose window starts at `window`: its header below the window, then
-/// the plain activations' words at `plain` (`frame::PLAIN_*_AT`) count it and name its window
-/// and program. One row for the interpreter, the b-jit's direct calls and the u-jit's. The
-/// tier moves the values' top past the window itself.
-#[inline(always)]
-pub fn push_plain<S: Stage>(
-    stage: &mut S,
-    plain: S::Word,
-    window: S::Word,
-    header: PlainHeader<S::Word>,
-    program: S::Word,
-) {
-    let depth = stage.load_u64(
-        Region::Payload.mutable(),
-        plain,
-        frame::PLAIN_DEPTH_AT as i32,
-    );
-    push_plain_at(stage, plain, window, header, program, depth);
-}
-
 /// `push_plain` where the tier already holds the plain depth word `depth` (it loaded it for its
 /// admission, `LaneStack::plain_room`): the same stores, without reloading it.
 #[inline(always)]

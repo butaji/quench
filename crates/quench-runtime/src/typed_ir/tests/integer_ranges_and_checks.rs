@@ -131,6 +131,11 @@ fn admission_rejects_missing_types_and_unproved_machine_views() {
     ] {
         assert!(malformed.verified().is_none(), "{malformed:?}");
     }
+}
+
+#[test]
+fn admission_keeps_a_union_type_and_rejects_its_unproved_machine_view() {
+    let canonical = Fact::tagged(BindingTime::Location, Proof::CanonicalValue);
     let union = Type::NUMBER.join(Type::language(ValueType::BigInt));
     let fact = Fact {
         ty: union,

@@ -37,7 +37,27 @@ pub use super::native_frame::{
 mod plain_frames;
 #[cfg(test)]
 pub(crate) use plain_frames::plain_packed;
-pub use plain_frames::{PlainCaller, PlainHeader, pop_plain, push_plain, push_plain_at};
+pub use plain_frames::{PlainCaller, PlainHeader, pop_plain, push_plain_at};
+
+/// Push a plain activation whose window starts at `window`: its header below the window, then
+/// the plain activations' words at `plain` (`frame::PLAIN_*_AT`) count it and name its window
+/// and program. One row for the interpreter, the b-jit's direct calls and the u-jit's. The
+/// tier moves the values' top past the window itself.
+#[inline(always)]
+pub fn push_plain<S: Stage>(
+    stage: &mut S,
+    plain: S::Word,
+    window: S::Word,
+    header: PlainHeader<S::Word>,
+    program: S::Word,
+) {
+    let depth = stage.load_u64(
+        Region::Payload.mutable(),
+        plain,
+        frame::PLAIN_DEPTH_AT as i32,
+    );
+    push_plain_at(stage, plain, window, header, program, depth);
+}
 
 const _: () = assert!(
     std::mem::size_of::<Value>() == std::mem::size_of::<u64>(),

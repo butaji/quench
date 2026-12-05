@@ -139,33 +139,7 @@ fn the_proof_refuses_another_kind_shared_bytes_to_a_store_a_stale_or_withdrawn_v
         proved(&mut heap, array, site(Kind::Int32)).is_none(),
         "another kind"
     );
-    publish(&mut heap, array, false);
-    assert!(
-        proof(
-            &heap,
-            array.0,
-            ViewAccess {
-                writable: true,
-                ..site(Kind::Float64)
-            }
-        )
-        .is_none(),
-        "a store through shared bytes"
-    );
-    publish(&mut heap, array, true);
-    drop(BufferBytes::default());
-    assert!(
-        proof(&heap, array.0, ViewAccess::READ).is_none(),
-        "a buffer event since the publication"
-    );
-    let Some(Cell::TypedArray { object, .. }) = heap.get_mut(array.0) else {
-        unreachable!("a typed array")
-    };
-    object.native.retract();
-    assert!(
-        proof(&heap, array.0, ViewAccess::READ).is_none(),
-        "a withdrawn view"
-    );
+    refused_after_publication(&mut heap, array);
     let plain = heap.alloc_array(crate::heap::ArrayObject::new(
         Object::new(Value::NULL),
         Vec::<Value>::new(),
@@ -179,6 +153,38 @@ fn the_proof_refuses_another_kind_shared_bytes_to_a_store_a_stale_or_withdrawn_v
     ] {
         assert!(proof(&heap, other, ViewAccess::READ).is_none(), "{other:?}");
     }
+}
+
+/// The refusals of a published view: a store through shared bytes, a read after a buffer event,
+/// and a read of a withdrawn view.
+fn refused_after_publication(heap: &mut Heap, array: (Value, Value)) {
+    publish(heap, array, false);
+    assert!(
+        proof(
+            heap,
+            array.0,
+            ViewAccess {
+                writable: true,
+                kind: NativeKind::new(Kind::Float64),
+            }
+        )
+        .is_none(),
+        "a store through shared bytes"
+    );
+    publish(heap, array, true);
+    drop(BufferBytes::default());
+    assert!(
+        proof(heap, array.0, ViewAccess::READ).is_none(),
+        "a buffer event since the publication"
+    );
+    let Some(Cell::TypedArray { object, .. }) = heap.get_mut(array.0) else {
+        unreachable!("a typed array")
+    };
+    object.native.retract();
+    assert!(
+        proof(heap, array.0, ViewAccess::READ).is_none(),
+        "a withdrawn view"
+    );
 }
 
 #[test]
