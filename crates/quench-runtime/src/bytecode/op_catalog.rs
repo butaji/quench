@@ -529,7 +529,7 @@ impl Traits {
     /// already admits need no tag. Tagged: `GetIndex`, `ToNumeric`, `ToPropertyKey`, `MakeArray`,
     /// `MakeConstArray`, `MakeObject`, `MakeObjectLiteral`, `MakeLiteralTemplate`, `CreateRegExpLiteral`,
     /// `LoadCallee`, `LoadNameTypeof`, `LoadCachedTemplateObject`, `StringConcat`, `ArgumentsLength`,
-    /// `ArgumentGet`, `NumericAdd`, `NumericMultiply`, `PrivateIn`.
+    /// `ArgumentGet`, `NumericAdd`, `NumericMultiply`, `PrivateIn`, `Binary`.
     pub(crate) const DISTANT_PRODUCER: Self = Self(1 << 89, 0);
     /// The op that appends an element window to an array under construction. Tagged: `AppendArray`.
     /// The Wasm op that copies one of two registers by a condition. Tagged: `WasmSelect`.

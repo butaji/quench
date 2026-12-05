@@ -782,7 +782,7 @@ fn configure_replay<'p>(
     program: &'p crate::bytecode::ResidualProgram,
     replay: &'p ProgramReplay,
     parsed: &oxc_ast::ast::Program<'_>,
-    delta: u32,
+    (delta, start, end): (u32, u32, u32),
 ) {
     compiler.source_comments = parsed
         .comments
@@ -793,15 +793,21 @@ fn configure_replay<'p>(
             span
         })
         .collect();
-    // A body inside it compiled from its text alone gets its JSDoc back the same way (`Compiler::leading_doc`).
-    compiler.declared_types.docs = program
-        .declared_types
-        .as_deref()
-        .map(|declared| declared.docs.clone())
-        .unwrap_or_default();
+    // The function compiles again with the declarations the load found in it and the program's
+    // top-level type names, as a first-call chunk does (`FirstCallWindow::declared`), so its
+    // annotations and JSDoc declare what they declared at load (`typescript::declared_parameters`).
+    if let Some(declared) = program.declared_types.as_deref() {
+        compiler.declared_types = declared.within(start, end);
+        compiler.type_names = declared.type_names.clone();
+    }
     compiler.source_type = replay.source_type;
     compiler.root_strict = replay.root_strict;
     compiler.module_goal = replay.module_goal;
+    // The load compiled every function knowing the script's own lexicals (`root_lexical_atoms`),
+    // so a function compiled again reads them by declaration index as the load's did.
+    if !replay.module_goal && program.kind == crate::bytecode::ProgramKind::Script {
+        compiler.root_lexical_atoms = std::borrow::Cow::Borrowed(program.global_lexical_atoms());
+    }
     compiler.constant_index = ConstantIndex::Replay {
         hashes: replay
             .views

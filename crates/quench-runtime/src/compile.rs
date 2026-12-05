@@ -1257,7 +1257,7 @@ struct Compiler<'a> {
     eval_annex_b_collisions: early::AnnexBCollisions,
     /// The script's own global lexical names, in declaration order: a nested function's read or write
     /// of one names it by that index (`LoadGlobalLexical`). Empty for a module or an eval.
-    root_lexical_atoms: Vec<Atom>,
+    root_lexical_atoms: std::borrow::Cow<'a, [Atom]>,
     atoms: CompilerAtoms<'a>,
     /// The capture markers made so far by binding kind (`None` for a catch parameter's) and
     /// source atom (`capture_marker`).
@@ -1804,7 +1804,7 @@ impl<'a> Compiler<'a> {
             eval_context: None,
             provided_text: None,
             eval_annex_b_collisions: early::AnnexBCollisions::default(),
-            root_lexical_atoms: Vec::new(),
+            root_lexical_atoms: std::borrow::Cow::Borrowed(&[]),
             atoms,
             capture_markers: FxHashMap::default(),
             private_name_references: 0,
@@ -2766,9 +2766,9 @@ impl<'a> Compiler<'a> {
         // The root's lexicals are known before its nested functions compile, which read them by
         // declaration index (`LoadGlobalLexical`). Only a script's own are global.
         self.root_lexical_atoms = if module_goal || self.eval_context.is_some() {
-            Vec::new()
+            std::borrow::Cow::Borrowed(&[])
         } else {
-            global_lexical_atoms.clone()
+            std::borrow::Cow::Owned(global_lexical_atoms.clone())
         };
         self.compile_function(
             None,

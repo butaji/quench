@@ -88,11 +88,15 @@ fn enums_run_as_typescript_defines_them() {
             ]
         );
     }
-    // TypeScript rejects a member without initializer after a computed one.
-    assert!(
-        Engine::specialize_typescript("const b = 1; enum E { A = b, B }", "enum-error.cts")
-            .is_err()
-    );
+    // A member without initializer after one that does not fold is its successor, as tsc numbers it
+    // (tsc 6 accepts a constant variable's initializer here; TS1061 is a type error, which no strip reports).
+    let program =
+        Engine::specialize_typescript("const b = 1; enum E { A = b, B }\nconsole.log(E.B);", "enum-successor.cts")
+            .unwrap();
+    let host = TestHost::default();
+    let view = host.clone();
+    Runtime::new(host).execute(&program).unwrap();
+    assert_eq!(&*view.lines(), &["2"]);
 }
 
 #[test]

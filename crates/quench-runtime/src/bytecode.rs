@@ -5435,12 +5435,6 @@ impl ResidualProgram {
     pub fn function_count(&self) -> usize {
         self.functions.len()
     }
-    pub fn instruction_count(&self) -> usize {
-        self.functions
-            .iter()
-            .map(|function| function.code.len())
-            .sum()
-    }
     pub fn write_binary(&self, path: &std::path::Path) -> Result<(), String> {
         binary::write_program(self, path)
     }

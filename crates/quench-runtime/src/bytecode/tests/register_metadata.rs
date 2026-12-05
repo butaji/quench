@@ -32,15 +32,15 @@ fn register_row_trait_tags_exactly_the_register_move_local_and_jump_rows() {
         .filter_map(Op::from_index)
         .filter(|op| op.traits().has(Traits::REGISTER_ROW))
         .collect();
-    assert_eq!(
-        tagged,
-        [
-            Op::Move,
-            Op::LoadLocalPlain,
-            Op::StoreLocalPlain,
-            Op::Jump,
-            Op::JumpFalse,
-            Op::JumpTrue
-        ]
-    );
+    // `tagged` is in table order, which the catalog may change.
+    let mut expected = [
+        Op::Move,
+        Op::LoadLocalPlain,
+        Op::StoreLocalPlain,
+        Op::Jump,
+        Op::JumpFalse,
+        Op::JumpTrue,
+    ];
+    expected.sort_by_key(|op| *op as u16);
+    assert_eq!(tagged, expected);
 }

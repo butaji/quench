@@ -67,6 +67,10 @@ static ROUTES: std::sync::OnceLock<SourceRoutes> = std::sync::OnceLock::new();
 /// The installed routes, or `None` in a binary whose program makes no code.
 #[inline]
 pub(crate) fn routes() -> Option<&'static SourceRoutes> {
+    // The crate's own tests call its compile entries without a `Vm` first, so they install the
+    // routes here; a test then never depends on another having run before it.
+    #[cfg(test)]
+    enable();
     ROUTES.get()
 }
 

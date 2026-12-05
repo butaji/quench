@@ -123,7 +123,9 @@ pub(super) fn error_source_host() -> TestHost {
                 .error_source_position_rooted(eval)?
                 .expect("captured eval source");
             assert_eq!(position.source_line.as_deref(), Some("new Error('eval')"));
-            assert_eq!(position.script_name, None);
+            // A named Script (`evaluate_script_rooted`) reports its name, as Node's
+            // `vm.runInThisContext(code, { filename })` does.
+            assert_eq!(position.script_name.as_deref(), Some("named-eval.js"));
             assert_eq!((position.line_number, position.column_number), (1, 1));
             Ok(())
         })

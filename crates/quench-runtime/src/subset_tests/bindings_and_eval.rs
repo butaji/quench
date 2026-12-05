@@ -167,7 +167,7 @@ const out = [];
 function foo(a, b) {}
 const viaFn = Object.create(foo);
 const viaObj = Object.create(Object.create(foo));
-pub const plain = { name: "p", length: 3 };
+const plain = { name: "p", length: 3 };
 const bare = {};
 let s = "";
 for (let i = 0; i < 2000; i++) { const o = [viaFn, viaObj, plain, bare][i % 4]; s = String(o.name) + o.length; }

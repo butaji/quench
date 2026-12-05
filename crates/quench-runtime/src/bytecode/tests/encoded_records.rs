@@ -177,14 +177,13 @@ fn derived_function_facts_round_trip_and_match_their_derivation() {
             .collect()
     };
     let mut claimed = 0;
-    for (index, function) in program.functions.iter().enumerate() {
-        claimed += dead_calls(&program, function, index).len();
+    for index in 0..program.function_count() {
+        claimed += dead_calls(&program, program.function(index), index).len();
     }
     assert!(claimed > 0, "the unused `g()` and `x()` results are dead");
     let decoded = residual_round_trip(&program, "dead-call-results").unwrap();
-    for (index, (original, decoded_function)) in
-        program.functions.iter().zip(&decoded.functions).enumerate()
-    {
+    for index in 0..program.function_count() {
+        let (original, decoded_function) = (program.function(index), decoded.function(index));
         assert_eq!(
             dead_calls(&program, original, index),
             dead_calls(&decoded, decoded_function, index)

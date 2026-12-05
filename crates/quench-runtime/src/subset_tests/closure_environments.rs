@@ -136,7 +136,7 @@ const sparse = (items) => {
 };
 for (let round = 0; round < 3; round++) out.push(sparse([1, 2, 3, 4]));
 // A closure assigning the shared binding from an earlier iteration.
-pub const writer = (n) => {
+const writer = (n) => {
   let total = 0;
   const adders = [];
   for (let i = 0; i < n; i++) { const k = i; adders.push(() => { total += k; }); }

@@ -67,7 +67,7 @@ pub(crate) fn recompile_source(
         id,
         function_replay,
         &parsed.program,
-        snippet.delta,
+        (snippet.delta, start, end),
         lazy_bodies,
     )?;
     // The function making this one named it after compiling it.
@@ -125,7 +125,7 @@ fn compile_recompiled<'a>(
     id: u32,
     function_replay: &FunctionReplay,
     parsed: &oxc_ast::ast::Program<'_>,
-    delta: u32,
+    (delta, start, end): (u32, u32, u32),
     lazy_bodies: rustc_hash::FxHashSet<u32>,
 ) -> Result<
     (
@@ -140,7 +140,7 @@ fn compile_recompiled<'a>(
         specialized: replay.specialized,
     };
     let mut compiler = replay_compiler(program, replay, text, &atoms);
-    configure_replay(&mut compiler, program, replay, parsed, delta);
+    configure_replay(&mut compiler, program, replay, parsed, (delta, start, end));
     configure_sites(&mut compiler, program, id, replay);
     compiler.lazy_bodies = lazy_bodies;
     compiler.seek(function_replay.entry);

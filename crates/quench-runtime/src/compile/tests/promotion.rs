@@ -24,7 +24,7 @@ fn regression_global_var_lowering_checks_instruction_roles_before_slots() {
             assert!(
                 root.code
                     .iter()
-                    .any(|instruction| instruction.op() == Op::StoreEnvLocal)
+                    .any(|instruction| instruction.op() == Op::StoreGlobalLexical)
             );
             assert!(!root.global_lexical_atoms().is_empty());
             assert!(

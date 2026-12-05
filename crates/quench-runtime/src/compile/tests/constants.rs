@@ -171,7 +171,7 @@ fn loop_invariant_constants_load_before_their_loop() {
         "function f() { let s = 0; for (let i = 0; i < 10; i++) s = s + 1; return s; }\nf();";
     let program = Engine::specialize(source, "loop-constants.js").unwrap();
     let mut loops = 0;
-    for function in program.functions.iter() {
+    for function in (0..program.function_count()).map(|index| program.function(index)) {
         for (tail, head) in function.back_edges() {
             loops += 1;
             assert!(
