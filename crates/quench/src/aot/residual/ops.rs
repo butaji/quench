@@ -458,8 +458,8 @@ pub(super) fn value(
         return local(cx, state, instruction);
     }
     // ToNumeric of a number (a postfix update's old value) is the number, its kind kept.
-    if let Some(Operation::Number(NumberOperation::ToNumeric { source, .. })) = performed {
-        return match register(state, *source)? {
+    if let Some(source) = quench_runtime::staged::meaning_facts::to_numeric_source(performed) {
+        return match register(state, source)? {
             kind if kind.rank().is_some() => Ok(kind),
             Val::Unset => Ok(Val::Unset),
             other => Err(format!("ToNumeric of {other:?}")),

@@ -2142,7 +2142,7 @@ pub(super) fn transfer(
             other => Err(format!("a branch on {other:?}")),
         };
     }
-    let compare_jump = matches!(performed, Some(Operation::CompareJump { .. }));
+    let compare_jump = quench_runtime::staged::meaning_facts::is_compare_jump_operation(performed);
     // A constant array's elements are its program constants' kinds, joined as its definitions are (`heap::define_constants`).
     if let Some((_, quench_runtime::staged::Allocation::ConstArray { constant, count })) =
         quench_runtime::staged::Allocation::decode(instruction, &[])
@@ -2151,7 +2151,7 @@ pub(super) fn transfer(
     }
     // RequireObjectCoercible guards its operand and writes no result (its result register is a real register, 0):
     // an operand proved present folds away (`Emitter::decided`); any other may be `null` or `undefined`, which declines.
-    if matches!(performed, Some(Operation::RequireObjectCoercible { .. })) {
+    if quench_runtime::staged::meaning_facts::is_require_object_coercible_operation(performed) {
         return match register(state, instruction.register_b())? {
             Val::Unset => Ok(None),
             kind if present(&kind) => Ok(None),
@@ -2175,7 +2175,7 @@ pub(super) fn transfer(
             return Ok(Some(register(state, instruction.register_a())?));
         }
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
-        _ if matches!(performed, Some(Operation::Throw { .. })) => return Ok(None),
+        _ if quench_runtime::staged::meaning_facts::is_throw_operation(performed) => return Ok(None),
         _ if is_jump_opcode(instruction) => return Ok(None),
         // A branch table (a dense `switch`) picks its entry by its int32 selector (`ops::value`'s case slot).
         _ if instruction.op().control_flow_layout()
@@ -2350,7 +2350,7 @@ fn raised(
     (instruction, operation): (WideInstruction, Option<&Operation<u64, ()>>),
 ) -> Result<Option<Val>, String> {
     let instruction = instruction.split_return().0;
-    if matches!(operation, Some(Operation::Throw { .. })) {
+    if quench_runtime::staged::meaning_facts::is_throw_operation(operation) {
         return match register(state, instruction.register_a())? {
             Val::Failure => Ok(Some(Val::Failure)),
             Val::Unset => Ok(None),

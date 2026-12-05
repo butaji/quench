@@ -21,7 +21,7 @@ use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, ModuleImportName, WideInstruction,
 };
 use quench_runtime::staged::meaning;
-use quench_runtime::staged::{Operation, Suspension};
+use quench_runtime::staged::Operation;
 use quench_runtime::typed_ir::IntRange;
 
 /// The exports of Node's built-in modules the residual gives a meaning (`Val::Export`): module, then export.
@@ -123,26 +123,24 @@ pub(super) fn transfer(
     state: &[Val],
 ) -> Result<Option<Option<Val>>, String> {
     let kind = |register| kinds::register(state, register);
-    match performed {
-        Some(Operation::RequireIteratorResult { .. }) => {
-            let register = instruction.register_b();
-            Ok(matches!(kind(register)?, Val::LineStep | Val::Unset).then_some(None))
-        }
-        Some(Operation::IteratorCleanupPush { .. }) => {
-            let iterator = instruction.register_a();
-            Ok(matches!(kind(iterator)?, Val::LineIterator | Val::Unset).then_some(None))
-        }
-        Some(Operation::IteratorCleanupPop) => Ok(Some(None)),
-        Some(Operation::Suspend {
-            kind: Suspension::Await,
-            ..
-        }) => Ok(Some(Some(match kind(instruction.register_b())? {
-            Val::LinePromise => Val::LineStep,
-            Val::Unset => Val::Unset,
-            other => return Err(format!("an await of {other:?}")),
-        }))),
-        _ => Ok(None),
+    use quench_runtime::staged::meaning_facts as facts;
+    if let Some(register) = facts::iterator_result_checked(performed) {
+        return Ok(matches!(kind(register)?, Val::LineStep | Val::Unset).then_some(None));
     }
+    if let Some(iterator) = facts::iterator_cleanup_pushed(performed) {
+        return Ok(matches!(kind(iterator)?, Val::LineIterator | Val::Unset).then_some(None));
+    }
+    if facts::is_iterator_cleanup_pop_operation(performed) {
+        return Ok(Some(None));
+    }
+    if !facts::is_await_operation(performed) {
+        return Ok(None);
+    }
+    Ok(Some(Some(match kind(instruction.register_b())? {
+        Val::LinePromise => Val::LineStep,
+        Val::Unset => Val::Unset,
+        other => return Err(format!("an await of {other:?}")),
+    })))
 }
 
 /// Forgets every borrow of the current line the frame holds where `instruction` calls `next`: the step may move the
