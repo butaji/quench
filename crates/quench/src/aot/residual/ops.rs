@@ -50,6 +50,9 @@ pub(super) fn number(
             operation,
             ..
         } => {
+            if let Some(identity) = reals::unit_factor((operation, destination), [left, right], [kinds.0, kinds.1], constants) {
+                return Some(identity);
+            }
             let integral = |domain, overflow, zero| NumberOperation::Arithmetic {
                 destination,
                 left,

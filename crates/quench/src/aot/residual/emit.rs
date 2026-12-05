@@ -1158,6 +1158,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 else {
                     return Err("a bound closure of no record".into());
                 };
+                let function = self.module.analysis.bodies.callee(self.index, pc, function);
                 self.call_method(state, function, Some(record), receiver, window)
             }
             Val::Closures(functions, false) => self.call_closures(state, instruction, &functions.get()),

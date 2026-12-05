@@ -9,7 +9,7 @@ bench in Quench no-jit, default and AOT (a compiled image) against Node, Bun and
 (quench-bench/c-analogues), all on this machine, median of RUNS runs each. Each JS engine runs
 the pinned base.js + bench + the stock reporting runner; peak RSS is the engine's ru_maxrss
 (wait4) from a small C launcher, so no parent footprint inflates it. The C score is the harness formula, 100 * reference / microseconds per run, over the
-analogue's timed iterations. AOT rows also compare compile time: `quench compile` vs `cc -O2` wall, cold: no warm-up build, fresh empty cache.
+analogue's timed iterations. AOT rows also compare compile time: `quench compile` vs `cc -O2` wall, the median of RUNS cold builds each: no warm-up build, fresh empty cache.
 Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off.
 AOT must be a pure residual image (typed Jones optimality): each AOT table opens with a pure-residual row,
 read from the compile report (`--report`). `quench compile` refuses a program that is not pure, with the reason
@@ -81,16 +81,18 @@ def reference(bench):
     return int(m.group(1))
 
 
-def c_engine(bench, work):
+def c_engine(bench, work, runs):
     source = os.path.join(C_DIR, bench + ".c")
     if not os.path.exists(source):
         return None
     exe = os.path.join(work, bench + ".c.exe")
-    began = time.perf_counter()
-    built = subprocess.run(["cc", "-O2", "-o", exe, source, "-lm"], capture_output=True).returncode == 0
-    build = time.perf_counter() - began
-    if not built:
-        return None
+    builds = []
+    for _ in range(runs):
+        began = time.perf_counter()
+        if subprocess.run(["cc", "-O2", "-o", exe, source, "-lm"], capture_output=True).returncode != 0:
+            return None
+        builds.append(time.perf_counter() - began)
+    build = statistics.median(builds)
     iterations = int(re.search(r"// iterations: ([0-9]+)", open(source).read()).group(1))
     inner = int(m.group(1)) if (m := re.search(r"for \(int j = 0; j < ([0-9]+); j\+\+\)", open(source).read())) else 1
     ref = reference(bench)
@@ -272,13 +274,16 @@ def main():
                 rr, rv = ratio_cell(r[1], best_rss, 0.5, False)
                 section.append(f"| **target**, {name} | {sr} of best (1.5x): **{sv}** | {rr} of best (0.5x): **{rv}** | |")
             section.append("")
-        c = c_engine(bench, work)
+        c = c_engine(bench, work, a.runs)
         ca = measure(c[0], c[1], None, a.runs) if c else (None, None, None, "no analogue")
         size_c = os.path.getsize(c[0][0]) if c else None
         build_c = c[2] if c else None
         for i, (label, q) in enumerate(builds if not a.no_aot else []):
             image = os.path.join(work, f"{bench}{i}.aot")
-            compiled, compile_q, instructions, reason = compile_image(q, program, image, fresh_env(env), a.allow_fallback)
+            # Compile time is the median of `runs` cold compiles, as the C analogue's build time is of its builds.
+            compiles = [compile_image(q, program, image, fresh_env(env), a.allow_fallback) for _ in range(a.runs)]
+            compiled, _, instructions, reason = compiles[-1]
+            compile_q = statistics.median(c[1] for c in compiles) if all(c[0] for c in compiles) else None
             timed = compiled and (reason is None or a.allow_fallback)
             qa = measure([image], js_score, env, a.runs, fresh_cache=True, fresh_copy_of=image) if timed else (None, None, None, "")
             size_q = os.path.getsize(image) if compiled else None
@@ -298,7 +303,7 @@ def main():
                 section.append(f"| note | {qa[3]} | {ca[3]} | | |")
             section.append("")
         emit(out, section)
-    emit(out, ["Startup is an image of `console.log(1)` against a C program that prints and exits; binary size is the bench's image against its C analogue; compile time is `quench compile` vs `cc -O2` wall, cold: no warm-up build, fresh empty cache. Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off."])
+    emit(out, ["Startup is an image of `console.log(1)` against a C program that prints and exits; binary size is the bench's image against its C analogue; compile time is `quench compile` vs `cc -O2` wall, the median of the runs, each cold: no warm-up build, fresh empty cache. Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off."])
     table = "\n".join(out)
     open(os.path.join(work, "board.md"), "w").write(table + "\n")
 
