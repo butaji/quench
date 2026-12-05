@@ -218,12 +218,27 @@ pub fn bounded_number_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, l
 /// index it reads at (`key` where it lies in `0..length`, else 0, valid where `present`) and whether it lies there. The
 /// conversion is the key's exact value (no NaN, no fraction), so one unsigned compare of the 64-bit value tests the bounds.
 pub fn integer_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: ir::Value) -> (ir::Value, ir::Value) {
-    let wide = builder.ins().fcvt_to_sint_sat(ir::types::I64, key);
-    let bound = builder.ins().uextend(ir::types::I64, length);
-    let within = builder.ins().icmp(IntCC::UnsignedLessThan, wide, bound);
-    let index = builder.ins().ireduce(ir::types::I32, wide);
+    let wide = integer_key(builder, key);
+    let within = wide_in_bounds(builder, wide, length);
+    let index = narrowed_index(builder, wide);
     let zero = builder.ins().iconst(ir::types::I32, 0);
     (builder.ins().select(within, index, zero), within)
+}
+
+/// The 64-bit key a Number that is an integer within `IntRange::EXACT` (`Val::Integer`) names: its exact value.
+pub fn integer_key(builder: &mut FunctionBuilder<'_>, key: ir::Value) -> ir::Value {
+    builder.ins().fcvt_to_sint_sat(ir::types::I64, key)
+}
+
+/// Whether the 64-bit key `wide` lies in `0..length` (an int32 count of words): one unsigned compare.
+pub fn wide_in_bounds(builder: &mut FunctionBuilder<'_>, wide: ir::Value, length: ir::Value) -> ir::Value {
+    let bound = builder.ins().uextend(ir::types::I64, length);
+    builder.ins().icmp(IntCC::UnsignedLessThan, wide, bound)
+}
+
+/// The int32 index of the 64-bit key `wide`, where it lies within an array's int32 length.
+pub fn narrowed_index(builder: &mut FunctionBuilder<'_>, wide: ir::Value) -> ir::Value {
+    builder.ins().ireduce(ir::types::I32, wide)
 }
 
 /// Goes to `below` where the int32 `index` is less than the int32 `bound` (signed), else to `past`.

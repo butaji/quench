@@ -391,8 +391,7 @@ impl Homes for Registers<'_> {
     /// The growth edge: its call makes room for the key among the array's words, then the headers it may have grown
     /// reload, as after any edge call (`Emitter::edge_call`).
     fn grow(&mut self, builder: &mut FunctionBuilder<'_>, grow: closed::ElementGrow) {
-        let key = code::sign_extended(builder, grow.key);
-        code::quiet_call(builder, grow.edge, &[grow.array, key, grow.absent]);
+        code::quiet_call(builder, grow.edge, &[grow.array, grow.key, grow.absent]);
         reload_headers(builder, self.vars, self.before);
     }
     fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, register: Register) -> ir::Value {
