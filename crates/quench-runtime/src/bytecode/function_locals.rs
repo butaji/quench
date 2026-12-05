@@ -109,7 +109,10 @@ impl Function {
         }
         let legacy_op = |op: Op| op == Op::MakeClosure || op.addresses_env_local();
         let has_legacy_environment_access = !selective
-            && (self.code.iter().any(|instruction| legacy_op(instruction.op()))
+            && (self
+                .code
+                .iter()
+                .any(|instruction| legacy_op(instruction.op()))
                 || self
                     .wide
                     .iter()

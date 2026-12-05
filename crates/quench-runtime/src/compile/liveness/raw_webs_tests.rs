@@ -75,17 +75,13 @@ fn xorshift_loop() -> Vec<Operator<'static>> {
     use Operator::*;
     let get = |local_index| LocalGet { local_index };
     let set = |local_index| LocalSet { local_index };
+    let i64_const = |value| I64Const { value };
+    let empty = wasmparser::BlockType::Empty;
     vec![
-        I64Const {
-            value: 88172645463325252,
-        },
+        i64_const(88172645463325252),
         set(1),
-        Block {
-            blockty: wasmparser::BlockType::Empty,
-        },
-        Loop {
-            blockty: wasmparser::BlockType::Empty,
-        },
+        Block { blockty: empty },
+        Loop { blockty: empty },
         get(2),
         get(0),
         I32Eq,

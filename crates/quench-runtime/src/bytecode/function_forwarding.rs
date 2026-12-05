@@ -144,18 +144,7 @@ impl Function {
         if !self.may_forward_super() {
             return None;
         }
-        // Each shape has a fixed number of records, so the record count rejects any other
-        // body before a record decodes: the implicit constructor reads its first eight (its
-        // tail is unreachable), the parameter form is exactly `FORWARDED_PARAMETERS_FRAME`
-        // around its parameter loads. The rewrite may also leave the active function's copy
-        // into the parent call's window as a `Move` right before the call
-        // (`FORWARDED_WINDOW_COPY`).
-        let shaped_records = if self.rest {
-            FORWARDED_REST_RECORDS
-        } else {
-            FORWARDED_PARAMETERS_FRAME + usize::from(self.params)
-        };
-        let (records, copied) = self.forwarding_records(shaped_records)?;
+        let (records, copied) = self.forwarding_records(self.forwarding_record_count())?;
         let parent_of = parent_construction_check(atoms, constants, copied);
         if self.rest {
             let shaped = self.rest_forwarding_shaped(&records, &parent_of);
@@ -166,6 +155,18 @@ impl Function {
         }
         let shaped = self.parameter_forwarding_shaped(&records, constants, &parent_of);
         shaped.then_some(SuperForwarded::Parameters(self.params))
+    }
+
+    /// The records a forwarding body's shape has. Each shape has a fixed number of records, so
+    /// the record count rejects any other body before a record decodes: the implicit constructor
+    /// reads its first eight (its tail is unreachable), the parameter form is exactly
+    /// `FORWARDED_PARAMETERS_FRAME` around its parameter loads.
+    fn forwarding_record_count(&self) -> usize {
+        if self.rest {
+            FORWARDED_REST_RECORDS
+        } else {
+            FORWARDED_PARAMETERS_FRAME + usize::from(self.params)
+        }
     }
 
     /// Whether the body can be a forwarding constructor at all: a derived constructor with no

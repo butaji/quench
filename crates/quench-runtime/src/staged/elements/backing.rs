@@ -308,7 +308,7 @@ pub(super) fn writable_array_backing<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
-    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
+    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let proved = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss)?;
     let (record, header) = (proved.record(), proved.plain_header(stage, miss)?);
     // The length word keeps its flags: `prove_view` reads the backing's form from them.

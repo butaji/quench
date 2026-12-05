@@ -39,7 +39,8 @@ use module::{
 pub(super) use reader::BinaryReader;
 use reader::field_source_word;
 use record::{
-    append_to, enclosing_names_static, settle_static_name_scope, write_deferred_entry, write_record,
+    RecordRanges, StaticNames, append_to, enclosing_names_static, settle_static_name_scope,
+    write_deferred_entry, write_record,
 };
 pub(super) use writer::BinaryWriter;
 use writer::{AtomEncoding, CompactAtoms};

@@ -5,10 +5,10 @@
 
 #[path = "compare/equality.rs"]
 mod equality;
-#[path = "compare/nullish.rs"]
-mod nullish;
 #[path = "compare/instanceof.rs"]
 mod instanceof;
+#[path = "compare/nullish.rs"]
+mod nullish;
 
 pub use nullish::nullish_of;
 

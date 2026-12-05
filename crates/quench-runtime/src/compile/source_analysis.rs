@@ -44,25 +44,8 @@ pub(super) fn analyze_program<'a, 'r>(
         request.name,
         request.expected_shape.checked_at_load(),
     )?;
-    let mut private_name_ids = private_name_ids(&semantic.semantic);
-    let mut private_name_labels = private_name_labels(&semantic.semantic);
-    let mut prototype_unobservable = call_only::prototype_unobservable_functions(
-        &semantic.semantic,
-        &parsed.program,
-        &Default::default(),
-    );
-    #[cfg(feature = "verify-replay")]
-    let free_names = free_names::free_names(&semantic.semantic, &parsed.program);
-    let inherited =
-        wrapped_eval.then(|| inherited_class_private_ids(&parsed.program, &private_name_ids));
-    let private_aliases = private_name_aliases(
-        request.private_name_overrides,
-        &private_name_ids,
-        &private_name_labels,
-        inherited.as_ref(),
-    );
-    let mut native_requests = native_requests_of(request, &parsed.program, &semantic);
-    let type_only_imports = module_type_only_imports(request, &parsed.program, &semantic, facts);
+    let (mut analysis, type_only_imports) =
+        analyze_semantics(request, &parsed.program, &semantic, facts, wrapped_eval);
     drop(semantic);
     elide_imports(
         parsed,
@@ -71,17 +54,38 @@ pub(super) fn analyze_program<'a, 'r>(
         declared_types,
     );
     if lazy {
-        merge_lazy_facts(
-            request.name,
-            parsed,
-            facts,
-            &mut private_name_ids,
-            &mut private_name_labels,
-            &mut native_requests,
-        )?;
-        prototype_unobservable.extend(std::mem::take(&mut facts.prototype_unobservable));
+        analysis.absorb_lazy_facts(request.name, parsed, facts)?;
     }
-    Ok(Analysis {
+    Ok(analysis)
+}
+
+/// The analysis facts of a checked program's semantics, with the imports only its types use.
+fn analyze_semantics<'r>(
+    request: &SourceRequest<'r>,
+    program: &Program<'_>,
+    semantic: &oxc_semantic::SemanticBuilderReturn<'_>,
+    facts: &lazy_bodies::BodyFacts,
+    wrapped_eval: bool,
+) -> (Analysis<'r>, Vec<Span>) {
+    let private_name_ids = private_name_ids(&semantic.semantic);
+    let private_name_labels = private_name_labels(&semantic.semantic);
+    let prototype_unobservable = call_only::prototype_unobservable_functions(
+        &semantic.semantic,
+        program,
+        &Default::default(),
+    );
+    #[cfg(feature = "verify-replay")]
+    let free_names = free_names::free_names(&semantic.semantic, program);
+    let inherited = wrapped_eval.then(|| inherited_class_private_ids(program, &private_name_ids));
+    let private_aliases = private_name_aliases(
+        request.private_name_overrides,
+        &private_name_ids,
+        &private_name_labels,
+        inherited.as_ref(),
+    );
+    let native_requests = native_requests_of(request, program, semantic);
+    let type_only_imports = module_type_only_imports(request, program, semantic, facts);
+    let analysis = Analysis {
         private_name_ids,
         private_name_labels,
         prototype_unobservable,
@@ -89,7 +93,44 @@ pub(super) fn analyze_program<'a, 'r>(
         native_requests,
         #[cfg(feature = "verify-replay")]
         free_names,
-    })
+    };
+    (analysis, type_only_imports)
+}
+
+impl Analysis<'_> {
+    /// Absorbs a lazily parsed program's facts, as its bodies were released
+    /// (`lazy_bodies::BodyFacts::check`): its private names join the program's, numbered on
+    /// from its last; its native requests join the set; its prototypes no text observes join
+    /// the set.
+    fn absorb_lazy_facts(
+        &mut self,
+        name: &str,
+        parsed: &oxc_parser::ParserReturn<'_>,
+        facts: &mut lazy_bodies::BodyFacts,
+    ) -> Result<(), Vec<Diagnostic>> {
+        if facts.failed || parsed.lazy_methods_kept {
+            return Err(vec![Diagnostic::unsupported(
+                name,
+                "SyntaxError: a lazily parsed function body does not check alone",
+            )]);
+        }
+        let first_private_id = self.private_name_ids.values().max().map_or(0, |id| id + 1);
+        if let Some((_, requests)) = std::mem::take(&mut facts.native_source_requests)
+            && let Some((_, pending)) = &mut self.native_requests
+        {
+            pending.extend(requests);
+        }
+        self.private_name_ids.extend(
+            std::mem::take(&mut facts.private_name_ids)
+                .into_iter()
+                .map(|(span, id)| (span, first_private_id + id)),
+        );
+        self.private_name_labels
+            .extend(std::mem::take(&mut facts.private_name_labels));
+        self.prototype_unobservable
+            .extend(std::mem::take(&mut facts.prototype_unobservable));
+        Ok(())
+    }
 }
 
 /// Drops the directive the inherited strictness added, then elides the imports only types use.
@@ -183,35 +224,4 @@ fn private_name_aliases(
             Some((*id, identity.clone()))
         })
         .collect()
-}
-
-/// Merges a lazily parsed program's private names and native requests into the analysis, as its
-/// bodies were released (`lazy_bodies::BodyFacts::check`).
-fn merge_lazy_facts(
-    name: &str,
-    parsed: &oxc_parser::ParserReturn<'_>,
-    facts: &mut lazy_bodies::BodyFacts,
-    private_name_ids: &mut FxHashMap<(u32, u32), u32>,
-    private_name_labels: &mut FxHashMap<(u32, u32), String>,
-    native_requests: &mut NativeRequests<'_>,
-) -> Result<(), Vec<Diagnostic>> {
-    if facts.failed || parsed.lazy_methods_kept {
-        return Err(vec![Diagnostic::unsupported(
-            name,
-            "SyntaxError: a lazily parsed function body does not check alone",
-        )]);
-    }
-    let first_private_id = private_name_ids.values().max().map_or(0, |id| id + 1);
-    if let Some((_, requests)) = std::mem::take(&mut facts.native_source_requests)
-        && let Some((_, pending)) = native_requests
-    {
-        pending.extend(requests);
-    }
-    private_name_ids.extend(
-        std::mem::take(&mut facts.private_name_ids)
-            .into_iter()
-            .map(|(span, id)| (span, first_private_id + id)),
-    );
-    private_name_labels.extend(std::mem::take(&mut facts.private_name_labels));
-    Ok(())
 }

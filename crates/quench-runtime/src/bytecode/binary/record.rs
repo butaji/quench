@@ -21,7 +21,7 @@ pub(super) fn append_to(
 pub(super) fn write_record(
     program: &crate::bytecode::ResidualProgram,
     index: usize,
-    static_names: &[bool],
+    static_names: &StaticNames,
     out: &mut BinaryWriter,
 ) -> bool {
     program.with_record(index, |record| {
@@ -50,11 +50,11 @@ pub(super) fn write_deferred_entry(
 /// so far, which an enclosing function is, as it is compiled first.
 pub(super) fn enclosing_names_static(
     program: &crate::bytecode::ResidualProgram,
-    settled: &[bool],
+    settled: &StaticNames,
     parent: Option<u32>,
 ) -> bool {
     parent.is_none_or(|parent| match settled.get(parent as usize) {
-        Some(&settled) => settled,
+        Some(settled) => settled,
         None => program
             .function_get(parent as usize)
             .is_some_and(|parent| parent.names_resolve_statically(program)),
@@ -76,6 +76,48 @@ pub(super) fn settle_static_name_scope(record: &mut [u8], enclosing: bool) -> bo
     facts & DerivedFact::StaticNameScope.bit() != 0
 }
 
+/// Each load-encoded function's record range in the region, by function id: the ids are the
+/// program's dense function indices, so the table is a flat array.
+#[derive(Default)]
+pub(super) struct RecordRanges(Vec<Option<std::ops::Range<u32>>>);
+
+impl RecordRanges {
+    pub(super) fn insert(&mut self, id: u32, range: std::ops::Range<u32>) {
+        let slot = id as usize;
+        if self.0.len() <= slot {
+            self.0.resize(slot + 1, None);
+        }
+        self.0[slot] = Some(range);
+    }
+
+    pub(super) fn get(&self, id: u32) -> Option<&std::ops::Range<u32>> {
+        self.0.get(id as usize)?.as_ref()
+    }
+
+    pub(super) fn contains(&self, id: u32) -> bool {
+        self.get(id).is_some()
+    }
+}
+
+/// Whether names resolve statically in each function encoded so far: the set's bound is the
+/// number of functions encoded, and a member is one whose names do.
+#[derive(Default)]
+pub(super) struct StaticNames(crate::bitset::BitSet);
+
+impl StaticNames {
+    pub(super) fn push(&mut self, flag: bool) {
+        let index = self.0.len();
+        self.0.grow(index + 1);
+        if flag {
+            self.0.insert(index);
+        }
+    }
+
+    pub(super) fn get(&self, index: usize) -> Option<bool> {
+        (index < self.0.len()).then(|| self.0.contains(index))
+    }
+}
+
 /// The compile-cache records of the functions a compilation finishes and releases during its
 /// load (`Compiler::finish_early`), each encoded as its function is finished: the program's
 /// compact encoding extends their region (`encode_program`) instead of compiling every
@@ -85,7 +127,7 @@ pub(crate) struct LoadEncoding {
     /// atom ids, which the program's encoding continues.
     pub(super) out: BinaryWriter,
     /// Each encoded function's record in the region.
-    pub(super) records: rustc_hash::FxHashMap<u32, std::ops::Range<u32>>,
+    pub(super) records: RecordRanges,
 }
 
 impl Default for LoadEncoding {
@@ -115,7 +157,7 @@ impl LoadEncoding {
     /// Names function `id`'s record by `atom`, as its load names a function it released
     /// before naming it (`FunctionTable::name_released`).
     pub(crate) fn name(&mut self, id: u32, atom: u32) {
-        let Some(range) = self.records.get(&id) else {
+        let Some(range) = self.records.get(id) else {
             return;
         };
         let at = range.start as usize + RECORD_INFERRED_NAME_AT;

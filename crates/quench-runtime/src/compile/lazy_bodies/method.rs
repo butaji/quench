@@ -50,9 +50,8 @@ impl Compiler<'_> {
             self.note_nested_stub(id, captures);
             return id;
         }
-        if let Some(body) = &method.value.body {
-            self.lazy_compiled.push(body.span.start);
-        }
+        self.lazy_compiled
+            .extend(method.value.body.as_ref().map(|body| body.span.start));
         let Some(span) = span else {
             return self.reject_released_method(method, place);
         };

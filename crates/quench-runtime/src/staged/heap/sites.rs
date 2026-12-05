@@ -113,7 +113,7 @@ fn instance_of_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `site_step_of` for any operation.
 #[inline(always)]
-pub(super) fn site_step<S: NumericStage, F: NumericFrame<S>>(
+fn site_step<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

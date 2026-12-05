@@ -11,8 +11,8 @@ const ROOT_FUNCTION: usize = 0;
 /// record's place in it, and whether names resolve statically in each function encoded so far.
 pub(super) struct RecordSink {
     region: Vec<u8>,
-    load_records: rustc_hash::FxHashMap<u32, std::ops::Range<u32>>,
-    static_names: Vec<bool>,
+    load_records: RecordRanges,
+    static_names: StaticNames,
 }
 
 pub(super) fn encode_program(
@@ -146,7 +146,11 @@ fn write_constant(out: &mut BinaryWriter, value: &Constant) {
             out.u8(CONSTANT_BIG_INT);
             out.string(&value.to_string());
         }
-        Constant::Boolean(value) => out.u8(if *value { CONSTANT_TRUE } else { CONSTANT_FALSE }),
+        Constant::Boolean(value) => out.u8(if *value {
+            CONSTANT_TRUE
+        } else {
+            CONSTANT_FALSE
+        }),
         Constant::Null => out.u8(CONSTANT_NULL),
         Constant::Undefined => out.u8(CONSTANT_UNDEFINED),
     }
@@ -162,7 +166,7 @@ fn write_function_records(
     let mut sink = RecordSink {
         region,
         load_records,
-        static_names: Vec::with_capacity(program.functions.len()),
+        static_names: StaticNames::default(),
     };
     out.u32(program.functions.len() as u32);
     for (index, function) in program.functions.iter().enumerate() {
@@ -177,9 +181,9 @@ fn write_function_records(
 fn adopt_load_records(
     out: &mut BinaryWriter,
     program: &crate::bytecode::ResidualProgram,
-) -> (Vec<u8>, rustc_hash::FxHashMap<u32, std::ops::Range<u32>>) {
+) -> (Vec<u8>, RecordRanges) {
     let mut region = Vec::new();
-    let mut load_records = rustc_hash::FxHashMap::default();
+    let mut load_records = RecordRanges::default();
     if let AtomEncoding::Compact(compact) = &mut out.atoms
         && let Some(load) = program.load_encoding.take()
     {
@@ -217,7 +221,7 @@ fn write_function_entry(
     if let Some(record) = unlowered {
         return write_unlowered_entry(out, program, &record, sink);
     }
-    match sink.load_records.get(&(index as u32)).cloned() {
+    match sink.load_records.get(index as u32).cloned() {
         Some(range) => write_loaded_entry(
             out,
             program,
@@ -236,11 +240,11 @@ fn unlowered_record(
     program: &crate::bytecode::ResidualProgram,
     index: usize,
     function: &crate::bytecode::FunctionSlot,
-    load_records: &rustc_hash::FxHashMap<u32, std::ops::Range<u32>>,
+    load_records: &RecordRanges,
 ) -> Option<crate::bytecode::Function> {
     (index != ROOT_FUNCTION
         && crate::DYNAMIC_EXECUTION_ENABLED
-        && !load_records.contains_key(&(index as u32))
+        && !load_records.contains(index as u32)
         && function.record.get().is_none())
     .then(|| {
         function
@@ -306,7 +310,7 @@ fn write_root_record(
     out: &mut BinaryWriter,
     program: &crate::bytecode::ResidualProgram,
     index: usize,
-    static_names: &[bool],
+    static_names: &StaticNames,
 ) -> bool {
     let length_at = out.bytes.len();
     out.u32(0);

@@ -170,7 +170,12 @@ fn read_head_names(
         let is_arrow = input.flag("arrow function")?;
         return Ok((parent, name, inferred_name, is_arrow));
     };
-    Ok((header.parent, header.name, header.inferred_name, header.is_arrow))
+    Ok((
+        header.parent,
+        header.name,
+        header.inferred_name,
+        header.is_arrow,
+    ))
 }
 
 /// A slot that `u16::MAX` leaves out (`write_function`'s `unwrap_or(u16::MAX)`).

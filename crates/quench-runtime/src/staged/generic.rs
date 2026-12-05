@@ -4,14 +4,19 @@
 //! code), which the frame makes in place (`Frame::vm_step`) or declines, so every tier shares
 //! the one rule and the one boundary.
 
-use super::value::{is_direct_string, is_double, is_heap, is_int};
+use super::value::is_direct_string;
 use super::*;
 use crate::Value;
 #[cfg(not(stencil_build))]
 use crate::bytecode::OperandKind;
-use crate::value::ValueLayout;
 #[cfg(not(stencil_build))]
 use crate::vm::operations::equality_operator;
+#[cfg(not(stencil_build))]
+use super::value::is_heap;
+
+#[path = "generic/predicate.rs"]
+mod predicate;
+pub use predicate::{decide, number_strict_equal};
 
 #[cfg(not(stencil_build))]
 /// Whether `operand` names a register or a program constant: the operands a `Binary` or an
@@ -81,7 +86,6 @@ impl<W, P> Operation<W, P> {
         Self::decode_binary(instruction)
     }
 
-    #[cfg(not(stencil_build))]
     /// `Binary`: an arithmetic, bitwise or relation operator as its Number operation
     /// (`numeric::binary_operation`), equality as its own row, and any other operator the VM's.
     /// Every operand kind decodes; whether a frame asks the VM for a record its words leave is
@@ -97,8 +101,7 @@ impl<W, P> Operation<W, P> {
         if let Some(number) = super::numeric::binary_operation(operator, destination, left, right) {
             return Some(Self::Number(number));
         }
-        #[cfg(not(stencil_build))]
-        return Some(match equality_operator(operator) {
+        Some(match equality_operator(operator) {
             Some((strict, negated)) => Self::Equality {
                 destination,
                 left,
@@ -112,15 +115,17 @@ impl<W, P> Operation<W, P> {
                 right,
                 operator,
             },
-        });
-        // The stencil build has no equality classifier: every other `Binary` is the VM's operator.
-        #[cfg(stencil_build)]
-        return Some(Self::Binary {
-            destination,
-            left,
-            right,
-            operator,
-        });
+        })
+    }
+}
+
+/// Runs `row` where the dispatcher's kind `KIND` admits the row `ROW`; a kind that excludes the row never reaches it.
+#[inline(always)]
+fn admitted_row<const KIND: u16, const ROW: u16, R>(row: impl FnOnce() -> R) -> R {
+    if const { super::op_kind::admits(KIND, &[ROW]) } {
+        row()
+    } else {
+        unreachable!()
     }
 }
 
@@ -133,56 +138,52 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation {
         Operation::Void { destination } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::VOID]) } {
-                void(stage, frame, destination)
-            } else {
-                unreachable!()
-            }
+            admitted_row::<KIND, { super::op_kind::VOID }, _>(|| void(stage, frame, destination))
         }
         Operation::PropertyKey {
             destination,
             source,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::PROPERTY_KEY]) } {
-                property_key(stage, frame, destination, source)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_row::<KIND, { super::op_kind::PROPERTY_KEY }, _>(|| {
+            property_key(stage, frame, destination, source)
+        }),
         Operation::Equality {
             destination,
             left,
             right,
             strict,
             negated,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::EQUALITY]) } {
-                equality(stage, frame, destination, [left, right], (strict, negated))
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_row::<KIND, { super::op_kind::EQUALITY }, _>(|| {
+            equality(stage, frame, destination, [left, right], (strict, negated))
+        }),
+        Operation::CompareJump { .. } => admitted_row::<KIND, { super::op_kind::COMPARE_JUMP }, _>(
+            || super::compare::step_of::<KIND, _, _>(stage, frame, operation),
+        ),
+        _ => operator_step::<KIND, S, F>(stage, frame, operation),
+    }
+}
+
+/// The operator rows `Binary` and `Unary`, and `Unresolved` for every other operation the kind's
+/// dispatch leaves to the VM.
+#[inline(always)]
+fn operator_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation {
         Operation::Binary {
             destination,
             left,
             right,
             operator,
-        } if frame.general_operators() => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::BINARY]) } {
-                super::callout::calling(
-                    stage,
-                    frame,
-                    CallOut::Binary {
-                        left,
-                        right,
-                        operator,
-                    },
-                    Some(destination),
-                )
-            } else {
-                unreachable!()
-            }
-        }
+        } if frame.general_operators() => admitted_row::<KIND, { super::op_kind::BINARY }, _>(|| {
+            let call = CallOut::Binary {
+                left,
+                right,
+                operator,
+            };
+            super::callout::calling(stage, frame, call, Some(destination))
+        }),
         // A string chain's operand (`UNARY_ADD_OPERAND_STRING`) that is a primitive other than a heap
         // value, or a string, is the operand itself; an object or symbol takes the VM's conversion.
         #[cfg(not(stencil_build))]
@@ -193,67 +194,19 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         } if operator == crate::bytecode::UNARY_ADD_OPERAND_STRING
             && const { super::op_kind::admits(KIND, &[super::op_kind::UNARY]) } =>
         {
-            // A Number or a string its type proves: the part is the operand, with no test (rule 1).
-            if frame.register_type(source).is_some_and(|ty| {
-                ty.is_subtype(crate::typed_ir::Type::NUMBER)
-                    || ty.is_subtype(crate::typed_ir::Type::language(crate::ValueType::String))
-            }) {
-                return Step::Value(frame.move_register(stage, destination, source));
-            }
-            // An object its type proves is one takes the VM's conversion, with no test (rule 1).
-            let object = frame
-                .register_type(source)
-                .is_some_and(|ty| ty.is_subtype(crate::typed_ir::Type::DIRECT_OBJECT_FAMILY));
-            if !object {
-                let bits = frame.tagged(stage, source);
-                let heap = is_heap(stage, bits);
-                let string = is_direct_string(stage, bits);
-                let primitive = stage.not(heap);
-                let itself = stage.either(primitive, string);
-                let miss = frame.miss();
-                if stage.guard(itself, miss).is_some() {
-                    return Step::Value(frame.move_register(stage, destination, source));
-                }
-            }
-            if !frame.general_operators() {
-                return Step::Unresolved;
-            }
-            super::callout::calling(
-                stage,
-                frame,
-                CallOut::Unary {
-                    operator,
-                    value: source,
-                },
-                Some(destination),
-            )
+            unary_add_string(stage, frame, destination, source, operator)
         }
         Operation::Unary {
             destination,
             source,
             operator,
-        } if frame.general_operators() => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::UNARY]) } {
-                super::callout::calling(
-                    stage,
-                    frame,
-                    CallOut::Unary {
-                        operator,
-                        value: source,
-                    },
-                    Some(destination),
-                )
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::CompareJump { .. } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::COMPARE_JUMP]) } {
-                super::compare::step_of::<KIND, _, _>(stage, frame, operation)
-            } else {
-                unreachable!()
-            }
-        }
+        } if frame.general_operators() => admitted_row::<KIND, { super::op_kind::UNARY }, _>(|| {
+            let call = CallOut::Unary {
+                operator,
+                value: source,
+            };
+            super::callout::calling(stage, frame, call, Some(destination))
+        }),
         _ => {
             if const {
                 super::op_kind::outside(
@@ -272,6 +225,49 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             }
         }
     }
+}
+
+/// `UNARY_ADD_OPERAND_STRING` of a string chain: a Number, a string or a primitive that is not a heap
+/// value is the operand itself; an object or symbol takes the VM's conversion.
+#[cfg(not(stencil_build))]
+#[inline(always)]
+fn unary_add_string<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    source: Register,
+    operator: u32,
+) -> Step<S::Word, F::Control> {
+    // A Number or a string its type proves: the part is the operand, with no test (rule 1).
+    if frame.register_type(source).is_some_and(|ty| {
+        ty.is_subtype(crate::typed_ir::Type::NUMBER)
+            || ty.is_subtype(crate::typed_ir::Type::language(crate::ValueType::String))
+    }) {
+        return Step::Value(frame.move_register(stage, destination, source));
+    }
+    // An object its type proves is one takes the VM's conversion, with no test (rule 1).
+    let object = frame
+        .register_type(source)
+        .is_some_and(|ty| ty.is_subtype(crate::typed_ir::Type::DIRECT_OBJECT_FAMILY));
+    if !object {
+        let bits = frame.tagged(stage, source);
+        let heap = is_heap(stage, bits);
+        let string = is_direct_string(stage, bits);
+        let primitive = stage.not(heap);
+        let itself = stage.either(primitive, string);
+        let miss = frame.miss();
+        if stage.guard(itself, miss).is_some() {
+            return Step::Value(frame.move_register(stage, destination, source));
+        }
+    }
+    if !frame.general_operators() {
+        return Step::Unresolved;
+    }
+    let call = CallOut::Unary {
+        operator,
+        value: source,
+    };
+    super::callout::calling(stage, frame, call, Some(destination))
 }
 
 /// `step_of` for any operation.
@@ -341,217 +337,6 @@ pub(super) fn nullish<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Cond 
     stage.either(null, undefined)
 }
 
-/// The equality predicate where the two words decide it: `(decided, equal)`. The same word is
-/// equal unless it is NaN. For `===`, two words that are not identical are unequal unless the
-/// words cannot tell: two heap values (strings and BigInts compare by content), two doubles (zero
-/// and negative zero), or an int32 and a double (the same Number). For `==`, two distinct int32
-/// words are unequal; `null` and `undefined` are equal under `==` only.
-#[inline(always)]
-pub fn decide<S: NumericStage>(
-    stage: &mut S,
-    [left, right]: [S::Word; 2],
-    strict: bool,
-) -> (S::Cond, S::Cond) {
-    let gap = stage.sub(left, right);
-    let identical = stage.eq_imm(gap, 0u64);
-    if strict {
-        // Identical words are settled first, by the one compare a C `==` makes: equal but a NaN. Only
-        // a pair that is not identical classifies its tags, so the common hit (`v === undefined` of an
-        // undefined, a loop's `i === k`) runs no tag test. Two int32s are then apart; any other pair
-        // is tested by its tags: two Numbers compare as binary64 (zero and negative zero, an int32 and
-        // a double); two records (direct objects or arrays) are apart, not being identical; two other
-        // heap values (strings, BigInts) are the VM's; any other pair is apart.
-        let state = stage.choose(
-            identical,
-            #[inline(always)]
-            |stage| identical_state(stage, left),
-            #[inline(always)]
-            |stage| {
-                let (left_int, right_int) = (is_int(stage, left), is_int(stage, right));
-                let ints = stage.both(left_int, right_int);
-                stage.choose(
-                    ints,
-                    #[inline(always)]
-                    |stage| stage.constant(NOT_OPEN),
-                    #[inline(always)]
-                    |stage| {
-                        let (left_double, right_double) =
-                            (is_double(stage, left), is_double(stage, right));
-                        let left_number = stage.either(left_int, left_double);
-                        let right_number = stage.either(right_int, right_double);
-                        let numbers = stage.both(left_number, right_number);
-                        stage.choose(
-                            numbers,
-                            #[inline(always)]
-                            |stage| number_state(stage, [left, right]),
-                            #[inline(always)]
-                            |stage| {
-                                let (left_heap, right_heap) =
-                                    (is_heap(stage, left), is_heap(stage, right));
-                                let heap_pair = stage.both(left_heap, right_heap);
-                                let records = record_pair(stage, [left, right]);
-                                let open_records = stage.not(records);
-                                let open = stage.both(heap_pair, open_records);
-                                let (open_bit, apart) =
-                                    (stage.constant(OPEN), stage.constant(NOT_OPEN));
-                                stage.select(open, open_bit, apart)
-                            },
-                        )
-                    },
-                )
-            },
-        );
-        let decided = stage.ne_imm(state, OPEN);
-        let equal = stage.eq_imm(state, NUMBERS_EQUAL);
-        return (decided, equal);
-    }
-    // Identical words are settled first, as under `===`. A pair that is not identical tests its
-    // cheapest distinguishing tag first: two int32s are apart; two nullish words are equal; a nullish
-    // word against a primitive or a recorded object is apart, and against any other heap cell it is the
-    // VM's (an [[IsHTMLDDA]] object, `compare::loosely_nullish`). Two Numbers compare as binary64; two
-    // records are apart, not being identical; any other pair is the VM's.
-    let state = stage.choose(
-        identical,
-        #[inline(always)]
-        |stage| identical_state(stage, left),
-        #[inline(always)]
-        |stage| {
-            let (left_int, right_int) = (is_int(stage, left), is_int(stage, right));
-            let ints = stage.both(left_int, right_int);
-            stage.choose(
-                ints,
-                #[inline(always)]
-                |stage| stage.constant(NOT_OPEN),
-                #[inline(always)]
-                |stage| {
-                    let (left_nullish, right_nullish) =
-                        (nullish(stage, left), nullish(stage, right));
-                    let nullish_pair = stage.both(left_nullish, right_nullish);
-                    stage.choose(
-                        nullish_pair,
-                        #[inline(always)]
-                        |stage| stage.constant(NUMBERS_EQUAL),
-                        #[inline(always)]
-                        |stage| {
-                            let one_nullish = stage.either(left_nullish, right_nullish);
-                            stage.choose(
-                                one_nullish,
-                                #[inline(always)]
-                                |stage| {
-                                    let other = stage.select(left_nullish, right, left);
-                                    let other_heap = is_heap(stage, other);
-                                    let (other_object, other_array) = (
-                                        super::value::is_direct_object(stage, other),
-                                        super::value::is_direct_array(stage, other),
-                                    );
-                                    let recorded = stage.either(other_object, other_array);
-                                    let other_primitive = stage.not(other_heap);
-                                    let settles = stage.either(other_primitive, recorded);
-                                    let (apart, open) =
-                                        (stage.constant(NOT_OPEN), stage.constant(OPEN));
-                                    stage.select(settles, apart, open)
-                                },
-                                #[inline(always)]
-                                |stage| {
-                                    let (left_double, right_double) =
-                                        (is_double(stage, left), is_double(stage, right));
-                                    let left_number = stage.either(left_int, left_double);
-                                    let right_number = stage.either(right_int, right_double);
-                                    let numbers = stage.both(left_number, right_number);
-                                    stage.choose(
-                                        numbers,
-                                        #[inline(always)]
-                                        |stage| number_state(stage, [left, right]),
-                                        #[inline(always)]
-                                        |stage| {
-                                            let records = record_pair(stage, [left, right]);
-                                            let (apart, open) =
-                                                (stage.constant(NOT_OPEN), stage.constant(OPEN));
-                                            stage.select(records, apart, open)
-                                        },
-                                    )
-                                },
-                            )
-                        },
-                    )
-                },
-            )
-        },
-    );
-    let decided = stage.ne_imm(state, OPEN);
-    let equal = stage.eq_imm(state, NUMBERS_EQUAL);
-    (decided, equal)
-}
-
-/// The state of an identical word: `NUMBERS_EQUAL` unless the word is NaN, which equals nothing.
-#[inline(always)]
-fn identical_state<S: NumericStage>(stage: &mut S, left: S::Word) -> S::Word {
-    let ordered = stage.ne_imm(left, ValueLayout::CANONICAL_NAN);
-    let (equal, apart) = (stage.constant(NUMBERS_EQUAL), stage.constant(NOT_OPEN));
-    stage.select(ordered, equal, apart)
-}
-
-/// `decide`'s states of a pair its words leave: the VM's (`OPEN`), apart, or two Numbers equal or not.
-const OPEN: u64 = 0;
-const NOT_OPEN: u64 = 1;
-const NUMBERS_EQUAL: u64 = 2;
-
-/// The state of two Number words: `NUMBERS_EQUAL` where their binary64 values are equal, else `NOT_OPEN`.
-#[inline(always)]
-fn number_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
-    let (left, right) = (number_bits(stage, left), number_bits(stage, right));
-    let equal = stage.float_eq(left, right);
-    let (equal_state, apart) = (stage.constant(NUMBERS_EQUAL), stage.constant(NOT_OPEN));
-    stage.select(equal, equal_state, apart)
-}
-
-/// `===` of a proved binary64 `number` and any word `other` (`decide` where one side is known a
-/// Number): equal only where `other` is a Number whose binary64 equals it, so NaN equals nothing.
-#[inline(always)]
-pub fn number_strict_equal<S: NumericStage>(
-    stage: &mut S,
-    number: S::Word,
-    other: S::Word,
-) -> S::Cond {
-    let (int, double) = (is_int(stage, other), is_double(stage, other));
-    let is_number = stage.either(int, double);
-    let value = number_bits(stage, other);
-    let equal = stage.float_eq(number, value);
-    stage.both(is_number, equal)
-}
-
-/// The binary64 word of Number word `bits`: an int32 widened, a double as it is.
-#[inline(always)]
-fn number_bits<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Word {
-    let int = is_int(stage, bits);
-    stage.choose(
-        int,
-        #[inline(always)]
-        |stage| {
-            let payload = stage.narrow(bits);
-            stage.i32_to_f64(payload)
-        },
-        #[inline(always)]
-        |stage| stage.f64_from_bits(bits),
-    )
-}
-
-/// Whether both words are records (direct objects or direct arrays), which are equal only when identical.
-#[inline(always)]
-fn record_pair<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Cond {
-    let (left_object, left_array) = (
-        super::value::is_direct_object(stage, left),
-        super::value::is_direct_array(stage, left),
-    );
-    let (right_object, right_array) = (
-        super::value::is_direct_object(stage, right),
-        super::value::is_direct_array(stage, right),
-    );
-    let left_record = stage.either(left_object, left_array);
-    let right_record = stage.either(right_object, right_array);
-    stage.both(left_record, right_record)
-}
-
 /// The canonical boolean of the pair's equality, negated for `!=` and `!==`; the VM's where the
 /// words do not decide it.
 #[inline(always)]
@@ -562,35 +347,21 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(
     [left, right]: [Operand; 2],
     (strict, negated): (bool, bool),
 ) -> Step<S::Word, F::Control> {
-    let (Some(left_word), Some(right_word)) = (
-        frame.operand_word(stage, left),
-        frame.operand_word(stage, right),
-    ) else {
-        // An operand the words do not hold (a constant, a field or a local): the VM's equality where the frame takes it.
-        if !frame.general_operators() {
-            return Step::Unresolved;
-        }
-        return super::callout::calling(
-            stage,
-            frame,
-            CallOut::Equality {
-                left,
-                right,
-                strict,
-                negated,
-            },
-            Some(destination),
-        );
-    };
-    let (decided, equal) = decide(stage, [left_word, right_word], strict);
-    let result = if negated { stage.not(equal) } else { equal };
-    let (decision, fact) = frame.boolean(stage, result);
     let call = CallOut::Equality {
         left,
         right,
         strict,
         negated,
     };
+    let (Some(left_word), Some(right_word)) = (
+        frame.operand_word(stage, left),
+        frame.operand_word(stage, right),
+    ) else {
+        return equality_by_vm(stage, frame, destination, call);
+    };
+    let (decided, equal) = decide(stage, [left_word, right_word], strict);
+    let result = if negated { stage.not(equal) } else { equal };
+    let (decision, fact) = frame.boolean(stage, result);
     let value = stage.choose_leaving(
         decided,
         |_| Some(decision),
@@ -606,4 +377,19 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(
     };
     frame.write(stage, destination, value, fact);
     Step::Value(value)
+}
+
+/// An equality whose operands the words do not hold (a constant, a field or a local): the VM's
+/// equality where the frame takes it.
+#[inline(always)]
+fn equality_by_vm<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    call: CallOut,
+) -> Step<S::Word, F::Control> {
+    if !frame.general_operators() {
+        return Step::Unresolved;
+    }
+    super::callout::calling(stage, frame, call, Some(destination))
 }
