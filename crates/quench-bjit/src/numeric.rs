@@ -155,6 +155,12 @@ impl Kind {
         }
     }
 
+    /// Whether the kind computes in f64 only: the library holds its rows over doubles alone, so an
+    /// int32 immediate operand is read as the double constant it converts to.
+    pub fn is_float_only(self) -> bool {
+        matches!(self, Kind::Div | Kind::Min | Kind::Max)
+    }
+
     /// Whether a row of this kind with a double operand computes in f64.
     pub fn has_float_form(self) -> bool {
         (self <= Kind::Ne && !self.is_bitwise()) || self == Kind::Rem

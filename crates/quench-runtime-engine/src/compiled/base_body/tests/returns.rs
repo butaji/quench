@@ -1,6 +1,8 @@
 //! Returning instructions and call forms: a body completes the activation as the interpreter does.
 
-use super::{assert_bodies_never_leave, run_both};
+use super::{assert_bodies_never_leave, ran_whole_in_a_region, run_both};
+use crate::test_oracle::{Expect, Tier, assert_tier_agrees_after};
+use quench_runtime::vm::tier_events::Event;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
@@ -23,18 +25,42 @@ fn returning_instructions_complete_the_activation_in_a_body() {
 }
 
 /// A returning instruction whose row misses (an overflow, a string operand, a getter) leaves at the
-/// instruction with its flag, and the interpreter completes the function with the value.
+/// instruction with its flag, and the interpreter completes the function with the value. The callees
+/// run in their bodies or inlined into the region of the loop that calls them; the second loop's
+/// last calls miss inside that compiled code.
 #[test]
 fn a_returning_instruction_that_misses_completes_in_the_interpreter() {
-    let (interpreted, compiled, [runs, _]) = run_both(
+    let run = assert_tier_agrees_after(
+        &[],
         "function sum(a, b) { return a + b; }
          function pick(o) { return o.p; }
          let t = 0; for (let k = 0; k < 300; k++) t = (t + sum(k, 1) + pick({ p: k })) | 0;
          print(t); print(sum(2147483647, 1)); print(sum('a', 1)); print(sum(0.5, 0.25));
          print(pick({ get p() { return 'got'; } })); print(pick({}));",
+        Tier::BJit,
+        Expect::ENGAGED,
     );
-    assert_eq!(interpreted, compiled);
-    assert!(runs > 100, "the bodies ran {runs} times");
+    let runs = run.events.count(Event::Entered);
+    assert!(
+        runs > 100 || ran_whole_in_a_region(&run),
+        "the bodies ran {runs} times and no region ran whole: {:?}",
+        run.events
+    );
+    let missed = assert_tier_agrees_after(
+        &[],
+        "function sum(a, b) { return a + b; }
+         function pick(o) { return o.p; }
+         const got = { get p() { return 'got'; } };
+         let t = 0; for (let k = 0; k < 300; k++) t = t + sum(k < 290 ? k : 2147483647, k < 295 ? 1 : 'a') + pick(k < 297 ? { p: k } : got);
+         print(t);",
+        Tier::BJit,
+        Expect::ENGAGED,
+    );
+    let left = [Event::LeftAt, Event::LeftInlined, Event::OsrLeft]
+        .map(|event| missed.events.count(event))
+        .iter()
+        .sum::<u64>();
+    assert!(left > 0, "no compiled run left at a miss: {:?}", missed.events);
 }
 
 /// The call forms beyond the plain call (a method call, a call through `this`, a spread, an applied

@@ -228,33 +228,56 @@ fn note_global_layout(table: u32) {
     });
 }
 
-/// What a global object's extras keep of its table: its id, and the slots known `Mutable`,
-/// which hold no fact, so their writes notify nothing (a cell's constancy never falls).
+/// What a global object's extras keep of its table: its id, and the slots and lexical bindings
+/// known `Mutable`, which hold no fact, so their writes notify nothing (a cell's constancy never falls).
 #[derive(Clone, Debug, Default)]
 pub(super) struct GlobalValues {
     table: u32,
     mutable: Vec<u64>,
+    mutable_bindings: Vec<u64>,
 }
 
 impl GlobalValues {
+    fn new() -> Box<Self> {
+        Box::new(Self {
+            table: new_table(),
+            ..Self::default()
+        })
+    }
+
     /// Notes a write to slot `slot`, skipped for a slot known `Mutable`.
     #[inline(always)]
     fn note_slot_write(&mut self, slot: usize) {
-        let (word, bit) = (slot / u64::BITS as usize, 1 << (slot % u64::BITS as usize));
-        if self.mutable.get(word).is_some_and(|bits| bits & bit != 0) {
-            return;
+        if !known_mutable(&self.mutable, slot) {
+            note_new_write(self.table, GlobalCell::Slot(slot as u32), &mut self.mutable);
         }
-        self.note_new_slot_write(word, bit, slot);
     }
 
-    #[inline(never)]
-    fn note_new_slot_write(&mut self, word: usize, bit: u64, slot: usize) {
-        let cell = GlobalCell::Slot(slot as u32);
-        note_global_write(self.table, cell);
-        if global_value_fact(self.table, cell).is_none() {
-            self.mutable.resize(self.mutable.len().max(word + 1), 0);
-            self.mutable[word] |= bit;
+    /// Notes a write to the lexical binding at `index`, skipped for a binding known `Mutable`.
+    #[inline(always)]
+    fn note_binding_write(&mut self, index: u32) {
+        if !known_mutable(&self.mutable_bindings, index as usize) {
+            note_new_write(self.table, GlobalCell::Binding(index), &mut self.mutable_bindings);
         }
+    }
+}
+
+#[inline(always)]
+fn known_mutable(bits: &[u64], index: usize) -> bool {
+    let (word, bit) = (index / u64::BITS as usize, 1 << (index % u64::BITS as usize));
+    bits.get(word).is_some_and(|bits| bits & bit != 0)
+}
+
+/// Notes a write to `cell` of `table`, marking it in `mutable` once it holds no fact.
+#[inline(never)]
+fn note_new_write(table: u32, cell: GlobalCell, mutable: &mut Vec<u64>) {
+    note_global_write(table, cell);
+    if global_value_fact(table, cell).is_none() {
+        let (GlobalCell::Slot(index) | GlobalCell::Binding(index)) = cell;
+        let index = index as usize;
+        let word = index / u64::BITS as usize;
+        mutable.resize(mutable.len().max(word + 1), 0);
+        mutable[word] |= 1 << (index % u64::BITS as usize);
     }
 }
 
@@ -264,13 +287,21 @@ impl super::Object {
         self.extras_mut()
             .rare_mut()
             .global_values
-            .get_or_insert_with(|| {
-                Box::new(GlobalValues {
-                    table: new_table(),
-                    mutable: Vec::new(),
-                })
-            })
+            .get_or_insert_with(GlobalValues::new)
             .table
+    }
+
+    /// A write to the global lexical binding at `index` of the realm whose global object this is.
+    /// The first write makes the table, so a binding's constancy counts every write from its
+    /// declaration whenever code first reads it (`global_value_fact`); a binding known `Mutable`
+    /// notes nothing.
+    #[inline]
+    pub(crate) fn note_global_binding_write(&mut self, index: u32) {
+        self.extras_mut()
+            .rare_mut()
+            .global_values
+            .get_or_insert_with(GlobalValues::new)
+            .note_binding_write(index);
     }
 
     /// The table code that read this global object's values made, if any.
