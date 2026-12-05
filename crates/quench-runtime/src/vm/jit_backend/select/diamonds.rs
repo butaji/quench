@@ -49,9 +49,6 @@ fn diamond_of(
     used: &Uses,
     head: ir::Block,
 ) -> Option<Diamond> {
-    if !function.layout.is_block_inserted(head) {
-        return None;
-    }
     let branch = function.layout.last_inst(head)?;
     let ir::InstructionData::Brif { arg, blocks, .. } = function.dfg.insts[branch] else {
         return None;

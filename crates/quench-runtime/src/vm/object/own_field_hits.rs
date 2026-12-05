@@ -76,9 +76,18 @@ impl Vm {
                 .field_cache_hit(usize::from(hit.tier), hit.depth);
             return FieldCacheProbe::Hit(hit.value);
         }
-        // The tiers the lane's own handlers read past these: a receiver a heap cell holds (whose
-        // ordinary holder entry `cached_ordinary_holder_field_value` has already probed), and a
-        // field inherited from beyond the immediate prototype.
+        self.cell_or_inherited_field_probe(p, object, site)
+    }
+
+    /// The tiers the lane's own handlers read past the ordinary holder: a receiver a heap cell
+    /// holds (whose ordinary holder entry `cached_ordinary_holder_field_value` has already
+    /// probed), and a field inherited from beyond the immediate prototype.
+    fn cell_or_inherited_field_probe(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        site: u16,
+    ) -> FieldCacheProbe {
         if let Some(value) = self
             .cell_own_field_hit(p, object, site)
             .or_else(|| self.inherited_field_hit(p, object, site))

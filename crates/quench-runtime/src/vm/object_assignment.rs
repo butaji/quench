@@ -128,27 +128,38 @@ impl Vm {
                 break;
             }
             if let Some(attributes) = self.property_attributes(holder, PropertyKey::string(atom)) {
-                if attributes.accessor && attributes.setter.is_none() {
-                    let class = Self::primitive_class_name(kind);
-                    return Some(self.type_error(
-                        p,
-                        format!(
-                            "Cannot set property {key} of [object {class}] which has only a getter"
-                        ),
-                    ));
-                }
-                if !attributes.accessor && !attributes.writable {
-                    return Some(self.type_error(
-                        p,
-                        format!("Cannot assign to read only property '{key}' of {kind} '{value}'"),
-                    ));
-                }
-                break;
+                return self.primitive_attribute_refusal(p, attributes, key, kind, value);
             }
             prototype = self
                 .object_data(holder)
                 .map(|data| data.proto())
                 .filter(|value| !value.is_null());
+        }
+        None
+    }
+
+    /// The refusal of assigning over the prototype property `attributes` of a primitive: a getter-only
+    /// accessor, or a read-only data property. `None` where the property accepts the write.
+    fn primitive_attribute_refusal(
+        &mut self,
+        p: &ResidualProgram,
+        attributes: PropertyAttributes,
+        key: &str,
+        kind: &str,
+        value: &str,
+    ) -> Option<JsError> {
+        if attributes.accessor && attributes.setter.is_none() {
+            let class = Self::primitive_class_name(kind);
+            return Some(self.type_error(
+                p,
+                format!("Cannot set property {key} of [object {class}] which has only a getter"),
+            ));
+        }
+        if !attributes.accessor && !attributes.writable {
+            return Some(self.type_error(
+                p,
+                format!("Cannot assign to read only property '{key}' of {kind} '{value}'"),
+            ));
         }
         None
     }

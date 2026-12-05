@@ -152,9 +152,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
-            Native::FinalizationRegistryRegister => {
-                self.register_finalization_entry(p, this, args)
-            }
+            Native::FinalizationRegistryRegister => self.register_finalization_entry(p, this, args),
             Native::FinalizationRegistryUnregister => {
                 self.unregister_finalization_entries(p, this, args)
             }
@@ -170,8 +168,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let target_value =
-            self.weak_key(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+        let target_value = self.weak_key(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let target = self
             .heap
             .weak_handle(target_value)

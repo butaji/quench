@@ -102,16 +102,7 @@ impl Vm {
             return None;
         }
         let prototype_shape = prototype.shape();
-        let layout = match self.descriptor_layout {
-            Some(layout) if layout.shape == shape && layout.prototype_shape == prototype_shape => {
-                layout
-            }
-            _ => {
-                let layout = self.descriptor_layout_of(descriptor, shape, prototype_shape)?;
-                self.descriptor_layout = Some(layout);
-                layout
-            }
-        };
+        let layout = self.descriptor_layout_for(descriptor, shape, prototype_shape)?;
         let data = self.heap.ordinary_object(descriptor)?;
         let mut fields = [None; DESCRIPTOR_FIELDS];
         for (field, slot) in fields.iter_mut().zip(layout.slots) {
@@ -120,6 +111,26 @@ impl Vm {
             }
         }
         Some(fields)
+    }
+
+    /// The `DescriptorLayout` for the shapes of `descriptor` and its prototype: the cached layout
+    /// when it is for these shapes, else a new one, which then becomes the cache.
+    fn descriptor_layout_for(
+        &mut self,
+        descriptor: Value,
+        shape: u32,
+        prototype_shape: u32,
+    ) -> Option<DescriptorLayout> {
+        match self.descriptor_layout {
+            Some(layout) if layout.shape == shape && layout.prototype_shape == prototype_shape => {
+                Some(layout)
+            }
+            _ => {
+                let layout = self.descriptor_layout_of(descriptor, shape, prototype_shape)?;
+                self.descriptor_layout = Some(layout);
+                Some(layout)
+            }
+        }
     }
 
     /// The `DescriptorLayout` of `descriptor`'s shape: `None` when a shape is a dictionary,
@@ -242,18 +253,18 @@ impl Vm {
         Ok(self.heap.root_value(descriptor).unwrap())
     }
 
-    /// FromPropertyDescriptor of a property's complete descriptor: a data or an accessor
-    /// descriptor's four fields, in `from_property_descriptor`'s order, made in one allocation
-    /// of their literal shape, as every one of them has the same keys.
-    pub(super) fn property_descriptor_object(
-        &mut self,
+    /// The keys and values of a complete descriptor's literal, in `from_property_descriptor`'s
+    /// order: an accessor's `get` and `set`, or a data descriptor's `value` and `writable`, then
+    /// `enumerable` and `configurable`.
+    fn property_descriptor_literal(
+        &self,
         value: Value,
         attributes: PropertyAttributes,
-    ) -> Result<Value, JsError> {
+    ) -> ([Atom; 4], [Value; 4]) {
         let [enumerable, configurable] =
             [attributes.enumerable, attributes.configurable].map(Self::integrity_bool);
         let atoms = self.runtime_atoms;
-        let (keys, values) = if attributes.accessor {
+        if attributes.accessor {
             (
                 [atoms.get, atoms.set, atoms.enumerable, atoms.configurable],
                 [
@@ -278,7 +289,18 @@ impl Vm {
                     configurable,
                 ],
             )
-        };
+        }
+    }
+
+    /// FromPropertyDescriptor of a property's complete descriptor: a data or an accessor
+    /// descriptor's four fields, in `from_property_descriptor`'s order, made in one allocation
+    /// of their literal shape, as every one of them has the same keys.
+    pub(super) fn property_descriptor_object(
+        &mut self,
+        value: Value,
+        attributes: PropertyAttributes,
+    ) -> Result<Value, JsError> {
+        let (keys, values) = self.property_descriptor_literal(value, attributes);
         let shape = match self.descriptor_shapes[usize::from(attributes.accessor)] {
             Some(shape) => shape,
             None => {

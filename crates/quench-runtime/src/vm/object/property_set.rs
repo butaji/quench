@@ -2,6 +2,11 @@
 
 use super::*;
 
+#[path = "property_set/receiver_proxy.rs"]
+mod receiver_proxy;
+#[path = "property_set/shape_writes.rs"]
+mod shape_writes;
+
 impl Vm {
     pub fn set_property(&mut self, object: Value, atom: Atom, value: Value) -> Result<(), JsError> {
         self.set_shape_property(object, PropertyKey::string(atom), value)
@@ -58,6 +63,19 @@ impl Vm {
                 return Ok(true);
             }
         }
+        self.ordinary_set_with_receiver(p, target, receiver, atom, value)
+    }
+
+    /// The typed array, proxy and prototype steps of `set_property_with_receiver`, under its stack
+    /// guard.
+    fn ordinary_set_with_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Result<bool, JsError> {
         let in_range = match self.typed_array_target_set(p, target, receiver, atom, value)? {
             TypedArrayTargetSet::Settled(done) => return Ok(done),
             TypedArrayTargetSet::InRange => true,
@@ -460,181 +478,4 @@ impl Vm {
         )))
     }
 
-    pub(in crate::vm) fn set_receiver_proxy_data_property(
-        &mut self,
-        p: &ResidualProgram,
-        receiver: Value,
-        property: PropertyKey,
-        value: Value,
-    ) -> Result<bool, JsError> {
-        let key = match property {
-            PropertyKey::String(atom) => self.heap.alloc_string(self.atom_value(atom)),
-            PropertyKey::Symbol(key) => key,
-            PropertyKey::Private(..) => {
-                unreachable!("private keys cannot reach Proxy DefineOwnProperty")
-            }
-        };
-        let receiver = self.heap.root(receiver);
-        let key = self.heap.root(key);
-        let value = self.heap.root(value);
-        let outcome = (|| {
-            let current = self.object_get_own_property_descriptor(
-                p,
-                &[
-                    self.heap.root_value(receiver).unwrap(),
-                    self.heap.root_value(key).unwrap(),
-                ],
-            )?;
-            let Some(descriptor) = self.receiver_proxy_descriptor(p, current, value)? else {
-                return Ok(false);
-            };
-            self.define_own_property_record(
-                p,
-                self.heap.root_value(receiver).unwrap(),
-                self.heap.root_value(key).unwrap(),
-                descriptor,
-            )
-        })();
-        for root in [receiver, key, value] {
-            self.heap.release_root(root);
-        }
-        outcome
-    }
-
-    /// The descriptor `set_receiver_proxy_data_property` defines with the rooted `value` over the
-    /// receiver's own descriptor `current`: the value alone for an absent property, or for an
-    /// existing writable data property. `None` where that existing property refuses the write.
-    pub(super) fn receiver_proxy_descriptor(
-        &mut self,
-        p: &ResidualProgram,
-        current: Value,
-        value: crate::heap::RootId,
-    ) -> Result<Option<super::object_descriptors::PropertyDescriptorRecord>, JsError> {
-        if current.is_undefined() {
-            return Ok(Some(
-                super::object_descriptors::PropertyDescriptorRecord::data(
-                    self.heap.root_value(value).unwrap(),
-                ),
-            ));
-        }
-        if self
-            .descriptor_field(p, current, self.runtime_atoms.get)?
-            .is_some()
-            || self
-                .descriptor_field(p, current, self.runtime_atoms.set)?
-                .is_some()
-            || !self.descriptor_flag(current, self.runtime_atoms.writable)
-        {
-            return Ok(None);
-        }
-        Ok(Some(
-            super::object_descriptors::PropertyDescriptorRecord::value(
-                self.heap.root_value(value).unwrap(),
-            ),
-        ))
-    }
-
-    #[quench_macros::test_visible]
-    pub(in crate::vm) fn set_shape_property(
-        &mut self,
-        object: Value,
-        key: PropertyKey,
-        value: Value,
-    ) -> Result<(), JsError> {
-        let (slot, old) = {
-            let data = self
-                .object_data(object)
-                .ok_or_else(|| JsError("property write on non-object".into()))?;
-            let slot = self.property_shape_slot(data.shape(), key);
-            let old = slot.and_then(|slot| self.heap.property_get(data, slot));
-            (slot, old)
-        };
-        self.check_property_key_write(object, key, old.is_some())?;
-        match slot {
-            Some(slot) => self.write_shape_slot(object, key, slot, old, value),
-            None => return self.create_shape_property(object, key, value),
-        }
-        Ok(())
-    }
-
-    /// Create a shape-backed property after proving its absence.
-    pub(super) fn create_shape_property(
-        &mut self,
-        object: Value,
-        key: PropertyKey,
-        value: Value,
-    ) -> Result<(), JsError> {
-        self.create_shape_data_property(object, key, value, DEFAULT_DATA_ATTRIBUTES)
-    }
-
-    #[quench_macros::test_visible]
-    pub(in crate::vm) fn create_shape_data_property(
-        &mut self,
-        object: Value,
-        key: PropertyKey,
-        value: Value,
-        attributes: DataAttributes,
-    ) -> Result<(), JsError> {
-        let shape = self
-            .object_data(object)
-            .ok_or_else(|| JsError("property write on non-object".into()))?
-            .shape();
-        self.check_property_key_write(object, key, false)?;
-        let next_shape = self.transition_data_property_shape(shape, key, attributes);
-        self.heap.property_add(object, value, next_shape);
-        if let PropertyKey::String(atom) = key
-            && self.method_caches_may_name(atom)
-        {
-            self.invalidate_method_caches_for_prototype_add(object, atom);
-        }
-        Ok(())
-    }
-
-    /// A new accessor property, reaching the shape `set_shape_property` then
-    /// `set_property_attributes` would: the default data add, then the descriptor transition
-    /// of its slot, without looking the just-added slot up again or writing it twice.
-    /// Re-exports (`__createBinding`, `__export`) define these by the thousand.
-    #[quench_macros::test_visible]
-    pub(in crate::vm) fn create_shape_accessor_property(
-        &mut self,
-        object: Value,
-        key: PropertyKey,
-        attributes: PropertyAttributes,
-    ) -> Result<(), JsError> {
-        debug_assert!(
-            attributes.accessor,
-            "an accessor property has accessor attributes"
-        );
-        let shape = self
-            .object_data(object)
-            .ok_or_else(|| JsError("property write on non-object".into()))?
-            .shape();
-        self.check_property_key_write(object, key, false)?;
-        let slot = u32::try_from(self.shapes[shape as usize].storage_len())
-            .expect("object property index exceeds u32");
-        let added = self.transition_data_property_shape(shape, key, DEFAULT_DATA_ATTRIBUTES);
-        let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
-        let next_shape = self.append_cached_shape_transition(
-            added,
-            ShapeTransition::Descriptor {
-                slot,
-                attributes: recorded,
-            },
-        );
-        let value = self.slot_accessor_value(attributes, recorded);
-        self.heap.property_add(object, value, next_shape);
-        // A getter and setter pair is held by the shape's accessor table, not by the slot, so
-        // the add's store passes no barrier for it: the owner is logged as a descriptor
-        // transition logs it, or a minor collection frees the young functions.
-        if recorded.table_accessors() {
-            self.heap.write_barrier(object);
-        }
-        if let PropertyKey::String(atom) = key
-            && self.method_caches_may_name(atom)
-        {
-            self.invalidate_method_caches_for_prototype_add(object, atom);
-        }
-        self.invalidate_method_caches_for_key(key);
-        Ok(())
-    }
 }

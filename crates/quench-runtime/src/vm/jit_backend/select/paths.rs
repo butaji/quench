@@ -22,6 +22,16 @@ fn single_predecessor(cfg: &ControlFlowGraph, block: ir::Block) -> bool {
     cfg.pred_iter(block).take(PREDECESSOR_PROBE).count() == 1
 }
 
+/// Whether `block` can be an arm's block: one with a single predecessor and no parameters, that ends in a jump.
+fn arm_block(function: &ir::Function, cfg: &ControlFlowGraph, block: ir::Block) -> bool {
+    single_predecessor(cfg, block)
+        && function.dfg.block_params(block).is_empty()
+        && function
+            .layout
+            .last_inst(block)
+            .is_some_and(|last| function.dfg.insts[last].opcode() == ir::Opcode::Jump)
+}
+
 fn arm(
     function: &ir::Function,
     cfg: &ControlFlowGraph,
@@ -32,11 +42,7 @@ fn arm(
     let mut instructions = SmallVec::new();
     let mut work = 0;
     loop {
-        if !single_predecessor(cfg, block) || !function.dfg.block_params(block).is_empty() {
-            return None;
-        }
-        let last = function.layout.last_inst(block)?;
-        if function.dfg.insts[last].opcode() != ir::Opcode::Jump {
+        if !arm_block(function, cfg, block) {
             return None;
         }
         blocks.push(block);

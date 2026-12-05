@@ -5,7 +5,7 @@ use super::*;
 /// Parses `text` with `builder`, in the form the string holds: an ASCII or Latin-1 string's
 /// bytes need no widening, and decoded text whose units are not made parses from its UTF-8,
 /// whose error positions are then counted in UTF-16 units.
-fn parse_json_text<B: JsonBuilder>(
+pub(super) fn parse_json_text<B: JsonBuilder>(
     text: &JsString,
     builder: &mut B,
 ) -> Result<B::Value, JsonParseError> {
@@ -27,20 +27,20 @@ fn parse_json_text<B: JsonBuilder>(
 }
 
 /// What opening a value leads to: a container opened on the frames, or a complete value.
-enum JsonOpened<V> {
+pub(super) enum JsonOpened<V> {
     Container,
     Value(V),
 }
 
 /// What completing a value leads to: the root's value, or the next member of a container.
-enum JsonCompleted<V> {
+pub(super) enum JsonCompleted<V> {
     Root(V),
     Member,
 }
 
 /// What a parse makes of each JSON value: heap values, and, when a reviver walks the parse, the
 /// snapshot of it (`JsonRevivalBuilder`).
-trait JsonBuilder {
+pub(super) trait JsonBuilder {
     type Value;
     type Key;
     /// What an object's keys so far determine of the object, which each key advances.
@@ -83,7 +83,7 @@ trait JsonBuilder {
 }
 
 #[derive(Clone, Copy)]
-enum JsonLiteral {
+pub(super) enum JsonLiteral {
     Null,
     True,
     False,
@@ -96,8 +96,8 @@ const PROTO_KEY: &str = "__proto__";
 /// Checks the JSON text of a data script's literal (`compile::data_literal`), keeping no
 /// values: the text is an array or object literal with the value JSON.parse gives it unless
 /// a key is `PROTO_KEY`. It also checks a `JSON.rawJSON` text's syntax.
-struct JsonLiteralCheck {
-    proto_key: bool,
+pub(super) struct JsonLiteralCheck {
+    pub(super) proto_key: bool,
 }
 
 impl JsonBuilder for JsonLiteralCheck {

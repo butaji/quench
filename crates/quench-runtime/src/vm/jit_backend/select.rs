@@ -94,7 +94,7 @@ pub(super) fn convert(function: &mut ir::Function) -> usize {
     let heads: Vec<_> = function.layout.blocks().collect();
     let mut converted = 0;
     for head in heads {
-        if predicate_head(function, &cfg, &used, head) {
+        if function.layout.is_block_inserted(head) && predicate_head(function, &cfg, &used, head) {
             converted += 1;
         }
     }

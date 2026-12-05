@@ -1,6 +1,9 @@
 //! Immutable creation names share the shape's lifetime and property transitions.
 use super::*;
 
+#[path = "provenance/constructed_names.rs"]
+mod constructed_names;
+
 // V8 JSFunction::kNameDescriptorIndex: length precedes the native name accessor.
 const FUNCTION_NATIVE_NAME_DESCRIPTOR_INDEX: usize = 1;
 
@@ -126,6 +129,18 @@ pub(super) fn shape_names(
         constructed,
         shapes[shape as usize].facts.name_reconfigured(),
     )
+}
+
+/// Whether a function at `shape` still holds the native `name` (or `length`) info that a named
+/// read of that key makes visible: it is named and that key is not reconfigured.
+fn native_info_intact(shapes: &[Shape], shape: u32, name: bool) -> bool {
+    let facts = shapes[shape as usize].facts;
+    facts.function_named()
+        && !if name {
+            facts.name_reconfigured()
+        } else {
+            facts.length_reconfigured()
+        }
 }
 
 pub(super) fn shape_function_length_reconfigured(shapes: &[Shape], shape: u32) -> bool {
@@ -350,50 +365,48 @@ impl Vm {
     // Ordinary property reads never need text inspection or a prototype walk.
     // Keep the exact native-info transition separate from that common path.
     #[inline(never)]
-    fn prepare_function_info_prototypes(&mut self, mut object: Value, atom: Atom, name: bool) {
+    fn prepare_function_info_prototypes(&mut self, object: Value, atom: Atom, name: bool) {
         // Only a function on the chain prepares anything, so a chain without one (a Buffer's
         // `length`) needs none of the property lookups below.
         if !self.chain_reaches_function(object) {
             return;
         }
-        let receiver = object;
-        while let Some(data) = self.object_data(object) {
-            if self.proxy_parts(object).is_some() {
+        let mut current = object;
+        while let Some(data) = self.object_data(current) {
+            if self.proxy_parts(current).is_some() {
                 return;
             }
-            if self.own_property(object, atom).is_some() {
-                if self.heap.is_function_value(object) {
-                    let facts = self.shapes[data.shape() as usize].facts;
-                    if facts.function_named()
-                        && !if name {
-                            facts.name_reconfigured()
-                        } else {
-                            facts.length_reconfigured()
-                        }
-                    {
-                        let mut current = receiver;
-                        while let Some(data) = self.object_data(current) {
-                            if self.proxy_parts(current).is_some() || data.prototype_lookup_ready()
-                            {
-                                break;
-                            }
-                            let next = data.proto();
-                            self.object_data_mut(current)
-                                .expect("lookup object")
-                                .prepare_prototype_lookup();
-                            current = next;
-                        }
-                    }
+            if self.own_property(current, atom).is_some() {
+                if self.heap.is_function_value(current)
+                    && native_info_intact(&self.shapes, data.shape(), name)
+                {
+                    self.prepare_receiver_prototype_lookup(object);
                 }
                 return;
             }
             if self
-                .property_attributes(object, PropertyKey::string(atom))
+                .property_attributes(current, PropertyKey::string(atom))
                 .is_some_and(|attributes| attributes.accessor)
             {
                 return;
             }
-            object = data.proto();
+            current = data.proto();
+        }
+    }
+
+    /// Enters prototype lookup mode along the chain of `receiver`, stopping at a prepared
+    /// object or a proxy.
+    fn prepare_receiver_prototype_lookup(&mut self, receiver: Value) {
+        let mut current = receiver;
+        while let Some(data) = self.object_data(current) {
+            if self.proxy_parts(current).is_some() || data.prototype_lookup_ready() {
+                break;
+            }
+            let next = data.proto();
+            self.object_data_mut(current)
+                .expect("lookup object")
+                .prepare_prototype_lookup();
+            current = next;
         }
     }
 
@@ -452,81 +465,6 @@ impl Vm {
         self.original_debug_name(function)
     }
 
-    fn constructed_shape(
-        &mut self,
-        shape: u32,
-        constructor: Value,
-        new_target_is_base: bool,
-    ) -> u32 {
-        let entry = ConstructedShape {
-            shape,
-            constructor,
-            new_target_is_base,
-            constructed: shape,
-        };
-        let index = entry.cache_index();
-        let cached = self.constructed_shapes[index];
-        if cached.same_construction(&entry) {
-            return cached.constructed;
-        }
-        let constructed = self.derive_constructed_shape(shape, constructor, new_target_is_base);
-        self.constructed_shapes[index] = ConstructedShape {
-            constructed,
-            ..entry
-        };
-        constructed
-    }
-
-    fn derive_constructed_shape(
-        &mut self,
-        shape: u32,
-        constructor: Value,
-        new_target_is_base: bool,
-    ) -> u32 {
-        if self.original_function_name(constructor).is_none()
-            || shape_names(&self.shapes, shape).1 == Some((constructor, new_target_is_base))
-        {
-            return shape;
-        }
-        self.append_cached_shape_transition(
-            shape,
-            ShapeTransition::Constructed {
-                constructor,
-                new_target_is_base,
-            },
-        )
-    }
-
-    /// The shape a construction by `constructor` gives an empty object of `shape` before its body
-    /// runs (`capture_constructed_name`, `new.target` the constructor itself): an ahead image's
-    /// shape recipe of a constructed object starts there (`aot_image::symbols::shape`).
-    pub fn constructed_root_shape(&mut self, shape: u32, constructor: Value) -> u32 {
-        self.constructed_shape(shape, constructor, true)
-    }
-
-    pub(super) fn capture_constructed_name(
-        &mut self,
-        object: &mut Object,
-        constructor: Value,
-        new_target_is_base: bool,
-    ) {
-        let shape = self.constructed_shape(object.shape(), constructor, new_target_is_base);
-        self.heap.set_detached_object_shape(object, shape);
-    }
-
-    pub fn capture_constructed_value(
-        &mut self,
-        value: Value,
-        constructor: Value,
-        new_target_is_base: bool,
-    ) {
-        let Some(shape) = self.object_data(value).map(Object::shape) else {
-            return;
-        };
-        let shape = self.constructed_shape(shape, constructor, new_target_is_base);
-        self.heap.set_object_shape(value, shape);
-    }
-
     pub(crate) fn embedding_original_function_name(
         &self,
         root: RootId,
@@ -539,67 +477,5 @@ impl Vm {
         Ok(self
             .original_function_name(value)
             .map(|name| self.atom_value(name)))
-    }
-
-    /// A function's existing code kind and creation realm own its factory origin.
-    /// Bound functions have no such ordinary-function constructor projection.
-    fn function_factory_constructor(&self, value: Value) -> Option<Value> {
-        let record = self.heap.function(value)?;
-        let realm = self.record_realm(record);
-        let intrinsic = match record.kind {
-            FunctionKind::User(program, id) => {
-                let program = self.programs.get(program)?;
-                let function = program.functions.get(id as usize)?.header();
-                Native::function_constructor(function.is_async, function.is_generator)
-            }
-            FunctionKind::Native(Native::FunctionBoundCall) => return None,
-            FunctionKind::Native(_) => Native::Function,
-        };
-        self.realm
-            .intrinsics
-            .function_constructors
-            .get(&(realm, intrinsic))
-            .copied()
-    }
-
-    pub(crate) fn embedding_constructed_name(
-        &self,
-        root: RootId,
-    ) -> Result<Option<JsString>, JsError> {
-        Ok(self.constructed_name(self.embedding_value(root)?))
-    }
-
-    pub(super) fn constructed_name(&self, value: Value) -> Option<JsString> {
-        let object = self.object_data(value)?;
-        if object.was_used_as_prototype() {
-            return None;
-        }
-        if let Some((constructor, new_target_is_base)) = shape_names(&self.shapes, object.shape()).1
-        {
-            return new_target_is_base
-                .then(|| self.debug_function_name(constructor))
-                .flatten();
-        }
-        if let Some(constructor) = self.function_factory_constructor(value) {
-            return self.debug_function_name(constructor);
-        }
-        // These iterator maps have inaccessible intrinsic constructors. Their
-        // immutable names derive from the existing iterator kind.
-        let name = match self.heap.iterator(value) {
-            Some(IteratorRecord {
-                kind: IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries,
-                ..
-            }) => "MapIterator",
-            Some(IteratorRecord {
-                kind: IteratorKind::SetValues | IteratorKind::SetEntries,
-                ..
-            }) => "SetIterator",
-            Some(IteratorRecord {
-                kind: IteratorKind::String,
-                ..
-            }) => "StringIterator",
-            _ => return None,
-        };
-        Some(JsString::from_str(name))
     }
 }

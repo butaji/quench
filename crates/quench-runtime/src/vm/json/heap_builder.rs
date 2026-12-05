@@ -4,6 +4,9 @@
 pub(super) mod parse_cache;
 use parse_cache::{JsonParseCache, JsonParseState};
 
+mod revival;
+pub(super) use revival::JsonRevivalBuilder;
+
 mod snapshot_nodes;
 pub(super) use snapshot_nodes::{JsonNode, JsonSnapshot};
 
@@ -182,19 +185,34 @@ impl<'v> JsonHeapBuilder<'v> {
             return;
         }
         let next = self.vm.transition_shape(shape, atom);
-        let to = if self.vm.shape_is_dictionary(next) {
-            JSON_UNPLANNED
-        } else {
-            self.cache.layouts.push(JsonLayout {
-                shape: next,
-                expected: JSON_UNPLANNED,
-            });
-            (self.cache.layouts.len() - 1) as u32
-        };
+        let to = self.layout_after_add(next);
+        let key = self.key_source_range(atom);
+        self.cache.edges.push(JsonLayoutEdge { key, atom, to });
+        self.cache.first_keys.push(JSON_UNPLANNED);
+        let edge = (self.cache.edges.len() - 1) as u32;
+        self.cache.edge_index.insert((layout, atom), edge);
+        self.take(object, edge);
+    }
+
+    /// The layout an add leads to in `shape`: a new one, or `JSON_UNPLANNED` for a dictionary.
+    fn layout_after_add(&mut self, shape: u32) -> u32 {
+        if self.vm.shape_is_dictionary(shape) {
+            return JSON_UNPLANNED;
+        }
+        self.cache.layouts.push(JsonLayout {
+            shape,
+            expected: JSON_UNPLANNED,
+        });
+        (self.cache.layouts.len() - 1) as u32
+    }
+
+    /// The range of the key's text in `key_bytes`, which the source of the key is matched
+    /// against.
+    fn key_source_range(&mut self, atom: Atom) -> Range<u32> {
         // A key that is not plain ASCII has no source text to match: its range is out of
         // bounds.
         let text = self.vm.atom_name(atom);
-        let key = if text
+        if text
             .bytes()
             .all(|byte| byte.is_ascii() && !STRING_RUN_ENDS[usize::from(byte)])
         {
@@ -203,12 +221,7 @@ impl<'v> JsonHeapBuilder<'v> {
             start..self.cache.key_bytes.len() as u32
         } else {
             JSON_UNPLANNED..JSON_UNPLANNED
-        };
-        self.cache.edges.push(JsonLayoutEdge { key, atom, to });
-        self.cache.first_keys.push(JSON_UNPLANNED);
-        let edge = (self.cache.edges.len() - 1) as u32;
-        self.cache.edge_index.insert((layout, atom), edge);
-        self.take(object, edge);
+        }
     }
 
     /// An object of keys one repeats: each key stored in turn, as CreateDataProperty does,
@@ -374,152 +387,3 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
         stacks.clear();
         self.cache.stacks = stacks;
     }
-}
-
-/// Builds the heap values of a parse that a reviver walks: every value is made by the wrapped
-/// `JsonHeapBuilder`, so each heap value is built once, and this builder records the snapshot
-/// of the same parse beside it. A node is pushed when its value completes. `pending` holds the
-/// nodes no container has taken yet, so the top `n` of it are the children of a container of `n`
-/// members, in source order.
-pub(super) struct JsonRevivalBuilder<'v> {
-    heap: JsonHeapBuilder<'v>,
-    nodes: Vec<JsonNode>,
-    children: Vec<u32>,
-    members: Vec<(Atom, u32)>,
-    pending: Vec<u32>,
-    roots: Vec<crate::heap::RootId>,
-}
-
-impl<'v> JsonRevivalBuilder<'v> {
-    pub(super) fn new(vm: &'v mut Vm) -> Self {
-        Self {
-            heap: JsonHeapBuilder::new(vm),
-            nodes: Vec::new(),
-            children: Vec::new(),
-            members: Vec::new(),
-            pending: Vec::new(),
-            roots: Vec::new(),
-        }
-    }
-
-    /// The heap values and the snapshot of a parse that `parsed` ends with, of `text`.
-    pub(super) fn finish(
-        mut self,
-        parsed: Result<Value, JsonParseError>,
-        text: JsString,
-    ) -> Result<(Value, JsonSnapshot), JsonBuildError> {
-        let value = match parsed {
-            Ok(value) => value,
-            Err(error) => {
-                self.release_roots();
-                return Err(JsonBuildError::Parse(error));
-            }
-        };
-        if let Some(error) = self.heap.error.take() {
-            self.release_roots();
-            return Err(JsonBuildError::Runtime(error));
-        }
-        let root = self
-            .pending
-            .pop()
-            .expect("a parse that completes leaves its root pending");
-        let snapshot = JsonSnapshot {
-            text,
-            nodes: std::mem::take(&mut self.nodes),
-            children: std::mem::take(&mut self.children),
-            members: std::mem::take(&mut self.members),
-            roots: std::mem::take(&mut self.roots),
-            root,
-        };
-        Ok((value, snapshot))
-    }
-
-    /// Releases the roots a parse that failed made.
-    fn release_roots(&mut self) {
-        for root in self.roots.drain(..) {
-            self.heap.vm.heap.release_root(root);
-        }
-    }
-
-    /// Pushes `node` as pending, after the nodes already pending.
-    fn push_node(&mut self, node: JsonNode) {
-        self.nodes.push(node);
-        self.pending.push((self.nodes.len() - 1) as u32);
-    }
-}
-
-impl JsonBuilder for JsonRevivalBuilder<'_> {
-    type Value = Value;
-    type Key = Atom;
-    type Layout = JsonObjectLayout;
-    const KEEPS_SOURCE: bool = true;
-    fn literal(&mut self, value: JsonLiteral) -> Value {
-        self.heap.literal(value)
-    }
-    fn number(&mut self, value: f64) -> Value {
-        self.heap.number(value)
-    }
-    fn integer(&mut self, value: i32) -> Value {
-        self.heap.integer(value)
-    }
-    fn string(&mut self, units: JsonStringUnits<'_>) -> Value {
-        self.heap.string(units)
-    }
-    fn layout(&mut self, parent: Option<&JsonObjectLayout>) -> JsonObjectLayout {
-        self.heap.layout(parent)
-    }
-    fn expected_key(
-        &mut self,
-        layout: &mut JsonObjectLayout,
-        matches: impl Fn(&[u8]) -> bool,
-    ) -> Option<(Atom, usize)> {
-        self.heap.expected_key(layout, matches)
-    }
-    fn key(&mut self, layout: &mut JsonObjectLayout, units: Units<'_>) -> Atom {
-        self.heap.key(layout, units)
-    }
-    /// An array of the gathered `values`, whose nodes are the top pending ones.
-    fn array(&mut self, values: std::vec::Drain<'_, Value>) -> Value {
-        let first = self.pending.len() - values.len();
-        let value = self.heap.array(values);
-        let start = self.children.len();
-        self.children.extend(self.pending.drain(first..));
-        self.push_node(JsonNode::Array(start..self.children.len()));
-        value
-    }
-    /// An object of `layout`, whose `keys` pair with the top pending nodes in source order.
-    fn object(
-        &mut self,
-        layout: JsonObjectLayout,
-        keys: std::vec::Drain<'_, Atom>,
-        values: std::vec::Drain<'_, Value>,
-    ) -> Value {
-        let first = self.pending.len() - keys.len();
-        let start = self.members.len();
-        self.members.extend(
-            keys.as_slice()
-                .iter()
-                .copied()
-                .zip(self.pending[first..].iter().copied()),
-        );
-        let value = self.heap.object(layout, keys, values);
-        self.pending.truncate(first);
-        self.push_node(JsonNode::Object(start..self.members.len()));
-        value
-    }
-    /// A primitive, with the range of its source. A string's value is rooted for the walk.
-    fn primitive(&mut self, value: Value, source: Range<usize>) -> Value {
-        if self.heap.vm.heap.string(value).is_some() {
-            let root = self.heap.vm.heap.root(value);
-            self.roots.push(root);
-        }
-        self.push_node(JsonNode::Primitive { value, source });
-        value
-    }
-    fn stacks(&mut self) -> JsonStacks<Value, Atom, JsonObjectLayout> {
-        self.heap.stacks()
-    }
-    fn keep_stacks(&mut self, stacks: JsonStacks<Value, Atom, JsonObjectLayout>) {
-        self.heap.keep_stacks(stacks);
-    }
-}

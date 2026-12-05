@@ -5,7 +5,7 @@ use super::*;
 
 /// A code unit a JSON text is scanned in: a byte of an ASCII string, which is its UTF-16
 /// unit, a UTF-16 unit, or a byte of UTF-8 text (`Utf8Byte`).
-trait JsonUnit: Copy {
+pub(super) trait JsonUnit: Copy {
     /// The unit the structure reads: JSON's punctuation, literals, numbers and whitespace
     /// are ASCII, which every form spells as its UTF-16 unit.
     fn unit(self) -> u16;
@@ -158,24 +158,24 @@ impl JsonUnit for u16 {
 /// inside one, so each run a string's terminators bound is whole UTF-8 text.
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-struct Utf8Byte(u8);
+pub(super) struct Utf8Byte(u8);
 
 impl Utf8Byte {
     /// The bytes of `text` as UTF-8 units.
-    fn of(text: &str) -> &[Self] {
+    pub(super) fn of(text: &str) -> &[Self] {
         // SAFETY: `Utf8Byte` is a transparent `u8`.
         unsafe { std::slice::from_raw_parts(text.as_ptr().cast::<Self>(), text.len()) }
     }
 
     /// The bytes of `units`, which are a `str`'s.
     #[inline(always)]
-    fn bytes(units: &[Self]) -> &[u8] {
+    pub(super) fn bytes(units: &[Self]) -> &[u8] {
         // SAFETY: `Utf8Byte` is a transparent `u8`.
         unsafe { std::slice::from_raw_parts(units.as_ptr().cast::<u8>(), units.len()) }
     }
 
     /// The text of a run of whole UTF-8 characters.
-    fn text(units: &[Self]) -> &str {
+    pub(super) fn text(units: &[Self]) -> &str {
         let bytes = Self::bytes(units);
         debug_assert!(
             std::str::from_utf8(bytes).is_ok(),
@@ -231,18 +231,18 @@ impl JsonUnit for Utf8Byte {
 /// terminator or whitespace unit is the same byte value in both.
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-struct Latin1(u8);
+pub(super) struct Latin1(u8);
 
 impl Latin1 {
     /// The units of `bytes`, which are a Latin-1 source's.
-    fn of(bytes: &[u8]) -> &[Self] {
+    pub(super) fn of(bytes: &[u8]) -> &[Self] {
         // SAFETY: `Latin1` is a transparent `u8`.
         unsafe { std::slice::from_raw_parts(bytes.as_ptr().cast::<Self>(), bytes.len()) }
     }
 
     /// The bytes of `units`.
     #[inline(always)]
-    fn bytes(units: &[Self]) -> &[u8] {
+    pub(super) fn bytes(units: &[Self]) -> &[u8] {
         // SAFETY: `Latin1` is a transparent `u8`.
         unsafe { std::slice::from_raw_parts(units.as_ptr().cast::<u8>(), units.len()) }
     }
@@ -291,13 +291,13 @@ impl JsonUnit for Latin1 {
 
 /// A JSON string's units: a run of the text when it has no escapes and needs no decoding,
 /// else the units its escapes or its UTF-8 make.
-enum JsonStringUnits<'a> {
+pub(super) enum JsonStringUnits<'a> {
     Run(Units<'a>),
     Made(Vec<u16>),
 }
 
 impl JsonStringUnits<'_> {
-    fn units(&self) -> Units<'_> {
+    pub(super) fn units(&self) -> Units<'_> {
         match self {
             Self::Run(units) => *units,
             Self::Made(units) => Units::Wide(units),

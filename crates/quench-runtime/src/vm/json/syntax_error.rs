@@ -4,14 +4,14 @@ use super::*;
 
 /// A JSON syntax error and the unit it reports, an index into the parsed units.
 #[derive(Debug)]
-struct JsonParseError {
-    syntax: JsonSyntax,
-    position: usize,
+pub(super) struct JsonParseError {
+    pub(super) syntax: JsonSyntax,
+    pub(super) position: usize,
 }
 
 /// A JSON syntax error as V8's `JsonParser` reports it (`MessageTemplate::kJsonParse*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum JsonSyntax {
+pub(super) enum JsonSyntax {
     /// The unit reported is not a token the grammar allows there; its message follows from
     /// the unit (`JsonParser::ReportUnexpectedCharacter`).
     Unexpected,
@@ -33,7 +33,7 @@ enum JsonSyntax {
 
 impl JsonSyntax {
     /// The message of an error V8 reports with its position, which follows the message.
-    fn positioned_message(self) -> &'static str {
+    pub(super) fn positioned_message(self) -> &'static str {
         match self {
             Self::Unexpected => unreachable!("an unexpected unit's message follows from the unit"),
             Self::UnterminatedString => "Unterminated string in JSON",
@@ -57,4 +57,4 @@ impl JsonSyntax {
 
 /// V8's message for JSON.rawJSON text that is not one whole primitive
 /// (`MessageTemplate::kInvalidRawJsonValue`).
-const JSON_INVALID_RAW_TEXT: &str = "Invalid value for JSON.rawJSON";
+pub(super) const JSON_INVALID_RAW_TEXT: &str = "Invalid value for JSON.rawJSON";

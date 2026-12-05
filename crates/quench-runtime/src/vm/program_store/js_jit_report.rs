@@ -3,11 +3,13 @@
 //! store's totals.
 use super::*;
 use crate::vm::engine_types::RegionRejection;
-use crate::vm::engine_types::{
-    LaneView, OsrDiagnostics, OsrSiteDiagnostics, OsrSiteStatus, RegionDecline,
-};
+use crate::vm::engine_types::{LaneView, OsrDiagnostics};
 use std::fmt::Display;
 use std::io::{self, Write};
+
+#[path = "js_jit_report/osr_report.rs"]
+mod osr_report;
+use osr_report::write_osr;
 
 /// A JSON object's number members: each name with the value it prints.
 type Members<'a> = &'a [(&'a str, &'a dyn Display)];
@@ -71,15 +73,6 @@ fn rejection_name(reason: RegionRejection) -> &'static str {
     }
 }
 
-fn site_status_name(status: OsrSiteStatus) -> &'static str {
-    match status {
-        OsrSiteStatus::Admitted => "admitted",
-        OsrSiteStatus::CallBoundary => "call-boundary",
-        OsrSiteStatus::PromotionOnly => "promotion-only",
-        OsrSiteStatus::Rejected => "rejected",
-    }
-}
-
 /// How the function's tier stands: its state, or why it has none.
 fn function_status(
     entry: Option<&ProgramEntry>,
@@ -132,6 +125,14 @@ fn source_name<'a>(entry: Option<&'a ProgramEntry>, counters: &'a JsJitCounters)
 
 /// The counters' own members: entries, caches, fast paths, the guard census and the ratios.
 fn write_counters(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<()> {
+    write_entry_counters(out, counters)?;
+    write_cache_counters(out, counters)?;
+    write_fast_path_counters(out, counters)?;
+    write_guard_census(out, counters)
+}
+
+/// The entry, compile and native-coverage members.
+fn write_entry_counters(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<()> {
     let total_entries = counters.entries.saturating_add(counters.lane_entries);
     write_members(
         out,
@@ -154,6 +155,15 @@ fn write_counters(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<
                 "all_entry_native_coverage_ppm",
                 &parts_per_million(counters.native_entries, total_entries),
             ),
+        ],
+    )
+}
+
+/// The field cache and field-rewrite members.
+fn write_cache_counters(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<()> {
+    write_members(
+        out,
+        &[
             ("field_cache_probes", &counters.field_cache_probes),
             ("field_cache_hits", &counters.field_cache_hits),
             (
@@ -185,6 +195,15 @@ fn write_counters(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<
                 "field_increment_fast_entries",
                 &counters.field_increment_fast_entries,
             ),
+        ],
+    )
+}
+
+/// The fast-path, fallback and interpreter members.
+fn write_fast_path_counters(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<()> {
+    write_members(
+        out,
+        &[
             (
                 "captured_store_fast_entries",
                 &counters.captured_store_fast_entries,
@@ -200,7 +219,11 @@ fn write_counters(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<
                 &counters.interpreter_inclusive_ns,
             ),
         ],
-    )?;
+    )
+}
+
+/// The `guard_census` member: the bytecode-site counts of guards.
+fn write_guard_census(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<()> {
     write!(out, ",\"guard_census\":")?;
     write_object(
         out,
@@ -221,98 +244,6 @@ fn write_counters(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<
         ],
         true,
     )
-}
-
-/// The `osr` member: the diagnostics' totals and one object per loop site.
-fn write_osr(out: &mut impl Write, osr: &OsrDiagnostics) -> io::Result<()> {
-    write!(out, ",\"osr\":")?;
-    write_object(
-        out,
-        &[
-            ("plain_backward_jump_sites", &osr.plain_backward_jump_sites),
-            ("admitted_sites", &osr.admitted_sites),
-            ("promotion_only_sites", &osr.promotion_only_sites),
-            ("compile_attempts", &osr.compile_attempts),
-            ("compile_successes", &osr.compile_successes),
-            ("currently_compiled_sites", &osr.currently_compiled_sites),
-            ("native_entry_attempts", &osr.native_entry_attempts),
-            ("native_region_runs", &osr.native_region_runs),
-            ("tier_ups", &osr.tier_ups),
-            ("body_runs", &osr.body_runs),
-            ("entry_guard_misses", &osr.entry_guard_misses),
-            ("exits", &osr.exits),
-            ("widenings", &osr.widenings),
-        ],
-        false,
-    )?;
-    write_declines(out, &osr.declines)?;
-    write_list(out, "sites", &osr.sites, write_osr_site)?;
-    write!(out, "}}")
-}
-
-/// Why loop regions were not entered at their headers, by reason (`RegionDecline`): only the
-/// reasons that occurred.
-fn write_declines(out: &mut impl Write, declines: &[u64; RegionDecline::COUNT]) -> io::Result<()> {
-    write!(out, ",\"declines\":{{")?;
-    let mut first = true;
-    for (reason, count) in RegionDecline::ALL.iter().zip(declines) {
-        if *count == 0 {
-            continue;
-        }
-        write!(
-            out,
-            "{}\"{}\":{count}",
-            if first { "" } else { "," },
-            reason.name()
-        )?;
-        first = false;
-    }
-    write!(out, "}}")
-}
-
-fn write_osr_site(out: &mut impl Write, site: &OsrSiteDiagnostics) -> io::Result<()> {
-    let status = format!("\"{}\"", site_status_name(site.status));
-    write_object(
-        out,
-        &[
-            ("header_pc", &site.header_pc),
-            ("backedge_pc", &site.backedge_pc),
-            ("status", &status),
-            ("admitted", &site.admitted),
-            ("deferred_call", &site.deferred_call),
-            ("tier_threshold_reached", &site.tier_threshold_reached),
-            ("lane_backedge_count", &site.lane_backedge_count),
-        ],
-        false,
-    )?;
-    write_declines(out, &site.declines)?;
-    write_list(
-        out,
-        "call_boundary_pcs",
-        &site.call_boundary_pcs,
-        |out, pc| write!(out, "{pc}"),
-    )?;
-    write!(out, ",\"failure_pc\":")?;
-    match site.failure {
-        Some(failure) => {
-            write!(out, "{},\"failure_reason\":", failure.pc)?;
-            write_json_string(out, rejection_name(failure.reason))?;
-        }
-        None => write!(out, "null,\"failure_reason\":null")?,
-    }
-    write_members(
-        out,
-        &[
-            ("compile_attempts", &site.compile_attempts),
-            ("compile_successes", &site.compile_successes),
-            ("native_entry_attempts", &site.native_entry_attempts),
-            ("native_region_runs", &site.native_region_runs),
-            ("entry_guard_misses", &site.entry_guard_misses),
-            ("exits", &site.exits),
-            ("widenings", &site.widenings),
-        ],
-    )?;
-    write!(out, "}}")
 }
 
 /// An object of per-outcome counts, in the outcomes' order.
@@ -351,13 +282,8 @@ fn write_call_site(out: &mut impl Write, site: &JsJitCallSiteCounters) -> io::Re
     write!(out, "}}")
 }
 
-/// The lists that close one function's stats line, each of its own counters.
-fn write_tables(
-    out: &mut impl Write,
-    counters: &JsJitCounters,
-    osr: &OsrDiagnostics,
-) -> io::Result<()> {
-    write_list(out, "call_sites", &counters.call_sites, write_call_site)?;
+/// The field cache sites by site number, each with its probes, hits and hit rate.
+fn write_field_cache_sites(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<()> {
     let mut cache_sites: Vec<_> = counters.field_cache_sites.iter().collect();
     cache_sites.sort_unstable_by_key(|(site, _)| **site);
     write_list(
@@ -371,7 +297,17 @@ fn write_tables(
                 parts_per_million(*hits, *probes)
             )
         },
-    )?;
+    )
+}
+
+/// The lists that close one function's stats line, each of its own counters.
+fn write_tables(
+    out: &mut impl Write,
+    counters: &JsJitCounters,
+    osr: &OsrDiagnostics,
+) -> io::Result<()> {
+    write_list(out, "call_sites", &counters.call_sites, write_call_site)?;
+    write_field_cache_sites(out, counters)?;
     write_list(
         out,
         "opcodes",

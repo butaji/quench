@@ -19,25 +19,7 @@ impl Vm {
     ) -> Result<Option<Metadata<Value>>, JsError> {
         let v = self.embedding_value(root)?;
         if self.error_is_error(v) {
-            let proto = self
-                .object_data(v)
-                .map(|o| o.proto())
-                .unwrap_or(Value::NULL);
-            let mut kind = "Error";
-            for (native, name) in [
-                (Native::EvalError, "EvalError"),
-                (Native::RangeError, "RangeError"),
-                (Native::ReferenceError, "ReferenceError"),
-                (Native::SyntaxError, "SyntaxError"),
-                (Native::TypeError, "TypeError"),
-                (Native::URIError, "URIError"),
-            ] {
-                if proto == self.intrinsic_builtin_prototype(native) {
-                    kind = name;
-                    break;
-                }
-            }
-            return Ok(Some(Metadata::Error(kind.into())));
+            return Ok(Some(Metadata::Error(self.error_clone_kind(v).into())));
         }
         if let Some(Cell::ArrayBuffer {
             bytes,
@@ -48,14 +30,32 @@ impl Vm {
         {
             return Ok(Some(Metadata::SharedBuffer(backing)));
         }
-        Ok(match self.heap.get(v) {
-            Some(Cell::RegExp { meta, .. }) => {
-                let units = meta.source.units();
-                Some(Metadata::RegExp(
-                    (0..units.len()).map(|i| units.at(i)).collect(),
-                    meta.flags.text(),
-                ))
-            }
+        Ok(self.cell_clone_metadata(v))
+    }
+
+    /// The built-in error class whose prototype `v` inherits, named as an owned clone names it.
+    fn error_clone_kind(&mut self, v: Value) -> &'static str {
+        let proto = self
+            .object_data(v)
+            .map(|o| o.proto())
+            .unwrap_or(Value::NULL);
+        [
+            (Native::EvalError, "EvalError"),
+            (Native::RangeError, "RangeError"),
+            (Native::ReferenceError, "ReferenceError"),
+            (Native::SyntaxError, "SyntaxError"),
+            (Native::TypeError, "TypeError"),
+            (Native::URIError, "URIError"),
+        ]
+        .into_iter()
+        .find(|&(native, _)| proto == self.intrinsic_builtin_prototype(native))
+        .map_or("Error", |(_, name)| name)
+    }
+
+    /// The metadata of a cell that is neither an error nor a shared buffer.
+    fn cell_clone_metadata(&self, v: Value) -> Option<Metadata<Value>> {
+        match self.heap.get(v) {
+            Some(Cell::RegExp { meta, .. }) => Some(regexp_clone_metadata(meta)),
             Some(Cell::ArrayBuffer {
                 bytes,
                 shared,
@@ -74,26 +74,24 @@ impl Vm {
                 object,
                 buffer,
                 length,
-            }) => Some(Metadata::View {
-                kind: format!("{:?}", object.native.kind()),
-                buffer: *buffer,
-                offset: object.offset,
-                length: length.get().unwrap_or(0),
-                tracking: length.is_tracking(),
-            }),
+            }) => Some(view_clone_metadata(
+                format!("{:?}", object.native.kind()),
+                object,
+                *buffer,
+                length,
+            )),
             Some(Cell::DataView {
                 object,
                 buffer,
                 length,
-            }) => Some(Metadata::View {
-                kind: "DataView".into(),
-                buffer: *buffer,
-                offset: object.offset,
-                length: length.get().unwrap_or(0),
-                tracking: length.is_tracking(),
-            }),
+            }) => Some(view_clone_metadata(
+                "DataView".into(),
+                object,
+                *buffer,
+                length,
+            )),
             _ => None,
-        })
+        }
     }
     pub(crate) fn embedding_clone_bigint(&mut self, text: &str) -> Result<Value, JsError> {
         let program = self.embedding_program()?;
@@ -116,100 +114,146 @@ impl Vm {
         operands: &[RootId],
     ) -> Result<Value, JsError> {
         let p = self.embedding_program()?;
-        let operand = |vm: &Self, index: usize| -> Result<Value, JsError> {
-            let root = operands
-                .get(index)
-                .ok_or_else(|| JsError::validation("Missing owned clone operand".into()))?;
-            vm.embedding_value(*root)
-        };
-        let target = match node {
-            Node::SharedBuffer(backing) => {
-                let backing = backing.clone_for_agent();
-                let proto = self.intrinsic_builtin_prototype(Native::SharedArrayBuffer);
-                self.heap.alloc(Cell::ArrayBuffer {
-                    object: Box::new(Self::empty_object(proto)),
-                    bytes: crate::heap::BufferBytes::from_shared(backing.clone()),
-                    shared: true,
-                    detached: false,
-                    max_byte_length: backing.maximum(),
-                    resizable: backing.growable(),
-                    immutable: false,
-                })
-            }
-            Node::Object(_) => self
+        match node {
+            Node::SharedBuffer(backing) => Ok(self.embedding_clone_shared_buffer(backing)),
+            Node::Object(_) => Ok(self
                 .heap
-                .alloc_object(Self::empty_object(self.object_proto)),
-            Node::Array(length, _) => {
-                let prototype = self.array_prototype_for_realm(self.realm.globals);
-                let v = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(prototype),
-                    Vec::new(),
-                ));
-                self.set_array_length(&p, v, Value::number(*length as f64))?;
-                v
-            }
-            Node::Map(_) => {
-                let proto = self.intrinsic_builtin_prototype(Native::Map);
-                self.heap
-                    .alloc_map(Self::empty_object(proto), Default::default())
-            }
-            Node::Set(_) => {
-                let proto = self.intrinsic_builtin_prototype(Native::Set);
-                self.heap
-                    .alloc_set(Self::empty_object(proto), Default::default())
-            }
-            Node::Date(n) => {
-                let proto = self.intrinsic_builtin_prototype(Native::Date);
-                self.heap.alloc(Cell::Date {
-                    milliseconds: *n,
-                    object: Box::new(Self::empty_object(proto)),
-                })
-            }
-            Node::Boxed(_) => {
-                let value = operand(self, 0)?;
-                self.box_primitive_object(value)?
-            }
-            Node::RegExp(source, flags) => {
-                let source = self.heap.alloc_string(JsString::from_units(source));
-                let source = self.heap.root(source);
-                let flags = self.heap.alloc_string(flags.clone().into());
-                let source_value = self.heap.root_value(source).unwrap();
-                let result = self.regexp_create(&p, source_value, flags);
-                self.heap.release_root(source);
-                result?
-            }
+                .alloc_object(Self::empty_object(self.object_proto))),
+            Node::Array(length, _) => self.embedding_clone_array(&p, *length),
+            Node::Map(_) => Ok(self.embedding_clone_map()),
+            Node::Set(_) => Ok(self.embedding_clone_set()),
+            Node::Date(n) => Ok(self.embedding_clone_date(*n)),
+            Node::Boxed(_) => self.embedding_clone_boxed(operands),
+            Node::RegExp(source, flags) => self.embedding_clone_regexp(&p, source, flags),
             Node::Buffer {
                 bytes,
                 maximum,
                 resizable,
-            } => {
-                if bytes.len() > *maximum || (!*resizable && bytes.len() != *maximum) {
-                    return Err(self.range_error(&p, "Invalid owned ArrayBuffer bounds".into()));
-                }
-                let proto = self.intrinsic_builtin_prototype(Native::ArrayBuffer);
-                self.heap.alloc(Cell::ArrayBuffer {
-                    object: Box::new(Self::empty_object(proto)),
-                    bytes: bytes.clone().into(),
-                    shared: false,
-                    detached: false,
-                    max_byte_length: *maximum,
-                    resizable: *resizable,
-                    immutable: false,
-                })
-            }
+            } => self.embedding_clone_buffer(&p, bytes, *maximum, *resizable),
             Node::View {
                 kind,
                 offset,
                 length,
                 tracking,
                 ..
-            } => {
-                let buffer = operand(self, 0)?;
-                self.embedding_clone_view(&p, buffer, (kind, *offset, *length, *tracking))?
-            }
-            Node::Error { kind, .. } => self.embedding_clone_error(&p, kind)?,
-        };
-        Ok(target)
+            } => self.embedding_clone_view_node(&p, operands, (kind, *offset, *length, *tracking)),
+            Node::Error { kind, .. } => self.embedding_clone_error(&p, kind),
+        }
+    }
+
+    /// The value of the owned clone's operand `index`, read through its root in `operands`.
+    fn embedding_clone_operand(&self, operands: &[RootId], index: usize) -> Result<Value, JsError> {
+        let root = operands
+            .get(index)
+            .ok_or_else(|| JsError::validation("Missing owned clone operand".into()))?;
+        self.embedding_value(*root)
+    }
+
+    /// A primitive wrapper around the owned clone's operand value.
+    fn embedding_clone_boxed(&mut self, operands: &[RootId]) -> Result<Value, JsError> {
+        let value = self.embedding_clone_operand(operands, 0)?;
+        self.box_primitive_object(value)
+    }
+
+    /// The view described by a `Node::View`, over the owned clone's buffer operand.
+    fn embedding_clone_view_node(
+        &mut self,
+        p: &ResidualProgram,
+        operands: &[RootId],
+        shape: (&str, usize, usize, bool),
+    ) -> Result<Value, JsError> {
+        let buffer = self.embedding_clone_operand(operands, 0)?;
+        self.embedding_clone_view(p, buffer, shape)
+    }
+
+    /// A new shared buffer cell over the agent's copy of `backing`.
+    fn embedding_clone_shared_buffer(
+        &mut self,
+        backing: &std::sync::Arc<crate::shared_backing::SharedBacking>,
+    ) -> Value {
+        let backing = backing.clone_for_agent();
+        let proto = self.intrinsic_builtin_prototype(Native::SharedArrayBuffer);
+        self.heap.alloc(Cell::ArrayBuffer {
+            object: Box::new(Self::empty_object(proto)),
+            bytes: crate::heap::BufferBytes::from_shared(backing.clone()),
+            shared: true,
+            detached: false,
+            max_byte_length: backing.maximum(),
+            resizable: backing.growable(),
+            immutable: false,
+        })
+    }
+
+    /// A new empty array whose length is `length`.
+    fn embedding_clone_array(
+        &mut self,
+        p: &ResidualProgram,
+        length: u32,
+    ) -> Result<Value, JsError> {
+        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        let v = self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(prototype),
+            Vec::new(),
+        ));
+        self.set_array_length(p, v, Value::number(length as f64))?;
+        Ok(v)
+    }
+
+    fn embedding_clone_map(&mut self) -> Value {
+        let proto = self.intrinsic_builtin_prototype(Native::Map);
+        self.heap
+            .alloc_map(Self::empty_object(proto), Default::default())
+    }
+
+    fn embedding_clone_set(&mut self) -> Value {
+        let proto = self.intrinsic_builtin_prototype(Native::Set);
+        self.heap
+            .alloc_set(Self::empty_object(proto), Default::default())
+    }
+
+    fn embedding_clone_date(&mut self, milliseconds: f64) -> Value {
+        let proto = self.intrinsic_builtin_prototype(Native::Date);
+        self.heap.alloc(Cell::Date {
+            milliseconds,
+            object: Box::new(Self::empty_object(proto)),
+        })
+    }
+
+    fn embedding_clone_regexp(
+        &mut self,
+        p: &ResidualProgram,
+        source: &[u16],
+        flags: &str,
+    ) -> Result<Value, JsError> {
+        let source = self.heap.alloc_string(JsString::from_units(source));
+        let source = self.heap.root(source);
+        let flags = self.heap.alloc_string(flags.to_owned().into());
+        let source_value = self.heap.root_value(source).unwrap();
+        let result = self.regexp_create(p, source_value, flags);
+        self.heap.release_root(source);
+        result
+    }
+
+    fn embedding_clone_buffer(
+        &mut self,
+        p: &ResidualProgram,
+        bytes: &[u8],
+        maximum: usize,
+        resizable: bool,
+    ) -> Result<Value, JsError> {
+        if bytes.len() > maximum || (!resizable && bytes.len() != maximum) {
+            return Err(self.range_error(p, "Invalid owned ArrayBuffer bounds".into()));
+        }
+        let proto = self.intrinsic_builtin_prototype(Native::ArrayBuffer);
+        Ok(self.heap.alloc(Cell::ArrayBuffer {
+            object: Box::new(Self::empty_object(proto)),
+            bytes: bytes.to_vec().into(),
+            shared: false,
+            detached: false,
+            max_byte_length: maximum,
+            resizable,
+            immutable: false,
+        }))
     }
 
     /// The view of kind `kind` (`DataView` or a typed array's name) over `buffer`, at `offset` bytes
@@ -283,10 +327,10 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let ViewSpan {
             buffer,
-            bytes_len,
             offset,
             length,
             tracking,
+            ..
         } = *span;
         let stem = kind.strip_suffix("Array").unwrap_or(kind);
         // The owned clone names a kind by its constructor's name without the `Array` suffix.
@@ -297,17 +341,7 @@ impl Vm {
         else {
             return Err(self.type_error(p, "Unknown owned view kind".into()));
         };
-        let width = kind.width();
-        let required = if tracking {
-            0
-        } else {
-            length
-                .checked_mul(width)
-                .ok_or_else(|| self.range_error(p, "Owned view size overflow".into()))?
-        };
-        if offset % width != 0 || offset > bytes_len || required > bytes_len - offset {
-            return Err(self.range_error(p, "Owned TypedArray out of bounds".into()));
-        }
+        self.embedding_clone_typed_fit(p, kind.width(), span)?;
         let proto = self.typed_array_proto(kind);
         Ok(self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
@@ -318,6 +352,33 @@ impl Vm {
             buffer,
             length: crate::heap::ViewLength::new(length, tracking),
         }))
+    }
+
+    /// Checks that a typed view of `length` units of `width` bytes at `offset` fits its buffer.
+    fn embedding_clone_typed_fit(
+        &mut self,
+        p: &ResidualProgram,
+        width: usize,
+        span: &ViewSpan,
+    ) -> Result<(), JsError> {
+        let ViewSpan {
+            bytes_len,
+            offset,
+            length,
+            tracking,
+            ..
+        } = *span;
+        let required = if tracking {
+            0
+        } else {
+            length
+                .checked_mul(width)
+                .ok_or_else(|| self.range_error(p, "Owned view size overflow".into()))?
+        };
+        if offset % width != 0 || offset > bytes_len || required > bytes_len - offset {
+            return Err(self.range_error(p, "Owned TypedArray out of bounds".into()));
+        }
+        Ok(())
     }
 
     /// The error object of the class named `kind`.
@@ -354,5 +415,30 @@ impl Vm {
             target,
             &values,
         )
+    }
+}
+
+/// The source units and flags of a regular expression, as an owned clone records them.
+fn regexp_clone_metadata(meta: &crate::heap::RegExpMeta) -> Metadata<Value> {
+    let units = meta.source.units();
+    Metadata::RegExp(
+        (0..units.len()).map(|i| units.at(i)).collect(),
+        meta.flags.text(),
+    )
+}
+
+/// The view metadata of a typed array or DataView cell over `buffer`.
+fn view_clone_metadata(
+    kind: String,
+    object: &crate::heap::BufferViewObject,
+    buffer: Value,
+    length: &crate::heap::ViewLength,
+) -> Metadata<Value> {
+    Metadata::View {
+        kind,
+        buffer,
+        offset: object.offset,
+        length: length.get().unwrap_or(0),
+        tracking: length.is_tracking(),
     }
 }

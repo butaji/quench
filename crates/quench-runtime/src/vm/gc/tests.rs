@@ -7,60 +7,8 @@ use crate::vm::{
 
 #[test]
 fn shape_compaction_preserves_creation_metadata_without_property_slots() {
-    use super::{append_compacted_shape, provenance, rebuild_shape};
-    let mut shapes = vec![Shape::root()];
-    let mut transitions = crate::vm::shape_transitions::ShapeTransitionIndex::default();
-    let named = append_compacted_shape(
-        &mut shapes,
-        &mut transitions,
-        0,
-        ShapeTransition::FunctionName { name: 7 },
-        0,
-    );
-    let reconfigured = append_compacted_shape(
-        &mut shapes,
-        &mut transitions,
-        named,
-        ShapeTransition::FunctionNameReconfigured,
-        0,
-    );
-    let length_reconfigured = append_compacted_shape(
-        &mut shapes,
-        &mut transitions,
-        reconfigured,
-        ShapeTransition::FunctionLengthReconfigured,
-        0,
-    );
-    let created = append_compacted_shape(
-        &mut shapes,
-        &mut transitions,
-        length_reconfigured,
-        ShapeTransition::Constructed {
-            constructor: Value::heap(17),
-            new_target_is_base: false,
-        },
-        0,
-    );
-    let with_field = append_compacted_shape(
-        &mut shapes,
-        &mut transitions,
-        created,
-        ShapeTransition::Add {
-            key: PropertyKey::string(9),
-            slot: 0,
-            attributes: DEFAULT_DATA_ATTRIBUTES,
-        },
-        1,
-    );
-    let mut rebuilt = vec![Shape::root()];
-    let shape = rebuild_shape(
-        &shapes,
-        &[],
-        with_field,
-        &mut rebuilt,
-        &mut Vec::new(),
-        &mut crate::vm::shape_transitions::ShapeTransitionIndex::default(),
-    );
+    use super::provenance;
+    let (rebuilt, shape) = rebuilt_creation_metadata_chain();
     assert_eq!(
         provenance::shape_names(&rebuilt, shape),
         (Some(7), Some((Value::heap(17), false)), true)
@@ -70,6 +18,55 @@ fn shape_compaction_preserves_creation_metadata_without_property_slots() {
     ));
     assert_eq!(rebuilt[shape as usize].storage_len(), 1);
     assert_eq!(super::active_shape_attributes(&rebuilt, shape).len(), 1);
+}
+
+/// A function name, its two reconfigurations, a constructed record and one data field, appended
+/// as a chain and then rebuilt by compaction: the rebuilt table and the chain's last shape.
+fn rebuilt_creation_metadata_chain() -> (Vec<Shape>, u32) {
+    use super::shape_compaction::{append_compacted_shape, rebuild_shape};
+    let mut shapes = vec![Shape::root()];
+    let mut transitions = crate::vm::shape_transitions::ShapeTransitionIndex::default();
+    let chain = [
+        (ShapeTransition::FunctionName { name: 7 }, 0),
+        (ShapeTransition::FunctionNameReconfigured, 0),
+        (ShapeTransition::FunctionLengthReconfigured, 0),
+        (
+            ShapeTransition::Constructed {
+                constructor: Value::heap(17),
+                new_target_is_base: false,
+            },
+            0,
+        ),
+        (
+            ShapeTransition::Add {
+                key: PropertyKey::string(9),
+                slot: 0,
+                attributes: DEFAULT_DATA_ATTRIBUTES,
+            },
+            1,
+        ),
+    ];
+    let with_field = chain
+        .into_iter()
+        .fold(0, |parent, (transition, storage_len)| {
+            append_compacted_shape(
+                &mut shapes,
+                &mut transitions,
+                parent,
+                transition,
+                storage_len,
+            )
+        });
+    let mut rebuilt = vec![Shape::root()];
+    let shape = rebuild_shape(
+        &shapes,
+        &[],
+        with_field,
+        &mut rebuilt,
+        &mut Vec::new(),
+        &mut crate::vm::shape_transitions::ShapeTransitionIndex::default(),
+    );
+    (rebuilt, shape)
 }
 
 #[test]

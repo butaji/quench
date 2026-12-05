@@ -168,6 +168,13 @@ impl Vm {
             .map_or(ChainRead::Exotic(object), ChainRead::Value)
     }
 
+    /// The atom a `Reflect` read of the string `key` names, unless it is a private name, which
+    /// no chain read answers.
+    fn reflect_named_atom(&self, key: Value) -> Option<Atom> {
+        let atom = self.lookup_string_atom(key)?;
+        (!self.is_private_name(atom)).then_some(atom)
+    }
+
     /// The chain read a `Reflect.get` or `Reflect.has` of the string `key` on `target` makes
     /// where shapes alone decide it: an ordinary record's chain, or an array's `length` and
     /// its non-index names. `None` for any other target or key, and wherever the walk meets an
@@ -175,10 +182,7 @@ impl Vm {
     pub fn reflect_chain_read(&mut self, target: Value, key: Value) -> Option<ChainRead> {
         // An ordinary record first, the common target (a proxy's): no array probe.
         if self.heap.object_record(target).is_some() {
-            let atom = self.lookup_string_atom(key)?;
-            if self.is_private_name(atom) {
-                return None;
-            }
+            let atom = self.reflect_named_atom(key)?;
             return self
                 .ordinary_chain_read_proved(target, atom)
                 .filter(|read| !matches!(read, ChainRead::Exotic(_)));
@@ -195,10 +199,7 @@ impl Vm {
                 return element.map(ChainRead::Value);
             }
         }
-        let atom = self.lookup_string_atom(key)?;
-        if self.is_private_name(atom) {
-            return None;
-        }
+        let atom = self.reflect_named_atom(key)?;
         self.heap.array(target)?;
         if atom == self.length_atom {
             return self

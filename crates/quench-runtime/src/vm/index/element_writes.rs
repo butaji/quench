@@ -88,11 +88,7 @@ impl Vm {
             .array_descriptor(object, index)
             .is_some_and(|attributes| !attributes.writable)
         {
-            return if strict {
-                Err(self.type_error(p, "array index is not writable".into()))
-            } else {
-                Ok(true)
-            };
+            return self.refuse_non_writable_index(p, strict);
         }
         Ok(false)
     }
@@ -271,29 +267,51 @@ impl Vm {
             .array_descriptor(object, index)
             .is_some_and(|attributes| attributes.accessor)
         {
-            if strict
-                && self
-                    .array_descriptor(object, index)
-                    .is_some_and(|attributes| attributes.setter.is_none())
-            {
-                return Err(self.type_error(p, "array index has no setter".into()));
-            }
-            let atom = self.intern_js_atom(key);
             return self
-                .set_property_with_program(p, object, atom, value)
+                .set_accessor_index_by_key(p, object, index, key, value, strict)
                 .map(|()| true);
         }
         if self
             .array_descriptor(object, index)
             .is_some_and(|attributes| !attributes.writable)
         {
-            return if strict {
-                Err(self.type_error(p, "array index is not writable".into()))
-            } else {
-                Ok(true)
-            };
+            return self.refuse_non_writable_index(p, strict);
         }
         Ok(self.set_array_element(object, index, value))
+    }
+
+    /// The [[Set]] of an accessor index named by `key`: strict mode refuses one without a setter.
+    fn set_accessor_index_by_key(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        index: usize,
+        key: &JsString,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
+        if strict
+            && self
+                .array_descriptor(object, index)
+                .is_some_and(|attributes| attributes.setter.is_none())
+        {
+            return Err(self.type_error(p, "array index has no setter".into()));
+        }
+        let atom = self.intern_js_atom(key);
+        self.set_property_with_program(p, object, atom, value)
+    }
+
+    /// A store to a non-writable array element: strict mode throws, otherwise the store is skipped.
+    fn refuse_non_writable_index(
+        &mut self,
+        p: &ResidualProgram,
+        strict: bool,
+    ) -> Result<bool, JsError> {
+        if strict {
+            Err(self.type_error(p, "array index is not writable".into()))
+        } else {
+            Ok(true)
+        }
     }
 
     /// The stores of index `index` needing no [[Set]] step past a plain array's own elements:

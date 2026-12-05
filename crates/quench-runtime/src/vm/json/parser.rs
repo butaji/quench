@@ -9,7 +9,7 @@ use number::JsonNumber;
 /// is bounded by memory rather than the native stack. Containers gather their members on
 /// two stacks the whole parse shares, so each takes exactly its members' storage once. The
 /// builder lends the stacks (`JsonBuilder::stacks`) and takes them back when the parse ends.
-struct JsonParser<'a, 'b, T, B: JsonBuilder> {
+pub(super) struct JsonParser<'a, 'b, T, B: JsonBuilder> {
     units: &'a [T],
     index: usize,
     builder: &'b mut B,
@@ -31,7 +31,7 @@ impl<T, B: JsonBuilder> Drop for JsonParser<'_, '_, T, B> {
 }
 
 impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
-    fn new(units: &'a [T], builder: &'b mut B) -> Self {
+    pub(super) fn new(units: &'a [T], builder: &'b mut B) -> Self {
         let JsonStacks {
             values,
             keys,
@@ -48,7 +48,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     /// The JSON text that is all of the units.
-    fn parse(mut self) -> Result<B::Value, JsonParseError> {
+    pub(super) fn parse(mut self) -> Result<B::Value, JsonParseError> {
         let value = self.root_value()?;
         match self.token() {
             None => Ok(value),
@@ -57,14 +57,14 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     /// The JSON text the units start with, and the units it spans.
-    fn parse_prefix(mut self) -> Result<(B::Value, usize), JsonParseError> {
+    pub(super) fn parse_prefix(mut self) -> Result<(B::Value, usize), JsonParseError> {
         let value = self.root_value()?;
         Ok((value, self.index))
     }
 
     /// The JSON value at the current unit, which the parse moves past. The frames leave the
     /// parser meanwhile, so a frame's layout and the parser are borrowed apart.
-    fn root_value(&mut self) -> Result<B::Value, JsonParseError> {
+    pub(super) fn root_value(&mut self) -> Result<B::Value, JsonParseError> {
         let mut frames = std::mem::take(&mut self.frames);
         let value = self.value(&mut frames);
         self.frames = frames;
@@ -73,7 +73,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// `root_value`, gathering containers on `frames`: each value opened is completed, and the
     /// completed value that is the root's ends the parse.
-    fn value(
+    pub(super) fn value(
         &mut self,
         frames: &mut Vec<JsonFrame<B::Layout>>,
     ) -> Result<B::Value, JsonParseError> {
@@ -90,7 +90,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// Starts the value at the current unit, which the parse moves past: a primitive or an
     /// empty container is complete, and a container with members is opened on `frames`.
-    fn open(
+    pub(super) fn open(
         &mut self,
         frames: &mut Vec<JsonFrame<B::Layout>>,
     ) -> Result<JsonOpened<B::Value>, JsonParseError> {
@@ -118,7 +118,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     /// `value` of the primitive that starts at unit `start`, with its source range when the
     /// builder keeps source text.
     #[inline(always)]
-    fn with_source(&mut self, value: B::Value, start: usize) -> B::Value {
+    pub(super) fn with_source(&mut self, value: B::Value, start: usize) -> B::Value {
         if B::KEEPS_SOURCE {
             self.builder.primitive(value, start..self.index)
         } else {
@@ -128,7 +128,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// Opens the object at the current unit: an empty object is complete, and an object with
     /// members is opened on `frames`, its first key read.
-    fn open_object(
+    pub(super) fn open_object(
         &mut self,
         frames: &mut Vec<JsonFrame<B::Layout>>,
     ) -> Result<JsonOpened<B::Value>, JsonParseError> {
@@ -170,7 +170,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// Opens the array at the current unit: an empty array is complete, and an array with
     /// members is opened on `frames`.
-    fn open_array(
+    pub(super) fn open_array(
         &mut self,
         frames: &mut Vec<JsonFrame<B::Layout>>,
     ) -> Result<JsonOpened<B::Value>, JsonParseError> {
@@ -188,7 +188,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     /// Hands the completed `value` to the innermost container on `frames`, which takes it as
     /// its next member. A container the value closes is complete in turn, so the value moves
     /// up the frames until a comma leaves a container for its next member, or no frame is left.
-    fn complete(
+    pub(super) fn complete(
         &mut self,
         frames: &mut Vec<JsonFrame<B::Layout>>,
         mut value: B::Value,
@@ -228,7 +228,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// Closes the object on top of `frames` at its `}`, which the parse moves past: the
     /// object of its gathered keys and values.
-    fn close_object(&mut self, frames: &mut Vec<JsonFrame<B::Layout>>) -> B::Value {
+    pub(super) fn close_object(&mut self, frames: &mut Vec<JsonFrame<B::Layout>>) -> B::Value {
         self.index += 1;
         let Some(JsonFrame::Object {
             values,
@@ -244,7 +244,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// `syntax` at the current unit.
     #[cold]
-    fn error(&self, syntax: JsonSyntax) -> JsonParseError {
+    pub(super) fn error(&self, syntax: JsonSyntax) -> JsonParseError {
         JsonParseError {
             syntax,
             position: self.index,
@@ -253,7 +253,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// A member's key and its colon, which extend `layout`; `missing` when no key starts here.
     #[inline(always)]
-    fn member_key(
+    pub(super) fn member_key(
         &mut self,
         layout: &mut B::Layout,
         missing: JsonSyntax,
@@ -266,7 +266,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// `member_key` of a key whose opening quote is the current unit, which the caller read.
     #[inline(always)]
-    fn quoted_key(&mut self, layout: &mut B::Layout) -> Result<(), JsonParseError> {
+    pub(super) fn quoted_key(&mut self, layout: &mut B::Layout) -> Result<(), JsonParseError> {
         let text = &self.units[self.index + 1..];
         let key = match self
             .builder
@@ -290,7 +290,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     /// A literal, whose first unit the caller matched.
-    fn literal(&mut self, expected: &[u8], value: JsonLiteral) -> Result<B::Value, JsonParseError> {
+    pub(super) fn literal(&mut self, expected: &[u8], value: JsonLiteral) -> Result<B::Value, JsonParseError> {
         if !T::starts_with_ascii(&self.units[self.index..], expected) {
             return Err(self.literal_mismatch(expected));
         }
@@ -301,7 +301,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     /// The error of `literal` at the first unit that differs from `expected`, or at the end of
     /// the text when it ends first.
     #[cold]
-    fn literal_mismatch(&self, expected: &[u8]) -> JsonParseError {
+    pub(super) fn literal_mismatch(&self, expected: &[u8]) -> JsonParseError {
         let matched = self.units[self.index..]
             .iter()
             .zip(expected)
@@ -316,7 +316,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     /// A string's code units, from its opening quote, which the caller matched: a run of the
     /// source when it has no escapes. Inline, so the run reaches the builder in registers.
     #[inline(always)]
-    fn string(&mut self) -> Result<JsonStringUnits<'a>, JsonParseError> {
+    pub(super) fn string(&mut self) -> Result<JsonStringUnits<'a>, JsonParseError> {
         self.index += 1;
         let units = self.units;
         let start = self.index;
@@ -332,7 +332,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// `string` of a string with escapes, or of none, from its first unit.
     #[cold]
-    fn escaped_string(&mut self) -> Result<JsonStringUnits<'a>, JsonParseError> {
+    pub(super) fn escaped_string(&mut self) -> Result<JsonStringUnits<'a>, JsonParseError> {
         let units = self.units;
         let mut output = Vec::new();
         loop {
@@ -356,7 +356,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     /// The escape after a backslash.
-    fn escape(&mut self, output: &mut Vec<u16>) -> Result<(), JsonParseError> {
+    pub(super) fn escape(&mut self, output: &mut Vec<u16>) -> Result<(), JsonParseError> {
         let escaped = match self.peek() {
             None => return Err(self.error(JsonSyntax::Unexpected)),
             Some(unit) if unit == JSON_QUOTE || unit == JSON_ESCAPE || unit == b'/' as u16 => unit,
@@ -377,7 +377,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         Ok(())
     }
 
-    fn hex_escape(&mut self) -> Result<u16, JsonParseError> {
+    pub(super) fn hex_escape(&mut self) -> Result<u16, JsonParseError> {
         let mut value = 0;
         for _ in 0..JSON_HEX_ESCAPE_DIGITS {
             let Some(digit) = self.peek().and_then(hex_digit) else {
@@ -392,7 +392,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// The next unit past whitespace, which the parse moves past.
     #[inline(always)]
-    fn token(&mut self) -> Option<u16> {
+    pub(super) fn token(&mut self) -> Option<u16> {
         match self.peek() {
             Some(unit) if byte_class(unit) == JsonByteClass::Whitespace => {
                 self.token_after_whitespace()
@@ -403,13 +403,13 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// The next unit after the run of whitespace at the current unit, which the parse moves
     /// past. Whitespace is one or two bytes in most JSON, so the run is scanned in place.
-    fn token_after_whitespace(&mut self) -> Option<u16> {
+    pub(super) fn token_after_whitespace(&mut self) -> Option<u16> {
         self.index += T::whitespace_run_length(&self.units[self.index..]);
         self.peek()
     }
 
     #[inline(always)]
-    fn take_if(&mut self, expected: u8) -> bool {
+    pub(super) fn take_if(&mut self, expected: u8) -> bool {
         if self.peek() == Some(u16::from(expected)) {
             self.index += 1;
             true
@@ -419,7 +419,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     #[inline(always)]
-    fn peek(&self) -> Option<u16> {
+    pub(super) fn peek(&self) -> Option<u16> {
         self.units.get(self.index).map(|unit| unit.unit())
     }
 }

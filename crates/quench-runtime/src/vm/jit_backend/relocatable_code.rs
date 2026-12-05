@@ -193,12 +193,7 @@ pub(in crate::vm) fn apply_relocation(
     let site = address
         .checked_add(offset as u64)
         .ok_or("relocation address overflow")?;
-    let relative = || -> Result<i64, String> {
-        (value as i64)
-            .checked_add(addend)
-            .and_then(|target| target.checked_sub(site as i64))
-            .ok_or_else(|| "relocation displacement overflow".to_owned())
-    };
+    let relative = || displacement(value, addend, site);
     let bytes = code
         .get_mut(offset..)
         .ok_or("relocation is outside its code")?;
@@ -222,6 +217,14 @@ pub(in crate::vm) fn apply_relocation(
         Reloc::Aarch64AddAbsLo12Nc => patch_arm64_add_low12(bytes, target),
         _ => Err("relocation kind is not patchable".into()),
     }
+}
+
+/// The displacement from `site` to `value` plus `addend`, the value a PC-relative field holds.
+fn displacement(value: u64, addend: i64, site: u64) -> Result<i64, String> {
+    (value as i64)
+        .checked_add(addend)
+        .and_then(|target| target.checked_sub(site as i64))
+        .ok_or_else(|| "relocation displacement overflow".to_owned())
 }
 
 /// Overwrites the start of `bytes`, the field a relocation fills, with `word`.

@@ -3,17 +3,17 @@
 use super::*;
 
 /// An integer's decimal digits, as Number::toString writes them.
-fn write_json_integer(value: i32, output: &mut JsonText) {
+pub(super) fn write_json_integer(value: i32, output: &mut JsonText) {
     output.append_bytes(itoa::Buffer::new().format(value).as_bytes());
 }
 
 /// The JSON text a stringification writes: UTF-8 bytes, decoded once when it completes.
-type JsonText = Vec<u8>;
+pub(super) type JsonText = Vec<u8>;
 
 /// A completed JSON text as a string. Every writer appends UTF-8: ASCII punctuation,
 /// literals and numbers, host strings, and JavaScript strings whose lone surrogates it
 /// escapes (`write_json_string`).
-fn json_text_str(text: &[u8]) -> &str {
+pub(super) fn json_text_str(text: &[u8]) -> &str {
     debug_assert!(
         std::str::from_utf8(text).is_ok(),
         "JSON text is written as UTF-8"
@@ -22,7 +22,7 @@ fn json_text_str(text: &[u8]) -> &str {
     unsafe { std::str::from_utf8_unchecked(text) }
 }
 
-fn write_json_string(value: &JsString, output: &mut JsonText) {
+pub(super) fn write_json_string(value: &JsString, output: &mut JsonText) {
     match value.units() {
         Units::Ascii(bytes) => write_json_utf8(bytes, output),
         Units::Latin1(bytes) => write_json_latin1(bytes, output),
@@ -34,7 +34,7 @@ fn write_json_string(value: &JsString, output: &mut JsonText) {
 /// run is `write_json_utf8`'s text; a byte past ASCII is the character it is, written as
 /// its UTF-8 bytes. Every byte is escaped by the one rule of `json_escape_needed` and
 /// `write_json_scalar`, as in `write_json_utf8`.
-fn write_json_latin1(bytes: &[u8], output: &mut JsonText) {
+pub(super) fn write_json_latin1(bytes: &[u8], output: &mut JsonText) {
     if bytes.is_ascii() {
         write_json_utf8(bytes, output);
         return;
@@ -53,7 +53,7 @@ fn write_json_latin1(bytes: &[u8], output: &mut JsonText) {
 }
 
 /// QuoteJSONString of UTF-16 `units`, each lone surrogate escaped as `\uXXXX`.
-fn write_json_units(units: &[u16], output: &mut JsonText) {
+pub(super) fn write_json_units(units: &[u16], output: &mut JsonText) {
     output.push(b'"');
     let mut index = 0;
     while index < units.len() {
@@ -78,7 +78,7 @@ fn write_json_units(units: &[u16], output: &mut JsonText) {
 
 /// QuoteJSONString of UTF-8 `text`. Every byte QuoteJSONString escapes is ASCII and no
 /// multi-byte sequence contains one, so the runs between escapes are copied whole.
-fn write_json_utf8(text: &[u8], output: &mut JsonText) {
+pub(super) fn write_json_utf8(text: &[u8], output: &mut JsonText) {
     output.reserve(text.len() + QUOTE_UNITS);
     // Most strings need no escape: one test of their words, then one copy.
     if !text_needs_json_escape(text) {
@@ -112,7 +112,7 @@ fn write_json_utf8(text: &[u8], output: &mut JsonText) {
     output.push(b'"');
 }
 
-fn write_json_scalar(scalar: char, output: &mut JsonText) {
+pub(super) fn write_json_scalar(scalar: char, output: &mut JsonText) {
     let escape: &[u8] = match scalar {
         '"' => b"\\\"",
         '\\' => b"\\\\",
@@ -133,11 +133,11 @@ fn write_json_scalar(scalar: char, output: &mut JsonText) {
 }
 
 /// The `\uXXXX` escape of `code`.
-fn write_unicode_escape(code: u32, output: &mut JsonText) {
+pub(super) fn write_unicode_escape(code: u32, output: &mut JsonText) {
     let _ = write!(output, "\\u{code:04x}");
 }
 
-fn write_indent(output: &mut JsonText, gap: &str, depth: usize) {
+pub(super) fn write_indent(output: &mut JsonText, gap: &str, depth: usize) {
     for _ in 0..depth {
         output.append_bytes(gap.as_bytes());
     }

@@ -16,7 +16,7 @@ const JSON_SHORT_POWERS_OF_TEN: [f64; JSON_SHORT_NUMBER_DIGITS + 1] = [
 ];
 
 /// A number literal's value: an `i32` when it is one, which needs no float conversion.
-enum JsonNumber {
+pub(super) enum JsonNumber {
     Integer(i32),
     Float(f64),
 }
@@ -25,7 +25,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     /// A number, whose first unit, a digit or a minus sign, the caller matched. JSON's grammar
     /// admits the literal (no leading zeros, digits after a point and after an exponent mark),
     /// and `number_value` reads its value.
-    fn number(&mut self) -> Result<JsonNumber, JsonParseError> {
+    pub(super) fn number(&mut self) -> Result<JsonNumber, JsonParseError> {
         let start = self.index;
         let negative = self.take_if(b'-');
         let digits = self.index;
