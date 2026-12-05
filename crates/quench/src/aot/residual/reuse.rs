@@ -9,14 +9,14 @@
 //!   read: the callees are those of the calls it saw;
 //! - the heap's facts other than the environments and the classes' fields, the settled flag and late widening
 //!   (`shared`);
-//! - the fields of each class it read (`heap::note_class_read`): a counter field climbing its widening steps changes one
-//!   class a round, which only the functions reading that class read;
+//! - the parts of each class it read (`heap::ClassPart`: a field, or the layout): a counter field climbing its widening
+//!   steps changes one field a round, which only the functions reading that field read;
 //! - the elements of each array literal it read (`heap::take_array_reads`), by site, for the same reason;
 //! - its own environment, which its locals read where its closures share it, and the slot of each environment out
 //!   from it that one of its captures reads (`heap::scopes`).
 //!
 //! The facts a solve writes are joins, so a lookup that skips them rejoins nothing the heap does not hold already.
-use super::heap::Facts;
+use super::heap::{ClassPart, Facts, LAYOUT};
 use super::kinds::{Argc, Call, FunctionKinds, Val};
 
 /// One function's last solve: the parameters and `this` it read, the calls it saw, and the epochs of what it read.
@@ -26,7 +26,7 @@ struct Solved {
     signatures: Vec<(u32, u64)>,
     shared: u64,
     env: Vec<(Slot, u64)>,
-    classes: Vec<(u32, u64)>,
+    classes: Vec<(ClassPart, u64)>,
     arrays: Vec<((u32, u32), u64)>,
 }
 
@@ -41,7 +41,8 @@ pub(super) struct Reuse {
     shared: u64,
     env: Vec<u64>,
     slots: Vec<Vec<u64>>,
-    classes: Vec<u64>,
+    /// Each class's epochs by part (`heap::ClassPart`).
+    classes: Vec<Vec<u64>>,
     arrays: Vec<((u32, u32), u64)>,
     seen: Option<(Facts, bool)>,
 }
@@ -111,7 +112,7 @@ impl Reuse {
         let fresh = solved.signatures.iter().all(|(at, epoch)| self.signature(*at) == *epoch)
             && solved.shared == self.shared
             && solved.env.iter().all(|(slot, epoch)| self.epoch(*slot) == *epoch)
-            && solved.classes.iter().all(|(class, epoch)| self.class_epoch(*class) == *epoch)
+            && solved.classes.iter().all(|(part, epoch)| self.class_epoch(*part) == *epoch)
             && solved.arrays.iter().all(|(site, epoch)| self.array_epoch(*site) == *epoch);
         (fresh && (&solved.entry.0, &solved.entry.1, &solved.entry.2) == (&current.params, &current.this, &current.argc)).then_some(solved.calls.as_slice())
     }
@@ -136,9 +137,9 @@ impl Reuse {
         }
     }
 
-    /// The epoch of the fields of `class`.
-    fn class_epoch(&self, class: u32) -> u64 {
-        self.classes.get(class as usize).copied().unwrap_or(0)
+    /// The epoch of `part` of its class.
+    fn class_epoch(&self, (class, part): ClassPart) -> u64 {
+        self.classes.get(class as usize).and_then(|parts| parts.get(part as usize)).copied().unwrap_or(0)
     }
 
     /// The epoch of the environment `slot` names.
@@ -157,7 +158,7 @@ impl Reuse {
         function: usize,
         (facts, captures): (&Facts, &[(u16, u16)]),
         output: &FunctionKinds,
-        (calls, classes, arrays): (Vec<Call>, Vec<u32>, Vec<(u32, u32)>),
+        (calls, classes, arrays): (Vec<Call>, Vec<ClassPart>, Vec<(u32, u32)>),
     ) {
         if self.solved.len() <= function {
             self.solved.resize_with(function + 1, || None);
@@ -176,7 +177,7 @@ impl Reuse {
             signatures,
             shared: self.shared,
             env,
-            classes: classes.into_iter().map(|class| (class, self.class_epoch(class))).collect(),
+            classes: classes.into_iter().map(|part| (part, self.class_epoch(part))).collect(),
             arrays: arrays.into_iter().map(|site| (site, self.array_epoch(site))).collect(),
         });
     }
@@ -194,15 +195,30 @@ fn read_slots(facts: &Facts, function: u32, captures: &[(u16, u16)]) -> Vec<Slot
     slots
 }
 
-/// Raises the epoch of each class whose fields differ between `old` and `new`, a class past either's end included.
-fn bump_classes(epochs: &mut Vec<u64>, old: &[Vec<(u32, Val)>], new: &[Vec<(u32, Val)>]) {
+/// Raises the epoch of each class part (`heap::ClassPart`) that differs between `old` and `new`: a field whose atom or
+/// kind changed, and the layout where the atoms did, a class past either's end included.
+fn bump_classes(epochs: &mut Vec<Vec<u64>>, old: &[Vec<(u32, Val)>], new: &[Vec<(u32, Val)>]) {
     let len = old.len().max(new.len());
     if epochs.len() < len {
-        epochs.resize(len, 0);
+        epochs.resize(len, Vec::new());
     }
-    for (at, epoch) in epochs.iter_mut().enumerate().take(len) {
-        if old.get(at) != new.get(at) {
-            *epoch += 1;
+    let none: &[(u32, Val)] = &[];
+    for (at, parts) in epochs.iter_mut().enumerate().take(len) {
+        let (old, new) = (old.get(at).map_or(none, Vec::as_slice), new.get(at).map_or(none, Vec::as_slice));
+        if old == new {
+            continue;
+        }
+        let fields = old.len().max(new.len());
+        if parts.len() <= fields {
+            parts.resize(fields + 1, 0);
+        }
+        if !old.iter().map(|(atom, _)| atom).eq(new.iter().map(|(atom, _)| atom)) {
+            parts[LAYOUT as usize] += 1;
+        }
+        for field in 0..fields {
+            if old.get(field) != new.get(field) {
+                parts[field + 1] += 1;
+            }
         }
     }
 }

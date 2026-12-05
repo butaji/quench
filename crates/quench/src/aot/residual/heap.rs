@@ -13,7 +13,7 @@ use std::borrow::Cow;
 std::thread_local! {
     /// The classes whose fields the solve under way read (`Facts::field`, `Facts::size`): what its reuse depends on
     /// of the classes (`reuse::Reuse::keep`).
-    static CLASS_READS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    static CLASS_READS: std::cell::RefCell<Vec<ClassPart>> = const { std::cell::RefCell::new(Vec::new()) };
     /// The array literals, by site, whose elements the solve under way read (`Facts::values`, `Facts::element`).
     static ARRAY_READS: std::cell::RefCell<Vec<(u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -33,18 +33,23 @@ pub(super) fn take_array_reads() -> Vec<(u32, u32)> {
     ARRAY_READS.with(|reads| std::mem::take(&mut *reads.borrow_mut()))
 }
 
-/// Notes that the solve under way read the fields of `class`.
-pub(super) fn note_class_read(class: u32) {
+/// A part of a class a solve reads: its layout, the atoms of its fields in order (`LAYOUT`), or its field at index `i`
+/// (`i + 1`). A counter field climbing its widening steps changes one part, which only the solves reading it read.
+pub(super) type ClassPart = (u32, u32);
+pub(super) const LAYOUT: u32 = 0;
+
+/// Notes that the solve under way read `part`.
+pub(super) fn note_class_read(part: ClassPart) {
     CLASS_READS.with(|reads| {
         let mut reads = reads.borrow_mut();
-        if !reads.contains(&class) {
-            reads.push(class);
+        if !reads.contains(&part) {
+            reads.push(part);
         }
     });
 }
 
-/// The classes read since the last call, which starts a new log.
-pub(super) fn take_class_reads() -> Vec<u32> {
+/// The class parts read since the last call, which starts a new log.
+pub(super) fn take_class_reads() -> Vec<ClassPart> {
     CLASS_READS.with(|reads| std::mem::take(&mut *reads.borrow_mut()))
 }
 
@@ -379,20 +384,22 @@ impl Facts {
         self.arrays.iter().find(|(at, _)| *at == site)?.1.get(index)
     }
 
-    /// The index and kind of field `atom` of `class`.
+    /// The index and kind of field `atom` of `class`: a read of that field, or of the layout where it has none.
     pub(super) fn field(&self, class: u32, atom: u32) -> Option<(usize, &Val)> {
-        note_class_read(class);
-        self.classes
+        let found = self
+            .classes
             .get(class as usize)?
             .iter()
             .enumerate()
             .find(|(_, (field, _))| *field == atom)
-            .map(|(at, (_, kind))| (at, kind))
+            .map(|(at, (_, kind))| (at, kind));
+        note_class_read((class, found.map_or(LAYOUT, |(at, _)| at as u32 + 1)));
+        found
     }
 
     /// The bytes of an object of `class`.
     pub(super) fn size(&self, class: u32) -> usize {
-        note_class_read(class);
+        note_class_read((class, LAYOUT));
         self.classes.get(class as usize).map_or(0, Vec::len).max(1) * FIELD_BYTES
     }
 }
