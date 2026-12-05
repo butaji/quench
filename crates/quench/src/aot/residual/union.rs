@@ -346,7 +346,7 @@ fn holed(part: &Val, whole: &Val) -> bool {
 }
 
 /// Every kind the solved functions and the facts hold, except the values the growing arrays hold (`Facts::grown`).
-fn held_kinds<'a>(
+pub(super) fn held_kinds<'a>(
     functions: &'a [Option<FunctionKinds>],
     facts: &'a Facts,
 ) -> impl Iterator<Item = &'a Val> + 'a {
@@ -366,55 +366,6 @@ fn held_kinds<'a>(
         .chain(facts.arrays.iter().flat_map(|(_, elements)| elements))
         .chain(facts.env.iter().flatten());
     kinds.chain(held)
-}
-
-/// Links the growing arrays a union holds: the sites of every `Val::Arrays` the kinds hold form one group, whose
-/// members' values are their join, so each member's record holds the one representation a read through the union
-/// takes. A group with a member no `push` or `new Array(n)` grows is left as it is: a union of it declines where it is
-/// read (`union_site`).
-pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts) {
-    let held = held_kinds(functions, facts).chain(facts.grown.iter().map(|(_, kind)| kind));
-    let unions: Vec<Vec<(u32, u32)>> = held
-        .filter_map(|kind| match kind {
-            Val::Arrays(sites) => Some(sites.to_vec()),
-            _ => None,
-        })
-        .collect();
-    let mut groups: Vec<Vec<(u32, u32)>> = Vec::new();
-    for sites in unions {
-        let mut group = sites;
-        groups.retain(|other| {
-            let linked = other.iter().any(|site| group.contains(site));
-            if linked {
-                group.extend(other.iter().copied());
-            }
-            !linked
-        });
-        group.sort_unstable();
-        group.dedup();
-        groups.push(group);
-    }
-    for group in groups {
-        // An empty literal no store reaches grows as a union member: its record is the growing layout, holding no value.
-        for site in &group {
-            let empty = facts.grown(*site).is_none()
-                && facts.element(*site, 0).is_none()
-                && !facts.sized.iter().any(|(at, _)| at == site);
-            if empty {
-                facts.push(*site, &Val::Unset);
-            }
-        }
-        if group.iter().any(|site| facts.grown(*site).is_none()) {
-            continue;
-        }
-        let joined = group
-            .iter()
-            .filter_map(|site| facts.grown(*site).cloned())
-            .fold(Val::Unset, |joined, kind| joined.join(&kind));
-        for site in &group {
-            facts.set_grown(*site, &joined);
-        }
-    }
 }
 
 /// The site a union of growing arrays reads and stores through: its first member, whose values the group shares. A

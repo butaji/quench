@@ -4,6 +4,8 @@
 //! that calls the support object's edge rows where a value crosses the edge, and it links
 //! with that support object alone (`strict::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
+/// The growing arrays a union holds, linked into groups of one representation.
+mod array_links;
 mod bodies;
 mod unroll;
 mod capture_slots;
@@ -42,6 +44,8 @@ mod builtins;
 mod ops;
 /// Access-path identity of field reads: the holder a bound keeps across reads of one path.
 mod paths;
+/// What a solve keeps per instruction: its worklist and the states its successors receive.
+mod points;
 mod reals;
 /// The refusals a build names: the first for a run, every one for a compile.
 mod refusals;

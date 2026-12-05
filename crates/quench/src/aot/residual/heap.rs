@@ -311,7 +311,7 @@ impl Facts {
             .map(|(_, kind)| kind)
     }
 
-    /// Sets the kind of every value the growing array at `site` holds (`union::link_arrays`).
+    /// Sets the kind of every value the growing array at `site` holds (`array_links::link_arrays`).
     pub(super) fn set_grown(&mut self, site: (u32, u32), kind: &Val) {
         if let Some((_, value)) = self.grown.iter_mut().find(|(at, _)| *at == site) {
             *value = kind.clone();

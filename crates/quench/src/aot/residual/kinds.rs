@@ -3,6 +3,7 @@
 //! dynamic edge value (an argument's bytes). Solved forward per function, then across
 //! functions until call sites and returns agree. An instruction outside the forms below
 //! makes the program not residual, and the compile keeps its engine image.
+use super::points::{join_into, propagate, Worklist};
 use super::trails::{self, LeTable};
 use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
@@ -16,6 +17,7 @@ use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::ResidualProgram;
 use std::rc::Rc;
+use std::borrow::Cow;
 
 /// The one array a `Length` and a `Below` hold to: its literal's site, and the frame slot (a register or a local) that
 /// held it where its length was read (`ops::holder`). Two arrays of one site are told apart by the slot, which keeps
@@ -142,7 +144,7 @@ pub(super) enum Val {
     /// (`heap::Facts::arrays`).
     Array(u32, u32),
     /// Growing arrays of two or more sites (sorted) that reach one place: a pointer to one of their records. Their
-    /// records share one layout (`heap::GROWN_WORDS`), and their values are one join, which `union::link_arrays` keeps
+    /// records share one layout (`heap::GROWN_WORDS`), and their values are one join, which `array_links::link_arrays` keeps
     /// the same at every member, so an element read or store through the union is one place of one representation.
     Arrays(Rc<[(u32, u32)]>),
     /// The int32 residue (modulo 2^32) of an integer in this range (within `IntRange::EXACT`, so its
@@ -1298,7 +1300,7 @@ fn analyze_bodies(
         let mut changed = solve_round((program, &bodies), &mut functions, &facts, &mut out, &mut reuse)?;
         let calls = std::mem::take(&mut out.calls);
         changed |= enter_calls((program, &bodies, entry, &out.facts), &mut functions, calls, (splits, round < EXACT_ARGUMENT_ROUNDS), &mut reuse)?;
-        super::union::link_arrays(&functions, &mut out.facts);
+        super::array_links::link_arrays(&functions, &mut out.facts);
         changed |= out.facts != facts;
         facts = out.facts;
         // The first fixpoint has joined every store: the rounds go on with absent fields read as `undefined`.
@@ -1616,48 +1618,6 @@ pub(super) struct Context<'a> {
     pub(super) facts: &'a super::heap::Facts,
 }
 
-/// The instructions waiting to be transferred: a stack, and a bitset with one bit per pc that
-/// is set while the pc is on the stack.
-struct Worklist {
-    pending: Vec<usize>,
-    queued: Vec<u64>,
-}
-
-impl Worklist {
-    /// A worklist for `len` instructions that starts with the entry, instruction 0.
-    fn starting(len: usize) -> Self {
-        Self {
-            pending: vec![0],
-            queued: vec![0; len.div_ceil(BITS)],
-        }
-    }
-
-    /// Queues `pc` unless it already waits.
-    fn push(&mut self, pc: usize) {
-        let (word, mask) = bit(pc);
-        if self.queued[word] & mask == 0 {
-            self.queued[word] |= mask;
-            self.pending.push(pc);
-        }
-    }
-
-    /// The instruction to transfer next, now no longer queued.
-    fn pop(&mut self) -> Option<usize> {
-        let pc = self.pending.pop()?;
-        let (word, mask) = bit(pc);
-        self.queued[word] &= !mask;
-        Some(pc)
-    }
-}
-
-/// The bits of a queued-pc word.
-const BITS: usize = u64::BITS as usize;
-
-/// The word and mask of `pc`'s bit in a worklist's bitset.
-fn bit(pc: usize) -> (usize, u64) {
-    (pc / BITS, 1 << (pc % BITS))
-}
-
 /// Function `index`'s kinds for its parameters and `this` in `current`, solved forward from its entry.
 fn solve(
     (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
@@ -1772,7 +1732,7 @@ fn solve(
                     let target = handler.target as usize;
                     let changed = join_into(
                         states.get_mut(target).ok_or("a handler past the function")?,
-                        &caught,
+                        Cow::Owned(caught),
                         Val::join,
                     );
                     // A handler is entered from any point its range raises at, so it holds no relation.
@@ -1822,7 +1782,7 @@ fn solve(
                 &cx,
                 (&mut work, &mut states, &mut tables, &mut heads),
                 (pc, code[pc]),
-                (&state, &rels),
+                (state, &rels),
             )?,
         }
     }
@@ -1843,77 +1803,6 @@ fn solve(
         loops,
         refusals: refusals.into(),
     })
-}
-
-/// Joins `state`, the kinds after the instruction at `pc`, into each successor's kinds, queueing
-/// every successor whose kinds changed.
-fn propagate(
-    cx: &Context<'_>,
-    (work, states, tables, heads): Points<'_>,
-    (pc, instruction): (usize, WideInstruction),
-    (state, rels): (&[Val], &LeTable),
-) -> Result<(), String> {
-    let mut targets = Vec::new();
-    quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |next| {
-        targets.push(next)
-    });
-    for next in targets {
-        let Some(narrowed) = super::heap::narrowed(cx, state, (pc, instruction), next != pc + 1)
-        else {
-            continue;
-        };
-        // A branch the comparison's int32 ranges leave no value for is never taken: it carries no state to `next`.
-        let Some(bounded) = super::ops::bounded(cx, &narrowed, (pc, instruction), next != pc + 1)
-        else {
-            continue;
-        };
-        let state = &*trails::narrowed(&bounded, rels);
-        // Only a back edge widens (a loop's head); a forward one keeps the hull, so a comparison's narrowing holds.
-        let combine: fn(&Val, &Val) -> Val = if next <= pc { Val::join } else { Val::hull };
-        let previous = states.get(next).ok_or("a jump past the function")?;
-        let table = heads.arriving(
-            rels,
-            state,
-            (pc, next),
-            previous.as_ref().map(|_| &tables[next]),
-        );
-        let changed = join_into(&mut states[next], state, combine);
-        if changed || tables[next] != table {
-            tables[next] = table;
-            work.push(next);
-        }
-    }
-    Ok(())
-}
-
-/// What a solve keeps per point: the worklist, each pc's register values and relations, and the loop heads.
-type Points<'a> = (
-    &'a mut Worklist,
-    &'a mut [Option<Vec<Val>>],
-    &'a mut [LeTable],
-    &'a trails::Heads,
-);
-
-/// Joins `state` into the values a point holds (`slot`) in place, each register by `combine` (`Val::join` widens a
-/// back edge, `Val::hull` keeps a forward one). An empty point takes `state`. Returns whether the point changed.
-fn join_into(slot: &mut Option<Vec<Val>>, state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
-    let Some(old) = slot else {
-        *slot = Some(state.to_vec());
-        return true;
-    };
-    let mut changed = false;
-    for (kept, incoming) in old.iter_mut().zip(state) {
-        // Both joins are idempotent: a register that arrives as it is kept stays.
-        if kept == incoming {
-            continue;
-        }
-        let joined = combine(kept, incoming);
-        if joined != *kept {
-            *kept = joined;
-            changed = true;
-        }
-    }
-    changed
 }
 
 /// The value of `operand` in `state`.
