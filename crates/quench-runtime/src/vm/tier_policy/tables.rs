@@ -10,6 +10,7 @@ pub(super) const FLOOR: Tiers = Tiers {
         ..MEASURED.loops
     },
     lane_body: LaneBody {
+        warmup_entries: 2,
         reoptimize_exits: 2,
         compile_poll_interval: 0,
         ..MEASURED.lane_body
@@ -38,6 +39,7 @@ pub(super) const MEASURED: Tiers = Tiers {
         max_compilations: 16,
     },
     lane_body: LaneBody {
+        warmup_entries: 400,
         base_entries: 8,
         reoptimize_share: 1,
         retire_after_runs: 1000,

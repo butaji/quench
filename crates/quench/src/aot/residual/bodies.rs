@@ -188,6 +188,16 @@ impl Bodies {
             })
     }
 
+    /// Whether a bound closure's `function` may run as a copy of its own: it catches nothing and writes no capture or
+    /// environment local, so the copy reads its captures through the record its calls pass, the closure's own.
+    pub(super) fn bound_specializable(&self, program: &ResidualProgram, function: u32) -> bool {
+        program.function(self.origin(function)).handlers.is_empty()
+            && self.code(function).iter().all(|instruction| {
+                let traits = instruction.op().traits();
+                !traits.has(Traits::CAPTURE_STORE) && !traits.has(Traits::ENV_LOCAL_ACCESS)
+            })
+    }
+
     /// Whether the capture `instruction` of `function` reads is static: its slot holds one closure, joined over every
     /// store the analysis made, and no capture store anywhere writes that slot (a store past the declaration). Its
     /// load is then that closure in every activation, so a copy reads it without the environment.

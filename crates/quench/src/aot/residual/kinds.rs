@@ -1213,6 +1213,7 @@ pub(super) fn analyze(
             }
         }
     };
+    let first = with_constant_copies(program, &clones, first);
     // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
     let solved = match super::bodies::Bodies::folded(program, &first) {
         Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
@@ -1222,6 +1223,18 @@ pub(super) fn analyze(
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
     Ok(solved)
+}
+
+/// `first` solved again with the copies its sites that pass constants take (`constant_copies`), beside `clones`;
+/// `first` itself where no site takes one, the copies pass `MOST_COPIES`, or the program with them does not solve.
+fn with_constant_copies(program: &mut ResidualProgram, clones: &[super::bodies::Specialized], first: Analysis) -> Analysis {
+    let splits = super::constant_copies::splits(program, &first);
+    let all: Vec<_> = clones.iter().chain(&splits).copied().collect();
+    if splits.is_empty() || super::bodies::copies_of(&all).len() > MOST_COPIES || exhausted() {
+        return first;
+    }
+    let bodies = super::bodies::Bodies::of(program, &all).unrolled(program);
+    analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)
 }
 
 /// `lower` of the analysis of the program `specialized` makes. Where the lowering declines a union whose classes keep
@@ -1564,7 +1577,7 @@ fn enter(
 
 /// Whether a call of `callee` from `caller` may run as a copy of the callee (`Specialized`): a program function that is
 /// not the caller itself, and may be copied (`Bodies::specializable`).
-fn copyable(
+pub(super) fn copyable(
     (program, bodies, facts): (&ResidualProgram, &super::bodies::Bodies, &super::heap::Facts),
     caller: u32,
     callee: u32,
@@ -2126,7 +2139,7 @@ pub(super) fn transfer(
             other => Err(format!("a branch on {other:?}")),
         };
     }
-    let compare_jump = matches!(performed, Some(Operation::CompareJump { .. }));
+    let compare_jump = quench_runtime::staged::meaning_facts::is_compare_jump_operation(performed);
     // A constant array's elements are its program constants' kinds, joined as its definitions are (`heap::define_constants`).
     if let Some((_, quench_runtime::staged::Allocation::ConstArray { constant, count })) =
         quench_runtime::staged::Allocation::decode(instruction, &[])
@@ -2135,7 +2148,7 @@ pub(super) fn transfer(
     }
     // RequireObjectCoercible guards its operand and writes no result (its result register is a real register, 0):
     // an operand proved present folds away (`Emitter::decided`); any other may be `null` or `undefined`, which declines.
-    if matches!(performed, Some(Operation::RequireObjectCoercible { .. })) {
+    if quench_runtime::staged::meaning_facts::is_require_object_coercible_operation(performed) {
         return match register(state, instruction.register_b())? {
             Val::Unset => Ok(None),
             kind if present(&kind) => Ok(None),
@@ -2159,7 +2172,7 @@ pub(super) fn transfer(
             return Ok(Some(register(state, instruction.register_a())?));
         }
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
-        _ if matches!(performed, Some(Operation::Throw { .. })) => return Ok(None),
+        _ if quench_runtime::staged::meaning_facts::is_throw_operation(performed) => return Ok(None),
         _ if is_jump_opcode(instruction) => return Ok(None),
         // A branch table (a dense `switch`) picks its entry by its int32 selector (`ops::value`'s case slot).
         _ if instruction.op().control_flow_layout()
@@ -2334,7 +2347,7 @@ fn raised(
     (instruction, operation): (WideInstruction, Option<&Operation<u64, ()>>),
 ) -> Result<Option<Val>, String> {
     let instruction = instruction.split_return().0;
-    if matches!(operation, Some(Operation::Throw { .. })) {
+    if quench_runtime::staged::meaning_facts::is_throw_operation(operation) {
         return match register(state, instruction.register_a())? {
             Val::Failure => Ok(Some(Val::Failure)),
             Val::Unset => Ok(None),

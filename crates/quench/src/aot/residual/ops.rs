@@ -50,6 +50,9 @@ pub(super) fn number(
             operation,
             ..
         } => {
+            if let Some(identity) = reals::unit_factor((operation, destination), [left, right], [kinds.0, kinds.1], constants) {
+                return Some(identity);
+            }
             let integral = |domain, overflow, zero| NumberOperation::Arithmetic {
                 destination,
                 left,
@@ -458,8 +461,8 @@ pub(super) fn value(
         return local(cx, state, instruction);
     }
     // ToNumeric of a number (a postfix update's old value) is the number, its kind kept.
-    if let Some(Operation::Number(NumberOperation::ToNumeric { source, .. })) = performed {
-        return match register(state, *source)? {
+    if let Some(source) = quench_runtime::staged::meaning_facts::to_numeric_source(performed) {
+        return match register(state, source)? {
             kind if kind.rank().is_some() => Ok(kind),
             Val::Unset => Ok(Val::Unset),
             other => Err(format!("ToNumeric of {other:?}")),
