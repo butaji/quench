@@ -21,6 +21,9 @@ impl Vm {
             CallOut::ArgumentsLength { .. } | CallOut::ArgumentGet { .. } => {
                 self.arguments_name_step(p, operation, value)
             }
+            CallOut::GlobalLexicalLoad { .. } | CallOut::GlobalLexicalStore { .. } => {
+                self.lexical_name_step(p, site, operation, value)
+            }
             _ => self.global_name_step(p, site, operation, value),
         }
     }
@@ -86,6 +89,38 @@ impl Vm {
         }
     }
 
+    /// The lexical global steps of `name_step`: a read of a global lexical binding and its store.
+    fn lexical_name_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: CallSite,
+        operation: CallOut,
+        value: Value,
+    ) -> Result<Option<Value>, JsError> {
+        let CallSite { owner, resume, .. } = site;
+        match operation {
+            CallOut::GlobalLexicalLoad { declaration, site } => self
+                .global_lexical_load(p, owner, (declaration, site), resume)
+                .map(Some),
+            CallOut::GlobalLexicalStore {
+                declaration,
+                site,
+                initialize,
+                ..
+            } => {
+                self.global_lexical_store(
+                    p,
+                    owner,
+                    (declaration, site, initialize),
+                    value,
+                    resume,
+                )?;
+                Ok(None)
+            }
+            _ => unreachable!("{operation:?} is no lexical name step"),
+        }
+    }
+
     /// The global name steps of `name_step`: a global write, a typeof, a lexical binding and a name read.
     fn global_name_step(
         &mut self,
@@ -112,24 +147,6 @@ impl Vm {
                     vm.load_name_typeof(p, owner, atom, site)
                 })
                 .map(Some),
-            CallOut::GlobalLexicalLoad { declaration, site } => self
-                .global_lexical_load(p, owner, (declaration, site), resume)
-                .map(Some),
-            CallOut::GlobalLexicalStore {
-                declaration,
-                site,
-                initialize,
-                ..
-            } => {
-                self.global_lexical_store(
-                    p,
-                    owner,
-                    (declaration, site, initialize),
-                    value,
-                    resume,
-                )?;
-                Ok(None)
-            }
             CallOut::LoadName { atom, site } => self
                 .at_binding_site(owner, resume, |vm| vm.load_name(p, owner, atom, Some(site)))
                 .map(Some),

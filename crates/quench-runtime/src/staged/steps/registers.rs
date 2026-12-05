@@ -47,6 +47,18 @@ pub(super) fn register_step_of<const KIND: u16, S: NumericStage, F: NumericFrame
                 unreachable!()
             }
         }
+        rest => register_local_step_of::<KIND, _, _>(stage, frame, rest),
+    }
+}
+
+/// The local-slot arm of `register_step_of`, and its catch-all.
+#[inline(always)]
+fn register_local_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation {
         local @ (Operation::LoadLocalPlain { .. }
         | Operation::StoreLocalPlain { .. }
         | Operation::LoadLocalChecked { .. }
@@ -87,6 +99,18 @@ fn register_effect_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
                 unreachable!()
             }
         }
+        rest => register_safepoint_step_of::<KIND, _, _>(stage, frame, rest),
+    }
+}
+
+/// The safepoint arm of `register_step_of`, and its catch-all.
+#[inline(always)]
+fn register_safepoint_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation {
         Operation::Safepoint { proof } => {
             if const { super::op_kind::admits(KIND, &[super::op_kind::SAFEPOINT]) } {
                 match frame.safepoint(stage, proof) {

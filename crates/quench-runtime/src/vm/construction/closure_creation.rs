@@ -183,7 +183,10 @@ impl Vm {
         }) {
             Some(prototype) => (Some(prototype), false),
             None => (
-                Some(self.heap.alloc_unfilled_object_under_flagged_prototype(header)),
+                Some(
+                    self.heap
+                        .alloc_unfilled_object_under_flagged_prototype(header),
+                ),
                 true,
             ),
         }

@@ -72,6 +72,18 @@ fn local_checked_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
                 unreachable!()
             }
         }
+        rest => local_initialize_step_of::<KIND, _, _>(stage, frame, rest),
+    }
+}
+
+/// The initialization arm of `local_step_of`, and its catch-all.
+#[inline(always)]
+fn local_initialize_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation {
         Operation::InitializeLocal { slot } => {
             if const { super::op_kind::admits(KIND, &[super::op_kind::INITIALIZE_LOCAL]) } {
                 initialize_local(stage, frame, slot)

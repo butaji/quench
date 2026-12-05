@@ -15,8 +15,12 @@ impl SetLikeCursor {
     /// The iterator and `next` method as the heap holds them now.
     fn live(self, vm: &Vm) -> (Value, Value) {
         (
-            vm.heap.root_value(self.iterator_root).unwrap_or(self.iterator),
-            vm.heap.root_value(self.next_root).unwrap_or(self.next_method),
+            vm.heap
+                .root_value(self.iterator_root)
+                .unwrap_or(self.iterator),
+            vm.heap
+                .root_value(self.next_root)
+                .unwrap_or(self.next_method),
         )
     }
 
@@ -36,7 +40,10 @@ impl Vm {
         receiver_root: RootId,
         keys_root: RootId,
     ) -> Result<SetLikeCursor, JsError> {
-        let receiver = self.heap.root_value(receiver_root).unwrap_or(Value::UNDEFINED);
+        let receiver = self
+            .heap
+            .root_value(receiver_root)
+            .unwrap_or(Value::UNDEFINED);
         let keys = self.heap.root_value(keys_root).unwrap_or(Value::UNDEFINED);
         let iterator = match self.call_value(p, keys, receiver, &[]) {
             Ok(iterator) if self.is_object_like(iterator) => iterator,

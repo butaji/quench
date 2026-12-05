@@ -240,10 +240,7 @@ pub fn offer_entry<T: WasmEntryTiers>(tiers: &mut T, function: u32) -> EntryOffe
 /// The offer after a compile: a leave leaves, a made compile holds the code `held` finds, and
 /// otherwise the entry goes on (`None`).
 #[inline(always)]
-fn offer_compiled<T: WasmEntryTiers>(
-    compile: Compile,
-    held: impl FnOnce() -> Option<T::Code>,
-) -> Option<EntryOffer<T::Code>> {
+fn offer_compiled<C>(compile: Compile, held: impl FnOnce() -> Option<C>) -> Option<EntryOffer<C>> {
     match compile {
         Compile::Leave => Some(EntryOffer::Leave),
         Compile::Made => held().map(EntryOffer::Held),

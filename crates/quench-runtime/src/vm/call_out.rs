@@ -107,11 +107,12 @@ impl Vm {
     ) -> Result<Option<Value>, JsError> {
         let operand = second.unwrap_or(Value::UNDEFINED);
         match operation {
-            CallOut::LoadField { .. }
-            | CallOut::LoadElement { .. }
-            | CallOut::EnumeratedGet { .. }
+            CallOut::LoadField { .. } | CallOut::LoadElement { .. } => {
+                self.frame_read_step(p, site, operation, first, operand)
+            }
+            CallOut::EnumeratedGet { .. }
             | CallOut::Accessor { .. }
-            | CallOut::ForInNext { .. } => self.read_step(p, site, operation, first, operand),
+            | CallOut::ForInNext { .. } => self.read_step(p, operation, first, operand),
             CallOut::StoreField { .. } | CallOut::StoreElement { .. } => {
                 self.store_step(p, site, operation, first, operand, list)
             }

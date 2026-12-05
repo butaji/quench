@@ -12,9 +12,9 @@ fn unpushed(loaded: Loaded) -> Option<Value> {
 }
 
 impl Vm {
-    /// The read steps of `call_out`: a named or indexed read, an enumerated key's read, a getter
-    /// accessor, and the next for-in key.
-    pub(super) fn read_step(
+    /// The frame reads of `call_out`: a named read by its lookup, and an indexed read of `first`
+    /// by `operand`; neither takes a destination, so no getter runs in place.
+    pub(super) fn frame_read_step(
         &mut self,
         p: &ResidualProgram,
         site: CallSite,
@@ -38,6 +38,20 @@ impl Vm {
                 self.load_element_step(p, frame, site.resume, (base, operand), None, false)
                     .map(unpushed)
             }
+            _ => unreachable!("{operation:?} is no frame read step"),
+        }
+    }
+
+    /// The read steps of `call_out`: an enumerated key's read, a getter accessor, and the next
+    /// for-in key.
+    pub(super) fn read_step(
+        &mut self,
+        p: &ResidualProgram,
+        operation: CallOut,
+        first: Option<Value>,
+        operand: Value,
+    ) -> Result<Option<Value>, JsError> {
+        match operation {
             CallOut::EnumeratedGet { .. } => self
                 .get_index(
                     p,

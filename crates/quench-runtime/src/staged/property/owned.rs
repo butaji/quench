@@ -78,6 +78,20 @@ pub(super) fn run_owned<S: Stage, F: PropertyFrame<S>>(
     }
 }
 
+/// The parts of an own slot load: its slot, its storage form, its length and its representation.
+#[inline(always)]
+fn load_parts(op: &IcOp<'_>) -> Option<(u16, Form, usize, Representation)> {
+    match op {
+        IcOp::LoadSlot {
+            slot,
+            form,
+            storage_len,
+            rep,
+        } => Some((*slot, *form, *storage_len, *rep)),
+        _ => None,
+    }
+}
+
 /// `ops` under a layout guard ahead of its slot (`GuardLayout`, `GuardImageLayout`), which the
 /// frame reads through the layout it holds; any other ops run as they are.
 #[inline(always)]
@@ -91,40 +105,29 @@ fn layout_guarded_run<S: Stage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     match ops {
-        [
-            IcOp::GuardLayout(word),
-            IcOp::LoadSlot {
-                slot,
-                storage_len,
-                rep,
-                ..
-            },
-        ] => word_formed_slot(
-            stage,
-            frame,
-            (owner, direct),
-            &at,
-            *word,
-            (*slot, *rep, *storage_len),
-            miss,
-        ),
-        [
-            IcOp::GuardImageLayout(key),
-            IcOp::LoadSlot {
-                slot,
-                storage_len,
-                rep,
-                ..
-            },
-        ] => slots::image_layout_slot(
-            stage,
-            frame,
-            (owner, true),
-            &at,
-            *key,
-            (*slot, *rep, *storage_len),
-            miss,
-        ),
+        [guard, load] => match (guard, load_parts(load)) {
+            (IcOp::GuardLayout(word), Some((slot, _, storage_len, rep))) => word_formed_slot(
+                stage,
+                frame,
+                (owner, direct),
+                &at,
+                *word,
+                (slot, rep, storage_len),
+                miss,
+            ),
+            (IcOp::GuardImageLayout(key), Some((slot, _, storage_len, rep))) => {
+                slots::image_layout_slot(
+                    stage,
+                    frame,
+                    (owner, true),
+                    &at,
+                    *key,
+                    (slot, rep, storage_len),
+                    miss,
+                )
+            }
+            _ => ic::run(stage, ops, at, records, miss),
+        },
         _ => ic::run(stage, ops, at, records, miss),
     }
 }
@@ -156,8 +159,7 @@ fn formable_arena_slot<S: Stage, F: PropertyFrame<S>>(
 }
 
 /// The ops after the shape guard `shape` of `run_owned`: a formable arena slot reads through its
-/// own word, else the guard is proved and kept, and the slot or the rest of the ops read through
-/// it.
+/// own word, else the guard is proved and kept.
 #[inline(always)]
 fn shape_guarded_run<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
@@ -185,22 +187,31 @@ fn shape_guarded_run<S: Stage, F: PropertyFrame<S>>(
         shaped: Some(shaped),
         ..at
     };
-    match rest {
-        [
-            IcOp::LoadSlot {
-                slot,
-                form,
-                storage_len,
-                rep,
-            },
-        ] => kept_slot(
+    kept_run(stage, frame, (owner, shape), at, (rest, records), miss)
+}
+
+/// The rest of a shape-guarded run once its guard is proved: a lone own load reads through the
+/// layout the frame kept, and the ops run as they are otherwise.
+#[inline(always)]
+fn kept_run<S: Stage, F: PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (owner, shape): (Owner, u32),
+    at: Reached<S::Word, S::Cond>,
+    (rest, records): (&[IcOp<'_>], Option<S::Word>),
+    miss: S::Miss,
+) -> Option<S::Word> {
+    if let [load] = rest
+        && let Some((slot, form, storage_len, rep)) = load_parts(load)
+    {
+        return kept_slot(
             stage,
             frame,
             (owner, shape),
             &at,
-            (*slot, *form, *storage_len, *rep),
+            (slot, form, storage_len, rep),
             miss,
-        ),
-        _ => ic::run_unrolled(stage, rest, at, records, miss),
+        );
     }
+    ic::run_unrolled(stage, rest, at, records, miss)
 }

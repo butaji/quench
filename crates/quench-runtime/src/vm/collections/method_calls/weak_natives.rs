@@ -112,7 +112,11 @@ impl Vm {
         }
     }
 
-    fn collection_weak_ref_deref(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
+    fn collection_weak_ref_deref(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
         let Some(Cell::WeakRef { target, .. }) = self.heap.get(this) else {
             return Err(self.type_error(
                 p,

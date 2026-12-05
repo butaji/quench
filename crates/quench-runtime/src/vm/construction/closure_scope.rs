@@ -336,14 +336,13 @@ impl Vm {
         if plan.prototype_unobservable {
             return crate::bytecode::MakerReads::Maker;
         }
-        p.closure_reads.as_deref().map_or(
-            crate::bytecode::MakerReads::Maker,
-            |reads| {
+        p.closure_reads
+            .as_deref()
+            .map_or(crate::bytecode::MakerReads::Maker, |reads| {
                 reads.maker_reads(id, || {
                     crate::bytecode::arrow_chain_reads_implicit_bindings(p, id)
                 })
-            },
-        )
+            })
     }
 
     /// Defines `function`'s own `length`, `name` and `prototype` one by one, and records the

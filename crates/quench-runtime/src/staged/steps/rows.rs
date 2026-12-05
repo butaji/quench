@@ -14,6 +14,14 @@ const FLOW_REGISTER_KINDS: &[u16] = &[
     super::op_kind::NOP,
 ];
 
+/// The kinds a value row runs itself: any other kind is unresolved on its row (`step_value_of`).
+const VALUE_ROW_KINDS: &[u16] = &[
+    super::op_kind::REQUIRE_OBJECT_COERCIBLE,
+    super::op_kind::LOAD_THIS,
+    super::op_kind::LOAD_CALLEE,
+    super::op_kind::REQUIRE_ITERATOR_RESULT,
+];
+
 /// The kinds a flow row leaves to the general step (`step_flow_of`'s catch-all).
 const FLOW_OUTSIDE_KINDS: &[u16] = &[
     super::op_kind::JUMP,
@@ -139,17 +147,7 @@ fn step_value_rest_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             }
         }
         _ => {
-            if const {
-                super::op_kind::outside(
-                    KIND,
-                    &[
-                        super::op_kind::REQUIRE_OBJECT_COERCIBLE,
-                        super::op_kind::LOAD_THIS,
-                        super::op_kind::LOAD_CALLEE,
-                        super::op_kind::REQUIRE_ITERATOR_RESULT,
-                    ],
-                )
-            } {
+            if const { super::op_kind::outside(KIND, VALUE_ROW_KINDS) } {
                 Step::Unresolved
             } else {
                 unreachable!()

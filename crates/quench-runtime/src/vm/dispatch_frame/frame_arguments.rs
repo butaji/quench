@@ -14,6 +14,17 @@ fn hidden_data_attributes() -> PropertyAttributes {
     }
 }
 
+/// Keeps every argument of a frame whose calls forward `arguments` or whose rest parameter is a view, for the
+/// object it may still materialize. Legacy reflection reads the same values, since such a frame reflects no
+/// parameter.
+#[cold]
+#[inline(never)]
+fn keep_original_arguments(frame: &mut Frame, args: &[Value]) {
+    debug_assert_eq!(frame.reflected_parameters, 0);
+    frame.original_arguments.clear();
+    frame.original_arguments.extend_from_slice(args);
+}
+
 /// The attributes of an arguments object's `callee`: a data property of the callable for a mapped object,
 /// else a strict accessor that throws.
 fn set_callee_attributes(vm: &mut Vm, arguments: Value, callee: Atom, expose_callee: bool) {
@@ -78,8 +89,6 @@ impl Vm {
         }
         Ok(())
     }
-
-    /// Binds the rest parameter's local of an activation: its array of the values past the `fixed`
 
     /// Binds the rest parameter's local of an activation: its array of the values past the `fixed`
     /// parameters, unless it is a rest view, whose local stays `undefined` (its reads take those values from
@@ -280,20 +289,7 @@ impl Vm {
         let callee = self.intern_atom("callee");
         self.initialize_callee_property(arguments, callee, callable, expose_callee)?;
         if let Some(iterator) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
-            let iterator_method = self.native_value(Native::ArrayValues);
-            self.set_symbol_property(arguments, iterator, iterator_method)?;
-            self.set_property_attributes(
-                arguments,
-                property_key::PropertyKey::symbol(iterator),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
+            self.define_iterator_property(arguments, iterator)?;
             self.cache_arguments_object_template(
                 arguments,
                 (self.realm.globals, expose_callee),
@@ -302,6 +298,18 @@ impl Vm {
                 iterator,
             );
         }
+        Ok(())
+    }
+
+    /// Defines the own `@@iterator` of an arguments object `arguments`: the realm's `Array.prototype.values`.
+    fn define_iterator_property(&mut self, arguments: Value, iterator: Value) -> Result<(), JsError> {
+        let iterator_method = self.native_value(Native::ArrayValues);
+        self.set_symbol_property(arguments, iterator, iterator_method)?;
+        self.set_property_attributes(
+            arguments,
+            property_key::PropertyKey::symbol(iterator),
+            hidden_data_attributes(),
+        );
         Ok(())
     }
 
@@ -316,14 +324,7 @@ impl Vm {
             arguments,
             length,
             Value::number(count as f64),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            hidden_data_attributes(),
         )?;
         Ok(())
     }
@@ -370,6 +371,23 @@ impl Vm {
         Some((shape, length_slot, callee_slot, iterator_slot))
     }
 
+    /// The values an arguments template keeps for its `callee` and `iterator` slots, read from the
+    /// object `arguments` was made as: the thrower of a strict `callee` unless `expose_callee`, and
+    /// the iterator method. `None` where a slot is absent.
+    fn arguments_template_values(
+        &self,
+        object: &crate::heap::Object,
+        (callee_slot, iterator_slot): (usize, usize),
+        expose_callee: bool,
+    ) -> Option<[Value; ARGUMENTS_OBJECT_PROPERTY_COUNT]> {
+        let mut properties = [Value::UNDEFINED; ARGUMENTS_OBJECT_PROPERTY_COUNT];
+        properties[iterator_slot] = self.heap.property_get(object, iterator_slot)?;
+        if !expose_callee {
+            properties[callee_slot] = self.heap.property_get(object, callee_slot)?;
+        }
+        Some(properties)
+    }
+
     pub(super) fn cache_arguments_object_template(
         &mut self,
         arguments: Value,
@@ -383,21 +401,17 @@ impl Vm {
         else {
             return;
         };
-        let mut properties = [Value::UNDEFINED; ARGUMENTS_OBJECT_PROPERTY_COUNT];
         let Some(object) = self.object_data(arguments) else {
             return;
         };
         let proto = object.proto();
-        let Some(iterator_method) = self.heap.property_get(object, iterator_slot) else {
+        let Some(properties) = self.arguments_template_values(
+            object,
+            (callee_slot, iterator_slot),
+            key.1,
+        ) else {
             return;
         };
-        properties[iterator_slot] = iterator_method;
-        if !key.1 {
-            let Some(thrower) = self.heap.property_get(object, callee_slot) else {
-                return;
-            };
-            properties[callee_slot] = thrower;
-        }
         let anchor = self
             .heap
             .alloc_object_with_properties(proto, shape, &properties);
