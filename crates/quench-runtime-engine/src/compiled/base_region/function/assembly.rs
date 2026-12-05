@@ -360,16 +360,3 @@ pub(super) fn bare_run(layout: &Layout, region: &LoopRegion, decoded: &[Decoded]
             row.heap.is_none() && !row.makes_calls() && !row.step.is_some_and(Step::reads_payload)
         })
 }
-
-/// The holders the body subscribes to: its rows', its chains', and each class-typed parameter's prototype holder (a value
-/// change there retires it).
-pub(super) fn body_holders(layout: &Layout, decoded: &[Decoded]) -> Box<[u32]> {
-    held_holders(decoded)
-        .iter()
-        .copied()
-        .chain(layout.prototypes.iter().map(|proto| proto.holder))
-        .chain(layout.holders.borrow().iter().copied())
-        .collect::<std::collections::BTreeSet<u32>>()
-        .into_iter()
-        .collect()
-}

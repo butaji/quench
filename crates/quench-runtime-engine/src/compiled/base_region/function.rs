@@ -289,6 +289,102 @@ pub(crate) fn inlined_exit_key(call: u32, pc: u32) -> usize {
     INLINED_KEY | (call as usize) << u32::BITS | pc as usize
 }
 
+/// The facts a body keeps once its rows are proved (`entry_facts`): what it checks at entry and what its rows rely on.
+struct EntryFacts {
+    invalidation: Option<usize>,
+    realm: Option<RealmProof>,
+    relies: Vec<bool>,
+    guards: Vec<super::declared::EntryGuard>,
+    numbers: Vec<Register>,
+    entry_reads: super::numbers::EntryReads,
+    number_held: Vec<bool>,
+}
+
+/// The facts a body keeps once its rows are proved (`EntryFacts`): its invalidation and realm, the entry guards and Numbers
+/// its rows rely on (a declared Number's rows rely on its entry guard, and an inlined frame's copies run at a leave), and
+/// the operand proofs over the span, whose int bounds the rows take.
+fn entry_facts(
+    ctx: &Proofs<'_>,
+    (homes, webs): (&Homes, &Webs),
+    decoded: &mut [Decoded],
+    kinds: &[Option<OperandKinds>],
+) -> EntryFacts {
+    let (spec, stitched) = (ctx.spec, ctx.stitched);
+    let invalidation = spec.known.invalidation.filter(|_| {
+        decoded.iter().any(Decoded::holds_stable) && decoded.iter().any(Decoded::makes_calls)
+    });
+    // A body proves the realm it was compiled in at its entry, whatever it folds: a program shared by
+    // realms enters it only in that one, so a realm switch need not retire it (`LaneMethod::realm_bound`).
+    let realm = (ctx.ending == Ending::Body || !stitched.frames.is_empty())
+        .then_some(spec.realm)
+        .flatten()
+        .or_else(|| held_realm(decoded));
+    let relies: Vec<bool> = decoded.iter().map(|row| row.relies).collect();
+    let (guards, numbers) = (
+        super::declared::entry_guards(ctx.function),
+        super::declared::entry_numbers(ctx.function),
+    );
+    let (entry_reads, number_held) = number_proofs(ctx, decoded, (homes, webs), kinds, &numbers);
+    assign_int_bounds(ctx, decoded, (homes, webs));
+    EntryFacts {
+        invalidation,
+        realm,
+        relies,
+        guards,
+        numbers,
+        entry_reads,
+        number_held,
+    }
+}
+
+/// The entry reads and the Number operands the entry proves, over the registers the entry keeps: the declared
+/// Numbers and the copied parameters and arguments of an inlined frame.
+fn number_proofs(
+    ctx: &Proofs<'_>,
+    decoded: &[Decoded],
+    (homes, webs): (&Homes, &Webs),
+    kinds: &[Option<OperandKinds>],
+    numbers: &[Register],
+) -> (super::numbers::EntryReads, Vec<bool>) {
+    let kept: Vec<Register> = numbers
+        .iter()
+        .copied()
+        .chain(
+            ctx.stitched
+                .copies
+                .iter()
+                .flatten()
+                .flat_map(|&(param, arg)| [param, arg]),
+        )
+        .collect();
+    let entry_reads = numbers::entry_reads(ctx.span, decoded, homes, kinds, &kept);
+    let number_held = numbers::proven_operands(
+        ctx.span,
+        decoded,
+        ctx.reached,
+        homes,
+        webs,
+        &entry_reads,
+        kinds,
+        ctx.ending,
+        &ctx.stitched.entries,
+    );
+    (entry_reads, number_held)
+}
+
+/// The holders the body subscribes to: its rows', its chains', and each class-typed parameter's prototype holder (a value
+/// change there retires it).
+fn body_holders(layout: &Layout, decoded: &[Decoded]) -> Box<[u32]> {
+    held_holders(decoded)
+        .iter()
+        .copied()
+        .chain(layout.prototypes.iter().map(|proto| proto.holder))
+        .chain(layout.holders.borrow().iter().copied())
+        .collect::<std::collections::BTreeSet<u32>>()
+        .into_iter()
+        .collect()
+}
+
 #[path = "function/analysis.rs"]
 mod analysis;
 use analysis::*;

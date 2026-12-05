@@ -216,31 +216,36 @@ fn reflection_finishes_replacement_lazy_groups_before_exposing_data_descriptors(
             true,
         ),
     ] {
-        let source = format!(
-            "const descriptor={operation}; if(descriptor.value!==42||descriptor.writable!=={writable}||descriptor.enumerable!=={enumerable}||descriptor.configurable!=={configurable}||'get' in descriptor||chainState[1]!==0)throw Error('incomplete lazy chain'); if(chain.value!==42||chainState[1]!==0)throw Error('reinitialized chain');"
-        );
-        for program in [
-            Engine::compile(quench_runtime::ExecutionRequest {
-                source: &source,
-                name: "lazy-chain.js",
-                kind: quench_runtime::SourceKind::Script,
-            })
-            .unwrap(),
-            Engine::specialize(&source, "lazy-chain.js").unwrap(),
-        ] {
-            let host=TestHost::default().with_natives(quench_runtime::host_functions![method "initializeChain" (0) => initialize_chained_property,])
-                .with_install(|context: &mut NativeContext<'_>| {
-                    let holder=context.object_rooted()?; let count=context.number(f64::from(LAZY_CHAIN_LAYERS)); let state=context.array_rooted(&[holder,count])?;
-                    let initializer=context.host_function_with_data(INITIALIZE_CHAINED_PROPERTY,state)?;
-                    context.define_lazy_data_properties_rooted(holder,&["value"],true,initializer)?;
-                    let global=context.global_root()?;
-                    for (name,value) in [("chain",holder),("chainState",state)] { let key=context.string_rooted(name); context.set_property_rooted(global,key,value,global)?; }
-                    context.seal_startup_intrinsics(); Ok(())
-                });
-            Runtime::new(host)
-                .execute(&program)
-                .unwrap_or_else(|error| panic!("{operation}: {error:?}"));
-        }
+        assert_reflected_lazy_descriptor(operation, writable, enumerable, configurable);
+    }
+}
+
+/// Reflects the lazily materialized chain property through `operation` and checks it becomes the expected data descriptor.
+fn assert_reflected_lazy_descriptor(operation: &str, writable: bool, enumerable: bool, configurable: bool) {
+    let source = format!(
+        "const descriptor={operation}; if(descriptor.value!==42||descriptor.writable!=={writable}||descriptor.enumerable!=={enumerable}||descriptor.configurable!=={configurable}||'get' in descriptor||chainState[1]!==0)throw Error('incomplete lazy chain'); if(chain.value!==42||chainState[1]!==0)throw Error('reinitialized chain');"
+    );
+    for program in [
+        Engine::compile(quench_runtime::ExecutionRequest {
+            source: &source,
+            name: "lazy-chain.js",
+            kind: quench_runtime::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(&source, "lazy-chain.js").unwrap(),
+    ] {
+        let host=TestHost::default().with_natives(quench_runtime::host_functions![method "initializeChain" (0) => initialize_chained_property,])
+            .with_install(|context: &mut NativeContext<'_>| {
+                let holder=context.object_rooted()?; let count=context.number(f64::from(LAZY_CHAIN_LAYERS)); let state=context.array_rooted(&[holder,count])?;
+                let initializer=context.host_function_with_data(INITIALIZE_CHAINED_PROPERTY,state)?;
+                context.define_lazy_data_properties_rooted(holder,&["value"],true,initializer)?;
+                let global=context.global_root()?;
+                for (name,value) in [("chain",holder),("chainState",state)] { let key=context.string_rooted(name); context.set_property_rooted(global,key,value,global)?; }
+                context.seal_startup_intrinsics(); Ok(())
+            });
+        Runtime::new(host)
+            .execute(&program)
+            .unwrap_or_else(|error| panic!("{operation}: {error:?}"));
     }
 }
 

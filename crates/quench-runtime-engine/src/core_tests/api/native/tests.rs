@@ -72,7 +72,10 @@ fn native_reentry_preserves_program_ownership_and_propagates_retained_exceptions
 
 fn assert_payload_is(runtime: &mut Runtime<TestHost>, object: RootId, expected: RootId) {
     let payload = property(runtime, object, "payload");
-    assert_eq!(runtime.rooted_value(payload), runtime.rooted_value(expected));
+    assert_eq!(
+        runtime.rooted_value(payload),
+        runtime.rooted_value(expected)
+    );
 }
 
 fn assert_borrowed_roots_released(runtime: &mut Runtime<TestHost>, host: &TestHost) {

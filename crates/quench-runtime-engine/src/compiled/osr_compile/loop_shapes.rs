@@ -2,8 +2,6 @@
 
 use super::*;
 
-
-
 /// The loop-invariant receivers whose field reads all saw one exact shape at entry: each register a field read of the loop
 /// names and the loop never writes, when every observed load of its reads (`native_field_loads`) holds the same shape. The
 /// entry checks that shape once (`Heap::Shape`), so the reads of the receiver keep their known-shape rows.
@@ -12,44 +10,7 @@ pub(super) fn loop_shapes(
     observation: &Observation<'_>,
 ) -> Vec<super::super::base_region::function::ShapeProto> {
     let code = region.instructions();
-    // Each register's shape, and whether every load of its reads is flat (`Form::Arena`): a later read that disagrees on the
-    // shape drops the register; one that is not flat clears the flat flag only.
-    let mut shapes: std::collections::BTreeMap<
-        quench_runtime::bytecode::Register,
-        Option<(u32, bool)>,
-    > = std::collections::BTreeMap::new();
-    for (&offset, &index) in region.field_reads() {
-        let Some(FieldLookup::Atom { base, .. }) = code[offset as usize].field_lookup() else {
-            continue;
-        };
-        let (Some(register), Some(loads)) = (
-            base.register_index(),
-            observation.native_field_loads.get(index),
-        ) else {
-            continue;
-        };
-        // A string's reads are its prototype's: the register holds no object of any shape, and a shape guard would refuse every entry.
-        if observation.string_entries.contains(&register) {
-            continue;
-        }
-        let Some(shape) = loads
-            .first()
-            .map(|load| load.shape)
-            .filter(|shape| loads.iter().all(|load| load.shape == *shape))
-        else {
-            continue;
-        };
-        let flat = loads.iter().all(|load| {
-            quench_runtime::staged::object::Form::of(load.storage, load.storage_len)
-                == quench_runtime::staged::object::Form::Arena
-        });
-        let merged = shapes.entry(register).or_insert(Some((shape, flat)));
-        *merged = match *merged {
-            Some((known, both)) if known == shape => Some((known, both && flat)),
-            _ => None,
-        };
-    }
-    shapes
+    read_shapes(region, observation)
         .into_iter()
         .filter_map(|(register, known)| {
             let (shape, flat) = known?;
@@ -69,6 +30,59 @@ pub(super) fn loop_shapes(
         .collect()
 }
 
+/// Each register's shape, and whether every load of its reads is flat (`Form::Arena`): a later read that disagrees on the
+/// shape drops the register; one that is not flat clears the flat flag only.
+fn read_shapes(
+    region: &LoopRegion,
+    observation: &Observation<'_>,
+) -> std::collections::BTreeMap<quench_runtime::bytecode::Register, Option<(u32, bool)>> {
+    let mut shapes = std::collections::BTreeMap::new();
+    for (&offset, &index) in region.field_reads() {
+        let Some((register, shape, flat)) = read_shape(region, observation, offset, index) else {
+            continue;
+        };
+        let merged = shapes.entry(register).or_insert(Some((shape, flat)));
+        *merged = match *merged {
+            Some((known, both)) if known == shape => Some((known, both && flat)),
+            _ => None,
+        };
+    }
+    shapes
+}
+
+/// The register a field read at `offset` names, with the shape and flatness of its observed loads (`index` into
+/// `native_field_loads`), or `None` where it is no atom read or its loads disagree on the shape.
+fn read_shape(
+    region: &LoopRegion,
+    observation: &Observation<'_>,
+    offset: u32,
+    index: usize,
+) -> Option<(quench_runtime::bytecode::Register, u32, bool)> {
+    let Some(FieldLookup::Atom { base, .. }) =
+        region.instructions()[offset as usize].field_lookup()
+    else {
+        return None;
+    };
+    let (Some(register), Some(loads)) = (
+        base.register_index(),
+        observation.native_field_loads.get(index),
+    ) else {
+        return None;
+    };
+    // A string's reads are its prototype's: the register holds no object of any shape, and a shape guard would refuse every entry.
+    if observation.string_entries.contains(&register) {
+        return None;
+    }
+    let shape = loads
+        .first()
+        .map(|load| load.shape)
+        .filter(|shape| loads.iter().all(|load| load.shape == *shape))?;
+    let flat = loads.iter().all(|load| {
+        quench_runtime::staged::object::Form::of(load.storage, load.storage_len)
+            == quench_runtime::staged::object::Form::Arena
+    });
+    Some((register, shape, flat))
+}
 
 /// A store site the observation names no load for, whose receiver register the loop just read the
 /// same field of (`o.f = o.f + x`), takes that read's loads: the store meets the shapes the read

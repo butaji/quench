@@ -100,6 +100,19 @@ unsafe fn restore_locals(frame: *mut BodyRunContext, locals: (*mut Value, usize,
     ) = locals;
 }
 
+/// The shadow frames `run`'s entry binds. A run starts with no native frames; a body entered through its
+/// cell has an activation pending, which a leave pushes first: it makes no direct call, the frames
+/// of which would sit above that activation's room. A body that names no direct callee pushes no frame
+/// of its own (its call rows refuse to the helper row, which spills first), so it binds none: the
+/// plain frames stay where they are, and its entry pays no spill of them (~800 Ir a richards body entry).
+fn shadow_frames(run: &BodyRun) -> usize {
+    if run.direct_calls && run.pending == NO_PENDING_ACTIVATIONS && names_direct_callees(run) {
+        SHADOW_FRAMES
+    } else {
+        0
+    }
+}
+
 /// Binds the activation's locals of `run` into `dispatch` (`dispatch_fast::body_locals`).
 ///
 /// # Safety
@@ -196,17 +209,9 @@ impl Vm {
             }
             let vm = self as *mut Self;
             (*dispatch).bind_lane_storage(vm);
-            // A run starts with no native frames; its direct calls push their callees' windows and
-            // frames onto the lane stack's own tops, which the dispatch points at. A body entered
-            // through its cell has an activation pending, which a leave pushes first: it makes no
-            // direct call, the frames of which would sit above that activation's room.
-            // A body that names no direct callee pushes no frame of its own (its call rows refuse to the
-            // helper row, which spills first), so it binds no shadow frames: the plain frames stay
-            // where they are, and its entry pays no spill of them (~800 Ir a richards body entry).
-            let frames = run.direct_calls
-                && run.pending == NO_PENDING_ACTIVATIONS
-                && names_direct_callees(run);
-            let entry = self.stack_entry_in_lane(if frames { SHADOW_FRAMES } else { 0 });
+            // A run's direct calls push their callees' windows and frames onto the lane stack's own
+            // tops, which the dispatch points at: the shadow frames of `shadow_frames`.
+            let entry = self.stack_entry_in_lane(shadow_frames(run));
             (*frame).admits_frames = run.direct_calls && names_direct_callees(run);
             // A b-jit body's direct call rows push whether or not the run names direct calls (`run.direct_calls` sizes
             // only the shadow frames), so in a leaf's window they refuse to the helper row.

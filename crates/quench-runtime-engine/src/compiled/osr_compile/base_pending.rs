@@ -65,45 +65,27 @@ fn loop_constants(
 
 /// Builds BaseJIT's `Known` facts over `facts` and runs `fast_pending` on them.
 fn known_pending(mut input: LoopCompile<'_, '_>, facts: LoopFacts) -> Option<PendingOsrRegion> {
-    let LoopFacts {
-        invalidation,
-        globals,
-        fields,
-        shapes,
-        constants,
-    } = facts;
-    let reads = |site: u16| {
-        fields
-            .get(usize::from(site))
-            .cloned()
-            .flatten()
-            .unwrap_or_default()
-    };
+    let reads = field_reads(&facts.fields);
     let filled = |site: u16| !reads(site).is_empty();
-    let filled = input
-        .stores
-        .is_some()
-        .then_some(&filled as &dyn Fn(u16) -> bool);
-    let reads = input
-        .stores
-        .is_some()
-        .then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>);
+    let stored = input.stores.is_some();
+    let filled = stored.then_some(&filled as &dyn Fn(u16) -> bool);
+    let reads = stored.then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>);
     let known = super::super::base_region::Known {
         program: input.program,
         stores: input.stores,
         reads,
         adds: None,
         names: None,
-        invalidation: Some(invalidation.address()),
-        constants: &constants,
+        invalidation: Some(facts.invalidation.address()),
+        constants: &facts.constants,
         typeof_names: &[],
         instanceofs: None,
         presences: None,
         fields: filled,
-        globals: globals.as_ref(),
+        globals: facts.globals.as_ref(),
         stitch: &input.tiers.stitch,
         classes: &[],
-        shapes: &shapes,
+        shapes: &facts.shapes,
     };
     let _unit_calls = std::mem::take(&mut input.calls.direct);
     fast_pending(
@@ -113,10 +95,23 @@ fn known_pending(mut input: LoopCompile<'_, '_>, facts: LoopFacts) -> Option<Pen
         input.widened,
         input.observation,
         input.helpers,
-        (input.function_id, input.calls, invalidation),
+        (input.function_id, input.calls, facts.invalidation),
         input.base,
     )
     .flatten()
+}
+
+/// The loads a field site's read holds, by site: the cached loads `fields` keeps, empty where it keeps none.
+fn field_reads(
+    fields: &[Option<Vec<NativeFieldLoad>>],
+) -> impl Fn(u16) -> Vec<NativeFieldLoad> + '_ {
+    move |site| {
+        fields
+            .get(usize::from(site))
+            .cloned()
+            .flatten()
+            .unwrap_or_default()
+    }
 }
 
 /// The BaseJIT tier's answer for `region`: `Some(code)` where it builds or (under `--b-jit`) declines the

@@ -401,22 +401,31 @@ fn count_constant_field_skips(program: &quench_runtime::ResidualProgram) -> usiz
             continue;
         }
         assert_eq!(tests.len(), 1);
-        let jump = code[tests[0] + 1];
-        assert_eq!(jump.op(), quench_runtime::bytecode::Op::JumpTrue);
-        let end = jump.jump_target() as usize;
-        let defines = code[tests[0]..end]
-            .iter()
-            .filter(|instruction| instruction.op() == quench_runtime::bytecode::Op::DefineField)
-            .count();
-        assert_eq!(
-            defines,
-            function
-                .constant_fields
-                .len()
-                .min(quench_runtime::bytecode::PRESHAPED_FIELDS)
-        );
-        assert_eq!(code[end - 1].op(), quench_runtime::bytecode::Op::DefineField);
+        assert_constant_field_run(function, &code, tests[0]);
         skips += 1;
     }
     skips
+}
+
+/// Checks the run a test at `test` opens: a jump past its defines, which are one per preshaped field.
+fn assert_constant_field_run(
+    function: &quench_runtime::bytecode::Function,
+    code: &[quench_runtime::bytecode::WideInstruction],
+    test: usize,
+) {
+    let jump = code[test + 1];
+    assert_eq!(jump.op(), quench_runtime::bytecode::Op::JumpTrue);
+    let end = jump.jump_target() as usize;
+    let defines = code[test..end]
+        .iter()
+        .filter(|instruction| instruction.op() == quench_runtime::bytecode::Op::DefineField)
+        .count();
+    assert_eq!(
+        defines,
+        function
+            .constant_fields
+            .len()
+            .min(quench_runtime::bytecode::PRESHAPED_FIELDS)
+    );
+    assert_eq!(code[end - 1].op(), quench_runtime::bytecode::Op::DefineField);
 }

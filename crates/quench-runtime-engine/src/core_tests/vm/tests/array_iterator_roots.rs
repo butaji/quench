@@ -18,11 +18,16 @@ fn instantiate_source(vm: &mut Vm, program: &quench_runtime::ResidualProgram) ->
     vm.execute(program).unwrap();
     let atom = vm.intern_atom("source");
     let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-    vm.call_value(program, factory, Value::UNDEFINED, &[]).unwrap()
+    vm.call_value(program, factory, Value::UNDEFINED, &[])
+        .unwrap()
 }
 
 /// Specializes `source`, or compiles it unspecialized when `unspecialized`.
-fn compile_source(unspecialized: bool, source: &str, name: &str) -> quench_runtime::ResidualProgram {
+fn compile_source(
+    unspecialized: bool,
+    source: &str,
+    name: &str,
+) -> quench_runtime::ResidualProgram {
     let program = if unspecialized {
         Engine::specialize_unspecialized(source, name)
     } else {
@@ -44,7 +49,11 @@ fn advance_source(phase: &str) -> String {
 /// One advance of an array iterator of `native` over `advance_source(phase)`.
 fn advance_case(unspecialized: bool, native: Native, phase: &str) {
     let mut vm = Vm::new(TestHost::default().with_test262());
-    let program = compile_source(unspecialized, &advance_source(phase), "array-iterator-advance.js");
+    let program = compile_source(
+        unspecialized,
+        &advance_source(phase),
+        "array-iterator-advance.js",
+    );
     let source = instantiate_source(&mut vm, &program);
     let iterator = vm.array_iterator_native(&program, native, source).unwrap();
     let handles = [iterator, source].map(|v| vm.heap.weak_handle(v).unwrap());

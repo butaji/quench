@@ -1,6 +1,8 @@
 //! Installing and rebinding a program's ahead-of-time images as the lanes that run them: the lane method an image supplies, its callees, and the call sites rebound to it.
 
+use super::code_heap::CodeMemory;
 use super::*;
+use quench_runtime::folded_roots::FoldedRoots;
 
 #[quench_macros::ext(CompiledAheadLanesVm)]
 impl Vm {
@@ -144,10 +146,7 @@ impl Vm {
         linked: &LiveImage,
         function: u32,
         lane: &aot_image::LaneImage,
-    ) -> Option<(
-        super::code_heap::CodeMemory,
-        quench_runtime::folded_roots::FoldedRoots,
-    )> {
+    ) -> Option<(CodeMemory, FoldedRoots)> {
         // The body is linked where it will run: its page- and displacement-relative fields are its
         // address's, so the placement comes first (`live::link_lane_at`). The value table follows
         // the code in the same block.
@@ -155,7 +154,7 @@ impl Vm {
         let stubs = live::stub_bytes_in_lane(&lane.code);
         let mut roots = None;
         let memory = super::code_heap::publishing("u-jit-lane", function as usize, || {
-            super::code_heap::CodeMemory::assemble(
+            CodeMemory::assemble(
                 lane.code.code.len() + value_bytes + stubs,
                 |address, out| {
                     roots = Some(live::link_lane_at(
@@ -189,7 +188,7 @@ impl Vm {
         function: u32,
         lane: &aot_image::LaneImage,
         unit: lane_unit::Unit,
-        roots: quench_runtime::folded_roots::FoldedRoots,
+        roots: FoldedRoots,
     ) -> lane_compile::LaneMethodFacts {
         // The heap values the code names are its roots, which its publication keeps alive; the
         // Number slots its guessed field reads read as tagged words retire it where they widen to

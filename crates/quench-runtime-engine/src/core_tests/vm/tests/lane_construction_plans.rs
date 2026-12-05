@@ -159,13 +159,8 @@ fn lane_constructions_build_like_the_interpreter() {
     assert_eq!(run.outcome.answer_number(), Some(17472780.0));
 }
 
-#[test]
-fn lane_parser_node_constructions_build_like_the_interpreter() {
-    // acorn's node construction: constructors whose fields depend on the parser's options,
-    // nested constructions of a location and its positions, prototype methods and a helper
-    // run through `Function.prototype.call`. Each of these handlers dispatches its successor
-    // as a sibling jump (`become`), so a long run of them stays in one lane frame.
-    let source = r#"
+/// The `source` text of `lane_parser_node_constructions_build_like_the_interpreter`.
+const PARSER_NODE_CONSTRUCTIONS_SOURCE: &str = r#"
       function Position(line, col) { this.line = line; this.column = col; }
       Position.prototype.offset = function (n) { return new Position(this.line, this.column + n); };
       function SourceLocation(p, start, end) { this.start = start; this.end = end; if (p.sourceFile !== null) this.source = p.sourceFile; }
@@ -199,7 +194,14 @@ fn lane_parser_node_constructions_build_like_the_interpreter() {
       }
       globalThis.answer = total;
     "#;
-    let run = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED);
+
+#[test]
+fn lane_parser_node_constructions_build_like_the_interpreter() {
+    // acorn's node construction: constructors whose fields depend on the parser's options,
+    // nested constructions of a location and its positions, prototype methods and a helper
+    // run through `Function.prototype.call`. Each of these handlers dispatches its successor
+    // as a sibling jump (`become`), so a long run of them stays in one lane frame.
+    let run = assert_tier_agrees(PARSER_NODE_CONSTRUCTIONS_SOURCE, Tier::Full, Expect::ENGAGED);
     // Node's answer for the same program.
     assert_eq!(run.outcome.answer_number(), Some(1600989.0));
 }

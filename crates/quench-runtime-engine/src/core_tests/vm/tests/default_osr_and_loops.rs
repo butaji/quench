@@ -1,5 +1,6 @@
 //! VM regressions: default osr and loops.
 
+use super::super::{DEFAULT_PROPERTY_ATTRIBUTES, property_key::PropertyKey};
 use super::*;
 
 /// The `source` text of `default_osr_keeps_self_contained_loop_regions`.
@@ -161,8 +162,9 @@ fn shrink(
 ) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
     let active = TEST_GUEST_LIMIT - quench_runtime::stack::GuestCallGuard::remaining();
     // Leave one activation for the parent; its child needs another.
-    *context.host_as::<TestHost>().state::<Limit>().borrow_mut() =
-        Some(quench_runtime::stack::GuestCallLimitGuard::enter(active + 1));
+    *context.host_as::<TestHost>().state::<Limit>().borrow_mut() = Some(
+        quench_runtime::stack::GuestCallLimitGuard::enter(active + 1),
+    );
     Ok(context.undefined())
 }
 
@@ -224,19 +226,13 @@ fn lane_bodies_join_unboxed_parameters_that_a_field_read_proves_objects() {
     assert_eq!(run(true), run(false));
 }
 
-#[test]
-fn fallback_descriptor_edges_follow_their_owner_lifetime() {
-    use super::super::{DEFAULT_PROPERTY_ATTRIBUTES, property_key::PropertyKey};
-    use quench_runtime::heap::Cell;
-    let program = Engine::specialize("", "descriptor-owner.js").unwrap();
-    let mut vm = Vm::new(TestHost::default());
+/// An owner array holding one accessor descriptor whose setter is a native closure over the owner.
+fn accessor_descriptor_owner(vm: &mut Vm) -> (Value, Value, PropertyKey) {
     let owner = vm.heap.alloc_array(quench_runtime::heap::ArrayObject::new(
         Vm::empty_object(Value::NULL),
         Vec::new(),
     ));
     let setter = vm.native_with_env(Native::Object, owner);
-    let owner_weak = vm.heap.weak_handle(owner).unwrap();
-    let setter_weak = vm.heap.weak_handle(setter).unwrap();
     let key = PropertyKey::string(vm.intern_atom("0"));
     vm.set_property_attributes(
         owner,
@@ -247,6 +243,17 @@ fn fallback_descriptor_edges_follow_their_owner_lifetime() {
             ..DEFAULT_PROPERTY_ATTRIBUTES
         },
     );
+    (owner, setter, key)
+}
+
+#[test]
+fn fallback_descriptor_edges_follow_their_owner_lifetime() {
+    use quench_runtime::heap::Cell;
+    let program = Engine::specialize("", "descriptor-owner.js").unwrap();
+    let mut vm = Vm::new(TestHost::default());
+    let (owner, setter, key) = accessor_descriptor_owner(&mut vm);
+    let owner_weak = vm.heap.weak_handle(owner).unwrap();
+    let setter_weak = vm.heap.weak_handle(setter).unwrap();
     let root = vm.heap.root(owner);
     vm.collect_now(&program);
     assert_eq!(vm.heap.weak_value(owner_weak), Some(owner));
@@ -360,4 +367,3 @@ fn lane_single_activation_hot_loop_keeps_its_result() {
         &["result"],
     );
 }
-

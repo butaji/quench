@@ -27,44 +27,72 @@ impl LaneMethod {
     /// sets `invalidation`: the word its rows read, whose address its code names.
     fn of_base_body(
         tiers: &Tiers,
-        mut body: Body,
+        body: Body,
         function: u32,
         registers: u16,
         direct: Box<[DirectCallee]>,
         (closed, realm_bound): (bool, bool),
         invalidation: Invalidation,
     ) -> Option<Self> {
-        let (memory, entry, rows) = place_base_body(function, &body)?;
-        Some(Self {
-            dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
-            stable: base_stable(&mut body),
-            invalidation,
-            _code: Some(memory),
-            entry,
-            recovery_space: crate::dispatch_fast::LaneRecoverySpace::inlined(&body.frames)
-                .reaching(body.scratch),
-            fault_poll: base_fault_poll(&direct),
-            names_shapes: body.names_shapes || !direct.is_empty(),
-            exits: ExitTable::default(),
-            scratch_width: window_width(&body.frames, registers),
-            framed: true,
-            caller_registers: registers,
-            frame_reach: body.scratch,
-            amortizes: base_amortizes(tiers, &body, &direct),
+        let placed = place_base_body(function, &body)?;
+        let amortizes = base_amortizes(tiers, &body, &direct);
+        Some(base_lane_method(
+            body,
+            placed,
+            registers,
             direct,
-            proven_calls: false,
-            closed,
-            _records: body.records,
-            constructors: body.constructors,
-            inlined: body.frames,
-            scalar: None,
-            rows,
-            realm_bound,
-            proven: None,
-            summary: None,
-            withdrawn: Default::default(),
-        })
+            amortizes,
+            (closed, realm_bound),
+            invalidation,
+        ))
     }
+}
+
+/// The lane method of a base body placed as `placed`: its folded Stable facts, its entry and its calls.
+fn base_lane_method(
+    mut body: Body,
+    (memory, entry, rows): (
+        CodeMemory,
+        BodyEntry,
+        Option<crate::compiled::entry_cell::RowEntries>,
+    ),
+    registers: u16,
+    direct: Box<[DirectCallee]>,
+    amortizes: bool,
+    (closed, realm_bound): (bool, bool),
+    invalidation: Invalidation,
+) -> LaneMethod {
+    LaneMethod {
+        dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
+        stable: base_stable(&mut body),
+        invalidation,
+        _code: Some(memory),
+        entry,
+        recovery_space: crate::dispatch_fast::LaneRecoverySpace::inlined(&body.frames)
+            .reaching(body.scratch),
+        fault_poll: base_fault_poll(&direct),
+        names_shapes: body.names_shapes || !direct.is_empty(),
+        exits: ExitTable::default(),
+        scratch_width: window_width(&body.frames, registers),
+        framed: true,
+        caller_registers: registers,
+        frame_reach: body.scratch,
+        amortizes: base_amortizes(tiers, &body, &direct),
+        direct,
+        proven_calls: false,
+        closed,
+        _records: body.records,
+        constructors: body.constructors,
+        inlined: body.frames,
+        scalar: None,
+        rows,
+        realm_bound,
+        proven: None,
+        summary: None,
+        withdrawn: Default::default(),
+
+    }
+}
 }
 
 /// `body`'s code placed as executable memory for `function` (dumped where native code is dumped), with its lane entry

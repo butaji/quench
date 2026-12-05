@@ -24,12 +24,7 @@ fn async_continuation_lifetime_follows_reachable_callbacks_and_jobs() {
         vm.collect_now(&program);
         assert_eq!(vm.heap.weak_value(held_weak), Some(held));
         if queued {
-            let gate_atom = vm.intern_atom("gate");
-            let gate = vm.own_property(values, gate_atom).unwrap();
-            let resolve_atom = vm.intern_atom("resolve");
-            let resolve = vm.own_property(gate, resolve_atom).unwrap();
-            vm.call_value(&program, resolve, Value::UNDEFINED, &[])
-                .unwrap();
+            resolve_gate(&mut vm, &program, values);
             assert!(!vm.realm.jobs.is_empty());
         }
         assert!(vm.heap.release_root(root));
@@ -44,12 +39,18 @@ fn async_continuation_lifetime_follows_reachable_callbacks_and_jobs() {
     }
 }
 
-#[test]
-fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
-    let mut vm = Vm::new(TestHost::default());
-    let program = Engine::specialize("print(0);", "continuation.js").unwrap();
-    vm.initialize(&program).unwrap();
-    let live = empty_environment(&mut vm);
+/// Resolves the gate that a suspended continuation awaits, queueing its reaction job.
+fn resolve_gate(vm: &mut Vm, program: &quench_runtime::ResidualProgram, values: Value) {
+    let gate_atom = vm.intern_atom("gate");
+    let gate = vm.own_property(values, gate_atom).unwrap();
+    let resolve_atom = vm.intern_atom("resolve");
+    let resolve = vm.own_property(gate, resolve_atom).unwrap();
+    vm.call_value(program, resolve, Value::UNDEFINED, &[])
+        .unwrap();
+}
+
+/// Allocates an await state that suspends a continuation over `live`, `held`, `original` and `scope`.
+fn suspended_await_state(vm: &mut Vm, live: Value) -> (Value, Value, Value, Value) {
     let held = vm
         .heap
         .alloc(quench_runtime::heap::Cell::Error("suspended binding".into()));
@@ -81,6 +82,16 @@ fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
             Value::UNDEFINED,
         ),
     )));
+    (state, held, original, scope)
+}
+
+#[test]
+fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
+    let mut vm = Vm::new(TestHost::default());
+    let program = Engine::specialize("print(0);", "continuation.js").unwrap();
+    vm.initialize(&program).unwrap();
+    let live = empty_environment(&mut vm);
+    let (state, held, original, scope) = suspended_await_state(&mut vm, live);
     let root = vm.heap.root(state);
     vm.collect_now(&program);
     assert!(vm.heap.is_live(live));

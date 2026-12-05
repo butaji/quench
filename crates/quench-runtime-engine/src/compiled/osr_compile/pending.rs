@@ -135,15 +135,7 @@ fn publish(
         return OsrCompile::Failed;
     };
     super::super::entry_cell::reserve_lane_scratch(calls.window());
-    if let Some(directory) = native_dump_directory() {
-        dump_native_code(
-            directory,
-            DumpSite::Loop { header },
-            &memory,
-            clif.unwrap_or(""),
-            rows,
-        );
-    }
+    dump_published(header, &memory, clif, rows);
     OsrCompile::Done(CompiledOsrRegion {
         code: memory,
         entry,
@@ -157,4 +149,17 @@ fn publish(
         dense: std::cell::Cell::new(Vec::new()),
         stamp: std::cell::Cell::new(None),
     })
+}
+
+/// Dumps a published region's code, its CLIF and its row table where native dumps are on.
+fn dump_published(header: u32, memory: &super::super::CodeMemory, clif: Option<&str>, rows: &str) {
+    if let Some(directory) = native_dump_directory() {
+        dump_native_code(
+            directory,
+            DumpSite::Loop { header },
+            memory,
+            clif.unwrap_or(""),
+            rows,
+        );
+    }
 }

@@ -305,8 +305,7 @@ impl Vm {
         if !self.execution_mode.compiles() {
             return None;
         }
-        if self.frames[frame].js_jit_skip_entry_once {
-            self.frames[frame].js_jit_skip_entry_once = false;
+        if std::mem::take(&mut self.frames[frame].js_jit_skip_entry_once) {
             return None;
         }
         let function = self.frames[frame].function;

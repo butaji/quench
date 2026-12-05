@@ -14,17 +14,6 @@ pub(super) struct Analysed {
     pub(super) facts: EntryFacts,
 }
 
-/// The facts a body keeps once its rows are proved (`entry_facts`): what it checks at entry and what its rows rely on.
-pub(super) struct EntryFacts {
-    pub(super) invalidation: Option<usize>,
-    pub(super) realm: Option<RealmProof>,
-    pub(super) relies: Vec<bool>,
-    pub(super) guards: Vec<super::super::declared::EntryGuard>,
-    pub(super) numbers: Vec<Register>,
-    pub(super) entry_reads: super::super::numbers::EntryReads,
-    pub(super) number_held: Vec<bool>,
-}
-
 /// The captured identities of the callees the region's calls read, sorted and distinct (`Layout::identities`).
 pub(super) fn captured_identities(sites: &Sites, region: &LoopRegion) -> Vec<(u16, u64)> {
     let mut identities: Vec<(u16, u64)> = sites
@@ -152,78 +141,6 @@ pub(super) fn check_interpreted(ctx: &Proofs<'_>, decoded: &[Decoded]) -> Result
         ));
     }
     Ok(())
-}
-
-/// The facts a body keeps once its rows are proved (`EntryFacts`): its invalidation and realm, the entry guards and Numbers
-/// its rows rely on (a declared Number's rows rely on its entry guard, and an inlined frame's copies run at a leave), and
-/// the operand proofs over the span, whose int bounds the rows take.
-pub(super) fn entry_facts(
-    ctx: &Proofs<'_>,
-    (homes, webs): (&Homes, &Webs),
-    decoded: &mut [Decoded],
-    kinds: &[Option<OperandKinds>],
-) -> EntryFacts {
-    let (spec, stitched) = (ctx.spec, ctx.stitched);
-    let invalidation = spec.known.invalidation.filter(|_| {
-        decoded.iter().any(Decoded::holds_stable) && decoded.iter().any(Decoded::makes_calls)
-    });
-    // A body proves the realm it was compiled in at its entry, whatever it folds: a program shared by
-    // realms enters it only in that one, so a realm switch need not retire it (`LaneMethod::realm_bound`).
-    let realm = (ctx.ending == Ending::Body || !stitched.frames.is_empty())
-        .then_some(spec.realm)
-        .flatten()
-        .or_else(|| held_realm(decoded));
-    let relies: Vec<bool> = decoded.iter().map(|row| row.relies).collect();
-    let (guards, numbers) = (
-        super::super::declared::entry_guards(ctx.function),
-        super::super::declared::entry_numbers(ctx.function),
-    );
-    let (entry_reads, number_held) = number_proofs(ctx, decoded, (homes, webs), kinds, &numbers);
-    assign_int_bounds(ctx, decoded, (homes, webs));
-    EntryFacts {
-        invalidation,
-        realm,
-        relies,
-        guards,
-        numbers,
-        entry_reads,
-        number_held,
-    }
-}
-
-/// The entry reads and the Number operands the entry proves, over the registers the entry keeps: the declared
-/// Numbers and the copied parameters and arguments of an inlined frame.
-pub(super) fn number_proofs(
-    ctx: &Proofs<'_>,
-    decoded: &[Decoded],
-    (homes, webs): (&Homes, &Webs),
-    kinds: &[Option<OperandKinds>],
-    numbers: &[Register],
-) -> (super::super::numbers::EntryReads, Vec<bool>) {
-    let kept: Vec<Register> = numbers
-        .iter()
-        .copied()
-        .chain(
-            ctx.stitched
-                .copies
-                .iter()
-                .flatten()
-                .flat_map(|&(param, arg)| [param, arg]),
-        )
-        .collect();
-    let entry_reads = numbers::entry_reads(ctx.span, decoded, homes, kinds, &kept);
-    let number_held = numbers::proven_operands(
-        ctx.span,
-        decoded,
-        ctx.reached,
-        homes,
-        webs,
-        &entry_reads,
-        kinds,
-        ctx.ending,
-        &ctx.stitched.entries,
-    );
-    (entry_reads, number_held)
 }
 
 /// Stores each row's proven int bounds, over the span.

@@ -3,13 +3,13 @@
 //! compiled frames as `LANE_BODY_THREW` (`lane_region::catches`); every result equals the
 //! interpreter's.
 use super::*;
-use crate::ext_traits::*;
-use quench_runtime::Engine;
 use crate::compiled::entry_cell::EntryCellOps1 as _;
 use crate::dispatch_fast::LaneViewOps2 as _;
 use crate::dispatch_fast::lane_body_stats::LaneBodyStatsOps1 as _;
-use quench_runtime::test_host::TestHost;
+use crate::ext_traits::*;
 use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
+use quench_runtime::Engine;
+use quench_runtime::test_host::TestHost;
 use std::{cell::RefCell, rc::Rc};
 
 /// The compiled run's output, which the oracle holds to the interpreter's, and its loop regions' runs.
@@ -112,20 +112,6 @@ fn an_uncaught_throw_in_a_hot_loop_reaches_the_outer_handler() {
 /// (`EntryCell::raised_runs`), which only direct calls make.
 pub(super) type BodyRuns = (u32, u32, u32);
 
-/// The index of the function of `program` named `name`.
-fn function_index(program: &quench_runtime::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
-
 /// Runs `source` compiled and returns the `BodyRuns` of each function of `names`: a throw that
 /// crossed native frames made no frame, so no run left.
 fn body_runs(source: &str, names: &[&str]) -> Vec<BodyRuns> {
@@ -143,16 +129,17 @@ fn body_runs(source: &str, names: &[&str]) -> Vec<BodyRuns> {
     names
         .iter()
         .map(|name| {
-            let id = function_index(&program, name);
+            let id = program.function_named(name).unwrap();
             let view = views
                 .get(id)
                 .and_then(super::program_store::derived_lane_view)
                 .expect("lane view");
             let (ended, left) = view.tier().body_stats.ended_runs();
             // SAFETY: the view owns its entry cell, which lives as long as the view.
-            let raised =
-                unsafe { &*(view.entry_cell() as *const quench_runtime::vm::engine_types::EntryCell) }
-                    .raised_runs();
+            let raised = unsafe {
+                &*(view.entry_cell() as *const quench_runtime::vm::engine_types::EntryCell)
+            }
+            .raised_runs();
             (ended, left, raised)
         })
         .collect()

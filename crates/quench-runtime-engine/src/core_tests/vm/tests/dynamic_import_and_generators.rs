@@ -86,50 +86,59 @@ fn dynamic_import_jobs_evaluate_in_the_requesting_realm() {
     }
 }
 
+fn enqueue_dynamic_import_job(vm: &mut Vm, index: usize) -> Value {
+    use super::super::module_graph::DynamicImportJob;
+    let promise = vm.promise_object().unwrap();
+    let name = format!("dynamic-job-{index}.js");
+    let source = "$262.gc(); export const value = 57;".to_owned();
+    vm.realm.promise.dynamic_import_jobs.push(DynamicImportJob {
+        cache_key: format!("{name}:javascript"),
+        module: quench_runtime::ModuleSource::text(name, source),
+        promise,
+        realm: vm.realm.globals,
+        module_type: None,
+    });
+    promise
+}
+
 #[test]
 fn dynamic_import_waiters_are_rooted_while_queued_and_during_batch_evaluation() {
-    use super::super::module_graph::DynamicImportJob;
-    use super::super::promise::PromiseState;
     for collect_while_queued in [false, true] {
-        let mut vm = Vm::new(TestHost::default().with_test262());
-        let program = Engine::specialize("", "dynamic-import-owner.js").unwrap();
-        vm.execute(&program).unwrap();
-        let mut promises = Vec::new();
-        for index in 0..2 {
-            let promise = vm.promise_object().unwrap();
-            promises.push((promise, vm.heap.weak_handle(promise).unwrap()));
-            let name = format!("dynamic-job-{index}.js");
-            let source = "$262.gc(); export const value = 57;".to_owned();
-            vm.realm.promise.dynamic_import_jobs.push(DynamicImportJob {
-                cache_key: format!("{name}:javascript"),
-                module: quench_runtime::ModuleSource::text(name, source),
-                promise,
-                realm: vm.realm.globals,
-                module_type: None,
-            });
-        }
-        if collect_while_queued {
-            vm.collect_now(&program);
-            for (promise, weak) in &promises {
-                assert_eq!(vm.heap.weak_value(*weak), Some(*promise));
-            }
-            vm.advance_dynamic_import_jobs(&program, false).unwrap();
-            assert_eq!(vm.realm.promise.dynamic_import_jobs.len(), promises.len());
-        }
-        vm.advance_dynamic_import_jobs(&program, true).unwrap();
-        assert!(vm.realm.promise.dynamic_import_jobs.is_empty());
+        check_dynamic_import_waiters(collect_while_queued);
+    }
+}
+
+fn check_dynamic_import_waiters(collect_while_queued: bool) {
+    use super::super::promise::PromiseState;
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    let program = Engine::specialize("", "dynamic-import-owner.js").unwrap();
+    vm.execute(&program).unwrap();
+    let mut promises = Vec::new();
+    for index in 0..2 {
+        let promise = enqueue_dynamic_import_job(&mut vm, index);
+        promises.push((promise, vm.heap.weak_handle(promise).unwrap()));
+    }
+    if collect_while_queued {
+        vm.collect_now(&program);
         for (promise, weak) in &promises {
             assert_eq!(vm.heap.weak_value(*weak), Some(*promise));
-            assert_eq!(
-                vm.promise_record(*promise).expect("promise record").state(),
-                PromiseState::Fulfilled
-            );
         }
-        vm.collect_now(&program);
-        for (promise, weak) in promises {
-            assert!(vm.heap.weak_value(weak).is_none());
-            assert!(!vm.heap.is_live(promise));
-        }
+        vm.advance_dynamic_import_jobs(&program, false).unwrap();
+        assert_eq!(vm.realm.promise.dynamic_import_jobs.len(), promises.len());
+    }
+    vm.advance_dynamic_import_jobs(&program, true).unwrap();
+    assert!(vm.realm.promise.dynamic_import_jobs.is_empty());
+    for (promise, weak) in &promises {
+        assert_eq!(vm.heap.weak_value(*weak), Some(*promise));
+        assert_eq!(
+            vm.promise_record(*promise).expect("promise record").state(),
+            PromiseState::Fulfilled
+        );
+    }
+    vm.collect_now(&program);
+    for (promise, weak) in promises {
+        assert!(vm.heap.weak_value(weak).is_none());
+        assert!(!vm.heap.is_live(promise));
     }
 }
 

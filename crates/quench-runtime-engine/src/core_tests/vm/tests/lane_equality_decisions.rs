@@ -71,14 +71,8 @@ fn lane_equality_and_relations_of_int32_fields_and_parameters() {
     assert_eq!(run.outcome.answer_number(), Some(9980000.0));
 }
 
-#[test]
-fn lane_strict_equality_decides_like_the_interpreter() {
-    // A lane body decides `===` and `!==` of any pair natively: NaN, signed zeros, an
-    // integer against its double, distinct strings and BigInts of equal contents, objects,
-    // symbols and mixed kinds compare as the interpreter compares them, and a loop that
-    // compares a non-Number keeps no Number proof of it past the comparison. Its body,
-    // entered at the loop header, returns its own value: the record it completed at ran.
-    let source = r#"
+/// The `source` text of `lane_strict_equality_decides_like_the_interpreter`.
+const STRICT_EQUALITY_SOURCE: &str = r#"
       function Pair(car, cdr) { this.car = car; this.cdr = cdr; }
       Pair.prototype.same = function (x) { return this.car === x; };
       Pair.prototype.differs = function (x) { if (this.car !== x) return 1; return 0; };
