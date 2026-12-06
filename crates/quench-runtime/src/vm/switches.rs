@@ -24,14 +24,23 @@ pub fn float_slots() -> bool {
     if FLOAT_SLOTS_FOR_TEST.get() {
         return true;
     }
-    // One byte loaded and tested once on the decided path, not a `OnceLock`'s state and value:
-    // every field read decodes through here (`value_vec::read_type`). Only the unread state takes
-    // the cold reader, which stores the answer; OFF and ON are then one compare, not two.
-    let state = FLOAT_SLOTS.load(std::sync::atomic::Ordering::Relaxed);
-    if state == SWITCH_UNREAD {
-        return read_float_slots();
+    // One byte loaded and compared once on the default path, not a `OnceLock`'s state and value:
+    // every field read decodes through here (`value_vec::read_type`). Off, the default of every
+    // mode, is one compare; on and unread take the cold reader, which reads the environment once.
+    if FLOAT_SLOTS.load(std::sync::atomic::Ordering::Relaxed) == SWITCH_OFF {
+        return false;
     }
-    state == SWITCH_ON
+    float_slots_on_or_unread()
+}
+
+/// `float_slots` past the off state: on, or the environment read for the first time.
+#[cold]
+#[inline(never)]
+fn float_slots_on_or_unread() -> bool {
+    match FLOAT_SLOTS.load(std::sync::atomic::Ordering::Relaxed) {
+        SWITCH_UNREAD => read_float_slots(),
+        state => state == SWITCH_ON,
+    }
 }
 
 /// `float_slots`'s state: `SWITCH_UNREAD` until the environment is read, then off or on.
@@ -45,8 +54,6 @@ const SWITCH_ON: u8 = 2;
 /// (`value_vec::read_type`), which an interpreter row and a body's guarded read pay where no double is
 /// ever stored (richards' default run read its int and object slots through the decode, 5.7M Ir of
 /// 21.9M a run, against tagged slots' plain load under `--no-jit`). One representation for every tier.
-#[cold]
-#[inline(never)]
 fn read_float_slots() -> bool {
     let on = named("QUENCH_FLOAT_SLOTS");
     FLOAT_SLOTS.store(
