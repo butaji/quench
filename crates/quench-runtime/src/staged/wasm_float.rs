@@ -201,17 +201,18 @@ mod operation {
         /// The float operation `instruction` denotes: its operator is the tag of `WasmOperation::of`,
         /// and `WasmSelect`'s condition is the first register of its immediate pair.
         pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
-            let op = instruction.op();
-            if op != Op::WasmSelect {
-                return Self::decode_scalar(instruction, op);
+            match instruction.op() {
+                Op::WasmSelect => {
+                    let (condition, _) = ImmediateLayout::register_pair(instruction.imm());
+                    Some(Self::Select {
+                        destination: instruction.a(),
+                        condition,
+                        chosen: instruction.b(),
+                        other: instruction.c(),
+                    })
+                }
+                op => Self::decode_scalar(instruction, op),
             }
-            let (condition, _) = ImmediateLayout::register_pair(instruction.imm());
-            Some(Self::Select {
-                destination: instruction.a(),
-                condition,
-                chosen: instruction.b(),
-                other: instruction.c(),
-            })
         }
 
         /// The float or conversion record `op` denotes: its operator is `WasmOperation::of`'s.

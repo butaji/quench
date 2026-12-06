@@ -116,32 +116,23 @@ pub(crate) fn operands(instruction: WideInstruction) -> [Option<Register>; 2] {
         | Op::WasmTableGrow
         | Op::WasmIndirectTarget => [Some(b), Some(c)],
         Op::WasmThrowRef => [Some(a), None],
-        op if reads_b_alone(op) => [Some(b), None],
+        Op::WasmArrayLen
+        | Op::WasmArrayNewDefault
+        | Op::WasmExceptionPayload
+        | Op::WasmExternalConversion
+        | Op::WasmI31
+        | Op::WasmRefAsNonNull
+        | Op::WasmRefCast
+        | Op::WasmRefGetDesc
+        | Op::WasmRefIsNull
+        | Op::WasmRefTest
+        | Op::WasmStructGet
+        | Op::WasmStructGetRaw
+        | Op::WasmStructGetS
+        | Op::WasmStructGetU
+        | Op::WasmTableSize => [Some(b), None],
         _ => [None, None],
     }
-}
-
-/// Whether a Wasm host step's only register operand is `b`.
-#[inline]
-const fn reads_b_alone(op: Op) -> bool {
-    matches!(
-        op,
-        Op::WasmArrayLen
-            | Op::WasmArrayNewDefault
-            | Op::WasmExceptionPayload
-            | Op::WasmExternalConversion
-            | Op::WasmI31
-            | Op::WasmRefAsNonNull
-            | Op::WasmRefCast
-            | Op::WasmRefGetDesc
-            | Op::WasmRefIsNull
-            | Op::WasmRefTest
-            | Op::WasmStructGet
-            | Op::WasmStructGetRaw
-            | Op::WasmStructGetS
-            | Op::WasmStructGetU
-            | Op::WasmTableSize
-    )
 }
 
 /// Whether `instruction`'s opcode defines no register: a write, a fill, a copy or an
