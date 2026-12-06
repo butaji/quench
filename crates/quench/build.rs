@@ -347,6 +347,10 @@ fn support_relocation_model() -> &'static str {
 /// Its RELRO segment is dropped (no dynamic relocation remains for it to protect), which pads
 /// the file to a page boundary where RELRO would pad it past the code, and its build id note
 /// is left out: 30.1 -> 27.1 KB with the static support (x86_64, 2026-12-02).
+/// Its data follows its code in the file within a cache line rather than at the next page (the
+/// common page size gold pads the file to): the data's pages still map apart from the code's, at
+/// addresses congruent with their offsets, so only the file's padding goes (splay 35.6 -> 33.7 KB
+/// before the section table is dropped, x86_64, 2026-12-05).
 /// `aot::strict` passes the same.
 fn strict_link_options() -> &'static [&'static str] {
     if bare_target() {
@@ -357,6 +361,7 @@ fn strict_link_options() -> &'static [&'static str] {
             "-nostdlib",
             "-Wl,-z,norelro",
             "-Wl,--build-id=none",
+            "-Wl,-z,common-page-size=64",
         ]
     } else {
         &["-Wl,--gc-sections", "-no-pie"]

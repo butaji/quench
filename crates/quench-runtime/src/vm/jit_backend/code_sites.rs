@@ -1,19 +1,12 @@
-//! The call sites of compiled functions, as a residual image's site table holds them (`aot::residual::unwind`):
-//! for each function its span (its code's bytes, and whether it keeps a frame record), then each call site that
-//! catches or may collect: its return address's offset, its handler's, the stack pointer's distance below the frame
-//! pointer and the count of its root words. Past the entries, each site's roots in the sites' order: a bitmap of the
-//! word slots above the stack pointer at the call (Cranelift's stack map), bit `i` of word `w` the slot at
-//! `(w * 32 + i) * ROOT_SLOT_BYTES`, which the collector reads (`collector`). A bitmap, not an offset per root: the
-//! roots were most of the table (richards, 2026-12-05: 987 roots of 60 sites, 3.9 of the table's 6.4 KB).
+//! The call sites of compiled functions, as a residual image's site table holds them (`aot::residual::unwind`), in
+//! the words `site_layout` names: each function's span, then each call site that catches or may collect, in its
+//! function's order, then each site's roots: a bitmap of the word slots above the stack pointer at the call
+//! (Cranelift's stack map), bit `i` of word `w` the slot at `(w * 32 + i) * ROOT_SLOT_BYTES`, which the collector
+//! reads (`collector`). A bitmap, not an offset per root: the roots were most of the table (richards, 2026-12-05: 987
+//! roots of 60 sites, 3.9 of the table's 6.4 KB). A site names no address of its own, being its span's: 24 -> 12
+//! bytes a site, 24 -> 16 a span (deltablue, 2026-12-05: 6240 -> 3624 bytes).
+use super::site_layout::{FRAME_BITS, FRAMED, HEADER_BYTES, NO_HANDLER, ROOT_SLOT_BYTES, SITE_BYTES, SPAN_BYTES};
 use cranelift_codegen::{CompiledCode, MachExceptionHandler};
-
-/// The first word of a span entry (`unwind::SPAN`), and a site's handler where it catches nothing.
-pub const SPAN: u32 = u32::MAX;
-/// The bytes of the table's header (the entry count) and of one entry (a function's address and four words).
-pub const HEADER_BYTES: usize = 8;
-pub const ENTRY_BYTES: usize = 24;
-/// The bytes of a root slot, the unit of a site's root bitmap: a word.
-pub const ROOT_SLOT_BYTES: u32 = 8;
 
 /// What a function's compiled code says of its frames.
 #[derive(Clone, Debug, Default)]
@@ -51,13 +44,7 @@ impl CodeSites {
             .buffer
             .user_stack_maps()
             .iter()
-            .map(|(ret, frame, map)| {
-                (
-                    *ret,
-                    *frame,
-                    map.entries().map(|(_, offset)| offset).collect(),
-                )
-            })
+            .map(|(ret, frame, map)| (*ret, *frame, map.entries().map(|(_, offset)| offset).collect()))
             .collect();
         if roots.iter().flat_map(|root| &root.2).any(|offset| offset % ROOT_SLOT_BYTES != 0) {
             return None;
@@ -71,56 +58,58 @@ impl CodeSites {
                 .is_some_and(|layout| layout.framed),
             sites,
         })
+        .filter(Self::encodable)
+    }
+
+    /// Whether the site table's words hold these sites: the code's bytes below `FRAMED`, each frame distance within
+    /// `FRAME_BITS`, and each root bitmap's count of words in the bits above them.
+    fn encodable(&self) -> bool {
+        let frames = self.sites.iter().map(|site| site.2).chain(self.roots.iter().map(|root| root.1));
+        let words = self.roots.iter().map(|root| slot_bitmap(&root.2).len() as u64);
+        self.bytes < FRAMED
+            && frames.into_iter().all(|frame| frame < 1 << FRAME_BITS)
+            && words.into_iter().all(|count| count < 1 << (u32::BITS - FRAME_BITS))
     }
 }
 
-/// The site table of `functions` (each a function's declaration index and its sites): its bytes, with each entry's
+/// The site table of `functions` (each a function's declaration index and its sites): its bytes, with each span's
 /// function address 0, and where each address goes (the byte offset, the function's declaration index).
 pub fn site_table(functions: &[(u32, CodeSites)]) -> (Vec<u8>, Vec<(u32, u32)>) {
-    let (mut entries, mut roots): (Vec<(u32, [u32; 4])>, Vec<u32>) = (Vec::new(), Vec::new());
-    for (function, sites) in functions {
-        entries.push((*function, [SPAN, sites.bytes, u32::from(sites.framed), 0]));
-        function_entries(*function, sites, (&mut entries, &mut roots));
+    let (mut spans, mut sites, mut roots) = (Vec::new(), Vec::new(), Vec::new());
+    for (function, code) in functions {
+        function_sites(code, (&mut sites, &mut roots));
+        let framed = if code.framed { FRAMED } else { 0 };
+        spans.push((*function, [code.bytes | framed, sites.len() as u32]));
     }
-    let mut bytes =
-        Vec::with_capacity(HEADER_BYTES + entries.len() * ENTRY_BYTES + roots.len() * 4);
-    bytes.extend_from_slice(&(entries.len() as u64).to_ne_bytes());
-    let mut addresses = Vec::with_capacity(entries.len());
-    for (function, words) in entries {
+    let mut bytes = Vec::with_capacity(HEADER_BYTES + spans.len() * SPAN_BYTES + sites.len() * SITE_BYTES + roots.len() * size_of::<u32>());
+    for count in [spans.len(), sites.len()] {
+        bytes.extend_from_slice(&(count as u32).to_ne_bytes());
+    }
+    let mut addresses = Vec::with_capacity(spans.len());
+    for (function, words) in spans {
         addresses.push((bytes.len() as u32, function));
         bytes.extend_from_slice(&0u64.to_ne_bytes());
-        for word in words {
-            bytes.extend_from_slice(&word.to_ne_bytes());
-        }
+        words.iter().for_each(|word| bytes.extend_from_slice(&word.to_ne_bytes()));
     }
-    for root in roots {
-        bytes.extend_from_slice(&root.to_ne_bytes());
+    for word in sites.into_iter().flatten().chain(roots) {
+        bytes.extend_from_slice(&word.to_ne_bytes());
     }
     (bytes, addresses)
 }
 
-/// The call sites of `function` (`sites`), in order of their return addresses: each a site entry, its roots appended
+/// The call sites of a function (`code`), in order of their return addresses: each a site's words, its roots appended
 /// to `roots`.
-fn function_entries(
-    function: u32,
-    sites: &CodeSites,
-    (entries, roots): (&mut Vec<(u32, [u32; 4])>, &mut Vec<u32>),
-) {
-    let mut rets: Vec<u32> = sites
-        .sites
-        .iter()
-        .map(|site| site.0)
-        .chain(sites.roots.iter().map(|root| root.0))
-        .collect();
+fn function_sites(code: &CodeSites, (sites, roots): (&mut Vec<[u32; 3]>, &mut Vec<u32>)) {
+    let mut rets: Vec<u32> = code.sites.iter().map(|site| site.0).chain(code.roots.iter().map(|root| root.0)).collect();
     rets.sort_unstable();
     rets.dedup();
     for ret in rets {
-        let site = sites.sites.iter().find(|site| site.0 == ret);
-        let (handler, frame) = site.map_or((SPAN, 0), |site| (site.1, site.2));
-        let root = sites.roots.iter().find(|root| root.0 == ret);
+        let site = code.sites.iter().find(|site| site.0 == ret);
+        let (handler, frame) = site.map_or((NO_HANDLER, 0), |site| (site.1, site.2));
+        let root = code.roots.iter().find(|root| root.0 == ret);
         let frame = root.map_or(frame, |root| root.1);
         let bitmap = slot_bitmap(root.map_or(&[][..], |root| &root.2[..]));
-        entries.push((function, [ret, handler, frame, bitmap.len() as u32]));
+        sites.push([ret, handler, frame | (bitmap.len() as u32) << FRAME_BITS]);
         roots.extend(bitmap);
     }
 }
