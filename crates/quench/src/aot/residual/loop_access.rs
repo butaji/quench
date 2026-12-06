@@ -159,7 +159,7 @@ pub(super) fn summarize(
 }
 
 /// Each loop of `code` as `(head, latch)`: a head is a back edge's target, and its latch the last pc that jumps back to it.
-fn loops(code: &[WideInstruction]) -> Vec<(usize, usize)> {
+pub(super) fn loops(code: &[WideInstruction]) -> Vec<(usize, usize)> {
     let mut latch: Vec<Option<usize>> = vec![None; code.len()];
     for (pc, instruction) in code.iter().enumerate() {
         for next in loop_forms::successors(pc, *instruction) {

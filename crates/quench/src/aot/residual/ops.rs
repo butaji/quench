@@ -127,34 +127,39 @@ pub(super) fn number(
     }
 }
 
-/// The Number a `/` of an int32 range by a nonzero constant is, as the interval it lies in (`Val::Real`): division by a
-/// constant is monotone and binary64 rounding is too, so the rounded endpoints bound every quotient. A divisor of
-/// nonzero divisor's sign decides whether `-0` is a quotient (`negative_zero`).
+/// The Number a `/` of an integer range by an integer range of one sign (no 0) is, as the interval it lies in
+/// (`Val::Real`), or by a nonzero constant: for a divisor of one sign, `x / y` is monotone in `x` and, at each end of `x`, in `y`, and binary64
+/// rounding is monotone too, so the rounded quotients of the four corners bound every quotient. A constant divisor is
+/// the range of its one value, and so is a divisor whose kind is one integer (a global the program sets once). `-0`
+/// is the quotient of 0 by a negative divisor, and of no other integer (`negative_zero`).
 fn quotient(
     operation: NumberArithmetic,
-    (left, _): (&Val, &Val),
+    (left, right): (&Val, &Val),
     constants: [Option<f64>; 2],
 ) -> Option<Val> {
     if operation != NumberArithmetic::Divide {
         return None;
     }
     let dividend = range(left, constants[0])?;
-    let divisor = constants[1].filter(|divisor| divisor.is_finite() && *divisor != 0.0)?;
-    let (low, high) = (dividend.min as f64 / divisor, dividend.max as f64 / divisor);
-    // `-0` is the quotient of 0 by a negative divisor, and of no other integer; a positive divisor's endpoints are `+0`.
-    let negative_zero = divisor < 0.0 && dividend.min <= 0 && dividend.max >= 0;
-    let zero = |value: f64| {
-        if value == 0.0 && !negative_zero {
-            0.0
-        } else {
-            value
-        }
+    let (low, high) = match constants[1] {
+        Some(divisor) => (divisor, divisor),
+        None => right.range().map(|divisor| (divisor.min as f64, divisor.max as f64))?,
     };
-    Some(Val::real(
-        super::kinds::total_min(zero(low), zero(high)),
-        super::kinds::total_max(zero(low), zero(high)),
-        negative_zero,
-    ))
+    if !(low.is_finite() && high.is_finite() && (low > 0.0 || high < 0.0)) {
+        return None;
+    }
+    let corners = [
+        dividend.min as f64 / low,
+        dividend.min as f64 / high,
+        dividend.max as f64 / low,
+        dividend.max as f64 / high,
+    ];
+    let negative_zero = high < 0.0 && dividend.min <= 0 && dividend.max >= 0;
+    // A corner's 0 is `+0` unless a negative divisor makes `-0` a quotient (`0 / -y`, the corner then `-0` already).
+    let zero = |value: f64| if value == 0.0 && !negative_zero { 0.0 } else { value };
+    let low = corners.iter().map(|corner| zero(*corner)).fold(f64::INFINITY, super::kinds::total_min);
+    let high = corners.iter().map(|corner| zero(*corner)).fold(f64::NEG_INFINITY, super::kinds::total_max);
+    Some(Val::real(low, high, negative_zero))
 }
 
 /// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic), where `operand`
@@ -457,6 +462,9 @@ pub(super) fn value(
     if let Some(source) = quench_runtime::staged::meaning_facts::to_numeric_source(performed) {
         return match register(state, source)? {
             kind if kind.rank().is_some() => Ok(kind),
+            // A Number-or-`undefined` with no `null` is held as its binary64, `undefined` as NaN: ToNumeric of it is
+            // that Number, the same word.
+            Val::NumberOptional(false) => Ok(Val::Number),
             Val::Unset => Ok(Val::Unset),
             other => Err(format!("ToNumeric of {other:?}")),
         };
@@ -1285,7 +1293,9 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
             (Val::Integer(range), Some(decrement)) => {
                 integer_step(if decrement { range.subtract(one) } else { range.add(one) })
             }
-            (Val::Number | Val::Real(..), Some(_)) => Val::Number,
+            // A Number-or-`undefined` with no `null` steps as its binary64: `undefined`'s NaN steps to NaN, as
+            // ToNumeric(undefined) + 1 is.
+            (Val::Number | Val::Real(..) | Val::NumberOptional(false), Some(_)) => Val::Number,
             (Val::Unset, _) => Val::Unset,
             (other, _) => return Err(format!("an update of {other:?}")),
         },
