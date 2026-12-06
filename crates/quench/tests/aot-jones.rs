@@ -199,6 +199,13 @@ fn overwritten_defaults_print_what_node_prints() {
     residual_prints("overwritten_defaults", "73\n");
 }
 
+/// `Math.max`, `Math.min` and the roundings of integers past int32 are integers, and an update or a Math call of a
+/// Number-or-`undefined` element reads its NaN as the Number.
+#[test]
+fn integer_math_print_what_node_prints() {
+    residual_prints("integer_math", "10031746035 0.5 1.5 1 NaN\n");
+}
+
 /// Compiles `tests/fixtures/residual/{name}.js` as a residual program and checks that it prints `printed`.
 fn residual_prints(name: &str, printed: &str) {
     let directory = directory(name);

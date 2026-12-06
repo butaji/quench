@@ -64,7 +64,7 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     }
     for argument in arguments {
         match argument {
-            Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_) => {}
+            Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_) | Val::NumberOptional(false) => {}
             other => return Err(format!("a Math row of {other:?}")),
         }
     }
@@ -78,30 +78,35 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     Ok(rounded.unwrap_or(Val::Number))
 }
 
-/// The kind `Math.max` (`maximum`) or `Math.min` of int32 `arguments` is: one of them, so an int32 between the
-/// extremes of their bounds. Any other operand keeps the Number (`None`).
+/// The kind `Math.max` (`maximum`) or `Math.min` of integer `arguments` is: one of them, so an integer between the
+/// extremes of their bounds, an int32 where every argument is one. Any other operand keeps the Number (`None`).
 fn extreme(maximum: bool, arguments: &[Val]) -> Option<Val> {
     let ranges = arguments
         .iter()
         .map(|argument| match argument {
-            Val::Int(range) => Some(*range),
+            Val::Int(range) | Val::Integer(range) => Some(*range),
             _ => None,
         })
         .collect::<Option<Vec<IntRange>>>()?;
     let pick = |a: i64, b: i64| if maximum { a.max(b) } else { a.min(b) };
     let first = ranges.first()?;
     let (low, high) = ranges.iter().fold((first.min, first.max), |(low, high), range| (pick(low, range.min), pick(high, range.max)));
-    IntRange::bounds(low, high).map(Val::Int)
+    let range = IntRange::bounds(low, high)?;
+    Some(match arguments.iter().all(|argument| matches!(argument, Val::Int(_))) {
+        true => Val::Int(range),
+        false => Val::Integer(range),
+    })
 }
 
-/// The kind `Math.floor`, `Math.ceil` or `Math.trunc` of `argument` is, where it is an integer: an int32 is its own
-/// (exact), and a Number `Val::Real` in an interval maps to the int32 range its rounded endpoints bound. A `-0` answer
+/// The kind `Math.floor`, `Math.ceil` or `Math.trunc` of `argument` is, where it is an integer: an integer is its own
+/// (exact), and a Number `Val::Real` in an interval maps to the range its rounded endpoints bound, an int32 or an
+/// `Integer` within `IntRange::EXACT`. A `-0` answer
 /// is no int32, so a rounding that could give one (`ceil` and `trunc` of an interval reaching into `(-1, -0]`, `floor`
 /// of an interval holding `-0`) keeps the Number (`None`).
 fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
     let (low, high, negative_zero) = match (operation, argument) {
-        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Int(range)) => {
-            return Some(Val::Int(*range));
+        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Int(_) | Val::Integer(_)) => {
+            return Some(argument.clone());
         }
         (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Real(..)) => {
             finite_interval(argument)?
@@ -124,8 +129,15 @@ fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
         FloatUnary::Ceil => f64::ceil,
         _ => f64::trunc,
     };
-    let range = IntRange::bounds(round(low) as i64, round(high) as i64)?;
-    range.fits_int32().then_some(Val::Int(range))
+    integral(IntRange::bounds(round(low) as i64, round(high) as i64)?)
+}
+
+/// The kind of an integer in `range`: an int32, or an `Integer` within `IntRange::EXACT`; `None` past it.
+fn integral(range: IntRange) -> Option<Val> {
+    match range.fits_int32() {
+        true => Some(Val::Int(range)),
+        false => range.intersect(IntRange::EXACT).filter(|exact| *exact == range).map(Val::Integer),
+    }
 }
 
 /// The bounds and `-0` flag of an interval with no NaN member and finite ends: a NaN rounds to NaN, and an infinite end
