@@ -1193,8 +1193,8 @@ pub(super) fn observe_identity(
     Ok(())
 }
 
-/// The equalities a comparison of pointers keeps: an object's identity, or null.
-pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, String> {
+/// The rank of the equalities a comparison of pointers keeps (an object's identity, or null); `None` for another.
+pub(super) fn pointer_rank(operator: u32, left: &Val, right: &Val) -> Option<u8> {
     let equality = [
         B::StrictEquality,
         B::StrictInequality,
@@ -1219,9 +1219,7 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
         && (absent_set(left) || absent_set(right))
         && maybe_absent(left)
         && maybe_absent(right);
-    (equality && word(left) && word(right) && !blurred)
-        .then_some(super::kinds::RANK_POINTER)
-        .ok_or_else(|| format!("comparison operator {operator} of {left:?} and {right:?}"))
+    (equality && word(left) && word(right) && !blurred).then_some(super::kinds::RANK_POINTER)
 }
 
 /// `state` as the successor of `instruction` sees it, `taken` the branch where a comparison
