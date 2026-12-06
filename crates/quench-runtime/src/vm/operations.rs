@@ -197,7 +197,7 @@ impl NumberBitwise {
 #[cfg(test)]
 /// `OP` on two int32 operands when its Number result is again an int32 (no overflow, no
 /// -0, no `>>>` past 2^31): the raw i32, so a fused second operator reads it without a tag
-/// test. `None` leaves the case to `integer_operator`.
+/// test. `None` leaves the case to the Number row.
 #[inline(always)]
 pub(super) fn int32_operator<const OP: u32>(left: i32, right: i32) -> Option<i32> {
     match numeric_binary_operator(OP)? {
@@ -365,16 +365,6 @@ fn bitwise_value_operator<const OP: u32>(pair: NumericPair) -> Option<Value> {
         NumericPair::Other => return None,
     };
     Some(number_bitwise_result(operation, left, right))
-}
-
-/// Integer operator `OP` (`numeric_integer_result`) when both operands are integers;
-/// `None` otherwise, leaving other Numbers to `number_binary`.
-#[inline(always)]
-pub fn integer_operator<const OP: u32>(left: Value, right: Value) -> Option<Value> {
-    // One operand at a time: each tag test needs a single scratch register, which keeps the
-    // lane's integer handlers free of saved registers.
-    let (left, right) = (left.as_int()?, right.as_int()?);
-    numeric_integer_result(numeric_binary_operator(OP)?, left, right)
 }
 
 #[inline(always)]

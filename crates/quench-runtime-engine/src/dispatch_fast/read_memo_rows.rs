@@ -117,21 +117,6 @@ script_handler! {
 }
 
 script_handler! {
-    /// A returning `Binary` of arithmetic operator `OP` on a register and a register or, where
-    /// `CONSTANT`, a constant, resolved when the view was derived
-    /// (`specialize_register_operands`) as `lane_operator` resolves a non-returning one: two
-    /// integers decide it here with no dispatch on the operator, any other operands take
-    /// `returning_operator_other_in_lane`.
-    pub(super) fn returning_operator_miss<OP: u32, CONSTANT: bool, LEAF: u8>(cx, r, ip, i, view) {
-        let right = if CONSTANT { i.constant() } else { r.get(i.c) };
-        let Some(value) = quench_runtime::vm::operations::integer_operator::<OP>(r.get(i.b), right) else {
-            sibling!(returning_operator_other_in_lane::<OP, CONSTANT, LEAF>, r, ip, Carried::script_in(cx, view))
-        };
-        lane_return_value!(cx, ip, value, LEAF)
-    }
-}
-
-script_handler! {
     /// The miss of a returning constant-right `Binary` of relational operator `OP`
     /// (`relation_operators`), whose Number row declined the pair (`lst === null` of a list):
     /// `comparison_decision` decides it with no guest code and the activation completes in the
@@ -142,23 +127,6 @@ script_handler! {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
         lane_return_value!(cx, ip, if holds { Value::TRUE } else { Value::FALSE }, LEAF)
-    }
-}
-
-script_handler! {
-    /// `returning_operator_miss` of operands other than two integers: other Numbers, then the
-    /// concatenation and BigInt values `returning_binary_value_in_lane` decides; any other takes the
-    /// general path. Out of line, so the integer case keeps few values live.
-    #[inline(never)]
-    pub(super) fn returning_operator_other_in_lane<OP: u32, CONSTANT: bool, LEAF: u8>(cx, r, ip, i, view) {
-        let (left, right) = (r.get(i.b), if CONSTANT { i.constant() } else { r.get(i.c) });
-        let value = quench_runtime::vm::operations::number_value_operator::<OP>(left, right)
-            .or_else(|| (OP == quench_runtime::vm::operations::ADDITION).then(|| concat_value(cx, left, right)).flatten())
-            .or_else(|| bigint_value(cx, OP, left, right));
-        let Some(value) = value else {
-            return exit(ip);
-        };
-        lane_return_value!(cx, ip, value, LEAF)
     }
 }
 
