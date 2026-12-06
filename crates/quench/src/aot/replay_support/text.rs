@@ -24,19 +24,29 @@ pub extern "C" fn quench_text_begin() {
 
 /// Appends `bytes` to the message.
 pub(super) fn text_append(bytes: &[u8]) {
-    // SAFETY: the run's one thread owns the text; a full block is copied to one with room first.
+    // SAFETY: the run's one thread owns the text; a full block is copied to one with room first. The copy comes last,
+    // so the append ends in a jump to `memcpy`.
     unsafe {
-        let (mut at, length, mut capacity) = TEXT;
-        if length + bytes.len() > capacity {
-            capacity = (2 * capacity).max(length + bytes.len());
-            let (grown, _) = super::super::arena::grow_unzeroed(capacity, false);
-            if length > 0 {
-                core::ptr::copy_nonoverlapping(at, grown, length);
-            }
-            at = grown;
-        }
+        let (at, length, capacity) = TEXT;
+        let at = if length + bytes.len() > capacity { grown(length + bytes.len()) } else { at };
+        TEXT.1 = length + bytes.len();
         core::ptr::copy_nonoverlapping(bytes.as_ptr(), at.add(length), bytes.len());
-        TEXT = (at, length + bytes.len(), capacity);
+    }
+}
+
+/// Moves the text to an arena block with room for `needed` bytes: twice its capacity, or `needed` where that is more.
+/// Its block's address.
+#[cold]
+#[inline(never)]
+fn grown(needed: usize) -> *mut u8 {
+    // SAFETY: the run's one thread owns the text, whose `length` bytes lie at `at`.
+    unsafe {
+        let (at, length, capacity) = TEXT;
+        let capacity = (2 * capacity).max(needed);
+        let (grown, _) = super::super::arena::grow_unzeroed(capacity, false);
+        core::ptr::copy_nonoverlapping(at, grown, length);
+        TEXT = (grown, length, capacity);
+        grown
     }
 }
 
