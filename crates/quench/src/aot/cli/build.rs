@@ -1,5 +1,19 @@
 use super::*;
 
+/// The target directory the support build uses: `CARGO_TARGET_DIR` when set, else the target
+/// directory the running binary was built into (`target/<profile>/quench`), so the nested build
+/// reuses that build's artifacts instead of compiling the runtime again into the checkout's default
+/// target. The build lock sits in the same directory.
+pub(super) fn build_target_dir(workspace: &Path) -> std::path::PathBuf {
+    if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
+        return std::path::PathBuf::from(dir);
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.ancestors().nth(2).map(Path::to_path_buf))
+        .unwrap_or_else(|| workspace.join("target"))
+}
+
 /// The cargo command that builds the native execution support in `workspace`: the `quench`
 /// library, with the features the image's support needs.
 pub(super) fn support_build_command(
@@ -23,6 +37,12 @@ pub(super) fn support_build_command(
     if !support.allows_dynamic_source() {
         let features = support_features(graph, support);
         cargo.args(["--no-default-features", "--features", &features]);
+    }
+    cargo.arg("--target-dir").arg(build_target_dir(workspace));
+    // A job cap unless the environment sets one: uncapped, cargo runs a rustc per CPU, and the
+    // quench-runtime-engine codegen alone peaks near 5.5 GB.
+    if std::env::var_os("CARGO_BUILD_JOBS").is_none() {
+        cargo.args(["--jobs", "2"]);
     }
     cargo.args(["--lib", "--message-format=json"]);
     cargo
