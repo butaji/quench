@@ -273,7 +273,7 @@ impl Facts {
     }
 
     /// Makes each environment of `scopes` a shared record.
-    fn box_scopes(&mut self, scopes: &[u32]) {
+    pub(super) fn box_scopes(&mut self, scopes: &[u32]) {
         for scope in scopes {
             if let Some(boxed) = self.boxed.get_mut(*scope as usize) {
                 *boxed = true;
@@ -431,17 +431,11 @@ pub(super) fn capture(
     let Some(frame) = scopes.last() else {
         return Ok(Val::Unset);
     };
-    let value = cx
-        .facts
-        .env
-        .get(*frame as usize)
-        .and_then(|locals| locals.get(usize::from(instruction.capture_slot())))
-        .cloned()
-        .unwrap_or(Val::Unset);
+    let value = captured(cx.facts, *frame, instruction);
     if matches!(value, Val::Method(_) | Val::Top) {
         return Err(format!("a capture of {value:?}"));
     }
-    if !value.whole() && value != Val::Unset {
+    if read_boxes(&value) {
         facts.box_scopes(&scopes);
     }
     // What this activation last read or wrote there, where no call since may have changed it.
@@ -456,6 +450,22 @@ pub(super) fn capture(
         *slot = value.clone();
     }
     Ok(value)
+}
+
+/// What the environment `frame` holds in the slot the capture of `instruction` names, joined over every store to it.
+pub(super) fn captured(facts: &Facts, frame: u32, instruction: WideInstruction) -> Val {
+    facts
+        .env
+        .get(frame as usize)
+        .and_then(|locals| locals.get(usize::from(instruction.capture_slot())))
+        .cloned()
+        .unwrap_or(Val::Unset)
+}
+
+/// Whether a capture read of `value` makes each environment on its way a shared record: it is a value, and not one
+/// the build holds whole.
+pub(super) fn read_boxes(value: &Val) -> bool {
+    !value.whole() && *value != Val::Unset
 }
 
 /// Joins a capture store's value into the slot of the environment `depth` frames out, which every environment

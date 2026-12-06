@@ -1216,7 +1216,7 @@ pub(super) fn analyze(
     let first = with_constant_copies(program, &clones, first);
     // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
     let solved = match super::bodies::Bodies::folded(program, &first) {
-        Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
+        Some(bodies) => super::folded::analysis(program, first, bodies),
         None => first,
     };
     let solved = unfold_rounds(program, solved);
@@ -1298,7 +1298,7 @@ fn reset_uncalled(functions: &mut [Option<FunctionKinds>], entry: u32, called: &
 }
 
 /// The kinds of `program` with its functions' instructions `bodies`.
-fn analyze_bodies(
+pub(super) fn analyze_bodies(
     program: &ResidualProgram,
     bodies: super::bodies::Bodies,
     splits: &mut Vec<super::bodies::Specialized>,

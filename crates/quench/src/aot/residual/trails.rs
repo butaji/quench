@@ -23,6 +23,19 @@ pub(super) struct Le {
     c: i32,
 }
 
+impl LeTable {
+    /// The rows with each register renamed to its `column`; `None` where a row names a register `column` drops. The
+    /// renaming keeps the registers' order, so the rows stay sorted.
+    pub(super) fn renamed(&self, column: &[Option<u16>]) -> Option<Self> {
+        let renamed = |register: u16| *column.get(usize::from(register))?;
+        self.0
+            .iter()
+            .map(|row| Some(Le { x: renamed(row.x)?, y: renamed(row.y)?, c: row.c }))
+            .collect::<Option<Vec<_>>>()
+            .map(Self)
+    }
+}
+
 /// A table of facts a point holds: the lattice its arms join in (`join`), and how a loop's head widens it (`widen`).
 pub(super) trait FactTable: Sized {
     /// The facts both arms hold.
