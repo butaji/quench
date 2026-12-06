@@ -1,7 +1,6 @@
 //! Member dispatch for `http2Stream` and its server and client subclasses: `member` routes
 //! each member to the group that implements it.
 
-use super::Member::*;
 use super::close::{destroy_stream, finish_close, maybe_destroy, submit_rst, user_close};
 use super::construct::{client_construct, initialize, server_construct};
 use super::file::{file_opened, file_stat, respond_with_fd, respond_with_file};
@@ -12,6 +11,7 @@ use super::state::{
 };
 use super::trailers::{finish_send_trailers, send_trailers};
 use super::write::{chunk_pairs, finalize, write};
+use super::Member::*;
 use super::*;
 
 /// The `http2Stream` member `member` of `this`, with its call's `args`.

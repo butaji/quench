@@ -219,7 +219,7 @@ impl Vm {
         atom: Atom,
         site: u16,
     ) -> GlobalRead {
-        let globals = self.core.realm.globals;
+        let globals = self.realm.globals;
         let Some((value, cell)) = self.global_read_cell(code, atom, site) else {
             return GlobalRead::Dynamic;
         };
@@ -232,7 +232,7 @@ impl Vm {
         };
         // A function's identity lets a call through the read skip its callee check.
         let ty = Type::function(value)
-            .filter(|_| self.core.heap.function(value).is_some())
+            .filter(|_| self.heap.function(value).is_some())
             .unwrap_or_else(|| Type::immediate(value));
         match (crate::heap::global_value_fact(table, cell), cell) {
             (Some(fact), _) => GlobalRead::Stable {
@@ -274,11 +274,10 @@ impl Vm {
 
     /// The index of the active realm's global lexical binding `atom`, if it is declared and bound.
     fn global_lexical_index(&self, atom: Atom) -> Option<usize> {
-        self.core
-            .realm
+        self.realm
             .global_lexical_declarations
             .contains(&atom)
-            .then(|| self.core.realm.global_lexical_bindings.get_index_of(&atom))
+            .then(|| self.realm.global_lexical_bindings.get_index_of(&atom))
             .flatten()
     }
 
@@ -294,7 +293,7 @@ impl Vm {
     /// is no (writable) data property, or a store would be seen by code that holds the cell's
     /// value or by an inheritor of the global object (`GlobalSlot`).
     pub fn stable_global_slot(&mut self, atom: Atom, store: bool) -> Option<GlobalSlot> {
-        let globals = self.core.realm.globals;
+        let globals = self.realm.globals;
         if !self.global_name_hintable(atom) {
             return None;
         }
@@ -309,7 +308,7 @@ impl Vm {
             .map(crate::heap::Object::global_values_table)?;
         let cell = GlobalCell::Slot(u32::from(hint.slot));
         note_slot_store(table, cell, store);
-        let inherited = self.core.heap.object(globals)?.was_used_as_prototype();
+        let inherited = self.heap.object(globals)?.was_used_as_prototype();
         let held = crate::heap::global_value_fact(table, cell).is_some();
         if store && (held || inherited || self.method_caches_may_name(atom)) {
             return None;
@@ -317,11 +316,7 @@ impl Vm {
         let (ty, dependency) = self.observed_slot_type(hint.receiver, hint.slot);
         Some(GlobalSlot {
             slot: hint.slot,
-            storage_len: self
-                .shape_state
-                .shapes
-                .get(hint.receiver as usize)?
-                .storage_len(),
+            storage_len: self.shapes.get(hint.receiver as usize)?.storage_len(),
             ty,
             dependency,
             layout: crate::heap::global_layout_fact(table)?,
@@ -333,7 +328,7 @@ impl Vm {
     /// The observed type of the global object's slot `slot` in shape `receiver`, with the code
     /// dependency on it where that type is one code folds under (`None` for any value or none).
     fn observed_slot_type(&self, receiver: u32, slot: u16) -> (Type, Option<SlotDependency>) {
-        let ty = self.core.heap.slot_type(receiver, usize::from(slot));
+        let ty = self.heap.slot_type(receiver, usize::from(slot));
         let dependency = (ty != Type::ANY && ty != Type::NEVER).then_some(SlotDependency {
             shape: receiver,
             slot,
@@ -346,7 +341,7 @@ impl Vm {
     /// retained (a script that declared it finished). A `store` also needs a binding assignable with no code holding its
     /// value: no constant, and a cell that is `Mutable`, which no code folds and whose writes notify nothing.
     pub fn global_lexical_slot(&mut self, atom: Atom, store: bool) -> Option<LexicalSlot> {
-        let globals = self.core.realm.globals;
+        let globals = self.realm.globals;
         let index = self.global_lexical_index(atom)?;
         let table = self
             .heap
@@ -355,17 +350,10 @@ impl Vm {
         let held =
             crate::heap::global_value_fact(table, GlobalCell::Binding(u32::try_from(index).ok()?))
                 .is_some();
-        if store
-            && (held
-                || self
-                    .core
-                    .realm
-                    .immutable_global_lexical_bindings
-                    .contains(&atom))
-        {
+        if store && (held || self.realm.immutable_global_lexical_bindings.contains(&atom)) {
             return None;
         }
-        let (_, word) = self.core.realm.global_lexical_bindings.get_index(index)?;
+        let (_, word) = self.realm.global_lexical_bindings.get_index(index)?;
         Some(LexicalSlot {
             address: std::ptr::from_ref(word).addr(),
             layout: crate::heap::global_layout_fact(table)?,
@@ -380,7 +368,7 @@ impl Vm {
         let index = self.global_lexical_index(atom)?;
         let table = self
             .heap
-            .object_mut(self.core.realm.globals)
+            .object_mut(self.realm.globals)
             .map(crate::heap::Object::global_values_table)?;
         crate::heap::global_value_fact(table, GlobalCell::Binding(u32::try_from(index).ok()?))
     }
@@ -396,10 +384,10 @@ impl Vm {
             .get_full(&atom)
             .filter(|(_, _, held)| !held.is_deleted())
             .map(|(index, _, _)| index);
-        let retained = self.core.realm.global_lexical_bindings.len();
-        if self.core.realm.bind_global_lexical(atom, value) {
+        let retained = self.realm.global_lexical_bindings.len();
+        if self.realm.bind_global_lexical(atom, value) {
             self.note_global_lexical_names();
-        } else if self.core.realm.global_lexical_bindings.len() != retained {
+        } else if self.realm.global_lexical_bindings.len() != retained {
             self.note_global_shadowing();
         }
         if let Some(index) = assigned {
@@ -411,7 +399,7 @@ impl Vm {
     /// of it makes: the binding is in its temporal dead zone from the script's instantiation
     /// (`instantiate_global_declarations`). The write retires the code that holds the binding's value.
     pub(super) fn initialize_global_lexical(&mut self, atom: Atom, value: Value) {
-        match self.core.realm.global_lexical_bindings.get_index_of(&atom) {
+        match self.realm.global_lexical_bindings.get_index_of(&atom) {
             Some(index) => self.assign_global_lexical_at(index, value),
             None => self.bind_global_lexical(atom, value),
         }
@@ -420,7 +408,7 @@ impl Vm {
     /// Assigns `value` to the active realm's initialized global lexical binding at `index`, which
     /// `global_lexical_store_at` has proved is mutable and holds an initialized value of the name.
     pub(super) fn assign_global_lexical_at(&mut self, index: usize, value: Value) {
-        if let Some((_, word)) = self.core.realm.global_lexical_bindings.get_index_mut(index) {
+        if let Some((_, word)) = self.realm.global_lexical_bindings.get_index_mut(index) {
             *word = value;
         }
         self.note_global_lexical_write(index);
@@ -431,7 +419,7 @@ impl Vm {
     /// The write is noted whether or not code read the global scope yet (`Object::note_global_binding_write`).
     fn note_global_lexical_write(&mut self, index: usize) {
         if let Ok(index) = u32::try_from(index)
-            && let Some(globals) = self.core.heap.object_mut(self.core.realm.globals)
+            && let Some(globals) = self.heap.object_mut(self.realm.globals)
         {
             globals.note_global_binding_write(index);
         }
@@ -455,9 +443,8 @@ impl Vm {
 
     /// The table of the values code read from the active realm's global object, if any.
     fn active_global_values(&self) -> Option<u32> {
-        self.core
-            .heap
-            .object(self.core.realm.globals)
+        self.heap
+            .object(self.realm.globals)
             .and_then(crate::heap::Object::global_values)
     }
 
@@ -472,10 +459,9 @@ impl Vm {
             .programs
             .get(id)
             .ok_or_else(|| self.type_error(context, "dynamic program is unavailable".into()))?;
-        let eval_script_context =
-            std::mem::replace(&mut self.program_state.eval_script_context, true);
+        let eval_script_context = std::mem::replace(&mut self.eval_script_context, true);
         let result = self.instantiate_global_declarations(&residual);
-        self.program_state.eval_script_context = eval_script_context;
+        self.eval_script_context = eval_script_context;
         result
     }
 }

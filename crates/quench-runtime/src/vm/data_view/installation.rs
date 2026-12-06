@@ -9,11 +9,11 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_value(Native::DataView);
         self.set_builtin_function_name(constructor, "DataView")?;
-        self.prototypes.data_view_proto = self
+        self.data_view_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.prototypes.object_proto));
-        let prototype = self.prototypes.data_view_proto;
-        self.install_data_view_for_realm(program, self.core.realm.globals, constructor, prototype)?;
+            .alloc_object(Self::empty_object(self.object_proto));
+        let prototype = self.data_view_proto;
+        self.install_data_view_for_realm(program, self.realm.globals, constructor, prototype)?;
         self.seal_initialized_intrinsic(constructor);
         self.seal_initialized_intrinsic(prototype);
         Ok(())
@@ -26,8 +26,7 @@ impl Vm {
         constructor: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::DataView), prototype);
@@ -94,7 +93,7 @@ impl Vm {
         global: Value,
         constructor: Value,
     ) -> Result<(), JsError> {
-        if global == self.core.realm.globals {
+        if global == self.realm.globals {
             return self.global(program, "DataView", constructor);
         }
         let atom = self.intern_atom("DataView");
@@ -116,13 +115,12 @@ impl Vm {
 
     /// The prototype a new DataView takes: the realm's `DataView.prototype` when it has one.
     fn data_view_prototype(&self) -> Value {
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .builtin_prototypes
-            .get(&(self.core.realm.globals, Native::DataView))
+            .get(&(self.realm.globals, Native::DataView))
             .copied()
-            .unwrap_or(self.prototypes.data_view_proto)
+            .unwrap_or(self.data_view_proto)
     }
 
     pub(in crate::vm) fn construct_data_view_native(
@@ -131,12 +129,12 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let buffer = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if !matches!(self.core.heap.get(buffer), Some(Cell::ArrayBuffer { .. })) {
+        if !matches!(self.heap.get(buffer), Some(Cell::ArrayBuffer { .. })) {
             return Err(self.type_error(p, "DataView buffer is invalid".into()));
         }
         let offset = self.data_view_index(p, args.get(1).copied())?;
         self.require_attached_buffer(p, buffer)?;
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get(buffer) else {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(buffer) else {
             unreachable!("validated DataView buffer")
         };
         let buffer_length = bytes.len();
@@ -168,7 +166,7 @@ impl Vm {
         automatic_length: bool,
     ) -> Value {
         let prototype = self.data_view_prototype();
-        self.core.heap.alloc(Cell::DataView {
+        self.heap.alloc(Cell::DataView {
             object: Box::new(crate::heap::BufferViewObject {
                 native: Default::default(),
                 object: Self::empty_object(prototype),

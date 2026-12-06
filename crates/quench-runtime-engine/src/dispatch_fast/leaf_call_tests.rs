@@ -47,7 +47,7 @@ fn leaf_bodies_take_the_leaf_entry_and_others_activate() {
         ("readP", None),
     ] {
         let atom = vm.intern_atom(name);
-        let callee = vm.own_property(vm.core.realm.globals, atom).unwrap();
+        let callee = vm.own_property(vm.realm.globals, atom).unwrap();
         let entry = vm
             .resolve_script_call_target(&program, callee)
             .map(|target| target.entry);

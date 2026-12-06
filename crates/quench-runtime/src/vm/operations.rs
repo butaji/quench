@@ -499,11 +499,11 @@ impl Vm {
         match native {
             Native::String => {
                 let argument = self.string_constructor_argument(args);
-                let text = match self.core.heap.symbol_data(argument) {
+                let text = match self.heap.symbol_data(argument) {
                     Some(symbol) => symbol_descriptive_text(symbol.as_deref()),
                     None => self.coerce_js_string(p, argument)?,
                 };
-                Ok(self.core.heap.alloc_string(text))
+                Ok(self.heap.alloc_string(text))
             }
             _ => self.call_routed_native(p, native, this, args),
         }
@@ -664,7 +664,7 @@ impl Vm {
             let value = self.to_string(p, *argument)?;
             text.push_str(&value);
         }
-        HostContext::new(&mut *self.core.host).invoke(capability, Some(&text));
+        HostContext::new(&mut *self.host).invoke(capability, Some(&text));
         Ok(Value::UNDEFINED)
     }
 }

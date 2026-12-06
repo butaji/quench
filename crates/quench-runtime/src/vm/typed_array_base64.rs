@@ -122,7 +122,7 @@ impl Vm {
         if native == Native::Uint8ArrayToHex {
             self.ensure_array_buffer_attached(p, buffer)?;
             let bytes = self.uint8_base64_bytes(this, length);
-            return Ok(self.core.heap.alloc_string(
+            return Ok(self.heap.alloc_string(
                 bytes
                     .iter()
                     .map(|byte| format!("{byte:02x}"))
@@ -138,7 +138,7 @@ impl Vm {
         if omit_padding {
             encoded.truncate(encoded.trim_end_matches('=').len());
         }
-        Ok(self.core.heap.alloc_string(encoded.into()))
+        Ok(self.heap.alloc_string(encoded.into()))
     }
 
     fn uint8_base64_bytes(&mut self, view: Value, length: usize) -> Vec<u8> {
@@ -156,7 +156,7 @@ impl Vm {
         p: &ResidualProgram,
         receiver: Value,
     ) -> Result<(Value, usize), JsError> {
-        let Some(Cell::TypedArray { buffer, .. }) = self.core.heap.get(receiver).filter(|cell| {
+        let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(receiver).filter(|cell| {
             matches!(cell,
             Cell::TypedArray { object, .. } if object.native.kind() == TypedArrayKind::Uint8)
         }) else {
@@ -176,7 +176,7 @@ impl Vm {
         buffer: Value,
     ) -> Result<(), JsError> {
         if matches!(
-            self.core.heap.get(buffer),
+            self.heap.get(buffer),
             Some(Cell::ArrayBuffer {
                 immutable: true,
                 ..
@@ -200,7 +200,7 @@ impl Vm {
     }
 
     fn base64_input(&mut self, p: &ResidualProgram, value: Value) -> Result<String, JsError> {
-        match self.core.heap.string(value) {
+        match self.heap.string(value) {
             Some(text) => Ok(text.to_string()),
             None => Err(self.type_error(p, "Uint8Array base64/hex input must be a string".into())),
         }
@@ -280,7 +280,7 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<String, JsError> {
-        match self.core.heap.string(value) {
+        match self.heap.string(value) {
             Some(text) => Ok(text.to_string()),
             None => Err(self.type_error(p, "Uint8Array option must be a string".into())),
         }

@@ -1,16 +1,16 @@
 //! `DatabaseSync`: one engine database, opened on demand, and the handles it prepares.
 use super::{
-    Failure, Kind, define_accessors, define_methods, instance, invalid_this, string_argument,
-    tagged, throw, with_state,
+    define_accessors, define_methods, instance, invalid_this, string_argument, tagged, throw,
+    with_state, Failure, Kind,
 };
 use crate::modules::host_members::{captured, constructor, current, function, leading, members};
-use crate::modules::js::{Context, Outcome, arg, get};
+use crate::modules::js::{arg, get, Context, Outcome};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::sync::Arc;
 use std::time::Duration;
 use turso_core::{
-    ConnectOpts, Connection, Database, Dialect, IO, LimboError, MemoryIO, OpenFlags, OpenOptions,
-    PlatformIO,
+    ConnectOpts, Connection, Database, Dialect, LimboError, MemoryIO, OpenFlags, OpenOptions,
+    PlatformIO, IO,
 };
 
 members!(

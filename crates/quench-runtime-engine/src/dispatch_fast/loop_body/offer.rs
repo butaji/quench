@@ -14,7 +14,7 @@ pub(crate) fn offer_body(cx: *mut LaneContext, r: Registers, site: &LoopSite) ->
     let vm = unsafe { vm(cx) };
     if (site.call_boundary_pcs.is_empty() && site.analysis_failure.is_none())
         || site.body_offered.replace(true)
-        || !vm.program_state.programs.js_jit_lane_methods_enabled()
+        || !vm.programs.js_jit_lane_methods_enabled()
         || true
     {
         return false;

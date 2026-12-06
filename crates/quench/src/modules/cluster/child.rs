@@ -1,9 +1,9 @@
 //! The worker side (Node's `internal/cluster/child`): `cluster.worker`, and servers that
 //! listen through the primary — on the listening handle it sends (shared) or on the
 //! connections it hands off (round-robin).
-use super::{Pending, function, number, process, route, send, text, with_state};
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, call_method, get, set};
+use super::{function, number, process, route, send, text, with_state, Pending};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{call_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "child/servers.rs"]

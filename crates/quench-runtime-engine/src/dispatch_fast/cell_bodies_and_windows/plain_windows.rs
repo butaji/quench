@@ -7,9 +7,7 @@ use super::*;
 #[inline(never)]
 fn count_proved_entry_in_lane(vm: &mut Vm, target: &ScriptCallTarget) {
     let (program, function) = (target.program(), target.function);
-    vm.program_state
-        .programs
-        .record_js_jit_lane_entry(program, function);
+    vm.programs.record_js_jit_lane_entry(program, function);
 }
 
 /// `enter_window_of_in_lane` of a proved plain call (`plain_call_activation` past `PLAIN_LINK`):
@@ -35,8 +33,8 @@ pub(in crate::dispatch_fast) fn enter_plain_window(
 ) -> (Registers, Ip) {
     // SAFETY: the running lane's context.
     let program = unsafe { (*cx).program };
-    debug_assert!(depth == vm.lanes.lane_stack.plain.depth.get());
-    debug_assert!(vm.lanes.lane_stack.plain_program_holds(program));
+    debug_assert!(depth == vm.lane_stack.plain.depth.get());
+    debug_assert!(vm.lane_stack.plain_program_holds(program));
     debug_assert!(
         callee_registers.0.addr() & HEAP_WINDOW == 0,
         "a lane stack window"
@@ -45,7 +43,7 @@ pub(in crate::dispatch_fast) fn enter_plain_window(
     enter_plain_context(cx, vm, callee_registers, target, this, checked);
     // A proved call skips the tier entry count (`enter_window_of_in_lane`'s `COUNTED`) unless the
     // tier's diagnostics count entries: then this cold branch does, so they observe the same path.
-    if vm.program_state.programs.js_jit_diagnostics_enabled() {
+    if vm.programs.js_jit_diagnostics_enabled() {
         count_proved_entry_in_lane(vm, target);
     }
     (callee_registers, unsafe { (*target.view).start() })
@@ -66,7 +64,7 @@ fn push_plain_activation(
     argc: u16,
 ) {
     use quench_runtime::staged::protocol::{PlainHeader, push_plain_at};
-    let stack: &mut LaneStack = &mut vm.lanes.lane_stack;
+    let stack: &mut LaneStack = &mut vm.lane_stack;
     // SAFETY: the running lane's context.
     let (caller_base, program) = unsafe { ((*cx).base, (*cx).program) };
     // The record `enter_window_of_in_lane` builds here keeps `argc` (`KeepingRecord::of_kept`

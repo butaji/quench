@@ -7,14 +7,14 @@ mod one_shot;
 pub(crate) use one_shot::{sign_message, sign_one_shot, verify_message, verify_one_shot};
 
 use super::errors::{self, CryptoError};
-use super::keys::{Key, KeyUse, asymmetric_key, key_error};
-use super::{Class, Members, Native, attach, construct_if_called, define_methods, with_variant};
+use super::keys::{asymmetric_key, key_error, Key, KeyUse};
+use super::{attach, construct_if_called, define_methods, with_variant, Class, Members, Native};
 use crate::modules::crypto_asymmetric::{KeyError, OwnedKey};
 use crate::modules::crypto_asymmetric_operations::{
     self as operations, RsaOperation, RsaOptions, SignatureOptions,
 };
 use crate::modules::crypto_digest::Digest;
-use crate::modules::js::{Context, Outcome, arg, get, is_undefined};
+use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
 use openssl::md_ctx::MdCtx;
 use openssl::rsa::Padding;
 use quench_runtime::{RootId, RootedError};

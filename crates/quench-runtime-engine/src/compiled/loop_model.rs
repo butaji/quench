@@ -31,7 +31,6 @@ fn outlay_ns(
         + span * loops.ir_per_bytecode * compile_ns_per_ir * wall_permille / PER_MILLE
 }
 
-
 /// The fewest backward jumps after which `net_ns` is positive, and never fewer than the
 /// warm-up: its call sites have linked and its entry facts are observed.
 fn required_taken(
@@ -248,9 +247,6 @@ mod tests {
         ));
         assert_eq!(repaid_entries(tiers, 10, 1_000_000_000, 0), None);
     }
-
-
-
 
     #[test]
     fn a_longer_body_saves_more_per_iteration_and_compile_cost_grows_with_it_alike() {

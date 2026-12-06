@@ -28,7 +28,7 @@ impl Vm {
         };
         match completion.state() {
             PromiseState::Pending => {
-                let Some(record) = self.core.realm.promise.modules.get_mut(key) else {
+                let Some(record) = self.realm.promise.modules.get_mut(key) else {
                     return Ok(());
                 };
                 let Some(namespace) = record.pending_namespace() else {
@@ -37,8 +37,7 @@ impl Vm {
                 record.begin_async_evaluation(namespace)?;
                 record.track_evaluation_promise(promise);
                 self.watch_module_evaluation(promise);
-                self.core
-                    .realm
+                self.realm
                     .promise
                     .async_module_order
                     .push_back(key.to_owned());
@@ -67,19 +66,12 @@ impl Vm {
             return Ok(());
         }
         let key = module_cache_key(&module.name, "javascript");
-        if self
-            .core
-            .realm
-            .promise
-            .modules
-            .get(&key)
-            .is_some_and(|record| {
-                !matches!(
-                    record.phase(),
-                    ModulePhase::Loading | ModulePhase::Linking | ModulePhase::Deferred
-                )
-            })
-        {
+        if self.realm.promise.modules.get(&key).is_some_and(|record| {
+            !matches!(
+                record.phase(),
+                ModulePhase::Loading | ModulePhase::Linking | ModulePhase::Deferred
+            )
+        }) {
             return Ok(());
         }
         let Some(plan) = self.static_module_plan(module) else {
@@ -111,7 +103,7 @@ impl Vm {
             .get(cache_key)?
             .async_cycle_root()?;
         let root_key = module_cache_key(&cycle_root.text(), "javascript");
-        match self.core.realm.promise.modules.get(&root_key)?.outcome {
+        match self.realm.promise.modules.get(&root_key)?.outcome {
             ModuleOutcome::Errored(reason) => Some(reason),
             ModuleOutcome::Pending(_)
             | ModuleOutcome::Deferred(_)
@@ -137,8 +129,7 @@ impl Vm {
             .clone();
         let start = active.members().iter().position(|member| {
             let key = module_cache_key(&member.text(), "javascript");
-            self.core
-                .realm
+            self.realm
                 .promise
                 .modules
                 .get(&key)
@@ -148,8 +139,7 @@ impl Vm {
         let cycle = active.members()[start..].to_vec();
         let extends_component = cycle.iter().any(|member| {
             let key = module_cache_key(&member.text(), "javascript");
-            self.core
-                .realm
+            self.realm
                 .promise
                 .modules
                 .get(&key)
@@ -168,8 +158,7 @@ impl Vm {
             .iter()
             .filter_map(|member| {
                 let key = module_cache_key(&member.text(), "javascript");
-                self.core
-                    .realm
+                self.realm
                     .promise
                     .modules
                     .get(&key)
@@ -178,7 +167,7 @@ impl Vm {
             })
             .collect::<FxHashSet<_>>();
         let root = root.clone();
-        for record in self.core.realm.promise.modules.values_mut() {
+        for record in self.realm.promise.modules.values_mut() {
             if record
                 .async_cycle_root()
                 .is_some_and(|previous| previous_roots.contains(previous))
@@ -188,7 +177,7 @@ impl Vm {
         }
         for member in cycle {
             let key = module_cache_key(&member.text(), "javascript");
-            if let Some(record) = self.core.realm.promise.modules.get_mut(&key) {
+            if let Some(record) = self.realm.promise.modules.get_mut(&key) {
                 record.set_async_cycle_root(root.clone());
             }
         }
@@ -206,7 +195,7 @@ impl Vm {
                 PromiseState::Rejected,
                 error
                     .thrown_value()
-                    .unwrap_or_else(|| self.core.heap.alloc(Cell::Error(error.to_string()))),
+                    .unwrap_or_else(|| self.heap.alloc(Cell::Error(error.to_string()))),
             ),
         };
         if state == PromiseState::Fulfilled {
@@ -216,7 +205,7 @@ impl Vm {
             return self.begin_async_module_evaluation(p, cache_key, value);
         }
         self.copy_fulfilled_deferred_namespace(p, cache_key, state, value)?;
-        let Some(record) = self.core.realm.promise.modules.get_mut(cache_key) else {
+        let Some(record) = self.realm.promise.modules.get_mut(cache_key) else {
             return Err(self.type_error(p, "module record disappeared during evaluation".into()));
         };
         let waiters = match state {
@@ -232,8 +221,7 @@ impl Vm {
 
     /// Whether the module's evaluation promise is still pending, so it settles asynchronously.
     fn evaluation_promise_pending(&self, cache_key: &str) -> bool {
-        self.core
-            .realm
+        self.realm
             .promise
             .modules
             .get(cache_key)
@@ -251,12 +239,11 @@ impl Vm {
         cache_key: &str,
         value: Value,
     ) -> Result<(), JsError> {
-        let Some(record) = self.core.realm.promise.modules.get_mut(cache_key) else {
+        let Some(record) = self.realm.promise.modules.get_mut(cache_key) else {
             return Err(self.type_error(p, "module record disappeared during evaluation".into()));
         };
         record.begin_async_evaluation(value)?;
-        self.core
-            .realm
+        self.realm
             .promise
             .async_module_order
             .push_back(cache_key.to_owned());
@@ -324,7 +311,7 @@ impl Vm {
         p: &ResidualProgram,
         dependency_key: &str,
     ) -> Result<bool, JsError> {
-        let waiting = self.core.realm.promise.waiting_static_modules.clone();
+        let waiting = self.realm.promise.waiting_static_modules.clone();
         for parent in waiting {
             let Some(plan) = self.static_module_plan(&parent) else {
                 return Err(self.type_error(p, "static module metadata is unavailable".into()));
@@ -349,7 +336,7 @@ impl Vm {
     /// Static evaluation can advance after a Promise reaction. Dynamic loading
     /// waits for the agent checkpoint after the existing microtasks have drained.
     pub(in crate::vm) fn static_module_jobs_pending(&self) -> bool {
-        let promise = &self.core.realm.promise;
+        let promise = &self.realm.promise;
         !promise.waiting_static_modules.is_empty() || promise.async_module_settled
     }
 
@@ -360,7 +347,7 @@ impl Vm {
             record.module_evaluation = true;
             record.state() != PromiseState::Pending
         });
-        self.core.realm.promise.async_module_settled |= settled;
+        self.realm.promise.async_module_settled |= settled;
     }
 
     /// Runs `f` as one batch of dependency evaluations: modules it evaluates leave their
@@ -370,22 +357,21 @@ impl Vm {
         &mut self,
         f: impl FnOnce(&mut Self) -> R,
     ) -> (R, bool) {
-        let outer = std::mem::replace(&mut self.program_state.deferred_dependency_batch, true);
+        let outer = std::mem::replace(&mut self.deferred_dependency_batch, true);
         let result = f(self);
-        self.program_state.deferred_dependency_batch = outer;
+        self.deferred_dependency_batch = outer;
         (result, !outer)
     }
 
     /// Async-evaluating modules whose evaluation promise has settled: the ones module
     /// advancement completes, as (key, promise, namespace).
     fn settled_async_modules(&self) -> impl Iterator<Item = (&String, Value, Value)> + '_ {
-        self.core
-            .realm
+        self.realm
             .promise
             .async_module_order
             .iter()
             .filter_map(|key| {
-                let module = self.core.realm.promise.modules.get(key)?;
+                let module = self.realm.promise.modules.get(key)?;
                 if module.phase() != ModulePhase::EvaluatingAsync {
                     return None;
                 }
@@ -401,12 +387,12 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
     ) -> Result<(), JsError> {
-        if !std::mem::take(&mut self.core.realm.promise.async_module_settled) {
+        if !std::mem::take(&mut self.realm.promise.async_module_settled) {
             return Ok(());
         }
         let completed = self.complete_settled_async_modules(p);
         // A failed completion leaves the rest due.
-        self.core.realm.promise.async_module_settled |= completed.is_err();
+        self.realm.promise.async_module_settled |= completed.is_err();
         completed
     }
 
@@ -432,9 +418,8 @@ impl Vm {
                 )?,
             }
         }
-        self.core.realm.promise.async_module_order.retain(|key| {
-            self.core
-                .realm
+        self.realm.promise.async_module_order.retain(|key| {
+            self.realm
                 .promise
                 .modules
                 .get(key)
@@ -500,8 +485,7 @@ impl Vm {
             .as_ref()
             .filter(|root| **root != module_identity)
             .and_then(|root| {
-                self.core
-                    .realm
+                self.realm
                     .promise
                     .modules
                     .get(&module_cache_key(&root.text(), "javascript"))

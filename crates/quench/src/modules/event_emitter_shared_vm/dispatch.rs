@@ -1,7 +1,7 @@
 //! EventEmitter dispatch: `emit` over the canonical listener store, and the unhandled-error
 //! path of `error` events.
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 
 /// Dispatch from the canonical store.
 pub(crate) fn emit(

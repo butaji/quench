@@ -91,7 +91,7 @@ impl Vm {
         let prototype = if self.is_object_like(prototype) {
             prototype
         } else {
-            self.prototypes.object_proto
+            self.object_proto
         };
         Ok(self.allocate_plain_date_time(prototype, date, time, calendar))
     }
@@ -232,7 +232,7 @@ impl Vm {
         p: &ResidualProgram,
     ) -> Result<Value, JsError> {
         let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.core.realm.globals, temporal_atom)?;
+        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
         let constructor_atom = self.intern_atom("PlainDateTime");
         self.get_property(p, temporal, constructor_atom)
     }
@@ -340,7 +340,7 @@ impl Vm {
             return Err(self.range_error(p, "Invalid instant".into()));
         }
         let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.core.realm.globals, temporal_atom)?;
+        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
         let constructor_atom = self.intern_atom("ZonedDateTime");
         let constructor = self.get_property(p, temporal, constructor_atom)?;
         self.make_temporal_zoned_date_time(

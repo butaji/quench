@@ -18,7 +18,7 @@ mod resolve_path;
 #[path = "url_legacy_shared_vm/scan.rs"]
 mod scan;
 
-use crate::modules::js::{Context, get};
+use crate::modules::js::{get, Context};
 use crate::modules::util_shared_vm::type_of_value as type_of;
 pub(crate) use constructor::{class, construct};
 pub(crate) use entry::{

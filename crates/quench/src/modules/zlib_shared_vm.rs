@@ -5,7 +5,7 @@
 //! output window in `_outBuffer`/`_outOffset`, and the handle's progress (`availInBefore`,
 //! `availOutBefore`, `inOff`, `flushFlag`) on the handle itself.
 
-use crate::modules::js::{Context, Outcome, call_method, closure, get, put};
+use crate::modules::js::{call_method, closure, get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use crate::modules::zlib_constants as constants;
 use quench_runtime::{DescriptorFields, RootId, RootedError};

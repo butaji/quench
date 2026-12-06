@@ -1,14 +1,14 @@
 //! The hot object (`module.hot`, `import.meta.hot`): its methods, its data, and the
 //! registrations its accepting modules leave behind.
 
-use super::graph::{HmrState, with_state};
+use super::graph::{with_state, HmrState};
 use super::object::{
-    ACCEPT_CALLBACKS, DECLINED, DEPENDENCY_ACCEPTS, DISPOSE_CALLBACKS, INVALIDATED,
-    REGISTRATION_CALLBACK, REGISTRATION_DEPENDENCIES, REGISTRATION_EXPECTS_ARRAY, SELF_ACCEPTED,
-    append, release, set, set_bool, throw_type_error,
+    append, release, set, set_bool, throw_type_error, ACCEPT_CALLBACKS, DECLINED,
+    DEPENDENCY_ACCEPTS, DISPOSE_CALLBACKS, INVALIDATED, REGISTRATION_CALLBACK,
+    REGISTRATION_DEPENDENCIES, REGISTRATION_EXPECTS_ARRAY, SELF_ACCEPTED,
 };
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, is_undefined, node_host};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{is_undefined, node_host, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The hot object's methods and the host operations behind them.

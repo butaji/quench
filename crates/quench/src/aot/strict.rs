@@ -2,7 +2,7 @@
 //! only what the evaluation left. A program that reads no dynamic input leaves its effects
 //! alone, which an image of a few kilobytes replays with no engine linked.
 use super::prefix::Residual;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{fs, path::Path, process::Command};
 
 /// The compile worker option that evaluates an entry at build time.
@@ -101,12 +101,10 @@ fn entry_input(entry: &Path) -> (crate::shared_run::SharedInput, Vec<String>) {
 
 /// Writes the worker's `report` to `journal`, with the questions it left unasked.
 fn write_journal(mut report: Value, journal: &Path) -> Result<(), String> {
-    report["unasked"] = json!(
-        super::prefix::unasked()
-            .iter()
-            .map(super::prefix::Question::key)
-            .collect::<Vec<_>>()
-    );
+    report["unasked"] = json!(super::prefix::unasked()
+        .iter()
+        .map(super::prefix::Question::key)
+        .collect::<Vec<_>>());
     fs::write(journal, report.to_string())
         .map_err(|error| format!("{}: {error}", journal.display()))
 }

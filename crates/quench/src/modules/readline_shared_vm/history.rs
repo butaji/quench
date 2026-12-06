@@ -1,8 +1,8 @@
 //! The input history: recording a line and stepping through earlier lines.
 
 use super::slot::Slot;
-use super::{NO_HISTORY_ENTRY, call_slot, text, units_of};
-use crate::modules::js::{Context, Outcome, call_method, get, get_slot, put};
+use super::{call_slot, text, units_of, NO_HISTORY_ENTRY};
+use crate::modules::js::{call_method, get, get_slot, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{emit, number, put_number, truthy_member};
 use quench_runtime::{RootId, RootedError};
 

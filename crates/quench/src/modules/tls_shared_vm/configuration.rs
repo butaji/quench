@@ -1,5 +1,5 @@
 //! Configuration values are read once; public native-method hooks retain their effects.
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::cell::RefCell;
 #[path = "configuration/material.rs"]

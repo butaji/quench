@@ -1,7 +1,7 @@
 //! Shared-VM entry execution used by the development CLI and inventory worker.
 
-use crate::host::NodeHost;
 use crate::host::shared_vm::typescript_files::TypeScriptFile;
+use crate::host::NodeHost;
 use quench_runtime::{ExecutionRequest, MemoryPolicy, Runtime, SourceKind};
 use std::{
     path::{Path, PathBuf},

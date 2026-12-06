@@ -7,13 +7,8 @@ pub(crate) fn create(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let missing = c.undefined();
-    let [
-        mode_arg,
-        bits_arg,
-        algorithm_arg,
-        usages_arg,
-        extractable_arg,
-    ]: [RootId; 5] = arguments(args, missing);
+    let [mode_arg, bits_arg, algorithm_arg, usages_arg, extractable_arg]: [RootId; 5] =
+        arguments(args, missing);
     let mode = uint(c, mode_arg)?;
     if mode > WEBCRYPTO {
         return Err(fail(c, "Invalid crypto job mode"));

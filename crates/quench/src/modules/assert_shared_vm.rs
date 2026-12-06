@@ -5,7 +5,7 @@
 //! `AssertionError` whose generated message follows Node's: a short `actual !== expected`
 //! line or a line diff of the values inspected one entry per line, the falsy call's own
 //! source for `ok`, and the throws/rejects/match families' explanations.
-use crate::modules::js::{Context, node_state};
+use crate::modules::js::{node_state, Context};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 #[path = "assert_shared_vm/comparison.rs"]

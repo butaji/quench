@@ -20,7 +20,7 @@ pub(super) unsafe fn environment_of(
     }
     let storage = super::super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
-    let frame = &vm.call_stack.frames[unsafe { (*cx).frame() }];
+    let frame = &vm.frames[unsafe { (*cx).frame() }];
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
     if function.selective_capture_slots.is_some()
         || aliases_arguments(function)
@@ -54,7 +54,7 @@ pub(super) unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Val
     }
     let storage = super::super::frame_storage_in_lane(cx)?;
     let vm = unsafe { vm(cx) };
-    let frame = &vm.call_stack.frames[unsafe { (*cx).frame() }];
+    let frame = &vm.frames[unsafe { (*cx).frame() }];
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
     if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
         return None;
@@ -84,10 +84,10 @@ pub(super) unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value
         return false;
     }
     let vm = unsafe { vm(cx) };
-    if vm.call_stack.with_scope_entered {
+    if vm.with_scope_entered {
         return false;
     }
-    let frame = &vm.call_stack.frames[unsafe { (*cx).frame() }];
+    let frame = &vm.frames[unsafe { (*cx).frame() }];
     // Only an activation that owns its environment keeps its slots there: an uncaptured frame's
     // `env` is its closure's, whose slot of the same index is another function's binding.
     if !frame.captured || frame.function == quench_runtime::vm::ROOT_FUNCTION_ID {
@@ -291,5 +291,5 @@ pub(super) unsafe fn global_name_store(
     value: Value,
 ) -> bool {
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
-    vm.hinted_own_field_store_hit(hint, vm.core.realm.globals, atom, value)
+    vm.hinted_own_field_store_hit(hint, vm.realm.globals, atom, value)
 }

@@ -7,7 +7,7 @@ mod process;
 use options::Options;
 use process::{digest, effects, observation, observe, read_json, success};
 use quench_node_test::case_process::CaseObservation;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     collections::BTreeSet,
     fs,

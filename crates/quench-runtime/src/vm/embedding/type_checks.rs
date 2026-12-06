@@ -24,6 +24,6 @@ impl Vm {
 
     pub(crate) fn embedding_is_symbol(&self, root: RootId) -> Result<bool, JsError> {
         let value = self.embedding_value(root)?;
-        Ok(self.core.heap.is_symbol(value))
+        Ok(self.heap.is_symbol(value))
     }
 }

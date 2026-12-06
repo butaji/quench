@@ -27,7 +27,7 @@ fn test_vm() -> Vm {
     let mut vm = Vm::new(TestHost::default());
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_jit_diagnostics();
     vm
 }
 
@@ -45,7 +45,7 @@ fn function_named(program: &quench_runtime::bytecode::ResidualProgram, name: &st
 }
 
 fn sum_and_objects(vm: &mut Vm) -> (Value, Value, Value) {
-    let globals = vm.core.realm.globals;
+    let globals = vm.realm.globals;
     let mut get = |name: &str| {
         let atom = vm.intern_atom(name);
         vm.own_property(globals, atom).expect(name)
@@ -56,9 +56,7 @@ fn sum_and_objects(vm: &mut Vm) -> (Value, Value, Value) {
 fn depart(vm: &mut Vm, anchor: Value, shape: u32, round: i32) -> u32 {
     let atom = vm.intern_atom(&format!("extra-{round}"));
     let next = vm.transition_shape(shape, atom);
-    vm.core
-        .heap
-        .property_add(anchor, Value::integer(round), next);
+    vm.heap.property_add(anchor, Value::integer(round), next);
     next
 }
 
@@ -127,7 +125,7 @@ fn printed_run(
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(policy);
     vm.set_execution_mode(mode);
-    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_jit_diagnostics();
     vm.execute(program).unwrap();
     let printed = output.borrow().clone();
     (printed, vm)
@@ -215,7 +213,7 @@ fn repatch_leaves_in_mode(changes: i32) -> Vec<(u64, u64)> {
     (0..4).for_each(|_| {
         call(&mut vm);
     });
-    let mut shape = vm.core.heap.object(anchor).unwrap().exact_shape();
+    let mut shape = vm.heap.object(anchor).unwrap().exact_shape();
     let mut last = call(&mut vm);
     assert!(
         last.1 > 0,

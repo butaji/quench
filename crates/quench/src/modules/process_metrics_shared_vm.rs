@@ -1,6 +1,6 @@
 //! Genuine Unix process facts: the `process_methods` binding, and the public methods
 //! Node's `wrapProcessMethods` (lib/internal/process/per_thread.js) makes over it.
-use crate::modules::js::{Context, define, functions, get};
+use crate::modules::js::{define, functions, get, Context};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "process_metrics_shared_vm/cpu_usage.rs"]

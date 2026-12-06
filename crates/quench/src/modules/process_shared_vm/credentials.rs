@@ -1,7 +1,7 @@
 //! Process credentials: user and group ids, by id or by name, and the OS errors their calls raise.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded, throw_with_code};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, throw_with_code, Plain};
 
 pub(crate) fn getuid(
     context: &mut NativeContext<'_>,

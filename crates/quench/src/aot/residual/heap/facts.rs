@@ -2,8 +2,8 @@
 //! elements and growth, and each closure's own fields, joined over every store the analysis sees.
 use super::super::kinds::Val;
 use super::super::ops;
-use super::FIELD_BYTES;
 use super::keys::InternedKeys;
+use super::FIELD_BYTES;
 use quench_runtime::bitset::BitSet;
 
 /// What the analysis knows of the heap, joined over a round's stores.

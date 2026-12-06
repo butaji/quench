@@ -48,8 +48,7 @@ impl Vm {
         match outcome {
             AsciiOutcome::Unchanged => Some(receiver),
             AsciiOutcome::Slice(range) => {
-                self.core
-                    .heap
+                self.heap
                     .alloc_ascii_derived([receiver], range.len(), move |out, [text]| {
                         out.copy_from_slice(&text[range])
                     })
@@ -69,8 +68,7 @@ impl Vm {
                 at_end,
             } => self.alloc_padded_ascii(receiver, length, fill, at_end),
             AsciiOutcome::Repeated { length } => {
-                self.core
-                    .heap
+                self.heap
                     .alloc_ascii_derived([receiver], length, |out, [text]| {
                         string_text::repeat_into(out, text)
                     })
@@ -93,11 +91,12 @@ impl Vm {
                 .alloc_ascii_derived([receiver], length, move |out, [text]| {
                     string_text::pad_into(out, text, string_text::PAD_FILL, at_end)
                 }),
-            Some(fill) => self.core.heap.alloc_ascii_derived(
-                [receiver, fill],
-                length,
-                move |out, [text, fill]| string_text::pad_into(out, text, fill, at_end),
-            ),
+            Some(fill) => {
+                self.heap
+                    .alloc_ascii_derived([receiver, fill], length, move |out, [text, fill]| {
+                        string_text::pad_into(out, text, fill, at_end)
+                    })
+            }
         }
     }
 
@@ -108,7 +107,7 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Option<AsciiOutcome> {
-        let text = self.core.heap.flat_text(receiver)?;
+        let text = self.heap.flat_text(receiver)?;
         let Units::Ascii(bytes) = text.units() else {
             return None;
         };
@@ -141,7 +140,7 @@ impl Vm {
         // An empty filler never pads; a filler that is not flat ASCII is the general path's.
         let fill_len = match fill {
             None => string_text::PAD_FILL.len(),
-            Some(value) => self.core.heap.existing_ascii_len(value)?,
+            Some(value) => self.heap.existing_ascii_len(value)?,
         };
         if fill_len == 0 {
             return Some(AsciiOutcome::Unchanged);

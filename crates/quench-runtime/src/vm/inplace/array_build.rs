@@ -16,8 +16,8 @@ impl Vm {
     /// undefined or int32, clamped as `fill` clamps them; the receiver is returned.
     pub fn plain_array_fill(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
         let length = self.dense_array_length(receiver)?;
-        let object = self.core.heap.array(receiver)?;
-        if object.proto() != self.prototypes.array_proto || object.is_frozen() {
+        let object = self.heap.array(receiver)?;
+        if object.proto() != self.array_proto || object.is_frozen() {
             return None;
         }
         let mut operands = args.iter().copied();
@@ -56,12 +56,12 @@ impl Vm {
     /// and the general native continues from the first index the prefix did not cover.
     pub fn plain_array_join(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
         let separator = match args.first().copied() {
-            Some(value) if !value.is_undefined() => owned_flat_ascii(&self.core.heap, value)?,
+            Some(value) if !value.is_undefined() => owned_flat_ascii(&self.heap, value)?,
             _ => JsString::short_ascii(DEFAULT_JOIN_SEPARATOR),
         };
         let length = self.array_search_elements(receiver)?.len();
         let (text, stop) = self.plain_join_prefix(receiver, length, &separator);
-        (stop == length).then(|| self.core.heap.alloc_string(text))
+        (stop == length).then(|| self.heap.alloc_string(text))
     }
 
     /// The join text of the elements of `array` below `length`, with `separator` between them, for
@@ -173,10 +173,10 @@ impl Vm {
     /// Applies `f` to the bytes of the flat ASCII string `value`, read in place (a rope is flattened
     /// as the general join reads it); `None` for a wide string or a value that is not a string.
     fn with_join_text<R>(&self, value: Value, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
-        let existing = self.core.heap.flat_text(value);
+        let existing = self.heap.flat_text(value);
         let units = match &existing {
             Some(text) => text.units(),
-            None => self.core.heap.string(value)?.flat().view(),
+            None => self.heap.string(value)?.flat().view(),
         };
         match units {
             Units::Ascii(bytes) => Some(f(bytes)),

@@ -124,13 +124,13 @@ impl Vm {
         temporal: Value,
     ) -> Result<(), JsError> {
         for (name, native, from, compare, getters, methods, is_month_day) in CALENDAR_PROJECTIONS {
-            let constructor = self.native_with_realm(native, temporal, self.core.realm.globals);
+            let constructor = self.native_with_realm(native, temporal, self.realm.globals);
             self.set_builtin_function_name(constructor, name)?;
             let prototype = self.object();
             if is_month_day {
-                self.prototypes.temporal_plain_month_day_proto = prototype;
+                self.temporal_plain_month_day_proto = prototype;
             } else {
-                self.prototypes.temporal_plain_year_month_proto = prototype;
+                self.temporal_plain_year_month_proto = prototype;
             }
             self.link_constructor(constructor, prototype)?;
             self.set_builtin_named(p, constructor, "from", from)?;
@@ -172,11 +172,7 @@ impl Vm {
     }
 
     fn set_projection_tag(&mut self, prototype: Value, name: &str) -> Result<(), JsError> {
-        let Some(symbol) = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-        else {
+        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) else {
             return Ok(());
         };
         let tag = self.allocate_string(format!("Temporal.{name}").into());

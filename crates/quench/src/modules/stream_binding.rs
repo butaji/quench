@@ -2,7 +2,7 @@
 use super::native_async_wrap::{Provider, Resource, View};
 use super::net_shared_vm as net;
 use crate::host::NodeHost;
-use crate::modules::js::{Context, get, node_state, set};
+use crate::modules::js::{get, node_state, set, Context};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
 use std::{
     cell::Cell,
@@ -14,7 +14,7 @@ mod requests;
 
 pub(crate) use requests::{activate_request, retire_unqueued_request};
 use requests::{active_parent, request_lease, retain_request};
-pub(crate) use requests::{connect_wrap, connect4, connect6, shutdown, shutdown_wrap};
+pub(crate) use requests::{connect4, connect6, connect_wrap, shutdown, shutdown_wrap};
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -427,7 +427,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         let Self {
             readers,
             requests,

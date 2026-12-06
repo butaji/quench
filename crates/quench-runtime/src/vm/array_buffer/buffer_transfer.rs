@@ -9,7 +9,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let buffer = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let (shared, detached, wasm_view) = match self.core.heap.get(buffer) {
+        let (shared, detached, wasm_view) = match self.heap.get(buffer) {
             Some(Cell::ArrayBuffer {
                 shared,
                 bytes,
@@ -43,7 +43,7 @@ impl Vm {
 
     pub(in crate::vm) fn array_buffer_detached(&self, buffer: Value) -> bool {
         matches!(
-            self.core.heap.get(buffer),
+            self.heap.get(buffer),
             Some(Cell::ArrayBuffer { detached: true, .. })
         )
     }
@@ -88,7 +88,7 @@ impl Vm {
         this: Value,
         shared: bool,
     ) -> Result<usize, JsError> {
-        match self.core.heap.get(this) {
+        match self.heap.get(this) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 shared: receiver_shared,
@@ -135,7 +135,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Option<Value>, JsError> {
-        let constructor_atom = self.atom_state.runtime_atoms.constructor;
+        let constructor_atom = self.runtime_atoms.constructor;
         let constructor = self.get_property(p, this, constructor_atom)?;
         if constructor.is_undefined() {
             return Ok(None);
@@ -161,7 +161,7 @@ impl Vm {
         count: usize,
     ) -> Result<(), JsError> {
         let (result_bytes, result_shared, result_detached, result_immutable) =
-            match self.core.heap.get(result) {
+            match self.heap.get(result) {
                 Some(Cell::ArrayBuffer {
                     bytes,
                     shared,
@@ -190,7 +190,7 @@ impl Vm {
 
     /// A copy of the source buffer's current bytes, or a TypeError once it is detached.
     fn slice_source_bytes(&mut self, p: &ResidualProgram, this: Value) -> Result<Vec<u8>, JsError> {
-        match self.core.heap.get(this) {
+        match self.heap.get(this) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 detached: false,
@@ -205,7 +205,7 @@ impl Vm {
         if copy_count != 0
             && let Some(Cell::ArrayBuffer {
                 bytes: destination, ..
-            }) = self.core.heap.get_mut(result)
+            }) = self.heap.get_mut(result)
         {
             destination.make_mut()[..copy_count]
                 .copy_from_slice(&source[start..start + copy_count]);
@@ -225,7 +225,7 @@ impl Vm {
             return Err(self.type_error(p, "ArrayBuffer transfer requires an ArrayBuffer".into()));
         }
         let length = self.transfer_length(p, args, bytes.len())?;
-        let (detached, immutable, bytes) = match self.core.heap.get(this) {
+        let (detached, immutable, bytes) = match self.heap.get(this) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 detached,
@@ -312,7 +312,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<(crate::heap::BufferBytes, bool, usize, bool), JsError> {
-        match self.core.heap.get(this) {
+        match self.heap.get(this) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 shared,
@@ -339,7 +339,7 @@ impl Vm {
         } else {
             length
         };
-        self.core.heap.alloc(Cell::ArrayBuffer {
+        self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(
                 self.array_buffer_intrinsic_prototype(false),
             )),
@@ -356,13 +356,13 @@ impl Vm {
     pub(in crate::vm) fn detach_array_buffer(&mut self, buffer: Value) {
         if let Some(Cell::ArrayBuffer {
             bytes, detached, ..
-        }) = self.core.heap.get_mut(buffer)
+        }) = self.heap.get_mut(buffer)
         {
             let before = std::mem::take(bytes).capacity();
             *detached = true;
             // The views over the bytes are detached with them: code holding one retires.
             crate::heap::live_view_changed();
-            self.core.heap.adjust_external_bytes(before, 0);
+            self.heap.adjust_external_bytes(before, 0);
         }
     }
 
@@ -383,7 +383,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<usize, JsError> {
-        match self.core.heap.get(this) {
+        match self.heap.get(this) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 shared: false,
@@ -406,7 +406,7 @@ impl Vm {
         start: usize,
         end: usize,
     ) -> Result<Value, JsError> {
-        let (source_bytes, detached) = match self.core.heap.get(this) {
+        let (source_bytes, detached) = match self.heap.get(this) {
             Some(Cell::ArrayBuffer {
                 bytes, detached, ..
             }) => (bytes.to_vec(), *detached),
@@ -421,7 +421,7 @@ impl Vm {
         let count = end - start;
         let mut bytes = self.array_buffer_zeroed_bytes(p, count)?;
         bytes.copy_from_slice(&source_bytes[start..end]);
-        Ok(self.core.heap.alloc(Cell::ArrayBuffer {
+        Ok(self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(
                 self.array_buffer_intrinsic_prototype(false),
             )),

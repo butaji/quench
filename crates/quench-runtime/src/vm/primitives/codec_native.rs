@@ -71,7 +71,7 @@ impl Vm {
                 let encoded =
                     string_extra::encode_uri(&value, native == Native::EncodeUriComponent)
                         .map_err(|message| self.uri_error(p, message.into()))?;
-                Ok(self.core.heap.alloc_string(encoded.into()))
+                Ok(self.heap.alloc_string(encoded.into()))
             }
             Native::DecodeUri | Native::DecodeUriComponent => {
                 let value =
@@ -79,7 +79,7 @@ impl Vm {
                 let decoded =
                     string_extra::decode_uri(&value, native == Native::DecodeUriComponent)
                         .map_err(|message| self.uri_error(p, message.into()))?;
-                Ok(self.core.heap.alloc_string(decoded))
+                Ok(self.heap.alloc_string(decoded))
             }
             _ => unreachable!("non-primitive native routed to primitive library"),
         }
@@ -98,7 +98,7 @@ impl Vm {
         } else {
             string_extra::unescape(&value)
         };
-        Ok(self.core.heap.alloc_string(result))
+        Ok(self.heap.alloc_string(result))
     }
 
     /// `String.fromCharCode` of the arguments' code units.
@@ -143,7 +143,7 @@ impl Vm {
     fn parse_int_native(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         // A string argument is read in place; any other is converted by ToString first.
-        let text = if self.core.heap.is_string(value) {
+        let text = if self.heap.is_string(value) {
             None
         } else {
             Some(self.to_string(p, value)?)
@@ -155,7 +155,7 @@ impl Vm {
         if let Some(int) = self.decimal_parse_int(value, text.as_deref(), radix) {
             return Ok(Value::integer(int));
         }
-        Ok(Value::number(match (&text, self.core.heap.string(value)) {
+        Ok(Value::number(match (&text, self.heap.string(value)) {
             (None, Some(string)) => {
                 string.read_units(|units| string_extra::parse_integer_units(units, radix))
             }
@@ -171,7 +171,7 @@ impl Vm {
         }
         // Radix 10 (or absent): the shared int32 form of the text (`staged::parse_int`), which the
         // b-jit's row answers too.
-        match (text, self.core.heap.string(value)) {
+        match (text, self.heap.string(value)) {
             (None, Some(string)) => string.read_units(|units| {
                 let span = crate::staged::spans::concrete_span(units);
                 crate::staged::parse_int::decimal_int32_at(

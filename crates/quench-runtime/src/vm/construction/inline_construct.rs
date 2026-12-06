@@ -50,7 +50,7 @@ impl Vm {
         frame: usize,
         parent: Value,
     ) -> Option<SuperConstruction> {
-        let new_target_atom = self.atom_state.runtime_atoms.new_target;
+        let new_target_atom = self.runtime_atoms.new_target;
         let new_target = self
             .dynamic_binding(self.frame_caller(frame), new_target_atom)
             .filter(|value| !value.is_undefined() && self.is_constructable(*value))?;
@@ -67,7 +67,7 @@ impl Vm {
         let target =
             self.in_loop_constructor(p, frame, parent, super::super::ConstructKind::Base)?;
         let object = self.inline_construct_template_by(new_target, parent)?;
-        let this = self.core.heap.alloc_object(object);
+        let this = self.heap.alloc_object(object);
         Some(SuperConstruction {
             target,
             new_target,
@@ -82,7 +82,7 @@ impl Vm {
     /// `None` leaves the construction to `construct_super_value`, which reads them in full and
     /// rejects a non-array as the general step does.
     pub fn dense_super_arguments(&self, array: Value) -> Option<ApplyValues> {
-        self.core.heap.array(array)?;
+        self.heap.array(array)?;
         self.dense_apply_arguments(array)
     }
 
@@ -97,13 +97,13 @@ impl Vm {
         callee: Value,
         kind: super::super::ConstructKind,
     ) -> Option<(ProgramId, u32, Value)> {
-        let caller = &self.call_stack.frames[frame];
-        if frame + 1 != self.call_stack.frames.len()
+        let caller = &self.frames[frame];
+        if frame + 1 != self.frames.len()
             || caller.function == super::super::ROOT_FUNCTION_ID
             || p.kind == crate::bytecode::ProgramKind::Wasm
-            || self.lanes.construct_target.is_some()
-            || self.program_state.direct_eval
-            || self.program_state.parameter_eval
+            || self.construct_target.is_some()
+            || self.direct_eval
+            || self.parameter_eval
             || p.function_get(caller.function as usize)?.dispatch != DispatchClass::General
         {
             return None;

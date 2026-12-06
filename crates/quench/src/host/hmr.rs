@@ -20,9 +20,9 @@ mod object;
 #[path = "hmr/watch.rs"]
 mod watch;
 
-pub(crate) use accept::{AcceptPlan, ModuleSystem, accept_plan, rejected};
+pub(crate) use accept::{accept_plan, rejected, AcceptPlan, ModuleSystem};
 pub(crate) use apply::{apply_operation, invoke_accept_callbacks, poll};
-pub(crate) use graph::{HmrState, with_state};
+pub(crate) use graph::{with_state, HmrState};
 pub(crate) use hot::{
     create_hot, dispose, hot_accept, hot_decline, hot_dispose, hot_invalidate,
     initialize_import_meta, set_active, set_data,
@@ -41,7 +41,7 @@ pub(crate) fn requested(exec_argv: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::watch::{POLL_INTERVAL, STABLE_INTERVAL, Update};
+    use super::watch::{Update, POLL_INTERVAL, STABLE_INTERVAL};
     use super::*;
     use std::path::PathBuf;
     use std::time::Instant;

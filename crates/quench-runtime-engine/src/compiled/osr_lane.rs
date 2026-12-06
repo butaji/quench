@@ -156,7 +156,7 @@ pub(crate) unsafe fn bind_frame(
         // specialized, the fact its rows were planned under (`start_osr_region`'s `stores`).
         // A rebound dispatch's base refresh set it from the same program.
         if !rebound {
-            dispatch.stores_specialized = usize::from(vm.core.specialized && residual.specialized);
+            dispatch.stores_specialized = usize::from(vm.specialized && residual.specialized);
         }
     }
     bind_program_caches(dispatch, vm, program, rebound);
@@ -251,7 +251,7 @@ fn finish_run(
     // A leave with native frames on the lane stack is read in the innermost of them.
     RegionRun {
         exit,
-        nested: vm.lanes.lane_stack.native_depth() != 0,
+        nested: vm.lane_stack.native_depth() != 0,
     }
 }
 

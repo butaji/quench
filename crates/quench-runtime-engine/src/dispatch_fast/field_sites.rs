@@ -314,10 +314,9 @@ pub(crate) fn general_field_read(
 /// `length` step (an array's or a string's own `length`) or a single step stays with
 /// `get_field_nested_miss`.
 pub(super) fn nested_row_site(vm: &Vm, code: &ResidualProgram, i: &LaneInstruction) -> bool {
-    code.field_sites.get(i.imm() as usize).is_some_and(|site| {
-        site.second
-            .is_some_and(|(atom, _)| atom != vm.atom_state.length_atom)
-    })
+    code.field_sites
+        .get(i.imm() as usize)
+        .is_some_and(|site| site.second.is_some_and(|(atom, _)| atom != vm.length_atom))
 }
 
 /// Whether site `site` is a field read of a Math call's callee (`MATH_CALL_SITE`, `MATH_CALL2_SITE`,

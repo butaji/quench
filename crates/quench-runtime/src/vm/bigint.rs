@@ -9,12 +9,7 @@ const BIGINT_MAX_RADIX: f64 = 36.0;
 impl Vm {
     pub(super) fn install_bigint(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         let constructor = self.native_value(Native::BigInt);
-        self.install_bigint_for_realm(
-            p,
-            self.core.realm.globals,
-            self.prototypes.object_proto,
-            constructor,
-        )
+        self.install_bigint_for_realm(p, self.realm.globals, self.object_proto, constructor)
     }
 
     pub(super) fn install_bigint_for_realm(
@@ -25,12 +20,8 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         self.set_builtin_function_name(constructor, "BigInt")?;
-        let prototype = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
-        self.core
-            .realm
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::BigInt), prototype);
@@ -88,7 +79,7 @@ impl Vm {
         global: Value,
         constructor: Value,
     ) -> Result<(), JsError> {
-        if global == self.core.realm.globals {
+        if global == self.realm.globals {
             self.global(p, "BigInt", constructor)
         } else {
             let atom = self.intern_atom("BigInt");
@@ -143,11 +134,11 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        if matches!(self.core.heap.get(this), Some(Cell::BigInt(_))) {
+        if matches!(self.heap.get(this), Some(Cell::BigInt(_))) {
             return Ok(this);
         }
         let value = self.boxed_primitive_value(this).unwrap_or(Value::UNDEFINED);
-        if matches!(self.core.heap.get(value), Some(Cell::BigInt(_))) {
+        if matches!(self.heap.get(value), Some(Cell::BigInt(_))) {
             Ok(value)
         } else {
             Err(self.type_error(
@@ -174,7 +165,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let bigint = self.bigint_value_of(p, this)?;
-        let Some(Cell::BigInt(value)) = self.core.heap.get(bigint).cloned() else {
+        let Some(Cell::BigInt(value)) = self.heap.get(bigint).cloned() else {
             return Err(self.type_error(p, "invalid BigInt receiver".into()));
         };
         let radix = args
@@ -208,7 +199,7 @@ impl Vm {
         let width = self.bigint_width(p, args.first().copied())?;
         let operand = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         // A BigInt operand is wrapped from its own cell; any other value converts first.
-        let wrapped = match self.core.heap.get(operand) {
+        let wrapped = match self.heap.get(operand) {
             Some(Cell::BigInt(value)) => {
                 crate::staged::bigint_small::wrap_bits(value, width, signed)
             }
@@ -222,7 +213,7 @@ impl Vm {
             }
         };
         match wrapped {
-            Ok(wrapped) => Ok(self.core.heap.alloc_bigint(wrapped)),
+            Ok(wrapped) => Ok(self.heap.alloc_bigint(wrapped)),
             Err(_) => Err(self.range_error(p, "Maximum BigInt size exceeded".into())),
         }
     }
@@ -240,25 +231,21 @@ impl Vm {
             .as_number()
             .filter(|width| (0.0..MAX_SAFE_INTEGER).contains(width) && width.fract() == 0.0)?
             as usize;
-        let Some(Cell::BigInt(value)) = self.core.heap.get(value) else {
+        let Some(Cell::BigInt(value)) = self.heap.get(value) else {
             return None;
         };
         let wrapped = crate::staged::bigint_small::wrap_bits(value, width, signed).ok()?;
-        Some(self.core.heap.alloc_bigint(wrapped))
+        Some(self.heap.alloc_bigint(wrapped))
     }
 
     /// `BigInt(n)` of a Number `n` that is a safe integer: its one digit, made in place. `None`
     /// for any other argument, which the native's general call answers.
     pub fn bigint_of_safe_integer(&mut self, value: Value) -> Option<Value> {
         let integer = crate::vm::operations::safe_integer(value.as_number()?)?;
-        Some(
-            self.core
-                .heap
-                .alloc_bigint(crate::bigint::JsBigInt::from_digits(
-                    integer < 0,
-                    &[integer.unsigned_abs()],
-                )),
-        )
+        Some(self.heap.alloc_bigint(crate::bigint::JsBigInt::from_digits(
+            integer < 0,
+            &[integer.unsigned_abs()],
+        )))
     }
 
     fn bigint_width(

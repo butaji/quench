@@ -2,12 +2,12 @@
 //! entries, each value a string or a File; and its `multipart/form-data` and
 //! `application/x-www-form-urlencoded` forms.
 
-use super::{Slot, iterator_class, private_slot, required, type_error, usv_string};
+use super::{iterator_class, private_slot, required, type_error, usv_string, Slot};
 use crate::modules::blob_shared_vm;
 use crate::modules::host_members::{current, members};
-use crate::modules::js::{Context, Outcome, arg, get, is_undefined, put};
+use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{
-    ClassMember, custom_inspect, install, num, put_num, record,
+    custom_inspect, install, num, put_num, record, ClassMember,
 };
 use quench_runtime::{RootId, RootedError};
 

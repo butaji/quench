@@ -300,7 +300,7 @@ impl Drop for MappedFile {
 
 #[cfg(test)]
 mod tests {
-    use super::{KEPT_BUILDS, remove_other_builds};
+    use super::{remove_other_builds, KEPT_BUILDS};
 
     /// Makes `KEPT_BUILDS + 2` builds under `root`, oldest first, and a legacy entry at its top.
     fn make_builds(root: &std::path::Path) -> Vec<std::path::PathBuf> {

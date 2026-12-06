@@ -1,6 +1,5 @@
 use super::*;
 
-
 #[test]
 fn the_tier_table_is_consistent() {
     let lane = &TierRows::PROCESS.table().lane_body;

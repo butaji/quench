@@ -259,14 +259,14 @@ fn publish_table_and_replacement(
     let replacement_wrapper = vm.wasm_js_function(replacement, Some(2)).unwrap();
     vm.set_named(
         module.residual(),
-        vm.core.realm.globals,
+        vm.realm.globals,
         "__jitIndirectTable",
         table,
     )
     .unwrap();
     vm.set_named(
         module.residual(),
-        vm.core.realm.globals,
+        vm.realm.globals,
         "__jitIndirectReplacement",
         replacement_wrapper,
     )
@@ -282,26 +282,26 @@ fn compiled_wasm_indirect_target_roots_across_reentrant_table_mutation_and_gc() 
     let instance = instantiate_with_reentrant_import(&mut vm, &module, i32_result_signature());
     let (table, replacement) = publish_table_and_replacement(&mut vm, &module, &instance);
 
-    let roots_before = vm.core.heap.root_count_for_test();
-    let collections_before = vm.core.heap.collection_epoch();
+    let roots_before = vm.heap.root_count_for_test();
+    let collections_before = vm.heap.collection_epoch();
     assert_eq!(
         vm.invoke_wasm(&instance, 3, &[]).unwrap(),
         Some(quench_runtime::WasmValue::I32(42)),
         "the active native callee must finish after the callback replaces its table entry"
     );
-    assert_eq!(vm.core.heap.collection_epoch(), collections_before + 1);
+    assert_eq!(vm.heap.collection_epoch(), collections_before + 1);
     assert_eq!(vm.wasm_table_get(table, 0).unwrap(), replacement);
-    assert_eq!(vm.core.heap.root_count_for_test(), roots_before);
+    assert_eq!(vm.heap.root_count_for_test(), roots_before);
 
     assert_eq!(
         vm.invoke_wasm(&instance, 3, &[]).unwrap(),
         Some(quench_runtime::WasmValue::I32(9))
     );
-    assert_eq!(vm.core.heap.root_count_for_test(), roots_before);
+    assert_eq!(vm.heap.root_count_for_test(), roots_before);
     assert_eq!(
         vm.invoke_wasm(&instance, 3, &[]).unwrap(),
         Some(quench_runtime::WasmValue::I32(9)),
         "the warmed direct cache must target the replacement"
     );
-    assert_eq!(vm.core.heap.root_count_for_test(), roots_before);
+    assert_eq!(vm.heap.root_count_for_test(), roots_before);
 }

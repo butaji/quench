@@ -1,6 +1,6 @@
 //! Matched declared-variant process measurements. Timing and sampled tree
 //! memory are separate experiments; neither rewrites guest/harness inputs.
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     env, fs,
     path::{Path, PathBuf},

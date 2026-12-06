@@ -100,7 +100,7 @@ impl Vm {
                     }
                     Ok(
                         vm.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-                            Self::empty_object(vm.array_prototype_for_realm(vm.core.realm.globals)),
+                            Self::empty_object(vm.array_prototype_for_realm(vm.realm.globals)),
                             parts,
                         )),
                     )

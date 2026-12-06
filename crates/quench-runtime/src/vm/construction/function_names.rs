@@ -5,8 +5,7 @@ use super::*;
 impl Vm {
     pub(in crate::vm) fn string_constructor_argument(&mut self, args: &[Value]) -> Value {
         args.first().copied().unwrap_or_else(|| {
-            self.core
-                .heap
+            self.heap
                 .alloc_string(super::super::wtf16::JsString::from_str(""))
         })
     }
@@ -18,7 +17,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let argument = self.string_constructor_argument(args);
         let text = self.coerce_js_string(p, argument)?;
-        Ok(self.core.heap.alloc_string(text))
+        Ok(self.heap.alloc_string(text))
     }
 
     /// SetFunctionName of `function` to the program atom `name` at cache `site`: the staged naming
@@ -44,7 +43,7 @@ impl Vm {
             .inferred_function_name_slot(function)
             .map(|slot| (slot, self.atom_string(name)));
         if let (Some((slot, value)), Some(before)) = (value, before) {
-            self.core.heap.property_set(function, slot, value);
+            self.heap.property_set(function, slot, value);
             self.capture_function_name_for_atom(function, name);
             self.record_function_name_edge(site, function, name, (before, slot));
         }
@@ -54,17 +53,15 @@ impl Vm {
     /// The word of the empty string every anonymous closure starts with as its name
     /// (`closure_in_realm`), `DELETED` before any exists, which no name slot holds.
     pub fn empty_string_word(&self) -> Value {
-        self.core
-            .heap
-            .atom_string(self.atom_state.runtime_atoms.empty, true)
+        self.heap
+            .atom_string(self.runtime_atoms.empty, true)
             .unwrap_or(Value::DELETED)
     }
 
     /// The string value spelling `atom`, shared for program atoms and the anonymous name.
     /// Other dynamic atoms grow with guest input, so their strings stay collectable.
     pub fn atom_string(&mut self, atom: Atom) -> Value {
-        let keep = (atom as usize) < self.atom_state.atom_text.len()
-            || atom == self.atom_state.runtime_atoms.empty;
+        let keep = (atom as usize) < self.atom_text.len() || atom == self.runtime_atoms.empty;
         self.atom_string_kept(atom, keep)
     }
 
@@ -73,29 +70,27 @@ impl Vm {
     /// dynamic atom only where its kind bounds how many there can be, as a function's name
     /// is. Any other atom's string lives as long as something else holds it.
     pub(super) fn atom_string_kept(&mut self, atom: Atom, keep: bool) -> Value {
-        if let Some(value) = self.core.heap.atom_string(atom, keep) {
+        if let Some(value) = self.heap.atom_string(atom, keep) {
             return value;
         }
-        let value = self.core.heap.alloc_string(self.atom_value(atom));
-        self.core.heap.register_string_atom(value, atom, keep);
+        let value = self.heap.alloc_string(self.atom_value(atom));
+        self.heap.register_string_atom(value, atom, keep);
         value
     }
 
     pub fn set_function_name_key(&mut self, function: Value, key: Value, prefix: u32) {
         // A string key is its own name: strings are immutable, so the closure shares the key's
         // record instead of copying its text into a new one for every closure made with it.
-        if prefix == crate::bytecode::FUNCTION_NAME_PREFIX_NONE
-            && self.core.heap.string(key).is_some()
-        {
+        if prefix == crate::bytecode::FUNCTION_NAME_PREFIX_NONE && self.heap.string(key).is_some() {
             if let Some(slot) = self.inferred_function_name_slot(function) {
-                self.core.heap.property_set(function, slot, key);
+                self.heap.property_set(function, slot, key);
                 self.capture_function_name(function, key);
             }
             return;
         }
-        let name = match self.core.heap.get(key) {
-            _ if let Some(value) = self.core.heap.string(key) => value.to_string(),
-            _ if let Some(description) = self.core.heap.symbol_data(key) => description
+        let name = match self.heap.get(key) {
+            _ if let Some(value) = self.heap.string(key) => value.to_string(),
+            _ if let Some(description) = self.heap.symbol_data(key) => description
                 .as_ref()
                 .map_or_else(String::new, |description| format!("[{}]", description)),
             _ => return,
@@ -112,8 +107,8 @@ impl Vm {
         let Some(slot) = self.inferred_function_name_slot(function) else {
             return;
         };
-        let value = self.core.heap.alloc_string(text.into());
-        self.core.heap.property_set(function, slot, value);
+        let value = self.heap.alloc_string(text.into());
+        self.heap.property_set(function, slot, value);
         self.capture_function_name(function, value);
     }
 
@@ -121,10 +116,10 @@ impl Vm {
     /// function definition starts with, which SetFunctionName replaces; `None` for anything
     /// else, which keeps its name.
     pub(super) fn inferred_function_name_slot(&self, function: Value) -> Option<usize> {
-        if !self.core.heap.is_function_value(function) {
+        if !self.heap.is_function_value(function) {
             return None;
         }
-        let name_atom = self.atom_state.runtime_atoms.name;
+        let name_atom = self.runtime_atoms.name;
         let current = self
             .own_property(function, name_atom)
             .unwrap_or(Value::UNDEFINED);

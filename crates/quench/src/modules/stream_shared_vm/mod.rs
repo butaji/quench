@@ -36,7 +36,7 @@ pub(crate) use ticks::Tick;
 
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
-use crate::modules::js::{Context, Outcome, call_method, get, is_undefined, node_state, put};
+use crate::modules::js::{call_method, get, is_undefined, node_state, put, Context, Outcome};
 
 /// The module's constructors.
 #[derive(Clone, Copy, PartialEq, Eq)]

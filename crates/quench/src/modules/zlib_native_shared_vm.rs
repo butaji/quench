@@ -13,7 +13,7 @@ use super::zlib_constants::Mode;
 use super::zlib_native_codec::{Codec as Engine, Failure};
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::js::{define, get, node_state, Context};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::Receiver;
 const CACHE: &str = "\0binding:zlib/native";

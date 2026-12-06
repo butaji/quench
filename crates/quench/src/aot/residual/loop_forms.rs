@@ -5,7 +5,9 @@
 //! iteration, so its head value after `n` iterations is its entry value plus `stride * n`.
 use super::kinds::Context;
 use super::trails;
-use quench_runtime::bytecode::{ControlFlowLayout, WideInstruction, for_each_instruction_successor};
+use quench_runtime::bytecode::{
+    for_each_instruction_successor, ControlFlowLayout, WideInstruction,
+};
 
 /// A register's value at a point: register `head`'s value at the head of the iteration, plus `delta`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +146,8 @@ fn strides(
         }
         let after = transfer(cx, pc, code[pc], before);
         for (register, form) in after.iter().enumerate() {
-            let own = form.and_then(|form| (usize::from(form.head) == register).then_some(form.delta));
+            let own =
+                form.and_then(|form| (usize::from(form.head) == register).then_some(form.delta));
             found[register] = Some(match found[register] {
                 Some(previous) if previous != own => None,
                 _ => own,
@@ -155,7 +158,12 @@ fn strides(
 }
 
 /// The forms after `instruction` at `pc`, given the forms `before` it.
-pub(super) fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction, before: &Forms) -> Forms {
+pub(super) fn transfer(
+    cx: &Context<'_>,
+    pc: usize,
+    instruction: WideInstruction,
+    before: &Forms,
+) -> Forms {
     if instruction.op().control_flow_layout() == ControlFlowLayout::Call {
         return vec![None; before.len()];
     }
@@ -166,7 +174,11 @@ pub(super) fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction
         }
         if let Some(step) = trails::self_step(cx, pc, instruction, register) {
             if let Some(slot) = after.get_mut(register) {
-                *slot = before.get(register).copied().flatten().map(|form| form.shifted(step));
+                *slot = before
+                    .get(register)
+                    .copied()
+                    .flatten()
+                    .map(|form| form.shifted(step));
             }
         }
     }

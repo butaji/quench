@@ -9,7 +9,7 @@ impl Vm {
         native: crate::NativeJsProgram,
     ) -> Result<(), JsError> {
         let key = module_cache_key(&native.residual().source_name, "javascript");
-        if self.core.realm.promise.modules.contains_key(&key) {
+        if self.realm.promise.modules.contains_key(&key) {
             return Err(JsError::validation(
                 "duplicate native module identity".into(),
             ));
@@ -17,7 +17,7 @@ impl Vm {
         let program = self.store_native_module_program(native)?;
         let mut record = ModuleRecord::loading_static();
         record.program = Some(program);
-        self.core.realm.promise.modules.insert(key, record);
+        self.realm.promise.modules.insert(key, record);
         Ok(())
     }
 
@@ -32,15 +32,14 @@ impl Vm {
         {
             return Value::UNDEFINED;
         }
-        self.core.heap.alloc_string("ModuleSource".into())
+        self.heap.alloc_string("ModuleSource".into())
     }
 
     /// The name of the running code's Script or Module, the referrer of its
     /// `import()` calls.
     pub(in crate::vm) fn active_script_or_module(&self, p: &ResidualProgram) -> std::rc::Rc<str> {
-        self.program_state
-            .programs
-            .script_or_module(self.program_state.active_program)
+        self.programs
+            .script_or_module(self.active_program)
             .unwrap_or_else(|| std::rc::Rc::from(p.source_name.as_str()))
     }
 
@@ -49,7 +48,7 @@ impl Vm {
         p: &ResidualProgram,
         module: &ModuleSource,
     ) -> Result<Value, JsError> {
-        if !self.core.host.has_module_source(module) {
+        if !self.host.has_module_source(module) {
             return self.syntax_error_result(
                 p,
                 &format!(
@@ -59,20 +58,16 @@ impl Vm {
             );
         }
         let identity = crate::module_identity::normalize(std::path::Path::new(&module.name));
-        if let Some(value) = self.core.realm.promise.module_sources.get(&identity) {
+        if let Some(value) = self.realm.promise.module_sources.get(&identity) {
             return Ok(*value);
         }
         let prototype_atom = self.prototype_atom();
         let constructor = self.native_value(Native::AbstractModuleSource);
         let prototype = self
             .own_property(constructor, prototype_atom)
-            .unwrap_or(self.prototypes.object_proto);
-        let value = self.core.heap.alloc_object(Self::empty_object(prototype));
-        self.core
-            .realm
-            .promise
-            .module_sources
-            .insert(identity, value);
+            .unwrap_or(self.object_proto);
+        let value = self.heap.alloc_object(Self::empty_object(prototype));
+        self.realm.promise.module_sources.insert(identity, value);
         Ok(value)
     }
 
@@ -81,8 +76,8 @@ impl Vm {
         let bytes = module.bytes().to_vec();
         let length = bytes.len();
         let kind = crate::heap::TypedArrayKind::Uint8;
-        let buffer = self.core.heap.alloc(Cell::ArrayBuffer {
-            object: Box::new(Self::empty_object(self.prototypes.array_buffer_proto)),
+        let buffer = self.heap.alloc(Cell::ArrayBuffer {
+            object: Box::new(Self::empty_object(self.array_buffer_proto)),
             bytes: bytes.into(),
             shared: false,
             detached: false,
@@ -90,7 +85,7 @@ impl Vm {
             resizable: false,
             immutable: true,
         });
-        let value = self.core.heap.alloc(Cell::TypedArray {
+        let value = self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),
                 object: Self::empty_object(self.typed_array_proto(kind)),
@@ -118,17 +113,11 @@ impl Vm {
                 self.module_namespace_default(value)
             }
             "text" => {
-                let source = self
-                    .core
-                    .heap
-                    .alloc_string(JsString::from_str(&module.source));
+                let source = self.heap.alloc_string(JsString::from_str(&module.source));
                 self.module_namespace_default(source)
             }
             "json" => {
-                let source = self
-                    .core
-                    .heap
-                    .alloc_string(JsString::from_str(&module.source));
+                let source = self.heap.alloc_string(JsString::from_str(&module.source));
                 let value = self.json_parse(p, &[source])?;
                 self.module_namespace_default(value)
             }
@@ -171,8 +160,7 @@ impl Vm {
             module_type,
             crate::bytecode::ModuleRequestPhase::Evaluation,
         )?;
-        self.core
-            .realm
+        self.realm
             .promise
             .modules
             .insert(key, ModuleRecord::materialized(namespace));
@@ -186,7 +174,7 @@ impl Vm {
         error: JsError,
     ) -> Result<(), JsError> {
         // A source rejected before its record exists (an early error) has nothing to retry.
-        let Some(record) = self.core.realm.promise.modules.get_mut(cache_key) else {
+        let Some(record) = self.realm.promise.modules.get_mut(cache_key) else {
             return Err(error);
         };
         let waiters = record
@@ -214,7 +202,7 @@ impl Vm {
         program: ProgramId,
         locals: Vec<(String, String)>,
     ) -> Option<Vec<(String, StaticModuleValue)>> {
-        let residual = self.program_state.programs.get(program)?;
+        let residual = self.programs.get(program)?;
         let slots = local_slots(residual.functions.first()?);
         locals
             .into_iter()
@@ -231,9 +219,7 @@ impl Vm {
                         value: self
                             .programs
                             .module_environment(program)
-                            .and_then(|environment| {
-                                self.core.heap.environment_slot(environment, slot)
-                            })
+                            .and_then(|environment| self.heap.environment_slot(environment, slot))
                             .filter(|value| !value.is_deleted())
                             .unwrap_or(Value::UNDEFINED),
                     },

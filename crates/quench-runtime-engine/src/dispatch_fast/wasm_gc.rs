@@ -19,10 +19,7 @@ fn signatures_in_lane(cx: *mut LaneContext) -> Option<*const quench_runtime::was
                 return Some(std::rc::Rc::as_ptr(pool));
             }
         }
-        let pool = vm(cx)
-            .program_state
-            .programs
-            .wasm_signatures_shared(program)?;
+        let pool = vm(cx).programs.wasm_signatures_shared(program)?;
         let pointer = std::rc::Rc::as_ptr(&pool);
         (*cx).wasm_table.signatures = (program, Some(pool));
         Some(pointer)

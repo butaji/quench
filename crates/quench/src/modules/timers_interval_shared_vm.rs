@@ -6,7 +6,7 @@
 //! waiting `next()` or is counted; counted ticks are yielded before an abort is observed. An
 //! abort clears the interval and rejects the waiting `next()` with an `AbortError`; `return`
 //! and `throw` finish the generator.
-use crate::modules::js::{Context, get, is_undefined, put};
+use crate::modules::js::{get, is_undefined, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The generator's lifecycle: not yet run, waiting for ticks, or finished.

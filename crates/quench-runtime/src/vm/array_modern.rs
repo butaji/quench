@@ -67,18 +67,15 @@ impl Vm {
         &self,
         this: Value,
     ) -> Result<impl Iterator<Item = Value> + '_, JsError> {
-        let Some(elements) = self.core.heap.array_elements(this) else {
+        let Some(elements) = self.heap.array_elements(this) else {
             return Err(JsError("modern array method receiver is not array".into()));
         };
-        let length = self.core.heap.sparse_length(this).unwrap_or(elements.len());
+        let length = self.heap.sparse_length(this).unwrap_or(elements.len());
         Ok((0..length).map(move |index| self.array_value_at(this, index)))
     }
 
     pub fn new_array(&mut self, values: Vec<Value>) -> Value {
-        self.new_array_with_prototype(
-            values,
-            self.array_prototype_for_realm(self.core.realm.globals),
-        )
+        self.new_array_with_prototype(values, self.array_prototype_for_realm(self.realm.globals))
     }
 
     /// `store_fresh_array_element` of a map's result (`fresh_array_iteration`), which
@@ -89,7 +86,7 @@ impl Vm {
     /// `store_fresh_array_element`, which ends the same.
     #[inline(always)]
     pub(super) fn store_fresh_map_element(&mut self, array: Value, index: usize, value: Value) {
-        if let Some(object) = self.core.heap.record_array_store_mut_unlogged(array, value)
+        if let Some(object) = self.heap.record_array_store_mut_unlogged(array, value)
             && let Some(elements) = object.elements_mut().unique_mut()
             && index < elements.len()
         {
@@ -104,7 +101,7 @@ impl Vm {
         values: Vec<Value>,
         prototype: Value,
     ) -> Value {
-        self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
             Self::empty_object(prototype),
             values,
         ))
@@ -167,7 +164,7 @@ impl Vm {
             result.append(&self.coerce_js_string(p, element)?);
         }
         let output = self.string_build_result(p, result.finish())?;
-        Ok(self.core.heap.alloc_string(output))
+        Ok(self.heap.alloc_string(output))
     }
 
     pub(super) fn array_create(
@@ -178,12 +175,12 @@ impl Vm {
         if length > MAX_ARRAY_LENGTH {
             return Err(self.range_error(p, "invalid array length".into()));
         }
-        let prototype = self.array_prototype_for_realm(self.core.realm.globals);
-        let array = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        let array = self.heap.alloc_array(crate::heap::ArrayObject::new(
             Self::empty_object(prototype),
             Vec::new(),
         ));
-        self.core.heap.sparse_set_length(array, length);
+        self.heap.sparse_set_length(array, length);
         Ok(array)
     }
 
@@ -211,7 +208,7 @@ impl Vm {
     /// property, so the definition always succeeds and is the element store itself. Other
     /// receivers take the full DefineOwnProperty path.
     fn create_plain_array_element(&mut self, target: Value, index: usize, value: Value) -> bool {
-        let Some(object) = self.core.heap.array(target) else {
+        let Some(object) = self.heap.array(target) else {
             return false;
         };
         // An array's `length` keeps non-default attributes only as a recorded descriptor.
@@ -223,7 +220,7 @@ impl Vm {
             && (!length_descriptor
                 || self
                     .descriptors
-                    .get(&(target, PropertyKey::string(self.atom_state.length_atom)))
+                    .get(&(target, PropertyKey::string(self.length_atom)))
                     .is_none_or(|length| length.writable));
         plain && self.set_array_element(target, index, value)
     }
@@ -234,11 +231,11 @@ impl Vm {
         iterator: Value,
         mut error: JsError,
     ) -> JsError {
-        let thrown = error.thrown_value().map(|value| self.core.heap.root(value));
+        let thrown = error.thrown_value().map(|value| self.heap.root(value));
         let _ = self.iterator_close(p, iterator);
         if let Some(root) = thrown {
-            error.replace_thrown_value(self.core.heap.root_value(root).unwrap());
-            self.core.heap.release_root(root);
+            error.replace_thrown_value(self.heap.root_value(root).unwrap());
+            self.heap.release_root(root);
         }
         error
     }
@@ -276,10 +273,10 @@ impl Vm {
         if !mutate && length > MAX_ARRAY_LENGTH {
             return Err(self.range_error(p, "invalid array length".into()));
         }
-        let roots = self.call_stack.active_call_roots.len();
+        let roots = self.active_call_roots.len();
         let (mut values, undefined_count) = match self.dense_sort_values(object, length) {
             Some((values, undefined_count)) => {
-                self.call_stack.active_call_roots.extend_from_slice(&values);
+                self.active_call_roots.extend_from_slice(&values);
                 (values, undefined_count)
             }
             None => self.read_sort_values(p, object, length, mutate)?,
@@ -296,7 +293,7 @@ impl Vm {
         };
         let outcome = sorted
             .and_then(|()| self.store_sorted(p, object, &values, undefined_count, length, mutate));
-        self.call_stack.active_call_roots.truncate(roots);
+        self.active_call_roots.truncate(roots);
         outcome
     }
 
@@ -319,7 +316,7 @@ impl Vm {
         let sorted_count = values.len();
         // Each Set of a dense array's present element writes an own writable data element.
         if sorted_count == length && self.can_copy_back(object, length) {
-            let Some(array) = self.core.heap.array_mut(object) else {
+            let Some(array) = self.heap.array_mut(object) else {
                 unreachable!("matched an array above");
             };
             super::index::mutable_array_elements(array.elements_mut()).copy_from(0, values);

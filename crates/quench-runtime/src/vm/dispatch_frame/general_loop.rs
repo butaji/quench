@@ -122,7 +122,7 @@ impl Vm {
         Option<crate::vm::engine_types::JsNativeStep>,
     ) {
         let entry = ExecutingProgram {
-            id: self.call_stack.frames[frame].program,
+            id: self.frames[frame].program,
             retained: None,
         };
         match resume {
@@ -146,7 +146,7 @@ impl Vm {
         if p.kind != crate::bytecode::ProgramKind::Wasm {
             return Ok(None);
         }
-        let function = p.function(self.call_stack.frames[frame].function as usize);
+        let function = p.function(self.frames[frame].function as usize);
         let frame_storage_bytes = (usize::from(function.locals) + usize::from(function.registers))
             .saturating_mul(std::mem::size_of::<Value>());
         crate::stack::GuestCallGuard::enter_with_storage(frame_storage_bytes)
@@ -167,11 +167,7 @@ impl Vm {
         !STOPS
             && stop_pc.is_none()
             && (Self::FRAME_ENTRY_LANE_RUNS
-                || self
-                    .program_state
-                    .programs
-                    .ahead_images(program, entry_program)
-                    .is_some())
+                || self.programs.ahead_images(program, entry_program).is_some())
     }
 
     /// The state a general loop starts in at `frame`'s PC, executing `executing`.
@@ -189,7 +185,7 @@ impl Vm {
         let cursor = self.general_cursor(
             executing.id,
             executing.residual(entry_program),
-            self.call_stack.frames[frame].function,
+            self.frames[frame].function,
             fast_lane,
         );
         GeneralLoop {
@@ -198,9 +194,9 @@ impl Vm {
             executing,
             residual,
             frame,
-            pc: self.call_stack.frames[frame].pc,
+            pc: self.frames[frame].pc,
             cursor,
-            published_pc: &mut self.call_stack.frames[frame].pc,
+            published_pc: &mut self.frames[frame].pc,
             returned_in_lane: None,
             resumes_lane_exit: false,
             after_lane_exit: false,
@@ -219,9 +215,9 @@ impl Vm {
         initial_error: Option<JsError>,
         raised: Option<Option<JsError>>,
     ) -> Result<(), JsError> {
-        self.call_stack.active_registers = self.call_stack.frames[s.frame].registers.as_mut_ptr();
+        self.active_registers = self.frames[s.frame].registers.as_mut_ptr();
         if let Some(error) = initial_error {
-            let function = self.call_stack.frames[s.frame].function as usize;
+            let function = self.frames[s.frame].function as usize;
             s.pc = self.exception_handler_target(
                 s.entry_program,
                 s.frame,
@@ -250,8 +246,8 @@ impl Vm {
         // Check the stable entry state. A native tail-call result may already
         // have replaced this frame; its old cursor still identifies the call
         // until the TailCall transition adopts the replacement.
-        debug_assert_eq!(s.cursor.program, self.call_stack.frames[s.frame].program);
-        debug_assert_eq!(s.cursor.function, self.call_stack.frames[s.frame].function);
+        debug_assert_eq!(s.cursor.program, self.frames[s.frame].program);
+        debug_assert_eq!(s.cursor.function, self.frames[s.frame].function);
         if let Err(error) = self.check_execution_interrupt() {
             return self.interrupted_general_loop(s, error);
         }
@@ -329,16 +325,16 @@ impl Vm {
             &mut s.executing,
             s.allow_inline_calls,
         );
-        s.returned_in_lane = self.lanes.lane_completion.take_returned();
+        s.returned_in_lane = self.lane_completion.take_returned();
         crate::clock::note_lane_run();
-        s.after_lane_exit = self.core.heap.should_collect();
+        s.after_lane_exit = self.heap.should_collect();
         // The lane may leave in a frame of another program, its activations' calls
         // having set the loop's executing program aside as the loop's pushes do.
         s.adopt_executing();
         self.follow_lane_exit(s);
         // A call the lane made in place failed: it throws at its instruction, as the
         // general path's call would have.
-        if let Some(error) = self.lanes.lane_completion.take_raised() {
+        if let Some(error) = self.lane_completion.take_raised() {
             self.raise_at_record(s, error)?;
             return Ok(Flow::Next);
         }
@@ -368,13 +364,12 @@ impl Vm {
     /// whose PC slot and register file the loop uses from here.
     #[inline]
     fn follow_lane_exit(&mut self, s: &mut GeneralLoop<'_>) {
-        if self.call_stack.frames[s.frame].function != s.cursor.function
-            || s.executing.id != s.cursor.program
+        if self.frames[s.frame].function != s.cursor.function || s.executing.id != s.cursor.program
         {
             s.cursor = self.frame_cursor(s);
         }
-        s.published_pc = &mut self.call_stack.frames[s.frame].pc;
-        self.call_stack.active_registers = self.call_stack.frames[s.frame].registers.as_mut_ptr();
+        s.published_pc = &mut self.frames[s.frame].pc;
+        self.active_registers = self.frames[s.frame].registers.as_mut_ptr();
     }
 
     /// The end of a parameter-initialization run at its stop PC, not past a native step that
@@ -391,15 +386,15 @@ impl Vm {
         {
             return None;
         }
-        self.park_frame(s);
+        self.park_at_loop_pc(s);
         Some(FrameOutcome::ParameterInitializationComplete)
     }
 
     /// Leaves the active frame at the loop's PC, as the PC it resumes at.
     #[inline]
-    pub(super) fn park_frame(&mut self, s: &GeneralLoop<'_>) {
-        self.call_stack.frames[s.frame].pc = s.pc;
-        self.call_stack.frames[s.frame].pc_is_resume = true;
+    pub(super) fn park_at_loop_pc(&mut self, s: &GeneralLoop<'_>) {
+        self.frames[s.frame].pc = s.pc;
+        self.frames[s.frame].pc_is_resume = true;
     }
 
     /// The cursor of the active frame's function in the executing program.
@@ -408,7 +403,7 @@ impl Vm {
         self.general_cursor(
             s.executing.id,
             s.residual(),
-            self.call_stack.frames[s.frame].function,
+            self.frames[s.frame].function,
             s.fast_lane,
         )
     }
@@ -417,10 +412,10 @@ impl Vm {
     /// file.
     #[inline]
     pub(super) fn enter_frame_code(&mut self, s: &mut GeneralLoop<'_>) {
-        s.pc = self.call_stack.frames[s.frame].pc;
+        s.pc = self.frames[s.frame].pc;
         s.cursor = self.frame_cursor(s);
-        s.published_pc = &mut self.call_stack.frames[s.frame].pc;
-        self.call_stack.active_registers = self.call_stack.frames[s.frame].registers.as_mut_ptr();
+        s.published_pc = &mut self.frames[s.frame].pc;
+        self.active_registers = self.frames[s.frame].registers.as_mut_ptr();
     }
 
     /// Throws `error` at the loop's PC, the record it resumes at, as a call made there would.
@@ -454,7 +449,7 @@ impl Vm {
         );
         s.adopt_executing();
         (s.frame, s.pc) = unwound?;
-        s.published_pc = &mut self.call_stack.frames[s.frame].pc;
+        s.published_pc = &mut self.frames[s.frame].pc;
         Ok(())
     }
 

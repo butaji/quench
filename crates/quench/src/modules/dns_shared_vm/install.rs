@@ -3,7 +3,7 @@
 
 use super::answers::QUERIES;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{Context, define, functions};
+use crate::modules::js::{define, functions, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// Add the resolver half to `cares_binding`'s `internalBinding('cares_wrap')`: the

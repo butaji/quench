@@ -10,14 +10,14 @@ impl Vm {
         let offset = buffer_source
             .then(|| {
                 args.get(BYTE_OFFSET_ARGUMENT)
-                    .map(|value| self.core.heap.root(*value))
+                    .map(|value| self.heap.root(*value))
             })
             .flatten();
         let requested_length = buffer_source
             .then(|| {
                 args.get(LENGTH_ARGUMENT)
                     .filter(|value| !value.is_undefined())
-                    .map(|value| self.core.heap.root(*value))
+                    .map(|value| self.heap.root(*value))
             })
             .flatten();
         (offset, requested_length)
@@ -38,7 +38,7 @@ impl Vm {
         let width = kind.width();
         let offset = self.buffer_view_offset(p, name, width, offset)?;
         let requested_length = self.buffer_view_requested_length(p, requested_length)?;
-        let source = self.core.heap.root_value(source_root).unwrap();
+        let source = self.heap.root_value(source_root).unwrap();
         let (buffer_length, resizable) = self.buffer_source_state(p, name, source)?;
         let length = self.buffer_view_length(
             p,
@@ -49,10 +49,10 @@ impl Vm {
             requested_length,
             resizable,
         )?;
-        Ok(self.core.heap.alloc(Cell::TypedArray {
+        Ok(self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),
-                object: Self::empty_object(self.core.heap.root_value(prototype_root).unwrap()),
+                object: Self::empty_object(self.heap.root_value(prototype_root).unwrap()),
                 offset,
             }),
             buffer: source,
@@ -69,7 +69,7 @@ impl Vm {
     ) -> Result<Option<usize>, JsError> {
         match requested_length {
             Some(root) => {
-                let value = self.core.heap.root_value(root).unwrap();
+                let value = self.heap.root_value(root).unwrap();
                 Ok(Some(self.array_buffer_to_index(p, value)?))
             }
             None => Ok(None),
@@ -89,7 +89,7 @@ impl Vm {
             detached,
             resizable,
             ..
-        }) = self.core.heap.get(source)
+        }) = self.heap.get(source)
         else {
             unreachable!("typed array buffer source remains live")
         };
@@ -109,7 +109,7 @@ impl Vm {
         offset: Option<RootId>,
     ) -> Result<usize, JsError> {
         let offset_value = offset
-            .and_then(|root| self.core.heap.root_value(root))
+            .and_then(|root| self.heap.root_value(root))
             .unwrap_or_else(|| Value::number(0.0));
         let offset = self.buffer_to_index(
             p,

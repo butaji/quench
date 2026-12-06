@@ -3,7 +3,7 @@
 
 use quench_runtime::{RootId, RootedError};
 
-use crate::modules::js::{Context, Outcome, call_method, get, is_undefined};
+use crate::modules::js::{call_method, get, is_undefined, Context, Outcome};
 
 /// The symbols the stream classes key their private and protocol slots with.
 #[derive(Clone, Copy, PartialEq, Eq)]

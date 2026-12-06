@@ -43,21 +43,18 @@ fn cached_field_value(
         return None;
     };
     let receiver_register = base.register_index()?;
-    let receiver = site.vm.call_stack.frames[site.dispatch.frame]
+    let receiver = site.vm.frames[site.dispatch.frame]
         .registers
         .get(usize::from(receiver_register))
         .copied()?;
     let probe = site.vm.cached_field_hit(site.program, receiver, cache_site);
-    if site.vm.program_state.programs.js_jit_diagnostics_enabled() {
-        site.vm
-            .program_state
-            .programs
-            .record_js_jit_field_cache_probe(
-                site.dispatch.program_id,
-                site.vm.call_stack.frames[site.dispatch.frame].function,
-                cache_site,
-                matches!(&probe, quench_runtime::vm::object::FieldCacheProbe::Hit(_)),
-            );
+    if site.vm.programs.js_jit_diagnostics_enabled() {
+        site.vm.programs.record_js_jit_field_cache_probe(
+            site.dispatch.program_id,
+            site.vm.frames[site.dispatch.frame].function,
+            cache_site,
+            matches!(&probe, quench_runtime::vm::object::FieldCacheProbe::Hit(_)),
+        );
     }
     match probe {
         quench_runtime::vm::object::FieldCacheProbe::Hit(value) => Some(value),
@@ -74,7 +71,7 @@ fn field_read_step(
     next_pc: usize,
     value: quench_runtime::Value,
 ) -> Result<JsCalloutStep, JsError> {
-    let frame = &mut site.vm.call_stack.frames[site.dispatch.frame];
+    let frame = &mut site.vm.frames[site.dispatch.frame];
     if instruction.returns_from_frame() {
         frame.pc = pc;
         frame.pc_is_resume = false;
@@ -104,7 +101,7 @@ pub(super) fn cached_field_store(
     if !field_store_applies(site, instruction, next_pc) {
         return None;
     }
-    let frame = &site.vm.call_stack.frames[site.dispatch.frame];
+    let frame = &site.vm.frames[site.dispatch.frame];
     let receiver = frame
         .registers
         .get(usize::from(instruction.register_b()))
@@ -116,7 +113,7 @@ pub(super) fn cached_field_store(
     if !cached_store_hit(site, instruction, receiver, value) {
         return None;
     }
-    let frame = &mut site.vm.call_stack.frames[site.dispatch.frame];
+    let frame = &mut site.vm.frames[site.dispatch.frame];
     frame.pc = next_pc;
     frame.pc_is_resume = true;
     Some(JsCalloutStep::Continue(next_pc))
@@ -148,15 +145,12 @@ fn cached_store_hit(
         value,
         instruction.cache_site_index(),
     );
-    if site.vm.program_state.programs.js_jit_diagnostics_enabled() {
-        site.vm
-            .program_state
-            .programs
-            .record_js_jit_field_store_cache_probe(
-                site.dispatch.program_id,
-                site.vm.call_stack.frames[site.dispatch.frame].function,
-                hit,
-            );
+    if site.vm.programs.js_jit_diagnostics_enabled() {
+        site.vm.programs.record_js_jit_field_store_cache_probe(
+            site.dispatch.program_id,
+            site.vm.frames[site.dispatch.frame].function,
+            hit,
+        );
     }
     hit
 }

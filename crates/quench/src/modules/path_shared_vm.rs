@@ -1,7 +1,7 @@
 //! Shared-VM adapter for the canonical Node Path string algorithms.
 
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 #[path = "path_shared_vm/object_format.rs"]

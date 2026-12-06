@@ -4,12 +4,12 @@
 //! A console's state is one private slot: its group indentation, counters and timers. Its
 //! streams are its `_stdout` and `_stderr`; the global console writes to the process's.
 use super::console_shared_vm::Stream;
-use crate::modules::js::{Context, arg, define_method, get, node_state, put};
+use crate::modules::js::{arg, define_method, get, node_state, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "console_class_shared_vm/methods.rs"]
 mod methods;
-use methods::{Method, PROTOTYPE_KEYS, run};
+use methods::{run, Method, PROTOTYPE_KEYS};
 
 /// The cache key of the private symbol naming a console's slot.
 const SLOT_KEY: &str = "\0node/console/slot";

@@ -27,24 +27,24 @@ pub(super) use state::{destroyed, init, set_pending_request, take_pending_reques
 pub(super) use trailers::on_trailers;
 pub(super) use write::write_done;
 
-use super::connection::{Connection, Refusal, server_initiated};
+use super::connection::{server_initiated, Connection, Refusal};
 use super::faults::Fault;
 use super::frame::ErrorCode;
 use super::headers::{self, Pseudo};
 use super::hpack::Field;
 use super::session::{self, PendingRequest, SessionType};
 use super::{
-    Class, MAX_INT, Slot, StreamHandle, assert_is_object, class, closure, get_slot, handle_of,
-    has_flag, inspect_as, number_text, put_slot, put_slot_bool, put_slot_number, set_flag,
-    set_immediate, slot_number, slot_truthy, spread, strict_single_values, throw,
-    types_expectation, validate_function, validate_integer, with_state,
+    assert_is_object, class, closure, get_slot, handle_of, has_flag, inspect_as, number_text,
+    put_slot, put_slot_bool, put_slot_number, set_flag, set_immediate, slot_number, slot_truthy,
+    spread, strict_single_values, throw, types_expectation, validate_function, validate_integer,
+    with_state, Class, Slot, StreamHandle, MAX_INT,
 };
 use crate::modules::host_members::{accessors, captured, constructor, current, members};
 use crate::modules::http2_shared_vm::compat::INFORMATIONAL;
 use crate::modules::http2_shared_vm::compat::STATUS_CONTINUE;
 use crate::modules::http2_shared_vm::compat::STATUS_SWITCHING_PROTOCOLS;
 use crate::modules::js::{
-    Context, Outcome, call_method, get, is_null, is_nullish, is_undefined, put,
+    call_method, get, is_null, is_nullish, is_undefined, put, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{
     emit, next_tick, on, once, put_bool, put_number, truthy_member,

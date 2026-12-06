@@ -247,7 +247,7 @@ impl Drop for NativeContext<'_> {
         let mut roots = std::mem::take(&mut self.roots);
         if roots.capacity() <= RETAINED_NATIVE_ROOT_LIST_CAPACITY {
             roots.clear();
-            self.vm.call_stack.native_root_lists.push(roots);
+            self.vm.native_root_lists.push(roots);
         }
     }
 }

@@ -180,8 +180,7 @@ pub(super) unsafe fn reenter_prepared_values_in_lane<const N: usize>(
             "a returning activation's context is its own"
         );
         let vm = vm(cx);
-        vm.program_state
-            .programs
+        vm.programs
             .record_js_jit_lane_entry(entry.program, entry.function);
         // SAFETY: the program store keeps a derived view alive with its program.
         (*entry.view).start()
@@ -221,14 +220,12 @@ pub(super) unsafe fn enter_filled_in_lane(
 ) -> Ip {
     let vm = unsafe { vm(cx) };
     unsafe {
-        vm.lanes
-            .lane_stack
+        vm.lane_stack
             .values
             .set_top(registers.add(entry.size + lane_values::CONTEXT))
     };
     install_entry_in_lane(cx, entry, registers);
-    vm.program_state
-        .programs
+    vm.programs
         .record_js_jit_lane_entry(entry.program, entry.function);
     // SAFETY: the program store keeps a derived view alive with its program.
     unsafe { (*entry.view).start() }

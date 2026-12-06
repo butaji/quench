@@ -68,11 +68,9 @@ fn collection_body(
     width: usize,
 ) -> Result<Vec<Vec<Option<String>>>, RootedError> {
     let rows = entries.len() / width;
-    let mut body = vec![
-        (0..rows)
-            .map(|row| Some(row.to_string()))
-            .collect::<Vec<_>>(),
-    ];
+    let mut body = vec![(0..rows)
+        .map(|row| Some(row.to_string()))
+        .collect::<Vec<_>>()];
     for offset in 0..width {
         let mut column = Vec::with_capacity(rows);
         for row in 0..rows {

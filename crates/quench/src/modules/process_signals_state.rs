@@ -50,12 +50,12 @@ pub(crate) fn signal_number(name: &str) -> Option<libc::c_int> {
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use super::{SIGNALS, signal_number};
+    use super::{signal_number, SIGNALS};
     use std::collections::{BTreeMap, HashMap, VecDeque};
     use std::io::{self, Read};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-    use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
+    use std::sync::Mutex;
 
     // Apply only at an executable's process boundary, before starting VM workers.
     // Node ResetSignalHandlers resets inherited ignores for standard POSIX signals;
@@ -441,7 +441,7 @@ mod platform {
     }
 }
 
-pub(crate) use platform::{SignalState, wake_fd};
+pub(crate) use platform::{wake_fd, SignalState};
 
 /// The VM runs on a stack-owning worker. Keep process-directed signals from
 /// being delivered to its waiting caller, while preserving the caller's mask

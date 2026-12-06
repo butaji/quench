@@ -4,7 +4,8 @@ use std::{fs, path::PathBuf, process::Command};
 
 /// A fresh directory for one test's files.
 fn directory(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("quench-jones-{}-{name}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("quench-jones-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory).unwrap();
     directory
@@ -113,7 +114,10 @@ fn pure_richards_program_writes_its_image() {
     let report = report(&report_path);
     assert_eq!(report["status"], "compiled");
     assert!(
-        matches!(report["execution_mode"].as_str(), Some("replay" | "residual")),
+        matches!(
+            report["execution_mode"].as_str(),
+            Some("replay" | "residual")
+        ),
         "{}",
         report["execution_mode"]
     );
@@ -122,7 +126,10 @@ fn pure_richards_program_writes_its_image() {
 
 /// The richards benchmark as one program: the suite's base, the benchmark, and the stock runner.
 fn richards_program() -> String {
-    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../quench-bench/js-engine-benchmark/v8-v7");
+    let suite = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../quench-bench/js-engine-benchmark/v8-v7"
+    );
     let runner = "var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(n+\": \"+s)},NotifyError:function(n,e){r.push(\"ERR \"+n+\" \"+e)},NotifyScore:function(s){r.push(\"Score \"+s)}});console.log(r.join(\"\\n\"));\n";
     [
         fs::read_to_string(format!("{suite}/base.js")).unwrap(),

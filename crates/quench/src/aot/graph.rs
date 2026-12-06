@@ -7,7 +7,7 @@ use oxc_ast::ast::{
     CallExpression, ComputedMemberExpression, Expression, IdentifierReference, ImportExpression,
     LogicalExpression, StaticMemberExpression, UnaryExpression,
 };
-use oxc_ast_visit::{Visit, walk};
+use oxc_ast_visit::{walk, Visit};
 use oxc_span::GetSpan;
 use std::{
     collections::{BTreeMap, BTreeSet},

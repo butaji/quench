@@ -1,7 +1,7 @@
 //! The errors `http2` raises (lib/internal/errors.js's `ERR_HTTP2_*` and the generic ones
 //! its validators share), each as its code, class and message template.
 
-use crate::modules::http_shared_vm::{ErrorClass, coded};
+use crate::modules::http_shared_vm::{coded, ErrorClass};
 use crate::modules::js::{Context, Outcome};
 use quench_runtime::RootedError;
 

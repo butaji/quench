@@ -40,14 +40,14 @@ impl Vm {
         instruction_pc: usize,
     ) -> Option<Result<StepResult, JsError>> {
         #[cfg(feature = "profile-memory")]
-        self.core.heap.set_memory_allocation_site(
+        self.heap.set_memory_allocation_site(
             s.cursor.program.raw(),
             s.cursor.function,
             instruction_pc,
         );
         s.pc += 1;
         #[cfg(feature = "profile-aggregate")]
-        self.core.profile.opcode(
+        self.profile.opcode(
             ins.op() as usize,
             s.frame,
             s.cursor.program.raw(),
@@ -55,14 +55,14 @@ impl Vm {
             instruction_pc,
         );
         #[cfg(feature = "profile-aggregate")]
-        self.core.profile.object_literal_instruction(
+        self.profile.object_literal_instruction(
             s.cursor.program.raw(),
             s.cursor.function,
             instruction_pc,
             ins.op(),
         );
         #[cfg(not(feature = "profile-aggregate"))]
-        self.core.profile.opcode(ins.op() as usize);
+        self.profile.opcode(ins.op() as usize);
         let arm = crate::staged::frame_arm::arm(ins.op());
         if self.fast_arm(s, arm, ins, instruction_pc) {
             return None;
@@ -83,12 +83,9 @@ impl Vm {
         // GC inside a getter or native operation needs this instruction's root map.
         // SAFETY: `frame` names the active activation, which stays on the frame stack
         // for every iteration that dispatches it.
-        debug_assert!(std::ptr::eq(
-            s.published_pc,
-            &self.call_stack.frames[s.frame].pc
-        ));
+        debug_assert!(std::ptr::eq(s.published_pc, &self.frames[s.frame].pc));
         unsafe { *s.published_pc = instruction_pc };
-        self.call_stack.frames[s.frame].pc_is_resume = false;
+        self.frames[s.frame].pc_is_resume = false;
         // A call the lane made returned its callee's completion from this frame.
         if let Some(value) = s.returned_in_lane.take() {
             return Ok(StepResult::Return(value));
@@ -195,8 +192,7 @@ impl Vm {
                 let value = self.read(s.frame, ins.register_a());
                 let truthy = self.truthy(value);
                 #[cfg(feature = "profile-aggregate")]
-                self.core
-                    .profile
+                self.profile
                     .branch_value(value.profile_kind() as usize, truthy);
                 if truthy == crate::staged::frame_arm::jump_taken(ins) {
                     self.take_jump(s, ins, instruction_pc);
@@ -205,7 +201,7 @@ impl Vm {
             }
             FrameArm::CompareJump => self.fast_compare_jump(s, ins, instruction_pc),
             // A back edge collects only once the allocation threshold is reached.
-            FrameArm::Jump if !self.core.heap.should_collect() => {
+            FrameArm::Jump if !self.heap.should_collect() => {
                 self.take_jump(s, ins, instruction_pc);
                 true
             }
@@ -233,8 +229,7 @@ impl Vm {
         else {
             return false;
         };
-        self.core
-            .profile
+        self.profile
             .binary(operator as usize, ins.operand_b().0, ins.operand_c().0);
         if !truthy {
             self.take_jump(s, ins, instruction_pc);
@@ -388,15 +383,15 @@ impl Vm {
         let Some(value) = self.number_binary(ins.binary_operator(), left, right) else {
             return false;
         };
-        self.core.profile.binary(
+        self.profile.binary(
             ins.binary_operator() as usize,
             ins.operand_b().0,
             ins.operand_c().0,
         );
         if let Some(local) = ins.numeric_local_target() {
-            self.call_stack.frames[frame].locals[usize::from(local)] = value;
-            self.core.profile.virtual_opcode(
-                self.call_stack.frames[frame].program.raw(),
+            self.frames[frame].locals[usize::from(local)] = value;
+            self.profile.virtual_opcode(
+                self.frames[frame].program.raw(),
                 crate::staged::STORE_LOCAL_PLAIN_ROW as usize,
             );
         } else {
@@ -439,9 +434,9 @@ impl Vm {
     /// The receiver the activation of `frame` fixed (`Frame::fixed_this`).
     #[inline]
     fn fixed_receiver(&self, frame: usize) -> Option<Value> {
-        self.call_stack.frames[frame]
+        self.frames[frame]
             .fixed_this
-            .then(|| self.call_stack.frames[frame].this)
+            .then(|| self.frames[frame].this)
     }
 
     /// Writes the value a fast arm produced to `register`; whether it produced one.

@@ -3,8 +3,8 @@
 //! accessors both share.
 
 use super::construct::stream_class;
-use super::{Slot, invalid_type, slot};
-use crate::modules::js::{Context, Outcome, arg, get, put};
+use super::{invalid_type, slot, Slot};
+use crate::modules::js::{arg, get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{HostFunctionId, RootId, RootedError};
 

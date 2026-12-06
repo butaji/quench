@@ -317,10 +317,10 @@ impl LaneView {
 impl Vm {
     /// Notes that the element access at `pc` of frame `f` met `kind`, in the frame function's lane view.
     pub(crate) fn note_element_kind(&self, f: usize, pc: usize, kind: OperandKinds) {
-        let function = self.call_stack.frames[f].function as usize;
+        let function = self.frames[f].function as usize;
         let view = self
             .programs
-            .made_lane_views(self.program_state.active_program)
+            .made_lane_views(self.active_program)
             .and_then(|views| views.get(function));
         if let Some(view) = view.and_then(quench_runtime::vm::program_store::derived_lane_view) {
             view.note_element(pc, kind);
@@ -338,8 +338,7 @@ impl Vm {
         function: u32,
         pc: usize,
     ) -> OperandKinds {
-        self.program_state
-            .programs
+        self.programs
             .views_in_lane(program)
             .and_then(|views| views.get(function as usize))
             .and_then(quench_runtime::vm::program_store::derived_lane_view)

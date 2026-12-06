@@ -21,11 +21,11 @@ mod touched;
 mod tracked;
 
 pub use compile::{
-    NativeCompilation, after_program_kept, at_compile_phase, at_native_compilation,
-    release_after_entry_compile, release_at_module_load, release_before_entry_compile,
-    release_main_text_at_phase_boundary,
+    after_program_kept, at_compile_phase, at_native_compilation, release_after_entry_compile,
+    release_at_module_load, release_before_entry_compile, release_main_text_at_phase_boundary,
+    NativeCompilation,
 };
-pub use pacing::{ADOPTED_HOLD_WORK, hold_read_only_pages};
+pub use pacing::{hold_read_only_pages, ADOPTED_HOLD_WORK};
 pub(crate) use phase::COMPILED_ENTRY_SYMBOL;
 pub use phase::{note_collection, phase_peak, quench_entry_compiled};
 pub use touched::map_touched_pages_only;
@@ -35,11 +35,11 @@ pub use tracked::{
 };
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use pacing::{LOAD_RELEASE_INTERVAL, held, record_release, released_within, released_within_pace};
+use pacing::{held, record_release, released_within, released_within_pace, LOAD_RELEASE_INTERVAL};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use residency::{NEW_HIGH, file_pages_weigh};
+use residency::{file_pages_weigh, NEW_HIGH};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use segments::{ReleasedSegment, loaded_segments, unwritten_relro_pages};
+use segments::{loaded_segments, unwritten_relro_pages, ReleasedSegment};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use tracked::{Arena, TRACKED_MAPPINGS};
 

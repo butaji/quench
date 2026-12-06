@@ -24,7 +24,7 @@ impl Vm {
         prototype_atom: Atom,
     ) -> Option<Value> {
         debug_assert_eq!(self.known_prototype_atom(), Some(prototype_atom));
-        let object = &self.core.heap.function(constructor)?.object;
+        let object = &self.heap.function(constructor)?.object;
         let shape = object.shape();
         let key = PropertyKey::string(prototype_atom);
         if self.shape_is_dictionary(shape) {
@@ -32,7 +32,7 @@ impl Vm {
                 .heap
                 .property_get(object, self.prototype_data_slot(constructor, shape, key)?);
         }
-        let memo = &self.shape_state.shapes[shape as usize];
+        let memo = &self.shapes[shape as usize];
         let slot = match memo.prototype_slot() {
             PROTOTYPE_SLOT_UNKNOWN => {
                 let slot = self
@@ -54,7 +54,7 @@ impl Vm {
         if slot == PROTOTYPE_SLOT_NONE {
             return None;
         }
-        self.core.heap.property_get(object, slot as usize)
+        self.heap.property_get(object, slot as usize)
     }
 
     /// The slot of `constructor`'s own `prototype` data property `key` in its `shape`; `None`
@@ -75,19 +75,19 @@ impl Vm {
     /// `constructor`'s own shape and the slot of its own data `prototype` there, for a shape
     /// that fixes both (not a dictionary) once `own_function_prototype_data` has found it.
     pub fn function_prototype_layout(&self, constructor: Value) -> Option<(u32, usize)> {
-        let shape = self.core.heap.function(constructor)?.object.shape();
+        let shape = self.heap.function(constructor)?.object.shape();
         if self.shape_is_dictionary(shape) {
             return None;
         }
         // A shape whose `prototype` slot is not yet memoized learns it here, as the first
         // construction of the shape would (`own_function_prototype_data`), so a plain function's
         // first plan is recorded as a class's is.
-        if self.shape_state.shapes[shape as usize].prototype_slot() == PROTOTYPE_SLOT_UNKNOWN
+        if self.shapes[shape as usize].prototype_slot() == PROTOTYPE_SLOT_UNKNOWN
             && let Some(prototype_atom) = self.known_prototype_atom()
         {
             let _ = self.own_function_prototype_data(constructor, prototype_atom);
         }
-        match self.shape_state.shapes[shape as usize].prototype_slot() {
+        match self.shapes[shape as usize].prototype_slot() {
             PROTOTYPE_SLOT_UNKNOWN | PROTOTYPE_SLOT_NONE => None,
             slot => Some((shape, slot as usize)),
         }
@@ -107,11 +107,11 @@ impl Vm {
             return Ok(prototype);
         }
         let has_function_realm = self.is_function(constructor)
-            || matches!(self.core.heap.get(constructor), Some(Cell::Proxy { .. }));
+            || matches!(self.heap.get(constructor), Some(Cell::Proxy { .. }));
         let realm = if has_function_realm {
             self.function_realm(p, constructor)?
         } else {
-            return Ok(self.prototypes.object_proto);
+            return Ok(self.object_proto);
         };
         Ok(self.realm_object_prototype(realm))
     }
@@ -145,7 +145,7 @@ impl Vm {
                 .regexp_intrinsics
                 .get(&realm)
                 .map(|intrinsics| intrinsics.prototype)
-                .unwrap_or(vm.prototypes.regexp_proto))
+                .unwrap_or(vm.regexp_proto))
         })
     }
 
@@ -168,18 +168,17 @@ impl Vm {
         {
             return Ok(result);
         }
-        let result_root = self.core.heap.root(result);
-        let target_root = self.core.heap.root(new_target);
+        let result_root = self.heap.root(result);
+        let target_root = self.heap.root(new_target);
         let outcome = self
             .set_constructed_prototype_rooted(p, result_root, target_root, native)
             .map(|()| {
-                self.core
-                    .heap
+                self.heap
                     .root_value(result_root)
                     .expect("constructed object root remains live")
             });
-        self.core.heap.release_root(target_root);
-        self.core.heap.release_root(result_root);
+        self.heap.release_root(target_root);
+        self.heap.release_root(result_root);
         outcome
     }
 
@@ -190,7 +189,7 @@ impl Vm {
         target_root: crate::heap::RootId,
         native: Native,
     ) -> Result<(), JsError> {
-        let new_target = self.core.heap.root_value(target_root).unwrap();
+        let new_target = self.heap.root_value(target_root).unwrap();
         let Some(prototype) = self.native_constructor_prototype(p, new_target, native)? else {
             return Ok(());
         };

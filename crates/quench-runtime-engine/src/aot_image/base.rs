@@ -97,7 +97,8 @@ fn entry_offsets(
     id: u32,
     built: &ImageBody,
 ) -> Result<Vec<u32>, String> {
-    let mut pc_offsets = vec![UNENTERED_PC_OFFSET; program.function(id as usize).instructions().count()];
+    let mut pc_offsets =
+        vec![UNENTERED_PC_OFFSET; program.function(id as usize).instructions().count()];
     for &(pc, offset) in built.entries.iter() {
         pc_offsets[pc as usize] = u32::try_from(offset)
             .map_err(|_| format!("code offset {offset} past the image's reach"))?;

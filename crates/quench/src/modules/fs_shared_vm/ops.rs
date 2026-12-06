@@ -6,7 +6,7 @@ use super::api::{Call, Flavor, Reply, Transfer};
 use super::args::{self, Encoding, FsPath, UTF8};
 use super::failure::{self, Coded, Syscall};
 use crate::modules::js::{
-    Context, Outcome, call_method, captures, closure, get, is_nullish, is_undefined, put,
+    call_method, captures, closure, get, is_nullish, is_undefined, put, Context, Outcome,
 };
 use quench_runtime::{RootId, RootedError};
 use std::ffi::CString;

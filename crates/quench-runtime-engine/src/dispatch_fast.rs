@@ -42,14 +42,14 @@ use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
 use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
 use quench_runtime::vm::engine_types::{
     ACC_A, ACC_B, ACC_C, ActivationKind, ActivationShape, Admission, CONSTRUCT_PLANS, CallOperand,
-    CallbackHeader, CallbackTrampoline, Completion, EMPTY_SCRIPT_CALL_TARGET, EnvironmentWindow,
-    FIXED_ARGUMENT_COPIES, FUNCTION_TARGETS, FieldOperand, ForOfTest, ForwardedResolution,
-    FrameStorage, IndirectSlot, Ip, LANE_STACK_ACTIVATIONS, LaneBinding, LaneBody, LaneContext,
-    LaneOperand, LeafCall, LeafForm, MemoLeaf, MemoRead, MemoryView, NO_CALL_LINK,
-    NO_FORWARDED_METHOD, NOTED_SITE_CALLEES, NativeBoundary, OuterWalk, PreparedEntry,
-    PreparedShape, ReadMemo, Registers, SCRIPT_CALL_TARGETS_INITIAL, SCRIPT_TARGET_WAYS,
-    ScriptActivation, ScriptGeneration, ScriptTargets, Slot, TargetBody, WIDEST_DIRECT_ACCESS,
-    WINDOW_FILL_BLOCK,
+    CallbackHeader, CallbackTrampoline, CalleeLeave, Completion, EMPTY_SCRIPT_CALL_TARGET,
+    EnvironmentWindow, FIXED_ARGUMENT_COPIES, FUNCTION_TARGETS, FieldOperand, ForOfTest,
+    ForwardedResolution, FrameStorage, IndirectSlot, Ip, LANE_STACK_ACTIVATIONS, LaneBinding,
+    LaneBody, LaneContext, LaneOperand, LaneWalks, LeafCall, LeafForm, MemoLeaf, MemoRead,
+    MemoryView, NO_CALL_LINK, NO_FORWARDED_METHOD, NOTED_SITE_CALLEES, NativeBoundary, OuterWalk,
+    PreparedEntry, PreparedShape, ReadMemo, Registers, SCRIPT_CALL_TARGETS_INITIAL,
+    SCRIPT_TARGET_WAYS, ScriptActivation, ScriptGeneration, ScriptTargets, Slot, TargetBody,
+    WIDEST_DIRECT_ACCESS, WINDOW_FILL_BLOCK, WasmRunTable,
 };
 pub(crate) use quench_runtime::vm::engine_types::{
     Activation, CONSTRUCT_PLAN_FIELDS, DeferredLaneCall, FieldSiteTier, JS_IMPORT_ARGUMENTS,

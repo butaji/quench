@@ -39,7 +39,7 @@ impl Vm {
         iterator: Value,
     ) -> Result<Option<Value>, JsError> {
         self.with_call_roots([iterator], |vm| {
-            let (source, kind, index) = match vm.core.heap.iterator(iterator) {
+            let (source, kind, index) = match vm.heap.iterator(iterator) {
                 Some(IteratorRecord {
                     source,
                     kind,
@@ -54,7 +54,7 @@ impl Vm {
                 Some((value, _)) => Ok(Some(value)),
                 None => {
                     if let Some(IteratorRecord { done, source, .. }) =
-                        vm.core.heap.iterator_mut(iterator)
+                        vm.heap.iterator_mut(iterator)
                     {
                         *done = true;
                         *source = Value::UNDEFINED;
@@ -71,10 +71,10 @@ impl Vm {
     /// record.
     #[inline(always)]
     pub(in crate::vm) fn proved_step_native(&self, method: Value, step: StepNative) -> bool {
-        let proof = &self.call_stack.step_native_proofs[step as usize];
+        let proof = &self.step_native_proofs[step as usize];
         (proof.method.get() == method.to_bits()
-            && proof.epoch.get() == self.core.heap.collection_epoch()
-            && proof.realm.get() == self.core.realm.globals)
+            && proof.epoch.get() == self.heap.collection_epoch()
+            && proof.realm.get() == self.realm.globals)
             || self.prove_step_native(method, step)
     }
 
@@ -87,10 +87,10 @@ impl Vm {
         };
         let proved = self.is_current_realm_native(method, native);
         if proved {
-            let proof = &self.call_stack.step_native_proofs[step as usize];
+            let proof = &self.step_native_proofs[step as usize];
             proof.method.set(method.to_bits());
-            proof.epoch.set(self.core.heap.collection_epoch());
-            proof.realm.set(self.core.realm.globals);
+            proof.epoch.set(self.heap.collection_epoch());
+            proof.realm.set(self.realm.globals);
         }
         proved
     }
@@ -103,14 +103,13 @@ impl Vm {
     /// (`RealmNativeProofs`): a hit is one compare, with no record read.
     #[inline]
     pub(in crate::vm) fn is_current_realm_native(&self, value: Value, native: Native) -> bool {
-        if self.is_shared_native_of(value, native)
-            || self.lanes.realm_native_proofs.holds(value, native)
+        if self.is_shared_native_of(value, native) || self.realm_native_proofs.holds(value, native)
         {
             return true;
         }
         let proved = self.prove_current_realm_native(value, native);
         if proved {
-            self.lanes.realm_native_proofs.note(value, native);
+            self.realm_native_proofs.note(value, native);
         }
         proved
     }
@@ -118,12 +117,12 @@ impl Vm {
     /// `is_current_realm_native` from the function's record.
     pub(super) fn prove_current_realm_native(&self, value: Value, native: Native) -> bool {
         matches!(
-            self.core.heap.function(value),
+            self.heap.function(value),
             Some(record @ FunctionRecord {
                 kind: FunctionKind::Native(kind),
                 ..
             }) if *kind == native
-                && (self.record_realm(record) == self.core.realm.globals || self.is_shared_native(value))
+                && (self.record_realm(record) == self.realm.globals || self.is_shared_native(value))
         )
     }
 
@@ -142,13 +141,13 @@ impl Vm {
             done: false,
             ext,
             ..
-        }) = self.core.heap.iterator(iterator)
+        }) = self.heap.iterator(iterator)
         else {
             return None;
         };
         let (source, position) = (*source, ext.position(*index));
         let rest = self.present_values_from(source, position)?;
-        if let Some(IteratorRecord { done, source, .. }) = self.core.heap.iterator_mut(iterator) {
+        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
             *done = true;
             *source = Value::UNDEFINED;
         }
@@ -159,10 +158,10 @@ impl Vm {
     /// `undefined`; `None` where indexed descriptors, sparse storage, an arguments mapping or such
     /// a hole leaves the steps to run one by one.
     fn present_values_from(&self, source: Value, position: usize) -> Option<Vec<Value>> {
-        let array = self.core.heap.array(source)?;
+        let array = self.heap.array(source)?;
         if array.has_indexed_descriptors()
             || array.is_arguments_object()
-            || self.core.heap.sparse_length(source).is_some()
+            || self.heap.sparse_length(source).is_some()
         {
             return None;
         }
@@ -192,8 +191,7 @@ impl Vm {
     /// Whether `method` is this realm's %ArrayIteratorPrototype%.next and `iterator` one of
     /// its array iterators, so a step may run without the call and its result object.
     pub(in crate::vm) fn steps_as_array_iterator(&self, iterator: Value, method: Value) -> bool {
-        self.core
-            .heap
+        self.heap
             .iterator(iterator)
             .is_some_and(|record| record.kind.is_array_iterator())
             && self.proved_step_native(method, StepNative::ArrayIteratorNext)
@@ -205,7 +203,7 @@ impl Vm {
     /// that is not running (`steps_as_generator`), or another call.
     #[inline(always)]
     pub fn iteration_step(&self, iterator: Value, method: Value) -> IterationStep {
-        match self.core.heap.iterator(iterator) {
+        match self.heap.iterator(iterator) {
             Some(IteratorRecord { kind, .. })
                 if kind.is_array_iterator()
                     && self.proved_step_native(method, StepNative::ArrayIteratorNext) =>
@@ -283,7 +281,7 @@ impl Vm {
         index: usize,
     ) -> Result<Option<(Value, Option<Value>)>, JsError> {
         self.with_call_roots([source], |vm| {
-            if let Some(Cell::TypedArray { buffer, .. }) = vm.core.heap.get(source)
+            if let Some(Cell::TypedArray { buffer, .. }) = vm.heap.get(source)
                 && (vm.array_buffer_detached(*buffer) || vm.typed_array_out_of_bounds(source))
             {
                 return Err(vm.type_error(p, "typed array is out of bounds".into()));
@@ -296,7 +294,7 @@ impl Vm {
             if index >= length {
                 return Ok(None);
             }
-            vm.core.heap.store_iterator_position(iterator, index + 1);
+            vm.heap.store_iterator_position(iterator, index + 1);
             if kind == IteratorKind::ArrayKeys {
                 return Ok(Some((Value::number(index as f64), None)));
             }
@@ -330,8 +328,8 @@ impl Vm {
 
     /// The `[index, value]` entry an entries step yields.
     fn array_index_entry(&mut self, index: usize, value: Value) -> Value {
-        self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             vec![Value::number(index as f64), value],
         ))
     }
@@ -351,7 +349,7 @@ impl Vm {
             done: false,
             ext,
             ..
-        }) = self.core.heap.iterator(iterator)
+        }) = self.heap.iterator(iterator)
         else {
             return None;
         };
@@ -370,7 +368,7 @@ impl Vm {
         iterator: Value,
         method: Value,
     ) -> Option<Option<Value>> {
-        if self.core.natives.get(Native::ArrayIteratorNext) != Some(method) {
+        if self.natives.get(Native::ArrayIteratorNext) != Some(method) {
             return None;
         }
         self.step_present_array_value(iterator)
@@ -380,47 +378,44 @@ impl Vm {
     /// back observes (a `Call` the lane recognises as an iteration step, `iterator_step_miss`):
     /// one object, rewritten by each such step, in place of a fresh one per step.
     pub fn reused_iterator_result(&mut self, value: Value, done: bool) -> Value {
-        let result = self.shape_proofs.reused_iterator_result;
+        let result = self.reused_iterator_result;
         if result.is_undefined() {
             let result = self
                 .iterator_result(value, done)
                 .expect("an iterator result allocates");
-            self.shape_proofs.reused_iterator_result = result;
+            self.reused_iterator_result = result;
             return result;
         }
         let done = if done { Value::TRUE } else { Value::FALSE };
         let mut slots = [Value::UNDEFINED; crate::value_vec::INLINE_PROPERTY_COUNT];
         slots[ITERATOR_RESULT_VALUE_SLOT] = value;
         slots[ITERATOR_RESULT_DONE_SLOT] = done;
-        self.core.heap.set_leading_properties(result, slots);
+        self.heap.set_leading_properties(result, slots);
         result
     }
 
     pub fn iterator_result(&mut self, value: Value, done: bool) -> Result<Value, JsError> {
-        let prototype = self.realm_object_prototype(self.core.realm.globals);
+        let prototype = self.realm_object_prototype(self.realm.globals);
         // Its two slots are the inline ones, so the header of the realm's prototype and the
         // shape, derived once, makes every result (`Heap::alloc_object_from_header`).
         const _: () = assert!(crate::value_vec::INLINE_PROPERTY_COUNT == 2);
-        let header = match self.shape_proofs.iterator_result_header {
+        let header = match self.iterator_result_header {
             Some((derived_for, header)) if derived_for == prototype => header,
             cached => {
                 let shape = match cached {
                     Some((_, header)) => header.shape(),
                     None => {
                         // `ITERATOR_RESULT_VALUE_SLOT` and `ITERATOR_RESULT_DONE_SLOT` name these slots.
-                        let atoms = [
-                            self.atom_state.runtime_atoms.value,
-                            self.atom_state.runtime_atoms.done,
-                        ];
+                        let atoms = [self.runtime_atoms.value, self.runtime_atoms.done];
                         self.literal_shape(&atoms)
                     }
                 };
                 let header = crate::heap::InlineObjectHeader::of(prototype, shape);
-                self.shape_proofs.iterator_result_header = Some((prototype, header));
+                self.iterator_result_header = Some((prototype, header));
                 header
             }
         };
-        Ok(self.core.heap.alloc_object_from_header(
+        Ok(self.heap.alloc_object_from_header(
             header,
             prototype,
             [value, if done { Value::TRUE } else { Value::FALSE }],

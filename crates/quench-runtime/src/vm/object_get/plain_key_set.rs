@@ -23,7 +23,7 @@ impl Vm {
         }
         let mut current = object;
         loop {
-            let data = self.core.heap.ordinary_object(current)?;
+            let data = self.heap.ordinary_object(current)?;
             if self.plain_write_refused(current, data, key) {
                 return None;
             }
@@ -55,8 +55,7 @@ impl Vm {
         !data.is_extensible()
             || data.is_module_namespace()
             || data.deferred_module().is_some()
-            || (data.has_side_descriptors()
-                && self.object_tables.descriptors.contains_key(&(object, key)))
+            || (data.has_side_descriptors() && self.descriptors.contains_key(&(object, key)))
     }
 
     /// Overwrites `object`'s data property `key` at `slot`, proved writable, read as `old`.
@@ -70,7 +69,7 @@ impl Vm {
     ) {
         let invalidates_method =
             self.is_function(value) || old.is_some_and(|old| self.is_function(old));
-        self.core.heap.property_set(object, slot, value);
+        self.heap.property_set(object, slot, value);
         if invalidates_method {
             self.invalidate_method_caches_for_key(key);
         }
@@ -131,7 +130,7 @@ impl Vm {
             .heap
             .ordinary_object(object)
             .filter(|data| self.shape_holds_every_property(object, data))?;
-        if !self.core.heap.is_string(key) {
+        if !self.heap.is_string(key) {
             return None;
         }
         let Some(atom) = self.lookup_string_atom(key) else {
@@ -143,7 +142,7 @@ impl Vm {
         let key = PropertyKey::string(atom);
         let Some(slot) = self
             .property_shape_slot(data.shape(), key)
-            .filter(|&slot| self.core.heap.property_get(data, slot).is_some())
+            .filter(|&slot| self.heap.property_get(data, slot).is_some())
         else {
             return Some(Value::TRUE);
         };
@@ -160,8 +159,7 @@ impl Vm {
     /// The delete of a string key that no atom spells: it names no property of any shape, unless
     /// it is an array index, which the general path answers.
     fn delete_unspelled_name(&self, key: Value) -> Option<Value> {
-        self.core
-            .heap
+        self.heap
             .string(key)?
             .host_string()
             .parse::<u32>()
@@ -188,7 +186,7 @@ impl Vm {
         slot: usize,
         key: PropertyKey,
     ) {
-        self.core.heap.property_set(object, slot, Value::DELETED);
+        self.heap.property_set(object, slot, Value::DELETED);
         self.delete_shape_property(object, key);
     }
 }

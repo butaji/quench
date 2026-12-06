@@ -11,12 +11,11 @@ impl Vm {
         let number = self.native_value(Native::Number);
         self.set_builtin_function_name(number, "Number")?;
         let prototype = self.object();
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .builtin_prototypes
-            .insert((self.core.realm.globals, Native::Number), prototype);
-        self.prototypes.number_proto = prototype;
+            .insert((self.realm.globals, Native::Number), prototype);
+        self.number_proto = prototype;
         self.set_builtin_value_named(number, "prototype", prototype)?;
         self.hide_prototype_property(number);
         self.object_data_mut(prototype)
@@ -38,12 +37,8 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::Number, global, global);
         self.set_builtin_function_name(constructor, "Number")?;
-        let prototype = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
-        self.core
-            .realm
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Number), prototype);

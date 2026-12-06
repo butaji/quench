@@ -61,22 +61,22 @@ impl Vm {
     }
 
     pub(super) fn indexed_name_keys(&mut self, object: Value) -> Option<Vec<Value>> {
-        let (indices, array_length) = if self.core.heap.array(object).is_some() {
+        let (indices, array_length) = if self.heap.array(object).is_some() {
             (
                 self.array_present_indices(object),
                 self.own_array_length(object).is_some(),
             )
-        } else if matches!(self.core.heap.get(object), Some(Cell::TypedArray { .. })) {
+        } else if matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
             ((0..self.typed_array_length(object)?).collect(), false)
         } else {
             ((0..self.string_wrapper_length(object)?).collect(), false)
         };
         let mut keys = indices
             .into_iter()
-            .map(|index| self.core.heap.alloc_string(index.to_string().into()))
+            .map(|index| self.heap.alloc_string(index.to_string().into()))
             .collect::<Vec<_>>();
         if array_length {
-            keys.push(self.core.heap.alloc_string("length".into()));
+            keys.push(self.heap.alloc_string("length".into()));
         }
         Some(keys)
     }
@@ -114,7 +114,7 @@ impl Vm {
         if data.has_side_descriptors() || self.shape_is_dictionary(shape) {
             return None;
         }
-        if let Some(Some(keys)) = self.object_tables.enumerable_key_lists.get(shape as usize) {
+        if let Some(Some(keys)) = self.enumerable_key_lists.get(shape as usize) {
             return Some(keys.clone());
         }
         let keys: std::rc::Rc<[Atom]> = self
@@ -123,12 +123,10 @@ impl Vm {
             .map(|&(atom, _)| atom)
             .collect();
         let index = shape as usize;
-        if self.object_tables.enumerable_key_lists.len() <= index {
-            self.object_tables
-                .enumerable_key_lists
-                .resize(index + 1, None);
+        if self.enumerable_key_lists.len() <= index {
+            self.enumerable_key_lists.resize(index + 1, None);
         }
-        self.object_tables.enumerable_key_lists[index] = Some(keys.clone());
+        self.enumerable_key_lists[index] = Some(keys.clone());
         Some(keys)
     }
 
@@ -160,23 +158,17 @@ impl Vm {
         object: Value,
         shape: u32,
     ) -> Option<std::rc::Rc<[Value]>> {
-        if let Some(Some(values)) = self
-            .object_tables
-            .enumerable_key_value_lists
-            .get(shape as usize)
-        {
+        if let Some(Some(values)) = self.enumerable_key_value_lists.get(shape as usize) {
             return Some(values.clone());
         }
         let keys = self.own_enumerable_keys_cached(object)?;
         let values: std::rc::Rc<[Value]> =
             keys.iter().map(|&atom| self.atom_string(atom)).collect();
         let index = shape as usize;
-        if self.object_tables.enumerable_key_value_lists.len() <= index {
-            self.object_tables
-                .enumerable_key_value_lists
-                .resize(index + 1, None);
+        if self.enumerable_key_value_lists.len() <= index {
+            self.enumerable_key_value_lists.resize(index + 1, None);
         }
-        self.object_tables.enumerable_key_value_lists[index] = Some(values.clone());
+        self.enumerable_key_value_lists[index] = Some(values.clone());
         Some(values)
     }
 
@@ -207,7 +199,7 @@ impl Vm {
         data: &Object,
     ) -> Option<super::enumerable_key_memo::EnumerableSlots> {
         let shape = data.shape();
-        if let Some(slots) = self.object_tables.enumerable_keys.get(shape) {
+        if let Some(slots) = self.enumerable_keys.get(shape) {
             return Some(slots);
         }
         let entries = self
@@ -216,11 +208,9 @@ impl Vm {
             .filter(|&(atom, slot)| self.own_slot_enumerable(object, atom, slot))
             .map(|(atom, slot)| Some((atom, u32::try_from(slot).ok()?)))
             .collect::<Option<Vec<(Atom, u32)>>>()?;
-        let storage_len = self.shape_state.shapes[shape as usize].storage_len();
+        let storage_len = self.shapes[shape as usize].storage_len();
         let slots = super::enumerable_key_memo::EnumerableSlots::new(entries.into(), storage_len);
-        self.object_tables
-            .enumerable_keys
-            .record(shape, slots.clone());
+        self.enumerable_keys.record(shape, slots.clone());
         Some(slots)
     }
 
@@ -239,7 +229,7 @@ impl Vm {
                 }
                 Some((
                     self.atom_value(atom).host_string().to_owned(),
-                    self.core.heap.property_get(data, slot)?,
+                    self.heap.property_get(data, slot)?,
                 ))
             })
             .collect()
@@ -249,9 +239,9 @@ impl Vm {
     /// String wrapper or module namespace.
     pub(super) fn shape_lists_enumerable_keys(&self, object: Value) -> bool {
         !matches!(
-            self.core.heap.get(object),
+            self.heap.get(object),
             Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
-        ) && self.core.heap.array(object).is_none()
+        ) && self.heap.array(object).is_none()
             && self.string_wrapper_primitive(object).is_none()
             && self
                 .object_data(object)
@@ -285,23 +275,23 @@ impl Vm {
         let slots = self.shape_enumerable_slots(object)?;
         let data = self.object_data(object)?;
         let values = self.enumerable_slot_values(data, &slots)?;
-        let start = self.call_stack.active_call_roots.len();
-        self.call_stack.active_call_roots.push(object);
+        let start = self.active_call_roots.len();
+        self.active_call_roots.push(object);
         let mut items = smallvec::SmallVec::<[Value; 8]>::with_capacity(values.len());
         for (&(atom, _), value) in slots.iter().zip(values) {
             let item = match kind {
                 EnumerableOwnPropertyKind::KeyValue => {
                     let key = self.atom_string(atom);
-                    self.call_stack.active_call_roots.push(key);
+                    self.active_call_roots.push(key);
                     self.array_of(&[key, value])
                 }
                 _ => value,
             };
-            self.call_stack.active_call_roots.push(item);
+            self.active_call_roots.push(item);
             items.push(item);
         }
         let result = self.array_of(&items);
-        self.call_stack.active_call_roots.truncate(start);
+        self.active_call_roots.truncate(start);
         Some(result)
     }
 
@@ -322,7 +312,7 @@ impl Vm {
                     || self
                         .slot_attributes(data, slot)
                         .is_some_and(|attributes| !attributes.accessor))
-                .then(|| self.core.heap.property_get(data, slot))
+                .then(|| self.heap.property_get(data, slot))
                 .flatten()
             })
             .collect()
@@ -339,14 +329,14 @@ impl Vm {
         kind: EnumerableOwnPropertyKind,
     ) -> Result<Value, JsError> {
         let object = self.box_object(object)?;
-        let object = self.core.heap.root(object);
+        let object = self.heap.root(object);
         let mut keys = Vec::new();
         let mut properties = Vec::new();
         let outcome = self.enumerable_own_rooted(p, object, kind, &mut keys, &mut properties);
         for root in keys.into_iter().chain(properties) {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
-        self.core.heap.release_root(object);
+        self.heap.release_root(object);
         outcome
     }
 
@@ -362,26 +352,23 @@ impl Vm {
         properties: &mut Vec<crate::heap::RootId>,
     ) -> Result<Value, JsError> {
         *keys = self
-            .object_own_key_values(p, self.core.heap.root_value(object).unwrap())?
+            .object_own_key_values(p, self.heap.root_value(object).unwrap())?
             .into_iter()
-            .map(|key| self.core.heap.root(key))
+            .map(|key| self.heap.root(key))
             .collect();
         for key in keys.iter() {
-            let property = self.core.heap.root_value(*key).unwrap();
-            if !self.core.heap.is_string(property) {
+            let property = self.heap.root_value(*key).unwrap();
+            if !self.heap.is_string(property) {
                 continue;
             }
-            let enumerable = self.own_property_enumerable(
-                p,
-                self.core.heap.root_value(object).unwrap(),
-                property,
-            )?;
+            let enumerable =
+                self.own_property_enumerable(p, self.heap.root_value(object).unwrap(), property)?;
             if enumerable != Some(true) {
                 continue;
             }
             let item = self.enumerable_item(p, object, *key, kind)?;
             let property = self.enumerable_entry(kind, *key, item);
-            properties.push(self.core.heap.root(property));
+            properties.push(self.heap.root(property));
         }
         Ok(self.entries_array(properties))
     }
@@ -390,10 +377,10 @@ impl Vm {
     fn entries_array(&mut self, properties: &[crate::heap::RootId]) -> Value {
         let elements = properties
             .iter()
-            .map(|root| self.core.heap.root_value(*root).unwrap())
+            .map(|root| self.heap.root_value(*root).unwrap())
             .collect::<Vec<_>>();
-        self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             elements,
         ))
     }
@@ -408,12 +395,12 @@ impl Vm {
         kind: EnumerableOwnPropertyKind,
     ) -> Result<Value, JsError> {
         match kind {
-            EnumerableOwnPropertyKind::Key => Ok(self.core.heap.root_value(key).unwrap()),
+            EnumerableOwnPropertyKind::Key => Ok(self.heap.root_value(key).unwrap()),
             EnumerableOwnPropertyKind::Value | EnumerableOwnPropertyKind::KeyValue => self
                 .get_index(
                     p,
-                    self.core.heap.root_value(object).unwrap(),
-                    self.core.heap.root_value(key).unwrap(),
+                    self.heap.root_value(object).unwrap(),
+                    self.heap.root_value(key).unwrap(),
                 ),
         }
     }
@@ -428,9 +415,9 @@ impl Vm {
     ) -> Value {
         match kind {
             EnumerableOwnPropertyKind::KeyValue => {
-                self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(self.prototypes.array_proto),
-                    vec![self.core.heap.root_value(key).unwrap(), item],
+                self.heap.alloc_array(crate::heap::ArrayObject::new(
+                    Self::empty_object(self.array_proto),
+                    vec![self.heap.root_value(key).unwrap(), item],
                 ))
             }
             EnumerableOwnPropertyKind::Key | EnumerableOwnPropertyKind::Value => item,
@@ -445,10 +432,10 @@ impl Vm {
         let values = self
             .object_own_key_values(p, object)?
             .into_iter()
-            .filter(|key| self.core.heap.is_string(*key))
+            .filter(|key| self.heap.is_string(*key))
             .collect::<Vec<_>>();
-        Ok(self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             values,
         )))
     }

@@ -31,7 +31,7 @@ fn regression_collection_preserves_unused_regexp_iterator_prototype() {
         .unwrap();
         vm.execute(&program).unwrap();
         let atom = vm.intern_atom("later");
-        let callback = vm.own_property(vm.core.realm.globals, atom).unwrap();
+        let callback = vm.own_property(vm.realm.globals, atom).unwrap();
         let root = vm.root(callback);
         vm.collect_now(&program);
         vm.enqueue_job(vm.root_value(root).unwrap(), vec![]);
@@ -75,16 +75,16 @@ fn check_match_all_creation_case(compile: CompileFn, phase: &str) {
     let program = compile(&source, "match-all-creation-roots.js").unwrap();
     vm.execute(&program).unwrap();
     let receiver = match_all_receiver(&mut vm, &program);
-    let input = vm.core.heap.alloc_string("a".into());
-    let handles = [receiver, input].map(|v| vm.core.heap.weak_handle(v).unwrap());
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let input = vm.heap.alloc_string("a".into());
+    let handles = [receiver, input].map(|v| vm.heap.weak_handle(v).unwrap());
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let result = vm.regexp_symbol_match_all(&program, receiver, &[input]);
     assert_eq!(result.is_ok(), phase == "success", "{phase}");
-    assert_eq!(vm.core.heap.root_count_for_test(), roots);
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
     for (handle, value) in handles.iter().zip([receiver, input]) {
-        assert_eq!(vm.core.heap.weak_value(*handle), Some(value), "{phase}");
+        assert_eq!(vm.heap.weak_value(*handle), Some(value), "{phase}");
     }
     match result {
         Ok(iterator) => {
@@ -98,7 +98,7 @@ fn check_match_all_creation_case(compile: CompileFn, phase: &str) {
             assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
             vm.collect_now(&program);
             for handle in handles {
-                assert!(vm.core.heap.weak_value(handle).is_none());
+                assert!(vm.heap.weak_value(handle).is_none());
             }
         }
     }
@@ -112,29 +112,28 @@ fn assert_match_all_iterator_roots(
     handles: &[quench_runtime::heap::WeakHandle; 2],
     input: Value,
 ) {
-    let matcher = match vm.core.heap.iterator(iterator) {
+    let matcher = match vm.heap.iterator(iterator) {
         Some(quench_runtime::heap::IteratorRecord { source, .. }) => *source,
         _ => panic!("regexp iterator"),
     };
     assert!(vm.is_object_like(matcher));
-    let matcher_handle = vm.core.heap.weak_handle(matcher).unwrap();
-    let owner = vm.core.heap.root(iterator);
+    let matcher_handle = vm.heap.weak_handle(matcher).unwrap();
+    let owner = vm.heap.root(iterator);
     vm.collect_now(program);
-    assert_eq!(vm.core.heap.weak_value(matcher_handle), Some(matcher));
+    assert_eq!(vm.heap.weak_value(matcher_handle), Some(matcher));
     // The iterator keeps the string it matches, not the receiver.
     assert!(
-        vm.core.heap.weak_value(handles[0]).is_none()
-            && vm.core.heap.weak_value(handles[1]) == Some(input)
+        vm.heap.weak_value(handles[0]).is_none() && vm.heap.weak_value(handles[1]) == Some(input)
     );
-    vm.core.heap.release_root(owner);
+    vm.heap.release_root(owner);
     vm.collect_now(program);
-    assert!(vm.core.heap.weak_value(matcher_handle).is_none());
-    assert!(vm.core.heap.weak_value(handles[1]).is_none());
+    assert!(vm.heap.weak_value(matcher_handle).is_none());
+    assert!(vm.heap.weak_value(handles[1]).is_none());
 }
 
 fn match_all_receiver(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -> Value {
     let atom = vm.intern_atom("source");
-    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
     vm.call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap()
 }
@@ -178,11 +177,11 @@ fn advance_case_iterator(
     full: bool,
 ) -> (Value, Value) {
     let atom = vm.intern_atom("matcher");
-    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
     let matcher = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
-    let input = vm.core.heap.alloc_string(JsString::from_units(if full {
+    let input = vm.heap.alloc_string(JsString::from_units(if full {
         &[0xd800, 97]
     } else {
         &[97]
@@ -196,28 +195,28 @@ fn check_iterator_advance_case(compile: CompileFn, full: bool, phase: &str) {
     let program = compile(&source, "regexp-iterator-advance-roots.js").unwrap();
     vm.execute(&program).unwrap();
     let (matcher, iterator) = advance_case_iterator(&mut vm, &program, full);
-    let handles = [matcher, iterator].map(|v| vm.core.heap.weak_handle(v).unwrap());
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let handles = [matcher, iterator].map(|v| vm.heap.weak_handle(v).unwrap());
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let result = vm.iterator_next(&program, iterator);
     assert_eq!(
         result.is_ok(),
         matches!(phase, "success" | "done"),
         "{phase}"
     );
-    assert_eq!(vm.core.heap.root_count_for_test(), roots);
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
     let result_handle = check_advance_result(&mut vm, &program, result, phase);
     for (handle, value) in handles.iter().zip([matcher, iterator]) {
-        assert_eq!(vm.core.heap.weak_value(*handle), Some(value));
+        assert_eq!(vm.heap.weak_value(*handle), Some(value));
     }
     assert!(matches!(
-        vm.core.heap.iterator(iterator),
+        vm.heap.iterator(iterator),
         Some(quench_runtime::heap::IteratorRecord { done, .. }) if *done == (phase == "done")
     ));
     vm.collect_now(&program);
     for handle in handles.into_iter().chain(result_handle) {
-        assert!(vm.core.heap.weak_value(handle).is_none());
+        assert!(vm.heap.weak_value(handle).is_none());
     }
 }
 
@@ -231,7 +230,7 @@ fn check_advance_result(
     match result {
         Ok(result) => {
             assert_iterator_result(vm, result, phase);
-            Some(vm.core.heap.weak_handle(result).unwrap())
+            Some(vm.heap.weak_handle(result).unwrap())
         }
         Err(error) => {
             let atom = vm.intern_atom("kind");
@@ -268,10 +267,9 @@ fn assert_iterator_result(vm: &mut Vm, result: Value, phase: &str) {
 
 /// A RegExp string iterator over `matcher` and `input`, global and unicode.
 fn match_all_iterator(vm: &mut Vm, matcher: Value, input: Value) -> Value {
-    vm.core
-        .heap
+    vm.heap
         .alloc_iterator(quench_runtime::heap::IteratorRecord {
-            object: Vm::empty_object(vm.iteration_prototypes.regexp_string_iterator_proto),
+            object: Vm::empty_object(vm.regexp_string_iterator_proto),
             source: matcher,
             kind: super::super::IteratorKind::RegExpStringMatchAll,
             index: 0,
@@ -292,17 +290,17 @@ fn match_all_iterator(vm: &mut Vm, matcher: Value, input: Value) -> Value {
 /// The `receiver` and `input` factory values of a search or match case.
 fn receiver_and_input(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -> (Value, Value) {
     let factory = vm.intern_atom("receiver");
-    let factory = vm.own_property(vm.core.realm.globals, factory).unwrap();
+    let factory = vm.own_property(vm.realm.globals, factory).unwrap();
     let receiver = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
-    let receiver_root = vm.core.heap.root(receiver);
+    let receiver_root = vm.heap.root(receiver);
     let factory = vm.intern_atom("input");
-    let factory = vm.own_property(vm.core.realm.globals, factory).unwrap();
+    let factory = vm.own_property(vm.realm.globals, factory).unwrap();
     let input = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
-    vm.core.heap.release_root(receiver_root);
+    vm.heap.release_root(receiver_root);
     (receiver, input)
 }
 
@@ -344,19 +342,15 @@ fn check_search_case(compile: CompileFn, phase: &str, abrupt: bool) {
     let program = compile(&source, "regexp-search-roots.js").unwrap();
     vm.execute(&program).unwrap();
     let (receiver, input) = receiver_and_input(&mut vm, &program);
-    let handles = [receiver, input].map(|v| vm.core.heap.weak_handle(v).unwrap());
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let handles = [receiver, input].map(|v| vm.heap.weak_handle(v).unwrap());
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let outcome = vm.regexp_symbol_search(&program, receiver, &[input]);
     assert_eq!(outcome.is_ok(), !abrupt, "{phase}/{abrupt}");
-    assert_eq!(vm.core.heap.root_count_for_test(), roots);
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
     for (handle, value) in handles.iter().zip([receiver, input]) {
-        assert_eq!(
-            vm.core.heap.weak_value(*handle),
-            Some(value),
-            "{phase}/{abrupt}"
-        );
+        assert_eq!(vm.heap.weak_value(*handle), Some(value), "{phase}/{abrupt}");
     }
     match outcome {
         Ok(value) => assert_eq!(value.as_number(), Some(43.0), "{phase}"),
@@ -370,10 +364,7 @@ fn check_search_case(compile: CompileFn, phase: &str, abrupt: bool) {
     }
     vm.collect_now(&program);
     for handle in handles {
-        assert!(
-            vm.core.heap.weak_value(handle).is_none(),
-            "{phase}/{abrupt}"
-        );
+        assert!(vm.heap.weak_value(handle).is_none(), "{phase}/{abrupt}");
     }
 }
 
@@ -426,19 +417,15 @@ fn check_match_case(compile: CompileFn, phase: &str, abrupt: bool) {
     let program = compile(&source, "regexp-match-roots.js").unwrap();
     vm.execute(&program).unwrap();
     let (receiver, input) = receiver_and_input(&mut vm, &program);
-    let handles = [receiver, input].map(|v| vm.core.heap.weak_handle(v).unwrap());
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let handles = [receiver, input].map(|v| vm.heap.weak_handle(v).unwrap());
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let outcome = vm.regexp_symbol_match(&program, receiver, &[input]);
     assert_eq!(outcome.is_ok(), !abrupt, "{phase}/{abrupt}");
-    assert_eq!(vm.core.heap.root_count_for_test(), roots);
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
     for (handle, value) in handles.iter().zip([receiver, input]) {
-        assert_eq!(
-            vm.core.heap.weak_value(*handle),
-            Some(value),
-            "{phase}/{abrupt}"
-        );
+        assert_eq!(vm.heap.weak_value(*handle), Some(value), "{phase}/{abrupt}");
     }
     match outcome {
         Ok(array) => assert_match_array(&mut vm, &program, array, phase),
@@ -452,10 +439,7 @@ fn check_match_case(compile: CompileFn, phase: &str, abrupt: bool) {
     }
     vm.collect_now(&program);
     for handle in handles {
-        assert!(
-            vm.core.heap.weak_value(handle).is_none(),
-            "{phase}/{abrupt}"
-        );
+        assert!(vm.heap.weak_value(handle).is_none(), "{phase}/{abrupt}");
     }
 }
 
@@ -466,7 +450,7 @@ fn assert_match_array(
     array: Value,
     phase: &str,
 ) {
-    let root = vm.core.heap.root(array);
+    let root = vm.heap.root(array);
     vm.collect_now(program);
     for (index, text) in ["A", "", "B"].iter().enumerate() {
         let value = vm
@@ -478,5 +462,5 @@ fn assert_match_array(
             "{phase}/{index}"
         );
     }
-    vm.core.heap.release_root(root);
+    vm.heap.release_root(root);
 }

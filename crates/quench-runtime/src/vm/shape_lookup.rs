@@ -121,14 +121,14 @@ impl Vm {
     /// Visits `shape`'s adds newest first, when `walked_shape_entries` holds for it; `None`
     /// (nothing visited) otherwise.
     fn walk_shape_adds(&self, shape: u32, mut visit: impl FnMut(PropertyKey, u32)) -> Option<()> {
-        let entry = &self.shape_state.shapes[shape as usize];
+        let entry = &self.shapes[shape as usize];
         if entry.lookup_index.get().is_some() || entry.is_dictionary() || entry.facts.deletions() {
             return None;
         }
         let mut current = Some(shape);
         let mut distance = 0usize;
         while let Some(id) = current {
-            let link = &self.shape_state.shapes[id as usize];
+            let link = &self.shapes[id as usize];
             if let ShapeTransition::Add { key, slot, .. } = link.transition {
                 visit(key, slot);
             }
@@ -141,9 +141,9 @@ impl Vm {
         Some(())
     }
     pub(super) fn shape_lookup_index(&self, shape: u32) -> &ShapeLookupIndex {
-        self.shape_state.shapes[shape as usize]
+        self.shapes[shape as usize]
             .lookup_index
-            .get_or_init(|| Box::new(derive_shape_lookup_index(&self.shape_state.shapes, shape)))
+            .get_or_init(|| Box::new(derive_shape_lookup_index(&self.shapes, shape)))
     }
     /// `value`'s shape's lookup index, derived now (`Runtime::index_shape`), where the shape
     /// is not a dictionary's.
@@ -302,7 +302,7 @@ impl Vm {
         let mut current = Some(shape);
         let mut distance = 0;
         while let Some(id) = current {
-            let entry = &self.shape_state.shapes[id as usize];
+            let entry = &self.shapes[id as usize];
             if let Some(attributes) = entry.transition.slot_attributes(slot) {
                 if distance >= SHAPE_ATTRIBUTE_WALK_DISTANCE {
                     self.note_long_shape_walk(shape);

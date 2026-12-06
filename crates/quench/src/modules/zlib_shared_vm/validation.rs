@@ -1,6 +1,6 @@
 //! Errors thrown by the zlib module and the argument validators that raise them.
 
-use crate::modules::js::{Context, Outcome, get, is_undefined};
+use crate::modules::js::{get, is_undefined, Context, Outcome};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 use super::tables::INTERNAL_ASSERTION_NOTE;

@@ -61,14 +61,12 @@ use crate::layout::{
 };
 use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver, index_of};
 use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
-use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense};
+use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense, entry_typed, typed_kind};
 use kinds::{environment_kind, inline_cache_kind, key_kind, name_kind, register_kind, site_kind};
 #[path = "heap_rows/kinds.rs"]
 mod kinds;
 #[path = "heap_rows/record.rs"]
 mod record;
-#[path = "heap_rows/typed.rs"]
-mod typed;
 use crate::stage::StencilStage;
 pub(crate) use crate::stage::stage_site;
 use crate::staged::object::Form;
@@ -80,7 +78,6 @@ use crate::words::{canonical, hole, hole64, hop, int_word};
 pub(crate) use crate::words::{context_word, payload, set_context_word, word_at};
 use crate::{environment_rows, key_rows, name_rows, site_rows, staged_rows};
 use record::claim_empty_record;
-use typed::typed_element_view;
 
 /// `this` (`LoadThis`): the activation's receiver defined into the destination, where it holds one.
 #[inline(always)]
@@ -437,34 +434,42 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
     payload: usize,
 ) -> Out {
     let mut places = Places::new::<D, MEM, B>(s);
-    // A declined proof or read (another kind, an index past the count) takes the generic element row.
-    let Some(view) = typed_element_view::<KIND, ENTRY>(
-        &mut places,
-        payload,
-        (HOLE_A, TYPED_INDEX_ROW),
-        (LEFT, false),
-    ) else {
+    // An entry row's view is the loop entry's; any other proves the array's view (hole 1 its slot) for the kind.
+    // A value the proof or the read declines (another kind, an index past the count) takes the
+    // generic element row, as the access did before its kind was observed.
+    let view = if ENTRY {
+        entry_typed::<KIND>(payload, (HOLE_A, TYPED_INDEX_ROW))
+    } else {
+        typed_kind::<KIND>(TYPED_INDEX_ROW)
+            .and_then(|native| places.proved_typed_view(LEFT, native, false))
+    };
+    let Some(view) = view else {
         return if ENTRY {
             Out::Exit(s)
         } else {
             index_row::<false, D, B>(s, payload)
         };
     };
+    let read = Operation::ElementRead {
+        base: LEFT,
+        key: Operand::register(RIGHT),
+        destination: DEST,
+    };
+    let mut frame = PlacesView::new(&mut places, LEFT, view);
     let word = match step_of::<{ op_kind::ELEMENT_READ }, _, _>(
         &mut StencilStage::from_hole(ELEMENT_SITES),
-        &mut PlacesView::new(&mut places, LEFT, view),
-        Operation::ElementRead {
-            base: LEFT,
-            key: Operand::register(RIGHT),
-            destination: DEST,
-        },
+        &mut frame,
+        read,
     ) {
-        Step::Value(word) => word,
+        Step::Value(word) => Some(word),
         _ if !ENTRY => return index_row::<false, D, B>(s, payload),
-        _ => return Out::Exit(places.s),
+        _ => None,
     };
-    // The view is typed, so the Number is the double its bits hold, delivered canonical.
-    deliver::<D>(places.s, canonical(f64::from_bits(word)))
+    // The entry's view is typed, so the Number is the double its bits hold, delivered canonical.
+    match word {
+        Some(word) => deliver::<D>(places.s, canonical(f64::from_bits(word))),
+        None => Out::Exit(places.s),
+    }
 }
 
 /// A typed element store of the Number operand (hole 1): the entry words' offset is hole 0, the index hole 2
@@ -478,10 +483,15 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
     payload: usize,
 ) -> Out {
     let mut places = Places::new::<MEM, A, B>(s);
+    // An entry row's view is the loop entry's; any other proves the array's view (hole 0 its slot) for the kind.
     // A store the proof or the write declines (another kind, bytes another view shares, an index past
     // the count) takes the generic element row, which writes nothing before it decides.
-    let view =
-        typed_element_view::<KIND, ENTRY>(&mut places, payload, (0, TYPED_STORE_ROW), (DEST, true));
+    let view = if ENTRY {
+        entry_typed::<KIND>(payload, (0, TYPED_STORE_ROW))
+    } else {
+        typed_kind::<KIND>(TYPED_STORE_ROW)
+            .and_then(|native| places.proved_typed_view(DEST, native, true))
+    };
     let Some(view) = view else {
         return if ENTRY {
             Out::Exit(s)

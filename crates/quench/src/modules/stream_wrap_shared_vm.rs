@@ -4,7 +4,7 @@
 use crate::modules::host_members::{
     captured, constructor, current, function, leading, members, methods,
 };
-use crate::modules::js::{Context, Outcome, call_method, get, is_undefined, node_state};
+use crate::modules::js::{call_method, get, is_undefined, node_state, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
 

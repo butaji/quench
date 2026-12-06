@@ -23,9 +23,9 @@ unsafe fn frames_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruc
     let ip = unsafe { base.add(pc) };
     let made = in_place_in_lane(cx, ip, |vm, code| {
         vm.materialize_deferred_lane();
-        let frame = vm.call_stack.frames.len() - 1;
-        vm.call_stack.frames[frame].pc = pc;
-        vm.call_stack.frames[frame].pc_is_resume = false;
+        let frame = vm.frames.len() - 1;
+        vm.frames[frame].pc = pc;
+        vm.frames[frame].pc_is_resume = false;
         let mut next = pc + 1;
         vm.step(code, frame, instruction, &mut next, false)?;
         Ok((
@@ -77,13 +77,10 @@ unsafe fn owner_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruct
         let owner = vm.running_owner();
         vm.owner_step(code, owner, instruction, pc + 1)?;
         // The activations stayed the lane's while the step made no frame of them.
-        Ok(vm.lanes.lane_deferred.is_none().then(|| {
-            record.returns_from_frame().then(|| {
-                vm.read(
-                    vm.call_stack.frames.len() - 1,
-                    instruction.result_register(),
-                )
-            })
+        Ok(vm.lane_deferred.is_none().then(|| {
+            record
+                .returns_from_frame()
+                .then(|| vm.read(vm.frames.len() - 1, instruction.result_register()))
         }))
     });
     match made {

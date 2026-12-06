@@ -292,28 +292,27 @@ impl Vm {
         site: u16,
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
-        debug_assert!(self.field_cache_index(site) < self.field_state.field_caches.len());
+        debug_assert!(self.field_cache_index(site) < self.field_caches.len());
         let (entries, records) = (
-            self.program_state.active_field_entries as u64,
-            self.core.heap.object_record_base()? as u64,
+            self.active_field_entries as u64,
+            self.heap.object_record_base()? as u64,
         );
         let offset = usize::from(site) as u64 * super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
         // SAFETY: `active_field_entries` is the running program's table (`field_cache_entry`), the
         // site one of its sites, and the record table and arena the heap's own; the read ends here.
         let value = unsafe {
             crate::staged::concrete_site_own_read(
-                self.core.heap.arena_values_base(),
+                self.heap.arena_values_base(),
                 (entries, records),
                 object,
                 offset,
             )
         }?;
         #[cfg(feature = "profile-field-primitives")]
-        self.core
-            .profile
+        self.profile
             .field_primitives
             .hit(crate::profile::field_primitives::Path::PrimaryOwnRead);
-        self.core.profile.field_cache_hit(0, 0);
+        self.profile.field_cache_hit(0, 0);
         Some(value)
     }
 
@@ -328,23 +327,23 @@ impl Vm {
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
         let (entries, records) = (
-            self.program_state.active_field_entries as u64,
-            self.core.heap.object_record_base()? as u64,
+            self.active_field_entries as u64,
+            self.heap.object_record_base()? as u64,
         );
         let offset =
             |site: u16| u64::from(site) * super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
         // SAFETY: as `primary_own_field_hit`, for both sites.
         let value = unsafe {
             crate::staged::concrete_site_own_chain(
-                self.core.heap.arena_values_base(),
+                self.heap.arena_values_base(),
                 (entries, records),
                 base,
                 (offset(first), offset(second)),
             )
         }?;
         // One hit for each of the two reads.
-        self.core.profile.field_cache_hit(0, 0);
-        self.core.profile.field_cache_hit(0, 0);
+        self.profile.field_cache_hit(0, 0);
+        self.profile.field_cache_hit(0, 0);
         Some(value)
     }
 }
@@ -368,7 +367,7 @@ impl Vm {
         reps + "\n"
             + &format!(
                 "QUENCH_FIELD_SITES {{\"polymorphic\":{},\"shapes_2\":{},\"shapes_3_4\":{},\"shapes_5_16\":{},\"shapes_17_plus\":{},\"overflowed\":{overflowed},\"own_only\":{own},\"own_one_slot\":{one_slot},\"with_holders\":{holders}}}",
-                self.field_state.megamorphic_fields.len(),
+                self.megamorphic_fields.len(),
                 shapes_2,
                 shapes_3_4,
                 shapes_5_16,
@@ -382,11 +381,10 @@ impl Vm {
         use crate::typed_ir::SlotType;
         let classes = self.joined_slot_classes();
         let mut reps = [0_usize; SlotType::ALL.len()];
-        let own_entries = (0..self.field_state.field_caches.len())
-            .map(|index| self.field_state.field_caches.get(index))
+        let own_entries = (0..self.field_caches.len())
+            .map(|index| self.field_caches.get(index))
             .chain(
-                self.field_state
-                    .megamorphic_fields
+                self.megamorphic_fields
                     .iter()
                     .flat_map(|set| set.recorded().copied().collect::<Vec<_>>()),
             )
@@ -404,7 +402,7 @@ impl Vm {
             .join(",");
         format!(
             "QUENCH_FIELD_REPS {{{classes},\"unrepresented_slots\":{}}}",
-            self.core.heap.unrepresented_slots()
+            self.heap.unrepresented_slots()
         )
     }
 
@@ -416,7 +414,7 @@ impl Vm {
         use crate::typed_ir::SlotType;
         let mut classes: std::collections::HashMap<(u32, u16), SlotType> =
             std::collections::HashMap::new();
-        self.core.heap.for_each_live_object_record(|object| {
+        self.heap.for_each_live_object_record(|object| {
             let shape = object.exact_shape();
             if shape != object.shape() {
                 return;
@@ -430,7 +428,7 @@ impl Vm {
             };
             for slot in 0..len {
                 // SAFETY: an exact, non-dictionary shape holds `len` slots.
-                let value = unsafe { self.core.heap.property_get_flat(object, slot) };
+                let value = unsafe { self.heap.property_get_flat(object, slot) };
                 if value.is_deleted() {
                     continue;
                 }

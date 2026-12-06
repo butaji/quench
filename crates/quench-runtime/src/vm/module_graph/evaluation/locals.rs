@@ -132,7 +132,7 @@ impl Vm {
                     "module evaluation rejected".into(),
                 ));
             }
-            PromiseState::Pending if self.program_state.deferred_dependency_batch => {}
+            PromiseState::Pending if self.deferred_dependency_batch => {}
             PromiseState::Pending => {
                 return Err(self.type_error(
                     p,
@@ -153,9 +153,9 @@ impl Vm {
         evaluation: Value,
         pending: bool,
     ) -> Result<(), JsError> {
-        if pending && self.program_state.deferred_dependency_batch {
+        if pending && self.deferred_dependency_batch {
             let key = module_cache_key(&module.name, "javascript");
-            let Some(module_record) = self.core.realm.promise.modules.get_mut(&key) else {
+            let Some(module_record) = self.realm.promise.modules.get_mut(&key) else {
                 return Err(self.type_error(
                     p,
                     "module record disappeared during asynchronous evaluation".into(),
@@ -238,15 +238,13 @@ impl Vm {
         match hoisted_function {
             Some(value) => Ok(value),
             None => {
-                let environment = self
-                    .program_state
-                    .programs
-                    .module_environment(program_id)
-                    .ok_or_else(|| {
-                        self.type_error(p, "module environment is unavailable".into())
-                    })?;
-                self.core
-                    .heap
+                let environment =
+                    self.programs
+                        .module_environment(program_id)
+                        .ok_or_else(|| {
+                            self.type_error(p, "module environment is unavailable".into())
+                        })?;
+                self.heap
                     .environment_slot(environment, slot as usize)
                     .ok_or_else(|| self.type_error(p, "module export slot is unavailable".into()))
             }
@@ -273,9 +271,7 @@ impl Vm {
             active,
         )?;
         let source_import_values = self.source_import_values(p, &residual, &imports)?;
-        self.program_state
-            .programs
-            .set_module_imports(program_id, imports);
+        self.programs.set_module_imports(program_id, imports);
         let active_program = self.replace_active_program(program_id);
         let evaluated = self.run_module_body(
             p,

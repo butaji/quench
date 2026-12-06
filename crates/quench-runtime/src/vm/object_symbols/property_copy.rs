@@ -55,14 +55,14 @@ impl Vm {
         if source.is_null() || source.is_undefined() {
             return true;
         }
-        let excluded = self.core.heap.array_elements(exclusions).map_or_else(
-            smallvec::SmallVec::new,
-            |elements| {
-                elements
-                    .iter()
-                    .collect::<smallvec::SmallVec<[Value; PLAIN_COPY_INLINE_PROPERTIES]>>()
-            },
-        );
+        let excluded =
+            self.heap
+                .array_elements(exclusions)
+                .map_or_else(smallvec::SmallVec::new, |elements| {
+                    elements
+                        .iter()
+                        .collect::<smallvec::SmallVec<[Value; PLAIN_COPY_INLINE_PROPERTIES]>>()
+                });
         self.copy_plain_properties(
             target,
             source,
@@ -87,23 +87,23 @@ impl Vm {
         if self.copy_plain_properties(target, source, excluded, kind) {
             return Ok(());
         }
-        let target = self.core.heap.root(target);
-        let source = self.core.heap.root(source);
+        let target = self.heap.root(target);
+        let source = self.heap.root(source);
         let excluded = excluded
             .iter()
-            .map(|key| self.core.heap.root(*key))
+            .map(|key| self.heap.root(*key))
             .collect::<Vec<_>>();
         let mut keys = Vec::new();
         let outcome = (|| {
             keys = self
-                .object_own_key_values(p, self.core.heap.root_value(source).unwrap())?
+                .object_own_key_values(p, self.heap.root_value(source).unwrap())?
                 .into_iter()
-                .map(|key| self.core.heap.root(key))
+                .map(|key| self.heap.root(key))
                 .collect();
             self.copy_enumerable_keys(p, target, source, &excluded, kind, &keys)
         })();
         for root in keys.into_iter().chain(excluded).chain([target, source]) {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         outcome
     }
@@ -122,27 +122,27 @@ impl Vm {
         for key in keys {
             if excluded.iter().any(|excluded| {
                 self.same_property_key(
-                    self.core.heap.root_value(*excluded).unwrap(),
-                    self.core.heap.root_value(*key).unwrap(),
+                    self.heap.root_value(*excluded).unwrap(),
+                    self.heap.root_value(*key).unwrap(),
                 )
             }) {
                 continue;
             }
             let enumerable = self.own_property_enumerable(
                 p,
-                self.core.heap.root_value(source).unwrap(),
-                self.core.heap.root_value(*key).unwrap(),
+                self.heap.root_value(source).unwrap(),
+                self.heap.root_value(*key).unwrap(),
             )?;
             if enumerable != Some(true) {
                 continue;
             }
             let value = self.get_index(
                 p,
-                self.core.heap.root_value(source).unwrap(),
-                self.core.heap.root_value(*key).unwrap(),
+                self.heap.root_value(source).unwrap(),
+                self.heap.root_value(*key).unwrap(),
             )?;
-            let target = self.core.heap.root_value(target).unwrap();
-            let key = self.core.heap.root_value(*key).unwrap();
+            let target = self.heap.root_value(target).unwrap();
+            let key = self.heap.root_value(*key).unwrap();
             self.write_enumerable_copy(p, kind, target, key, value)?;
         }
         Ok(())
@@ -192,7 +192,7 @@ impl Vm {
         let Some(data) = self.object_data(source) else {
             return false;
         };
-        let Some(target_data) = self.core.heap.object_record(target) else {
+        let Some(target_data) = self.heap.object_record(target) else {
             return false;
         };
         if !self.plain_copy_accepts_target(target_data) {
@@ -242,7 +242,7 @@ impl Vm {
             target_proto: target_data.proto(),
             source_shape,
             memoizes: excluded.is_empty()
-                && self.shape_state.shapes[target_shape as usize].storage_len() == 0
+                && self.shapes[target_shape as usize].storage_len() == 0
                 && !target_data.was_used_as_prototype(),
         }
     }
@@ -370,7 +370,7 @@ impl Vm {
             {
                 return None;
             }
-            let value = self.core.heap.property_get(data, slot)?;
+            let value = self.heap.property_get(data, slot)?;
             let write = self.plain_copy_write(target_object, shapes, kind, *atom)?;
             copies.push((*atom, value, write));
         }
@@ -385,8 +385,7 @@ impl Vm {
         excluded
             .iter()
             .map(|key| {
-                self.core
-                    .heap
+                self.heap
                     .string(*key)
                     .and_then(|text| self.lookup_atom(text.host_string()))
             })
@@ -431,7 +430,7 @@ impl Vm {
     /// Writes one entry of a plain copy into `target`: over its slot, or as a data add.
     fn write_plain_copy(&mut self, target: Value, atom: Atom, value: Value, write: PlainCopyWrite) {
         match write {
-            PlainCopyWrite::Slot(slot) => self.core.heap.property_set(target, slot, value),
+            PlainCopyWrite::Slot(slot) => self.heap.property_set(target, slot, value),
             PlainCopyWrite::Add => {
                 if self
                     .create_shape_data_property(
@@ -467,7 +466,7 @@ impl Vm {
             };
             // SAFETY: `slots` lists slots of `data`'s non-dictionary shape, which the shape
             // guarantees exist, so the shaped read is in bounds and undeleted.
-            match unsafe { self.core.heap.property_get_shaped(data, slot) } {
+            match unsafe { self.heap.property_get_shaped(data, slot) } {
                 Some(read) => {
                     *value = read;
                     true

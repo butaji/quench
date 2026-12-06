@@ -13,7 +13,7 @@ pub enum Detach {
 impl Vm {
     /// A BigInt's sign (true when negative) and magnitude as little-endian 64-bit words.
     pub(crate) fn bigint_words_embedding(&self, value: Value) -> Option<(bool, Vec<u64>)> {
-        let Some(Cell::BigInt(integer)) = self.core.heap.get(value) else {
+        let Some(Cell::BigInt(integer)) = self.heap.get(value) else {
             return None;
         };
         let (sign, words) = integer.to_num().to_u64_digits();
@@ -29,8 +29,7 @@ impl Vm {
         } else {
             num_bigint::Sign::Plus
         };
-        self.core
-            .heap
+        self.heap
             .alloc(Cell::bigint(num_bigint::BigInt::from_biguint(
                 sign, magnitude,
             )))
@@ -39,7 +38,7 @@ impl Vm {
     /// A Date with the realm's intrinsic prototype and time value TimeClip(`milliseconds`).
     pub(crate) fn date_embedding(&mut self, milliseconds: f64) -> Value {
         let prototype = self.intrinsic_builtin_prototype(Native::Date);
-        self.core.heap.alloc(Cell::Date {
+        self.heap.alloc(Cell::Date {
             milliseconds: date::time_clip(milliseconds),
             object: Box::new(Self::empty_object(prototype)),
         })
@@ -47,7 +46,7 @@ impl Vm {
 
     /// A Date's time value.
     pub(crate) fn date_value_embedding(&self, value: Value) -> Option<f64> {
-        match self.core.heap.get(value) {
+        match self.heap.get(value) {
             Some(Cell::Date { milliseconds, .. }) => Some(*milliseconds),
             _ => None,
         }
@@ -55,7 +54,7 @@ impl Vm {
 
     /// DetachArrayBuffer with an undefined key: shared, Wasm memory and keyed buffers refuse.
     pub(crate) fn detach_array_buffer_embedding(&mut self, value: Value) -> Detach {
-        let (shared, detached, wasm_view) = match self.core.heap.get(value) {
+        let (shared, detached, wasm_view) = match self.heap.get(value) {
             Some(Cell::ArrayBuffer {
                 shared,
                 bytes,

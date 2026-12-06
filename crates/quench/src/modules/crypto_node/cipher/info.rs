@@ -1,7 +1,7 @@
 //! `crypto.getCiphers()` and `crypto.getCipherInfo()`: the provider's cipher names and a cipher's facts.
 use super::init::uint_option;
 use super::*;
-use crate::modules::js::{Context, Outcome, arg, put};
+use crate::modules::js::{arg, put, Context, Outcome};
 use openssl::cipher::{Cipher, CipherRef};
 use openssl::cipher_ctx::CipherCtx;
 use quench_runtime::{RootId, RootedError};

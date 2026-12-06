@@ -20,14 +20,7 @@ pub(super) struct Options {
 impl Options {
     pub(super) fn parse() -> Result<Self, String> {
         let args = std::env::args().skip(1).collect::<Vec<_>>();
-        let [
-            node,
-            compiler,
-            output,
-            compile_seconds,
-            execute_seconds,
-            rest @ ..,
-        ] = args.as_slice()
+        let [node, compiler, output, compile_seconds, execute_seconds, rest @ ..] = args.as_slice()
         else {
             return Err("usage: run-npm-aot NODE COMPILER REPORT COMPILE_SECONDS EXECUTE_SECONDS [--profile iteration|release] [--sdk-report FILE] [--package NAME]".into());
         };

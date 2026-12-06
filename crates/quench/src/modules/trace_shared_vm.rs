@@ -3,9 +3,9 @@
 //! A `Tracing` keeps its handle, categories and category snapshot in a private slot; the
 //! process retains each enabled one (`TraceState::enabled`).
 use super::trace_state::EnabledTracing;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::js::{call_method, get, is_undefined, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 #[path = "trace_shared_vm/bindings.rs"]
 mod bindings;

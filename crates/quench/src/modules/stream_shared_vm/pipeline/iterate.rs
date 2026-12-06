@@ -5,7 +5,7 @@
 use quench_runtime::{RootId, RootedError};
 
 use super::pump::{fail, succeed, wait};
-use crate::modules::js::{Context, Outcome, arg, call_method, captures, closure, get, is_nullish};
+use crate::modules::js::{arg, call_method, captures, closure, get, is_nullish, Context, Outcome};
 use crate::modules::stream_shared_vm::{attempt, await_then, iterator_result, put_bool};
 
 /// The loop's `iterator.next()`.

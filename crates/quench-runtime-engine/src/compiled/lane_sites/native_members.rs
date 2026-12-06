@@ -81,11 +81,9 @@ impl Vm {
         holder: quench_runtime::vm::native_rows::Holder,
     ) -> quench_runtime::value::Value {
         match holder {
-            quench_runtime::vm::native_rows::Holder::ArrayPrototype => self.prototypes.array_proto,
-            quench_runtime::vm::native_rows::Holder::DataViewPrototype => {
-                self.prototypes.data_view_proto
-            }
-            _ => self.prototypes.string_proto,
+            quench_runtime::vm::native_rows::Holder::ArrayPrototype => self.array_proto,
+            quench_runtime::vm::native_rows::Holder::DataViewPrototype => self.data_view_proto,
+            _ => self.string_proto,
         }
     }
 
@@ -132,7 +130,7 @@ impl Vm {
         &mut self,
         observed: quench_runtime::vm::FieldCache,
     ) -> Option<quench_runtime::value::Value> {
-        [self.prototypes.map_proto, self.prototypes.set_proto]
+        [self.map_proto, self.set_proto]
             .into_iter()
             .find(|prototype| {
                 self.native_holder(*prototype) == Some(observed.holder)
@@ -146,18 +144,10 @@ impl Vm {
         holder: quench_runtime::vm::native_rows::Holder,
     ) -> Option<quench_runtime::value::Value> {
         match holder {
-            quench_runtime::vm::native_rows::Holder::MapPrototype => {
-                Some(self.prototypes.map_proto)
-            }
-            quench_runtime::vm::native_rows::Holder::SetPrototype => {
-                Some(self.prototypes.set_proto)
-            }
-            quench_runtime::vm::native_rows::Holder::WeakMapPrototype => {
-                Some(self.prototypes.weak_map_proto)
-            }
-            quench_runtime::vm::native_rows::Holder::WeakSetPrototype => {
-                Some(self.prototypes.weak_set_proto)
-            }
+            quench_runtime::vm::native_rows::Holder::MapPrototype => Some(self.map_proto),
+            quench_runtime::vm::native_rows::Holder::SetPrototype => Some(self.set_proto),
+            quench_runtime::vm::native_rows::Holder::WeakMapPrototype => Some(self.weak_map_proto),
+            quench_runtime::vm::native_rows::Holder::WeakSetPrototype => Some(self.weak_set_proto),
             _ => None,
         }
     }

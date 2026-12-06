@@ -28,13 +28,11 @@ pub(super) fn qualify_runtime_loaded_node_api(profile: &str, support: Option<Str
     assert_napi_native_matches(&binary, &directory, &addon, &oracle);
     let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
     assert_reduced_payload(&report, &binary);
-    assert!(
-        report["dynamic_interface"]["linked"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|name| name == "napi_create_int32")
-    );
+    assert!(report["dynamic_interface"]["linked"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|name| name == "napi_create_int32"));
     eprintln!(
         "Node-API dynamic registration/callback/value/descriptors matched Node after source removal: {}",
         binary.display()

@@ -13,11 +13,10 @@ impl Vm {
             return None;
         }
         let slot = u16::try_from(slot).ok()?;
-        match self.program_state.programs.module_import(program, slot)? {
+        match self.programs.module_import(program, slot)? {
             ModuleImport::Value(value) => Some(value),
             ModuleImport::Binding(program, binding, fallback) => {
-                let Some(environment) = self.program_state.programs.module_environment(program)
-                else {
+                let Some(environment) = self.programs.module_environment(program) else {
                     return Some(fallback);
                 };
                 let value = self
@@ -48,18 +47,9 @@ impl Vm {
         };
         let sink = p.field_sites[site].sink.expect("fused field sink");
         let value = self.read(f, i.result_register());
-        let strict = p
-            .function(self.call_stack.frames[f].function as usize)
-            .strict;
+        let strict = p.function(self.frames[f].function as usize).strict;
         self.with_field_source(f, site, crate::bytecode::FieldPart::Sink, |vm| {
-            vm.set_field_cached(
-                p,
-                vm.call_stack.frames[f].this,
-                sink.0,
-                value,
-                sink.1,
-                strict,
-            )
+            vm.set_field_cached(p, vm.frames[f].this, sink.0, value, sink.1, strict)
         })
     }
 
@@ -71,16 +61,13 @@ impl Vm {
         operand: Operand,
     ) -> Result<Value, JsError> {
         let tag = operand.tag();
-        self.core.profile.operand(tag as usize);
+        self.profile.operand(tag as usize);
         match operand.kind() {
             Some(crate::bytecode::OperandKind::Register) => {
                 Ok(self.read(frame, operand.payload() as Register))
             }
             Some(crate::bytecode::OperandKind::Constant) => {
-                debug_assert_eq!(
-                    self.call_stack.frames[frame].program,
-                    self.program_state.active_program
-                );
+                debug_assert_eq!(self.frames[frame].program, self.active_program);
                 self.active_constant(operand.payload() as usize)
                     .ok_or_else(|| {
                         JsError::validation("constant operand is outside program".into())
@@ -92,10 +79,10 @@ impl Vm {
             Some(crate::bytecode::OperandKind::Local) => {
                 let slot = operand.payload() as usize;
                 // A plain slot is exactly what `LoadLocalPlain` reads.
-                if p.function(self.call_stack.frames[frame].function as usize)
+                if p.function(self.frames[frame].function as usize)
                     .plain_local(p, slot)
                 {
-                    return Ok(self.call_stack.frames[frame].locals[slot]);
+                    return Ok(self.frames[frame].locals[slot]);
                 }
                 self.load_local_binding(p, VarOwner::Frame(frame), slot, None)
             }
@@ -111,11 +98,9 @@ impl Vm {
         part: crate::bytecode::FieldPart,
         run: impl FnOnce(&mut Self) -> Result<T, JsError>,
     ) -> Result<T, JsError> {
-        let previous = self.call_stack.frames[frame]
-            .source_field
-            .replace((site, part));
+        let previous = self.frames[frame].source_field.replace((site, part));
         let result = run(self);
-        self.call_stack.frames[frame].source_field = previous;
+        self.frames[frame].source_field = previous;
         result
     }
 

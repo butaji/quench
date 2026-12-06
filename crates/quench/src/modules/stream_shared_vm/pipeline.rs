@@ -30,8 +30,8 @@ use stage::destroyer;
 
 use super::errors::{self, StreamError};
 use super::utils::{self, is_iterable, is_node_stream, is_readable_node_stream};
-use super::{Class, Slot, intrinsic, next_tick, number, on, put_bool, put_number};
-use crate::modules::js::{Context, Outcome, arg, call_method, closure, get, is_nullish, put};
+use super::{intrinsic, next_tick, number, on, put_bool, put_number, Class, Slot};
+use crate::modules::js::{arg, call_method, closure, get, is_nullish, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// `pipeline(...streams, callback)`.

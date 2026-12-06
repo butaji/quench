@@ -2,7 +2,7 @@
 //! its type, subtype and parameters in private slots; parameters keep their ordered
 //! name/value list (alternating strings).
 use super::private_slots as slots;
-use crate::modules::js::{Context, node_state};
+use crate::modules::js::{node_state, Context};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "util_mime_shared_vm/params.rs"]

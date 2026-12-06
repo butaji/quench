@@ -7,9 +7,9 @@
 
 use super::abi::node_api;
 use super::functions::call;
-use super::lifecycle::{Finalizer, collected, finalize};
-use super::threadsafe::{ThreadsafeFunction, run_threadsafe};
-use super::{Context, ENVS, Env, NULL_VALUE, NapiValue, Status, api, enter, js_api, out};
+use super::lifecycle::{collected, finalize, Finalizer};
+use super::threadsafe::{run_threadsafe, ThreadsafeFunction};
+use super::{api, enter, js_api, out, Context, Env, NapiValue, Status, ENVS, NULL_VALUE};
 use crate::host::NodeHost;
 use quench_runtime::{RootId, RootedError};
 use std::cell::RefCell;

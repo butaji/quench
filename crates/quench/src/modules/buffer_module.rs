@@ -4,7 +4,7 @@
 
 use crate::modules::buffer_binding_shared_vm as binding;
 use crate::modules::buffer_codec as codec;
-use crate::modules::js::{Context, arg, get, is_undefined};
+use crate::modules::js::{arg, get, is_undefined, Context};
 use crate::modules::node_errors_shared_vm::throw_with_code;
 use crate::modules::util_shared_vm::validate_number;
 use quench_runtime::{BuiltinBrand, RootId, RootedError};

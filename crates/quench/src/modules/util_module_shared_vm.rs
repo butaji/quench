@@ -1,6 +1,6 @@
 //! `node:util` in Rust (lib/util.js): the module's exports over the native inspector
 //! (`util_inspect_shared_vm`), predicates, comparisons and policies.
-use crate::modules::js::{Context, arg, define, functions, get, node_state};
+use crate::modules::js::{arg, define, functions, get, node_state, Context};
 use crate::modules::util_inspect_shared_vm::{self as inspect, DefaultOption};
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
@@ -40,7 +40,7 @@ pub(crate) use system_errors::{
     errno_exception, exception_with_host_port, get_system_error_map, get_system_error_message,
     get_system_error_name,
 };
-pub(crate) use types::{TYPES, is_key_class, key_type_check, types_check, types_object};
+pub(crate) use types::{is_key_class, key_type_check, types_check, types_object, TYPES};
 
 use deprecation::{EXTEND_DEPRECATION, LOG_DEPRECATION};
 use predicates::export_predicates;

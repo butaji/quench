@@ -221,11 +221,10 @@ fn entered_body_of<'a>(
 /// plain records, so the push writes over the depth it left.
 #[inline]
 fn declined_body_depth(vm: &mut Vm) -> usize {
-    let depth = vm.lanes.lane_stack.plain.depth.get();
+    let depth = vm.lane_stack.plain.depth.get();
     if depth == 0 {
-        vm.lanes
-            .lane_stack
-            .refresh_plain_bound(vm.lanes.lane_stack.values.top().addr());
+        vm.lane_stack
+            .refresh_plain_bound(vm.lane_stack.values.top().addr());
     }
     depth
 }
@@ -278,8 +277,8 @@ pub(super) fn call_frame<const OP: u16, const ACC: u8, const MISS: u16>(
         let vm = unsafe { vm(cx) };
         frame.call = Some(LaneCall {
             context: cx.cast(),
-            stack: &raw const *vm.lanes.lane_stack,
-            globals: &raw const vm.core.realm.globals,
+            stack: &raw const *vm.lane_stack,
+            globals: &raw const vm.realm.globals,
             record: std::ptr::from_ref(i),
             ip,
             form,
@@ -307,8 +306,8 @@ pub(crate) fn getter_frame(
     let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script(cx));
     frame.call = Some(LaneCall {
         context: cx.cast(),
-        stack: &raw const *vm.lanes.lane_stack,
-        globals: &raw const vm.core.realm.globals,
+        stack: &raw const *vm.lane_stack,
+        globals: &raw const vm.realm.globals,
         record: ip,
         ip,
         form: CallForm {

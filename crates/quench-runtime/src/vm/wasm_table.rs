@@ -45,9 +45,9 @@ impl Vm {
         }
         // Externrefs can carry any live host value, including an opaque GC object.
         if ty.heap_type() == wasmparser::HeapType::EXTERN {
-            return !value.is_heap() || self.core.heap.is_live(value);
+            return !value.is_heap() || self.heap.is_live(value);
         }
-        if matches!(self.core.heap.get(value), Some(Cell::WasmExtern(_))) {
+        if matches!(self.heap.get(value), Some(Cell::WasmExtern(_))) {
             return matches!(
                 ty.heap_type(),
                 wasmparser::HeapType::Abstract {
@@ -56,7 +56,7 @@ impl Vm {
                 }
             );
         }
-        if let Some(record) = self.core.heap.wasm_gc(value) {
+        if let Some(record) = self.heap.wasm_gc(value) {
             return record.declarations().reference_subtype(
                 wasmparser::RefType::new(
                     false,
@@ -84,7 +84,7 @@ impl Vm {
             wasmparser::HeapType::Abstract {
                 shared: false,
                 ty: wasmparser::AbstractHeapType::Exn,
-            } => matches!(self.core.heap.get(value), Some(Cell::WasmException { .. })),
+            } => matches!(self.heap.get(value), Some(Cell::WasmException { .. })),
             wasmparser::HeapType::FUNC => self.wasm_callable_signature(value).is_some(),
             _ => false,
         }
@@ -95,7 +95,7 @@ impl Vm {
             element_type,
             declarations,
             ..
-        }) = self.core.heap.get(table)
+        }) = self.heap.get(table)
         else {
             return false;
         };
@@ -115,14 +115,13 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let signatures = self
             .programs
-            .wasm_signatures(self.program_state.active_program)
+            .wasm_signatures(self.active_program)
             .ok_or_else(|| JsError::validation("missing Wasm function facts".into()))?;
         signatures
             .get(function as usize)
             .ok_or_else(|| JsError::validation("Wasm function index out of bounds".into()))?;
         let Some(function) = signatures.defined_index(function) else {
-            let Some(crate::heap::EnvironmentRecord { slots, .. }) =
-                self.core.heap.environment(env)
+            let Some(crate::heap::EnvironmentRecord { slots, .. }) = self.heap.environment(env)
             else {
                 return Err(JsError::validation(
                     "invalid Wasm import environment".into(),
@@ -139,7 +138,7 @@ impl Vm {
                 .ok_or_else(|| JsError::validation("invalid Wasm function import binding".into()));
         };
         let cached = self
-            .cached_functions_in_environment(self.program_state.active_program, function, env)
+            .cached_functions_in_environment(self.active_program, function, env)
             .next();
         match cached {
             Some(value) => Ok(value),
@@ -148,7 +147,7 @@ impl Vm {
     }
 
     pub fn wasm_table_index_type(&self, table: Value) -> Result<crate::WasmType, JsError> {
-        match self.core.heap.get(table) {
+        match self.heap.get(table) {
             Some(Cell::WasmTable { table64, .. }) => Ok(table_index_type(*table64)),
             _ => Err(JsError::validation("invalid Wasm table binding".into())),
         }
@@ -183,7 +182,7 @@ impl Vm {
     }
 
     pub fn wasm_table_elements(&self, table: Value) -> Result<&[Value], JsError> {
-        match self.core.heap.get(table) {
+        match self.heap.get(table) {
             Some(Cell::WasmTable { elements, .. }) => Ok(elements),
             _ => Err(JsError::validation("invalid Wasm table binding".into())),
         }
@@ -207,7 +206,7 @@ impl Vm {
             return Err(JsError::validation("invalid Wasm table reference".into()));
         }
         let target = self.wasm_element_target(value);
-        let Some(Cell::WasmTable { elements, .. }) = self.core.heap.get_mut(table) else {
+        let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(table) else {
             unreachable!()
         };
         let range = table_range(index, length, elements.len())?;
@@ -227,7 +226,7 @@ impl Vm {
         let target = self.wasm_element_target(initial);
         let Some(Cell::WasmTable {
             elements, table64, ..
-        }) = self.core.heap.get_mut(table)
+        }) = self.heap.get_mut(table)
         else {
             unreachable!()
         };
@@ -247,7 +246,7 @@ impl Vm {
             return Ok(None);
         }
         let after = elements.external_bytes();
-        self.core.heap.adjust_external_bytes(before, after);
+        self.heap.adjust_external_bytes(before, after);
         Ok(Some(old_size as u64))
     }
 
@@ -262,7 +261,7 @@ impl Vm {
         let values = if source == Value::UNDEFINED {
             &[][..]
         } else {
-            match self.core.heap.get(source) {
+            match self.heap.get(source) {
                 Some(Cell::WasmElements(values)) => values.as_slice(),
                 _ => return Err(JsError::validation("invalid Wasm element binding".into())),
             }
@@ -274,7 +273,7 @@ impl Vm {
             .iter()
             .map(|value| self.wasm_element_target(*value))
             .collect();
-        let Some(Cell::WasmTable { elements, .. }) = self.core.heap.get_mut(table) else {
+        let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(table) else {
             unreachable!()
         };
         elements.copy_in(output.start, &values, &targets);
@@ -289,7 +288,7 @@ impl Vm {
         input: u64,
         length: u64,
     ) -> Result<(), JsError> {
-        let facts = |table| match self.core.heap.get(table) {
+        let facts = |table| match self.heap.get(table) {
             Some(Cell::WasmTable {
                 element_type,
                 declarations,
@@ -321,7 +320,7 @@ impl Vm {
         input: std::ops::Range<usize>,
     ) {
         if destination == source {
-            let Some(Cell::WasmTable { elements, .. }) = self.core.heap.get_mut(destination) else {
+            let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(destination) else {
                 unreachable!()
             };
             elements.copy_within(input, output.start);
@@ -335,7 +334,7 @@ impl Vm {
                     elements: source_elements,
                     ..
                 },
-            )) = self.core.heap.get_mut_and_ref(destination, source)
+            )) = self.heap.get_mut_and_ref(destination, source)
             else {
                 unreachable!()
             };

@@ -1,6 +1,6 @@
 //! What a comparison or a truthiness test tells the heap about the values it reads: the identities a comparison
 //! observes, the pointer comparisons a residual keeps, and the narrowed kinds each edge of a branch leaves.
-use super::super::kinds::{self, Context, Val, register};
+use super::super::kinds::{self, register, Context, Val};
 use super::super::ops;
 use super::facts::Facts;
 use oxc_ast::ast::BinaryOperator as B;

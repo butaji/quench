@@ -48,7 +48,7 @@ impl Vm {
         terminal: TerminalCall,
     ) -> StepResult {
         if i.returns_from_frame() {
-            self.core.profile.terminal_call(terminal);
+            self.profile.terminal_call(terminal);
             return StepResult::Return(value);
         }
         self.write(f, i.result_register(), value);
@@ -63,10 +63,10 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> Result<StepResult, JsError> {
-        self.core.profile.call_source(CallSource::Method);
+        self.profile.call_source(CallSource::Method);
         let this = self.read(f, i.register_b());
-        self.call_stack.frames[f].pc = pc;
-        self.call_stack.frames[f].pc_is_resume = true;
+        self.frames[f].pc = pc;
+        self.frames[f].pc_is_resume = true;
         let value = self.call_method_site_safe(p, f, i.method_site_index(), this)?;
         Ok(self.call_completion(f, i, value, TerminalCall::Method))
     }
@@ -79,16 +79,16 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> Result<StepResult, JsError> {
-        self.core.profile.call_source(CallSource::ThisMethod);
+        self.profile.call_source(CallSource::ThisMethod);
         let method_site = i.method_site_index();
         let path = p.method_sites[method_site].receiver_path.get();
         let this = if let Some((atom, cache)) = path {
-            self.get_field_cached(p, self.call_stack.frames[f].this, atom, cache)?
+            self.get_field_cached(p, self.frames[f].this, atom, cache)?
         } else {
-            self.call_stack.frames[f].this
+            self.frames[f].this
         };
-        self.call_stack.frames[f].pc = pc;
-        self.call_stack.frames[f].pc_is_resume = true;
+        self.frames[f].pc = pc;
+        self.frames[f].pc_is_resume = true;
         let value = self.call_method_site_safe(p, f, method_site, this)?;
         Ok(self.call_completion(f, i, value, TerminalCall::ThisMethod))
     }
@@ -103,7 +103,7 @@ impl Vm {
         pc: usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
-        self.core.profile.call_source(CallSource::Construct);
+        self.profile.call_source(CallSource::Construct);
         // A returned construction is pushed too; its caller returns it (`PendingGeneralCall::returns`).
         if allow_inline_calls && let Some(step) = self.try_inline_construct(p, f, i, pc) {
             return step;
@@ -113,7 +113,7 @@ impl Vm {
         let args: &[Value] = match i.construct_arguments() {
             crate::bytecode::ConstructArguments::Array(register) => {
                 let array = self.read(f, register);
-                if !self.core.heap.array(array).is_some() {
+                if !self.heap.array(array).is_some() {
                     return Err(JsError("constructor arguments are not an array".into()));
                 }
                 array_arguments = self.call_argument_list(p, array, false)?;
@@ -142,8 +142,8 @@ impl Vm {
         pc: usize,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        self.call_stack.frames[f].pc = pc;
-        self.call_stack.frames[f].pc_is_resume = true;
+        self.frames[f].pc = pc;
+        self.frames[f].pc_is_resume = true;
         let callee = self.read(f, i.register_b());
         if i.is_super_construct() {
             self.construct_super_value(p, callee, args)

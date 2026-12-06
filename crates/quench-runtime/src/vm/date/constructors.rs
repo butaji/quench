@@ -5,7 +5,7 @@ use super::*;
 impl Vm {
     pub(in crate::vm) fn date_call(&mut self) -> Result<Value, JsError> {
         let milliseconds =
-            HostContext::new(&mut *self.core.host).invoke(CapabilityId::ClockMillis, None);
+            HostContext::new(&mut *self.host).invoke(CapabilityId::ClockMillis, None);
         Ok(self
             .heap
             .alloc_string(format_date_string(milliseconds).into()))
@@ -54,19 +54,17 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let milliseconds = if args.len() < DATE_CONSTRUCTOR_MULTI_ARGUMENT_THRESHOLD {
             match args.first().copied() {
-                None => {
-                    HostContext::new(&mut *self.core.host).invoke(CapabilityId::ClockMillis, None)
-                }
-                Some(value) if matches!(self.core.heap.get(value), Some(Cell::Date { .. })) => {
-                    match self.core.heap.get(value) {
+                None => HostContext::new(&mut *self.host).invoke(CapabilityId::ClockMillis, None),
+                Some(value) if matches!(self.heap.get(value), Some(Cell::Date { .. })) => {
+                    match self.heap.get(value) {
                         Some(Cell::Date { milliseconds, .. }) => *milliseconds,
                         _ => unreachable!(),
                     }
                 }
                 Some(value) => {
                     let primitive = self.to_primitive(p, value, "default")?;
-                    match self.core.heap.get(primitive) {
-                        _ if let Some(text) = self.core.heap.string(primitive) => {
+                    match self.heap.get(primitive) {
+                        _ if let Some(text) = self.heap.string(primitive) => {
                             parse_date_string(text.host_string())
                         }
                         _ => time_clip(self.to_number(p, primitive)?),
@@ -80,8 +78,8 @@ impl Vm {
         // so the object is born with its final prototype in NewTarget's realm.
         let prototype = self
             .native_constructor_prototype(p, new_target, Native::Date)?
-            .unwrap_or(self.prototypes.object_proto);
-        Ok(self.core.heap.alloc(Cell::Date {
+            .unwrap_or(self.object_proto);
+        Ok(self.heap.alloc(Cell::Date {
             milliseconds,
             object: Box::new(Self::empty_object(prototype)),
         }))

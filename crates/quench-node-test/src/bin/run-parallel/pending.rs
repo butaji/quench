@@ -1,5 +1,5 @@
 //! Parallel observation of the pending Node fixtures, checkpointed as each one finishes.
-use quench_node_test::case_process::{CaseObservation, observe_parallel_case};
+use quench_node_test::case_process::{observe_parallel_case, CaseObservation};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};

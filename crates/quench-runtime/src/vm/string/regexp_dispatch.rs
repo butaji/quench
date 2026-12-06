@@ -28,7 +28,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if self.job_queue.declined_fast.take() != Some(Native::StringSplit)
+        if self.declined_fast.take() != Some(Native::StringSplit)
             && let Some(parts) = self.split_in_place(Native::StringSplit, this, args)
         {
             return Ok(parts);
@@ -71,7 +71,7 @@ impl Vm {
         let mut parts = super::super::wtf16::split::SplitParts::<Value>::new();
         if separator.is_undefined() {
             if limit != 0 {
-                parts.push(self.core.heap.alloc_string(input));
+                parts.push(self.heap.alloc_string(input));
             }
         } else {
             crate::staged::string_split::runs(
@@ -82,8 +82,8 @@ impl Vm {
             );
         }
         let values = crate::heap::ArrayElements::from_slice(&parts);
-        self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             values,
         ))
     }
@@ -188,7 +188,7 @@ impl Vm {
                     return vm.call_protocol_method(p, method, pattern, &[this]);
                 }
             }
-            let flags = vm.core.heap.alloc_string(MATCH_ALL_FLAGS.into());
+            let flags = vm.heap.alloc_string(MATCH_ALL_FLAGS.into());
             vm.string_regexp_fallback(p, this, pattern, symbol, flags)
         })
     }
@@ -203,7 +203,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.with_call_roots([receiver, pattern, flags], |vm| {
             let input = vm.coerce_js_string(p, receiver)?;
-            let input = vm.core.heap.alloc_string(input);
+            let input = vm.heap.alloc_string(input);
             vm.with_call_roots([input], |vm| {
                 let matcher = vm.regexp_create(p, pattern, flags)?;
                 vm.with_call_roots([matcher], |vm| {
@@ -233,7 +233,7 @@ impl Vm {
         } else {
             Native::StringReplace
         };
-        if self.job_queue.declined_fast.take() != Some(native)
+        if self.declined_fast.take() != Some(native)
             && let Some(replaced) = self.replace_string_pattern(p, native, this, args)
         {
             return replaced;
@@ -272,7 +272,7 @@ impl Vm {
         let method = match replacement {
             StringReplacement::Template(template) => {
                 let replaced = self.replace_units(p, &input, &search, &template, replace_all)?;
-                return Ok(replaced.unwrap_or_else(|| self.core.heap.alloc_string(input)));
+                return Ok(replaced.unwrap_or_else(|| self.heap.alloc_string(input)));
             }
             StringReplacement::Callable(method) => method,
         };
@@ -344,11 +344,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let mut starts = string_replace::match_starts(input.units(), search.units(), replace_all);
         let Some(first) = starts.next() else {
-            return Ok(self.core.heap.alloc_string(input.clone()));
+            return Ok(self.heap.alloc_string(input.clone()));
         };
         let callback_inputs = [
-            self.core.heap.alloc_string(search.clone()),
-            self.core.heap.alloc_string(input.clone()),
+            self.heap.alloc_string(search.clone()),
+            self.heap.alloc_string(input.clone()),
         ];
         self.with_call_roots(callback_inputs, |vm| {
             let matches = std::iter::once(first).chain(starts);
@@ -394,6 +394,6 @@ impl Vm {
             },
         )?;
         let output = self.string_build_result(p, output.finish())?;
-        Ok(self.core.heap.alloc_string(output))
+        Ok(self.heap.alloc_string(output))
     }
 }

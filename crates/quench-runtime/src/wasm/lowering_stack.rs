@@ -1,7 +1,7 @@
 //! The lowering's operand stack: registers, aliases of constants and locals, and fused producers.
 
-use super::*;
 use super::lowering_operator::numeric_operator;
+use super::*;
 
 impl Lowering<'_> {
     /// The register the prologue loads `global`'s binding into, if the body accesses it.

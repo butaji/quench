@@ -366,8 +366,8 @@ mod tests {
             );
             if compiled {
                 vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-                vm.program_state.programs.enable_js_lane_methods();
-                vm.program_state.programs.disable_js_entry_specializations();
+                vm.programs.enable_js_lane_methods();
+                vm.programs.disable_js_entry_specializations();
             }
             quench_runtime::test_support::execute(&mut vm, &program).unwrap();
             let lines = lines.borrow().clone();

@@ -4,15 +4,15 @@ use super::code_units::utf8_decoder;
 use super::keypress::install_keypress_decoder;
 use super::slot::Slot;
 use super::{
-    DEFAULT_PROMPT, ESCAPE_CODE_TIMEOUT, HISTORY_SIZE, MIN_CRLF_DELAY, NO_HISTORY_ENTRY, TAB_SIZE,
     arguments, call_slot, invalid_type, invalid_value, is_function, number_of, text, thrown,
+    DEFAULT_PROMPT, ESCAPE_CODE_TIMEOUT, HISTORY_SIZE, MIN_CRLF_DELAY, NO_HISTORY_ENTRY, TAB_SIZE,
 };
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, is_undefined, put,
-    put_slot,
+    arg, call_method, captures, closure, get, is_nullish, is_undefined, put, put_slot, Context,
+    Outcome,
 };
 use crate::modules::stream_shared_vm::{
-    Class, next_tick, number, on, once, put_bool, put_number, truthy_member,
+    next_tick, number, on, once, put_bool, put_number, truthy_member, Class,
 };
 use quench_runtime::{RootId, RootedError};
 

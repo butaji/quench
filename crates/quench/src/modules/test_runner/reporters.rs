@@ -10,7 +10,7 @@ use crate::host::shared_vm::commonjs::{cached_native_binding, stream_module};
 use crate::modules::host_members::{
     captured, constructor, current, function, leading, members, methods,
 };
-use crate::modules::js::{Context, Outcome, get, is_undefined, put};
+use crate::modules::js::{get, is_undefined, put, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use event::{feed, parse};
 use quench_runtime::{RootId, RootedError};

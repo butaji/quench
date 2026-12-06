@@ -101,14 +101,9 @@ fn proved_element_stores_keep_the_backing_count_of_non_int32_values() {
         .unwrap();
     for (name, only_int32) in [("ints", true), ("doubles", false)] {
         let atom = vm.intern_atom(name);
-        let array = vm.own_property(vm.core.realm.globals, atom).unwrap();
+        let array = vm.own_property(vm.realm.globals, atom).unwrap();
         assert_eq!(
-            vm.core
-                .heap
-                .array(array)
-                .unwrap()
-                .elements()
-                .holds_only_int32(),
+            vm.heap.array(array).unwrap().elements().holds_only_int32(),
             only_int32,
             "{name}"
         );

@@ -1,7 +1,7 @@
 //! `node:v8` heap statistics, sizes and limits: Quench's heap reported as one V8 space.
 
 use super::put_number;
-use crate::modules::js::{Context, arg, is_undefined, node_state, put};
+use crate::modules::js::{arg, is_undefined, node_state, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// V8's space names, in `kHeapSpaces` order; Quench's single heap reports as old space.

@@ -47,7 +47,10 @@ impl Function {
 }
 
 /// The table of copies of `table`'s entries, each copied by `copy`.
-fn copy_table<T, U>(table: &append_vec::AppendVec<T>, copy: impl Fn(&T) -> U) -> append_vec::AppendVec<U> {
+fn copy_table<T, U>(
+    table: &append_vec::AppendVec<T>,
+    copy: impl Fn(&T) -> U,
+) -> append_vec::AppendVec<U> {
     table.iter().map(copy).collect::<Vec<_>>().into()
 }
 

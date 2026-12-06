@@ -156,7 +156,7 @@ fn fast_for_in_start(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
 fn template_frame(cx: *mut (), vm: &Vm) -> Option<usize> {
     // SAFETY: the context is the running lane's, live for the row's step.
     let frame = unsafe { (*cx.cast::<LaneContext>()).frame() };
-    (!vm.lanes.lane_stack.has_frames() && frame < vm.call_stack.frames.len()).then_some(frame)
+    (!vm.lane_stack.has_frames() && frame < vm.frames.len()).then_some(frame)
 }
 
 /// `DefineComputedField` of `value` under the property key of the register `key_register`
@@ -172,7 +172,7 @@ fn fast_define_computed_field(
     first: Option<Value>,
     second: Option<Value>,
 ) -> Option<Value> {
-    if vm.lanes.lane_stack.has_frames() {
+    if vm.lane_stack.has_frames() {
         return None;
     }
     let (value, object) = (first?, second?);
@@ -209,7 +209,7 @@ fn fast_copy_data_properties(
     first: Option<Value>,
     second: Option<Value>,
 ) -> Option<Value> {
-    if vm.lanes.lane_stack.has_frames() {
+    if vm.lane_stack.has_frames() {
         return None;
     }
     let (target, source) = (first?, second?);

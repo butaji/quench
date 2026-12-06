@@ -4,16 +4,16 @@ use super::*;
 
 impl Vm {
     pub(super) fn keep_alive(&mut self, value: Value) {
-        if !self.job_queue.kept_alive.contains_key(&value.to_bits()) {
-            let root = self.core.heap.root(value);
-            self.job_queue.kept_alive.insert(value.to_bits(), root);
+        if !self.kept_alive.contains_key(&value.to_bits()) {
+            let root = self.heap.root(value);
+            self.kept_alive.insert(value.to_bits(), root);
         }
     }
 
     #[quench_macros::test_visible]
     pub(crate) fn clear_kept_objects(&mut self) {
-        for (_, root) in self.job_queue.kept_alive.drain() {
-            self.core.heap.release_root(root);
+        for (_, root) in self.kept_alive.drain() {
+            self.heap.release_root(root);
         }
     }
 
@@ -26,9 +26,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
             let (name, intrinsic) = if native == Native::WeakMap {
-                ("WeakMap", vm.prototypes.weak_map_proto)
+                ("WeakMap", vm.weak_map_proto)
             } else {
-                ("WeakSet", vm.prototypes.weak_set_proto)
+                ("WeakSet", vm.weak_set_proto)
             };
             vm.realm_constructor_prototype(p, realm, name, Some(intrinsic))
         })?;
@@ -43,7 +43,7 @@ impl Vm {
             },
             _ => return Err(JsError("invalid weak collection constructor".into())),
         };
-        let collection = self.core.heap.alloc(cell);
+        let collection = self.heap.alloc(cell);
         self.initialize_collection_iterable(p, native, collection, args)
     }
 
@@ -65,7 +65,7 @@ impl Vm {
         let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
             vm.realm_constructor_prototype(p, realm, "WeakRef", None)
         })?;
-        Ok(self.core.heap.alloc(Cell::WeakRef {
+        Ok(self.heap.alloc(Cell::WeakRef {
             object: Box::new(Self::empty_object(prototype)),
             target: Some(target),
         }))
@@ -73,12 +73,8 @@ impl Vm {
 
     pub(super) fn is_weak_key_value(&self, value: Value) -> bool {
         let is_object = self.is_object_like(value);
-        let is_unique_symbol = self.core.heap.is_symbol(value)
-            && !self
-                .atom_state
-                .symbol_registry
-                .values()
-                .any(|symbol| *symbol == value);
+        let is_unique_symbol = self.heap.is_symbol(value)
+            && !self.symbol_registry.values().any(|symbol| *symbol == value);
         is_object || is_unique_symbol
     }
 

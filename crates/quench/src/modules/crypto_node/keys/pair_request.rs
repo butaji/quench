@@ -1,12 +1,12 @@
 //! Key pair requests: the `generateKeyPair` options, validated into a request.
 
-use super::encoding::{KeyEncoding, parse_key_encoding};
+use super::encoding::{parse_key_encoding, KeyEncoding};
 use crate::modules::crypto_node::errors::CryptoError;
 use crate::modules::crypto_node::{
     accepts, buffer_bytes, errors, integer_argument, is_view, object_argument, option,
     string_argument,
 };
-use crate::modules::js::{Context, get, is_nullish, is_undefined};
+use crate::modules::js::{get, is_nullish, is_undefined, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The RSA public exponent Node generates with by default (F4).

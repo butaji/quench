@@ -3,9 +3,9 @@
 //! last: JS reads and writes stay at the two edges, the operating system's effects between.
 
 use super::{
-    CHILD_RESULT_OWNER, Cancellation, NEXT_CHILD_PROCESS_ID, child_cwd, poll, poll_interval,
-    property, property_cwd, property_string, send_exit, set_command_arg0, spawn_error_code,
-    string_array, unreaped_exit_status,
+    child_cwd, poll, poll_interval, property, property_cwd, property_string, send_exit,
+    set_command_arg0, spawn_error_code, string_array, unreaped_exit_status, Cancellation,
+    CHILD_RESULT_OWNER, NEXT_CHILD_PROCESS_ID,
 };
 use crate::host::node_host::{ChildHandlePhase, ChildProcessEvent, PollSlot, SharedChildProcess};
 use crate::modules::child_process_class_shared_vm::{STDERR, STDOUT};
@@ -19,7 +19,7 @@ use crate::modules::child_process_stdio_shared_vm::{
 use crate::modules::js::{node_state, set_checked, set_checked_string};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::{Child, Command};
-use std::sync::{Arc, Mutex, atomic::Ordering, mpsc};
+use std::sync::{atomic::Ordering, mpsc, Arc, Mutex};
 
 /// Where `spawn`'s arguments and options sit among its JS values, after the file.
 const ARGUMENTS: usize = 1;

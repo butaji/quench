@@ -5,8 +5,8 @@
 
 use crate::modules::js::node_state;
 use crate::modules::js::{
-    Context, Done, Outcome, arg, call_method, define_method, get, is_nullish, is_undefined,
-    methods, put,
+    arg, call_method, define_method, get, is_nullish, is_undefined, methods, put, Context, Done,
+    Outcome,
 };
 use quench_runtime::{RootId, RootedError};
 

@@ -1,15 +1,15 @@
 //! Key arguments: the key a KeyObject, CryptoKey, PEM, DER or JWK input names, and the
 //! KeyError each import failure raises.
 
-use super::encoding::{KeyEncoding, KeyFormat, parse_key_encoding};
+use super::encoding::{parse_key_encoding, KeyEncoding, KeyFormat};
 use super::jwk::import_jwk;
-use super::{Key, key_of};
+use super::{key_of, Key};
 use crate::modules::crypto_asymmetric::{Format, KeyError, KeyKind, OwnedKey};
 use crate::modules::crypto_node::errors::CryptoError;
 use crate::modules::crypto_node::{
     accepts, binary_like, errors, is_any_buffer, is_view, object_argument,
 };
-use crate::modules::js::{Context, get, is_string};
+use crate::modules::js::{get, is_string, Context};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 

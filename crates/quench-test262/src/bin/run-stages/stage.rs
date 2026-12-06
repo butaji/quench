@@ -6,11 +6,11 @@ use std::{
     time::Duration,
 };
 
-use quench_test262::ratchet::{PassSet, relative_test_path};
+use quench_test262::ratchet::{relative_test_path, PassSet};
 use quench_test262::waivers::{Adjudication, Waivers};
-use quench_test262::{ResolvedStage, discover_js_files};
+use quench_test262::{discover_js_files, ResolvedStage};
 
-use super::{Args, FailureFamily, MAX_CASES_PER_BATCH, run_batch};
+use super::{run_batch, Args, FailureFamily, MAX_CASES_PER_BATCH};
 
 /// The stage's files, narrowed by the `--filter` text when one was given.
 pub(super) fn stage_files(

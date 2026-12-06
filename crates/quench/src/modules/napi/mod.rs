@@ -11,11 +11,11 @@
 //! JavaScript exceptions raised while an addon runs become the environment's pending
 //! exception; the trampoline rethrows it when the addon returns, as Node does.
 
-use crate::modules::js::{Context, node_state};
+use crate::modules::js::{node_state, Context};
 use quench_runtime::{RootId, RootedError};
 use std::{
     cell::{Cell, RefCell},
-    ffi::{CStr, CString, c_char, c_void},
+    ffi::{c_char, c_void, CStr, CString},
     sync::Arc,
 };
 

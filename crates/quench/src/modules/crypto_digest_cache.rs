@@ -1,5 +1,5 @@
 //! Generation-owned native digest registry and independent raw native inventory.
-use super::crypto_digest::{Digest, DigestError, supported_digests};
+use super::crypto_digest::{supported_digests, Digest, DigestError};
 use std::{collections::BTreeMap, sync::Arc};
 #[derive(Default)]
 pub(crate) struct Registry {

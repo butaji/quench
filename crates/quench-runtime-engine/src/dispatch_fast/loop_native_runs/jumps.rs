@@ -60,22 +60,10 @@ pub(in crate::dispatch_fast) fn count_backedge(cx: *mut LaneContext) {
     }
     let machine = unsafe { vm(cx) };
     let program = unsafe { (*cx).program };
-    let function = machine.lanes.lane_stack.top_frame().map_or_else(
-        || machine.call_stack.frames[unsafe { (*cx).frame() }].function,
+    let function = machine.lane_stack.top_frame().map_or_else(
+        || machine.frames[unsafe { (*cx).frame() }].function,
         |activation| activation.function(),
     );
-    machine
-        .program_state
-        .programs
-        .note_wasm_tier_backedges(program, function);
-    unsafe {
-        (*cx).backedges_left = Some(
-            machine
-                .program_state
-                .programs
-                .tiers()
-                .wasm
-                .backedges_per_entry,
-        )
-    };
+    machine.programs.note_wasm_tier_backedges(program, function);
+    unsafe { (*cx).backedges_left = Some(machine.programs.tiers().wasm.backedges_per_entry) };
 }

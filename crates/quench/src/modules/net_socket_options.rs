@@ -239,9 +239,8 @@ fn keep_alive_request(
     context: &mut NativeContext<'_>,
     args: &[RootId],
 ) -> Result<[RootId; 4], RootedError> {
-    let &[mut enable, mut delay, mut interval, mut count]: &[RootId; 4] = args[1..]
-        .first_chunk()
-        .expect("setKeepAlive arguments");
+    let &[mut enable, mut delay, mut interval, mut count]: &[RootId; 4] =
+        args[1..].first_chunk().expect("setKeepAlive arguments");
     if !context
         .rooted_value(enable)
         .is_some_and(|value| value.is_null())

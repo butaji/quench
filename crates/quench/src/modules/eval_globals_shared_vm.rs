@@ -1,5 +1,5 @@
 //! CLI eval's lazy builtin globals, using the original Module loader and VM properties.
-use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::js::{define, get, node_state, Context};
 use quench_runtime::{RootId, RootedError, Value};
 
 fn named(c: &mut Context<'_>, function: RootId, name: &str) -> Result<(), RootedError> {

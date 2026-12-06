@@ -29,7 +29,7 @@ impl Vm {
         argument: Value,
         throwing: bool,
     ) -> Result<Value, JsError> {
-        let (receiver, adapter) = match self.core.heap.iterator(iterator) {
+        let (receiver, adapter) = match self.heap.iterator(iterator) {
             Some(IteratorRecord {
                 source,
                 kind: IteratorKind::AsyncFromSync,
@@ -217,8 +217,8 @@ impl Vm {
         adapter: bool,
         async_from_sync: bool,
     ) -> Value {
-        self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             vec![
                 generator,
                 Value::number(f64::from(destination)),
@@ -248,7 +248,7 @@ impl Vm {
             }
             let reason = error
                 .thrown_value()
-                .unwrap_or_else(|| self.core.heap.alloc(Cell::Error(error.into_message())));
+                .unwrap_or_else(|| self.heap.alloc(Cell::Error(error.into_message())));
             let promise = self.with_call_roots([reason], |vm| vm.promise_object())?;
             self.promise_settle(p, promise, PromiseState::Rejected, reason)?;
             Ok(promise)
@@ -266,7 +266,7 @@ impl Vm {
         let env = self
             .active_native_env()
             .ok_or_else(|| JsError("async delegate reaction without state".into()))?;
-        let Some(elements) = self.core.heap.array_elements(env) else {
+        let Some(elements) = self.heap.array_elements(env) else {
             return Err(JsError("async delegate reaction state is invalid".into()));
         };
         let held_values = elements.as_slice();
@@ -279,13 +279,13 @@ impl Vm {
             let error = self.type_error(p, "iterator result is not an object".into());
             return self.resume_async_generator_with_throw(p, generator, error);
         }
-        let done_atom = self.atom_state.runtime_atoms.done;
+        let done_atom = self.runtime_atoms.done;
         let done_value = match self.get_property(p, result, done_atom) {
             Ok(value) => value,
             Err(error) => return self.resume_async_generator_with_throw(p, generator, error),
         };
         let done = self.truthy(done_value);
-        let value_atom = self.atom_state.runtime_atoms.value;
+        let value_atom = self.runtime_atoms.value;
         let value = match self.get_property(p, result, value_atom) {
             Ok(value) => value,
             Err(error) => return self.resume_async_generator_with_throw(p, generator, error),
@@ -306,7 +306,7 @@ impl Vm {
         let env = self
             .active_native_env()
             .ok_or_else(|| JsError("async delegate rejection without state".into()))?;
-        let Some(elements) = self.core.heap.array_elements(env) else {
+        let Some(elements) = self.heap.array_elements(env) else {
             return Err(JsError("async delegate rejection state is invalid".into()));
         };
         let generator = elements

@@ -16,7 +16,7 @@ impl Vm {
         target: crate::compiled::CallTarget,
     ) {
         if self.tier_may_run(crate::compiled::admission::Tier::ANY) {
-            self.lanes.lane_stack.note_site_callee(link, target);
+            self.lane_stack.note_site_callee(link, target);
         }
     }
 }
@@ -40,7 +40,7 @@ pub(crate) fn lane_completes_return(
 ) -> bool {
     let vm = unsafe { vm(cx) };
     call.caller + 1 == frame
-        && frame + 1 == vm.call_stack.frames.len()
+        && frame + 1 == vm.frames.len()
         && !call.completion.completes_on_general_path()
         && (!caller_runs_general(cx, call) || retired && caller_loops(cx, call))
 }
@@ -51,11 +51,11 @@ pub(crate) fn lane_completes_return(
 /// view of all its 614K records for one run (peak RSS 110.9 -> 84.4 MB, no-jit).
 fn caller_runs_general(cx: *mut LaneContext, call: &PendingGeneralCall) -> bool {
     let vm = unsafe { vm(cx) };
-    let function = vm.call_stack.frames[call.caller].function as usize;
+    let function = vm.frames[call.caller].function as usize;
     let views = match &call.caller_program {
         // SAFETY: the context's table holds the running program's views for the lane run.
         None => unsafe { &*(*cx).views },
-        Some(saved) => match vm.program_state.programs.views_in_lane(saved.id) {
+        Some(saved) => match vm.programs.views_in_lane(saved.id) {
             Some(views) => views,
             None => return false,
         },
@@ -72,9 +72,8 @@ fn caller_loops(cx: *mut LaneContext, call: &PendingGeneralCall) -> bool {
         .caller_program
         .as_ref()
         .map_or(unsafe { (*cx).program }, |saved| saved.id);
-    vm.program_state
-        .programs
-        .function_loops(program, vm.call_stack.frames[call.caller].function)
+    vm.programs
+        .function_loops(program, vm.frames[call.caller].function)
 }
 
 /// A helper call to a callee the caller's code could call by its entry, which it compiled before: past
@@ -118,7 +117,7 @@ pub(crate) fn record_late_call(
 /// The function of the innermost frame a late call is made from: a native callee's frame is linked, so it is
 /// the activation's.
 fn innermost_function(cx: *mut LaneContext, vm: &Vm) -> Option<u32> {
-    match vm.lanes.lane_stack.top_frame() {
+    match vm.lane_stack.top_frame() {
         Some(activation) => Some(activation.function()),
         None => vm
             .frames

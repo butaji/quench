@@ -2,7 +2,7 @@
 //! touches (`map_touched_pages_only`).
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use super::segments::{ReleasedSegment, loaded_segments};
+use super::segments::{loaded_segments, ReleasedSegment};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use super::*;
 

@@ -5,10 +5,10 @@ use quench_runtime::{RootId, RootedError};
 
 use super::iterate::next;
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, put,
+    arg, call_method, captures, closure, get, is_nullish, put, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{
-    Slot, attempt, await_then, eos, errors, intrinsic, on, put_bool,
+    attempt, await_then, eos, errors, intrinsic, on, put_bool, Slot,
 };
 
 /// `pumpToNode(iterable, writable, finish, { end })`.

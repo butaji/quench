@@ -11,9 +11,9 @@ impl Vm {
         } else {
             value
         };
-        if numeric && let Some(Cell::BigInt(operand)) = self.core.heap.get(value) {
+        if numeric && let Some(Cell::BigInt(operand)) = self.heap.get(value) {
             return match bigint_numeric_unary(op, operand) {
-                Some(result) => Ok(self.core.heap.alloc_bigint(result)),
+                Some(result) => Ok(self.heap.alloc_bigint(result)),
                 None => Err(self.type_error(p, BIGINT_TO_NUMBER.into())),
             };
         }

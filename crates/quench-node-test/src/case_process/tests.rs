@@ -128,12 +128,10 @@ fn only_completed_consistent_worker_results_can_pass() {
     assert_eq!(observation.outcome(), RunResult::Timeout);
     assert!(observation.worker.is_some());
     assert!(observe_case(&executable, &fixture, Duration::ZERO).is_err());
-    assert!(
-        observe_case(
-            &executable,
-            &directory.path().join("missing.js"),
-            CONTROL_TIMEOUT
-        )
-        .is_err()
-    );
+    assert!(observe_case(
+        &executable,
+        &directory.path().join("missing.js"),
+        CONTROL_TIMEOUT
+    )
+    .is_err());
 }

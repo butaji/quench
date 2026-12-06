@@ -2,9 +2,9 @@
 
 use super::slot::Slot;
 use super::{slot, text};
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, Outcome, node_state};
-use crate::modules::stream_shared_vm::{Class, inherit};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{node_state, Context, Outcome};
+use crate::modules::stream_shared_vm::{inherit, Class};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The internal methods: their slot, operation and arity, in Node's class order.

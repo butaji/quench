@@ -94,8 +94,7 @@ impl Vm {
 
     #[cfg(feature = "profile-aggregate")]
     pub(super) fn method_cache_entry_count(&self) -> usize {
-        self.field_state
-            .method_caches
+        self.method_caches
             .recorded()
             .flat_map(|entries| entries.iter())
             .filter(|entry| entry.target.is_some())
@@ -109,9 +108,9 @@ impl Vm {
 
     #[cfg(feature = "profile-aggregate")]
     pub(in crate::vm) fn retain_live_gc_method_snapshots(&mut self) {
-        let heap = &self.core.heap;
-        let before = self.field_state.invalidated_methods.len();
-        self.field_state.invalidated_methods.retain(|key, entry| {
+        let heap = &self.heap;
+        let before = self.invalidated_methods.len();
+        self.invalidated_methods.retain(|key, entry| {
             let proto_live = !key.proto.is_heap() || heap.is_live(key.proto);
             let env = match entry.target {
                 CallTarget::User(_, _, env) => Some(env),
@@ -119,8 +118,7 @@ impl Vm {
             };
             proto_live && env.is_none_or(|value| !value.is_heap() || heap.is_live(value))
         });
-        self.core.profile.method_cache_dead_after_gc +=
-            (before - self.field_state.invalidated_methods.len()) as u64;
+        self.profile.method_cache_dead_after_gc += (before - self.invalidated_methods.len()) as u64;
     }
 
     #[cfg(feature = "profile-aggregate")]
@@ -134,7 +132,7 @@ impl Vm {
         let invalidated = self
             .invalidated_methods
             .remove(&MethodCacheKey { site, shape, proto });
-        self.core.profile.method_cache_refill(
+        self.profile.method_cache_refill(
             invalidated.map(|entry| usize::from(entry.reason)),
             invalidated.is_some_and(|entry| entry.target == target),
         );

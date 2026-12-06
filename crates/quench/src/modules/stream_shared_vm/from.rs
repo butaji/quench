@@ -3,9 +3,9 @@
 
 use super::errors::{self, StreamError};
 use super::readable::is_buffer;
-use super::{Class, Slot, await_then, intrinsic, put_bool};
+use super::{await_then, intrinsic, put_bool, Class, Slot};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put,
+    arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put, Context, Outcome,
 };
 use quench_runtime::{RootId, RootedError};
 

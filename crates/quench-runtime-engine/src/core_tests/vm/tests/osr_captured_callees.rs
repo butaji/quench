@@ -31,7 +31,7 @@ fn shared_osr_gives_a_loop_storing_a_captured_binding_each_iteration_to_the_lane
     let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
     compiled.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.program_state.programs.enable_js_jit_diagnostics();
+    compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["4000"]);
     assert_loop_left_at_store(&compiled, function_id);
@@ -86,7 +86,7 @@ fn shared_nested_captured_store_loop_reaches_native_body() {
             let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
             vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
             vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-            vm.program_state.programs.enable_js_jit_diagnostics();
+            vm.programs.enable_js_jit_diagnostics();
             vm.execute(&program).unwrap();
             assert_eq!(
                 output.borrow().as_slice(),

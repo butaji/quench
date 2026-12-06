@@ -1,7 +1,7 @@
 //! The public classes and factories: their constructors, prototype methods and deprecation exports.
 use super::super::{crypto_hash_shared_vm, util_module_shared_vm};
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 
 /// Where a prototype's method comes from: its own operation, or Hash's prototype.
 #[derive(Clone, Copy)]

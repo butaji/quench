@@ -1,11 +1,11 @@
 //! `vm.compileFunction`: its arguments and options validated, then the binding compiles the
 //! function and its cache fields are copied onto it.
 use super::args::{
-    OPTIONS_INDEX, is_undefined, kind, option, option_or, options_object, validate_buffer_source,
-    validate_import_callback, validate_int32,
+    is_undefined, kind, option, option_or, options_object, validate_buffer_source,
+    validate_import_callback, validate_int32, OPTIONS_INDEX,
 };
 use crate::modules::contextify_shared_vm as contextify;
-use crate::modules::js::{Context, arg, get};
+use crate::modules::js::{arg, get, Context};
 use crate::modules::util_shared_vm::{argument_type_error, validate_boolean, validate_string};
 use quench_runtime::{RootId, RootedError, ValueType};
 

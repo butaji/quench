@@ -59,20 +59,20 @@ fn run_json_revival_case(program: &ResidualProgram, phase: &str) {
     vm.execute(program).unwrap();
     let values = ["revive", "marker"].map(|name| {
         let atom = vm.intern_atom(name);
-        vm.own_property(vm.core.realm.globals, atom).unwrap()
+        vm.own_property(vm.realm.globals, atom).unwrap()
     });
     let text = vm
         .heap
         .alloc_string(r#"{"first":0,"target":{"entry":1}}"#.into());
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let result = vm.json_parse(program, &[text, values[0]]);
     let weak = assert_revival_outcome(&mut vm, program, result, values[1], phase);
-    assert_eq!(vm.core.heap.root_count_for_test(), roots, "{phase}");
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls, "{phase}");
+    assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
+    assert_eq!(vm.active_call_roots.len(), calls, "{phase}");
     vm.collect_now(program);
     if let Some(weak) = weak {
-        assert!(vm.core.heap.weak_value(weak).is_none());
+        assert!(vm.heap.weak_value(weak).is_none());
     }
 }
 
@@ -92,7 +92,7 @@ fn assert_revival_outcome(
             let entry = vm.own_property(target, entry).unwrap();
             let rank = vm.intern_atom("rank");
             assert_eq!(vm.own_property(entry, rank), Some(Value::number(42.0)));
-            Some(vm.core.heap.weak_handle(result).unwrap())
+            Some(vm.heap.weak_handle(result).unwrap())
         }
         "is-array-throw" => {
             let error = result.unwrap_err();
@@ -176,18 +176,18 @@ fn error_stack_source(phase: &str) -> String {
 /// Builds the setter receiver and value, then drops the temporary root that held the receiver.
 fn stack_setter_operands(vm: &mut Vm, program: &ResidualProgram, phase: &str) -> (Value, Value) {
     let atom = vm.intern_atom("factory");
-    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
     let target = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
-    let hold = vm.core.heap.root(target);
+    let hold = vm.heap.root(target);
     let value = if phase == "nonstring" {
         Value::number(1.0)
     } else {
-        vm.core.heap.alloc_string("fresh-stack".into())
+        vm.heap.alloc_string("fresh-stack".into())
     };
-    let target = vm.core.heap.root_value(hold).unwrap();
-    vm.core.heap.release_root(hold);
+    let target = vm.heap.root_value(hold).unwrap();
+    vm.heap.release_root(hold);
     (target, value)
 }
 
@@ -195,26 +195,26 @@ fn run_error_stack_setter_case(program: &ResidualProgram, phase: &str) {
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let (target, value) = stack_setter_operands(&mut vm, program, phase);
-    let target_weak = vm.core.heap.weak_handle(target);
-    let value_weak = vm.core.heap.weak_handle(value);
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let target_weak = vm.heap.weak_handle(target);
+    let value_weak = vm.heap.weak_handle(value);
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let outcome = vm.error_stack_setter(program, target, &[value]);
     // A borrowed V8 stack setter ignores receivers without captured
     // stack data, including proxies, primitives and arbitrary accessors.
     // It must not invoke their descriptor or setter hooks.
     assert!(outcome.is_ok(), "{phase}");
-    assert_eq!(vm.core.heap.root_count_for_test(), roots, "{phase}");
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    assert_eq!(vm.heap.root_count_for_test(), roots, "{phase}");
+    assert_eq!(vm.active_call_roots.len(), calls);
     vm.collect_now(program);
     if let Some(weak) = target_weak {
         assert_eq!(
-            vm.core.heap.weak_value(weak).is_some(),
+            vm.heap.weak_value(weak).is_some(),
             phase == "home",
             "{phase}"
         );
     }
     if let Some(weak) = value_weak {
-        assert!(vm.core.heap.weak_value(weak).is_none(), "{phase}");
+        assert!(vm.heap.weak_value(weak).is_none(), "{phase}");
     }
 }

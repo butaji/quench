@@ -117,14 +117,14 @@ impl Vm {
         self.install_prototypes();
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_prototypes");
-        self.core.natives.reset(self.core.realm.globals);
+        self.natives.reset(self.realm.globals);
         // A shared native proved before is no longer in the table (`RealmNativeProofs`).
-        self.lanes.realm_native_proofs.forget();
+        self.realm_native_proofs.forget();
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_native_function_table");
         // Error intrinsics must exist before any guarded initialization step.
         self.install_error_intrinsics(program)?;
-        self.install_throw_type_error_for_realm(self.core.realm.globals)?;
+        self.install_throw_type_error_for_realm(self.realm.globals)?;
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_core_errors");
         if scope == RealmScope::Core {
@@ -151,14 +151,14 @@ impl Vm {
         self.install_object(program)?;
         self.install_console(program)?;
         self.install_array(program)?;
-        if let Some(install) = self.core.builtins.typed_memory {
+        if let Some(install) = self.builtins.typed_memory {
             install(self, program)?;
         }
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_object_arrays");
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_typed_memory");
-        if let Some(install) = self.core.builtins.collections {
+        if let Some(install) = self.builtins.collections {
             install(self, program)?;
         }
         #[cfg(feature = "profile-memory")]
@@ -180,7 +180,7 @@ impl Vm {
         self.install_immutable_globals(program)?;
         let native_print = self.native_value(Native::Print);
         self.global(program, "print", native_print)?;
-        self.set_builtin_named(program, self.core.realm.globals, "eval", Native::Eval)?;
+        self.set_builtin_named(program, self.realm.globals, "eval", Native::Eval)?;
         let native_with_enter = self.native_value(Native::WithEnter);
         self.global(
             program,
@@ -202,7 +202,7 @@ impl Vm {
             self.global(program, name, value)?;
             let atom = self.intern_atom(name);
             self.set_property_attributes(
-                self.core.realm.globals,
+                self.realm.globals,
                 property_key::PropertyKey::string(atom),
                 PropertyAttributes {
                     writable: false,
@@ -218,15 +218,15 @@ impl Vm {
     }
 
     fn install_date_regexp_and_host(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        if let Some(install) = self.core.builtins.date {
+        if let Some(install) = self.builtins.date {
             install(self, program)?;
         }
         self.install_host_globals(program)?;
         self.install_errors(program)?;
-        if let Some(install) = self.core.builtins.regexp {
+        if let Some(install) = self.builtins.regexp {
             install(self, program)?;
         }
-        if let Some(install) = self.core.builtins.shadow_realm {
+        if let Some(install) = self.builtins.shadow_realm {
             install(self, program)?;
         }
         #[cfg(feature = "profile-memory")]
@@ -242,8 +242,8 @@ impl Vm {
         let native_async_disposable_stack = self.native_value(Native::AsyncDisposableStack);
         self.install_disposable_stacks(
             program,
-            self.core.realm.globals,
-            self.prototypes.object_proto,
+            self.realm.globals,
+            self.object_proto,
             native_disposable_stack,
             native_async_disposable_stack,
         )?;
@@ -268,7 +268,7 @@ impl Vm {
         self.install_iterator_self(program)?;
         self.install_native_rows(
             program,
-            self.core.realm.globals,
+            self.realm.globals,
             super::native_rows::Holder::GlobalObject,
         )?;
         self.install_number(program)?;
@@ -290,20 +290,20 @@ impl Vm {
             ("decodeURI", Native::DecodeUri),
             ("decodeURIComponent", Native::DecodeUriComponent),
         ] {
-            self.set_builtin_named(program, self.core.realm.globals, name, native)?;
+            self.set_builtin_named(program, self.realm.globals, name, native)?;
         }
         for (name, native) in [
             ("escape", Native::GlobalEscape),
             ("unescape", Native::GlobalUnescape),
         ] {
-            self.set_builtin_named(program, self.core.realm.globals, name, native)?;
+            self.set_builtin_named(program, self.realm.globals, name, native)?;
         }
-        if let Some(install) = self.core.builtins.json {
+        if let Some(install) = self.builtins.json {
             install(self, program)?;
         }
         self.install_lazy_builtin_namespace(program, "Reflect", Native::ReflectInitialize)?;
         self.install_lazy_builtin_namespace(program, "Math", Native::MathInitialize)?;
-        if let Some(install) = self.core.builtins.promise {
+        if let Some(install) = self.builtins.promise {
             install(self, program)?;
         }
         #[cfg(feature = "profile-memory")]
@@ -330,15 +330,15 @@ impl Vm {
     }
     /// The shared function of a `NATIVES` entry, built in the table's realm on first read.
     pub fn native_value(&mut self, kind: Native) -> Value {
-        if let Some(function) = self.core.natives.get(kind) {
+        if let Some(function) = self.natives.get(kind) {
             return function;
         }
         debug_assert!(
             super::native_rows::row_name(kind).is_some() || NATIVES.contains(&kind),
             "{kind:?} has no shared function"
         );
-        let function = self.native_with_realm(kind, Value::NULL, self.core.natives.realm);
-        self.core.natives.insert(kind, function);
+        let function = self.native_with_realm(kind, Value::NULL, self.natives.realm);
+        self.natives.insert(kind, function);
         function
     }
 
@@ -347,20 +347,20 @@ impl Vm {
     /// function. The table enters only `native`'s own function under it (`native_value`).
     #[inline(always)]
     pub(super) fn is_shared_native_of(&self, value: Value, native: Native) -> bool {
-        self.core.natives.get(native) == Some(value)
+        self.natives.get(native) == Some(value)
     }
 
     /// Whether `value` is the function every realm shares for its native: one native serves
     /// every realm, so it runs in the realm of its caller rather than switching to its own.
     pub(super) fn is_shared_native(&self, value: Value) -> bool {
         matches!(
-            self.core.heap.function(value),
+            self.heap.function(value),
             Some(FunctionRecord { kind: FunctionKind::Native(kind), .. })
-                if self.core.natives.get(*kind) == Some(value)
+                if self.natives.get(*kind) == Some(value)
         )
     }
     pub(super) fn throw_type_error_for_current_realm(&mut self) -> Value {
-        self.throw_type_error_for_realm(self.core.realm.globals)
+        self.throw_type_error_for_realm(self.realm.globals)
     }
     pub(super) fn throw_type_error_for_realm(&mut self, global: Value) -> Value {
         match self
@@ -372,8 +372,8 @@ impl Vm {
         }
     }
     pub fn object(&mut self) -> Value {
-        let prototype = self.realm_object_prototype(self.core.realm.globals);
-        self.core.heap.alloc_empty_object(prototype)
+        let prototype = self.realm_object_prototype(self.realm.globals);
+        self.heap.alloc_empty_object(prototype)
     }
 
     pub(super) fn global(
@@ -384,7 +384,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let atom = self.intern_atom(name);
         self.set_property_with_attributes(
-            self.core.realm.globals,
+            self.realm.globals,
             atom,
             value,
             PropertyAttributes {

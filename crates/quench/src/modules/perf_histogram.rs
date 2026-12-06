@@ -5,14 +5,14 @@
 //! A histogram's private slot holds its record (`HISTOGRAM_FIELDS`): the HdrHistogram's
 //! buffer, the `Map` its `percentiles` refills, whether it records, and for an event loop
 //! delay histogram its enabled state, timer and resolution.
-use super::hdr_histogram::{FIGURES, Histogram, buffer_len};
-use super::node_errors_shared_vm::{ErrorClass, throw_coded};
+use super::hdr_histogram::{buffer_len, Histogram, FIGURES};
+use super::node_errors_shared_vm::{throw_coded, ErrorClass};
 use super::perf_hooks::{
-    Method, api, api_member, attach_slot, class, define_getter, define_inspect, define_methods,
+    api, api_member, attach_slot, class, define_getter, define_inspect, define_methods,
     illegal_constructor, inspect_as, invalid_this, out_of_range, plain_object, slot,
-    type_error_arg, validate_number, validate_object,
+    type_error_arg, validate_number, validate_object, Method,
 };
-use crate::modules::js::{Context, Outcome, arg, get, is_undefined, node_state, put};
+use crate::modules::js::{arg, get, is_undefined, node_state, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 #[path = "perf_histogram/event_loop_delay.rs"]

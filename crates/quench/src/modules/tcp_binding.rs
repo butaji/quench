@@ -1,6 +1,6 @@
 //! Native TCP binding over Transport's actual socket ownership.
 use super::net_shared_vm as net;
-use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::js::{define, get, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "tcp_binding/natives.rs"]

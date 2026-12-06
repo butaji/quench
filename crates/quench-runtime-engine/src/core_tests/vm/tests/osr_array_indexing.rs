@@ -169,7 +169,10 @@ fn shared_osr_indexes_arrays_that_field_reads_give() {
         );
         let osr = main_osr(&compiled, function_id);
         // Loop sites are analyzed only where the JavaScript tiers run (`PolicyTiers::js_function_tiers`).
-        let analyzes = quench_runtime::vm::tier_policy::tier_may_run(policy, quench_runtime::jit_mode::Tier::ANY);
+        let analyzes = quench_runtime::vm::tier_policy::tier_may_run(
+            policy,
+            quench_runtime::jit_mode::Tier::ANY,
+        );
         assert_eq!(
             osr.admitted_sites,
             usize::from(analyzes),

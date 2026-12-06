@@ -36,7 +36,7 @@ fn a_loop_function_that_has_run_long_compiles_under_the_measured_model() {
     );
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.program_state.programs.enable_js_lane_methods();
+    vm.programs.enable_js_lane_methods();
     quench_runtime::jit_mode::with_mode(quench_runtime::JitMode::UltraOnly, || {
         vm.execute(&program)
     })

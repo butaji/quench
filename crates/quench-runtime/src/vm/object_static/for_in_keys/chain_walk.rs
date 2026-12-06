@@ -50,13 +50,11 @@ impl Vm {
         let result = self.walk_chain_keys(chain, last);
         let keys = self.array_of(&result);
         if provable {
-            self.object_tables.for_in.walked.record(
-                keys,
-                self.core.heap.collection_epoch(),
-                &chain[..=last],
-            );
+            self.for_in
+                .walked
+                .record(keys, self.heap.collection_epoch(), &chain[..=last]);
         } else {
-            self.object_tables.for_in.walked.forget();
+            self.for_in.walked.forget();
         }
         keys
     }
@@ -172,7 +170,7 @@ impl Vm {
         slots: EnumerableSlots,
         provable: bool,
     ) -> Value {
-        let (shape, epoch) = (chain[0].1, self.core.heap.collection_epoch());
+        let (shape, epoch) = (chain[0].1, self.heap.collection_epoch());
         let names: Vec<Value> = slots
             .iter()
             .map(|&(atom, _)| self.atom_string(atom))
@@ -181,24 +179,20 @@ impl Vm {
         let slot_words = self.enumerated_slot_words(shape, &slots);
         // The memo holds while the chain past the receiver keeps its cell (`chain_cell_to_end`).
         let prototype = chain.get(1).map_or(Value::NULL, |&(object, _)| object);
-        self.object_tables.for_in.own_keys =
-            self.chain_cell_to_end(prototype).map(|cell| ForInOwnKeys {
-                shape,
-                epoch,
-                keys,
-                slot_words,
-                slots,
-                prototype,
-                chain: cell,
-                stepped: None,
-            });
+        self.for_in.own_keys = self.chain_cell_to_end(prototype).map(|cell| ForInOwnKeys {
+            shape,
+            epoch,
+            keys,
+            slot_words,
+            slots,
+            prototype,
+            chain: cell,
+            stepped: None,
+        });
         if provable {
-            self.object_tables
-                .for_in
-                .walked
-                .record(keys, epoch, &chain[..1]);
+            self.for_in.walked.record(keys, epoch, &chain[..1]);
         } else {
-            self.object_tables.for_in.walked.forget();
+            self.for_in.walked.forget();
         }
         keys
     }

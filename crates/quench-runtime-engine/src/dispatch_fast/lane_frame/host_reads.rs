@@ -91,7 +91,10 @@ pub(super) struct WasmMemories {
 ///
 /// # Safety
 /// `context` is the running lane's context.
-pub(super) unsafe fn wasm_memory_of(context: *mut (), value: Value) -> Option<(*mut u8, usize, bool)> {
+pub(super) unsafe fn wasm_memory_of(
+    context: *mut (),
+    value: Value,
+) -> Option<(*mut u8, usize, bool)> {
     let vm = unsafe { vm(context.cast::<LaneContext>()) };
     let (bytes, length) = direct_memory(vm, value)?;
     let wide = vm.wasm_memory_index_type(value).ok()? == quench_runtime::WasmType::I64;
@@ -136,8 +139,10 @@ pub(super) struct WasmVectors {
 #[derive(Clone, Copy)]
 pub(super) struct EnvironmentReads {
     pub(super) context: *mut (),
-    pub(super) read: unsafe fn(*mut ()) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots>,
-    pub(super) write: unsafe fn(*mut (), u16) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots>,
+    pub(super) read:
+        unsafe fn(*mut ()) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots>,
+    pub(super) write:
+        unsafe fn(*mut (), u16) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots>,
     /// The value of one slot where `read` declines the whole storage (`environment_slot_read`): a
     /// function that captures selectively reads each slot its environment holds.
     pub(super) slot_read: unsafe fn(*mut (), u16) -> Option<Value>,

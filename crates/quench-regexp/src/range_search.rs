@@ -1,5 +1,5 @@
 //! Range searches of a subject: a loop over a subject's matches that reads no captures.
-use super::{ASCII_MAX, Expr, LiteralFinder, Regex, Subject, backtrack, literal_finder};
+use super::{backtrack, literal_finder, Expr, LiteralFinder, Regex, Subject, ASCII_MAX};
 use std::{cell::OnceCell, ops::Range};
 
 /// A pattern that is its `required_literal` alone, in ASCII: literals in sequence, which

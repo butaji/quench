@@ -115,7 +115,7 @@ pub(crate) fn is_key_class(
     // A value is no key of a crypto module not yet built.
     #[cfg(quench_openssl_provider)]
     let constructor = {
-        use crate::modules::crypto_node::{Class, built_class};
+        use crate::modules::crypto_node::{built_class, Class};
         built_class(
             c,
             if class == "KeyObject" {

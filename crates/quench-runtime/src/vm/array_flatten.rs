@@ -25,11 +25,11 @@ impl Vm {
         let receiver = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         self.with_call_roots([this, argument, receiver], |vm| {
             let source = vm.box_object_or_type_error(p, this)?;
-            vm.call_stack.active_call_roots.push(source);
+            vm.active_call_roots.push(source);
             let length = vm.array_like_length(p, source)?;
             let (depth, mapper) = vm.flatten_options(p, native, argument, receiver)?;
             let target = vm.array_species_create(p, source, 0)?;
-            vm.call_stack.active_call_roots.push(target);
+            vm.active_call_roots.push(target);
             let mut frames = vec![FlattenFrame {
                 source,
                 length,
@@ -97,7 +97,7 @@ impl Vm {
             if frame.index == frame.length {
                 frames.pop();
                 if !frames.is_empty() {
-                    self.call_stack.active_call_roots.pop();
+                    self.active_call_roots.pop();
                 }
                 continue;
             }
@@ -113,7 +113,7 @@ impl Vm {
             {
                 value = self.call_prepared(p, prepared, &[value, key, source])?;
             }
-            self.call_stack.active_call_roots.push(value);
+            self.active_call_roots.push(value);
             if self.push_nested_frame(p, frames, value, depth)? {
                 continue;
             }
@@ -135,7 +135,7 @@ impl Vm {
             return Err(self.type_error(p, "flattened array index exceeds safe integer".into()));
         }
         self.create_data_property_or_throw(p, target, target_index, value)?;
-        self.call_stack.active_call_roots.pop();
+        self.active_call_roots.pop();
         Ok(())
     }
 

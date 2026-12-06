@@ -149,9 +149,7 @@ fn compiled_wasm_hot_indirect_target_is_tiered_and_table_stays_dynamic() {
     // function this test promotes.
     crate::compiled::with_eager_unreachable_rejected_for_test(|| {
         let mut vm = Vm::new(quench_runtime::SystemHost);
-        vm.program_state
-            .programs
-            .compile_wasm_modules_at_first_entry();
+        vm.programs.compile_wasm_modules_at_first_entry();
         vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
         let instance = vm.instantiate_wasm_module(&module).unwrap();
         assert_hot_target_is_promoted(&mut vm, &module, &instance);
@@ -333,7 +331,7 @@ fn compiled_wasm_indirect_call_site_calls_each_of_its_targets_through_its_row() 
     let compiled = vm
         .programs
         .find_shared(&module.program)
-        .and_then(|program| vm.program_state.programs.compiled(program).flatten())
+        .and_then(|program| vm.programs.compiled(program).flatten())
         .expect("compiled program");
     assert_eq!(compiled.native_entries(0), Some(0));
     assert_eq!(compiled.native_entries(1), Some(0));

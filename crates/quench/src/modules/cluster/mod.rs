@@ -8,8 +8,8 @@
 pub(crate) mod child;
 pub(crate) mod primary;
 
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, call_method, get, node_state, set};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{call_method, get, node_state, set, Context};
 use quench_runtime::{RootId, RootedError};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 

@@ -1,11 +1,11 @@
 //! Thread-safe functions: addon callbacks queued from any thread and delivered on the VM
 //! thread through the event loop's `Threadsafe` events.
 
-use super::abi::{Finalize, node_api};
+use super::abi::{node_api, Finalize};
 use super::functions::callable;
-use super::lifecycle::{Finalizer, finalize};
-use super::work::{CallJs, Event, Events, push};
-use super::{Context, Env, NULL_VALUE, NapiValue, Status, Thrown, api, enter, out};
+use super::lifecycle::{finalize, Finalizer};
+use super::work::{push, CallJs, Event, Events};
+use super::{api, enter, out, Context, Env, NapiValue, Status, Thrown, NULL_VALUE};
 use quench_runtime::{RootId, RootedError};
 use std::cell::Cell;
 use std::collections::VecDeque;

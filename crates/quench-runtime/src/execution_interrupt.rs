@@ -124,7 +124,10 @@ impl PollPage {
         if pointer == libc::MAP_FAILED {
             return None;
         }
-        let page = Self { address: pointer as usize, bytes };
+        let page = Self {
+            address: pointer as usize,
+            bytes,
+        };
         #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
         if page.address + page.bytes > i32::MAX as usize {
             return None;

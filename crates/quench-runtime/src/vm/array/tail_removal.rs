@@ -10,8 +10,8 @@ impl Vm {
     /// the general native and the steady call path alike.
     #[inline(always)]
     pub fn array_pop_dense(&mut self, this: Value) -> Option<Value> {
-        let object = self.core.heap.record_array(this)?;
-        let records = self.core.heap.array_record_base()?;
+        let object = self.heap.record_array(this)?;
+        let records = self.heap.array_record_base()?;
         // A shorter array falsifies the proofs a prototype's elements and the running lane's
         // storage proofs hold, so they retire before the removal.
         object.announce_shrinking();
@@ -41,7 +41,7 @@ impl Vm {
             return None;
         }
         // Removing stores no reference, which the write barrier passes.
-        let array = self.core.heap.array_store_mut(this, Value::UNDEFINED)?;
+        let array = self.heap.array_store_mut(this, Value::UNDEFINED)?;
         super::super::index::mutable_array_elements(array.elements_mut()).pop()
     }
 

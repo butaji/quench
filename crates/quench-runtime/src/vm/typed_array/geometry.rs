@@ -21,9 +21,7 @@ impl Vm {
             return None;
         }
         let layout = data.layout_id();
-        let native = match self.shape_proofs.typed_array_geometry.0[geometry_slot(atom, layout)]
-            .get()
-        {
+        let native = match self.typed_array_geometry.0[geometry_slot(atom, layout)].get() {
             Some(proof) if proof.layout == layout && proof.atom == atom && proof.cell.holds() => {
                 proof.native
             }
@@ -69,7 +67,7 @@ impl Vm {
             .ok()
             .and_then(|depth| self.chain_cell(prototype, depth))
         {
-            self.shape_proofs.typed_array_geometry.0[geometry_slot(atom, layout)].set(Some(
+            self.typed_array_geometry.0[geometry_slot(atom, layout)].set(Some(
                 TypedArrayGeometryProof {
                     layout,
                     atom,
@@ -91,10 +89,8 @@ impl Vm {
         let key = PropertyKey::string(atom);
         let mut link = prototype;
         for depth in 1.. {
-            let data = self.core.heap.ordinary_object(link)?;
-            if data.has_side_descriptors()
-                && self.object_tables.descriptors.contains_key(&(link, key))
-            {
+            let data = self.heap.ordinary_object(link)?;
+            if data.has_side_descriptors() && self.descriptors.contains_key(&(link, key)) {
                 return None;
             }
             // A dictionary link proves the name absent as any shape does: adding it moves

@@ -1,8 +1,8 @@
 //! The errors fs operations report: libuv's `uvException` for a failed system call, and
 //! Node's coded errors for the conditions its library detects.
 
-use crate::modules::js::{Context, put};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::js::{put, Context};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 
 /// The system call an error names, with the paths it involved.

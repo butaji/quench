@@ -46,7 +46,7 @@ impl Vm {
             bytes,
             detached: false,
             ..
-        }) = self.core.heap.get_mut(view.buffer)
+        }) = self.heap.get_mut(view.buffer)
         else {
             return None;
         };
@@ -81,7 +81,7 @@ impl Vm {
         index: usize,
     ) -> Option<f64> {
         crate::staged::typed_elements::NativeKind::new(kind)?;
-        let directory = self.core.heap.typed_view_directory();
+        let directory = self.heap.typed_view_directory();
         let prove = || crate::staged::typed_view::concrete_typed_view(directory, object);
         let view = prove().or_else(|| self.publish_typed_view(object).then(prove).flatten())?;
         crate::staged::typed_view::concrete_typed_read(view, index).map(f64::from_bits)
@@ -92,7 +92,7 @@ impl Vm {
     /// event (`buffer_relocations`); a view native code cannot address is withdrawn instead. Whether it is
     /// addressable.
     pub fn publish_typed_view(&mut self, object: Value) -> bool {
-        if matches!(self.core.heap.get(object), Some(Cell::TypedArray { object, .. } | Cell::DataView { object, .. }) if object.native.is_retracted())
+        if matches!(self.heap.get(object), Some(Cell::TypedArray { object, .. } | Cell::DataView { object, .. }) if object.native.is_retracted())
         {
             return false;
         }
@@ -102,7 +102,7 @@ impl Vm {
             .and_then(|(data, length)| {
                 Some((data, u32::try_from(i32::try_from(length).ok()?).ok()?))
             });
-        let record = match self.core.heap.get_mut(object) {
+        let record = match self.heap.get_mut(object) {
             Some(Cell::TypedArray { object, .. } | Cell::DataView { object, .. }) => object,
             _ => return false,
         };
@@ -120,7 +120,7 @@ impl Vm {
         object: Value,
         writable: bool,
     ) -> Option<(*mut u8, usize)> {
-        if matches!(self.core.heap.get(object), Some(Cell::DataView { .. })) {
+        if matches!(self.heap.get(object), Some(Cell::DataView { .. })) {
             return self.data_view_elements_in_lane(object, writable);
         }
         self.typed_array_elements_in_lane(object, writable)
@@ -139,7 +139,7 @@ impl Vm {
             buffer,
             object: view,
             length,
-        }) = self.core.heap.get(object)
+        }) = self.heap.get(object)
         else {
             return None;
         };
@@ -150,7 +150,7 @@ impl Vm {
             detached: false,
             immutable,
             ..
-        }) = self.core.heap.get_mut(buffer)
+        }) = self.heap.get_mut(buffer)
         else {
             return None;
         };
@@ -200,8 +200,7 @@ impl Vm {
     pub(super) fn bigint_element(&mut self, kind: TypedArrayKind, bytes: [u8; 8]) -> Value {
         let (word, signed) = (u64::from_ne_bytes(bytes), kind == TypedArrayKind::BigInt64);
         let negative = signed && (word as i64) < 0;
-        self.core
-            .heap
+        self.heap
             .alloc(Cell::BigInt(crate::bigint::JsBigInt::from_digits(
                 negative,
                 &[if negative {

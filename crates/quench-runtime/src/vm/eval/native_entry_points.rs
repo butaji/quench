@@ -13,13 +13,13 @@ impl Vm {
             // code generation from strings is disallowed, as under Node's
             // `--disallow-code-generation-from-strings`.
             let message = "Code generation from strings disallowed for this context";
-            let text = self.core.heap.alloc_string(JsString::from_str(message));
+            let text = self.heap.alloc_string(JsString::from_str(message));
             let error = self
                 .construct_error_native(p, Native::EvalError, &[text])
                 .unwrap_or(Value::UNDEFINED);
             return Err(JsError::thrown(error, message.into()));
         }
-        if self.lanes.execution_mode.allows_dynamic_execution() {
+        if self.execution_mode.allows_dynamic_execution() {
             Ok(())
         } else {
             self.record_native_execution_rejection();
@@ -62,7 +62,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
         let source = self.to_string(p, source)?;
-        let source_name = format!("<evalScript:{}>", self.program_state.programs.len());
+        let source_name = format!("<evalScript:{}>", self.programs.len());
         self.eval_script_source(p, &source, &source_name)
     }
 
@@ -80,7 +80,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let Some(source_text) = self.core.heap.string(source).cloned() else {
+        let Some(source_text) = self.heap.string(source).cloned() else {
             return Ok(source);
         };
         self.require_source_compilation(p)?;
@@ -97,12 +97,11 @@ impl Vm {
         }
         if let Some(units) = &unkept {
             // Hash the copy in hand: hashing the string would make the rope flat for good.
-            self.core
-                .heap
+            self.heap
                 .remember_string_hash(source, units.view().text_hash());
         }
         let cache_source = Some(eval_source::EvalSource::of(
-            &self.core.heap,
+            &self.heap,
             source,
             &source_text,
         ));
@@ -134,14 +133,8 @@ impl Vm {
         {
             return Some(Err(self.stack_exhaustion_error()));
         }
-        let pattern = self
-            .core
-            .heap
-            .alloc_string(JsString::from_units(pattern_units));
-        let flags = self
-            .core
-            .heap
-            .alloc_string(JsString::from_units(&flag_units));
+        let pattern = self.heap.alloc_string(JsString::from_units(pattern_units));
+        let flags = self.heap.alloc_string(JsString::from_units(&flag_units));
         Some(self.construct_regexp_native(p, &[pattern, flags], None))
     }
 
@@ -156,13 +149,13 @@ impl Vm {
         cache_source: Option<eval_source::EvalSource>,
     ) -> Result<Value, JsError> {
         let host_text = unkept_text.unwrap_or_else(|| source_text.host_string());
-        let text = if self.core.host.allows_natives_syntax() {
+        let text = if self.host.allows_natives_syntax() {
             strip_v8_optimization_intrinsics(host_text)
         } else {
             std::borrow::Cow::Borrowed(host_text)
         };
         let text = text.as_ref();
-        let inherited_strict = self.program_state.direct_eval
+        let inherited_strict = self.direct_eval
             && (self.in_class_initializer(p)
                 || self
                     .eval_caller_function(p)
@@ -171,7 +164,7 @@ impl Vm {
         if only_trivia(text) {
             return Ok(Value::UNDEFINED);
         }
-        let source_name = format!("<Eval:{}>", self.program_state.programs.len());
+        let source_name = format!("<Eval:{}>", self.programs.len());
         self.eval_global_script_with_cache(
             p,
             text,

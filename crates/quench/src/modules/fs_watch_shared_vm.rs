@@ -954,7 +954,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         let Self {
             next_id,
             api,

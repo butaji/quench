@@ -4,7 +4,7 @@
 use super::*;
 use crate::modules::console_format_shared_vm::{self as format, Options};
 use crate::modules::console_shared_vm::Stream;
-use crate::modules::js::{Context, arg, get, node_state, put};
+use crate::modules::js::{arg, get, node_state, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The label of a timer or counter called without one.

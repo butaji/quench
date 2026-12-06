@@ -93,7 +93,7 @@ impl Vm {
         if !self.is_object_like(iterator) {
             return Err(self.type_error(p, "iterator receiver is not an object".into()));
         }
-        let next_atom = self.atom_state.runtime_atoms.next;
+        let next_atom = self.runtime_atoms.next;
         self.with_call_roots([iterator], |vm| {
             let next = vm.get_property(p, iterator, next_atom)?;
             vm.with_call_roots([next], |vm| vm.protocol_iterator(iterator, next))
@@ -143,7 +143,7 @@ impl Vm {
         if let Some(keys) = roots.keys {
             self.zip_release_roots(keys);
         }
-        self.core.heap.release_root(roots.helper);
+        self.heap.release_root(roots.helper);
         result
     }
 
@@ -155,21 +155,21 @@ impl Vm {
         padding: &[Value],
         keys: Option<&[Value]>,
     ) -> ZipRoots {
-        let helper = self.core.heap.root(helper);
+        let helper = self.heap.root(helper);
         let iterators = iterators
             .iter()
             .copied()
-            .map(|value| self.core.heap.root(value))
+            .map(|value| self.heap.root(value))
             .collect();
         let padding = padding
             .iter()
             .copied()
-            .map(|value| self.core.heap.root(value))
+            .map(|value| self.heap.root(value))
             .collect();
         let keys = keys.map(|keys| {
             keys.iter()
                 .copied()
-                .map(|value| self.core.heap.root(value))
+                .map(|value| self.heap.root(value))
                 .collect()
         });
         ZipRoots {
@@ -385,7 +385,7 @@ impl Vm {
             },
         );
         let result = if let Some(keys) = keys {
-            let object = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
+            let object = self.heap.alloc_object(Self::empty_object(Value::NULL));
             for (key, value) in keys.into_iter().zip(values) {
                 self.set_index(p, object, key, value)?;
             }
@@ -427,7 +427,7 @@ impl Vm {
 
     /// The zip helper's value: its root's, or `helper` once the root is gone.
     fn zip_helper_value(&self, roots: &ZipRoots, helper: Value) -> Value {
-        self.core.heap.root_value(roots.helper).unwrap_or(helper)
+        self.heap.root_value(roots.helper).unwrap_or(helper)
     }
 
     /// The padding of input `index`, undefined past the padding.
@@ -435,7 +435,7 @@ impl Vm {
         roots
             .padding
             .get(index)
-            .and_then(|root| self.core.heap.root_value(*root))
+            .and_then(|root| self.heap.root_value(*root))
             .unwrap_or(Value::UNDEFINED)
     }
 
@@ -444,13 +444,13 @@ impl Vm {
         opened
             .iter()
             .filter_map(|index| iterators.get(index).copied())
-            .filter_map(|root| self.core.heap.root_value(root))
+            .filter_map(|root| self.heap.root_value(root))
             .collect()
     }
 
     /// Appends `value` to the step's values, rooting it.
     fn zip_push(&mut self, state: &mut ZipState, value: Value) {
         state.values.push(value);
-        state.value_roots.push(self.core.heap.root(value));
+        state.value_roots.push(self.heap.root(value));
     }
 }

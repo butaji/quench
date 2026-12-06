@@ -1,11 +1,11 @@
 use icu_collator::provider::CollationTailoringV1;
 use icu_collator::{
-    Collator, CollatorBorrowed, CollatorPreferences,
     options::{AlternateHandling, CaseLevel, CollatorOptions as IcuOptions, Strength},
     preferences::{CollationCaseFirst, CollationNumericOrdering, CollationType},
+    Collator, CollatorBorrowed, CollatorPreferences,
 };
 use icu_provider::{
-    DataIdentifierBorrowed, DataMarkerAttributes, DataProvider, DataRequest, marker::DataMarkerExt,
+    marker::DataMarkerExt, DataIdentifierBorrowed, DataMarkerAttributes, DataProvider, DataRequest,
 };
 
 pub struct CollatorOptions<'a> {

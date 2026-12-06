@@ -1,10 +1,10 @@
 //! The legacy `readline.Interface`: `_`-prefixed members and the `question` accessors.
 
 use super::construction::INTERFACE_ARGUMENTS;
-use super::install::{LATE_METHODS, METHODS, accessor};
+use super::install::{accessor, LATE_METHODS, METHODS};
 use super::slot::Slot;
 use super::{arguments, slot, text};
-use crate::modules::js::{Context, Outcome, arg, call_method, get};
+use crate::modules::js::{arg, call_method, get, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
 

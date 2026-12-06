@@ -1,7 +1,7 @@
 //! Timer and immediate handle objects: references, the shared `Timeout` and `Immediate` prototypes and cancellation.
 
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use quench_runtime::HostFunctionId;
 
 #[derive(Clone, Copy, PartialEq, Eq)] // AUDIT(TOD-2543 #39) open work order (do it, then delete this comment; never delete it unfixed): the scheduler owns ref state as Rust data; derive the JS refed property from it and delete the read-back via api.refed_key.
@@ -17,7 +17,11 @@ impl HandleRefState {
             .rooted_value(value)
             .and_then(|value| value.as_bool())
             .map_or(Self::Settled, |refed| {
-                if refed { Self::Refed } else { Self::Unrefed }
+                if refed {
+                    Self::Refed
+                } else {
+                    Self::Unrefed
+                }
             })
     }
 

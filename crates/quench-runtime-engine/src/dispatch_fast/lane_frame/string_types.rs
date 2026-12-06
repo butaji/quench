@@ -40,10 +40,7 @@ pub(super) unsafe fn type_of_in_lane(
 /// `cx` is the running lane's context.
 pub(super) unsafe fn typeof_string_in_lane(cx: *mut (), name: u64) -> Option<Value> {
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
-    vm.atom_state
-        .typeof_names
-        .get(usize::try_from(name).ok()?)
-        .copied()
+    vm.typeof_names.get(usize::try_from(name).ok()?).copied()
 }
 
 /// SetFunctionName of `function` to the program atom `name` through cache `site`, by the VM's own naming
@@ -84,11 +81,11 @@ pub(super) unsafe fn iterator_push_in_lane(cx: *mut (), iterator: Register, done
     let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     let iterator = quench_runtime::vm::ActiveIterator { iterator, done };
-    if let Some(depth) = vm.lanes.lane_stack.activations().len().checked_sub(1) {
-        vm.lanes.lane_stack.iterators.push((depth, iterator));
+    if let Some(depth) = vm.lane_stack.activations().len().checked_sub(1) {
+        vm.lane_stack.iterators.push((depth, iterator));
     } else {
         let frame = unsafe { (*cx).frame() };
-        vm.call_stack.frames[frame].active_iterators.push(iterator);
+        vm.frames[frame].active_iterators.push(iterator);
     }
 }
 
@@ -100,7 +97,7 @@ pub(super) unsafe fn iterator_push_in_lane(cx: *mut (), iterator: Register, done
 pub(super) unsafe fn iterator_pop_in_lane(cx: *mut ()) -> bool {
     let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
-    match vm.lanes.lane_stack.activations().len().checked_sub(1) {
+    match vm.lane_stack.activations().len().checked_sub(1) {
         Some(depth) => vm
             .lane_stack
             .iterators
@@ -108,7 +105,7 @@ pub(super) unsafe fn iterator_pop_in_lane(cx: *mut ()) -> bool {
             .is_some(),
         None => {
             let frame = unsafe { (*cx).frame() };
-            vm.call_stack.frames[frame].active_iterators.pop().is_some()
+            vm.frames[frame].active_iterators.pop().is_some()
         }
     }
 }

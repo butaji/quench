@@ -2,7 +2,7 @@
 
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{get, is_nullish, node_state, set};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_LISTENERS: f64 = 10.0;

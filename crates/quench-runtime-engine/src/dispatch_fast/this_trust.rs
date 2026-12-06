@@ -161,7 +161,7 @@ pub(super) fn trusted_this_handler(handler: Handler) -> Handler {
     }
     // SAFETY: the running lane's context.
     let vm = unsafe { vm(cx) };
-    if vm.lanes.this_trust.get() == THIS_TRUSTED {
+    if vm.this_trust.get() == THIS_TRUSTED {
         trusted
     } else {
         handler
@@ -174,10 +174,7 @@ pub(super) fn trusted_this_handler(handler: Handler) -> Handler {
 /// `this_rows` is whether the activation's view has `this` sites (`LaneView::this_rows`), `true` where it is not known.
 #[inline(always)]
 pub(crate) fn note_lane_this(vm: &Vm, this: Value, this_rows: impl FnOnce() -> bool) {
-    if this.direct_object_index().is_none()
-        && vm.lanes.this_trust.get() != THIS_RETIRED
-        && this_rows()
-    {
+    if this.direct_object_index().is_none() && vm.this_trust.get() != THIS_RETIRED && this_rows() {
         retire_this_trust(vm);
     }
 }
@@ -186,7 +183,7 @@ pub(crate) fn note_lane_this(vm: &Vm, this: Value, this_rows: impl FnOnce() -> b
 #[inline]
 pub(super) fn note_frame_this(cx: *mut LaneContext, vm: &Vm, frame: usize, this: Value) {
     note_lane_this(vm, this, || {
-        let function = vm.call_stack.frames[frame].function;
+        let function = vm.frames[frame].function;
         // SAFETY: the context's table lives as long as its program entry.
         unsafe { (*cx).views.as_ref() }
             .and_then(|views| views.get(function as usize))
@@ -201,9 +198,9 @@ pub(super) fn note_frame_this(cx: *mut LaneContext, vm: &Vm, frame: usize, this:
 #[cold]
 #[inline(never)]
 pub(crate) fn retire_this_trust(vm: &Vm) {
-    vm.lanes.this_trust.set(THIS_RETIRED);
+    vm.this_trust.set(THIS_RETIRED);
     quench_runtime::tier_surface::retire_this_holders();
-    vm.program_state.programs.rewrite_lane_handlers(&|handler| {
+    vm.programs.rewrite_lane_handlers(&|handler| {
         TRUSTED_THIS_ROWS
             .iter()
             .find(|(_, trusted)| *trusted as *const () == handler)

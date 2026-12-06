@@ -1,7 +1,7 @@
 //! `node:v8` GC profiler: its lifecycle state and the profile it reports.
 
 use super::put_number;
-use crate::modules::js::{Context, get, is_undefined, put};
+use crate::modules::js::{get, is_undefined, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// A GC profiler's lifecycle: it starts once and stops once.

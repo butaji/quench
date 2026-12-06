@@ -5,10 +5,10 @@
 //! object keeps its handle id in a private slot; a collected object's handle is released
 //! after the collection.
 
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::host::NodeHost;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, arg, functions, node_state};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
+use crate::modules::js::{arg, functions, node_state, Context};
+use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
 use quench_runtime::{
     BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, RootId, RootedError,
     SerializerDelegate, SharedWireInput, Value, ValueDeserializer, ValueSerializer, WireInput,
@@ -384,7 +384,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         require_quiescent(self.is_empty(), "a v8 serializer")?;
         self.next_id.write(writer)
     }

@@ -103,7 +103,7 @@ impl Vm {
     ) -> Result<(JsString, Value), JsError> {
         self.with_call_roots([constructor], |vm| {
             let flags = vm.regexp_flags_text(p, receiver)?;
-            let value = vm.core.heap.alloc_string(flags.clone());
+            let value = vm.heap.alloc_string(flags.clone());
             let matcher = vm.construct_value(p, constructor, &[receiver, value])?;
             Ok::<_, JsError>((flags, matcher))
         })
@@ -124,8 +124,8 @@ impl Vm {
         let index = self.regexp_to_length_value(p, value)?;
         self.set_property_with_program_mode(p, matcher, atom, Value::number(index as f64), true)?;
         let flags = flags.host_string();
-        Ok(self.core.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.iteration_prototypes.regexp_string_iterator_proto),
+        Ok(self.heap.alloc_iterator(IteratorRecord {
+            object: Self::empty_object(self.regexp_string_iterator_proto),
             source: matcher,
             kind: IteratorKind::RegExpStringMatchAll,
             index: 0,
@@ -184,10 +184,7 @@ impl Vm {
         if !matcher.is_undefined() {
             return Ok(self.truthy(matcher));
         }
-        Ok(matches!(
-            self.core.heap.get(value),
-            Some(Cell::RegExp { .. })
-        ))
+        Ok(matches!(self.heap.get(value), Some(Cell::RegExp { .. })))
     }
 
     #[quench_macros::test_visible]
@@ -242,7 +239,7 @@ impl Vm {
             loop {
                 let result = vm.regexp_exec_value(p, receiver, input_value)?;
                 if result.is_null() {
-                    let Some(elements) = vm.core.heap.array_elements(array) else {
+                    let Some(elements) = vm.heap.array_elements(array) else {
                         unreachable!("match owns its fresh result array");
                     };
                     return Ok(if elements.is_empty() {
@@ -272,7 +269,7 @@ impl Vm {
         let value = self.get_property(p, result, zero)?;
         let matched = self.coerce_js_string(p, value)?;
         let empty = matched.units().is_empty();
-        let matched = self.core.heap.alloc_string(matched);
+        let matched = self.heap.alloc_string(matched);
         self.append_fresh_array_element(array, matched);
         Ok(empty)
     }
@@ -367,7 +364,7 @@ impl Vm {
         let units = input.units();
         let matched = ranges
             .into_iter()
-            .map(|range| self.core.heap.alloc_unit_run(units.slice(range)))
+            .map(|range| self.heap.alloc_unit_run(units.slice(range)))
             .collect();
         Ok(self.new_array(matched))
     }
@@ -389,7 +386,7 @@ impl Vm {
                     Err(vm.type_error(p, "RegExp exec result is not an object".into()))
                 };
             }
-            if matches!(vm.core.heap.get(receiver), Some(Cell::RegExp { .. })) {
+            if matches!(vm.heap.get(receiver), Some(Cell::RegExp { .. })) {
                 return vm.regexp_builtin_exec(p, receiver, &[input]);
             }
             Err(vm.type_error(p, "RegExp exec is not callable".into()))

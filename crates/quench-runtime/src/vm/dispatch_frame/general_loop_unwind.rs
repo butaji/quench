@@ -47,7 +47,7 @@ impl Vm {
         self.record_native_execution_rejection();
         JsError::validation(format!(
             "native guest code required: {} function {} at {}",
-            p.source_name, self.call_stack.frames[frame].function, pc,
+            p.source_name, self.frames[frame].function, pc,
         ))
     }
 
@@ -127,15 +127,15 @@ impl Vm {
         let unhandled = match self.exception_handler_target(
             p,
             frame,
-            self.call_stack.frames[frame].function as usize,
+            self.frames[frame].function as usize,
             throwing_pc,
             error,
         ) {
             Ok(target) => return Ok(ControlFlow::Break((frame, target))),
             Err(unhandled) => unhandled,
         };
-        self.call_stack.frames[frame].pc = pc;
-        self.call_stack.frames[frame].pc_is_resume = true;
+        self.frames[frame].pc = pc;
+        self.frames[frame].pc_is_resume = true;
         self.unwind_unhandled_frame(
             entry_program,
             frame,
@@ -198,7 +198,7 @@ impl Vm {
     /// Pops and pools the frame that `unhandled` escaped, deactivated with that error, which it returns.
     fn abandon_failed_frame(&mut self, unhandled: JsError) -> JsError {
         let result = Err(unhandled);
-        let mut failed_frame = self.call_stack.frames.pop().unwrap();
+        let mut failed_frame = self.frames.pop().unwrap();
         self.deactivate_frame(&mut failed_frame, &result);
         self.pool_frame(failed_frame);
         match result {
@@ -218,9 +218,9 @@ impl Vm {
         fast_lane: bool,
     ) -> (usize, usize, u32) {
         let frame = pending.caller;
-        let pc = self.call_stack.frames[frame].pc;
+        let pc = self.frames[frame].pc;
         self.restore_caller_program(entry_program, frame, pending, executing, cursor, fast_lane);
-        self.call_stack.active_registers = self.call_stack.frames[frame].registers.as_mut_ptr();
+        self.active_registers = self.frames[frame].registers.as_mut_ptr();
         drop(pending.call_guard.take());
         (frame, pc, pending.call_pc)
     }
@@ -245,7 +245,7 @@ impl Vm {
             self.general_cursor(
                 executing.id,
                 executing.residual(entry_program),
-                self.call_stack.frames[frame].function,
+                self.frames[frame].function,
                 fast_lane,
             )
         });
@@ -331,7 +331,7 @@ impl Vm {
     pub(in crate::vm) fn captured_with_objects(&self, mut env: Value) -> Vec<Value> {
         let mut layers = Vec::new();
         while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) =
-            self.core.heap.environment(env)
+            self.heap.environment(env)
         {
             if !scope.with_objects().is_empty() {
                 layers.push(scope.with_objects().to_vec());
@@ -354,7 +354,7 @@ impl Vm {
         inherited_with_scope: bool,
         program_kind: crate::bytecode::ProgramKind,
     ) -> Option<Vec<Value>> {
-        if !self.call_stack.with_scope_entered
+        if !self.with_scope_entered
             || !inherited_with_scope && program_kind != crate::bytecode::ProgramKind::Eval
         {
             return None;
@@ -370,20 +370,17 @@ impl Vm {
         window: crate::bytecode::RegisterWindow,
     ) -> &[Value] {
         debug_assert!(std::ptr::eq(
-            self.call_stack.active_registers,
-            self.call_stack.frames[f].registers.as_ptr()
+            self.active_registers,
+            self.frames[f].registers.as_ptr()
         ));
         debug_assert!(
-            usize::from(window.base) + usize::from(window.count)
-                <= self.call_stack.frames[f].registers.len()
+            usize::from(window.base) + usize::from(window.count) <= self.frames[f].registers.len()
         );
         // SAFETY: as for `read`: the window lies in frame `f`'s register file, which
         // `active_registers` names.
         unsafe {
             std::slice::from_raw_parts(
-                self.call_stack
-                    .active_registers
-                    .add(usize::from(window.base)),
+                self.active_registers.add(usize::from(window.base)),
                 usize::from(window.count),
             )
         }
@@ -411,25 +408,25 @@ impl Vm {
     #[inline(always)]
     pub fn read(&self, f: usize, r: u16) -> Value {
         debug_assert!(std::ptr::eq(
-            self.call_stack.active_registers,
-            self.call_stack.frames[f].registers.as_ptr()
+            self.active_registers,
+            self.frames[f].registers.as_ptr()
         ));
-        debug_assert!(usize::from(r) < self.call_stack.frames[f].registers.len());
+        debug_assert!(usize::from(r) < self.frames[f].registers.len());
         // SAFETY: register access happens only while dispatching frame `f`, whose register file
         // `active_registers` names (see `run_general_loop`); compiler-issued registers are below
         // the verified register count the file was sized to.
-        unsafe { *self.call_stack.active_registers.add(usize::from(r)) }
+        unsafe { *self.active_registers.add(usize::from(r)) }
     }
 
     #[inline(always)]
     pub fn write(&mut self, f: usize, r: u16, v: Value) {
         debug_assert!(std::ptr::eq(
-            self.call_stack.active_registers,
-            self.call_stack.frames[f].registers.as_ptr()
+            self.active_registers,
+            self.frames[f].registers.as_ptr()
         ));
-        debug_assert!(usize::from(r) < self.call_stack.frames[f].registers.len());
+        debug_assert!(usize::from(r) < self.frames[f].registers.len());
         // SAFETY: same active-frame invariant as `read`; mutation stays here.
-        unsafe { *self.call_stack.active_registers.add(usize::from(r)) = v };
+        unsafe { *self.active_registers.add(usize::from(r)) = v };
     }
 
     #[inline(always)]
@@ -443,14 +440,7 @@ impl Vm {
         // SAFETY: the caller establishes that the frame is active and validation
         // established `slot < Function.locals`; invocation setup sizes this frame
         // to that function's local count.
-        unsafe {
-            *self
-                .call_stack
-                .frames
-                .get_unchecked(frame)
-                .locals
-                .get_unchecked(slot)
-        }
+        unsafe { *self.frames.get_unchecked(frame).locals.get_unchecked(slot) }
     }
 
     #[inline(always)]

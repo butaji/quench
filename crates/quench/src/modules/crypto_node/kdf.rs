@@ -3,7 +3,7 @@
 use super::errors::{self, CryptoError};
 use super::{callback_argument, complete};
 use crate::modules::crypto_error_shared_vm;
-use crate::modules::js::{Context, Outcome, arg, get, is_undefined};
+use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// The job failure message a derivation reports.

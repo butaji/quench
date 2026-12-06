@@ -27,15 +27,41 @@ impl EngineImage<'_> {
 
 /// The engine image of the program: its sources compiled, its support linked, and the image
 /// published. The report records the sources and the link.
-pub(super) fn engine_image(images: &EngineImage<'_>, manifest: SourceManifest, report: &mut Value) -> Result<(), String> {
+pub(super) fn engine_image(
+    images: &EngineImage<'_>,
+    manifest: SourceManifest,
+    report: &mut Value,
+) -> Result<(), String> {
     reject_unresolved_requirements(images.graph, images.support(), images.report_path, report)?;
     let compiled = compile_engine_sources(images, manifest, report)?;
     let inputs = emit_sources(images, compiled, report)?;
-    let native_entry = images.work.0.join("images").join(format!("{}.bin", super::super::compiler::NATIVE_ENTRY_UNIT));
-    let (inputs, held, saved_waits) = super::super::image::stage_image(images.core(), false, images.graph, &images.work.0, &native_entry, inputs, &[], report)?;
+    let native_entry = images
+        .work
+        .0
+        .join("images")
+        .join(format!("{}.bin", super::super::compiler::NATIVE_ENTRY_UNIT));
+    let (inputs, held, saved_waits) = super::super::image::stage_image(
+        images.core(),
+        false,
+        images.graph,
+        &images.work.0,
+        &native_entry,
+        inputs,
+        &[],
+        report,
+    )?;
     let support = native_support(images, report)?;
     let staged = images.work.0.join("native-image");
-    let audit = super::super::image::link_image(images.core(), &support, &inputs, &images.work.0, &staged, images.graph, held, report)?;
+    let audit = super::super::image::link_image(
+        images.core(),
+        &support,
+        &inputs,
+        &images.work.0,
+        &staged,
+        images.graph,
+        held,
+        report,
+    )?;
     record_audit(&audit, report);
     publish_engine(images, &staged, &saved_waits, report)
 }
@@ -61,13 +87,21 @@ fn compile_engine_sources(
 }
 
 /// The compiled sources emitted as the image's inputs, with the report's record of them.
-fn emit_sources(images: &EngineImage<'_>, compiled: super::super::compiler::CompiledSources, report: &mut Value) -> Result<NativeImageInputs, String> {
+fn emit_sources(
+    images: &EngineImage<'_>,
+    compiled: super::super::compiler::CompiledSources,
+    report: &mut Value,
+) -> Result<NativeImageInputs, String> {
     if images.core() {
         report["builtin_families"] = json!(compiled.builtin_families().bits());
     }
     report["native_code_units"] = json!(compiled.units.len());
     report["deferred_syntax_errors"] = json!(compiled.syntax_errors.len());
-    let inputs = compiled.emit(&images.work.0.join("images"), &images.options.target, super::super::compiler::ImageHost::of(images.core()))?;
+    let inputs = compiled.emit(
+        &images.work.0.join("images"),
+        &images.options.target,
+        super::super::compiler::ImageHost::of(images.core()),
+    )?;
     // A program that loads no native addon and nothing at run time needs no dynamic interface.
     let inputs = without_unneeded_interface(images.graph, inputs);
     report["self_contained"] = json!(inputs.is_self_contained());
@@ -90,8 +124,7 @@ fn publish_engine(
     saved_waits: &[super::super::image::SavedWait],
     report: &mut Value,
 ) -> Result<(), String> {
-    let dumps =
-        super::super::image::dump_saved_waits(staged, saved_waits, &images.work.0, report);
+    let dumps = super::super::image::dump_saved_waits(staged, saved_waits, &images.work.0, report);
     remove_offline_symbols_unless_kept(staged, report)?;
     if !dumps.is_empty() {
         super::super::image_dump::append(staged, &dumps)?;
@@ -99,7 +132,11 @@ fn publish_engine(
     report["native_dependencies"] = json!(super::super::image::native_dependencies(staged)?);
     report["status"] = json!("compiled");
     publish_image(staged, images.output, images.report_path, report)?;
-    eprintln!("compiled {} -> {}", images.entry.display(), images.output.display());
+    eprintln!(
+        "compiled {} -> {}",
+        images.entry.display(),
+        images.output.display()
+    );
     Ok(())
 }
 

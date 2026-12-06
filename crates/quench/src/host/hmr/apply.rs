@@ -1,14 +1,14 @@
 //! Applying a polled update to the running program: each changed module is replaced by the
 //! loader that loaded it, or the process restarts when that cannot be done consistently.
 
-use super::AcceptCallback;
-use super::accept::{ModuleSystem, accept_plan, rejected};
+use super::accept::{accept_plan, rejected, ModuleSystem};
 use super::graph::with_state;
 use super::hot::{dispose, set_active};
 use super::object::release;
 use super::watch::Update;
+use super::AcceptCallback;
 use crate::host::NodeHost;
-use crate::modules::js::{Context, node_host, node_state};
+use crate::modules::js::{node_host, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};

@@ -1,9 +1,9 @@
 use super::{
-    ArtifactInput, CorpusInput, DiagnosticAbConfig, DiagnosticFixtureAnalysis, EngineInput,
-    FixtureInput, HostInput, MINIMUM_SCORE_RATIO, RoundInput, SELECTIVE_HANDOFF_CONFIG,
-    SampleInput, SuiteInput, analyze_diagnostic_ab_fixture, maximum_rss_ratio, median,
-    median_log_ratio, paired_bootstrap_log_ratio_interval, rss_ratio_qualifies,
-    score_ratio_qualifies, validate_diagnostic_ab, validate_engine, validate_suite,
+    analyze_diagnostic_ab_fixture, maximum_rss_ratio, median, median_log_ratio,
+    paired_bootstrap_log_ratio_interval, rss_ratio_qualifies, score_ratio_qualifies,
+    validate_diagnostic_ab, validate_engine, validate_suite, ArtifactInput, CorpusInput,
+    DiagnosticAbConfig, DiagnosticFixtureAnalysis, EngineInput, FixtureInput, HostInput,
+    RoundInput, SampleInput, SuiteInput, MINIMUM_SCORE_RATIO, SELECTIVE_HANDOFF_CONFIG,
 };
 use crate::{JitMode, Suite};
 use std::collections::BTreeMap;
@@ -363,16 +363,12 @@ fn assert_paired_comparisons_are_nonqualifying(analysis: &DiagnosticFixtureAnaly
     );
     assert!((on_vs_off.score.median_ratio - 1.1).abs() < 1e-12);
     assert!((on_vs_off.max_rss.median_ratio - 0.9).abs() < 1e-12);
-    assert!(
-        analysis
-            .comparisons
-            .contains_key("quench_selective_handoff_on_vs_bun")
-    );
-    assert!(
-        analysis
-            .comparisons
-            .contains_key("quench_selective_handoff_on_vs_node")
-    );
+    assert!(analysis
+        .comparisons
+        .contains_key("quench_selective_handoff_on_vs_bun"));
+    assert!(analysis
+        .comparisons
+        .contains_key("quench_selective_handoff_on_vs_node"));
 }
 
 fn assert_mutated_diagnostic_inputs_are_rejected() {
@@ -391,15 +387,13 @@ fn assert_mutated_diagnostic_inputs_are_rejected() {
         .get_mut("bun")
         .unwrap()
         .stdout = "different semantic output\n".into();
-    assert!(
-        analyze_diagnostic_ab_fixture(
-            "quench-bench/jetstream/gcc-loops-wasm",
-            mismatched_output.fixtures.values().next().unwrap(),
-            SELECTIVE_HANDOFF_CONFIG.minimum_rounds,
-            SELECTIVE_HANDOFF_CONFIG,
-        )
-        .is_err()
-    );
+    assert!(analyze_diagnostic_ab_fixture(
+        "quench-bench/jetstream/gcc-loops-wasm",
+        mismatched_output.fixtures.values().next().unwrap(),
+        SELECTIVE_HANDOFF_CONFIG.minimum_rounds,
+        SELECTIVE_HANDOFF_CONFIG,
+    )
+    .is_err());
 }
 
 fn set_on_engine_switch_to_off(input: &mut SuiteInput) {

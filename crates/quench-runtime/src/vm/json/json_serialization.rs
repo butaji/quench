@@ -15,7 +15,7 @@ impl Vm {
         p: &ResidualProgram,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if self.job_queue.declined_fast.take() != Some(Native::JsonStringify)
+        if self.declined_fast.take() != Some(Native::JsonStringify)
             && let Some(text) = self.json_stringify_steady(args)
         {
             return Ok(text);
@@ -58,7 +58,7 @@ impl Vm {
                 let item = vm.get_index(p, value, Value::number(index as f64))?;
                 let name = vm.with_call_roots([item], |vm| -> Result<Option<Atom>, JsError> {
                     let accepted = item.as_number().is_some()
-                        || vm.core.heap.is_string(item)
+                        || vm.heap.is_string(item)
                         || vm.json_boxed_string_or_number(item).is_some();
                     if !accepted {
                         return Ok(None);
@@ -99,7 +99,7 @@ impl Vm {
             Value::number(self.to_number(p, value)?)
         } else if string_box {
             let text = self.coerce_js_string(p, value)?;
-            self.core.heap.alloc_string(text)
+            self.heap.alloc_string(text)
         } else {
             value
         };
@@ -111,7 +111,7 @@ impl Vm {
             };
             return Ok(" ".repeat(count));
         }
-        if let Some(text) = self.core.heap.string(value) {
+        if let Some(text) = self.heap.string(value) {
             return Ok(String::from_utf16_lossy(
                 &text
                     .units()
@@ -180,9 +180,7 @@ impl Vm {
         value: Value,
         to_json: Atom,
     ) -> Result<Value, JsError> {
-        if !self.is_object_like(value)
-            && !matches!(self.core.heap.get(value), Some(Cell::BigInt(_)))
-        {
+        if !self.is_object_like(value) && !matches!(self.heap.get(value), Some(Cell::BigInt(_))) {
             return Ok(value);
         }
         let method = self.get_property(p, value, to_json)?;
@@ -211,7 +209,7 @@ impl Vm {
         let key = PropertyKey::string(to_json);
         let mut current = value;
         loop {
-            let Some(array) = self.core.heap.array(current) else {
+            let Some(array) = self.heap.array(current) else {
                 return self.plain_property_lookup(current, key) == Some(None);
             };
             if array.is_arguments_object()
@@ -235,19 +233,18 @@ impl Vm {
             // string, so stringifying a long array does not grow the atom table.
             JsonKey::Index(index) => match u32::try_from(index)
                 .ok()
-                .and_then(|small| self.atom_state.array_index_atoms.get(small))
+                .and_then(|small| self.array_index_atoms.get(small))
             {
                 Some(atom) => self.atom_string(atom),
                 None => {
                     let mut buffer = itoa::Buffer::new();
-                    self.core
-                        .heap
+                    self.heap
                         .alloc_string(JsString::from_str(buffer.format(index)))
                 }
             },
             JsonKey::Name(atom) => {
                 let text = self.atom_value(atom);
-                self.core.heap.alloc_string(text)
+                self.heap.alloc_string(text)
             }
         }
     }
@@ -292,17 +289,17 @@ impl Vm {
         w: &mut JsonWriter,
     ) -> JsonStep {
         // Maps, Sets and iterators are ordinary objects to IsArray, records of their own families.
-        let ordinary = self.core.heap.object_record(value).is_some()
-            || self.core.heap.promise(value).is_some()
-            || self.core.heap.collection(value).is_some()
-            || self.core.heap.iterator(value).is_some();
+        let ordinary = self.heap.object_record(value).is_some()
+            || self.heap.promise(value).is_some()
+            || self.heap.collection(value).is_some()
+            || self.heap.iterator(value).is_some();
         let is_array = if ordinary {
             false
-        } else if let Some(array) = self.core.heap.array(value) {
+        } else if let Some(array) = self.heap.array(value) {
             // An arguments object is an ordinary object to IsArray, so it serializes as one.
             !array.is_arguments_object()
         } else {
-            match json_cell_form(self.core.heap.get(value)) {
+            match json_cell_form(self.heap.get(value)) {
                 JsonForm::BigInt => {
                     return Err(self.type_error(p, JSON_BIGINT_MESSAGE.into()).into());
                 }
@@ -327,7 +324,7 @@ impl Vm {
         match self.boxed_primitive_data(value) {
             Some((B::StringObject, _)) => {
                 let text = self.coerce_js_string(p, value)?;
-                Ok(self.core.heap.alloc_string(text))
+                Ok(self.heap.alloc_string(text))
             }
             Some((B::NumberObject, _)) => Ok(Value::number(self.to_number(p, value)?)),
             Some((B::BooleanObject | B::BigIntObject, payload)) => Ok(payload),
@@ -340,8 +337,7 @@ impl Vm {
             return None;
         }
         let raw = self.lookup_atom("rawJSON")?;
-        self.core
-            .heap
+        self.heap
             .string(self.own_property(value, raw)?)
             .map(|text| text.host_string().to_owned())
     }

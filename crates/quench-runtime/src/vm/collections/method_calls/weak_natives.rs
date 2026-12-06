@@ -15,7 +15,7 @@ impl Vm {
                 self.require_brand(p, this, Brand::WeakMap, "WeakMap method")?;
                 let key = self.weak_key(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
                 let value = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-                let Some(Cell::WeakMap { entries, .. }) = self.core.heap.get_mut(this) else {
+                let Some(Cell::WeakMap { entries, .. }) = self.heap.get_mut(this) else {
                     return Err(JsError("WeakMap method receiver is not a WeakMap".into()));
                 };
                 entries.insert((key, value));
@@ -25,7 +25,7 @@ impl Vm {
                 self.require_brand(p, this, Brand::WeakMap, "WeakMap method")?;
                 // A value that cannot be held weakly was never added: identity alone decides.
                 let key = args.first().copied().unwrap_or(Value::UNDEFINED);
-                let Some(Cell::WeakMap { entries, .. }) = self.core.heap.get_mut(this) else {
+                let Some(Cell::WeakMap { entries, .. }) = self.heap.get_mut(this) else {
                     return Err(JsError("WeakMap method receiver is not a WeakMap".into()));
                 };
                 Ok(Value::boolean(entries.remove(key)))
@@ -42,14 +42,14 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.require_brand(p, this, Brand::WeakMap, "WeakMap method")?;
         let key = self.weak_key(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        if let Some(value) = self.core.heap.get(this).and_then(|cell| match cell {
+        if let Some(value) = self.heap.get(this).and_then(|cell| match cell {
             Cell::WeakMap { entries, .. } => entries.get(key),
             _ => None,
         }) {
             return Ok(value);
         }
         let value = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        let Some(Cell::WeakMap { entries, .. }) = self.core.heap.get_mut(this) else {
+        let Some(Cell::WeakMap { entries, .. }) = self.heap.get_mut(this) else {
             return Err(self.type_error(p, "WeakMap method called on incompatible receiver".into()));
         };
         entries.insert((key, value));
@@ -68,14 +68,14 @@ impl Vm {
         if !self.is_function(callback) {
             return Err(self.type_error(p, "WeakMap callback must be callable".into()));
         }
-        if let Some(value) = self.core.heap.get(this).and_then(|cell| match cell {
+        if let Some(value) = self.heap.get(this).and_then(|cell| match cell {
             Cell::WeakMap { entries, .. } => entries.get(key),
             _ => None,
         }) {
             return Ok(value);
         }
         let value = self.call_value(p, callback, Value::UNDEFINED, &[key])?;
-        let Some(Cell::WeakMap { entries, .. }) = self.core.heap.get_mut(this) else {
+        let Some(Cell::WeakMap { entries, .. }) = self.heap.get_mut(this) else {
             return Err(self.type_error(p, "WeakMap method called on incompatible receiver".into()));
         };
         entries.insert((key, value));
@@ -93,7 +93,7 @@ impl Vm {
             Native::WeakSetAdd => {
                 self.require_brand(p, this, Brand::WeakSet, "WeakSet method")?;
                 let value = self.weak_key(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                if let Some(Cell::WeakSet { entries, .. }) = self.core.heap.get_mut(this) {
+                if let Some(Cell::WeakSet { entries, .. }) = self.heap.get_mut(this) {
                     entries.insert(value);
                 }
                 Ok(this)
@@ -101,7 +101,7 @@ impl Vm {
             Native::WeakSetDelete => {
                 self.require_brand(p, this, Brand::WeakSet, "WeakSet method")?;
                 let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-                let removed = match self.core.heap.get_mut(this) {
+                let removed = match self.heap.get_mut(this) {
                     Some(Cell::WeakSet { entries, .. }) => entries.remove(value),
                     _ => false,
                 };
@@ -117,14 +117,14 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        let Some(Cell::WeakRef { target, .. }) = self.core.heap.get(this) else {
+        let Some(Cell::WeakRef { target, .. }) = self.heap.get(this) else {
             return Err(self.type_error(
                 p,
                 "WeakRef.prototype.deref called on incompatible receiver".into(),
             ));
         };
         let value = target
-            .and_then(|target| self.core.heap.weak_value(target))
+            .and_then(|target| self.heap.weak_value(target))
             .unwrap_or(Value::UNDEFINED);
         if !value.is_undefined() {
             self.keep_alive(value);

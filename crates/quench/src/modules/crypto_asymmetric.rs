@@ -13,7 +13,7 @@ use openssl::{
 };
 use std::{
     collections::BTreeMap,
-    ffi::{CStr, CString, c_char, c_int},
+    ffi::{c_char, c_int, CStr, CString},
 };
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyKind {

@@ -11,10 +11,10 @@ impl JsStepDispatch {
     /// once, where the frame first meets the VM (`bind_native_storage`), not per entry.
     #[inline(always)]
     pub(crate) fn bind_run_storage(&mut self, vm: &Vm) {
-        self.call_targets = if vm.program_state.direct_eval || vm.program_state.parameter_eval {
+        self.call_targets = if vm.direct_eval || vm.parameter_eval {
             NO_CALL_TARGETS.as_ptr()
         } else {
-            vm.lanes.call_targets.as_ptr()
+            vm.call_targets.as_ptr()
         } as usize;
     }
 

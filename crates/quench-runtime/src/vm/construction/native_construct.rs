@@ -88,7 +88,7 @@ impl Vm {
                 .regexp_intrinsics
                 .get(&realm)
                 .map(|intrinsics| intrinsics.prototype)
-                .unwrap_or(self.prototypes.regexp_proto));
+                .unwrap_or(self.regexp_proto));
         }
         if let Some(prototype) = self
             .realm
@@ -203,8 +203,8 @@ impl Vm {
         } else {
             ProxyKind::Object
         };
-        Ok(self.core.heap.alloc(Cell::Proxy {
-            object: Box::new(crate::heap::Object::proxy(self.prototypes.object_proto)),
+        Ok(self.heap.alloc(Cell::Proxy {
+            object: Box::new(crate::heap::Object::proxy(self.object_proto)),
             kind,
             target,
             handler,
@@ -357,7 +357,7 @@ impl Vm {
         } else {
             argument
         };
-        let number = match self.core.heap.get(primitive) {
+        let number = match self.heap.get(primitive) {
             Some(Cell::BigInt(value)) => value.to_f64(),
             _ => self.to_number(p, primitive)?,
         };

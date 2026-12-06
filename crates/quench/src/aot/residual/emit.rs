@@ -4,8 +4,8 @@
 //! child modules: control flow (`flow`), faults (`faults`), conversions (`conform`), values
 //! (`values`), operator plans (`plans`), calls (`calls`) and growing arrays (`growing`).
 use super::builtins;
-use super::kinds::{self, Argc, Context, FunctionKinds, RANK_INT32, RANK_NUMBER, Val};
-use super::lower::{EDGES, Edge, Key, Module, Variables};
+use super::kinds::{self, Argc, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER};
+use super::lower::{Edge, Key, Module, Variables, EDGES};
 use super::ops;
 use quench_layers::engine::closed::{self, Absence, ClosedPlans, Rep};
 use quench_layers::engine::closed_code::{

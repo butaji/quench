@@ -206,7 +206,7 @@ impl<H: Host> Runtime<H> {
     }
 
     pub fn host_mut(&mut self) -> &mut H {
-        crate::host::host_as::<H>(&mut *self.vm.core.host)
+        crate::host::host_as::<H>(&mut *self.vm.host)
     }
 
     /// Derives the lookup index of `object`'s shape now, which the first lookups on a wide
@@ -220,7 +220,7 @@ impl<H: Host> Runtime<H> {
     }
 
     pub fn into_host(self) -> H {
-        let any: Box<dyn std::any::Any> = self.vm.core.host;
+        let any: Box<dyn std::any::Any> = self.vm.host;
         match any.downcast::<H>() {
             Ok(host) => *host,
             Err(_) => unreachable!("a runtime's VM holds the host it was built with"),
@@ -358,11 +358,7 @@ impl<H: Host> Runtime<H> {
             SourceKind::Eval => return Engine::compile(request),
         };
         let parts = [goal, request.source];
-        if let Some(bytes) = self
-            .vm
-            .core
-            .host
-            .kept_compiled_program(request.name, &parts)
+        if let Some(bytes) = self.vm.host.kept_compiled_program(request.name, &parts)
             && let Ok(program) = ResidualProgram::decode_trusted(bytes)
             && program.source_name == request.name
         {
@@ -372,7 +368,6 @@ impl<H: Host> Runtime<H> {
         if program.validate().is_ok() {
             let bytes = program.encode_trusted();
             self.vm
-                .core
                 .host
                 .keep_compiled_program(&program.source_name, &parts, &bytes);
             program.validated.establish();

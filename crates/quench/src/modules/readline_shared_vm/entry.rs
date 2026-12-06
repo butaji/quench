@@ -2,8 +2,8 @@
 
 use super::install::{base_interface, named_method};
 use super::legacy::legacy_interface;
-use super::{MODULE_CACHE, PROMISES_CACHE, text};
-use crate::modules::js::{Context, Outcome, get, node_state};
+use super::{text, MODULE_CACHE, PROMISES_CACHE};
+use crate::modules::js::{get, node_state, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
 

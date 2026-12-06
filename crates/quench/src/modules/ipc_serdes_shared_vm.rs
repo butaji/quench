@@ -3,8 +3,8 @@
 //! buffer views are host objects tagged by type (Node Buffers keep their class) and other
 //! host objects travel as shallow copies.
 
-use crate::modules::js::{Context, functions};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::js::{functions, Context};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{
     DeserializerDelegate, HostObjectRead, RootId, RootedError, SerializerDelegate, SharedWireInput,
     ValueDeserializer, ValueSerializer, WireInput, WireOutput,

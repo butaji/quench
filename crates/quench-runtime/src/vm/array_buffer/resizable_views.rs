@@ -9,7 +9,7 @@ impl Vm {
         offset: usize,
         length: usize,
     ) -> bool {
-        match self.core.heap.get(buffer) {
+        match self.heap.get(buffer) {
             Some(Cell::ArrayBuffer {
                 bytes, detached, ..
             }) => *detached || offset.saturating_add(length) > bytes.len(),
@@ -19,7 +19,7 @@ impl Vm {
 
     pub(in crate::vm) fn array_buffer_resizable(&self, buffer: Value) -> bool {
         matches!(
-            self.core.heap.get(buffer),
+            self.heap.get(buffer),
             Some(Cell::ArrayBuffer {
                 resizable: true,
                 ..
@@ -33,20 +33,19 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let (immutable, detached, shared, resizable, max_byte_length) =
-            match self.core.heap.get(this) {
-                Some(Cell::ArrayBuffer {
-                    immutable,
-                    detached,
-                    shared,
-                    resizable,
-                    max_byte_length,
-                    ..
-                }) => (*immutable, *detached, *shared, *resizable, *max_byte_length),
-                _ => {
-                    return Err(self.type_error(p, "ArrayBuffer.resize receiver is invalid".into()));
-                }
-            };
+        let (immutable, detached, shared, resizable, max_byte_length) = match self.heap.get(this) {
+            Some(Cell::ArrayBuffer {
+                immutable,
+                detached,
+                shared,
+                resizable,
+                max_byte_length,
+                ..
+            }) => (*immutable, *detached, *shared, *resizable, *max_byte_length),
+            _ => {
+                return Err(self.type_error(p, "ArrayBuffer.resize receiver is invalid".into()));
+            }
+        };
         if immutable {
             return Err(self.type_error(p, "cannot resize an immutable ArrayBuffer".into()));
         }
@@ -71,7 +70,7 @@ impl Vm {
         requested: usize,
     ) -> Result<(), JsError> {
         let can_resize = matches!(
-            self.core.heap.get(this),
+            self.heap.get(this),
             Some(Cell::ArrayBuffer {
                 shared: false,
                 detached: false,
@@ -84,7 +83,7 @@ impl Vm {
         if !can_resize {
             return Err(self.type_error(p, "ArrayBuffer is not resizable".into()));
         }
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get(this) else {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(this) else {
             unreachable!("receiver validated before mutation");
         };
         let previous = bytes.clone();
@@ -93,11 +92,11 @@ impl Vm {
         let copy_length = previous.len().min(requested);
         resized[..copy_length].copy_from_slice(&previous.read()[..copy_length]);
         let after = resized.capacity();
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get_mut(this) else {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(this) else {
             unreachable!("receiver validated before mutation");
         };
         *bytes = resized.into();
-        self.core.heap.adjust_external_bytes(before, after);
+        self.heap.adjust_external_bytes(before, after);
         Ok(())
     }
 
@@ -109,28 +108,25 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let requested =
             self.array_buffer_to_index(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        let (current_length, max_length, shared, detached, resizable) =
-            match self.core.heap.get(this) {
-                Some(Cell::ArrayBuffer {
-                    bytes,
-                    shared,
-                    detached,
-                    max_byte_length,
-                    resizable,
-                    ..
-                }) => (
-                    bytes.len(),
-                    *max_byte_length,
-                    *shared,
-                    *detached,
-                    *resizable,
-                ),
-                _ => {
-                    return Err(
-                        self.type_error(p, "SharedArrayBuffer.grow receiver is invalid".into())
-                    );
-                }
-            };
+        let (current_length, max_length, shared, detached, resizable) = match self.heap.get(this) {
+            Some(Cell::ArrayBuffer {
+                bytes,
+                shared,
+                detached,
+                max_byte_length,
+                resizable,
+                ..
+            }) => (
+                bytes.len(),
+                *max_byte_length,
+                *shared,
+                *detached,
+                *resizable,
+            ),
+            _ => {
+                return Err(self.type_error(p, "SharedArrayBuffer.grow receiver is invalid".into()));
+            }
+        };
         if !shared || detached || !resizable {
             return Err(self.type_error(p, "SharedArrayBuffer is not growable".into()));
         }
@@ -149,7 +145,7 @@ impl Vm {
         this: Value,
         requested: usize,
     ) -> Result<(), JsError> {
-        if let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get(this)
+        if let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(this)
             && let Some(backing) = bytes.shared_backing()
         {
             backing
@@ -158,14 +154,14 @@ impl Vm {
             return Ok(());
         }
         let (before, after) = {
-            let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get_mut(this) else {
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(this) else {
                 unreachable!("grow receiver validated before mutation");
             };
             let before = bytes.capacity();
             bytes.owned_mut().resize(requested, 0);
             (before, bytes.capacity())
         };
-        self.core.heap.adjust_external_bytes(before, after);
+        self.heap.adjust_external_bytes(before, after);
         Ok(())
     }
 }

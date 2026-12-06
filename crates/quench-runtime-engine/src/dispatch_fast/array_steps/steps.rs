@@ -62,7 +62,7 @@ fn reenter_next_element_in_place(
     step.element = element;
     step.index = index;
     // The callback's completed loops close nothing more.
-    vm.lanes.lane_stack.drop_owned_from(depth);
+    vm.lane_stack.drop_owned_from(depth);
     // The innermost's window read where it is (no spill, one-frame-one-call.md F4): a
     // plain callback's header or its record.
     let window = vm
@@ -104,13 +104,13 @@ pub(crate) fn step_array_iteration_in_place_in_lane(
     // the callback's window is filled again.
     let step = unsafe { &mut *step };
     let applied = apply_step_if_results(vm, step, mapped);
-    let depth = vm.lanes.lane_stack.activation_count() - 1;
+    let depth = vm.lane_stack.activation_count() - 1;
     // The re-entry's admission is the callback family's depth row
     // (`staged::call_callback::admit_depth`); the window is the one its return left.
     if applied.is_none()
         && quench_runtime::staged::call_callback::concrete_below(
             depth as u64,
-            vm.lanes.lane_stack.activation_limit.get() as u64,
+            vm.lane_stack.activation_limit.get() as u64,
         )
         && let Some(resumed) = reenter_next_element_in_place(cx, vm, step, depth)
     {
@@ -139,11 +139,11 @@ fn retire_array_step_in_lane(cx: *mut LaneContext, applied: Option<Value>) -> Re
 #[inline(always)]
 fn finish_array_step_in_lane(cx: *mut LaneContext, call: Ip, applied: Option<Value>) -> Resumed {
     let vm = unsafe { vm(cx) };
-    let depth = vm.lanes.lane_stack.steps.len() - 1;
+    let depth = vm.lane_stack.steps.len() - 1;
     let LaneArrayStep {
         iteration, to_body, ..
-    } = vm.lanes.lane_stack.steps[depth];
-    vm.lanes.lane_stack.steps.truncate(depth);
+    } = vm.lane_stack.steps[depth];
+    vm.lane_stack.steps.truncate(depth);
     match applied {
         None => resume_array_iteration_in_lane(cx, call, iteration, to_body),
         value => array_complete_in_lane(cx, call, to_body, value),
@@ -163,17 +163,17 @@ pub(super) fn push_array_step_in_lane(
     mut step: LaneArrayStep,
 ) -> Option<Ip> {
     let vm = unsafe { vm(cx) };
-    let index = vm.lanes.lane_stack.steps.len();
+    let index = vm.lane_stack.steps.len();
     if let Some(header) = &mut step.header {
         header.plain.caller_base = index as u64;
     }
-    vm.lanes.lane_stack.steps.push(step);
+    vm.lane_stack.steps.push(step);
     let admitted = match &step.header {
         Some(header) => admit_step_header(cx, header, shape.room),
         None => admit_prepared_in_lane(cx, &shape.activation, shape.room),
     };
     let Some(window) = admitted else {
-        vm.lanes.lane_stack.steps.pop();
+        vm.lane_stack.steps.pop();
         return None;
     };
     // SAFETY: the admission pushed the activation over the window.
@@ -232,11 +232,7 @@ fn array_step_returned_in_lane(cx: *mut LaneContext, mapped: Value) -> Resumed {
         .expect("an array step's plain callback has its header");
     // The pop named the trampoline's result window as the innermost plain one; it is the
     // callback's caller's where plain activations remain below it.
-    vm.lanes
-        .lane_stack
-        .plain
-        .registers
-        .set(header.caller_registers.0);
+    vm.lane_stack.plain.registers.set(header.caller_registers.0);
     let applied = apply_step_if_results(vm, step, mapped);
     if applied.is_none()
         && let Some(start) = step_header_again_in_lane(cx, step, &header)
@@ -260,10 +256,10 @@ fn step_header_again_in_lane(
     header: &CallbackHeader,
 ) -> Option<Ip> {
     let vm = unsafe { vm(cx) };
-    let depth = vm.lanes.lane_stack.activation_count();
+    let depth = vm.lane_stack.activation_count();
     if !quench_runtime::staged::call_callback::concrete_below(
         depth as u64,
-        vm.lanes.lane_stack.activation_limit.get() as u64,
+        vm.lane_stack.activation_limit.get() as u64,
     ) {
         return None;
     }
@@ -275,10 +271,10 @@ fn step_header_again_in_lane(
     step.element = element;
     step.index = index;
     // The callback's completed loops close nothing more.
-    vm.lanes.lane_stack.drop_owned_from(depth);
-    let window = vm.lanes.lane_stack.values.top();
+    vm.lane_stack.drop_owned_from(depth);
+    let window = vm.lane_stack.values.top();
     // SAFETY: admitted above, over the window the callback's return released; its entry stays.
-    unsafe { vm.lanes.lane_stack.push_step_header(header, window) };
+    unsafe { vm.lane_stack.push_step_header(header, window) };
     // SAFETY: the header was pushed over the window.
     Some(unsafe {
         enter_array_step_in_lane::<false>(cx, &step.entry, &step.iteration, element, index, window)
@@ -308,9 +304,8 @@ fn finish_step_header_in_lane(
         (*cx).registers = header.caller_registers;
         (*cx).base = caller_base;
     }
-    vm.lanes
-        .lane_stack
-        .drop_owned_from(vm.lanes.lane_stack.activation_count());
+    vm.lane_stack
+        .drop_owned_from(vm.lane_stack.activation_count());
     finish_array_step_in_lane(cx, header.call, applied)
 }
 

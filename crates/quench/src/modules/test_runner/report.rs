@@ -329,7 +329,11 @@ impl Reporter {
 }
 
 fn palette(colors: bool) -> Palette {
-    if colors { COLORS } else { PLAIN }
+    if colors {
+        COLORS
+    } else {
+        PLAIN
+    }
 }
 
 /// A JavaScript Number's shortest round-trip text, as Node prints durations.

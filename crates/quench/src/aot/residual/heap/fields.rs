@@ -1,11 +1,11 @@
 //! Field stores and loads on the heap: a store joins its value into the class's field (a method, a prototype's
 //! replacement or a closure's static record where the target is one), a load reads the kind a field of the object's
 //! class, union, or array literal defines.
-use super::super::kinds::{self, Context, Val, register};
+use super::super::kinds::{self, register, Context, Val};
 use super::super::union;
-use super::NULL_FAULT_BYTES;
 use super::facts::Facts;
-use super::this_homes::{STORED_HOME, this_atom, this_home};
+use super::this_homes::{this_atom, this_home, STORED_HOME};
+use super::NULL_FAULT_BYTES;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::typed_ir::IntRange;
 

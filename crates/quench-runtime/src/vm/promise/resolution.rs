@@ -40,7 +40,7 @@ impl Vm {
         match self.plain_resolution_then(value) {
             Some(then) => Ok(then),
             None => {
-                let then_atom = self.atom_state.runtime_atoms.then;
+                let then_atom = self.runtime_atoms.then;
                 self.get_property(p, value, then_atom)
             }
         }
@@ -61,8 +61,8 @@ impl Vm {
         let parent = self
             .promise_record(promise)
             .and_then(|record| record.host_context().get());
-        let execution_context = self.core.host.capture_job_context(parent).into();
-        let realm = self.core.realm.globals;
+        let execution_context = self.host.capture_job_context(parent).into();
+        let realm = self.realm.globals;
         let job = ThenableJob {
             realm,
             then,
@@ -70,7 +70,7 @@ impl Vm {
             promise,
             execution_context,
         };
-        self.core.realm.jobs.push_back(PendingJob::Thenable(job));
+        self.realm.jobs.push_back(PendingJob::Thenable(job));
         Ok(())
     }
 
@@ -84,7 +84,7 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Option<Value> {
-        if self.core.host.observes_promise_lifecycle() {
+        if self.host.observes_promise_lifecycle() {
             return None;
         }
         if self.is_promise(value) {

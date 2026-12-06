@@ -18,14 +18,14 @@ impl Vm {
         if !matches!(probe, FieldCacheProbe::OrdinaryMiss) {
             return probe;
         }
-        let Some(receiver) = self.core.heap.object(object) else {
+        let Some(receiver) = self.heap.object(object) else {
             return probe;
         };
         // The holder is an object record, as most prototypes are, or another cell, as
         // `Array.prototype` of an array receiver (`ordinary_holder_entry_value`).
         let holder = match receiver.proto_link().object_record_id() {
-            Some(record) => Some(self.core.heap.object_record_by_id(record)),
-            None => self.core.heap.object(receiver.proto()),
+            Some(record) => Some(self.heap.object_record_by_id(record)),
+            None => self.heap.object(receiver.proto()),
         };
         if let Some(holder) = holder
             && let Some(cache) = self.megamorphic_field_cache(
@@ -37,8 +37,7 @@ impl Vm {
             // SAFETY: as `ordinary_holder_entry_value`: the entry was recorded for an
             // immediate-prototype data property of these exact shapes.
             return FieldCacheProbe::Hit(unsafe {
-                self.core
-                    .heap
+                self.heap
                     .holder_property_get_flat(holder, cache.slot as usize)
             });
         }
@@ -53,16 +52,15 @@ impl Vm {
         object: Value,
         site: u16,
     ) -> FieldCacheProbe {
-        if !(self.core.specialized && p.specialized) {
+        if !(self.specialized && p.specialized) {
             return FieldCacheProbe::Ineligible;
         }
-        let Some(receiver) = self.core.heap.object(object) else {
+        let Some(receiver) = self.heap.object(object) else {
             return FieldCacheProbe::Ineligible;
         };
         let index = self.field_cache_index(site);
         if let Some(hit) = self.cached_field_value(index, receiver) {
-            self.core
-                .profile
+            self.profile
                 .field_cache_hit(usize::from(hit.tier), hit.depth);
             return FieldCacheProbe::Hit(hit.value);
         }
@@ -74,8 +72,7 @@ impl Vm {
             return FieldCacheProbe::Ineligible;
         }
         if let Some(hit) = self.cached_ordinary_holder_field_value(index, receiver) {
-            self.core
-                .profile
+            self.profile
                 .field_cache_hit(usize::from(hit.tier), hit.depth);
             return FieldCacheProbe::Hit(hit.value);
         }
@@ -105,7 +102,7 @@ impl Vm {
     /// `primary_own_field_store_hit::<false>` makes first.
     #[inline(always)]
     pub(super) fn primary_site_store(&mut self, object: Value, value: Value, site: u16) -> bool {
-        let Some(records) = self.core.heap.object_record_base() else {
+        let Some(records) = self.heap.object_record_base() else {
             return false;
         };
         let offset =
@@ -113,11 +110,8 @@ impl Vm {
         // SAFETY: as `primary_own_field_hit`, with the heap that owns the record table.
         unsafe {
             crate::staged::concrete_site_store(
-                &self.core.heap,
-                (
-                    self.program_state.active_field_entries as u64,
-                    records as u64,
-                ),
+                &self.heap,
+                (self.active_field_entries as u64, records as u64),
                 object,
                 offset,
                 value,
@@ -137,8 +131,7 @@ impl Vm {
         // read is the staged `[GuardShape, LoadSlot]`, which the native tiers run from the same rows.
         // SAFETY: as for `cached_field_hit`; the exact match rules out a dictionary.
         unsafe {
-            self.core
-                .heap
+            self.heap
                 .own_field_hit(receiver, cache.receiver, cache.slot)
         }
     }
@@ -153,8 +146,7 @@ impl Vm {
     ) -> Option<Value> {
         // SAFETY: as for `own_field_entry_hit`; the hint's shape is an own entry's.
         unsafe {
-            self.core
-                .heap
+            self.heap
                 .own_field_hint_hit::<FORM>(receiver, hint.receiver, hint.slot)
         }
     }
@@ -165,7 +157,7 @@ impl Vm {
     /// `hinted_polymorphic_field_hit`). An entry the object does not match stays as recorded.
     #[inline(always)]
     pub fn form_hint(&self, entry: FieldCache, object: Value) -> FieldCache {
-        match self.core.heap.record_object_value(object) {
+        match self.heap.record_object_value(object) {
             Some(receiver)
                 if entry.holder == NO_FIELD_HOLDER && receiver.exact_shape() == entry.receiver =>
             {
@@ -185,7 +177,7 @@ impl Vm {
     pub fn formed_entry(&self, entry: FieldCache, object: Value) -> FieldCache {
         let Some(receiver) = object
             .direct_object_index()
-            .map(|id| self.core.heap.object_record_by_id(id))
+            .map(|id| self.heap.object_record_by_id(id))
         else {
             return entry;
         };
@@ -201,7 +193,7 @@ impl Vm {
         match receiver
             .proto_link()
             .object_record_id()
-            .map(|id| self.core.heap.object_record_by_id(id))
+            .map(|id| self.heap.object_record_by_id(id))
         {
             Some(holder) if cached_holder_matches(holder, entry.holder) => FieldCache {
                 receiver: receiver.hint_shape(),
@@ -219,9 +211,7 @@ impl Vm {
     pub fn record_field_formed_hit(&self, cache: FieldCache, object: Value) -> Option<Value> {
         self.record_field_formed_hit_in(
             cache,
-            self.core
-                .heap
-                .object_record_by_id(object.direct_object_index()?),
+            self.heap.object_record_by_id(object.direct_object_index()?),
         )
     }
 
@@ -243,8 +233,7 @@ impl Vm {
         }
         // SAFETY: as for `record_field_entry_hit`: the holder's exact shape holds the slot.
         Some(unsafe {
-            self.core
-                .heap
+            self.heap
                 .holder_property_get_flat(holder, usize::from(cache.slot))
         })
     }
@@ -258,10 +247,7 @@ impl Vm {
         object: Value,
         atom: Atom,
     ) -> Option<FieldCache> {
-        let receiver = self
-            .core
-            .heap
-            .object_record_by_id(object.direct_object_index()?);
+        let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
         // An exotic object's exact shape, or dictionary storage's, is no shape (`Object::exact_shape`).
         let shape = receiver.exact_shape();
         if shape != receiver.shape()
@@ -282,17 +268,16 @@ impl Vm {
     #[inline(always)]
     pub fn field_cache_entry(&self, site: u16) -> FieldCache {
         debug_assert_eq!(
-            self.program_state.active_field_entries,
-            self.field_state
-                .field_caches
+            self.active_field_entries,
+            self.field_caches
                 .entries_from(self.active_cache_layout().field_base)
         );
-        debug_assert!(self.field_cache_index(site) < self.field_state.field_caches.len());
+        debug_assert!(self.field_cache_index(site) < self.field_caches.len());
         // SAFETY: `active_field_entries` is re-derived whenever the active program or the
         // table changes, and the active program's layout reserves every compiler-emitted site.
         unsafe {
             super::super::site_table::CacheSiteTable::<FieldCache>::load_from(
-                self.program_state.active_field_entries,
+                self.active_field_entries,
                 usize::from(site),
             )
         }

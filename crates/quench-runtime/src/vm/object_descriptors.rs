@@ -41,18 +41,18 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let target =
             self.box_object_or_type_error(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        let source = self.core.heap.root(target);
+        let source = self.heap.root(target);
         let input = self
             .heap
             .root(args.get(1).copied().unwrap_or(Value::UNDEFINED));
         let mut key_root = None;
         let outcome = (|| {
-            let key = self.to_property_key(p, self.core.heap.root_value(input).unwrap())?;
-            let key = self.core.heap.root(key);
+            let key = self.to_property_key(p, self.heap.root_value(input).unwrap())?;
+            let key = self.heap.root(key);
             key_root = Some(key);
-            let target = self.core.heap.root_value(source).unwrap();
-            let key = self.core.heap.root_value(key).unwrap();
-            if matches!(self.core.heap.get(target), Some(Cell::Proxy { .. })) {
+            let target = self.heap.root_value(source).unwrap();
+            let key = self.heap.root_value(key).unwrap();
+            if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) {
                 if self.is_host_private_symbol(key) {
                     return Ok(Value::UNDEFINED);
                 }
@@ -64,7 +64,7 @@ impl Vm {
             }
         })();
         for root in [Some(source), Some(input), key_root].into_iter().flatten() {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         outcome
     }
@@ -77,13 +77,13 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let source =
             self.box_object_or_type_error(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        let source = self.core.heap.root(source);
+        let source = self.heap.root(source);
         let result = self.object();
-        let result = self.core.heap.root(result);
+        let result = self.heap.root(result);
         let mut keys = Vec::new();
         let outcome = self.copy_own_descriptors(p, source, result, &mut keys);
         for root in keys.into_iter().chain([source, result]) {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         outcome
     }
@@ -98,16 +98,16 @@ impl Vm {
         keys: &mut Vec<crate::heap::RootId>,
     ) -> Result<Value, JsError> {
         *keys = self
-            .object_own_key_values(p, self.core.heap.root_value(source).unwrap())?
+            .object_own_key_values(p, self.heap.root_value(source).unwrap())?
             .into_iter()
-            .map(|key| self.core.heap.root(key))
+            .map(|key| self.heap.root(key))
             .collect();
         for key in keys.iter() {
             let descriptor = self.object_get_own_property_descriptor(
                 p,
                 &[
-                    self.core.heap.root_value(source).unwrap(),
-                    self.core.heap.root_value(*key).unwrap(),
+                    self.heap.root_value(source).unwrap(),
+                    self.heap.root_value(*key).unwrap(),
                 ],
             )?;
             if descriptor.is_undefined() {
@@ -115,11 +115,11 @@ impl Vm {
             }
             self.define_property_or_throw(
                 p,
-                self.core.heap.root_value(result).unwrap(),
-                self.core.heap.root_value(*key).unwrap(),
+                self.heap.root_value(result).unwrap(),
+                self.heap.root_value(*key).unwrap(),
                 PropertyDescriptorRecord::data(descriptor),
             )?;
         }
-        Ok(self.core.heap.root_value(result).unwrap())
+        Ok(self.heap.root_value(result).unwrap())
     }
 }

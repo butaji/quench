@@ -37,13 +37,11 @@ impl Vm {
         constructor: Native,
     ) -> Option<&FxHashMap<Value, Value>> {
         Some(match constructor {
-            Native::IntlCollator => &self.core.realm.intrinsics.intl_collator_prototypes,
-            Native::IntlNumberFormat => &self.core.realm.intrinsics.intl_number_format_prototypes,
-            Native::IntlDateTimeFormat => {
-                &self.core.realm.intrinsics.intl_datetime_format_prototypes
-            }
-            Native::IntlListFormat => &self.core.realm.intrinsics.intl_list_format_prototypes,
-            Native::IntlSegmenter => &self.core.realm.intrinsics.intl_segmenter_prototypes,
+            Native::IntlCollator => &self.realm.intrinsics.intl_collator_prototypes,
+            Native::IntlNumberFormat => &self.realm.intrinsics.intl_number_format_prototypes,
+            Native::IntlDateTimeFormat => &self.realm.intrinsics.intl_datetime_format_prototypes,
+            Native::IntlListFormat => &self.realm.intrinsics.intl_list_format_prototypes,
+            Native::IntlSegmenter => &self.realm.intrinsics.intl_segmenter_prototypes,
             _ => return None,
         })
     }
@@ -54,19 +52,13 @@ impl Vm {
         constructor: Native,
     ) -> Option<&FxHashMap<Value, Value>> {
         Some(match constructor {
-            Native::IntlDisplayNames => &self.core.realm.intrinsics.intl_display_names_prototypes,
-            Native::IntlPluralRules => &self.core.realm.intrinsics.intl_plural_rules_prototypes,
+            Native::IntlDisplayNames => &self.realm.intrinsics.intl_display_names_prototypes,
+            Native::IntlPluralRules => &self.realm.intrinsics.intl_plural_rules_prototypes,
             Native::IntlRelativeTimeFormat => {
-                &self
-                    .core
-                    .realm
-                    .intrinsics
-                    .intl_relative_time_format_prototypes
+                &self.realm.intrinsics.intl_relative_time_format_prototypes
             }
-            Native::IntlDurationFormat => {
-                &self.core.realm.intrinsics.intl_duration_format_prototypes
-            }
-            Native::IntlLocale => &self.core.realm.intrinsics.intl_locale_prototypes,
+            Native::IntlDurationFormat => &self.realm.intrinsics.intl_duration_format_prototypes,
+            Native::IntlLocale => &self.realm.intrinsics.intl_locale_prototypes,
             _ => return None,
         })
     }

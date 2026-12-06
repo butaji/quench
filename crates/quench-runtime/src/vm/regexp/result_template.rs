@@ -13,7 +13,7 @@ impl Vm {
         input: Value,
         groups: Value,
     ) -> Result<(), JsError> {
-        let globals = self.core.realm.globals;
+        let globals = self.realm.globals;
         let template = self
             .realm
             .intrinsics
@@ -44,8 +44,7 @@ impl Vm {
         properties[template.index_slot] = index;
         properties[template.input_slot] = input;
         properties[template.groups_slot] = groups;
-        self.core
-            .heap
+        self.heap
             .initialize_object_properties(result, shape, &properties);
     }
 
@@ -75,7 +74,7 @@ impl Vm {
         else {
             return Ok(());
         };
-        if self.shape_state.shapes[shape as usize].storage_len() != REGEXP_RESULT_PROPERTY_COUNT {
+        if self.shapes[shape as usize].storage_len() != REGEXP_RESULT_PROPERTY_COUNT {
             return Ok(());
         }
         self.record_result_template(result, shape, [index_slot, input_slot, groups_slot]);
@@ -85,24 +84,18 @@ impl Vm {
     /// Makes an anchor object of `result`'s prototype and `shape`, and records it with the
     /// `index`, `input` and `groups` slots as the realm's result template.
     fn record_result_template(&mut self, result: Value, shape: u32, slots: [usize; 3]) {
-        let globals = self.core.realm.globals;
+        let globals = self.realm.globals;
         let [index_slot, input_slot, groups_slot] = slots;
         let proto = self
             .object_data(result)
             .expect("RegExp result is an array")
             .proto();
-        let anchor = self.core.heap.alloc_object_with_properties(
+        let anchor = self.heap.alloc_object_with_properties(
             proto,
             shape,
             &[Value::UNDEFINED; REGEXP_RESULT_PROPERTY_COUNT],
         );
-        if let Some(intrinsics) = self
-            .core
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get_mut(&globals)
-        {
+        if let Some(intrinsics) = self.realm.intrinsics.regexp_intrinsics.get_mut(&globals) {
             intrinsics.result_template = Some(RegExpResultTemplate {
                 anchor,
                 index_slot,

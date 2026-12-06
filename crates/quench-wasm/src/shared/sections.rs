@@ -190,14 +190,10 @@ pub(super) fn reference_initializer(
         .collect::<Result<Vec<_>, _>>()
         .map_err(parse_error)?;
     match operators.as_slice() {
-        [
-            wasmparser::Operator::RefNull { .. },
-            wasmparser::Operator::End,
-        ] => return Ok(quench_runtime::WasmReferenceInitializer::Null),
-        [
-            wasmparser::Operator::RefFunc { function_index },
-            wasmparser::Operator::End,
-        ] => {
+        [wasmparser::Operator::RefNull { .. }, wasmparser::Operator::End] => {
+            return Ok(quench_runtime::WasmReferenceInitializer::Null)
+        }
+        [wasmparser::Operator::RefFunc { function_index }, wasmparser::Operator::End] => {
             return Ok(quench_runtime::WasmReferenceInitializer::Function(
                 *function_index,
             ));

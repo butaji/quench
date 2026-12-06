@@ -29,7 +29,7 @@ pub(crate) use stream::member as stream_member;
 
 use crate::modules::buffer_codec;
 use crate::modules::host_members::{current, function, members};
-use crate::modules::js::{Context, Outcome, call_method, get, is_undefined, node_state, put};
+use crate::modules::js::{call_method, get, is_undefined, node_state, put, Context, Outcome};
 use crate::modules::util_shared_vm::{validate_boolean, validate_function, validate_number};
 use argument_types::{assert_is_object, types_expectation};
 use connection::Connection;
@@ -106,7 +106,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         let Self {
             next_handle,
             sessions,

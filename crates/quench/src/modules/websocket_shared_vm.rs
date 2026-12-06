@@ -3,7 +3,7 @@
 //! events.
 
 use crate::modules::host_members::{captured, current, members};
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::keys::SLOT;
 use crate::modules::message_event_shared_vm::{self as events, Event};
 use crate::modules::webstreams_shared_vm::{self as web, literal, num, put_num};
@@ -24,7 +24,7 @@ mod messages;
 pub(crate) use class_setup::initialize_global;
 use constructor::construct;
 use frames::{
-    BINARY, CLOSE, CONTINUATION, PING, PONG, TEXT, close_payload, encode_frame, parse_frame,
+    close_payload, encode_frame, parse_frame, BINARY, CLOSE, CONTINUATION, PING, PONG, TEXT,
 };
 use handshake::on_upgrade;
 use messages::{deliver, send_data};

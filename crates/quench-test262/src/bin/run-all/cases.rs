@@ -6,8 +6,8 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, ChildStderr, Command, ExitCode, Stdio},
     sync::{
-        Mutex, RwLock,
         atomic::{AtomicUsize, Ordering},
+        Mutex, RwLock,
     },
     thread,
     time::Duration,
@@ -15,8 +15,8 @@ use std::{
 
 use quench_runtime::ExecutionMode;
 use quench_test262::{
-    HarnessCache, Test262Runner, Test262RuntimeHost, TestOutcome, execution_mode_flag,
-    take_dynamic_source, take_execution_mode, worker_jobs,
+    execution_mode_flag, take_dynamic_source, take_execution_mode, worker_jobs, HarnessCache,
+    Test262Runner, Test262RuntimeHost, TestOutcome,
 };
 use wait_timeout::ChildExt;
 

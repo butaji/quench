@@ -52,7 +52,7 @@ fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
@@ -89,7 +89,7 @@ fn shared_osr_compiles_typeof_switch_indices_and_falls_back_for_heap_values() {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
@@ -171,9 +171,9 @@ fn shared_osr_tagged_number_equality_keeps_boolean_negation_and_number_semantics
 
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.program_state.programs.disable_js_entry_specializations();
+    vm.programs.disable_js_entry_specializations();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
     let diagnostics = main_osr(&vm, function_id);
@@ -262,7 +262,7 @@ fn shared_osr_compiles_loose_nullish_equality_without_coercion() {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["800", "0", "4"]);
 

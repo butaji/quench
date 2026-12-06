@@ -29,7 +29,7 @@ impl Vm {
         lane: bool,
     ) -> GeneralCodeCursor {
         let function_code = program.function(function as usize);
-        let interprets = self.lanes.execution_mode.allows_dynamic_execution();
+        let interprets = self.execution_mode.allows_dynamic_execution();
         let admitted = lane && self.admits_in_lane(program_id, program);
         let view = if admitted {
             self.entry_lane_view(program_id, function)
@@ -82,14 +82,14 @@ impl Vm {
         if strict {
             Ok(this)
         } else if this.is_null() || this.is_undefined() {
-            Ok(self.core.realm.globals)
+            Ok(self.realm.globals)
         } else {
             self.box_object(this)
         }
     }
 
     pub(super) fn take_construction_target(&mut self, context: CallContext) -> Option<Value> {
-        let target = self.lanes.construct_target?;
+        let target = self.construct_target?;
         if context.callee() != Some(target.callee) {
             return None;
         }
@@ -148,7 +148,7 @@ impl Vm {
         id: u32,
         arguments: crate::bytecode::RegisterWindow,
     ) -> Result<crate::stack::GuestCallGuard, JsError> {
-        let caller = &self.call_stack.frames[caller];
+        let caller = &self.frames[caller];
         let arguments_base = usize::from(arguments.base);
         let arguments: *const [Value] =
             &caller.registers[arguments_base..arguments_base + usize::from(arguments.count)];
@@ -176,15 +176,15 @@ impl Vm {
             .saturating_mul(std::mem::size_of::<Value>());
         let call_guard = crate::stack::GuestCallGuard::enter_with_storage(frame_storage_bytes)
             .map_err(|crate::stack::StackExhausted| Self::wasm_call_stack_exhausted())?;
-        let program = self.program_state.active_program;
-        let with_base = self.call_stack.with_stack.len();
+        let program = self.active_program;
+        let with_base = self.with_stack.len();
         let mut frame = self.pooled_frame();
         bind_wasm_locals(&mut frame, function, arguments);
         frame.prepare_wasm_registers(function, arguments);
         frame.place(id, program, env, Value::UNDEFINED, with_base);
         frame.context = CallContext::Internal;
         frame.fixed_this = false;
-        self.call_stack.frames.push(frame);
+        self.frames.push(frame);
         Ok(call_guard)
     }
 
@@ -205,8 +205,8 @@ impl Vm {
         // the lane transfers that reservation to the frame's weighted guest-call guard.
         let call_guard = crate::stack::GuestCallGuard::enter_with_storage(frame_storage_bytes)
             .expect("lane Wasm activation storage was admitted before materialization");
-        let program = self.program_state.active_program;
-        let with_base = self.call_stack.with_stack.len();
+        let program = self.active_program;
+        let with_base = self.with_stack.len();
         let mut frame = self.pooled_frame();
         frame.locals.clear();
         frame.registers.clear();
@@ -215,7 +215,7 @@ impl Vm {
         frame.place(id, program, env, Value::UNDEFINED, with_base);
         frame.context = CallContext::Internal;
         frame.fixed_this = false;
-        self.call_stack.frames.push(frame);
+        self.frames.push(frame);
         call_guard
     }
 
@@ -224,10 +224,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     pub(in crate::vm) fn empty_frame(&self) -> Box<Frame> {
-        Box::new(Frame::empty(
-            self.program_state.active_program,
-            self.call_stack.with_stack.len(),
-        ))
+        Box::new(Frame::empty(self.active_program, self.with_stack.len()))
     }
 
     /// Starts an activation that the dispatch loop runs in place.
@@ -256,7 +253,7 @@ impl Vm {
     #[inline(never)]
     pub(super) fn unwind_exhausted_push(&mut self, p: &ResidualProgram) -> JsError {
         let outcome = Err(self.guest_exhaustion_error(p.kind));
-        let mut frame = self.call_stack.frames.pop().unwrap();
+        let mut frame = self.frames.pop().unwrap();
         self.deactivate_frame(&mut frame, &outcome);
         self.pool_frame(frame);
         match outcome {
@@ -308,7 +305,7 @@ impl Vm {
     ) -> GeneralCodeCursor {
         let body = p.function(id as usize);
         GeneralCodeCursor {
-            program: self.program_state.active_program,
+            program: self.active_program,
             function: id,
             code: body.code.as_ptr(),
             wide: body.wide.as_ptr(),
@@ -333,7 +330,7 @@ impl Vm {
         result: Result<FrameOutcome, JsError>,
         capture_constructor_this: bool,
     ) -> Result<FrameOutcome, JsError> {
-        let mut frame = self.call_stack.frames.pop().unwrap();
+        let mut frame = self.frames.pop().unwrap();
         self.deactivate_frame(&mut frame, &result);
         match result? {
             FrameOutcome::Complete(value) => {
@@ -394,12 +391,8 @@ impl Vm {
         context: CallContext,
     ) -> Result<Box<Frame>, JsError> {
         self.activate_user_frame(p, id, parent, this, args, context)?;
-        let mut frame = self
-            .call_stack
-            .frames
-            .pop()
-            .expect("the activation pushed a frame");
-        frame.with_objects = self.call_stack.with_stack.split_off(frame.with_base);
+        let mut frame = self.frames.pop().expect("the activation pushed a frame");
+        frame.with_objects = self.with_stack.split_off(frame.with_base);
         Ok(frame)
     }
 
@@ -451,9 +444,8 @@ impl Vm {
         #[cfg(any(test, feature = "test-support"))]
         super::super::activation::note_frame_made();
         self.promote_tier0_if_due(p, id);
-        self.core
-            .profile
-            .function(self.program_state.active_program.raw(), id as usize);
+        self.profile
+            .function(self.active_program.raw(), id as usize);
         // The receiver is already coerced, so binding it cannot fail.
         let this = self
             .lexical_activation_this(function, env, this)
@@ -473,13 +465,7 @@ impl Vm {
         id: u32,
         (env, this): (Value, Value),
     ) {
-        frame.place(
-            id,
-            self.program_state.active_program,
-            env,
-            this,
-            self.call_stack.with_stack.len(),
-        );
+        frame.place(id, self.active_program, env, this, self.with_stack.len());
         frame.fixed_this = this_is_fixed(false, this);
     }
 
@@ -494,7 +480,7 @@ impl Vm {
         if let Some(objects) =
             self.captured_with_objects_for_function(env, function.inherited_with_scope, kind)
         {
-            self.call_stack.with_stack.extend(objects);
+            self.with_stack.extend(objects);
         }
     }
 }

@@ -3,7 +3,7 @@
 //! and the module functions.
 
 use crate::modules::host_members::{accessors, constructor, current, function, members};
-use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, node_state, set};
+use crate::modules::js::{call_method, get, is_nullish, node_state, set, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "surface/alpn.rs"]

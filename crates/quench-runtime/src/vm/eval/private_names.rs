@@ -15,7 +15,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
     ) -> Option<(Value, Vec<(String, String)>)> {
-        let frame = self.call_stack.frames.len().checked_sub(1)?;
+        let frame = self.frames.len().checked_sub(1)?;
         let caller = self.frame_caller(frame);
         let atoms = self.frame_private_atoms(p, caller)?;
         let bindings = self.ordered_private_bindings(caller, atoms);
@@ -113,13 +113,12 @@ impl Vm {
             function,
             scope,
             ..
-        }) = self.core.heap.environment(environment)
+        }) = self.heap.environment(environment)
         {
-            if let Some(owner) = scope.program().and_then(|program| {
-                self.program_state
-                    .programs
-                    .get(ProgramId::from_raw(program))
-            }) && let Some(metadata) = owner.function_get(*function as usize)
+            if let Some(owner) = scope
+                .program()
+                .and_then(|program| self.programs.get(ProgramId::from_raw(program)))
+                && let Some(metadata) = owner.function_get(*function as usize)
             {
                 atoms.extend(
                     metadata

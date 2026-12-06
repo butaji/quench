@@ -1,6 +1,6 @@
 //! Objects and arrays a residual program constructs: `new` of a known closure or builtin constructor, the literals a
 //! site builds, and the error records of `new Error`.
-use super::super::kinds::{Call, Context, Intrinsic, Val, register};
+use super::super::kinds::{register, Call, Context, Intrinsic, Val};
 use super::super::ops;
 use super::facts::Facts;
 use quench_runtime::bytecode::{ConstructArguments, RegisterWindow, WideInstruction};

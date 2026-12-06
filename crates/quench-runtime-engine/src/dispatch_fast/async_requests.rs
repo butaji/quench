@@ -14,8 +14,7 @@ use crate::ext_traits::*;
 
 /// Whether the innermost activation is an async generator's in-place request.
 pub(crate) fn running_request(vm: &Vm) -> bool {
-    vm.lanes
-        .lane_stack
+    vm.lane_stack
         .top_frame()
         .and_then(|frame| frame.script())
         .is_some_and(|script| script.completion == Completion::AsyncRequest)
@@ -71,10 +70,9 @@ pub(crate) fn async_generator_throw_in_lane(
     resume_request_in_lane(cx, r, ip, i, generator, Value::UNDEFINED)?;
     // The error raises at the `yield` the frame suspended at, the record before its resume point.
     let suspended = pc.saturating_sub(1);
-    vm.lanes
-        .lane_completion
+    vm.lane_completion
         .raise(JsError::thrown(thrown, "async generator throw".into()));
-    vm.lanes.lane_raise_site = crate::compiled::raise_site(function, suspended as u32);
+    vm.lane_raise_site = crate::compiled::raise_site(function, suspended as u32);
     // SAFETY: the resumed function's view is the running one, whose records start at `base`.
     Some(Resumed::Exit(raised_exit_in_lane(cx, unsafe {
         (*cx).base.add(suspended)
@@ -136,7 +134,7 @@ pub(crate) fn suspend_request_in_lane(
     let code = unsafe { &*(*cx).code };
     // The converted value may be a fresh promise, which the safepoints after the run collect.
     note_allocation(vm);
-    let depth = vm.lanes.lane_stack.activation_count() - 1;
+    let depth = vm.lane_stack.activation_count() - 1;
     let callee = vm
         .lane_stack
         .top_frame()
@@ -187,7 +185,7 @@ fn request_settled(
     match settled {
         Ok(()) => resume_after_call_in_lane(activation, memory, promise),
         Err(error) => {
-            vm.lanes.lane_completion.raise(error);
+            vm.lane_completion.raise(error);
             Resumed::Exit(exit(activation.call()))
         }
     }

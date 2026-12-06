@@ -7,7 +7,9 @@ use super::*;
 /// test of a heap value among them, takes the VM's general step.
 pub(super) const fn jump_row_miss<const BACKWARD: bool>(op: Op) -> Handler {
     match quench_runtime::staged::miss(op) {
-        quench_runtime::staged::Miss::CompareChain => super::super::binary_false_chain_miss::<BACKWARD>,
+        quench_runtime::staged::Miss::CompareChain => {
+            super::super::binary_false_chain_miss::<BACKWARD>
+        }
         _ => general_step_in_lane,
     }
 }

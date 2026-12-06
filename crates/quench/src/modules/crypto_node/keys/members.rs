@@ -3,11 +3,11 @@
 use super::encoding::{encode_key, parse_key_encoding};
 use super::input::key_error;
 use super::jwk::export_jwk;
-use super::{Key, key_object_key, this_key};
+use super::{key_object_key, this_key, Key};
 use crate::modules::crypto_asymmetric::{KeyKind, OwnedKey};
 use crate::modules::crypto_node::errors::CryptoError;
 use crate::modules::crypto_node::{buffer, errors, object_argument, web};
-use crate::modules::js::{Context, Outcome, THIRD_ARGUMENT, arg, get, is_undefined, put};
+use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
 
 /// `new KeyObject(type, handle)`: Node's validation; handles are never exposed.

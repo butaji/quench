@@ -1,7 +1,7 @@
 //! Starts one framework server, waits for it, verifies it and measures each workload.
 
 use super::*;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     fs::{self, File},

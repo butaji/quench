@@ -24,7 +24,7 @@ impl Vm {
     /// answers for this one too.
     #[inline(always)]
     fn enum_cache_shape(&self, object: Value) -> Option<u32> {
-        self.enum_cache_shape_of(self.core.heap.object_record(object)?)
+        self.enum_cache_shape_of(self.heap.object_record(object)?)
     }
 
     /// `enum_cache_shape` of the ordinary object record `data`, for a caller that holds it.
@@ -46,14 +46,14 @@ impl Vm {
     /// (`initialize_plain_copy`), with one probe per memo. `false`, before any effect, leaves the
     /// copy to `copy_plain_properties`.
     fn copy_into_fresh_empty(&mut self, target: Value, source: Value) -> bool {
-        let Some(target_data) = self.core.heap.object_record(target) else {
+        let Some(target_data) = self.heap.object_record(target) else {
             return false;
         };
         let (target_shape, target_proto) = (target_data.shape(), target_data.proto());
-        if target_proto != self.prototypes.object_proto || !self.is_fresh_empty(target_data) {
+        if target_proto != self.object_proto || !self.is_fresh_empty(target_data) {
             return false;
         }
-        let Some(source_data) = self.core.heap.object_record(source) else {
+        let Some(source_data) = self.heap.object_record(source) else {
             return false;
         };
         let Some(source_shape) = self.enum_cache_shape_of(source_data) else {
@@ -63,17 +63,14 @@ impl Vm {
             .plain_assign_shapes
             .get(target_shape, (source_shape, target_proto))
             .filter(|entry| entry.cell.holds());
-        let (Some(entry), Some(slots)) = (
-            memoized,
-            self.object_tables.enumerable_keys.get(source_shape),
-        ) else {
+        let (Some(entry), Some(slots)) = (memoized, self.enumerable_keys.get(source_shape)) else {
             return false;
         };
         // The memo's word proof makes the source's contiguous words the target's: one run copy.
         // `target` is fresh (`is_fresh_empty`): no prototype, so the adds name no method cache's
         // chain and need no `note_plain_copy_atoms`.
-        if entry.words == Some(self.core.heap.slot_encoding_epoch())
-            && self.core.heap.copy_slot_words(target, source, entry.shape)
+        if entry.words == Some(self.heap.slot_encoding_epoch())
+            && self.heap.copy_slot_words(target, source, entry.shape)
         {
             return true;
         }
@@ -89,7 +86,7 @@ impl Vm {
         shape: u32,
         slots: &super::super::enumerable_key_memo::EnumerableSlots,
     ) -> bool {
-        let Some(source_data) = self.core.heap.object_record(source) else {
+        let Some(source_data) = self.heap.object_record(source) else {
             return false;
         };
         let mut values = smallvec::SmallVec::<[Value; PLAIN_COPY_INLINE_PROPERTIES]>::from_elem(
@@ -99,8 +96,7 @@ impl Vm {
         if !self.read_shaped_values(source_data, slots, &mut values) {
             return false;
         }
-        self.core
-            .heap
+        self.heap
             .initialize_object_properties(target, shape, &values);
         true
     }
@@ -113,7 +109,7 @@ impl Vm {
             && !data.has_side_descriptors()
             && !data.was_used_as_prototype()
             && !self.shape_is_dictionary(data.shape())
-            && self.shape_state.shapes[data.shape() as usize].storage_len() == 0
+            && self.shapes[data.shape() as usize].storage_len() == 0
     }
 
     /// `Object.assign(target, ...sources)` where every copy is a plain one
@@ -132,7 +128,7 @@ impl Vm {
     /// with no guest code, so the general path reads the same values and writes them again.
     pub fn plain_object_assign(&mut self, args: &[Value]) -> Option<Value> {
         let (&target, sources) = args.split_first()?;
-        if self.core.heap.object_record(target)?.has_exotic_access() {
+        if self.heap.object_record(target)?.has_exotic_access() {
             return None;
         }
         if let [source] = sources
@@ -144,7 +140,7 @@ impl Vm {
             if source.is_null() || source.is_undefined() {
                 continue;
             }
-            let copied = self.core.heap.object_record(source).is_some()
+            let copied = self.heap.object_record(source).is_some()
                 && self.copy_plain_properties(target, source, &[], PropertyCopyKind::Set);
             if !copied {
                 return None;

@@ -40,8 +40,7 @@ pub(crate) fn ends_run(
         Completion::ReturnsToNative | Completion::ResumesJob => {}
         _ => return None,
     }
-    vm.lanes
-        .lane_completion
+    vm.lane_completion
         .set(LaneCompletion::NativeReturned(value));
     Some(Resumed::Exit(exit(frame.call())))
 }
@@ -82,8 +81,7 @@ fn run_nested(cx: *mut LaneContext, resume: Ip, acc: Value) -> Option<Ip> {
         (*cx).memory = MemoryView::script(cx);
     }
     let left = dispatch_in_lane(cx, resume);
-    vm.lanes
-        .lane_completion
+    vm.lane_completion
         .take_native_returned()
         .is_none()
         .then_some(left)
@@ -242,19 +240,15 @@ fn call_admitted(
     _callee: Value,
 ) -> Result<(), u64> {
     // One compare of the admission word; the miss names which condition refused.
-    if !vm
-        .lanes
-        .lane_stack
-        .admits_program(vm.program_state.active_program)
-    {
-        let reason = if !vm.lanes.lane_stack.script_calls_allowed() {
+    if !vm.lane_stack.admits_program(vm.active_program) {
+        let reason = if !vm.lane_stack.script_calls_allowed() {
             Miss::NoScriptCalls
         } else {
             Miss::CallConstructing
         };
         return Err(miss(vm, reason));
     }
-    if vm.call_stack.with_scope_entered {
+    if vm.with_scope_entered {
         return Err(miss(vm, Miss::WithScope));
     }
     if call.site.returns && !returning_call_admitted(cx) {
@@ -407,10 +401,7 @@ fn body_call_target_in_lane(
         // SAFETY: the context's program outlives the lane run.
         let code = unsafe { &*(*cx).code };
         let resolved = vm.resolve_script_call_target(code, callee)?;
-        if !concrete_admits_target_program(
-            resolved.program().raw(),
-            vm.program_state.active_program.raw(),
-        ) {
+        if !concrete_admits_target_program(resolved.program().raw(), vm.active_program.raw()) {
             return None;
         }
         vm.linked_script_call_entry(callee, link)

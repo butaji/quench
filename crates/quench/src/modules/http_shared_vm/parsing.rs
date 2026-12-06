@@ -4,8 +4,8 @@
 //! parser callbacks Node's `_http_common.js` defines.
 
 use super::parser::{Event, Head, HeadOutcome, Kind, ParseError, Parser};
-use super::{Class, Slot, class, get_slot, put_slot};
-use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, node_state, put};
+use super::{class, get_slot, put_slot, Class, Slot};
+use crate::modules::js::{call_method, get, is_nullish, node_state, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{put_bool, put_number};
 use quench_runtime::{RootId, RootedError};
 

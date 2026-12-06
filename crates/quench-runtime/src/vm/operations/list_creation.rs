@@ -29,26 +29,26 @@ impl Vm {
         // which no guest code observes.
         if let Some(values) = self.dense_apply_arguments(list)
             && (matches!(element_kind, ArrayLikeElementKind::Any)
-                || values.iter().all(|value| {
-                    self.core.heap.is_string(*value) || self.core.heap.is_symbol(*value)
-                }))
+                || values
+                    .iter()
+                    .all(|value| self.heap.is_string(*value) || self.heap.is_symbol(*value)))
         {
             return Ok(values.into_vec());
         }
-        let object = self.core.heap.root(list);
+        let object = self.heap.root(list);
         let mut elements = Vec::new();
         let outcome = self
             .read_array_like_elements(p, object, element_kind, &mut elements)
             .map(|()| {
                 elements
                     .iter()
-                    .map(|root| self.core.heap.root_value(*root).unwrap())
+                    .map(|root| self.heap.root_value(*root).unwrap())
                     .collect::<Vec<Value>>()
             });
         for root in elements {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
-        self.core.heap.release_root(object);
+        self.heap.release_root(object);
         outcome
     }
 
@@ -61,12 +61,12 @@ impl Vm {
         element_kind: ArrayLikeElementKind,
         elements: &mut Vec<RootId>,
     ) -> Result<(), JsError> {
-        let length_atom = self.atom_state.length_atom;
+        let length_atom = self.length_atom;
         let length_value =
-            self.get_property(p, self.core.heap.root_value(object).unwrap(), length_atom)?;
-        let length_value = self.core.heap.root(length_value);
-        let length_number = self.to_number(p, self.core.heap.root_value(length_value).unwrap());
-        self.core.heap.release_root(length_value);
+            self.get_property(p, self.heap.root_value(object).unwrap(), length_atom)?;
+        let length_value = self.heap.root(length_value);
+        let length_number = self.to_number(p, self.heap.root_value(length_value).unwrap());
+        self.heap.release_root(length_value);
         let length_number = length_number?;
         let length = crate::units::to_length(length_number);
         elements
@@ -74,16 +74,16 @@ impl Vm {
             .map_err(|_| self.type_error(p, "array-like list is too large".into()))?;
         for index in 0..length {
             let atom = self.index_key_atom(index);
-            let element = self.get_property(p, self.core.heap.root_value(object).unwrap(), atom)?;
+            let element = self.get_property(p, self.heap.root_value(object).unwrap(), atom)?;
             if matches!(element_kind, ArrayLikeElementKind::PropertyKey)
-                && !self.core.heap.is_string(element)
-                && !self.core.heap.is_symbol(element)
+                && !self.heap.is_string(element)
+                && !self.heap.is_symbol(element)
             {
                 return Err(
                     self.type_error(p, "array-like list contains an invalid property key".into())
                 );
             }
-            elements.push(self.core.heap.root(element));
+            elements.push(self.heap.root(element));
         }
         Ok(())
     }

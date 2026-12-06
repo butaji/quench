@@ -1,8 +1,8 @@
 //! `node:repl`: `REPLServer`, a readline `Interface` that evaluates each line (or the
 //! lines a recoverable syntax error buffers) in its context and writes the result with
 //! its writer; `.`-commands; and the interactive REPL `-i` starts.
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, call_method, define_method, get, node_state, set};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{call_method, define_method, get, node_state, set, Context};
 use quench_runtime::{RootId, RootedError};
 
 use errors::recoverable_class;

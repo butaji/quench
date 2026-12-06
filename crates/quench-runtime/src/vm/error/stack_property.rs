@@ -19,19 +19,19 @@ impl Vm {
             _ => return Ok(Value::UNDEFINED),
         };
 
-        let receiver_root = self.core.heap.root(receiver);
+        let receiver_root = self.heap.root(receiver);
         let mut roots = Vec::with_capacity(STACK_GETTER_ROOTS);
         let outcome = self.format_error_stack(program, receiver_root, &records, &mut roots);
         if let Ok(value) = outcome {
-            let target = self.core.heap.root_value(receiver_root).unwrap();
+            let target = self.heap.root_value(receiver_root).unwrap();
             if let Some(object) = self.object_data_mut(target) {
                 object.set_stack_data(StackData::Formatted(value));
             }
         }
         for root in roots {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
-        self.core.heap.release_root(receiver_root);
+        self.heap.release_root(receiver_root);
         outcome
     }
 
@@ -48,12 +48,11 @@ impl Vm {
         if let Some(formatter) = self.stack_formatter(program)? {
             return self.call_stack_formatter(program, formatter, receiver_root, records);
         }
-        let constructor =
-            self.core.realm.intrinsics.error_intrinsics[&self.core.realm.globals].constructor;
-        roots.push(self.core.heap.root(constructor));
+        let constructor = self.realm.intrinsics.error_intrinsics[&self.realm.globals].constructor;
+        roots.push(self.heap.root(constructor));
         let prepare_atom = self.intern_atom("prepareStackTrace");
         let prepare = self.get_property(program, constructor, prepare_atom)?;
-        roots.push(self.core.heap.root(prepare));
+        roots.push(self.heap.root(prepare));
         if self.is_function(prepare) {
             self.call_prepare_stack_trace(program, receiver_root, records, roots)
         } else {
@@ -64,12 +63,10 @@ impl Vm {
     /// The stack formatter of the realm: the one it was given, else the host's, when there is one.
     fn stack_formatter(&mut self, program: &ResidualProgram) -> Result<Option<Value>, JsError> {
         Ok(
-            match self.core.realm.intrinsics.error_intrinsics[&self.core.realm.globals]
-                .host_formatter
-            {
+            match self.realm.intrinsics.error_intrinsics[&self.realm.globals].host_formatter {
                 Some(formatter) => Some(formatter),
-                None => match self.core.host.error_stack_formatter() {
-                    Some(root) => Some(self.core.heap.root_value(root).ok_or_else(|| {
+                None => match self.host.error_stack_formatter() {
+                    Some(root) => Some(self.heap.root_value(root).ok_or_else(|| {
                         self.type_error(program, "Host stack formatter root expired".into())
                     })?),
                     None => None,
@@ -86,26 +83,26 @@ impl Vm {
         receiver_root: RootId,
         records: &[CallSiteRecord],
     ) -> Result<Value, JsError> {
-        let formatter_root = self.core.heap.root(formatter);
-        let global_root = self.core.heap.root(self.core.realm.globals);
+        let formatter_root = self.heap.root(formatter);
+        let global_root = self.heap.root(self.realm.globals);
         let result = (|| {
             let sites = self.error_call_site_array(records)?;
-            let sites_root = self.core.heap.root(sites);
-            let formatter = self.core.heap.root_value(formatter_root).unwrap();
-            let global = self.core.heap.root_value(global_root).unwrap();
-            let target = self.core.heap.root_value(receiver_root).unwrap();
-            let sites = self.core.heap.root_value(sites_root).unwrap();
+            let sites_root = self.heap.root(sites);
+            let formatter = self.heap.root_value(formatter_root).unwrap();
+            let global = self.heap.root_value(global_root).unwrap();
+            let target = self.heap.root_value(receiver_root).unwrap();
+            let sites = self.heap.root_value(sites_root).unwrap();
             let result = self.call_value(
                 program,
                 formatter,
                 Value::UNDEFINED,
                 &[global, target, sites],
             );
-            self.core.heap.release_root(sites_root);
+            self.heap.release_root(sites_root);
             result
         })();
-        self.core.heap.release_root(global_root);
-        self.core.heap.release_root(formatter_root);
+        self.heap.release_root(global_root);
+        self.heap.release_root(formatter_root);
         result
     }
 
@@ -119,13 +116,13 @@ impl Vm {
         roots: &[RootId],
     ) -> Result<Value, JsError> {
         let sites = self.error_call_site_array(records)?;
-        let sites_root = self.core.heap.root(sites);
-        let target = self.core.heap.root_value(receiver_root).unwrap();
-        let constructor = self.core.heap.root_value(roots[0]).unwrap();
-        let prepare = self.core.heap.root_value(roots[1]).unwrap();
-        let sites = self.core.heap.root_value(sites_root).unwrap();
+        let sites_root = self.heap.root(sites);
+        let target = self.heap.root_value(receiver_root).unwrap();
+        let constructor = self.heap.root_value(roots[0]).unwrap();
+        let prepare = self.heap.root_value(roots[1]).unwrap();
+        let sites = self.heap.root_value(sites_root).unwrap();
         let result = self.call_value(program, prepare, constructor, &[target, sites]);
-        self.core.heap.release_root(sites_root);
+        self.heap.release_root(sites_root);
         result
     }
 
@@ -135,7 +132,7 @@ impl Vm {
         receiver: RootId,
         records: &[CallSiteRecord],
     ) -> Result<Value, JsError> {
-        let target = self.core.heap.root_value(receiver).unwrap();
+        let target = self.heap.root_value(receiver).unwrap();
         let header = self.error_to_string(program, target)?;
         let header = self.coerce_js_string(program, header)?;
         let mut stack = super::super::wtf16::JsStringBuilder::default();
@@ -146,7 +143,7 @@ impl Vm {
             stack.append(&self.format_call_site(program, record)?);
         }
         let stack = self.string_build_result(program, stack.finish())?;
-        Ok(self.core.heap.alloc_string(stack))
+        Ok(self.heap.alloc_string(stack))
     }
 
     pub(in crate::vm) fn error_capture_stack_trace(
@@ -159,9 +156,9 @@ impl Vm {
             return Err(self.type_error(program, "invalid_argument".into()));
         }
         let data = self.captured_stack_data(args.get(1).copied().unwrap_or(Value::UNDEFINED));
-        let target_root = self.core.heap.root(target);
+        let target_root = self.heap.root(target);
         let result = (|| {
-            let target = self.core.heap.root_value(target_root).unwrap();
+            let target = self.heap.root_value(target_root).unwrap();
             if self.object_data(target).is_none() {
                 return Err(self.type_error(
                     program,
@@ -171,7 +168,7 @@ impl Vm {
             self.install_error_stack(program, target, data)?;
             Ok(Value::UNDEFINED)
         })();
-        self.core.heap.release_root(target_root);
+        self.heap.release_root(target_root);
         result
     }
 
@@ -190,7 +187,7 @@ impl Vm {
         program: &ResidualProgram,
         target: Value,
     ) -> Result<(), JsError> {
-        let intrinsics = self.core.realm.intrinsics.error_intrinsics[&self.core.realm.globals];
+        let intrinsics = self.realm.intrinsics.error_intrinsics[&self.realm.globals];
         let getter = intrinsics.stack_getter;
         let setter = intrinsics.stack_setter;
         let atom = self.intern_atom("stack");
@@ -226,7 +223,7 @@ impl Vm {
 
     pub(super) fn error_stack_trace_limit(&mut self) -> Option<usize> {
         let mut constructor =
-            self.core.realm.intrinsics.error_intrinsics[&self.core.realm.globals].constructor;
+            self.realm.intrinsics.error_intrinsics[&self.realm.globals].constructor;
         let atom = self.intern_atom("stackTraceLimit");
         loop {
             if self
@@ -276,13 +273,11 @@ impl Vm {
         let global = self
             .heap
             .function(constructor)
-            .map_or(self.core.realm.globals, |function| {
-                self.record_realm(function)
-            });
+            .map_or(self.realm.globals, |function| self.record_realm(function));
         let (stack_getter, stack_setter) = self.install_stack_accessors(constructor, global)?;
         let (call_site_constructor, call_site_prototype) =
             self.install_call_site_intrinsics(program, constructor, global)?;
-        self.core.realm.intrinsics.error_intrinsics.insert(
+        self.realm.intrinsics.error_intrinsics.insert(
             global,
             ErrorRealmIntrinsics {
                 host_formatter: None,
@@ -337,13 +332,12 @@ impl Vm {
         constructor: Value,
         global: Value,
     ) -> Result<(Value, Value), JsError> {
-        let call_site_constructor = if global == self.core.realm.globals
-            && constructor == self.native_value(Native::Error)
-        {
-            self.native_value(Native::CallSiteConstructor)
-        } else {
-            self.native_with_realm(Native::CallSiteConstructor, Value::NULL, global)
-        };
+        let call_site_constructor =
+            if global == self.realm.globals && constructor == self.native_value(Native::Error) {
+                self.native_value(Native::CallSiteConstructor)
+            } else {
+                self.native_with_realm(Native::CallSiteConstructor, Value::NULL, global)
+            };
         self.set_builtin_function_name(call_site_constructor, "CallSite")?;
         let call_site_prototype = self
             .heap

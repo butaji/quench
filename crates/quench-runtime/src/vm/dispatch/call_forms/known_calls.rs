@@ -19,7 +19,7 @@ impl Vm {
         {
             return self.call_known_wasm_frame(p, f, i, pc);
         }
-        self.core.profile.call_source(CallSource::Known);
+        self.profile.call_source(CallSource::Known);
         if let Some(value) = self.known_jit_call(p, f, i) {
             self.write(f, i.result_register(), value);
             return Ok(StepResult::Continue);
@@ -40,10 +40,10 @@ impl Vm {
         let register_arguments: *const [Value] = self.register_window(f, window);
         let parent = self
             .owner_capture_env(VarOwner::Frame(f), 0)
-            .unwrap_or(self.call_stack.frames[f].env);
-        self.core.profile.call_target(1, usize::from(window.count));
-        self.call_stack.frames[f].pc = pc;
-        self.call_stack.frames[f].pc_is_resume = true;
+            .unwrap_or(self.frames[f].env);
+        self.profile.call_target(1, usize::from(window.count));
+        self.frames[f].pc = pc;
+        self.frames[f].pc_is_resume = true;
         let proper_tail = self.known_call_is_proper_tail(p, f, i, pc);
         // A proper tail call recycles the caller's registers before it binds the arguments, so only
         // that path copies the window; every other call borrows it, as the tier's direct call does.
@@ -86,7 +86,7 @@ impl Vm {
             args,
             CallContext::Internal,
         )?;
-        self.core.profile.terminal_call(TerminalCall::Function);
+        self.profile.terminal_call(TerminalCall::Function);
         Ok(StepResult::TailCall)
     }
 
@@ -102,19 +102,16 @@ impl Vm {
         let argument_start = usize::from(window.base);
         let argument_end = argument_start + usize::from(window.count);
         let call_arguments: *const [Value] =
-            &self.call_stack.frames[f].registers[argument_start..argument_end];
+            &self.frames[f].registers[argument_start..argument_end];
         // SAFETY: the window lies in the caller frame, which the tier's direct call
         // only reads.
         let value = self.js_jit_compiled_call(
             p,
-            (
-                self.program_state.active_program,
-                u32::from(i.known_function_index()),
-            ),
+            (self.active_program, u32::from(i.known_function_index())),
             i.returns_from_frame(),
             unsafe { &*call_arguments },
         )?;
-        self.core.profile.call_target(1, usize::from(window.count));
+        self.profile.call_target(1, usize::from(window.count));
         Some(value)
     }
 

@@ -1,16 +1,16 @@
 //! `Duplex` (a readable with a writable half), `Transform` and `PassThrough`.
 
 use super::errors::{self, StreamError};
-use super::readable::{READABLE_EVENTS, adopt_options, needs_new, shape_events};
+use super::readable::{adopt_options, needs_new, shape_events, READABLE_EVENTS};
 use super::state::{self, change};
 use super::writable::{WRITABLE_EVENTS, WRITABLE_OPTIONS};
 use super::{
-    Class, Key, Slot, define_methods, get_slot, intrinsic, next_tick, number, on, put_bool,
-    put_slot,
+    define_methods, get_slot, intrinsic, next_tick, number, on, put_bool, put_slot, Class, Key,
+    Slot,
 };
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, methods, put,
+    arg, call_method, captures, closure, get, is_nullish, methods, put, Context, Outcome,
 };
 use quench_runtime::{RootId, RootedError};
 

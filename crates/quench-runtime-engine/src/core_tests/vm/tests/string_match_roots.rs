@@ -18,24 +18,24 @@ impl CallInputs {
         pattern: impl FnOnce(&mut Vm) -> Value,
     ) -> Self {
         let receiver = call_global(vm, program, "receiver");
-        let root = vm.core.heap.root(receiver);
+        let root = vm.heap.root(receiver);
         let pattern = pattern(vm);
-        vm.core.heap.release_root(root);
+        vm.heap.release_root(root);
         let values = [receiver, pattern];
         Self {
             values,
-            handles: values.map(|value| vm.core.heap.weak_handle(value).unwrap()),
-            roots: vm.core.heap.root_count_for_test(),
-            calls: vm.call_stack.active_call_roots.len(),
+            handles: values.map(|value| vm.heap.weak_handle(value).unwrap()),
+            roots: vm.heap.root_count_for_test(),
+            calls: vm.active_call_roots.len(),
         }
     }
 
     /// A native call leaves the roots and the weak handles of its inputs as it found them.
     fn assert_kept(&self, vm: &Vm) {
-        assert_eq!(vm.core.heap.root_count_for_test(), self.roots);
-        assert_eq!(vm.call_stack.active_call_roots.len(), self.calls);
+        assert_eq!(vm.heap.root_count_for_test(), self.roots);
+        assert_eq!(vm.active_call_roots.len(), self.calls);
         for (handle, value) in self.handles.iter().zip(self.values) {
-            assert_eq!(vm.core.heap.weak_value(*handle), Some(value));
+            assert_eq!(vm.heap.weak_value(*handle), Some(value));
         }
     }
 }
@@ -49,7 +49,7 @@ fn call_global(vm: &mut Vm, program: &quench_runtime::ResidualProgram, name: &st
 
 fn global_function(vm: &mut Vm, name: &str) -> Value {
     let atom = vm.intern_atom(name);
-    vm.own_property(vm.core.realm.globals, atom).unwrap()
+    vm.own_property(vm.realm.globals, atom).unwrap()
 }
 
 /// Checks that a custom dispatch result still holds its `argument` and `receiver` after a collection.
@@ -59,13 +59,13 @@ fn assert_echoed_inputs(
     value: Value,
     inputs: [Value; 2],
 ) {
-    let owner = vm.core.heap.root(value);
+    let owner = vm.heap.root(value);
     vm.collect_now(program);
     for (key, expected) in [("argument", inputs[0]), ("receiver", inputs[1])] {
         let atom = vm.intern_atom(key);
         assert_eq!(vm.own_property(value, atom), Some(expected));
     }
-    vm.core.heap.release_root(owner);
+    vm.heap.release_root(owner);
 }
 
 /// Checks a fallback result after a collection: the intrinsic matcher over the converted input,
@@ -76,27 +76,26 @@ fn assert_fallback_result(
     value: Value,
     flags: Option<&str>,
 ) {
-    let owner = vm.core.heap.root(value);
+    let owner = vm.heap.root(value);
     vm.collect_now(program);
     let atom = vm.intern_atom("matcher");
     let matcher = vm.own_property(value, atom).unwrap();
     assert!(
-        matches!(vm.core.heap.get(matcher),Some(super::super::Cell::RegExp{meta,..})if meta.source.host_string()=="a")
+        matches!(vm.heap.get(matcher),Some(super::super::Cell::RegExp{meta,..})if meta.source.host_string()=="a")
     );
     if let Some(flags) = flags {
         assert!(
-            matches!(vm.core.heap.get(matcher),Some(super::super::Cell::RegExp{meta,..})if meta.flags.text()==flags)
+            matches!(vm.heap.get(matcher),Some(super::super::Cell::RegExp{meta,..})if meta.flags.text()==flags)
         );
     }
     let atom = vm.intern_atom("input");
     let input = vm.own_property(value, atom).unwrap();
     assert!(
-        vm.core
-            .heap
+        vm.heap
             .string(input)
             .is_some_and(|text| text.units() == [0xd800, 97])
     );
-    vm.core.heap.release_root(owner);
+    vm.heap.release_root(owner);
 }
 
 /// Checks that a thrown error carries the `kind` of the phase that threw it.
@@ -119,7 +118,7 @@ fn assert_collected(
 ) {
     vm.collect_now(program);
     for handle in handles {
-        assert!(vm.core.heap.weak_value(handle).is_none());
+        assert!(vm.heap.weak_value(handle).is_none());
     }
 }
 
@@ -321,6 +320,6 @@ fn pattern_value(vm: &mut Vm, program: &quench_runtime::ResidualProgram, kind: &
     if kind == "object" {
         call_global(vm, program, "pattern")
     } else {
-        vm.core.heap.alloc_string("a".into())
+        vm.heap.alloc_string("a".into())
     }
 }

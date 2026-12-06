@@ -7,11 +7,11 @@ use super::options::{
     auto_close, custom_operation, initialize_position, initialize_source, options_copy,
     require_operation,
 };
-use super::{Slot, invalid_type, performing_io, require_function};
+use super::{invalid_type, performing_io, require_function, Slot};
 use crate::modules::fs_shared_vm::ops;
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, get_slot, is_nullish, is_undefined,
-    put,
+    arg, call_method, captures, closure, get, get_slot, is_nullish, is_undefined, put, Context,
+    Outcome,
 };
 use crate::modules::stream_shared_vm::{next_tick, number, put_bool, put_number, truthy_member};
 use quench_runtime::{RootId, RootedError, ValueType};

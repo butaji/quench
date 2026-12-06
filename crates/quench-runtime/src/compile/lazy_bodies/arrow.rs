@@ -41,7 +41,8 @@ impl Compiler<'_> {
             self.source_type,
         );
         let mut allocator = self
-            .lazy.lazy_arenas
+            .lazy
+            .lazy_arenas
             .pop()
             .unwrap_or_else(|| super::arena(&text));
         let id = self.compile_reparsed_arrow(arrow, context, &text, offset, &allocator);

@@ -16,7 +16,7 @@ fn native_only_field_probes_use_semantic_specialization_permission() {
     let site = |name: &str| value_read_site(program, name);
     let mut global = |name| {
         let atom = vm.intern_atom(name);
-        vm.own_property(vm.core.realm.globals, atom).unwrap()
+        vm.own_property(vm.realm.globals, atom).unwrap()
     };
     let own = global("own");
     let function = global("Static");
@@ -93,7 +93,7 @@ fn assert_accessor_read_runs_getter(
     );
     let calls = vm.intern_atom("getterCalls");
     assert_eq!(
-        vm.own_property(vm.core.realm.globals, calls),
+        vm.own_property(vm.realm.globals, calls),
         Some(Value::integer(1))
     );
 }
@@ -105,7 +105,7 @@ fn assert_disabled_probes_are_ineligible(
     own: Value,
     own_site: u16,
 ) {
-    vm.core.specialized = false;
+    vm.specialized = false;
     assert!(!vm.specialized_operations_enabled(program));
     assert!(matches!(
         vm.cached_field_hit(program, own, own_site),

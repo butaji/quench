@@ -25,18 +25,14 @@ pub(crate) fn cross_leaf_call_in_lane(
         return None;
     }
     let vm = unsafe { vm(cx) };
-    if vm.call_stack.with_scope_entered
-        || vm.lanes.lane_stack.refuses()
-        || !unsafe { (*cx).leaf.call }.is_null()
-    {
+    if vm.with_scope_entered || vm.lane_stack.refuses() || !unsafe { (*cx).leaf.call }.is_null() {
         return None;
     }
     let this = leaf_this_in_lane(vm, target, form, r.get(i.c))?;
     if !admits_window_in_lane(vm, target, argc) {
         return None;
     }
-    vm.program_state
-        .programs
+    vm.programs
         .record_js_jit_lane_entry(target.program(), target.function);
     Some(enter_cross_leaf_in_lane(
         cx, r, ip, i, target, form, argc, this,
@@ -60,7 +56,7 @@ fn enter_cross_leaf_in_lane(
 ) -> (Registers, Ip) {
     // SAFETY: as `script_call_leaf_prove_miss`'s window and leaf.
     unsafe {
-        let window = Registers(vm(cx).lanes.lane_stack.values.top());
+        let window = Registers(vm(cx).lane_stack.values.top());
         let passed =
             r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())));
         let caller_program = (*cx).program;

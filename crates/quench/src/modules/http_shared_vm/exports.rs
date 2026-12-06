@@ -1,9 +1,9 @@
 //! The `http` module object and its `_http_*` internal modules: the classes `http` builds, the
 //! members it defines on the module, and what each internal module takes from it.
 
-use super::slots::{Class, Slot, install_intrinsics, set_class, slot};
-use super::{Module, function, module};
-use crate::modules::js::{Context, Outcome, get};
+use super::slots::{install_intrinsics, set_class, slot, Class, Slot};
+use super::{function, module, Module};
+use crate::modules::js::{get, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// The class objects `http` exports, each built once and kept as its class root.

@@ -12,21 +12,21 @@ impl Vm {
         value: Value,
     ) -> Result<bool, JsError> {
         let key = match property {
-            PropertyKey::String(atom) => self.core.heap.alloc_string(self.atom_value(atom)),
+            PropertyKey::String(atom) => self.heap.alloc_string(self.atom_value(atom)),
             PropertyKey::Symbol(key) => key,
             PropertyKey::Private(..) => {
                 unreachable!("private keys cannot reach Proxy DefineOwnProperty")
             }
         };
-        let receiver = self.core.heap.root(receiver);
-        let key = self.core.heap.root(key);
-        let value = self.core.heap.root(value);
+        let receiver = self.heap.root(receiver);
+        let key = self.heap.root(key);
+        let value = self.heap.root(value);
         let outcome = (|| {
             let current = self.object_get_own_property_descriptor(
                 p,
                 &[
-                    self.core.heap.root_value(receiver).unwrap(),
-                    self.core.heap.root_value(key).unwrap(),
+                    self.heap.root_value(receiver).unwrap(),
+                    self.heap.root_value(key).unwrap(),
                 ],
             )?;
             let Some(descriptor) = self.receiver_proxy_descriptor(p, current, value)? else {
@@ -34,13 +34,13 @@ impl Vm {
             };
             self.define_own_property_record(
                 p,
-                self.core.heap.root_value(receiver).unwrap(),
-                self.core.heap.root_value(key).unwrap(),
+                self.heap.root_value(receiver).unwrap(),
+                self.heap.root_value(key).unwrap(),
                 descriptor,
             )
         })();
         for root in [receiver, key, value] {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         outcome
     }
@@ -57,23 +57,23 @@ impl Vm {
         if current.is_undefined() {
             return Ok(Some(
                 crate::vm::object_descriptors::PropertyDescriptorRecord::data(
-                    self.core.heap.root_value(value).unwrap(),
+                    self.heap.root_value(value).unwrap(),
                 ),
             ));
         }
         if self
-            .descriptor_field(p, current, self.atom_state.runtime_atoms.get)?
+            .descriptor_field(p, current, self.runtime_atoms.get)?
             .is_some()
             || self
-                .descriptor_field(p, current, self.atom_state.runtime_atoms.set)?
+                .descriptor_field(p, current, self.runtime_atoms.set)?
                 .is_some()
-            || !self.descriptor_flag(current, self.atom_state.runtime_atoms.writable)
+            || !self.descriptor_flag(current, self.runtime_atoms.writable)
         {
             return Ok(None);
         }
         Ok(Some(
             crate::vm::object_descriptors::PropertyDescriptorRecord::value(
-                self.core.heap.root_value(value).unwrap(),
+                self.heap.root_value(value).unwrap(),
             ),
         ))
     }

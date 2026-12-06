@@ -31,9 +31,9 @@ use crate::in_units;
 #[path = "backtrack/concrete.rs"]
 mod concrete;
 use super::machine::{self as m, Machine, Resumed};
-pub(super) use super::machine::{Cursor, Step, start_register, step};
+pub(super) use super::machine::{start_register, step, Cursor, Step};
 use super::matcher::{Admission, MatchStage};
-use super::{Frame, Inst, Program, Text, UNSET, UnitTest, equal};
+use super::{equal, Frame, Inst, Program, Text, UnitTest, UNSET};
 pub(super) use concrete::Concrete;
 
 /// Puts back the registers a restore entry saved; any other entry restores nothing.

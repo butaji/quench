@@ -2,9 +2,9 @@
 //! versions of them. A report describes the error it is given, and is written to stdout,
 //! stderr or a file in the report directory.
 use super::document::document;
-use super::header::{LocalTime, Trigger, thread_id};
+use super::header::{thread_id, LocalTime, Trigger};
 use super::*;
-use crate::modules::js::{Context, arg, node_state};
+use crate::modules::js::{arg, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The event a script's report names (`header.event`).

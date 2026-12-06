@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::modules::js::arg;
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 
 /// The argument position of the `socket` in a server's rejection handler call.
 const REJECTION_SOCKET_INDEX: usize = 2;

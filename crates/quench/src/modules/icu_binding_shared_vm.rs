@@ -2,7 +2,7 @@
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, define, node_state};
+use crate::modules::js::{define, node_state, Context};
 use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;

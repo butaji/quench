@@ -14,7 +14,7 @@ impl Vm {
         byte_count: usize,
     ) {
         if buffer == target_buffer {
-            let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get_mut(buffer) else {
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(buffer) else {
                 unreachable!("validated typed array backing buffer");
             };
             let mut bytes = bytes.make_mut();
@@ -23,12 +23,11 @@ impl Vm {
                 bytes[target_offset + index] = bytes[source_offset + index];
             }
         } else {
-            let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get(buffer) else {
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(buffer) else {
                 unreachable!("validated typed array backing buffer");
             };
             let source_bytes = bytes.read()[source_offset..source_offset + byte_count].to_vec();
-            let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get_mut(target_buffer)
-            else {
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(target_buffer) else {
                 unreachable!("validated species backing buffer");
             };
             bytes.make_mut()[target_offset..target_offset + byte_count]

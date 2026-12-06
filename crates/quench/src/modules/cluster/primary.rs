@@ -1,11 +1,11 @@
 //! The primary side (Node's `internal/cluster/primary`): `fork`, the workers map, worker
 //! lifecycle events, and the servers it listens on for its workers.
 use super::{
-    Pending, SCHED_NONE, SCHED_RR, SharedServer, assign, function, next_tick, number, process,
-    route, send, text, with_state,
+    assign, function, next_tick, number, process, route, send, text, with_state, Pending,
+    SharedServer, SCHED_NONE, SCHED_RR,
 };
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, call_method, emit, get, set};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{call_method, emit, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "primary/servers.rs"]

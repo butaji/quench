@@ -77,14 +77,14 @@ fn fresh_execution_does_not_reuse_a_capture_walk_from_the_previous_heap() {
     let program = Engine::specialize("", "capture-heap-lifetime.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.initialize(&program).unwrap();
-    let (old_env, _) = vm.core.heap.alloc_environment(
+    let (old_env, _) = vm.heap.alloc_environment(
         Value::NULL,
         1,
         vec![Value::number(42.0)].into(),
         quench_runtime::heap::EnvironmentScopeRef::of_program(0),
     );
     vm.walked_capture_slots(old_env, false, 0).unwrap();
-    let epoch = vm.core.heap.collection_epoch();
+    let epoch = vm.heap.collection_epoch();
     // Keep an old value view alive outside the discarded heap: an erroneous
     // cache hit returns 42 deterministically instead of dereferencing freed data.
     let old_slots = Box::new(quench_runtime::heap::EnvironmentSlots::from(vec![
@@ -93,7 +93,7 @@ fn fresh_execution_does_not_reuse_a_capture_walk_from_the_previous_heap() {
     point_capture_walk_at(&mut vm, old_env, &old_slots);
 
     vm.initialize(&program).unwrap();
-    let (new_env, _) = vm.core.heap.alloc_environment(
+    let (new_env, _) = vm.heap.alloc_environment(
         Value::NULL,
         1,
         vec![Value::number(99.0)].into(),
@@ -101,7 +101,7 @@ fn fresh_execution_does_not_reuse_a_capture_walk_from_the_previous_heap() {
     );
     assert_eq!(new_env, old_env, "the new heap reuses the locator");
     assert_eq!(
-        vm.core.heap.collection_epoch(),
+        vm.heap.collection_epoch(),
         epoch,
         "the collection counter also restarts"
     );
@@ -319,18 +319,18 @@ fn loop_iterations_release_their_environments_and_eval_programs() {
     )
     .unwrap();
     vm.execute(&program).unwrap();
-    let programs_before = vm.program_state.programs.live_count();
+    let programs_before = vm.programs.live_count();
     let name = vm.intern_atom("run");
-    let run = vm.own_property(vm.core.realm.globals, name).unwrap();
+    let run = vm.own_property(vm.realm.globals, name).unwrap();
     vm.call_value(&program, run, Value::UNDEFINED, &[Value::number(4.0)])
         .unwrap();
-    assert!(vm.program_state.programs.live_count() > programs_before);
+    assert!(vm.programs.live_count() > programs_before);
     // A program survives the first reclamation pass after its insertion.
     vm.collect_now(&program);
     vm.collect_now(&program);
-    assert_eq!(vm.program_state.programs.live_count(), programs_before);
+    assert_eq!(vm.programs.live_count(), programs_before);
     let name = vm.intern_atom("kept");
-    let kept = vm.own_property(vm.core.realm.globals, name).unwrap();
+    let kept = vm.own_property(vm.realm.globals, name).unwrap();
     let joined = vm.to_string(&program, kept).unwrap();
     assert_eq!(&*joined, "0,1,2,3");
 }
@@ -341,8 +341,7 @@ fn point_capture_walk_at(
     old_env: Value,
     old_slots: &quench_runtime::heap::EnvironmentSlots,
 ) {
-    vm.field_state
-        .capture_walks
+    vm.capture_walks
         .iter_mut()
         .find(|walk| walk.cache.env == old_env)
         .unwrap()
@@ -358,9 +357,9 @@ fn run_in_mode_for_globals(
     let mut vm = Vm::new(TestHost::default());
     vm.set_execution_mode(mode);
     #[cfg(not(quench_profiled))]
-    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_jit_diagnostics();
     vm.execute(program).unwrap();
-    let global = vm.core.realm.globals;
+    let global = vm.realm.globals;
     let answer = vm.intern_atom("answer");
     let effects = vm.intern_atom("effects");
     (

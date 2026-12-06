@@ -5,7 +5,7 @@ const BRAND_TEXT_CAPACITY: usize = 48;
 
 impl Vm {
     pub fn is_string(&self, v: Value) -> bool {
-        self.core.heap.is_string(v)
+        self.heap.is_string(v)
     }
 
     /// The ECMAScript language type of `value`, with callable objects distinguished.
@@ -14,7 +14,7 @@ impl Vm {
         use crate::ValueType as T;
         if let Some(kind) = immediate_value_type(value) {
             kind
-        } else if self.core.heap.is_string(value) {
+        } else if self.heap.is_string(value) {
             T::String
         } else if value.direct_function_index().is_some() {
             // A function record is callable; the other direct object families are not.
@@ -22,9 +22,9 @@ impl Vm {
         } else if value.is_direct_object_family() {
             T::Object
         } else {
-            match self.core.heap.get(value) {
+            match self.heap.get(value) {
                 Some(Cell::BigInt(_)) => T::BigInt,
-                _ if self.core.heap.is_symbol(value) => T::Symbol,
+                _ if self.heap.is_symbol(value) => T::Symbol,
                 _ if self.is_function(value) => T::Function,
                 _ => T::Object,
             }
@@ -38,10 +38,7 @@ impl Vm {
         let (prefix, suffix) = (b"[object ", b"]");
         let length = prefix.len() + brand.len() + suffix.len();
         if length > BRAND_TEXT_CAPACITY {
-            return self
-                .core
-                .heap
-                .alloc_string(format!("[object {brand}]").into());
+            return self.heap.alloc_string(format!("[object {brand}]").into());
         }
         let mut text = [0u8; BRAND_TEXT_CAPACITY];
         text[..prefix.len()].copy_from_slice(prefix);

@@ -30,7 +30,7 @@ fn spread_of_a_branch_built_array_survives_collection() {
     .unwrap();
     vm.execute(&script).unwrap();
     let name = vm.intern_atom("total");
-    let total = vm.own_property(vm.core.realm.globals, name).unwrap();
+    let total = vm.own_property(vm.realm.globals, name).unwrap();
     assert_eq!(total.as_number(), Some(20_042_000.0));
 }
 

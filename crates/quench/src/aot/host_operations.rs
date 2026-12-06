@@ -6,7 +6,7 @@
 use super::{DependencyGraph, GraphRequirement, NativeSupport};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::native_link::NativeLinkAudit;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{fs, path::Path};
 
 /// One family of Node builtin operations that an image links only when its program can reach

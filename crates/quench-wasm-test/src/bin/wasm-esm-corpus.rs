@@ -19,7 +19,7 @@ use std::{
     process::ExitCode,
 };
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 /// The driver and the spec host package, written beside the modules.
 const DRIVER: &str = include_str!("../../esm-corpus/run.mjs");

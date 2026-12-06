@@ -63,7 +63,7 @@ impl Vm {
         match step {
             Instance::Binding => {
                 let value = self
-                    .wasm_binding(self.call_stack.frames[f].env, i.imm() as usize)
+                    .wasm_binding(self.frames[f].env, i.imm() as usize)
                     .ok_or_else(|| JsError::validation("invalid Wasm instance binding".into()))?;
                 self.write(f, i.result_register(), value);
             }
@@ -119,7 +119,7 @@ impl Vm {
     /// The value of the global bound to `binding`, as its register encoding: its slot's word
     /// under its type's storage.
     pub fn wasm_global_load(&mut self, binding: Value) -> Result<Value, JsError> {
-        let Some(Cell::WasmGlobal { bits, ty, .. }) = self.core.heap.get(binding) else {
+        let Some(Cell::WasmGlobal { bits, ty, .. }) = self.heap.get(binding) else {
             return Err(JsError::validation("invalid Wasm global binding".into()));
         };
         let (mut bits, storage) = (*bits, Storage::of(*ty));
@@ -135,7 +135,7 @@ impl Vm {
     pub(super) fn wasm_global_read(&self, binding: Value) -> Result<crate::WasmValue, JsError> {
         let Some(Cell::WasmGlobal {
             bits, ty, header, ..
-        }) = self.core.heap.get(binding)
+        }) = self.heap.get(binding)
         else {
             return Err(JsError::validation("invalid Wasm global binding".into()));
         };
@@ -152,7 +152,7 @@ impl Vm {
     pub fn wasm_global_store(&mut self, binding: Value, value: Value) -> Result<(), JsError> {
         let Some(Cell::WasmGlobal {
             ty, mutable: true, ..
-        }) = self.core.heap.get(binding)
+        }) = self.heap.get(binding)
         else {
             return Err(JsError::validation(
                 "invalid or immutable Wasm global binding".into(),
@@ -162,7 +162,7 @@ impl Vm {
         let word = self
             .wasm_slot_word(storage, value)
             .ok_or_else(|| JsError::validation("invalid Wasm global value".into()))?;
-        let Some(Cell::WasmGlobal { bits, .. }) = self.core.heap.get_mut(binding) else {
+        let Some(Cell::WasmGlobal { bits, .. }) = self.heap.get_mut(binding) else {
             unreachable!("the binding was a global");
         };
         let mut instance = ConcreteInstance {

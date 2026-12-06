@@ -40,20 +40,18 @@ impl Vm {
         if valid(deserializer.input.borrow_mut().read_uint32())? != length {
             return Err(ReadFailure::Invalid);
         }
-        Ok(self.core.heap.root_value(root).unwrap())
+        Ok(self.heap.root_value(root).unwrap())
     }
 
     /// An empty Map, or an empty Set when `map` is false.
     fn alloc_wire_collection(&mut self, map: bool) -> Value {
         if map {
             let prototype = self.intrinsic_builtin_prototype(Native::Map);
-            self.core
-                .heap
+            self.heap
                 .alloc_map(Self::empty_object(prototype), Default::default())
         } else {
             let prototype = self.intrinsic_builtin_prototype(Native::Set);
-            self.core
-                .heap
+            self.heap
                 .alloc_set(Self::empty_object(prototype), Default::default())
         }
     }
@@ -67,12 +65,12 @@ impl Vm {
         root: RootId,
     ) -> Read<()> {
         let key = self.wire_read(program, deserializer, hooks)?;
-        let key = self.core.heap.root(key);
+        let key = self.heap.root(key);
         let value = self.wire_read(program, deserializer, hooks);
-        let key_value = self.core.heap.root_value(key).unwrap();
-        self.core.heap.release_root(key);
+        let key_value = self.heap.root_value(key).unwrap();
+        self.heap.release_root(key);
         let value = value?;
-        let collection = self.core.heap.root_value(root).unwrap();
+        let collection = self.heap.root_value(root).unwrap();
         self.call_collection_native(program, Native::MapSet, collection, &[key_value, value])?;
         Ok(())
     }
@@ -86,7 +84,7 @@ impl Vm {
         root: RootId,
     ) -> Read<()> {
         let value = self.wire_read(program, deserializer, hooks)?;
-        let collection = self.core.heap.root_value(root).unwrap();
+        let collection = self.heap.root_value(root).unwrap();
         self.call_collection_native(program, Native::SetAdd, collection, &[value])?;
         Ok(())
     }

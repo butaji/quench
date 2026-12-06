@@ -41,11 +41,9 @@ fn assert_request_received(server_events: &[Event]) {
         })
         .sum();
     assert_eq!(received, 100_000);
-    assert!(
-        server_events
-            .iter()
-            .any(|event| matches!(event, Event::Data { end: true, .. }))
-    );
+    assert!(server_events
+        .iter()
+        .any(|event| matches!(event, Event::Data { end: true, .. })));
 }
 
 /// The response surfaced on the client, and both sides closed the stream.
@@ -57,16 +55,12 @@ fn assert_response_closed(client_events: &[Event], server_events: &[Event]) {
             ..
         }
     )));
-    assert!(
-        client_events
-            .iter()
-            .any(|event| matches!(event, Event::StreamClosed { code: 0, .. }))
-    );
-    assert!(
-        server_events
-            .iter()
-            .any(|event| matches!(event, Event::StreamClosed { code: 0, .. }))
-    );
+    assert!(client_events
+        .iter()
+        .any(|event| matches!(event, Event::StreamClosed { code: 0, .. })));
+    assert!(server_events
+        .iter()
+        .any(|event| matches!(event, Event::StreamClosed { code: 0, .. })));
 }
 
 #[test]

@@ -269,12 +269,7 @@ pub(super) fn return_value_general_in_lane(cx: *mut LaneContext, ip: Ip, value: 
 pub(super) fn complete_native_step_in_lane(cx: *mut LaneContext, value: Value) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     // Read where it is (a header's side record, a step header or a record), no spill.
-    match vm
-        .lanes
-        .lane_stack
-        .top_frame()
-        .and_then(|frame| frame.script())
-    {
+    match vm.lane_stack.top_frame().and_then(|frame| frame.script()) {
         Some(script) if script.completion == Completion::ArrayStep => {
             step_array_iteration_in_place_in_lane(cx, value)
         }
@@ -308,14 +303,14 @@ pub(super) fn return_value_other_in_lane(cx: *mut LaneContext, ip: Ip, value: Va
 pub(super) unsafe fn running_callee(cx: *mut ()) -> Option<Value> {
     let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
-    match vm.lanes.lane_stack.top_frame().map(|frame| frame.kind()) {
+    match vm.lane_stack.top_frame().map(|frame| frame.kind()) {
         // A windowed activation names the owner of its frame, which is the record's.
         Some(ActivationKind::Script(script)) if !script.completion.is_windowed() => {
             Some(script.callee)
         }
         Some(_) => None,
         None => Some(
-            vm.call_stack.frames[unsafe { (*cx).frame() }]
+            vm.frames[unsafe { (*cx).frame() }]
                 .context
                 .callee()
                 .unwrap_or(Value::UNDEFINED),

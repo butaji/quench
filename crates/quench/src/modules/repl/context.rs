@@ -3,7 +3,7 @@
 //! and the `_` and `_error` accessors.
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{Context, call_method, define_method, get, set};
+use crate::modules::js::{call_method, define_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
 const UNDERSCORE_DISABLED: &str = "Expression assignment to _ now disabled.\n";

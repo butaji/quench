@@ -15,8 +15,8 @@ use super::{
     crypto_secret_material::Material,
 };
 use crate::modules::codes;
-use crate::modules::js::{Context, define, get};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::js::{define, get, Context};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 pub(crate) use ec_pkcs8::export_ec_private_pkcs8;
 use errors::native_error;
 use jwk::import_jwk;

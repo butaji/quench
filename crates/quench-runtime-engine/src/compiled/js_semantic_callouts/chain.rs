@@ -66,8 +66,8 @@ pub(super) unsafe fn run_callout<const SINGLE_OPERATION: bool>(
         return Ok(step);
     }
     let entry = ChainEntry {
-        depth: site.vm.call_stack.frames.len(),
-        function: site.vm.call_stack.frames[site.dispatch.frame].function,
+        depth: site.vm.frames.len(),
+        function: site.vm.frames[site.dispatch.frame].function,
     };
     run_chain::<SINGLE_OPERATION>(&mut site, operation, (pc, instruction, next_pc), entry)
 }
@@ -85,8 +85,8 @@ unsafe fn enter_activation<'a>(
     let dispatch = unsafe { &mut *context.adapter_payload.cast::<JsStepDispatch>() };
     // SAFETY: as the caller promises.
     let vm = unsafe { &mut *context.vm.cast::<Vm>() };
-    if vm.program_state.active_program != dispatch.program_id {
-        entered_from.set(Some(vm.program_state.active_program));
+    if vm.active_program != dispatch.program_id {
+        entered_from.set(Some(vm.active_program));
         vm.set_active_program(dispatch.program_id);
     }
     // SAFETY: the owning activation (`JsStepDispatch::with`) admits both pointers once and retains the shared
@@ -127,7 +127,7 @@ unsafe fn decode_entry<const SINGLE_OPERATION: bool>(
 
 /// The callout's stop at `pc`, the PC an entry resumes at (`stop_pc`): the frame resumes there.
 fn stop_at_resume(site: &mut Site<'_>, pc: usize) -> JsCalloutStep {
-    let frame = &mut site.vm.call_stack.frames[site.dispatch.frame];
+    let frame = &mut site.vm.frames[site.dispatch.frame];
     frame.pc = pc;
     frame.pc_is_resume = true;
     JsCalloutStep::Stop(JsNativeStep {
@@ -143,7 +143,7 @@ fn enter_instruction(site: &mut Site<'_>, pc: usize, next_pc: usize) -> Option<J
     // Entry admits these homes, and every effectful continuation validates
     // them before native code resumes. No frame-storage mutation occurs
     // between that edge and this callout; polling here duplicates its proof.
-    let frame = &mut site.vm.call_stack.frames[site.dispatch.frame];
+    let frame = &mut site.vm.frames[site.dispatch.frame];
     frame.pc = pc;
     frame.pc_is_resume = false;
     site.vm.check_execution_interrupt().err().map(|error| {
@@ -187,7 +187,7 @@ unsafe fn semantic_instruction(
         let source_instruction = site.body.widened(packed);
         quench_runtime::vm::native_op_profile::record_site(
             site.dispatch.program_id.raw(),
-            site.vm.call_stack.frames[site.dispatch.frame].function,
+            site.vm.frames[site.dispatch.frame].function,
             pc,
             source_instruction,
             site.body
@@ -298,7 +298,7 @@ fn leave_chain(
     entry: ChainEntry,
 ) -> Option<JsCalloutStep> {
     if next >= site.body.code.len() {
-        let frame = &mut site.vm.call_stack.frames[site.dispatch.frame];
+        let frame = &mut site.vm.frames[site.dispatch.frame];
         frame.pc = pc;
         frame.pc_is_resume = false;
         return Some(JsCalloutStep::Stop(JsNativeStep {
@@ -309,17 +309,17 @@ fn leave_chain(
             )),
         }));
     }
-    let frame = &mut site.vm.call_stack.frames[site.dispatch.frame];
+    let frame = &mut site.vm.frames[site.dispatch.frame];
     frame.pc = next;
     frame.pc_is_resume = true;
     if !js_native_frame_storage_unchanged(frame, site.dispatch) {
         // The operation ran once. Return the transition to the frame owner at its already-computed successor.
         frame.js_jit_skip_entry_once = next == 0;
-        site.vm.call_stack.active_registers = frame.registers.as_mut_ptr();
+        site.vm.active_registers = frame.registers.as_mut_ptr();
         return Some(stop_continuing(pc, next));
     }
-    if site.vm.call_stack.frames.len() != entry.depth
-        || site.vm.call_stack.frames[site.dispatch.frame].function != entry.function
+    if site.vm.frames.len() != entry.depth
+        || site.vm.frames[site.dispatch.frame].function != entry.function
     {
         // Do not carry a native continuation across a call or
         // return that changed the active VM frame.
@@ -353,7 +353,7 @@ fn next_link(site: &mut Site<'_>, next: usize) -> Result<Chain, JsError> {
     let following = next
         .checked_add(1)
         .ok_or_else(|| JsError::validation("native JS PC overflow".into()))?;
-    let frame = &mut site.vm.call_stack.frames[site.dispatch.frame];
+    let frame = &mut site.vm.frames[site.dispatch.frame];
     frame.pc = next;
     frame.pc_is_resume = false;
     if let Err(error) = site.vm.check_execution_interrupt() {

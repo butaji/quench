@@ -34,7 +34,9 @@ pub fn run(mode: &Mode, script: &Path, limit: Duration) -> Option<Outcome> {
     let mut pipe = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut text = String::new();
-        pipe.read_to_string(&mut text).map(|_| text).unwrap_or_default()
+        pipe.read_to_string(&mut text)
+            .map(|_| text)
+            .unwrap_or_default()
     });
     let started = Instant::now();
     let status = loop {
@@ -48,13 +50,23 @@ pub fn run(mode: &Mode, script: &Path, limit: Duration) -> Option<Outcome> {
         }
         std::thread::sleep(POLL);
     };
-    Some(Outcome { stdout: reader.join().ok()?, status: status.code() })
+    Some(Outcome {
+        stdout: reader.join().ok()?,
+        status: status.code(),
+    })
 }
 
 /// The modes whose outcome differs from the first mode's, or `None` where a mode timed out.
 pub fn disagreeing(modes: &[Mode], script: &Path, limit: Duration) -> Option<Vec<usize>> {
-    let outcomes: Vec<Outcome> = modes.iter().map(|mode| run(mode, script, limit)).collect::<Option<_>>()?;
-    Some((1..outcomes.len()).filter(|&index| outcomes[index] != outcomes[0]).collect())
+    let outcomes: Vec<Outcome> = modes
+        .iter()
+        .map(|mode| run(mode, script, limit))
+        .collect::<Option<_>>()?;
+    Some(
+        (1..outcomes.len())
+            .filter(|&index| outcomes[index] != outcomes[0])
+            .collect(),
+    )
 }
 
 /// The first line on which two outputs differ, for the report.
@@ -67,6 +79,10 @@ pub fn first_difference(left: &str, right: &str) -> String {
             left.lines().nth(at).unwrap_or(""),
             right.lines().nth(at).unwrap_or("")
         ),
-        None => format!("lengths {} vs {} lines", left.lines().count(), right.lines().count()),
+        None => format!(
+            "lengths {} vs {} lines",
+            left.lines().count(),
+            right.lines().count()
+        ),
     }
 }

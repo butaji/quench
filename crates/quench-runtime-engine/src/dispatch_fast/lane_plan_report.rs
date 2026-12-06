@@ -19,7 +19,7 @@ impl Vm {
         let stubs = self.first_call_chunk_stubs();
         eprintln!("LANEPLAN-ANCHOR {:x}", plan_anchor_in_lane as fn() as usize);
         self.compile_stub_chunks(stubs);
-        for index in 0..self.program_state.programs.len() {
+        for index in 0..self.programs.len() {
             self.report_program_plans(index);
         }
     }
@@ -30,12 +30,8 @@ impl Vm {
     #[cfg(feature = "jit")]
     fn first_call_chunk_stubs(&mut self) -> Vec<(std::rc::Rc<ResidualProgram>, ProgramId, u32)> {
         let mut stubs = Vec::new();
-        for index in 0..self.program_state.programs.len() {
-            let Some(residual) = self
-                .program_state
-                .programs
-                .get(ProgramId::from_raw(index as u32))
-            else {
+        for index in 0..self.programs.len() {
+            let Some(residual) = self.programs.get(ProgramId::from_raw(index as u32)) else {
                 continue;
             };
             residual.compile_released();
@@ -75,7 +71,7 @@ impl Vm {
     #[cfg(feature = "jit")]
     fn report_program_plans(&mut self, index: usize) {
         let id = ProgramId::from_raw(index as u32);
-        let Some(residual) = self.program_state.programs.get(id) else {
+        let Some(residual) = self.programs.get(id) else {
             return;
         };
         residual.compile_released();
@@ -107,11 +103,9 @@ impl Vm {
         quench_runtime::vm::engine_types::LaneView,
         Option<&quench_runtime::vm::engine_types::LaneView>,
     )> {
-        let proper_tail_calls = self.core.host.proper_tail_calls();
-        self.program_state.programs.plan_lane_view(
-            id,
-            function,
-            |code, constants, kind, live, sites| {
+        let proper_tail_calls = self.host.proper_tail_calls();
+        self.programs
+            .plan_lane_view(id, function, |code, constants, kind, live, sites| {
                 derive_lane_view(
                     function,
                     code,
@@ -123,10 +117,9 @@ impl Vm {
                     crate::compiled::admission::record_plan(false),
                     false,
                     proper_tail_calls,
-                    self.program_state.programs.tiers(),
+                    self.programs.tiers(),
                 )
-            },
-        )
+            })
     }
 }
 

@@ -26,15 +26,15 @@ pub(crate) use self::dispatch::member;
 pub(crate) use self::response::on_incoming;
 
 use super::outgoing;
-use super::parser::{HeadOutcome, Kind, is_informational};
+use super::parser::{is_informational, HeadOutcome, Kind};
 use super::parsing::{self, Executed};
 use super::{
-    Class, ErrorClass, MAX_SAFE_INTEGER, Slot, captured, class, connection_reset, current, format,
-    function, get_slot, put_slot, throw_coded,
+    captured, class, connection_reset, current, format, function, get_slot, put_slot, throw_coded,
+    Class, ErrorClass, Slot, MAX_SAFE_INTEGER,
 };
 use crate::modules::http_shared_vm::agent::DEFAULT_PORT;
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, get, is_nullish, is_string, is_undefined, put,
+    arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{
     emit, listener_count, next_tick, number, on, once, put_bool, remove_listener, truthy_member,

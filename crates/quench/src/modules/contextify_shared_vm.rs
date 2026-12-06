@@ -8,7 +8,7 @@
 //! A context's bookkeeping is a record kept on its sandbox under a private symbol, so it
 //! lives exactly as long as the sandbox.
 use crate::host::NodeHost;
-use crate::modules::js::{Context, arg, functions, get, is_null, node_state};
+use crate::modules::js::{arg, functions, get, is_null, node_state, Context};
 use quench_runtime::{CompiledScript, DescriptorFields, HostWeakRoot, RootId, RootedError};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -43,10 +43,9 @@ pub(crate) use realm::{
 use realm::{disallow_code_generation, install_console};
 pub(crate) use scripts::create_cached_data;
 use scripts::{
-    Offsets, SOURCE_MAP_URL_DIRECTIVE, SOURCE_URL_DIRECTIVE, compile, context_extensions, decorate,
-    function_result, magic_comment, parameter_names, parsing_global, parsing_record,
-    register_script, registered_script, report_cache, source_hash, wrapped_function,
-    wrapper_prefix,
+    compile, context_extensions, decorate, function_result, magic_comment, parameter_names,
+    parsing_global, parsing_record, register_script, registered_script, report_cache, source_hash,
+    wrapped_function, wrapper_prefix, Offsets, SOURCE_MAP_URL_DIRECTIVE, SOURCE_URL_DIRECTIVE,
 };
 
 /// The private symbols the binding keeps its facts under, built once per VM.

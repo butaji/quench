@@ -1,9 +1,9 @@
 //! The `vm` run conveniences and `createScript`: a `Script` made from the code, then run.
-use super::args::{OPTIONS_INDEX, kind};
+use super::args::{kind, OPTIONS_INDEX};
 use super::context::new_context;
 use super::script::{script_class, script_run_in_context, script_run_in_this_context};
 use crate::modules::contextify_shared_vm as contextify;
-use crate::modules::js::{Context, arg};
+use crate::modules::js::{arg, Context};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 fn new_script(c: &mut Context<'_>, code: RootId, options: RootId) -> Result<RootId, RootedError> {

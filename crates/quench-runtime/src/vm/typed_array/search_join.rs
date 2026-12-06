@@ -104,7 +104,7 @@ impl Vm {
             }
             result.push_str(&self.to_string(p, value)?);
         }
-        Ok(self.core.heap.alloc_string(result.into()))
+        Ok(self.heap.alloc_string(result.into()))
     }
 }
 

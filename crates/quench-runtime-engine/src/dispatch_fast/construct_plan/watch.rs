@@ -12,7 +12,7 @@ pub(crate) fn record_forwarded_resolution(
     function: Value,
     resolution: ForwardedResolution,
 ) {
-    vm.lanes.lane_stack.construct_plans[index].forwarded = Some(resolution);
+    vm.lane_stack.construct_plans[index].forwarded = Some(resolution);
     watch_construct_plan(vm, index, false, &[function, resolution.apply_holder]);
 }
 
@@ -28,10 +28,10 @@ pub(crate) fn watch_construct_plan(vm: &mut Vm, index: usize, renew: bool, objec
     use quench_runtime::code_dependencies::DependentCode;
     use std::rc::Rc;
     if renew {
-        vm.lanes.lane_stack.construct_watches[index] =
+        vm.lane_stack.construct_watches[index] =
             Some(quench_runtime::code_dependencies::new_dependency());
     }
-    let Some(watch) = vm.lanes.lane_stack.construct_watches[index].clone() else {
+    let Some(watch) = vm.lane_stack.construct_watches[index].clone() else {
         return;
     };
     let code: Rc<dyn DependentCode> = watch.clone();

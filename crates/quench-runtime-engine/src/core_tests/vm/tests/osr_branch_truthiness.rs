@@ -63,7 +63,7 @@ fn shared_osr_numeric_mask_branches_preserve_conversion_and_nested_reads() {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
     for name in ["maskedScan", "nestedSelect"] {

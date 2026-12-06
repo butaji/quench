@@ -60,7 +60,7 @@ impl Vm {
         match native {
             Native::IteratorPrototypeConstructorGetter => self.iterator_prototype_getter(p),
             Native::IteratorPrototypeToStringTagGetter => {
-                Ok(self.core.heap.alloc_string(JsString::from_str("Iterator")))
+                Ok(self.heap.alloc_string(JsString::from_str("Iterator")))
             }
             Native::IteratorPrototypeConstructorSetter => {
                 self.iterator_prototype_setter(p, this, "constructor", args)

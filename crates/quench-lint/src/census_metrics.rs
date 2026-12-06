@@ -464,8 +464,8 @@ pub fn untagged_memory_accesses(file: &syn::File) -> usize {
 
 mod calls;
 mod facts;
-pub use facts::{epoch_fields, fact_homes};
 pub use calls::{guest_reentries, mode_reads, stable_epoch_reads, wall_clock_reads};
+pub use facts::{epoch_fields, fact_homes};
 
 #[cfg(test)]
 mod tests;

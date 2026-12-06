@@ -64,7 +64,7 @@ impl Vm {
         function: Value,
         name: &str,
     ) -> Result<(), JsError> {
-        let atom = self.atom_state.runtime_atoms.name;
+        let atom = self.runtime_atoms.name;
         let current = self.own_property(function, atom);
         if current.is_some_and(|value| {
             !self
@@ -82,7 +82,7 @@ impl Vm {
         function: Value,
         name: &str,
     ) -> Result<(), JsError> {
-        let atom = self.atom_state.runtime_atoms.name;
+        let atom = self.runtime_atoms.name;
         let property = PropertyKey::string(atom);
         // An existing `name` is made writable so the store below replaces it. A function
         // without one (a fresh bound function) gets it from the store; recording attributes
@@ -105,7 +105,7 @@ impl Vm {
         // A builtin's name usually spells the key it is installed under, whose interned
         // string the name then shares instead of copying the text for every function.
         let name_atom = self.intern_atom(name);
-        let value = self.core.heap.alloc_string(self.atom_value(name_atom));
+        let value = self.heap.alloc_string(self.atom_value(name_atom));
         self.store_builtin_function_name(function, existing, value)?;
         // A native function's source text derives from this name when requested
         // (`function_source_value`), so creating one records no source string.
@@ -121,7 +121,7 @@ impl Vm {
         existing: bool,
         value: Value,
     ) -> Result<(), JsError> {
-        let atom = self.atom_state.runtime_atoms.name;
+        let atom = self.runtime_atoms.name;
         let property = PropertyKey::string(atom);
         let attributes = PropertyAttributes {
             writable: false,

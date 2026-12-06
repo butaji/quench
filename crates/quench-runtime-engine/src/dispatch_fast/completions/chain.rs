@@ -41,12 +41,11 @@ impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
         // (`LaneStack::pop_activation`), and their windows lie above the outermost's, which its
         // return releases. What they owned goes with them.
         let vm = unsafe { vm(self.cx) };
-        vm.lanes
-            .lane_stack
-            .drop_owned_from(vm.lanes.lane_stack.activation_count() - above);
+        vm.lane_stack
+            .drop_owned_from(vm.lane_stack.activation_count() - above);
         for _ in 0..above {
             // SAFETY: an activation runs, a script one of the chain.
-            unsafe { vm.lanes.lane_stack.discard_top_frame() };
+            unsafe { vm.lane_stack.discard_top_frame() };
         }
         if above != 0 {
             // The outermost runs now: its window is the running one its return pops.

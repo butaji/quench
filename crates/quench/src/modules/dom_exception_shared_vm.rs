@@ -1,9 +1,9 @@
 //! The WebIDL `DOMException` class (`lib/internal/per_context/domexception.js`).
 use super::event_target_shared_vm::{
-    Member, api, attach_slot, install_members, install_tag_and_inspect, invalid_this, require_new,
-    slot, to_dom_string,
+    api, attach_slot, install_members, install_tag_and_inspect, invalid_this, require_new, slot,
+    to_dom_string, Member,
 };
-use crate::modules::js::{Context, arg, get, put};
+use crate::modules::js::{arg, get, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 pub(super) const SLOT: &str = "domExceptionSlot";

@@ -2,7 +2,7 @@
 use super::crypto_hash_input_shared_vm as input;
 use super::host_members::leading;
 use super::keys::HANDLE;
-use crate::modules::js::{Context, arg, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 #[path = "crypto_hash_source_shared_vm/classes.rs"]

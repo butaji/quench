@@ -20,8 +20,7 @@ impl Vm {
         let Some(shape) = self.object_data(target).map(Object::shape) else {
             return;
         };
-        self.shape_state
-            .plain_copy_shapes
+        self.plain_copy_shapes
             .record(shapes.target_shape, shapes.source_shape, shape);
         // The target is no prototype, so its adds changed no layout of the chain the copy
         // walked, which holds under the cell made now (each link marked a prototype first).
@@ -30,7 +29,7 @@ impl Vm {
         {
             let words = self.plain_copy_words_epoch(shapes.source_shape, shape, slots);
             let entry = super::super::super::shape_memo::PlainAssignShape { shape, cell, words };
-            self.shape_state.plain_assign_shapes.record(
+            self.plain_assign_shapes.record(
                 shapes.target_shape,
                 (shapes.source_shape, shapes.target_proto),
                 entry,
@@ -55,8 +54,7 @@ impl Vm {
         {
             let words = self.plain_copy_words_epoch(shape, shape, &slots);
             let entry = super::super::super::shape_memo::PlainAssignShape { shape, cell, words };
-            self.shape_state
-                .plain_assign_shapes
+            self.plain_assign_shapes
                 .record(target_shape, (shape, target_proto), entry);
         }
     }
@@ -90,8 +88,7 @@ impl Vm {
         values: &[Value],
         atoms: impl Iterator<Item = Atom>,
     ) {
-        self.core
-            .heap
+        self.heap
             .initialize_object_properties(target, shape, values);
         self.note_plain_copy_atoms(target, atoms);
     }
@@ -122,6 +119,6 @@ impl Vm {
             && self
                 .heap
                 .slot_encodings_match(source_shape, shape, slots.len()))
-        .then(|| self.core.heap.slot_encoding_epoch())
+        .then(|| self.heap.slot_encoding_epoch())
     }
 }

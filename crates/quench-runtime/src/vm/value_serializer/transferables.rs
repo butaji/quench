@@ -25,9 +25,8 @@ impl Vm {
         let source = self.embedding_value(source)?;
         // The host marker applies to ordinary objects. Built-in serialized
         // types (arrays, buffers, maps) retain their own clone protocol.
-        if self.core.heap.object_record(source).is_some() {
-            self.core
-                .heap
+        if self.heap.object_record(source).is_some() {
+            self.heap
                 .object_mut(source)
                 .expect("ordinary object remains live")
                 .set_structured_serialization(crate::heap::StructuredSerialization::Forbidden);
@@ -38,7 +37,7 @@ impl Vm {
     /// Mark a host object serializable only by transfer (a MessagePort).
     pub(crate) fn embedding_require_transfer(&mut self, source: RootId) -> Result<(), JsError> {
         let source = self.embedding_value(source)?;
-        if let Some(object) = self.core.heap.object_mut(source) {
+        if let Some(object) = self.heap.object_mut(source) {
             object.set_structured_serialization(
                 crate::heap::StructuredSerialization::TransferRequired,
             );
@@ -57,12 +56,12 @@ impl Vm {
     }
 
     pub(crate) fn is_array_buffer(&self, value: Value) -> bool {
-        matches!(self.core.heap.get(value), Some(Cell::ArrayBuffer { .. }))
+        matches!(self.heap.get(value), Some(Cell::ArrayBuffer { .. }))
     }
 
     pub(crate) fn is_unshared_array_buffer(&self, value: Value) -> bool {
         matches!(
-            self.core.heap.get(value),
+            self.heap.get(value),
             Some(Cell::ArrayBuffer { shared: false, .. })
         )
     }
@@ -74,7 +73,7 @@ impl Vm {
         id: u32,
         buffer: Value,
     ) {
-        serializer.roots.push(self.core.heap.root(buffer));
+        serializer.roots.push(self.heap.root(buffer));
         serializer.transfers.insert(buffer, id);
     }
 
@@ -85,7 +84,7 @@ impl Vm {
         id: u32,
         buffer: Value,
     ) {
-        let root = self.core.heap.root(buffer);
+        let root = self.heap.root(buffer);
         deserializer.roots.push(root);
         deserializer.transfers.insert(id, root);
     }
@@ -114,7 +113,7 @@ impl Vm {
             Native::ArrayBuffer
         };
         let prototype = self.intrinsic_builtin_prototype(native);
-        self.core.heap.alloc(Cell::ArrayBuffer {
+        self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(prototype)),
             bytes,
             shared,
@@ -154,9 +153,9 @@ impl Vm {
                 "structuredClone transfer must be an iterable object".into(),
             ));
         }
-        let transfer_root = self.core.heap.root(transfer);
+        let transfer_root = self.heap.root(transfer);
         roots.push(transfer_root);
-        let transfer = self.core.heap.root_value(transfer_root).unwrap();
+        let transfer = self.heap.root_value(transfer_root).unwrap();
         let transfer_roots = self.iterable_to_rooted_list(program, transfer)?;
         roots.extend(transfer_roots.iter().copied());
         Ok(transfer_roots)
@@ -169,11 +168,11 @@ impl Vm {
     ) -> Result<(), JsError> {
         let mut seen = HashSet::new();
         for root in transfers.iter().copied() {
-            let value = self.core.heap.root_value(root).unwrap();
+            let value = self.heap.root_value(root).unwrap();
             if self
                 .object_data(value)
                 .is_some_and(Object::is_structured_transfer_forbidden)
-                || matches!(self.core.heap.get(value), Some(Cell::ArrayBuffer { detached, immutable, bytes, .. })
+                || matches!(self.heap.get(value), Some(Cell::ArrayBuffer { detached, immutable, bytes, .. })
                     if *detached || *immutable || bytes.is_wasm_view())
             {
                 return Err(
@@ -181,7 +180,7 @@ impl Vm {
                 );
             }
             let valid = matches!(
-                self.core.heap.get(value),
+                self.heap.get(value),
                 Some(Cell::ArrayBuffer { bytes, shared: false, detached: false, immutable: false, .. }) if !bytes.is_wasm_view()
             );
             if !valid {

@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::io::Write;
 
-use crate::modules::js::{Context, get, is_undefined, node_state};
+use crate::modules::js::{get, is_undefined, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The name a warning takes without a `type`.

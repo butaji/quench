@@ -21,13 +21,13 @@ pub(crate) fn private_brand_in_lane(
 #[inline(always)]
 pub(crate) fn private_site_in_lane(cx: *mut LaneContext) -> Option<(Value, u32, bool)> {
     let vm = unsafe { vm(cx) };
-    Some(match vm.lanes.lane_stack.top_frame() {
+    Some(match vm.lane_stack.top_frame() {
         None => {
             // The running frame is the top one, whose home `Vm::private_name_home` finds.
-            let frame = vm.call_stack.frames.len().checked_sub(1)?;
+            let frame = vm.frames.len().checked_sub(1)?;
             (
                 vm.captured_parent_environment(vm.frame_caller(frame)),
-                vm.call_stack.frames[frame].function,
+                vm.frames[frame].function,
                 true,
             )
         }
@@ -57,12 +57,8 @@ pub(crate) fn hint_private_field(
     shape: u32,
     slot: usize,
 ) {
-    if vm.shape_proofs.private_classes.unique_name(atom)
-        && vm
-            .shape_proofs
-            .private_site_homes
-            .unique_field_slot(ip.addr(), shape)
-            == Some(slot)
+    if vm.private_classes.unique_name(atom)
+        && vm.private_site_homes.unique_field_slot(ip.addr(), shape) == Some(slot)
         && let Ok(slot) = u16::try_from(slot)
         && slot != NO_CALL_LINK
     {

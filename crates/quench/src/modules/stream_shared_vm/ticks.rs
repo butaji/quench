@@ -3,7 +3,7 @@
 
 use quench_runtime::{RootId, RootedError};
 
-use crate::host::shared_vm::{MarkedOperation, marked_operation as mark};
+use crate::host::shared_vm::{marked_operation as mark, MarkedOperation};
 use crate::modules::js::Context;
 
 /// Operations a stream schedules with `process.nextTick`, each a host function made once.

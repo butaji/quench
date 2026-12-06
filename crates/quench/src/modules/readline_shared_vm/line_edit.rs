@@ -6,7 +6,7 @@ use super::interface_methods::cursor_position;
 use super::slot::Slot;
 use super::{call_slot, member_units, now, number_of, put_units, text, units_of};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, get, get_slot, is_undefined, put, put_slot,
+    arg, call_method, get, get_slot, is_undefined, put, put_slot, Context, Outcome,
 };
 use crate::modules::readline_rules;
 use crate::modules::stream_shared_vm::{number, put_number, truthy_member};

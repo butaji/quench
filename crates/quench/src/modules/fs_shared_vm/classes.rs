@@ -1,7 +1,7 @@
 //! The constructors `fs` defines (`Stats`, `Dirent`, `Dir`, `FileHandle`, ...) and the
 //! intrinsics their instances use, built once per VM.
 
-use crate::modules::js::{Context, Outcome, get, node_state, put};
+use crate::modules::js::{get, node_state, put, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 

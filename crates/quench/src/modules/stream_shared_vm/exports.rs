@@ -4,9 +4,9 @@
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{Context, Outcome, call_method, get};
+use crate::modules::js::{call_method, get, Context, Outcome};
 
-use super::{Key, define_methods, utils};
+use super::{define_methods, utils, Key};
 
 /// Fills the `stream` export object, in Node's order of definition.
 pub(super) fn exports(

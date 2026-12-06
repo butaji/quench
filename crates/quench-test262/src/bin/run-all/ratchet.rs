@@ -9,13 +9,13 @@ use std::{
 };
 
 use quench_test262::ratchet::{
-    DEFAULT_RATCHET, PassSet, RATCHET_ENGINE, RATCHET_SCHEMA_VERSION,
-    relative_test_path as report_path,
+    relative_test_path as report_path, PassSet, DEFAULT_RATCHET, RATCHET_ENGINE,
+    RATCHET_SCHEMA_VERSION,
 };
-use quench_test262::{StageReport, worker_jobs};
+use quench_test262::{worker_jobs, StageReport};
 
-use super::RatchetResult;
 use super::report::{source_provenance, write_json};
+use super::RatchetResult;
 
 // Explicit planning assumption: no case processes or observed outcomes are created.
 pub(super) fn freeze_expected_pass_set(root: &Path, files: &[PathBuf]) -> Result<(), String> {

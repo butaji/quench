@@ -2,9 +2,9 @@
 //! arguments, as each parameter of the callee holds them, and its value, as its return holds it.
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
-use super::lower::{EDGES, Edge};
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
+use super::lower::{Edge, EDGES};
 use quench_layers::engine::closed_code::{self as code, ir};
+use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::RegisterWindow;
 
 /// The values a call passes: the registers of its window, or the arguments its function was called with (a forwarding

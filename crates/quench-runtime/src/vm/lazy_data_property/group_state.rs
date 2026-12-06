@@ -5,8 +5,7 @@ use super::*;
 impl Vm {
     pub(super) fn lazy_group_state(&self, group: Value) -> GroupState {
         GroupState::of(
-            self.core
-                .heap
+            self.heap
                 .environment_slot(group, GroupSlot::State as usize)
                 .unwrap_or(Value::UNDEFINED),
         )

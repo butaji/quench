@@ -14,9 +14,9 @@ use crate::vm::NATIVE_FIELD_CACHE_LAYOUT as ENTRY;
 
 #[path = "entry/store.rs"]
 mod store;
-pub(crate) use store::site_store;
 #[cfg(stencil_build)]
 pub(crate) use store::entry_backing;
+pub(crate) use store::site_store;
 
 // The entry's words are complemented by an all-ones word (a difference from it) for the shapes
 // and by zero for the slot: the guards below read them without a xor.

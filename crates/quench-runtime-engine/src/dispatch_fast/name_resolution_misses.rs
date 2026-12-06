@@ -96,7 +96,7 @@ script_handler! {
         let function = running_function_in_lane(cx);
         let global = !vm.atom_class(i.imm()).contains(AtomClass::INTERNAL)
             && code.function_get(function as usize).is_some_and(|function| function.names_resolve_statically(code))
-            && vm.program_state.programs.names_are_global(unsafe { (*cx).program });
+            && vm.programs.names_are_global(unsafe { (*cx).program });
         if global {
             sibling!(store_global_name_miss, r, ip, Carried::script_in(cx, view))
         }
@@ -118,7 +118,7 @@ script_handler! {
     #[inline(never)]
     pub(super) fn store_global_name_miss<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
-        let (atom, globals) = (i.imm(), vm.core.realm.globals);
+        let (atom, globals) = (i.imm(), vm.realm.globals);
         // A lexical declaration of the name is never withdrawn, so its stores always take the
         // general path.
         if !vm.global_name_hintable(atom) {
@@ -152,7 +152,7 @@ script_handler! {
         let atom = i.imm();
         // A read the general path found past a scope that could declare the name holds only
         // until some scope does (`Vm::note_dynamic_scope_name`).
-        if SCOPED && vm.lanes.scope_names.declared(atom) {
+        if SCOPED && vm.scope_names.declared(atom) {
             requicken(ip, exit_lane);
             return exit(ip);
         }
@@ -161,7 +161,7 @@ script_handler! {
                 if let Some(hint) = hint {
                     set_field_hint(ip, hint);
                 } else if !SCOPED
-                    && let Some(index) = vm.core.realm.global_lexical_bindings.get_index_of(&atom)
+                    && let Some(index) = vm.realm.global_lexical_bindings.get_index_of(&atom)
                     && let Ok(index) = u16::try_from(index)
                     && index != NO_CALL_LINK
                 {
@@ -198,7 +198,7 @@ script_handler! {
     pub(super) fn global_name_read_miss<KIND: u8>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
         let atom = i.imm();
-        let globals = vm.core.realm.globals;
+        let globals = vm.realm.globals;
         if let Some(getter) = vm.cached_field_getter(globals, atom, vm.field_cache_index(i.c)) {
             if !unsafe { (*cx).script_calls } {
                 return exit(ip);

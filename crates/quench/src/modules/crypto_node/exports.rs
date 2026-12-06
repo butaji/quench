@@ -1,7 +1,7 @@
 //! The `crypto` module object: its functions, classes and properties, built on first use.
-use super::{Class, Intrinsics, cipher, dh, keys, sign, state, web, x509};
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, Outcome, call_method, get, put};
+use super::{cipher, dh, keys, sign, state, web, x509, Class, Intrinsics};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{call_method, get, put, Context, Outcome};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The `stream` module's class `name` (`Transform`, `Writable`).

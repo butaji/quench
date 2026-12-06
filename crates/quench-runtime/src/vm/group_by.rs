@@ -39,8 +39,8 @@ impl Vm {
             return Err(self.type_error(p, "groupBy callback is not callable".into()));
         }
         let mut roots = GroupByRoots {
-            source: self.core.heap.root(source),
-            callback: self.core.heap.root(callback),
+            source: self.heap.root(source),
+            callback: self.heap.root(callback),
             iterator: None,
             next: None,
             result: None,
@@ -57,19 +57,19 @@ impl Vm {
         kind: GroupByKind,
         roots: &mut GroupByRoots,
     ) -> Result<Value, JsError> {
-        let value = self.core.heap.root_value(roots.source).unwrap();
+        let value = self.heap.root_value(roots.source).unwrap();
         let iterator = self.get_iterator(p, value)?;
-        let iterator = self.core.heap.root(iterator);
+        let iterator = self.heap.root(iterator);
         roots.iterator = Some(iterator);
-        let next_atom = self.atom_state.runtime_atoms.next;
-        let receiver = self.core.heap.root_value(iterator).unwrap();
+        let next_atom = self.runtime_atoms.next;
+        let receiver = self.heap.root_value(iterator).unwrap();
         let next = self.get_property(p, receiver, next_atom)?;
-        let next = self.core.heap.root(next);
+        let next = self.heap.root(next);
         roots.next = Some(next);
         let result = self.group_result_object(kind);
-        let result = self.core.heap.root(result);
+        let result = self.heap.root(result);
         roots.result = Some(result);
-        let callee = self.core.heap.root_value(roots.callback).unwrap();
+        let callee = self.heap.root_value(roots.callback).unwrap();
         let cursor = GroupCursor {
             iterator,
             next,
@@ -83,16 +83,15 @@ impl Vm {
     /// The fresh result of a `groupBy`: a null-prototype object, or a Map of the realm's Map prototype.
     fn group_result_object(&mut self, kind: GroupByKind) -> Value {
         match kind {
-            GroupByKind::Object => self.core.heap.alloc_object(Self::empty_object(Value::NULL)),
-            GroupByKind::Map => self.core.heap.alloc_map(
+            GroupByKind::Object => self.heap.alloc_object(Self::empty_object(Value::NULL)),
+            GroupByKind::Map => self.heap.alloc_map(
                 Self::empty_object(
-                    self.core
-                        .realm
+                    self.realm
                         .intrinsics
                         .builtin_prototypes
-                        .get(&(self.core.realm.globals, Native::Map))
+                        .get(&(self.realm.globals, Native::Map))
                         .copied()
-                        .unwrap_or(self.prototypes.map_proto),
+                        .unwrap_or(self.map_proto),
                 ),
                 Default::default(),
             ),
@@ -117,9 +116,9 @@ impl Vm {
             }
             let Some(value) = self.rooted_iterator_step_value(p, cursor.iterator, cursor.next)?
             else {
-                return Ok(self.core.heap.root_value(cursor.result).unwrap());
+                return Ok(self.heap.root_value(cursor.result).unwrap());
             };
-            let value = self.core.heap.root(value);
+            let value = self.heap.root(value);
             self.group_element(p, cursor, kind, prepared, index, value)?;
             index += 1;
         }
@@ -138,23 +137,23 @@ impl Vm {
     ) -> Result<(), JsError> {
         let mut key_root = None;
         let entry = (|| {
-            let element = self.core.heap.root_value(value).unwrap();
+            let element = self.heap.root_value(value).unwrap();
             let key = self.call_prepared(p, prepared, &[element, Value::number(index as f64)])?;
-            let root = self.core.heap.root(key);
+            let root = self.heap.root(key);
             key_root = Some(root);
             let key = match kind {
                 GroupByKind::Object => self.to_property_key(p, key)?,
                 GroupByKind::Map => canonicalize_keyed_collection_key(key),
             };
-            self.core.heap.update_root(root, key);
-            let output = self.core.heap.root_value(cursor.result).unwrap();
-            let key = self.core.heap.root_value(root).unwrap();
-            let element = self.core.heap.root_value(value).unwrap();
+            self.heap.update_root(root, key);
+            let output = self.heap.root_value(cursor.result).unwrap();
+            let key = self.heap.root_value(root).unwrap();
+            let element = self.heap.root_value(value).unwrap();
             self.add_value_to_group(p, kind, output, key, element)
         })();
         let entry = entry.map_err(|error| self.close_group_iteration(p, cursor.iterator, error));
         for root in [Some(value), key_root].into_iter().flatten() {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         entry
     }
@@ -166,7 +165,7 @@ impl Vm {
         iterator: RootId,
         error: JsError,
     ) -> JsError {
-        let receiver = self.core.heap.root_value(iterator).unwrap();
+        let receiver = self.heap.root_value(iterator).unwrap();
         self.iterator_abrupt(p, receiver, error)
     }
 
@@ -181,7 +180,7 @@ impl Vm {
         .into_iter()
         .flatten()
         {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
     }
 
@@ -195,7 +194,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         // An Object result's string key, interned once for both the lookup and the new group.
         let key_atom = match kind {
-            GroupByKind::Object if !self.core.heap.is_symbol(key) => Some(
+            GroupByKind::Object if !self.heap.is_symbol(key) => Some(
                 self.string_key_atom(key)
                     .expect("ToPropertyKey returns a string or symbol"),
             ),
@@ -230,7 +229,7 @@ impl Vm {
                 None => self.symbol_property(result, key),
             },
             GroupByKind::Map => self.map_entry_index(result, key).map(|index| {
-                let Some(entries) = self.core.heap.map_entries(result) else {
+                let Some(entries) = self.heap.map_entries(result) else {
                     unreachable!("groupBy owns a Map result")
                 };
                 entries.value_at(index)
@@ -248,8 +247,8 @@ impl Vm {
         key_atom: Option<Atom>,
         value: Value,
     ) -> Result<(), JsError> {
-        let group = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_prototype_for_realm(self.core.realm.globals)),
+        let group = self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
             vec![value],
         ));
         match kind {
@@ -263,7 +262,7 @@ impl Vm {
             },
             GroupByKind::Map => {
                 let key_hash = self.same_value_zero_hash(key);
-                let Some(entries) = self.core.heap.map_entries_mut(result) else {
+                let Some(entries) = self.heap.map_entries_mut(result) else {
                     unreachable!("groupBy owns a Map result")
                 };
                 entries.push((key, group), key_hash);

@@ -3,11 +3,11 @@
 
 use quench_runtime::{RootId, RootedError};
 
-use crate::modules::js::{Context, Outcome, get, node_state};
+use crate::modules::js::{get, node_state, Context, Outcome};
 
 use super::symbols::retain_slots;
 use super::ticks::retain_ticks;
-use super::{Class, Intrinsics, duplex, exports, legacy, readable, state, writable};
+use super::{duplex, exports, legacy, readable, state, writable, Class, Intrinsics};
 
 /// Builds the `stream` module and returns its export object.
 pub(super) fn build(c: &mut Context<'_>) -> Outcome {

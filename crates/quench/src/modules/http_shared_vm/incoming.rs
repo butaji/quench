@@ -6,12 +6,12 @@
 mod fields;
 
 pub(crate) use self::fields::add_header_lines;
-use self::fields::{Fold, add_header_line, add_header_line_distinct, folded, set_folded};
+use self::fields::{add_header_line, add_header_line_distinct, folded, set_folded, Fold};
 
-use super::{Slot, captured, current, function, get_slot, put_slot};
+use super::{captured, current, function, get_slot, put_slot, Slot};
 use crate::modules::host_members::leading;
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, get, is_nullish, is_string, is_undefined, put,
+    arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{
     emit, listener_count, next_tick, number, put_bool, truthy_member,

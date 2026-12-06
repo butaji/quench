@@ -21,7 +21,6 @@ thread_local! {
 
 /// An object's atom table is the data symbol after its narrow table.
 
-
 #[derive(Clone, Copy)]
 pub(crate) struct NullishComparison {
     pub(super) source: Register,
@@ -43,8 +42,19 @@ pub(crate) fn nullish_comparison(
             || ty == typed_ir::Type::language(quench_runtime::ValueType::Undefined)
     };
     let (left, right) = (instruction.operand_b(), instruction.operand_c());
-    let source = if nullish(left) { right.register_index() } else { None }
-        .or_else(|| if nullish(right) { left.register_index() } else { None })?;
-    let negated = quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field())?.1;
+    let source = if nullish(left) {
+        right.register_index()
+    } else {
+        None
+    }
+    .or_else(|| {
+        if nullish(right) {
+            left.register_index()
+        } else {
+            None
+        }
+    })?;
+    let negated =
+        quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field())?.1;
     Some(NullishComparison { source, negated })
 }

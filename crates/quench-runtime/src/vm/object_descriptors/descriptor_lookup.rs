@@ -35,7 +35,7 @@ impl Vm {
         &mut self,
         descriptor: Value,
     ) -> PropertyDescriptorRecord {
-        let atoms = &self.atom_state.runtime_atoms;
+        let atoms = &self.runtime_atoms;
         let fields = [
             atoms.value,
             atoms.writable,
@@ -66,7 +66,7 @@ impl Vm {
         target: Value,
         key: Value,
     ) -> Result<Option<PropertyDescriptorRecord>, JsError> {
-        if matches!(self.core.heap.get(target), Some(Cell::Proxy { .. })) {
+        if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) {
             let descriptor = self.object_get_own_property_descriptor(p, &[target, key])?;
             return Ok((!descriptor.is_undefined()).then(|| self.own_descriptor_record(descriptor)));
         }

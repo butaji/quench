@@ -5,7 +5,10 @@
 //! with that support object alone (`strict::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
 mod bodies;
-mod unroll;
+#[path = "residual/builtins.rs"]
+mod builtins;
+#[path = "residual/call_emit.rs"]
+mod call_emit;
 mod capture_slots;
 mod collects;
 mod declines;
@@ -14,8 +17,6 @@ mod emit;
 mod field_cache;
 #[path = "residual/heap.rs"]
 mod heap;
-#[path = "residual/call_emit.rs"]
-mod call_emit;
 #[path = "residual/heap_emit.rs"]
 mod heap_emit;
 #[path = "residual/host.rs"]
@@ -25,9 +26,9 @@ mod inline;
 mod kinds;
 #[path = "residual/loop_access.rs"]
 mod loop_access;
+mod loop_copy;
 #[path = "residual/loop_forms.rs"]
 mod loop_forms;
-mod loop_copy;
 mod loop_guard;
 mod loop_step;
 mod loop_version;
@@ -37,22 +38,21 @@ mod lower;
 mod memory;
 mod object_emit;
 mod offset_key;
-#[path = "residual/builtins.rs"]
-mod builtins;
 #[path = "residual/ops.rs"]
 mod ops;
 /// Access-path identity of field reads: the holder a bound keeps across reads of one path.
 mod paths;
-mod reals;
-mod regions;
-mod reuse;
 #[path = "residual/print.rs"]
 mod print;
+mod reals;
+mod regions;
 mod register_emit;
+mod reuse;
 mod stdin_lines;
 mod trails;
 mod union;
 mod union_emit;
+mod unroll;
 
 use serde_json::{json, Value};
 use std::path::Path;
@@ -140,8 +140,8 @@ fn unbound(names: &[&str]) -> Vec<String> {
 fn specialized(entry: &Path) -> Result<quench_runtime::ResidualProgram, String> {
     let source =
         std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
-    let module = crate::host::shared_vm::commonjs::source_kind(entry)?
-        == quench_runtime::SourceKind::Module;
+    let module =
+        crate::host::shared_vm::commonjs::source_kind(entry)? == quench_runtime::SourceKind::Module;
     specialized_source(&source, &entry.display().to_string(), module)
 }
 

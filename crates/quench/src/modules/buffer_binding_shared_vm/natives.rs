@@ -1,7 +1,7 @@
 //! The native table of `internalBinding('buffer')`: each binding key with its private
 //! operation and how node_buffer.cc registers it, and the binding object built from them.
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::js::define;
 
 /// How node_buffer.cc's `Initialize` registers a native, which decides its `name`.

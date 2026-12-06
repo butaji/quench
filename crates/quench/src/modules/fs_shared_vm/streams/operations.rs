@@ -2,10 +2,10 @@
 //! immediate queue, and closing or destroying a stream once its operation finishes.
 
 use super::options::custom_operation;
-use super::{Slot, slot};
+use super::{slot, Slot};
 use crate::modules::fs_shared_vm::{api, ops};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, get_slot, put,
+    arg, call_method, captures, closure, get, get_slot, put, Context, Outcome,
 };
 use crate::modules::shared_event_loop::{SharedCallback, SharedImmediateOwner};
 use crate::modules::stream_shared_vm::{attempt, truthy_member};

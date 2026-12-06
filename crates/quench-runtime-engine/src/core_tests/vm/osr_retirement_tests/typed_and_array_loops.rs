@@ -29,7 +29,7 @@ fn shared_osr_sum_that_overflows_int32_each_iteration_widens_and_stays_native() 
         let mut vm = test_vm();
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
-        let (globals, atom) = (vm.core.realm.globals, vm.intern_atom("result"));
+        let (globals, atom) = (vm.realm.globals, vm.intern_atom("result"));
         (vm.own_property(globals, atom).expect("result"), vm)
     };
     let (interpreted, _) = run(quench_runtime::ExecutionMode::Interpreted);

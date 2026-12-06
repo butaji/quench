@@ -1,6 +1,6 @@
 //! `process.permission`, Node's Permission Model API: present only under `--permission`
 //! or `--permission-audit`, answering from the grants of Node's normalized startup options.
-use crate::modules::js::{Context, arg, get, node_state};
+use crate::modules::js::{arg, get, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 use std::cell::RefCell;
 

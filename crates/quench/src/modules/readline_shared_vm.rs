@@ -61,8 +61,8 @@ pub(crate) use readline_class::{
 };
 pub(crate) use tty_write::tty_write;
 
-use crate::modules::js::{Context, Outcome, arg, get, get_slot, node_state, put};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::js::{arg, get, get_slot, node_state, put, Context, Outcome};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 const MODULE_CACHE: &str = "\0builtin:readline";

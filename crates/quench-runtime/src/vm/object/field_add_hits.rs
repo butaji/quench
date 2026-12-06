@@ -16,7 +16,7 @@ impl Vm {
         site: u16,
     ) -> bool {
         debug_assert!(self.specialized_operations_enabled(p) && self.field_add_atom_eligible(atom));
-        let Some(data) = self.core.heap.object_record(object) else {
+        let Some(data) = self.heap.object_record(object) else {
             return false;
         };
         if !data.admits_cached_add() {
@@ -45,7 +45,7 @@ impl Vm {
         let Some(record_id) = object.direct_object_index() else {
             return false;
         };
-        let receiver = self.core.heap.object_record_by_id(record_id);
+        let receiver = self.heap.object_record_by_id(record_id);
         let Some(transition) = self.proved_add_transition(site, atom, receiver) else {
             return false;
         };
@@ -61,7 +61,7 @@ impl Vm {
             );
         }
         self.add_by_transition(object, record_id, transition, value);
-        self.core.profile.field_cache_hit(0, 0);
+        self.profile.field_cache_hit(0, 0);
         true
     }
 
@@ -107,7 +107,7 @@ impl Vm {
         value: Value,
     ) {
         // SAFETY: `record_id` names the live record of `object`; the row proves the rest.
-        if unsafe { concrete_add_property(&mut self.core.heap, record_id, transition, value) } {
+        if unsafe { concrete_add_property(&mut self.heap, record_id, transition, value) } {
             return;
         }
         self.add_by_transition_fallback(object, record_id, transition, value);
@@ -126,13 +126,12 @@ impl Vm {
     ) {
         // Where slot observation closed the gate but the after-shape's slot already holds the value's
         // type, the observation sees nothing: the same row, gated by the barrier's log alone.
-        if self.core.heap.add_observation_holds(transition.after, usize::from(transition.slot), value)
+        if self.heap.add_observation_holds(transition.after, usize::from(transition.slot), value)
             // SAFETY: as above.
-            && unsafe { concrete_add_property_held(&mut self.core.heap, record_id, transition, value) }
+            && unsafe { concrete_add_property_held(&mut self.heap, record_id, transition, value) }
         {
             // The departure from the before-shape, which code holding that shape stable reads (`Object::set_shape`).
-            self.core
-                .heap
+            self.heap
                 .note_shape_departure(transition.before, transition.after);
             return;
         }
@@ -167,8 +166,7 @@ impl Vm {
             return;
         }
         let want = self.predicted_run_capacity(shape, slot + 1);
-        self.core
-            .heap
+        self.heap
             .record_property_add_moving(object, slot, value, shape, want);
     }
 
@@ -189,7 +187,7 @@ impl Vm {
         let Some(record_id) = object.direct_object_index() else {
             return false;
         };
-        let receiver = self.core.heap.object_record_by_id(record_id);
+        let receiver = self.heap.object_record_by_id(record_id);
         if !Self::receiver_admits_cached_add(receiver) {
             return false;
         }
@@ -202,10 +200,9 @@ impl Vm {
             && overwrite.receiver == shape
             && !self.method_caches_may_name(atom)
         {
-            self.core
-                .heap
+            self.heap
                 .property_set(object, usize::from(overwrite.slot), value);
-            self.core.profile.field_cache_hit(0, 0);
+            self.profile.field_cache_hit(0, 0);
             return true;
         }
         self.proved_add_hit(object, record_id, atom, value, site, (shape, layout))
@@ -250,7 +247,7 @@ impl Vm {
             );
         }
         self.add_by_transition(object, record_id, transition, value);
-        self.core.profile.field_cache_hit(0, 0);
+        self.profile.field_cache_hit(0, 0);
         true
     }
 
@@ -281,11 +278,11 @@ impl Vm {
         link: Option<ProtoLink>,
         layout: u32,
     ) {
-        let set = self.field_state.field_add_indices.get(site);
+        let set = self.field_add_indices.get(site);
         if set == NO_FIELD_ADD_SET {
             return;
         }
-        let set = &mut self.field_state.field_add_sets[set as usize];
+        let set = &mut self.field_add_sets[set as usize];
         let Some(index) = set
             .matching(shape, atom)
             .find(|&index| link.is_none_or(|link| set.entry(index).proof_holds(link)))
@@ -303,14 +300,11 @@ impl Vm {
     /// is proved now (`FieldAddCache::proof_holds`), whose link the code then tests per receiver and
     /// whose proof it holds as a Stable fact. `None` where the site recorded none.
     pub fn native_field_add(&self, site: u16, atom: Atom, chained: bool) -> Option<AddSite> {
-        let set = self
-            .field_state
-            .field_add_indices
-            .get(self.field_cache_index(site));
+        let set = self.field_add_indices.get(self.field_cache_index(site));
         if set == NO_FIELD_ADD_SET {
             return None;
         }
-        self.field_state.field_add_sets[set as usize]
+        self.field_add_sets[set as usize]
             .entries()
             .filter(|cache| cache.atom == atom)
             .find_map(|cache| {
@@ -326,9 +320,6 @@ impl Vm {
 
     /// Whether the site has recorded a cached property add (`try_cached_field_add`).
     pub fn field_site_adds(&self, site: u16) -> bool {
-        self.field_state
-            .field_add_indices
-            .get(self.field_cache_index(site))
-            != NO_FIELD_ADD_SET
+        self.field_add_indices.get(self.field_cache_index(site)) != NO_FIELD_ADD_SET
     }
 }

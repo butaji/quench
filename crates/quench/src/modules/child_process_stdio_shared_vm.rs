@@ -1,7 +1,7 @@
 //! One normalized stdio specification for OS descriptors and guest projections.
 use crate::{
     modules::js::{is_nullish, node_state},
-    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
+    modules::node_errors_shared_vm::{throw_plain_coded, Plain},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Stdio;
@@ -372,4 +372,4 @@ fn invalid(
 #[path = "child_process_stdio_shared_vm/descriptors.rs"]
 mod descriptors;
 
-pub(crate) use descriptors::{Configured, configure};
+pub(crate) use descriptors::{configure, Configured};

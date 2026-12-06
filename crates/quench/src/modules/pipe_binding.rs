@@ -6,7 +6,7 @@ use super::{
     native_async_wrap::{Resource, View},
 };
 use crate::host::NodeHost;
-use crate::modules::js::{Context, define, functions, get, node_state};
+use crate::modules::js::{define, functions, get, node_state, Context};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::{collections::HashMap, os::unix::net::UnixListener, path::PathBuf};
 
@@ -218,7 +218,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         let Self {
             identities,
             entries,

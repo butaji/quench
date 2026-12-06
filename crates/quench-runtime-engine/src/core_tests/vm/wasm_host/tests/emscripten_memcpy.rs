@@ -106,11 +106,11 @@ fn memcpy_view_slot(vm: &Vm, helper: Value, signature: &WasmSignature) -> (Value
         kind: FunctionKind::User(program_id, function_id),
         env,
         ..
-    } = vm.core.heap.function(helper).unwrap()
+    } = vm.heap.function(helper).unwrap()
     else {
         panic!("helper should be a user function")
     };
-    let helper_program = vm.program_state.programs.get(*program_id).unwrap();
+    let helper_program = vm.programs.get(*program_id).unwrap();
     let helper_metadata = &helper_program.function(*function_id as usize);
     let helper_source = helper_metadata.source_span.map(|span| {
         &helper_program.source.as_ref().unwrap().text[span.start as usize..span.end as usize]
@@ -221,8 +221,7 @@ fn compiled_emscripten_memcpy_import_reads_current_view_and_honors_method_replac
         (11..24).collect::<Vec<u8>>()
     );
 
-    *vm.core
-        .heap
+    *vm.heap
         .environment_slot_mut(view_environment, view_slot)
         .expect("captured HEAPU8 slot") = replacement;
     vm.invoke_wasm(&instance, 1, &[]).unwrap();
@@ -239,7 +238,7 @@ fn compiled_emscripten_memcpy_import_reads_current_view_and_honors_method_replac
     );
     assert_with_shadow_keeps_lexical_view(&mut vm, &module, signature);
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.call_stack.active_call_roots.is_empty());
+    assert!(vm.active_call_roots.is_empty());
 }
 
 /// The memory-copy helper is recognized by its shape, not its spelling: any names for the

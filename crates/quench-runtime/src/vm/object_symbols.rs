@@ -29,15 +29,14 @@ enum PlainCopyWrite {
 
 impl Vm {
     pub(super) fn is_host_private_symbol(&self, key: Value) -> bool {
-        matches!(self.core.heap.symbol_data(key), Some(data)
+        matches!(self.heap.symbol_data(key), Some(data)
             if data.kind == crate::heap::SymbolKind::HostPrivate)
     }
 
     /// A new array of `elements`, in a young run where one is free (`Heap::alloc_literal_array_from_parts`).
     pub(super) fn array_of(&mut self, elements: &[Value]) -> Value {
-        self.core
-            .heap
-            .alloc_literal_array_from_parts(self.prototypes.array_proto, &[elements])
+        self.heap
+            .alloc_literal_array_from_parts(self.array_proto, &[elements])
     }
 
     fn is_internal_property_name(&self, atom: Atom) -> bool {
@@ -54,7 +53,7 @@ impl Vm {
         self.ordered_shape(data)
             .into_iter()
             .filter(|(atom, slot)| {
-                self.core.heap.property_get(data, *slot).is_some()
+                self.heap.property_get(data, *slot).is_some()
                     && !self.is_internal_property_name(*atom)
             })
             .collect()
@@ -75,7 +74,7 @@ impl Vm {
         self.ordered_shape(data)
             .into_iter()
             .filter(|(atom, slot)| {
-                self.core.heap.property_get(data, *slot).is_some()
+                self.heap.property_get(data, *slot).is_some()
                     && self.is_internal_property_name(*atom)
             })
             .map(|(atom, _)| atom)
@@ -102,11 +101,10 @@ impl Vm {
     ) -> Vec<Value> {
         let mut values = if include_indices {
             self.indexed_name_keys(object).unwrap_or_default()
-        } else if self.core.heap.array(object).is_some() && self.own_array_length(object).is_some()
-        {
+        } else if self.heap.array(object).is_some() && self.own_array_length(object).is_some() {
             // Array length is a virtual own string key, not an array index.
             // Keep it before named properties without expanding element keys.
-            vec![self.core.heap.alloc_string("length".into())]
+            vec![self.heap.alloc_string("length".into())]
         } else {
             Vec::new()
         };
@@ -141,9 +139,9 @@ impl Vm {
         if handler.is_null() {
             return Err(self.type_error(p, "cannot access a revoked proxy".into()));
         }
-        let proxy = self.core.heap.root(proxy);
-        let target = self.core.heap.root(target);
-        let handler = self.core.heap.root(handler);
+        let proxy = self.heap.root(proxy);
+        let target = self.heap.root(target);
+        let handler = self.heap.root(handler);
         let mut keys = Vec::new();
         let mut target_keys = Vec::new();
         let outcome = self.proxy_own_keys_outcome(p, handler, target, &mut keys, &mut target_keys);
@@ -152,7 +150,7 @@ impl Vm {
             .chain(target_keys)
             .chain([proxy, target, handler])
         {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         outcome
     }
@@ -169,23 +167,19 @@ impl Vm {
         target_keys: &mut Vec<crate::heap::RootId>,
     ) -> Result<Vec<Value>, JsError> {
         let trap_atom = self.trap_atom(ProxyTrap::OwnKeys);
-        let trap = self.get_property(p, self.core.heap.root_value(handler).unwrap(), trap_atom)?;
+        let trap = self.get_property(p, self.heap.root_value(handler).unwrap(), trap_atom)?;
         if trap.is_undefined() || trap.is_null() {
-            return self.object_own_key_values(p, self.core.heap.root_value(target).unwrap());
+            return self.object_own_key_values(p, self.heap.root_value(target).unwrap());
         }
         if !self.is_function(trap) {
             return Err(self.type_error(p, "proxy ownKeys trap is not callable".into()));
         }
         *keys = self.call_proxy_own_keys_trap(p, trap, handler, target)?;
         self.check_proxy_own_keys_duplicates(p, keys)?;
-        let extensible =
-            self.object_is_extensible(p, &[self.core.heap.root_value(target).unwrap()])?;
+        let extensible = self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         let extensible = self.truthy(extensible);
-        let own = self.object_own_key_values(p, self.core.heap.root_value(target).unwrap())?;
-        *target_keys = own
-            .into_iter()
-            .map(|key| self.core.heap.root(key))
-            .collect();
+        let own = self.object_own_key_values(p, self.heap.root_value(target).unwrap())?;
+        *target_keys = own.into_iter().map(|key| self.heap.root(key)).collect();
         let required = self.proxy_required_own_keys(p, target, extensible, target_keys)?;
         self.check_proxy_required_keys(p, keys, &required)?;
         if !extensible && keys.len() != target_keys.len() {
@@ -196,7 +190,7 @@ impl Vm {
         }
         Ok(keys
             .iter()
-            .map(|key| self.core.heap.root_value(*key).unwrap())
+            .map(|key| self.heap.root_value(*key).unwrap())
             .filter(|key| !self.is_host_private_symbol(*key))
             .collect())
     }
@@ -213,13 +207,13 @@ impl Vm {
         let result = self.call_value(
             p,
             trap,
-            self.core.heap.root_value(handler).unwrap(),
-            &[self.core.heap.root_value(target).unwrap()],
+            self.heap.root_value(handler).unwrap(),
+            &[self.heap.root_value(target).unwrap()],
         )?;
         Ok(self
             .create_list_from_array_like(p, result, ArrayLikeElementKind::PropertyKey)?
             .into_iter()
-            .map(|key| self.core.heap.root(key))
+            .map(|key| self.heap.root(key))
             .collect())
     }
 
@@ -232,8 +226,8 @@ impl Vm {
         for (index, key) in keys.iter().enumerate() {
             if keys[..index].iter().any(|previous| {
                 self.same_property_key(
-                    self.core.heap.root_value(*previous).unwrap(),
-                    self.core.heap.root_value(*key).unwrap(),
+                    self.heap.root_value(*previous).unwrap(),
+                    self.heap.root_value(*key).unwrap(),
                 )
             }) {
                 return Err(
@@ -258,14 +252,13 @@ impl Vm {
             let descriptor = self.object_get_own_property_descriptor(
                 p,
                 &[
-                    self.core.heap.root_value(target).unwrap(),
-                    self.core.heap.root_value(*key).unwrap(),
+                    self.heap.root_value(target).unwrap(),
+                    self.heap.root_value(*key).unwrap(),
                 ],
             )?;
             if !extensible
                 || (!descriptor.is_undefined()
-                    && !self
-                        .descriptor_flag(descriptor, self.atom_state.runtime_atoms.configurable))
+                    && !self.descriptor_flag(descriptor, self.runtime_atoms.configurable))
             {
                 required.push(*key);
             }
@@ -283,12 +276,12 @@ impl Vm {
         for &key in required {
             if !keys.iter().any(|listed| {
                 self.same_property_key(
-                    self.core.heap.root_value(*listed).unwrap(),
-                    self.core.heap.root_value(key).unwrap(),
+                    self.heap.root_value(*listed).unwrap(),
+                    self.heap.root_value(key).unwrap(),
                 )
             }) {
                 let key_text = self
-                    .coerce_js_string(p, self.core.heap.root_value(key).unwrap())?
+                    .coerce_js_string(p, self.heap.root_value(key).unwrap())?
                     .to_string();
                 return Err(self.type_error(
                     p,
@@ -322,10 +315,10 @@ impl Vm {
     }
 
     pub(super) fn same_property_key(&self, left: Value, right: Value) -> bool {
-        if let (Some(l), Some(r)) = (self.core.heap.string(left), self.core.heap.string(right)) {
+        if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) {
             return l == r;
         }
-        self.core.heap.is_symbol(left) && self.core.heap.is_symbol(right) && left == right
+        self.heap.is_symbol(left) && self.heap.is_symbol(right) && left == right
     }
 
     pub(super) fn symbol_property(&self, object: Value, key: Value) -> Option<Value> {
@@ -339,11 +332,11 @@ impl Vm {
         p: &ResidualProgram,
         object: Value,
     ) -> Result<Value, JsError> {
-        if matches!(self.core.heap.get(object), Some(Cell::Proxy { .. })) {
+        if matches!(self.heap.get(object), Some(Cell::Proxy { .. })) {
             let values: Vec<Value> = self
                 .object_own_key_values(p, object)?
                 .into_iter()
-                .filter(|key| self.core.heap.is_symbol(*key))
+                .filter(|key| self.heap.is_symbol(*key))
                 .collect();
             return Ok(self.array_of(&values));
         }
@@ -363,7 +356,7 @@ impl Vm {
         p: &ResidualProgram,
         object: Value,
     ) -> Result<Value, JsError> {
-        if matches!(self.core.heap.get(object), Some(Cell::Proxy { .. })) {
+        if matches!(self.heap.get(object), Some(Cell::Proxy { .. })) {
             let keys = self.proxy_own_keys(p, object)?;
             return Ok(self.array_of(&keys));
         }

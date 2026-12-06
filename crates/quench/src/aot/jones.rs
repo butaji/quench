@@ -2,8 +2,8 @@
 //! program is pure when its build-time evaluation is the whole program (a replay image), or when
 //! its residual lowers every opcode without a hand lowering (a residual image). Every other
 //! program is refused, and the reason names what the compiler could not lower.
-use super::{DependencyGraph, GraphRequirement, residual, strict};
-use serde_json::{Value, json};
+use super::{residual, strict, DependencyGraph, GraphRequirement};
+use serde_json::{json, Value};
 use std::{any::Any, panic::AssertUnwindSafe, path::Path};
 
 /// The gate's decision: the image it accepts, or why it refuses the program.

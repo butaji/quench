@@ -2,8 +2,8 @@
 //! `Suite.run` (parent `before`, `beforeEach`, body, `afterEach`, `after`, or a suite's
 //! children), suspending on a returned thenable and resuming in its reaction.
 use super::failure::{self, Cause, FailureType, Inspection};
-use super::{HookKind, Kind, NodeId, Output, ROOT, State, context, function, with_state};
-use crate::modules::js::{Context, define, get};
+use super::{context, function, with_state, HookKind, Kind, NodeId, Output, State, ROOT};
+use crate::modules::js::{define, get, Context};
 use quench_runtime::units::MILLISECONDS_PER_SECOND;
 use quench_runtime::{RootId, RootedError};
 use std::time::Instant;

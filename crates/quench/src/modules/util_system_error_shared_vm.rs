@@ -1,5 +1,5 @@
 //! Target libuv protocol facts shared by Node utility and host I/O errors.
-use crate::modules::js::{Context, get, node_state};
+use crate::modules::js::{get, node_state, Context};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
 
 include!("uv_errors.rs");

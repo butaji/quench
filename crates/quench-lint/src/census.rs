@@ -93,7 +93,11 @@ fn source_files(sources: &[Source]) -> Result<Vec<PathBuf>, String> {
             Source::Outside(directory, excluded) => {
                 let mut under = Vec::new();
                 rust_files_under(Path::new(directory), &[], &mut under)?;
-                found.extend(under.into_iter().filter(|path| !excluded.iter().any(|home| path == Path::new(home))));
+                found.extend(
+                    under
+                        .into_iter()
+                        .filter(|path| !excluded.iter().any(|home| path == Path::new(home))),
+                );
             }
         }
     }

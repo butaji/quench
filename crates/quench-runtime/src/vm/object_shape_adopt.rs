@@ -57,8 +57,7 @@ impl Vm {
             return false;
         };
         self.initialize_plain_copy(target, source_shape, &values, atoms.iter().copied());
-        self.shape_state
-            .plain_copy_shapes
+        self.plain_copy_shapes
             .record(target_shape, source_shape, source_shape);
         true
     }
@@ -100,9 +99,7 @@ impl Vm {
             && !data.has_side_descriptors()
             && !data.was_used_as_prototype()
             && !self.shape_is_dictionary(data.shape())
-            && self.shape_state.shapes[data.shape() as usize]
-                .parent()
-                .is_none()
+            && self.shapes[data.shape() as usize].parent().is_none()
     }
 
     /// The values of the first `count` slots of the ordinary object `source`, `None` where one of them
@@ -115,7 +112,7 @@ impl Vm {
         let source_data = self.object_data(source)?;
         let mut values = smallvec::SmallVec::<[Value; ADOPT_INLINE_PROPERTIES]>::new();
         for slot in 0..count {
-            values.push(self.core.heap.property_get(source_data, slot)?);
+            values.push(self.heap.property_get(source_data, slot)?);
         }
         Some(values)
     }
@@ -131,15 +128,10 @@ impl Vm {
         source_shape: u32,
         target_shape: u32,
     ) -> bool {
-        if self
-            .shape_state
-            .plain_copy_shapes
-            .get(target_shape, source_shape)
-            != Some(source_shape)
-        {
+        if self.plain_copy_shapes.get(target_shape, source_shape) != Some(source_shape) {
             return false;
         }
-        let Some(slots) = self.object_tables.enumerable_keys.get(source_shape) else {
+        let Some(slots) = self.enumerable_keys.get(source_shape) else {
             return false;
         };
         if slots.len() == 0 {
@@ -172,8 +164,8 @@ impl Vm {
     ) -> Option<smallvec::SmallVec<[Atom; ADOPT_INLINE_PROPERTIES]>> {
         let mut atoms = smallvec::SmallVec::<[Atom; ADOPT_INLINE_PROPERTIES]>::new();
         let mut current = source_shape;
-        while let Some(parent) = self.shape_state.shapes[current as usize].parent() {
-            match self.shape_state.shapes[current as usize].transition {
+        while let Some(parent) = self.shapes[current as usize].parent() {
+            match self.shapes[current as usize].transition {
                 ShapeTransition::Add {
                     key: PropertyKey::String(atom),
                     attributes,
@@ -184,7 +176,7 @@ impl Vm {
             current = parent;
         }
         // Adds take slots in order from the root, so after the reversal the i-th key owns slot i.
-        if self.shape_state.shapes[source_shape as usize].storage_len() != atoms.len() {
+        if self.shapes[source_shape as usize].storage_len() != atoms.len() {
             return None;
         }
         atoms.reverse();
@@ -242,11 +234,8 @@ impl Vm {
                 cell,
                 words: None,
             };
-            self.shape_state.plain_assign_shapes.record(
-                target_shape,
-                (source_shape, target_proto),
-                entry,
-            );
+            self.plain_assign_shapes
+                .record(target_shape, (source_shape, target_proto), entry);
         }
     }
 
@@ -258,8 +247,7 @@ impl Vm {
         source_shape: u32,
         target_proto: Value,
     ) -> bool {
-        self.shape_state
-            .plain_assign_shapes
+        self.plain_assign_shapes
             .get(target_shape, (source_shape, target_proto))
             .is_some_and(|entry| entry.cell.holds())
     }
@@ -269,8 +257,8 @@ impl Vm {
     fn plain_add_chain(&self, shape: u32) -> bool {
         let mut adds = 0usize;
         let mut current = shape;
-        while let Some(parent) = self.shape_state.shapes[current as usize].parent() {
-            match self.shape_state.shapes[current as usize].transition {
+        while let Some(parent) = self.shapes[current as usize].parent() {
+            match self.shapes[current as usize].transition {
                 ShapeTransition::Add {
                     key: PropertyKey::String(_),
                     attributes,
@@ -280,7 +268,7 @@ impl Vm {
             }
             current = parent;
         }
-        self.shape_state.shapes[shape as usize].storage_len() == adds
+        self.shapes[shape as usize].storage_len() == adds
     }
 
     /// Whether no key of `source`'s shape meets `__proto__`, or an accessor or a read-only data

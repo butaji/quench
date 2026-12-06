@@ -3,8 +3,8 @@
 use super::string_decoder_codec::ENCODINGS;
 use crate::modules::buffer_codec as codec;
 use crate::modules::buffer_shared_vm::view_bytes;
-use crate::modules::js::{Context, arg};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::js::{arg, Context};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 #[path = "buffer_binding_shared_vm/base64.rs"]
@@ -25,7 +25,7 @@ pub(crate) use byte_ops::{
 };
 use byte_ops::{check_compare_starts, compare_bytes, copy_bytes, fill_pattern};
 pub(crate) use natives::binding;
-use search::{Needle, index_of, index_of_offset, search_width};
+use search::{index_of, index_of_offset, search_width, Needle};
 pub(crate) use text::writable_prefix;
 pub(crate) use text::{
     ascii_slice, ascii_write, base64_slice, base64_write, base64url_slice, base64url_write,

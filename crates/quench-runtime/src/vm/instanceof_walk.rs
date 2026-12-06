@@ -16,7 +16,7 @@ impl Vm {
             return Some(holds);
         }
         let mut object = match value.direct_object_index() {
-            Some(record) => self.core.heap.object_record_by_id(record),
+            Some(record) => self.heap.object_record_by_id(record),
             // Another object kind (an array, a function, a typed array, a Buffer) starts from
             // its own link; a proxy's [[GetPrototypeOf]] may run its trap, which the walk makes.
             None => self.ordinary_link_holder(value)?,
@@ -31,7 +31,7 @@ impl Vm {
                 return Some(false);
             }
             object = match link.object_record_id() {
-                Some(id) => self.core.heap.object_record_by_id(id),
+                Some(id) => self.heap.object_record_by_id(id),
                 None => self.ordinary_link_holder(object.proto())?,
             };
         }
@@ -41,7 +41,7 @@ impl Vm {
     /// longer chain to the walk.
     #[inline(always)]
     fn instanceof_by_words(&self, value: Value, target: ProtoLink) -> Option<bool> {
-        let records = self.core.heap.object_record_base()? as u64;
+        let records = self.heap.object_record_base()? as u64;
         let mut stage = crate::staged::Concrete::new(std::ptr::null());
         crate::staged::object::instanceof_by_words(
             &mut stage,
@@ -56,21 +56,21 @@ impl Vm {
     /// the native `@@hasInstance` from) where it has proved them: its record, the encoded link of its
     /// `prototype` and that property's slot.
     fn proved_constructor(&self, constructor: Value) -> Option<(&crate::heap::Object, u32, usize)> {
-        let FunctionRecord { kind, object, .. } = self.core.heap.function(constructor)?;
+        let FunctionRecord { kind, object, .. } = self.heap.function(constructor)?;
         if matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) {
             return None;
         }
-        let (shape, slot) = self.shape_proofs.instanceof_constructor_layouts
-            [instanceof_layout_index(object.shape())]?;
+        let (shape, slot) =
+            self.instanceof_constructor_layouts[instanceof_layout_index(object.shape())]?;
         let holder = object.proto();
         if shape != object.shape()
-            || object.proto_link() != self.shape_proofs.instanceof_has_instance_link
+            || object.proto_link() != self.instanceof_has_instance_link
                 && !self.remembers_inheriting_holder(holder)
         {
             return None;
         }
         // SAFETY: as `steady_instanceof`: the memo names the slot of `prototype` in the shape it holds.
-        let prototype = unsafe { self.core.heap.property_get_shaped(object, slot) }?;
+        let prototype = unsafe { self.heap.property_get_shaped(object, slot) }?;
         Some((
             object,
             ProtoLink::object_record(prototype.direct_object_index()?)?.bits(),
@@ -96,7 +96,7 @@ impl Vm {
             link,
             shape: object.exact_shape(),
             slot: u16::try_from(slot).ok()?,
-            holder: self.core.heap.object(object.proto())?.exact_shape(),
+            holder: self.heap.object(object.proto())?.exact_shape(),
             chain: self.has_instance_chain(constructor)?,
         })
     }
@@ -111,7 +111,7 @@ impl Vm {
     ) -> Option<crate::code_dependencies::InstanceofFact> {
         let fact = self.instanceof_fact(constructor)?;
         let held = fact.slot_dependency();
-        (self.core.heap.slot_type(held.shape, usize::from(held.slot)) == held.ty).then_some(fact)
+        (self.heap.slot_type(held.shape, usize::from(held.slot)) == held.ty).then_some(fact)
     }
 
     /// The objects `@@hasInstance` is looked up on from `constructor` (itself first) to the native holder,
@@ -123,8 +123,8 @@ impl Vm {
     ) -> Option<crate::code_dependencies::PrototypeChain> {
         let mut current = constructor;
         let mut depth = 1u8;
-        while current != self.shape_proofs.instanceof_has_instance_holder {
-            current = self.core.heap.object(current)?.proto();
+        while current != self.instanceof_has_instance_holder {
+            current = self.heap.object(current)?.proto();
             depth = depth.checked_add(1)?;
         }
         Some(crate::code_dependencies::PrototypeChain {

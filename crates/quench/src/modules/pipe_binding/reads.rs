@@ -3,7 +3,7 @@
 use super::id;
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::ipc_pipe::Chunk;
-use crate::modules::js::{Context, define, node_state};
+use crate::modules::js::{define, node_state, Context};
 use crate::modules::native_async_wrap::Resource;
 use crate::modules::shared_event_loop::{CallbackExecution, CallbackLifetime, SharedCallback};
 use quench_runtime::{ResidualProgram, RootId, RootedError, Runtime, Value};

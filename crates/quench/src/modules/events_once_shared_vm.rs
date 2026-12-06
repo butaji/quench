@@ -1,7 +1,7 @@
 //! `events.once` and `events.on`: an emitter's events as a promise and as an async iterator,
 //! over EventEmitters and EventTargets alike (`eventTargetAgnosticAddListener`).
 use super::event_target_shared_vm::{api, flag, put_flag};
-use crate::modules::js::{Context, arg, get, is_nullish, is_undefined, put};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The argument position of `once`'s and `on`'s `options`.

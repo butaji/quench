@@ -4,21 +4,20 @@ use super::*;
 
 impl Vm {
     pub(in crate::vm) fn primitive_prototype(&self, value: Value) -> Option<Value> {
-        if self.core.heap.is_string(value) {
-            return Some(self.prototypes.string_proto);
+        if self.heap.is_string(value) {
+            return Some(self.string_proto);
         }
-        let native = match self.core.heap.get(value) {
-            _ if self.core.heap.is_symbol(value) => Native::Symbol,
+        let native = match self.heap.get(value) {
+            _ if self.heap.is_symbol(value) => Native::Symbol,
             Some(Cell::BigInt(_)) => Native::BigInt,
             _ if value.as_bool().is_some() => Native::Boolean,
             _ if value.as_number().is_some() => Native::Number,
             _ => return None,
         };
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .builtin_prototypes
-            .get(&(self.core.realm.globals, native))
+            .get(&(self.realm.globals, native))
             .copied()
     }
 
@@ -42,16 +41,15 @@ impl Vm {
         string: Value,
         index: usize,
     ) -> Option<Value> {
-        let text = self.core.heap.string(string).or_else(|| {
-            self.core
-                .heap
-                .string(self.string_wrapper_primitive(string)?)
-        })?;
+        let text = self
+            .heap
+            .string(string)
+            .or_else(|| self.heap.string(self.string_wrapper_primitive(string)?))?;
         let unit = text.unit_at(index)?;
         // An ASCII unit's string is shared (`ascii_unit_string`), as `charAt`'s is.
         Some(match self.ascii_unit_string(unit) {
             Some(shared) => shared,
-            None => self.core.heap.alloc_string(JsString::from_units(&[unit])),
+            None => self.heap.alloc_string(JsString::from_units(&[unit])),
         })
     }
 
@@ -61,7 +59,7 @@ impl Vm {
         // An int32 key into flat ASCII text, as `s[i]` in a scan: the byte's shared string,
         // read in place with no unit view built.
         if let Some(index) = key.as_int()
-            && let Some(text) = self.core.heap.string(string)
+            && let Some(text) = self.heap.string(string)
             && let Some(super::super::wtf16::Units::Ascii(bytes)) = text.existing_units()
         {
             let byte = *bytes.get(usize::try_from(index).ok()?)?;
@@ -90,19 +88,19 @@ impl Vm {
             // A rejected base never invokes a property-key object's conversion hooks.
             let property = if self.is_object_like(key) {
                 None
-            } else if let Some(description) = self.core.heap.symbol_data(key) {
+            } else if let Some(description) = self.heap.symbol_data(key) {
                 Some(format!("Symbol({})", description.as_deref().unwrap_or("")))
             } else {
                 Some(self.to_string(p, key)?)
             };
             return Err(self.nullish_property_error(p, object, property.as_deref()));
         }
-        let key = if self.core.heap.is_string(key) || self.core.heap.is_symbol(key) {
+        let key = if self.heap.is_string(key) || self.heap.is_symbol(key) {
             key
         } else {
             self.to_property_key(p, key)?
         };
-        if self.core.heap.is_symbol(key) {
+        if self.heap.is_symbol(key) {
             return self.get_symbol_property_with_receiver(p, object, key, object);
         }
         if let Some((target, handler)) = self.proxy_parts(object) {
@@ -116,7 +114,7 @@ impl Vm {
     /// read that asks it before the typed and string probes costs those bases one heap read.
     #[inline]
     pub fn array_hole_element(&self, base: Value, key: Value) -> Option<Value> {
-        self.core.heap.array(base)?;
+        self.heap.array(base)?;
         self.absent_array_element(base, key)
     }
 
@@ -161,7 +159,7 @@ impl Vm {
         if self.own_state_decides_index(current, data, index) {
             return None;
         }
-        match self.core.heap.array(current) {
+        match self.heap.array(current) {
             Some(array)
                 if array
                     .elements()
@@ -172,7 +170,7 @@ impl Vm {
             }
             Some(_) => Some(()),
             None => {
-                self.core.heap.ordinary_object(current)?;
+                self.heap.ordinary_object(current)?;
                 Some(())
             }
         }
@@ -182,7 +180,7 @@ impl Vm {
     #[inline(always)]
     pub fn dense_array_element(&self, base: Value, key: Value) -> Option<Value> {
         let index = usize::try_from(key.as_int()?).ok()?;
-        let object = self.core.heap.array(base)?;
+        let object = self.heap.array(base)?;
         object
             .elements()
             .get(index)

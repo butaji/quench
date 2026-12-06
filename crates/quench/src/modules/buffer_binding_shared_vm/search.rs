@@ -133,7 +133,11 @@ pub(super) fn index_of(
 
 /// The width of the units an `encodingsMap` encoding searches by.
 pub(super) fn search_width(encoding: &str) -> usize {
-    if encoding == "utf16le" { UCS2_WIDTH } else { 1 }
+    if encoding == "utf16le" {
+        UCS2_WIDTH
+    } else {
+        1
+    }
 }
 
 #[cfg(test)]

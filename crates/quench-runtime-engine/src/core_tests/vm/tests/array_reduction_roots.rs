@@ -64,21 +64,19 @@ fn sort_snapshot_roots_release_after_guest_failures_and_writeback() {
                 let program = compile(source, "sort-roots.js").unwrap();
                 vm.execute(&program).unwrap();
                 let source_atom = vm.intern_atom("source");
-                let source = vm.own_property(vm.core.realm.globals, source_atom).unwrap();
+                let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
                 let comparator_atom = vm.intern_atom("comparator");
-                let comparator = vm
-                    .own_property(vm.core.realm.globals, comparator_atom)
-                    .unwrap();
-                let roots_before = vm.core.heap.root_count_for_test();
+                let comparator = vm.own_property(vm.realm.globals, comparator_atom).unwrap();
+                let roots_before = vm.heap.root_count_for_test();
                 let outcome = vm.array_modern_native(&program, native, source, &[comparator]);
                 assert_eq!(outcome.is_err(), fails);
-                assert_eq!(vm.core.heap.root_count_for_test(), roots_before);
+                assert_eq!(vm.heap.root_count_for_test(), roots_before);
                 if native == Native::ArrayToSorted
                     && let Ok(result) = outcome
                 {
-                    let handle = vm.core.heap.weak_handle(result).unwrap();
+                    let handle = vm.heap.weak_handle(result).unwrap();
                     vm.collect_now(&program);
-                    assert!(vm.core.heap.weak_value(handle).is_none());
+                    assert!(vm.heap.weak_value(handle).is_none());
                 }
             }
         }
@@ -117,21 +115,21 @@ fn array_copy_roots_release_after_success_getters_and_coercion_errors() {
                 let program = compile(source, "copy-roots.js").unwrap();
                 vm.execute(&program).unwrap();
                 let source_atom = vm.intern_atom("source");
-                let source = vm.own_property(vm.core.realm.globals, source_atom).unwrap();
+                let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
                 let index_atom = vm.intern_atom("index");
-                let index = vm.own_property(vm.core.realm.globals, index_atom).unwrap();
-                let roots_before = vm.core.heap.root_count_for_test();
+                let index = vm.own_property(vm.realm.globals, index_atom).unwrap();
+                let roots_before = vm.heap.root_count_for_test();
                 let outcome =
                     vm.array_copy_native(&program, native, source, &[index, Value::number(1.0)]);
                 assert_eq!(
                     outcome.is_err(),
                     getters_fail || (coercion_fails && native != Native::ArrayToReversed)
                 );
-                assert_eq!(vm.core.heap.root_count_for_test(), roots_before);
+                assert_eq!(vm.heap.root_count_for_test(), roots_before);
                 if let Ok(result) = outcome {
-                    let handle = vm.core.heap.weak_handle(result).unwrap();
+                    let handle = vm.heap.weak_handle(result).unwrap();
                     vm.collect_now(&program);
-                    assert!(vm.core.heap.weak_value(handle).is_none());
+                    assert!(vm.heap.weak_value(handle).is_none());
                 }
             }
         }
@@ -153,24 +151,22 @@ fn reduction_roots_release_on_success_and_abrupt_completion() {
                     let program = compile(source, "reduce-roots.js").unwrap();
                     vm.execute(&program).unwrap();
                     let source_atom = vm.intern_atom("source");
-                    let source = vm.own_property(vm.core.realm.globals, source_atom).unwrap();
+                    let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
                     let callback_atom = vm.intern_atom("callback");
-                    let callback = vm
-                        .own_property(vm.core.realm.globals, callback_atom)
-                        .unwrap();
+                    let callback = vm.own_property(vm.realm.globals, callback_atom).unwrap();
                     let mut args = vec![callback];
                     if initial {
                         args.push(Value::UNDEFINED);
                     }
-                    let roots_before = vm.core.heap.root_count_for_test();
+                    let roots_before = vm.heap.root_count_for_test();
                     let outcome = vm.array_callback_native(&program, native, source, &args);
                     assert_eq!(outcome.is_err(), fails);
-                    assert_eq!(vm.core.heap.root_count_for_test(), roots_before);
+                    assert_eq!(vm.heap.root_count_for_test(), roots_before);
                     if let Ok(result) = outcome
-                        && let Some(handle) = vm.core.heap.weak_handle(result)
+                        && let Some(handle) = vm.heap.weak_handle(result)
                     {
                         vm.collect_now(&program);
-                        assert!(vm.core.heap.weak_value(handle).is_none());
+                        assert!(vm.heap.weak_value(handle).is_none());
                     }
                 }
             }
@@ -259,22 +255,22 @@ fn flattening_roots_release_after_success_and_abrupt_completion() {
                 let program = compile(source, "flatten-roots.js").unwrap();
                 vm.execute(&program).unwrap();
                 let source_atom = vm.intern_atom("source");
-                let source = vm.own_property(vm.core.realm.globals, source_atom).unwrap();
+                let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
                 let mapper_atom = vm.intern_atom("mapper");
-                let mapper = vm.own_property(vm.core.realm.globals, mapper_atom).unwrap();
+                let mapper = vm.own_property(vm.realm.globals, mapper_atom).unwrap();
                 let args = if native == Native::ArrayFlatMap {
                     vec![mapper]
                 } else {
                     vec![]
                 };
-                let roots_before = vm.core.heap.root_count_for_test();
+                let roots_before = vm.heap.root_count_for_test();
                 let outcome = vm.array_flatten_native(&program, native, source, &args);
                 assert_eq!(outcome.is_err(), fails);
-                assert_eq!(vm.core.heap.root_count_for_test(), roots_before);
+                assert_eq!(vm.heap.root_count_for_test(), roots_before);
                 if let Ok(result) = outcome {
-                    let handle = vm.core.heap.weak_handle(result).unwrap();
+                    let handle = vm.heap.weak_handle(result).unwrap();
                     vm.collect_now(&program);
-                    assert!(vm.core.heap.weak_value(handle).is_none());
+                    assert!(vm.heap.weak_value(handle).is_none());
                 }
             }
         }
@@ -291,7 +287,7 @@ fn flattening_uses_rooted_frames_instead_of_native_recursion() {
     for _ in 0..NESTING_DEPTH {
         nested = vm.new_array(vec![nested]);
     }
-    let roots_before = vm.core.heap.root_count_for_test();
+    let roots_before = vm.heap.root_count_for_test();
     let result = vm
         .array_flatten_native(
             &program,
@@ -301,5 +297,5 @@ fn flattening_uses_rooted_frames_instead_of_native_recursion() {
         )
         .unwrap();
     assert_eq!(vm.array_value_at(result, 0), Value::number(42.0));
-    assert_eq!(vm.core.heap.root_count_for_test(), roots_before);
+    assert_eq!(vm.heap.root_count_for_test(), roots_before);
 }

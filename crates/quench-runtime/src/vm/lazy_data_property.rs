@@ -176,8 +176,7 @@ impl Vm {
             .filter(|object| object.has_indexed_descriptors())
             .into_iter()
             .flat_map(move |_| {
-                self.object_tables
-                    .descriptors
+                self.descriptors
                     .keys()
                     .filter_map(move |(owner, key)| (*owner == holder).then_some(*key))
             });

@@ -3,9 +3,8 @@
 
 use super::readable::field::HIGH_WATER_MARK;
 use super::{
-    Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, arg, attach, class,
-    custom_inspect, get, install, is_undefined, literal, put, put_num, record, throw,
-    validate_dictionary,
+    arg, attach, class, custom_inspect, get, install, is_undefined, literal, put, put_num, record,
+    throw, validate_dictionary, Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError,
 };
 use crate::modules::host_members::{current, function, members};
 use quench_runtime::RootId;

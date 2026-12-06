@@ -16,8 +16,7 @@ impl Vm {
     /// Whether function `id` of `program` has a numeric body (`DispatchClass::Numeric`).
     #[inline(always)]
     pub fn numeric_body(&self, program: super::ProgramId, id: u32) -> bool {
-        self.program_state
-            .programs
+        self.programs
             .residual(program)
             .and_then(|code| code.function_get(id as usize).map(|body| body.dispatch))
             == Some(crate::bytecode::DispatchClass::Numeric)

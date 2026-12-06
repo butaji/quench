@@ -85,7 +85,7 @@ fn shared_osr_reads_initialized_captured_environment_locals_and_deopts_non_numbe
     let compiled_output = Rc::new(RefCell::new(Vec::new()));
     let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
     compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.program_state.programs.enable_js_jit_diagnostics();
+    compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
     assert_eq!(compiled_output.borrow().as_slice(), expected.as_slice());
     assert_environment_local_boundary(&compiled, function_id);
@@ -112,14 +112,14 @@ fn assert_environment_local_boundary(vm: &Vm, function_id: usize) {
 
 /// Creates dead shape IDs in bulk, then collects, so the shape table compacts.
 fn compact_dead_shapes(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
-    let shapes = vm.shape_state.shapes.len();
+    let shapes = vm.shapes.len();
     for index in 0..shapes * 2 {
         let atom = vm.intern_atom(&format!("dead-reactive-shape-{index}"));
         vm.transition_shape(0, atom);
     }
-    let shapes_before_collection = vm.shape_state.shapes.len();
+    let shapes_before_collection = vm.shapes.len();
     vm.collect_now(program);
-    assert!(vm.shape_state.shapes.len() < shapes_before_collection);
+    assert!(vm.shapes.len() < shapes_before_collection);
 }
 
 /// The program source of `shared_osr_shape_invalidation_retires_only_dependent_code`.
@@ -152,9 +152,9 @@ fn shared_osr_shape_invalidation_retires_only_dependent_code() {
     let sum_id = program.function_named("sum").unwrap();
     let scalar_id = program.function_named("scalar").unwrap();
     let mut vm = Vm::new(TestHost::default());
-    vm.program_state.programs.disable_js_entry_specializations();
+    vm.programs.disable_js_entry_specializations();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     let before = main_osr(&vm, sum_id);
     assert_eq!(before.currently_compiled_sites, 1);
@@ -186,13 +186,13 @@ fn shared_osr_shape_invalidation_retires_only_dependent_code() {
 #[cfg(not(quench_profiled))]
 fn call_sum_after_prototype_change(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
     let mutate_atom = vm.intern_atom("mutatePrototype");
-    let mutate = vm.own_property(vm.core.realm.globals, mutate_atom).unwrap();
+    let mutate = vm.own_property(vm.realm.globals, mutate_atom).unwrap();
     vm.call_value(program, mutate, Value::UNDEFINED, &[])
         .unwrap();
     let sum_atom = vm.intern_atom("sum");
-    let sum = vm.own_property(vm.core.realm.globals, sum_atom).unwrap();
+    let sum = vm.own_property(vm.realm.globals, sum_atom).unwrap();
     let head_atom = vm.intern_atom("nativeOwnHead");
-    let head = vm.own_property(vm.core.realm.globals, head_atom).unwrap();
+    let head = vm.own_property(vm.realm.globals, head_atom).unwrap();
     assert_eq!(
         vm.call_value(program, sum, Value::UNDEFINED, &[head])
             .unwrap(),

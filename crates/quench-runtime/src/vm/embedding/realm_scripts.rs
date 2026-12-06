@@ -31,7 +31,7 @@ impl Vm {
 
     pub(crate) fn global_root(&mut self) -> Result<RootId, JsError> {
         self.embedding_program()?;
-        Ok(self.root(self.core.realm.globals))
+        Ok(self.root(self.realm.globals))
     }
 
     /// Creates a realm and returns its global object.
@@ -135,8 +135,8 @@ impl Vm {
 
     /// Whether `value` is a realm's global object, live or parked.
     pub(in crate::vm) fn is_global_object(&self, value: Value) -> bool {
-        value == self.core.realm.globals
-            || self.core.realm.global_lexical_states.contains_key(&value)
+        value == self.realm.globals
+            || self.realm.global_lexical_states.contains_key(&value)
             || self
                 .realm
                 .parked

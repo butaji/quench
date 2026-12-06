@@ -58,7 +58,7 @@ fn inherited_field_cache_reads_live_object_prototype_data() {
         "ordinary receivers should cache an immediate-prototype data property"
     );
     #[cfg(feature = "profile-aggregate")]
-    assert!(vm.core.profile.field_cache_depths[1] > 0);
+    assert!(vm.profile.field_cache_depths[1] > 0);
 }
 
 /// The `source` text of `direct_object_field_cache_probes_nonordinary_prototype_holder`.
@@ -84,19 +84,17 @@ fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
         let program = compile(source, "direct-object-holder-cache.js").unwrap();
         program.compile_released();
         #[cfg(feature = "profile-aggregate")]
-        let depth_one_hits_before = vm.core.profile.field_cache_depths[1];
+        let depth_one_hits_before = vm.profile.field_cache_depths[1];
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["41", "41", "41"], "{mode}");
 
-        if vm.core.specialized {
+        if vm.specialized {
             let receiver_atom = vm.intern_atom("receiver");
             let holder_atom = vm.intern_atom("holder");
-            let receiver = vm
-                .own_property(vm.core.realm.globals, receiver_atom)
-                .unwrap();
-            let holder = vm.own_property(vm.core.realm.globals, holder_atom).unwrap();
-            assert!(vm.core.heap.object_record(receiver).is_some());
-            assert!(vm.core.heap.object_record(holder).is_none());
+            let receiver = vm.own_property(vm.realm.globals, receiver_atom).unwrap();
+            let holder = vm.own_property(vm.realm.globals, holder_atom).unwrap();
+            assert!(vm.heap.object_record(receiver).is_some());
+            assert!(vm.heap.object_record(holder).is_none());
 
             let inherited = vm.intern_atom("inherited");
             assert!(
@@ -105,7 +103,7 @@ fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
                     .any(|entry| entry.holder != NO_FIELD_HOLDER)
             );
             #[cfg(feature = "profile-aggregate")]
-            assert!(vm.core.profile.field_cache_depths[1] - depth_one_hits_before >= 2);
+            assert!(vm.profile.field_cache_depths[1] - depth_one_hits_before >= 2);
         }
     }
 }
@@ -140,7 +138,7 @@ fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
     let program = Engine::specialize(source, "direct-object-megamorphic-holder-cache.js").unwrap();
     program.compile_released();
     #[cfg(feature = "profile-aggregate")]
-    let tier_two_hits_before = vm.core.profile.field_cache_tiers[2];
+    let tier_two_hits_before = vm.profile.field_cache_tiers[2];
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["41", "42", "43", "42", "43"]);
 
@@ -148,8 +146,8 @@ fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
     let second_atom = vm.intern_atom("second");
     let third_atom = vm.intern_atom("third");
     for atom in [first_atom, second_atom, third_atom] {
-        let value = vm.own_property(vm.core.realm.globals, atom).unwrap();
-        assert!(vm.core.heap.object_record(value).is_some());
+        let value = vm.own_property(vm.realm.globals, atom).unwrap();
+        assert!(vm.heap.object_record(value).is_some());
     }
     let inherited = vm.intern_atom("inherited");
     let mut holder_shapes = field_cache_entries(&vm, &program, inherited)
@@ -161,7 +159,7 @@ fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
     assert!(holder_shapes.len() >= 3, "{holder_shapes:?}");
 
     #[cfg(feature = "profile-aggregate")]
-    assert!(vm.core.profile.field_cache_tiers[2] > tier_two_hits_before);
+    assert!(vm.profile.field_cache_tiers[2] > tier_two_hits_before);
 }
 
 #[test]
@@ -246,7 +244,7 @@ fn inherited_builtin_fields_cache_array_and_object_prototypes() {
             ],
             "{mode}"
         );
-        if vm.core.specialized {
+        if vm.specialized {
             for atom in [vm.intern_atom("push"), vm.intern_atom("hasOwnProperty")] {
                 assert!(
                     field_cache_entries(&vm, &program, atom)
@@ -269,7 +267,7 @@ fn assign_shape_adoption_yields_to_prototype_setters_read_only_keys_and_proto() 
         let program = Engine::specialize(&program_source, "assign-shape-set.js").unwrap();
         let mut vm = Vm::new(TestHost::default());
         vm.execute(&program).unwrap();
-        let globals = vm.core.realm.globals;
+        let globals = vm.realm.globals;
         let src_name = vm.intern_atom("src");
         let target_name = vm.intern_atom("target");
         let src = vm.own_property(globals, src_name).unwrap();

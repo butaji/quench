@@ -8,8 +8,8 @@ impl Vm {
         &self,
         value: Value,
     ) -> Result<super::super::wtf16::JsString, JsError> {
-        match self.core.heap.get(value) {
-            _ if let Some(text) = self.core.heap.string(value) => Ok(text.clone()),
+        match self.heap.get(value) {
+            _ if let Some(text) = self.heap.string(value) => Ok(text.clone()),
             _ => Err(JsError("string method receiver is not a string".into())),
         }
     }
@@ -20,7 +20,7 @@ impl Vm {
         text: &super::super::wtf16::JsString,
         range: std::ops::Range<usize>,
     ) -> Result<Value, JsError> {
-        Ok(self.core.heap.alloc_string(text.substring(range)))
+        Ok(self.heap.alloc_string(text.substring(range)))
     }
 
     /// The general body of `indexOf`, `lastIndexOf`, `includes`, `startsWith` and `endsWith`: the
@@ -35,7 +35,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(receiver) = self.core.heap.string(this).cloned() else {
+        let Some(receiver) = self.heap.string(this).cloned() else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         let search_value = args.first().copied().unwrap_or(Value::UNDEFINED);
@@ -71,7 +71,7 @@ impl Vm {
         // One code unit, as `fromCharCode(byte)` in a decode loop: its string with no list.
         if let [value] = args {
             let unit = crate::staged::strings::from_char_code_unit(value.as_number()?);
-            if let Some(value) = self.core.heap.latin1_unit_string(unit) {
+            if let Some(value) = self.heap.latin1_unit_string(unit) {
                 return Some(value);
             }
             return self.string_from_units(&[unit]).ok();
@@ -108,8 +108,7 @@ impl Vm {
     pub(in crate::vm) fn ascii_byte_string(&mut self, byte: u8) -> Value {
         // The byte's shared string once made (`Heap::alloc_unit_run`), with no string built
         // to find it.
-        self.core
-            .heap
+        self.heap
             .alloc_unit_run(super::super::wtf16::Units::Ascii(&[byte]))
     }
 }

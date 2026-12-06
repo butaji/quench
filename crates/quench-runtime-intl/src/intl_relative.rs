@@ -28,8 +28,7 @@ impl Vm {
         let constructor = self.native_with_realm(Native::IntlRelativeTimeFormat, global, global);
         self.set_builtin_function_name(constructor, "RelativeTimeFormat")?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .intl_relative_time_format_prototypes
             .insert(global, prototype);
@@ -181,7 +180,7 @@ impl Vm {
             .collect::<Result<Vec<_>, JsError>>()?;
         Ok(
             self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-                Self::empty_object(self.prototypes.array_proto),
+                Self::empty_object(self.array_proto),
                 values,
             )),
         )

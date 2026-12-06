@@ -125,8 +125,8 @@ impl Vm {
         await_result: bool,
     ) -> Result<(), JsError> {
         let entries = self.stack_entries(stack)?;
-        let entry = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        let entry = self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             vec![
                 callback,
                 value,
@@ -134,7 +134,7 @@ impl Vm {
                 Value::boolean(await_result),
             ],
         ));
-        let Some(elements) = self.core.heap.array_elements_mut(entries) else {
+        let Some(elements) = self.heap.array_elements_mut(entries) else {
             return Err(JsError("DisposableStack entries are invalid".into()));
         };
         let mut values = elements.to_vec();
@@ -151,7 +151,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.require_open_stack(p, stack)?;
         let entries = self.stack_entries(stack)?;
-        let Some(elements) = self.core.heap.array_elements_mut(entries) else {
+        let Some(elements) = self.heap.array_elements_mut(entries) else {
             return Err(JsError("DisposableStack entries are invalid".into()));
         };
         let moved = std::mem::take(elements);
@@ -165,7 +165,7 @@ impl Vm {
         let prototype_atom = self.prototype_atom();
         let prototype = self
             .own_property(constructor, prototype_atom)
-            .unwrap_or(self.prototypes.object_proto);
+            .unwrap_or(self.object_proto);
         self.alloc_disposal_stack(prototype, moved, async_stack)
     }
 
@@ -223,7 +223,7 @@ impl Vm {
         }
         self.set_property(stack, disposed_atom, Value::TRUE)?;
         let entries = self.stack_entries(stack)?;
-        let Some(elements) = self.core.heap.array_elements_mut(entries) else {
+        let Some(elements) = self.heap.array_elements_mut(entries) else {
             return Err(JsError("DisposableStack entries are invalid".into()));
         };
         Ok(Some(std::mem::take(elements)))
@@ -232,7 +232,7 @@ impl Vm {
     fn stack_entries(&mut self, stack: Value) -> Result<Value, JsError> {
         let atom = self.intern_atom(ENTRIES);
         self.own_property(stack, atom)
-            .filter(|value| self.core.heap.array(*value).is_some())
+            .filter(|value| self.heap.array(*value).is_some())
             .ok_or_else(|| JsError("DisposableStack entries are invalid".into()))
     }
 }

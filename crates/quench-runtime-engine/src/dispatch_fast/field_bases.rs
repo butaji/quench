@@ -40,10 +40,7 @@ pub(super) unsafe fn fixed_this_in_lane(cx: *mut LaneContext, r: Registers) -> O
     if !this.is_deleted() {
         return Some(this);
     }
-    let frame = (unsafe { vm(cx) })
-        .call_stack
-        .frames
-        .get(unsafe { (*cx).frame() })?;
+    let frame = (unsafe { vm(cx) }).frames.get(unsafe { (*cx).frame() })?;
     frame.fixed_this.then_some(frame.this)
 }
 

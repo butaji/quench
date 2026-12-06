@@ -3,9 +3,9 @@
 use super::accept::deliver_accepted;
 use super::native::{cancel_native_requests, complete_native_request, queue_native_read};
 use super::net_queue::{
-    NetDelivery, buffer_from_bytes, live_net_socket_root, net_socket_error_with_code,
-    queue_connection_event, queue_net_event, queue_net_method, queue_net_method_completion,
-    queue_tls_announcement, queue_write_callback, set_number, set_text, tcp_connect_error,
+    buffer_from_bytes, live_net_socket_root, net_socket_error_with_code, queue_connection_event,
+    queue_net_event, queue_net_method, queue_net_method_completion, queue_tls_announcement,
+    queue_write_callback, set_number, set_text, tcp_connect_error, NetDelivery,
 };
 use super::transport_error::deliver_error;
 use crate::host::{NodeHost, SharedNodeState};

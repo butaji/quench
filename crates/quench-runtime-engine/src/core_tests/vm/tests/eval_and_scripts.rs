@@ -34,8 +34,7 @@ fn check_directive_completions(program: &quench_runtime::ResidualProgram) {
             .unwrap();
         match expected {
             Some(expected) => assert!(
-                vm.core
-                    .heap
+                vm.heap
                     .string(value)
                     .is_some_and(|text| text.host_string() == expected),
                 "{source}"
@@ -57,8 +56,7 @@ fn check_directive_string_units(program: &quench_runtime::ResidualProgram) {
         )
         .unwrap();
     assert!(
-        vm.core
-            .heap
+        vm.heap
             .string(value)
             .is_some_and(|text| text.units().wide().as_ref() == [0xd800])
     );

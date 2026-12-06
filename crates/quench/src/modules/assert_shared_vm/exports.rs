@@ -1,8 +1,8 @@
 //! The `assert` module's surface: its assertion functions, `AssertionError`, `Assert` with its
 //! options symbol, and `assert.strict`.
 use super::error_object::error_class;
-use super::{Assertion, DEFAULT_DIFF, cache, cached};
-use crate::modules::js::{Context, arg, get, is_undefined, put};
+use super::{cache, cached, Assertion, DEFAULT_DIFF};
+use crate::modules::js::{arg, get, is_undefined, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 const MODULE_KEY: &str = "\0builtin:assert/module";

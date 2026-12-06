@@ -1,7 +1,7 @@
 //! The registers and stack a search runs in, shared by every program on a thread.
 use super::{
-    ASCII_UNITS, AsciiTable, AssertionTest, EXHAUSTED, Found, Frame, Inst, MAXIMUM_STACK_FRAMES,
-    MatchSet, Program, Search, StartRanges, Text, UNBOUNDED, UNSET, UnitTest, ascii_table,
+    ascii_table, AsciiTable, AssertionTest, Found, Frame, Inst, MatchSet, Program, Search,
+    StartRanges, Text, UnitTest, ASCII_UNITS, EXHAUSTED, MAXIMUM_STACK_FRAMES, UNBOUNDED, UNSET,
 };
 use crate::Assertion;
 use std::cell::Cell;
@@ -208,17 +208,12 @@ pub(super) struct AnchoredRun {
 }
 
 pub(super) fn anchored_run_of(instructions: &[Inst], capture_count: usize) -> Option<AnchoredRun> {
-    let [
-        Inst::Assert(start),
-        Inst::UnitRepeat {
-            test,
-            min,
-            max: UNBOUNDED,
-            ..
-        },
-        Inst::Assert(end),
-        Inst::Match,
-    ] = instructions
+    let [Inst::Assert(start), Inst::UnitRepeat {
+        test,
+        min,
+        max: UNBOUNDED,
+        ..
+    }, Inst::Assert(end), Inst::Match] = instructions
     else {
         return None;
     };
@@ -242,16 +237,13 @@ pub(super) fn class_run_of(
     sets: &[MatchSet],
     capture_count: usize,
 ) -> Option<Box<ClassRun>> {
-    let [
-        Inst::UnitRepeat {
-            test,
-            min: 1,
-            max: UNBOUNDED,
-            greedy: true,
-            ..
-        },
-        Inst::Match,
-    ] = instructions
+    let [Inst::UnitRepeat {
+        test,
+        min: 1,
+        max: UNBOUNDED,
+        greedy: true,
+        ..
+    }, Inst::Match] = instructions
     else {
         return None;
     };

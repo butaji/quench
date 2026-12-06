@@ -2,7 +2,7 @@
 //! `isDeepStrictEqual` and `isPartialStrictEqual`) and its line diff (`util.diff`,
 //! internal/assert/myers_diff.js). Keys, arrays, collections, object kinds and the diff are
 //! child modules.
-use crate::modules::js::{Context, get, node_state};
+use crate::modules::js::{get, node_state, Context};
 use quench_runtime::{BuiltinBrand, BuiltinData, RootId, RootedError, ValueType};
 
 #[path = "util_comparisons_shared_vm/arrays.rs"]

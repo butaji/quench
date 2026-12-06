@@ -77,15 +77,13 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlNumberFormat, global, global);
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .intl_number_format_constructors
             .insert(global, constructor);
         self.set_builtin_function_name(constructor, "NumberFormat")?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .intl_number_format_prototypes
             .insert(global, prototype);
@@ -93,8 +91,7 @@ impl Vm {
             self.allocate_symbol(quench_runtime::library_surface::SymbolData::public(Some(
                 "IntlLegacyConstructedSymbol".into(),
             )));
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .intl_number_format_fallback_symbols
             .insert(global, fallback_symbol);
@@ -189,7 +186,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        let global = self.core.realm.globals;
+        let global = self.realm.globals;
         if self
             .realm
             .intrinsics
@@ -208,7 +205,7 @@ impl Vm {
         {
             return Ok(());
         }
-        let object_prototype = self.prototypes.object_proto;
+        let object_prototype = self.object_proto;
         self.install_intl_intrinsics(program, global, object_prototype)
             .map(|_| ())
     }
@@ -253,8 +250,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let locale = self.native_with_realm(Native::IntlLocale, global, global);
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .intl_locale_prototypes
             .insert(global, prototype);
@@ -412,7 +408,7 @@ impl Vm {
             .map(|value| self.allocate_string(value.into()))
             .collect::<Vec<_>>();
         self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-            Self::empty_object(self.array_prototype_for_realm(self.core.realm.globals)),
+            Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
             elements,
         ))
     }

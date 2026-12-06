@@ -8,7 +8,7 @@ impl Vm {
         // can remain in transition history only below its latest Delete;
         // newest-first shape lookup treats that tombstone as absence even if
         // the heap later reuses the symbol's slot for a different symbol.
-        let mut reachable = crate::bitset::BitSet::new(self.shape_state.shapes.len());
+        let mut reachable = crate::bitset::BitSet::new(self.shapes.len());
         reachable.insert(0);
         for &object_shape in live_shapes {
             let mut current = Some(object_shape);
@@ -17,34 +17,34 @@ impl Vm {
                 if !reachable.insert(index) {
                     break;
                 }
-                current = self.shape_state.shapes[index].parent();
+                current = self.shapes[index].parent();
             }
         }
-        let unreachable = self.shape_state.shapes.len() - reachable.iter().count();
-        shape_reclaim_threshold_met(self.shape_state.shapes.len(), unreachable)
+        let unreachable = self.shapes.len() - reachable.iter().count();
+        shape_reclaim_threshold_met(self.shapes.len(), unreachable)
     }
 
     pub(super) fn compact_live_shapes(&mut self, live_shapes: Vec<u32>) {
         // Compiled code and proofs name shapes by id, which compaction renumbers.
         crate::heap::advance_prototype_layout_epoch();
-        self.core.heap.dependencies_mut().retire_cells();
-        self.atom_state.bound_parts_layout.set(None);
-        let old_shapes = std::mem::replace(&mut self.shape_state.shapes, vec![Shape::root()]);
+        self.heap.dependencies_mut().retire_cells();
+        self.bound_parts_layout.set(None);
+        let old_shapes = std::mem::replace(&mut self.shapes, vec![Shape::root()]);
         #[cfg(feature = "profile-memory")]
         let old_shape_count = old_shapes.len();
         #[cfg(feature = "profile-memory")]
         let live_shape_count = live_shapes.len();
-        let old_accessors = std::mem::take(&mut self.shape_state.shape_accessors);
+        let old_accessors = std::mem::take(&mut self.shape_accessors);
         let (mapping, shapes, transitions, accessors) =
             rebuild_live_shapes(&old_shapes, &old_accessors, live_shapes);
-        self.shape_state.shape_accessors = accessors;
+        self.shape_accessors = accessors;
         let layouts = super::super::shape_layouts(&shapes);
-        self.core.heap.remap_live_object_shapes(&mapping, &layouts);
-        self.core.startup_intrinsics.remap_shapes(&mapping);
+        self.heap.remap_live_object_shapes(&mapping, &layouts);
+        self.startup_intrinsics.remap_shapes(&mapping);
         self.remap_object_template_shapes(&mapping);
-        self.shape_state.shapes = shapes;
-        self.shape_state.shape_constructors.clear();
-        self.shape_state.transitions = transitions;
+        self.shapes = shapes;
+        self.shape_constructors.clear();
+        self.transitions = transitions;
         self.forget_shape_keyed_caches();
         #[cfg(feature = "profile-aggregate")]
         self.remap_invalidated_method_shapes(&mapping);
@@ -53,7 +53,7 @@ impl Vm {
             eprintln!(
                 "{{\"kind\":\"quench-shape-compaction\",\"before\":{},\"after\":{},\"live_shapes\":{}}}",
                 old_shape_count,
-                self.shape_state.shapes.len(),
+                self.shapes.len(),
                 live_shape_count
             );
         }
@@ -61,28 +61,28 @@ impl Vm {
 
     /// Clears the caches keyed by shape ids, which compaction renumbered.
     fn forget_shape_keyed_caches(&mut self) {
-        self.shape_state.shape_slot_memo.clear();
-        self.shape_proofs.private_site_homes.forget_shapes();
-        self.shape_state.shape_attribute_memo.clear();
-        self.shape_state.plain_copy_shapes.clear();
-        self.shape_state.plain_assign_shapes.clear();
-        self.shape_state.adopted_shapes.clear();
-        self.shape_state.embedding_record_shapes.clear();
-        self.shape_state.function_name_shapes.clear();
-        self.shape_state.object_shapes.reset();
+        self.shape_slot_memo.clear();
+        self.private_site_homes.forget_shapes();
+        self.shape_attribute_memo.clear();
+        self.plain_copy_shapes.clear();
+        self.plain_assign_shapes.clear();
+        self.adopted_shapes.clear();
+        self.embedding_record_shapes.clear();
+        self.function_name_shapes.clear();
+        self.object_shapes.reset();
         self.invalidate_field_caches();
-        self.field_state.holder_hints.clear();
-        self.program_state.programs.invalidate_shape_bindings();
-        self.field_state.method_caches.clear_all();
-        self.field_state.megamorphic_methods.clear();
-        self.field_state.method_cache_atoms.clear();
-        self.field_state.method_cache_sites.clear();
+        self.holder_hints.clear();
+        self.programs.invalidate_shape_bindings();
+        self.method_caches.clear_all();
+        self.megamorphic_methods.clear();
+        self.method_cache_atoms.clear();
+        self.method_cache_sites.clear();
     }
 
     #[cfg(feature = "profile-aggregate")]
     pub(super) fn remap_invalidated_method_shapes(&mut self, mapping: &[u32]) {
         let mut remapped = FxHashMap::default();
-        for (mut key, method) in self.field_state.invalidated_methods.drain() {
+        for (mut key, method) in self.invalidated_methods.drain() {
             let Some(shape) = mapping
                 .get(key.shape as usize)
                 .copied()
@@ -93,7 +93,7 @@ impl Vm {
             key.shape = shape;
             remapped.insert(key, method);
         }
-        self.field_state.invalidated_methods = remapped;
+        self.invalidated_methods = remapped;
     }
 }
 

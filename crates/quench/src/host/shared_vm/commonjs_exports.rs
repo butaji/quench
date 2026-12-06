@@ -6,7 +6,7 @@ use oxc_ast::ast::{
     VariableDeclarator,
 };
 #[cfg(feature = "source")]
-use oxc_ast_visit::{Visit, walk};
+use oxc_ast_visit::{walk, Visit};
 #[cfg(feature = "source")]
 use oxc_span::GetSpan;
 #[cfg(feature = "source")]

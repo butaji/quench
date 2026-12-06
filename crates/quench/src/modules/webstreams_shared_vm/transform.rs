@@ -8,10 +8,10 @@ use super::readable::{
 };
 use super::writable::{self, error_if_needed};
 use super::{
-    Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
-    callback, class, custom_inspect, deferred, dictionary, fail, flag, get, install, instance,
-    is_undefined, literal, optional, put, put_flag, record, require_new, run_algorithm, settle,
-    settle_undefined, size_algorithm, this_state, throw, upon,
+    algorithm, arg, attach, callback, class, custom_inspect, deferred, dictionary, fail, flag, get,
+    install, instance, is_undefined, literal, optional, put, put_flag, record, require_new,
+    run_algorithm, settle, settle_undefined, size_algorithm, this_state, throw, upon, Brand,
+    ClassMember, Context, Dictionary, Done, Outcome, WebError,
 };
 use crate::modules::host_members::{function, members};
 use quench_runtime::{RootId, RootedError};

@@ -16,10 +16,10 @@ impl Vm {
         if handler.is_null() {
             return Err(self.type_error(p, "cannot access a revoked proxy".into()));
         }
-        let proxy = self.core.heap.root(proxy);
-        let target = self.core.heap.root(target);
-        let handler = self.core.heap.root(handler);
-        let key = self.core.heap.root(key);
+        let proxy = self.heap.root(proxy);
+        let target = self.heap.root(target);
+        let handler = self.heap.root(handler);
+        let key = self.heap.root(key);
         let mut result_root = None;
         let mut target_descriptor_root = None;
         let outcome = self.proxy_descriptor_rooted(
@@ -43,7 +43,7 @@ impl Vm {
 
     fn release_proxy_roots(&mut self, roots: [Option<crate::heap::RootId>; 6]) {
         for root in roots.into_iter().flatten() {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
     }
 
@@ -61,22 +61,22 @@ impl Vm {
         target_descriptor_root: &mut Option<crate::heap::RootId>,
     ) -> Result<Value, JsError> {
         let atom = self.trap_atom(ProxyTrap::GetOwnPropertyDescriptor);
-        let trap = self.get_property(p, self.core.heap.root_value(handler).unwrap(), atom)?;
+        let trap = self.get_property(p, self.heap.root_value(handler).unwrap(), atom)?;
         if trap.is_null() || trap.is_undefined() {
             return self.object_get_own_property_descriptor(
                 p,
                 &[
-                    self.core.heap.root_value(target).unwrap(),
-                    self.core.heap.root_value(key).unwrap(),
+                    self.heap.root_value(target).unwrap(),
+                    self.heap.root_value(key).unwrap(),
                 ],
             );
         }
         let result = self.descriptor_trap_answer(p, trap, target, handler, key)?;
-        let result = self.core.heap.root(result);
+        let result = self.heap.root(result);
         *result_root = Some(result);
         let current = self.root_target_descriptor(p, target, key)?;
         *target_descriptor_root = Some(current);
-        if self.core.heap.root_value(result).unwrap().is_undefined() {
+        if self.heap.root_value(result).unwrap().is_undefined() {
             return self.hidden_target_descriptor(p, target, current);
         }
         self.checked_trap_descriptor(p, target, result, current)
@@ -101,10 +101,10 @@ impl Vm {
         let result = self.call_value(
             p,
             trap,
-            self.core.heap.root_value(handler).unwrap(),
+            self.heap.root_value(handler).unwrap(),
             &[
-                self.core.heap.root_value(target).unwrap(),
-                self.core.heap.root_value(key).unwrap(),
+                self.heap.root_value(target).unwrap(),
+                self.heap.root_value(key).unwrap(),
             ],
         )?;
         if !result.is_undefined() && !self.is_object_like(result) {
@@ -126,11 +126,11 @@ impl Vm {
         let current = self.object_get_own_property_descriptor(
             p,
             &[
-                self.core.heap.root_value(target).unwrap(),
-                self.core.heap.root_value(key).unwrap(),
+                self.heap.root_value(target).unwrap(),
+                self.heap.root_value(key).unwrap(),
             ],
         )?;
-        Ok(self.core.heap.root(current))
+        Ok(self.heap.root(current))
     }
 
     /// The answer of a trap that reports no descriptor (`undefined`) for a property of the target
@@ -142,18 +142,17 @@ impl Vm {
         target: crate::heap::RootId,
         current: crate::heap::RootId,
     ) -> Result<Value, JsError> {
-        let current = self.core.heap.root_value(current).unwrap();
+        let current = self.heap.root_value(current).unwrap();
         if current.is_undefined() {
             return Ok(Value::UNDEFINED);
         }
-        if !self.descriptor_flag(current, self.atom_state.runtime_atoms.configurable) {
+        if !self.descriptor_flag(current, self.runtime_atoms.configurable) {
             return Err(self.type_error(
                 p,
                 "proxy getOwnPropertyDescriptor trap cannot hide a target property".into(),
             ));
         }
-        let extensible =
-            self.object_is_extensible(p, &[self.core.heap.root_value(target).unwrap()])?;
+        let extensible = self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         if !self.truthy(extensible) {
             return Err(self.type_error(
                 p,
@@ -172,13 +171,12 @@ impl Vm {
         result: crate::heap::RootId,
         current: crate::heap::RootId,
     ) -> Result<Value, JsError> {
-        let extensible =
-            self.object_is_extensible(p, &[self.core.heap.root_value(target).unwrap()])?;
+        let extensible = self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         let extensible = self.truthy(extensible);
-        let record = self.to_property_descriptor(p, self.core.heap.root_value(result).unwrap())?;
+        let record = self.to_property_descriptor(p, self.heap.root_value(result).unwrap())?;
         let normalized = self.complete_property_descriptor(record)?;
         let record = self.own_descriptor_record(normalized);
-        let current = self.core.heap.root_value(current).unwrap();
+        let current = self.heap.root_value(current).unwrap();
         let current = (!current.is_undefined()).then(|| self.own_descriptor_record(current));
         if !record.compatible_with(current, extensible, |left, right| {
             self.same_value(left, right)

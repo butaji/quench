@@ -226,7 +226,9 @@ fn crosses_bodies(unit: &lane_unit::Unit, proven: impl Fn(usize) -> bool) -> boo
         .iter()
         .enumerate()
         .any(|(unit_pc, instruction)| {
-            !inlined(unit_pc) && !proven(unit_pc) && quench_runtime::staged::meaning::enters_body(*instruction)
+            !inlined(unit_pc)
+                && !proven(unit_pc)
+                && quench_runtime::staged::meaning::enters_body(*instruction)
         })
 }
 

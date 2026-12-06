@@ -16,7 +16,7 @@ mod interfaces;
 mod priority;
 
 #[cfg(unix)]
-use exports::{EXPORTS, Export, Fact};
+use exports::{Export, Fact, EXPORTS};
 #[cfg(unix)]
 use interfaces::network_interfaces;
 pub(crate) use interfaces::network_interfaces_operation;

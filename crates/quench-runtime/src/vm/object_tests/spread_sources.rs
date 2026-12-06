@@ -13,7 +13,7 @@ fn object_spread_of_a_plain_source_adopts_its_shape_in_key_order() {
     let program = Engine::specialize(source, "spread-shape.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let globals = vm.core.realm.globals;
+    let globals = vm.realm.globals;
     let src_name = vm.intern_atom("src");
     let out_name = vm.intern_atom("out");
     let result_name = vm.intern_atom("result");

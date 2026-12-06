@@ -25,7 +25,7 @@ fn field_cache_fallback_preserves_accessor_reentry() {
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["1", "2", "2"], "{mode}");
 
-        if vm.core.specialized {
+        if vm.specialized {
             let value = vm.intern_atom("value");
             assert!(
                 field_cache_entries(&vm, &program, value)
@@ -64,7 +64,7 @@ fn field_cache_fallback_preserves_proxy_get_trap_reentry() {
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["1", "2", "2"], "{mode}");
 
-        if vm.core.specialized {
+        if vm.specialized {
             let value = vm.intern_atom("value");
             assert!(
                 field_cache_entries(&vm, &program, value)
@@ -102,7 +102,7 @@ fn inherited_field_cache_preserves_proxy_prototype_traps() {
         program.compile_released();
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["1", "2", "2"], "{mode}");
-        if vm.core.specialized {
+        if vm.specialized {
             let value = vm.intern_atom("value");
             assert!(
                 field_cache_entries(&vm, &program, value)
@@ -150,19 +150,17 @@ fn method_cache_fallback_preserves_proxy_get_trap_and_receiver() {
             "{mode}"
         );
 
-        if vm.core.specialized {
+        if vm.specialized {
             let method = vm.intern_atom("method");
             assert!(
-                vm.field_state
-                    .method_caches
+                vm.method_caches
                     .iter()
                     .flatten()
                     .all(|entry| entry.atom != method),
                 "Proxy method reads must retain the generic trap path"
             );
             assert!(
-                vm.field_state
-                    .megamorphic_methods
+                vm.megamorphic_methods
                     .iter()
                     .all(|cache| cache.entries[..usize::from(cache.len)]
                         .iter()
@@ -208,7 +206,7 @@ fn optional_method_lookup_reenters_accessor_once_and_preserves_receiver() {
             "{mode}"
         );
 
-        if vm.core.specialized {
+        if vm.specialized {
             let method = vm.intern_atom("method");
             assert!(
                 field_cache_entries(&vm, &program, method)
@@ -217,8 +215,7 @@ fn optional_method_lookup_reenters_accessor_once_and_preserves_receiver() {
                 "optional accessor lookup must retain the generic getter path"
             );
             assert!(
-                vm.field_state
-                    .method_caches
+                vm.method_caches
                     .iter()
                     .flatten()
                     .all(|entry| entry.atom != method),

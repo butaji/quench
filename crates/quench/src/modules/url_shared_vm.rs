@@ -12,8 +12,8 @@ pub(crate) use file_path::{file_url_to_path, file_url_to_path_buffer};
 pub(crate) use http_options::url_to_http_options;
 pub(crate) use path_url::path_to_file_url;
 
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, arg, define, get, node_state};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{arg, define, get, node_state, Context};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 /// The `url` exports beyond the classes, in Node's order: (name, operation, length).

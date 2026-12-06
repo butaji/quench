@@ -21,9 +21,8 @@ impl Vm {
     ) -> Result<(), JsError> {
         let generator_protos = (realm_generator_proto, realm_async_generator_proto);
         let prototypes = FUNCTION_KIND_CONSTRUCTORS.map(|_| {
-            self.core
-                .heap
-                .alloc_object(Self::empty_object(self.prototypes.function_proto))
+            self.heap
+                .alloc_object(Self::empty_object(self.function_proto))
         });
         for ((name, native), prototype) in FUNCTION_KIND_CONSTRUCTORS.into_iter().zip(prototypes) {
             self.install_function_kind_constructor(
@@ -35,8 +34,8 @@ impl Vm {
                 generator_protos,
             )?;
         }
-        let async_generator_function_prototype = self.core.realm.intrinsics.builtin_prototypes
-            [&(global, Native::AsyncGeneratorFunction)];
+        let async_generator_function_prototype =
+            self.realm.intrinsics.builtin_prototypes[&(global, Native::AsyncGeneratorFunction)];
         self.install_async_generator_prototype(
             realm_async_generator_proto,
             async_generator_function_prototype,
@@ -63,7 +62,7 @@ impl Vm {
             native,
             Native::GeneratorFunction | Native::AsyncGeneratorFunction
         ) {
-            let constructor_atom = self.atom_state.runtime_atoms.constructor;
+            let constructor_atom = self.runtime_atoms.constructor;
             self.set_property_attributes(
                 prototype,
                 PropertyKey::string(constructor_atom),
@@ -89,15 +88,13 @@ impl Vm {
         native: Native,
         prototype: Value,
     ) -> Result<Value, JsError> {
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, native), prototype);
         let constructor = self.native_with_realm(native, global, global);
         self.set_builtin_function_name(constructor, name)?;
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .function_constructors
             .insert((global, native), constructor);
@@ -146,7 +143,7 @@ impl Vm {
             PropertyKey::string(prototype_atom),
             hidden_attributes(true),
         );
-        let constructor_atom = self.atom_state.runtime_atoms.constructor;
+        let constructor_atom = self.runtime_atoms.constructor;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),

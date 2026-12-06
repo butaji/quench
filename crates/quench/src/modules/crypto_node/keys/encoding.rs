@@ -1,14 +1,14 @@
 //! Key encodings: the `parseKeyEncoding` options, and encoding a key for export.
 
-use super::Key;
 use super::input::key_error;
 use super::jwk::export_jwk;
+use super::Key;
 use crate::modules::crypto_asymmetric::{Encoding, Format, KeyKind};
 use crate::modules::crypto_node::errors::CryptoError;
 use crate::modules::crypto_node::{
     binary_like, buffer, buffer_bytes, cipher, errors, object_argument,
 };
-use crate::modules::js::{Context, Outcome, get, is_nullish, is_string, is_undefined};
+use crate::modules::js::{get, is_nullish, is_string, is_undefined, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// A key's encoding options, as `parseKeyEncoding` reads them.

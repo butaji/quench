@@ -33,7 +33,7 @@ impl MachineStage for ExceptionStage<'_> {
 impl WasmException for ExceptionStage<'_> {
     fn is_tag(&mut self, value: u64) -> u64 {
         u64::from(matches!(
-            self.vm.core.heap.get(Value::from_bits(value)),
+            self.vm.heap.get(Value::from_bits(value)),
             Some(Cell::WasmTag { .. })
         ))
     }
@@ -44,24 +44,24 @@ impl WasmException for ExceptionStage<'_> {
 
     fn is_wasm_exception(&mut self, value: u64) -> u64 {
         u64::from(matches!(
-            self.vm.core.heap.get(Value::from_bits(value)),
+            self.vm.heap.get(Value::from_bits(value)),
             Some(Cell::WasmException { .. })
         ))
     }
 
     fn tag_of(&mut self, value: u64) -> u64 {
-        match self.vm.core.heap.get(Value::from_bits(value)) {
+        match self.vm.heap.get(Value::from_bits(value)) {
             Some(Cell::WasmException { tag, .. }) => tag.to_bits(),
             _ => 0,
         }
     }
 
     fn js_tag(&mut self) -> u64 {
-        self.vm.object_tables.wasm_js.js_tag.to_bits()
+        self.vm.wasm_js.js_tag.to_bits()
     }
 
     fn payload_present(&mut self, exception: u64, index: u32) -> u64 {
-        match self.vm.core.heap.get(Value::from_bits(exception)) {
+        match self.vm.heap.get(Value::from_bits(exception)) {
             Some(Cell::WasmException { payload, .. }) => {
                 u64::from((index as usize) < payload.len())
             }
@@ -71,7 +71,7 @@ impl WasmException for ExceptionStage<'_> {
     }
 
     fn payload_word(&mut self, exception: u64, index: u32) -> u64 {
-        match self.vm.core.heap.get(Value::from_bits(exception)) {
+        match self.vm.heap.get(Value::from_bits(exception)) {
             Some(Cell::WasmException { payload, .. }) => payload
                 .get(index as usize)
                 .map_or(Value::UNDEFINED.to_bits(), |value| value.to_bits()),
@@ -107,7 +107,7 @@ impl Vm {
         rules::new_tag(&mut ExceptionStage { vm: &mut *self }, tag.to_bits())?;
         let Some(Cell::WasmTag {
             declarations, ty, ..
-        }) = self.core.heap.get(tag)
+        }) = self.heap.get(tag)
         else {
             return Err(JsError::validation("invalid Wasm exception tag".into()));
         };
@@ -125,7 +125,7 @@ impl Vm {
             })?;
             self.decode_wasm_value_in(value, ty, Some(declarations))?;
         }
-        Ok(self.core.heap.alloc(Cell::WasmException {
+        Ok(self.heap.alloc(Cell::WasmException {
             tag,
             payload: Box::new(payload),
         }))
@@ -193,8 +193,8 @@ impl Vm {
             types.push(ty);
         }
         let declarations = crate::WasmTypes::from_functions([wasmparser::FuncType::new(types, [])]);
-        Ok(self.core.heap.alloc(Cell::WasmTag {
-            object: Box::new(Self::empty_object(self.object_tables.wasm_js.tag)),
+        Ok(self.heap.alloc(Cell::WasmTag {
+            object: Box::new(Self::empty_object(self.wasm_js.tag)),
             declarations,
             ty: 0,
         }))
@@ -262,12 +262,12 @@ mod tests {
             [wasmparser::ValType::I64],
             [],
         )]);
-        let tag = vm.core.heap.alloc(Cell::WasmTag {
+        let tag = vm.heap.alloc(Cell::WasmTag {
             object: Box::new(crate::heap::Object::new(Value::NULL)),
             declarations,
             ty: 0,
         });
-        let bits = vm.core.heap.alloc(Cell::WasmBits64(0x7ffc_1234_5678_9abc));
+        let bits = vm.heap.alloc(Cell::WasmBits64(0x7ffc_1234_5678_9abc));
         let exception = vm.wasm_exception_new(tag, vec![bits]).unwrap();
         (tag, bits, exception)
     }
@@ -277,18 +277,18 @@ mod tests {
         let mut vm = Vm::new(crate::SystemHost);
         let (tag, bits, exception) = new_wasm_exception(&mut vm);
         let handle = vm.root(exception);
-        vm.core.heap.collect([exception]);
-        assert!(vm.core.heap.is_live(tag));
-        assert!(vm.core.heap.is_live(bits));
+        vm.heap.collect([exception]);
+        assert!(vm.heap.is_live(tag));
+        assert!(vm.heap.is_live(bits));
         let thrown = vm.wasm_throw_ref(exception);
         assert_eq!(thrown.wasm_exception(), Some(exception));
         assert_eq!(thrown.thrown_value(), Some(exception));
         assert_eq!(thrown.wasm_trap(), None);
         vm.release_root(handle);
-        vm.core.heap.collect([]);
-        assert!(!vm.core.heap.is_live(exception));
-        assert!(!vm.core.heap.is_live(tag));
-        assert!(!vm.core.heap.is_live(bits));
+        vm.heap.collect([]);
+        assert!(!vm.heap.is_live(exception));
+        assert!(!vm.heap.is_live(tag));
+        assert!(!vm.heap.is_live(bits));
     }
 
     #[test]

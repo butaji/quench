@@ -8,7 +8,7 @@ impl Vm {
         let method = self.diagnostic_data_property(object, PropertyKey::string(to_string));
         if method.is_some_and(|method| {
             matches!(
-                self.core.heap.function(method),
+                self.heap.function(method),
                 Some(FunctionRecord {
                     kind: FunctionKind::Native(Native::ObjectPrototypeToString),
                     ..
@@ -22,8 +22,7 @@ impl Vm {
             .get(WellKnownSymbol::ToStringTag)
             .and_then(|symbol| self.diagnostic_data_property(object, PropertyKey::symbol(symbol)))
             .and_then(|value| {
-                self.core
-                    .heap
+                self.heap
                     .string(value)
                     .map(|text| text.host_string().to_owned())
             });
@@ -77,9 +76,9 @@ impl Vm {
         } else if object.as_number().is_some() {
             "number"
         } else {
-            match self.core.heap.get(object) {
-                _ if self.core.heap.is_string(object) => "string",
-                _ if self.core.heap.is_symbol(object) => "symbol",
+            match self.heap.get(object) {
+                _ if self.heap.is_string(object) => "string",
+                _ if self.heap.is_symbol(object) => "symbol",
                 Some(Cell::BigInt(_)) => "bigint",
                 _ => "value",
             }
@@ -101,8 +100,8 @@ impl Vm {
     /// Whether `key` names a read-only own property of the string `object`: its `length`, or an
     /// index within the string.
     fn string_index_read_only(&self, object: Value, key: &str) -> bool {
-        match self.core.heap.get(object) {
-            _ if let Some(text) = self.core.heap.string(object) => {
+        match self.heap.get(object) {
+            _ if let Some(text) = self.heap.string(object) => {
                 key == "length"
                     || super::object_static::array_index(key)
                         .is_some_and(|index| (index as usize) < text.len())
@@ -198,7 +197,7 @@ impl Vm {
         key: &str,
         attributes: PropertyAttributes,
     ) -> Option<JsError> {
-        let receiver = if self.core.heap.object_record(object).is_some() {
+        let receiver = if self.heap.object_record(object).is_some() {
             self.diagnostic_object_receiver(object)
         } else {
             self.detail_string(object)

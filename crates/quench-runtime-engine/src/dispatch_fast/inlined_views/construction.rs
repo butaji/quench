@@ -105,27 +105,25 @@ fn store_inlined_view(
         .register_masks(code, function)
         .map(|masks| std::rc::Rc::new(masks.into_owned()));
     let synthetic = body.with_unit_code(&unit.instructions, unit.registers)?;
-    let proper_tail_calls = vm.core.host.proper_tail_calls();
-    let (heap, tiers) = (vm.heap_reads(), vm.program_state.programs.tiers());
-    let view = vm.program_state.programs.store_extra_lane_view(
-        program,
-        function,
-        |_, constants, kind, sites| {
-            Some(super::derive_lane_view(
-                function,
-                &synthetic,
-                constants,
-                heap,
-                kind,
-                &|| masks.as_ref(),
-                sites,
-                crate::compiled::admission::record_plan(false),
-                false,
-                proper_tail_calls,
-                tiers,
-            ))
-        },
-    )?;
+    let proper_tail_calls = vm.host.proper_tail_calls();
+    let (heap, tiers) = (vm.heap_reads(), vm.programs.tiers());
+    let view =
+        vm.programs
+            .store_extra_lane_view(program, function, |_, constants, kind, sites| {
+                Some(super::derive_lane_view(
+                    function,
+                    &synthetic,
+                    constants,
+                    heap,
+                    kind,
+                    &|| masks.as_ref(),
+                    sites,
+                    crate::compiled::admission::record_plan(false),
+                    false,
+                    proper_tail_calls,
+                    tiers,
+                ))
+            })?;
     // SAFETY: the program store keeps the view alive with its program.
     mark_unit_calls(unsafe { &*view }, unit, code);
     Some(view)
@@ -255,7 +253,7 @@ pub(super) fn install(
     };
     // SAFETY: the running lane's context.
     let (vm, program) = unsafe { (super::vm(cx), (*cx).program) };
-    let stack = &mut vm.lanes.lane_stack;
+    let stack = &mut vm.lane_stack;
     for target in stack
         .resolved
         .script_targets

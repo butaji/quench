@@ -48,7 +48,7 @@ impl Vm {
             ));
         }
         let parts = self.read_bound_function_parts(p, target, args)?;
-        match self.shape_state.bound_function_shape {
+        match self.bound_function_shape {
             Some((shape, env_shape)) => {
                 Ok(self.bound_function_with_shapes(parts, shape, env_shape))
             }
@@ -66,23 +66,23 @@ impl Vm {
         target: Value,
         args: &[Value],
     ) -> Result<BoundFunctionParts, JsError> {
-        let target_root = self.core.heap.root(target);
+        let target_root = self.heap.root(target);
         let metadata =
             self.bound_function_metadata(p, target_root, args.len().saturating_sub(1) as f64);
         let target = self
             .heap
             .root_value(target_root)
             .expect("bound target root remains live");
-        self.core.heap.release_root(target_root);
+        self.heap.release_root(target_root);
         let (prototype, length, name) = metadata?;
         let this = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let bound_args = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        let bound_args = self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             args.get(1..).unwrap_or_default().to_vec(),
         ));
         // `name` is "bound " and the target's name, interned as a builtin's name is.
         let name_atom = self.intern_atom(&format!("bound {name}"));
-        let name = self.core.heap.alloc_string(self.atom_value(name_atom));
+        let name = self.heap.alloc_string(self.atom_value(name_atom));
         Ok(BoundFunctionParts {
             target,
             this,
@@ -103,12 +103,12 @@ impl Vm {
         shape: u32,
         env_shape: u32,
     ) -> Value {
-        let (storage, inline) = self.core.heap.initial_object_storage(
+        let (storage, inline) = self.heap.initial_object_storage(
             env_shape,
             &[parts.target, parts.this, parts.bound_args],
             false,
         );
-        let object_prototype = self.realm_object_prototype(self.core.realm.globals);
+        let object_prototype = self.realm_object_prototype(self.realm.globals);
         let env = self
             .heap
             .alloc_object(crate::heap::Object::with_property_storage(
@@ -116,7 +116,7 @@ impl Vm {
                 storage,
                 inline,
             ));
-        let realm = self.core.realm.globals;
+        let realm = self.realm.globals;
         let object = self.finished_closure_object(
             parts.prototype,
             shape,
@@ -142,22 +142,14 @@ impl Vm {
         parts: BoundFunctionParts,
     ) -> Result<Value, JsError> {
         let env = self.object();
-        self.set_property(
-            env,
-            self.atom_state.runtime_atoms.bound_target,
-            parts.target,
-        )?;
-        self.set_property(env, self.atom_state.runtime_atoms.bound_this, parts.this)?;
-        self.set_property(
-            env,
-            self.atom_state.runtime_atoms.bound_args,
-            parts.bound_args,
-        )?;
+        self.set_property(env, self.runtime_atoms.bound_target, parts.target)?;
+        self.set_property(env, self.runtime_atoms.bound_this, parts.this)?;
+        self.set_property(env, self.runtime_atoms.bound_args, parts.bound_args)?;
         let function = self.native_with_env(Native::FunctionBoundCall, env);
         self.object_data_mut(function)
             .expect("bound function has object storage")
             .set_proto(parts.prototype);
-        let length_atom = self.atom_state.length_atom;
+        let length_atom = self.length_atom;
         self.set_property_with_attributes(
             function,
             length_atom,
@@ -166,7 +158,7 @@ impl Vm {
         )?;
         self.set_property_with_attributes(
             function,
-            self.atom_state.runtime_atoms.name,
+            self.runtime_atoms.name,
             parts.name,
             BOUND_FUNCTION_NAMED_ATTRIBUTES,
         )?;
@@ -176,7 +168,7 @@ impl Vm {
                 .map(crate::heap::Object::shape)
                 .filter(|&shape| !vm.shape_is_dictionary(shape))
         };
-        self.shape_state.bound_function_shape = shape_of(self, function).zip(shape_of(self, env));
+        self.bound_function_shape = shape_of(self, function).zip(shape_of(self, env));
         Ok(function)
     }
 
@@ -194,9 +186,9 @@ impl Vm {
             .root_value(target_root)
             .expect("bound target root remains live");
         let prototype = self.object_get_prototype_of(p, target)?;
-        let prototype_root = self.core.heap.root(prototype);
+        let prototype_root = self.heap.root(prototype);
         let outcome = self.bound_function_length_and_name(p, target_root, bound_count);
-        self.core.heap.release_root(prototype_root);
+        self.heap.release_root(prototype_root);
         let (length, name) = outcome?;
         Ok((prototype, length, name))
     }
@@ -213,13 +205,12 @@ impl Vm {
             .expect("bound target root remains live");
         // A target holding both as own data properties, as a function holds them unless
         // redefined, answers HasOwnProperty and both reads from its shape, running nothing.
-        if let Some(length) = self.plain_own_data(target, self.atom_state.length_atom)
-            && let Some(name) = self.plain_own_data(target, self.atom_state.runtime_atoms.name)
+        if let Some(length) = self.plain_own_data(target, self.length_atom)
+            && let Some(name) = self.plain_own_data(target, self.runtime_atoms.name)
         {
             return Ok((
                 bound_length(length, bound_count),
-                self.core
-                    .heap
+                self.heap
                     .string(name)
                     .map(ToString::to_string)
                     .unwrap_or_default(),
@@ -242,8 +233,8 @@ impl Vm {
             .heap
             .root_value(target_root)
             .expect("bound target root remains live");
-        let length_atom = self.atom_state.length_atom;
-        let length_key = self.core.heap.alloc_string(self.atom_value(length_atom));
+        let length_atom = self.length_atom;
+        let length_key = self.heap.alloc_string(self.atom_value(length_atom));
         let length = if self
             .own_property_enumerable(p, target, length_key)?
             .is_some()
@@ -269,7 +260,7 @@ impl Vm {
             .heap
             .root_value(target_root)
             .expect("bound target root remains live");
-        let name_atom = self.atom_state.runtime_atoms.name;
+        let name_atom = self.runtime_atoms.name;
         let target_name = self.get_property(p, target, name_atom)?;
         Ok(self
             .heap

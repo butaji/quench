@@ -11,12 +11,12 @@ pub(crate) use spkac::{
 };
 
 use super::errors::{self, CryptoError};
-use super::{Class, Members, Native, attach, define_methods, with_native};
-use crate::modules::js::{Context, Outcome, arg, get};
+use super::{attach, define_methods, with_native, Class, Members, Native};
+use crate::modules::js::{arg, get, Context, Outcome};
 use crate::modules::tls_shared_vm::certificate;
 use foreign_types::ForeignTypeRef;
 use openssl::hash::MessageDigest;
-use openssl::x509::{X509, X509Ref};
+use openssl::x509::{X509Ref, X509};
 use quench_runtime::{RootId, RootedError};
 
 unsafe extern "C" {

@@ -414,8 +414,8 @@ impl ParameterHome {
             // SAFETY: a local of a live window.
             Self::Local(binding) => unsafe { *binding = value },
             Self::Environment(environment, slot) => {
-                vm.core.heap.remember_cell(environment);
-                if let Some(binding) = vm.core.heap.environment_slot_mut(environment, slot) {
+                vm.heap.remember_cell(environment);
+                if let Some(binding) = vm.heap.environment_slot_mut(environment, slot) {
                     *binding = value;
                 }
             }

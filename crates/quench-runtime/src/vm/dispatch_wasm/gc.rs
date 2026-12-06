@@ -168,8 +168,7 @@ impl Vm {
         &self,
         program: ProgramId,
     ) -> Result<crate::WasmTypes, JsError> {
-        self.program_state
-            .programs
+        self.programs
             .wasm_signatures(program)
             .map(|pool| pool.declarations.clone())
             .ok_or_else(|| {

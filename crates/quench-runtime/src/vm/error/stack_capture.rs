@@ -45,7 +45,7 @@ impl Vm {
         function: u32,
         pc: usize,
     ) -> Option<(usize, crate::bytecode::FieldPart)> {
-        let code = self.program_state.programs.residual(program)?;
+        let code = self.programs.residual(program)?;
         let site = code.function_get(function as usize)?.nested_read_site(pc)?;
         Some((site, code.field_sites.get(site)?.last_read_part()))
     }
@@ -86,14 +86,14 @@ impl CapturedFrames {
         {
             // The root frame, paused at its call of the outermost activation (or at the
             // deferred call), as `resume_caller_frame` / `resume_deferred_caller` resume it.
-            let mut site = FrameSite::of(&vm.call_stack.frames[depth]);
+            let mut site = FrameSite::of(&vm.frames[depth]);
             site.pc = pc;
             site.source_field = site
                 .source_field
                 .or_else(|| vm.called_field_source(site.program, site.function, pc));
             return site;
         }
-        vm.frame_site(&vm.call_stack.frames[depth])
+        vm.frame_site(&vm.frames[depth])
     }
 }
 
@@ -139,7 +139,7 @@ impl CaptureWalk {
 
     /// Records the native frames above `depth` that the walk has not passed yet.
     fn push_native_frames_above(&mut self, vm: &Vm, depth: usize) {
-        let frames = &vm.call_stack.native_stack_frames;
+        let frames = &vm.native_stack_frames;
         while self.records.len() < self.limit
             && self.native_taken < frames.len()
             && frames[frames.len() - 1 - self.native_taken].0 > depth
@@ -155,8 +155,7 @@ impl CaptureWalk {
     /// Records the native frames the walk has not passed once every depth is walked, up to the
     /// limit.
     fn push_remaining_native_frames(&mut self, vm: &Vm) {
-        let remaining = &vm.call_stack.native_stack_frames
-            [..vm.call_stack.native_stack_frames.len() - self.native_taken];
+        let remaining = &vm.native_stack_frames[..vm.native_stack_frames.len() - self.native_taken];
         for (_, name) in remaining
             .iter()
             .rev()
@@ -181,7 +180,7 @@ impl CaptureWalk {
         if frame.context == CallContext::Internal && frame.function != ROOT_FUNCTION_ID {
             return;
         }
-        let Some(residual) = vm.program_state.programs.get(frame.program) else {
+        let Some(residual) = vm.programs.get(frame.program) else {
             return;
         };
         let Some(function) = residual.function_get(frame.function as usize) else {
@@ -199,7 +198,7 @@ impl CaptureWalk {
                 // Captured positions remain valid after its Script is collected.
                 self.source.clone_from(&residual.source);
             }
-            Vm::map_call_site_source(&mut *vm.core.host, &mut record, module);
+            Vm::map_call_site_source(&mut *vm.host, &mut record, module);
             self.records.push(record);
         }
     }
@@ -280,7 +279,7 @@ impl Vm {
         if lane.is_none() && limit != 0 {
             self.materialize_deferred_lane();
         }
-        let based = self.call_stack.frames.len();
+        let based = self.frames.len();
         let (root_pc, lane_sites) =
             lane.map_or((None, Vec::new()), |lane| (lane.root_pc, lane.sites));
         CapturedFrames {

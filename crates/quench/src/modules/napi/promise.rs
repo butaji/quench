@@ -2,7 +2,7 @@
 //! settles once, through the `napiPromiseExecutor` host function that records them.
 
 use super::abi::node_api;
-use super::{Context, Env, NapiValue, Status, Thrown, api, js_api, out};
+use super::{api, js_api, out, Context, Env, NapiValue, Status, Thrown};
 use quench_runtime::{RootId, RootedError};
 
 /// A promise's resolving functions, retained until one settles it.

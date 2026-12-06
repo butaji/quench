@@ -1,7 +1,7 @@
 //! `ZlibBase.prototype` and `Zlib.prototype`: transform, flush, params, close, reset and the deprecated `bytesRead`.
 
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, is_undefined, put, set_capture,
+    arg, call_method, captures, closure, get, is_undefined, put, set_capture, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{eos, next_tick, number};
 use crate::modules::zlib_constants as constants;
@@ -14,7 +14,7 @@ use super::tables::{
     BYTES_READ_DEPRECATION, BYTES_READ_GET_WARNING, BYTES_READ_SET_WARNING, THIRD_ARGUMENT_INDEX,
 };
 use super::validation::{in_range_or, internal_assertion, is_function, require_function};
-use super::{Internal, internal};
+use super::{internal, Internal};
 
 /// `_transform(chunk, encoding, cb)`: a flush chunk carries its own flag, and the last
 /// chunk also the finishing one.

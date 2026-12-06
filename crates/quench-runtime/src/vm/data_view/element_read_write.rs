@@ -28,7 +28,7 @@ impl Vm {
         width: usize,
         little_endian: bool,
     ) -> Result<u64, JsError> {
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get(buffer) else {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(buffer) else {
             return Err(JsError("DataView buffer is invalid".into()));
         };
         let bytes = bytes.read();
@@ -46,7 +46,7 @@ impl Vm {
         value: u64,
         little_endian: bool,
     ) -> Result<(), JsError> {
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.buffer_bytes_mut(buffer) else {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.buffer_bytes_mut(buffer) else {
             return Err(JsError("DataView buffer is invalid".into()));
         };
         let mut guard = bytes.make_mut();
@@ -69,7 +69,7 @@ impl Vm {
         kind: TypedArrayKind,
         little_endian: bool,
     ) -> Result<f64, JsError> {
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.get(buffer) else {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(buffer) else {
             return Err(JsError("DataView buffer is invalid".into()));
         };
         let bytes = bytes.read();
@@ -87,7 +87,7 @@ impl Vm {
         value: f64,
         little_endian: bool,
     ) -> Result<(), JsError> {
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.core.heap.buffer_bytes_mut(buffer) else {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.buffer_bytes_mut(buffer) else {
             return Err(JsError("DataView buffer is invalid".into()));
         };
         let mut guard = bytes.make_mut();

@@ -101,11 +101,10 @@ impl Vm {
         let Some(atom) = self.lookup_atom(name) else {
             return false;
         };
-        self.core
-            .startup_intrinsics
+        self.startup_intrinsics
             .holders
             .iter()
-            .find(|holder| holder.holder == self.core.realm.globals)
+            .find(|holder| holder.holder == self.realm.globals)
             .is_some_and(|holder| self.shape_slot(holder.shape, atom).is_some())
     }
 
@@ -113,11 +112,11 @@ impl Vm {
     /// accessor functions of their sealed shapes, and the script's state of a swap.
     /// Whether a minor collection may leave out `startup_intrinsic_roots` (`roots_old`).
     pub(super) fn startup_roots_old(&self) -> bool {
-        self.core.startup_intrinsics.roots_old
+        self.startup_intrinsics.roots_old
     }
 
     pub(super) fn startup_intrinsic_roots(&self) -> impl Iterator<Item = Value> + '_ {
-        let intrinsics = &self.core.startup_intrinsics;
+        let intrinsics = &self.startup_intrinsics;
         intrinsics
             .holders
             .iter()
@@ -136,13 +135,12 @@ impl Vm {
 
     fn shape_roots(&self, shape: u32) -> Box<[Value]> {
         let mut roots = Vec::new();
-        for (key, attributes) in super::gc::active_shape_attributes(&self.shape_state.shapes, shape)
+        for (key, attributes) in super::gc::active_shape_attributes(&self.shapes, shape)
             .into_iter()
             .flatten()
         {
             // `values` already holds a slot getter.
-            let (getter, setter) =
-                attributes.functions(&self.shape_state.shape_accessors, || (None, None));
+            let (getter, setter) = attributes.functions(&self.shape_accessors, || (None, None));
             roots.extend(key.symbol_value().into_iter().chain(getter).chain(setter));
         }
         roots.into_boxed_slice()
@@ -152,7 +150,7 @@ impl Vm {
     /// global property holds, and of that object's `prototype`.
     #[quench_macros::test_visible]
     pub(crate) fn seal_startup_intrinsics(&mut self) {
-        let globals = self.core.realm.globals;
+        let globals = self.realm.globals;
         let prototype_atom = self.intern_atom("prototype");
         let mut holders = vec![globals];
         let mut seen = FxHashSet::from_iter([globals]);
@@ -178,31 +176,30 @@ impl Vm {
             .into_iter()
             .filter_map(|holder| self.sealed_holder(holder))
             .collect();
-        self.core.startup_intrinsics.holders = sealed;
-        self.core.startup_intrinsics.roots_old = false;
+        self.startup_intrinsics.holders = sealed;
+        self.startup_intrinsics.roots_old = false;
     }
 
     /// A namespace built after bootstrap joins the captured intrinsics before guest code
     /// can change it. Its one-time initialization owns this transition.
     pub(super) fn seal_initialized_intrinsic(&mut self, holder: Value) {
-        if self.core.startup_intrinsics.holders.is_empty() {
+        if self.startup_intrinsics.holders.is_empty() {
             return;
         }
         let sealed = self
             .sealed_holder(holder)
             .expect("initialized intrinsic has shape slots");
-        self.core.startup_intrinsics.holders.push(sealed);
-        self.core.startup_intrinsics.roots_old = false;
+        self.startup_intrinsics.holders.push(sealed);
+        self.startup_intrinsics.roots_old = false;
     }
 
     /// `holder`'s current shape and slot values.
     fn sealed_holder(&self, holder: Value) -> Option<SealedHolder> {
         let object = self.object_data(holder)?;
         let shape = object.shape();
-        let values = (0..self.shape_state.shapes[shape as usize].storage_len())
+        let values = (0..self.shapes[shape as usize].storage_len())
             .map(|slot| {
-                self.core
-                    .heap
+                self.heap
                     .property_get(object, slot)
                     .unwrap_or(Value::UNDEFINED)
             })
@@ -217,12 +214,11 @@ impl Vm {
 
     /// Whether sealed holder `index` is still in its sealed shape with its sealed values.
     fn holder_unchanged(&self, index: usize) -> bool {
-        let sealed = &self.core.startup_intrinsics.holders[index];
+        let sealed = &self.startup_intrinsics.holders[index];
         self.object_data(sealed.holder).is_some_and(|object| {
             object.shape() == sealed.shape
                 && sealed.values.iter().enumerate().all(|(slot, value)| {
-                    self.core
-                        .heap
+                    self.heap
                         .property_get(object, slot)
                         .unwrap_or(Value::UNDEFINED)
                         == *value
@@ -232,8 +228,8 @@ impl Vm {
 
     /// Sealed holder `index`'s recorded properties: key and original state.
     fn sealed_properties(&self, index: usize) -> Vec<(PropertyKey, SlotProperty)> {
-        let sealed = &self.core.startup_intrinsics.holders[index];
-        super::gc::active_shape_attributes(&self.shape_state.shapes, sealed.shape)
+        let sealed = &self.startup_intrinsics.holders[index];
+        super::gc::active_shape_attributes(&self.shapes, sealed.shape)
             .into_iter()
             .enumerate()
             .filter_map(|(slot, entry)| {
@@ -244,9 +240,8 @@ impl Vm {
                 } else {
                     raw
                 };
-                let attributes = attributes.attributes(&self.shape_state.shape_accessors, || {
-                    self.slot_held_accessors(raw)
-                });
+                let attributes =
+                    attributes.attributes(&self.shape_accessors, || self.slot_held_accessors(raw));
                 let value = value.unwrap_or(Value::UNDEFINED);
                 Some((key, SlotProperty { value, attributes }))
             })
@@ -257,32 +252,32 @@ impl Vm {
     /// `leave_startup_intrinsics`. A property the script made non-configurable keeps its state.
     #[quench_macros::test_visible]
     pub(crate) fn enter_startup_intrinsics(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
-        self.core.startup_intrinsics.roots_old = false;
-        self.core.startup_intrinsics.depth += 1;
-        if self.core.startup_intrinsics.depth > 1 {
+        self.startup_intrinsics.roots_old = false;
+        self.startup_intrinsics.depth += 1;
+        if self.startup_intrinsics.depth > 1 {
             return Ok(());
         }
-        self.core.startup_intrinsics.regexp = Some(self.snapshot_regexp_legacy());
-        for index in 0..self.core.startup_intrinsics.holders.len() {
+        self.startup_intrinsics.regexp = Some(self.snapshot_regexp_legacy());
+        for index in 0..self.startup_intrinsics.holders.len() {
             if self.holder_unchanged(index) {
                 continue;
             }
-            let holder = self.core.startup_intrinsics.holders[index].holder;
+            let holder = self.startup_intrinsics.holders[index].holder;
             for (key, original) in self.sealed_properties(index) {
                 let current = self.slot_property(holder, key);
                 if current == Some(original) {
                     continue;
                 }
                 // Recorded first: once overwritten, the script's values are rooted only here.
-                self.core.startup_intrinsics.swapped.push(SwappedProperty {
+                self.startup_intrinsics.swapped.push(SwappedProperty {
                     holder,
                     key,
                     previous: current,
                 });
                 // A collection inside this loop may have found the roots old: this one is new.
-                self.core.startup_intrinsics.roots_old = false;
+                self.startup_intrinsics.roots_old = false;
                 if !self.redefine_slot_property(p, holder, key, original)? {
-                    self.core.startup_intrinsics.swapped.pop();
+                    self.startup_intrinsics.swapped.pop();
                 }
             }
         }
@@ -294,16 +289,16 @@ impl Vm {
     /// state, with the originals still in place, becomes its sealed state.
     #[quench_macros::test_visible]
     pub(crate) fn leave_startup_intrinsics(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
-        self.core.startup_intrinsics.roots_old = false;
-        self.core.startup_intrinsics.depth -= 1;
-        if self.core.startup_intrinsics.depth > 0 {
+        self.startup_intrinsics.roots_old = false;
+        self.startup_intrinsics.depth -= 1;
+        if self.startup_intrinsics.depth > 0 {
             return Ok(());
         }
         self.seal_changed_holders();
         // The swap list stays traced until every script value is back in place.
         let outcome = self.restore_swapped(p);
-        self.core.startup_intrinsics.swapped.clear();
-        if let Some(snapshot) = self.core.startup_intrinsics.regexp.take() {
+        self.startup_intrinsics.swapped.clear();
+        if let Some(snapshot) = self.startup_intrinsics.regexp.take() {
             self.restore_regexp_legacy(snapshot);
         }
         outcome
@@ -311,12 +306,12 @@ impl Vm {
 
     /// Replaces each holder the host changed meanwhile with its sealed state.
     fn seal_changed_holders(&mut self) {
-        for index in 0..self.core.startup_intrinsics.holders.len() {
+        for index in 0..self.startup_intrinsics.holders.len() {
             if !self.holder_unchanged(index) {
-                let holder = self.core.startup_intrinsics.holders[index].holder;
+                let holder = self.startup_intrinsics.holders[index].holder;
                 if let Some(sealed) = self.sealed_holder(holder) {
-                    self.core.startup_intrinsics.holders[index] = sealed;
-                    self.core.startup_intrinsics.roots_old = false;
+                    self.startup_intrinsics.holders[index] = sealed;
+                    self.startup_intrinsics.roots_old = false;
                 }
             }
         }
@@ -324,7 +319,7 @@ impl Vm {
 
     /// Puts back the script's own value of every swapped slot, last swap first.
     fn restore_swapped(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
-        let swapped = self.core.startup_intrinsics.swapped.clone();
+        let swapped = self.startup_intrinsics.swapped.clone();
         let mut outcome = Ok(());
         for swap in swapped.iter().rev() {
             let result = match swap.previous {
@@ -399,7 +394,7 @@ impl Vm {
     fn property_key_value(&mut self, key: PropertyKey) -> Value {
         match key {
             PropertyKey::String(atom) | PropertyKey::Private(_, atom) => {
-                self.core.heap.alloc_string(self.atom_value(atom))
+                self.heap.alloc_string(self.atom_value(atom))
             }
             PropertyKey::Symbol(symbol) => symbol,
         }

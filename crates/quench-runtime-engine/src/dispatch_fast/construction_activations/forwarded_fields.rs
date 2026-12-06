@@ -15,12 +15,12 @@ pub(crate) fn forwarded_fields_in_lane(
 ) -> Option<Value> {
     let index = holding_construct_plan_index(vm, callee)?;
     // The plan in place: the allocation borrows the heap beside it, not a copy.
-    let plan = &vm.lanes.lane_stack.construct_plans[index];
+    let plan = &vm.lane_stack.construct_plans[index];
     plan.forwarded?.initializer?;
     let mut values = [Value::UNDEFINED; CONSTRUCT_PLAN_FIELDS];
     plan.fill_values(vm, &mut values, argument)?;
     // A nested construction's field is a fresh object of its own plan; allocation never collects.
-    if let Some(nested) = vm.lanes.lane_stack.construct_plans[index].nested {
+    if let Some(nested) = vm.lane_stack.construct_plans[index].nested {
         if !construct_plan::nested_root_holds(vm, &nested) {
             return None;
         }
@@ -30,7 +30,7 @@ pub(crate) fn forwarded_fields_in_lane(
         }
     }
     {
-        let plan = vm.lanes.lane_stack.construct_plans[index];
+        let plan = vm.lane_stack.construct_plans[index];
         Some(plan.allocate_values(vm, &values))
     }
 }
@@ -54,7 +54,7 @@ pub(crate) fn record_forwarded_fields_in_lane(
     let Some(shape) = vm.object_data(this).map(|object| object.shape()) else {
         return;
     };
-    let plan = &mut vm.lanes.lane_stack.construct_plans[index];
+    let plan = &mut vm.lane_stack.construct_plans[index];
     let Some(resolution) = plan.forwarded.filter(|_| plan.fields == 0) else {
         return;
     };

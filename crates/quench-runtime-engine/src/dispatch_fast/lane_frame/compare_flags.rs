@@ -71,7 +71,8 @@ pub(super) const NULLISH_TESTS: [(bool, bool, bool); 6] = [
     (true, true, true),
 ];
 /// The first `FLAG` of a nullish test's instance: past the formed instances.
-pub(super) const FLAG_COMPARE_NULLISH: u8 = FLAG_COMPARE_FORMED + 2 * FORMED_COMPARISONS.len() as u8;
+pub(super) const FLAG_COMPARE_NULLISH: u8 =
+    FLAG_COMPARE_FORMED + 2 * FORMED_COMPARISONS.len() as u8;
 const _: () = assert!(FLAG_COMPARE_NULLISH as usize + NULLISH_TESTS.len() <= 256);
 
 /// The nullish test `(strict, negated, null)` a comparison jump's `flag` fixes, `None` for any other flag.
@@ -87,7 +88,10 @@ pub(super) const fn nullish_flag(flag: u8) -> Option<(bool, bool, bool)> {
 
 /// The nullish test instance of a comparison jump of `operator` whose right operand is the constant
 /// `constant`, its left a register: `None` for any other operator or constant.
-pub(super) fn nullish_jump_row<const BACKWARD: bool>(operator: u32, constant: Value) -> Option<Handler> {
+pub(super) fn nullish_jump_row<const BACKWARD: bool>(
+    operator: u32,
+    constant: Value,
+) -> Option<Handler> {
     macro_rules! row {
         ($flag:expr) => {
             row_jump!(
@@ -137,7 +141,10 @@ pub(super) const fn boolean_flag(flag: u8) -> Option<(bool, bool)> {
 
 /// The Boolean test instance of a comparison jump of `operator` whose right operand is the constant `constant`,
 /// its left a register: `None` for any other operator (only strict equality) or constant (only a Boolean).
-pub(super) fn boolean_jump_row<const BACKWARD: bool>(operator: u32, constant: Value) -> Option<Handler> {
+pub(super) fn boolean_jump_row<const BACKWARD: bool>(
+    operator: u32,
+    constant: Value,
+) -> Option<Handler> {
     macro_rules! row {
         ($flag:expr) => {
             row_jump!(

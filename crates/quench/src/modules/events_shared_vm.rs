@@ -2,8 +2,8 @@
 //! event group's shared data (`SharedNodeState::event_targets_api`) that builds the DOM event
 //! family on first use.
 
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, arg, get, node_state};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{arg, get, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The `events` module's static functions: (property, function name, operation, length).

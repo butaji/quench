@@ -119,8 +119,8 @@ fn body_runs(source: &str, names: &[&str]) -> Vec<BodyRuns> {
     let mut vm = Vm::new(TestHost::writing_to(Rc::new(RefCell::new(Vec::new()))));
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.program_state.programs.enable_js_jit_diagnostics();
-    vm.program_state.programs.enable_js_lane_methods();
+    vm.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_lane_methods();
     vm.execute(&program).unwrap();
     let views = vm
         .programs
@@ -279,7 +279,7 @@ fn an_uncaught_exception_from_compiled_frames_reports_the_throws_location() {
         let mut vm = Vm::new(TestHost::writing_to(Rc::new(RefCell::new(Vec::new()))));
         vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
         vm.set_execution_mode(mode);
-        vm.program_state.programs.enable_js_lane_methods();
+        vm.programs.enable_js_lane_methods();
         let error = vm.execute(&program).expect_err("the exception is uncaught");
         error
             .source_location()

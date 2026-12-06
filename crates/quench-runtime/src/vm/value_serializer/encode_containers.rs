@@ -44,9 +44,8 @@ impl Vm {
         }
         let id = serializer.ids.len() as u32;
         serializer.ids.insert(value, id);
-        serializer.roots.push(self.core.heap.root(value));
-        if self.is_function(value) || matches!(self.core.heap.get(value), Some(Cell::Proxy { .. }))
-        {
+        serializer.roots.push(self.heap.root(value));
+        if self.is_function(value) || matches!(self.heap.get(value), Some(Cell::Proxy { .. })) {
             return Err(self.uncloneable_with(program, hooks, value));
         }
         let _stack = self.enter_stack()?;
@@ -69,7 +68,7 @@ impl Vm {
         value: Value,
         output: &WireOutput,
     ) -> Result<(), JsError> {
-        if let Some(object) = self.core.heap.object_record(value) {
+        if let Some(object) = self.heap.object_record(value) {
             if object.structured_serialization() != crate::heap::StructuredSerialization::Ordinary {
                 return self.wire_host_object(program, serializer, hooks, value);
             }
@@ -84,7 +83,7 @@ impl Vm {
             }
             return self.wire_plain_object(program, serializer, hooks, value, output);
         }
-        if self.core.heap.array(value).is_some() {
+        if self.heap.array(value).is_some() {
             return self.wire_array(program, serializer, hooks, value);
         }
         self.wire_other_receiver(program, serializer, hooks, value, output)
@@ -141,19 +140,19 @@ impl Vm {
 
     /// The kind of a receiver that is neither an array nor an ordinary object.
     fn receiver_kind(&self, value: Value) -> ReceiverKind {
-        match self.core.heap.get(value) {
+        match self.heap.get(value) {
             Some(Cell::Date { milliseconds, .. }) => ReceiverKind::Date(*milliseconds),
             Some(Cell::RegExp { meta, .. }) => {
                 ReceiverKind::RegExp(meta.source.clone(), meta.flags.text())
             }
             // Copy the entries first: serializing them can run guest code.
-            _ if let Some(entries) = self.core.heap.map_entries(value) => ReceiverKind::Map(
+            _ if let Some(entries) = self.heap.map_entries(value) => ReceiverKind::Map(
                 entries
                     .iter()
                     .flat_map(|(key, value)| [key, value])
                     .collect(),
             ),
-            _ if let Some(entries) = self.core.heap.set_entries(value) => {
+            _ if let Some(entries) = self.heap.set_entries(value) => {
                 ReceiverKind::Set(entries.iter().collect())
             }
             Some(Cell::ArrayBuffer { .. }) => ReceiverKind::ArrayBuffer,
@@ -172,10 +171,10 @@ impl Vm {
         output: &WireOutput,
         entries: Vec<Value>,
     ) -> Result<(), JsError> {
-        let map = self.core.heap.is_map(value);
+        let map = self.heap.is_map(value);
         let roots: Vec<RootId> = entries
             .into_iter()
-            .map(|entry| self.core.heap.root(entry))
+            .map(|entry| self.heap.root(entry))
             .collect();
         put_tag(
             output,
@@ -210,9 +209,9 @@ impl Vm {
         put_tag(&output, tag::HOST_OBJECT);
         match hooks.write_host_object(self, program, &output, object)? {
             Some(next) => {
-                let root = self.core.heap.root(next);
+                let root = self.heap.root(next);
                 let written = self.wire_write(program, serializer, hooks, next);
-                self.core.heap.release_root(root);
+                self.heap.release_root(root);
                 written
             }
             None => Ok(()),
@@ -230,10 +229,10 @@ impl Vm {
         let mut result = Ok(());
         for root in roots {
             if result.is_ok() {
-                let value = self.core.heap.root_value(*root).unwrap();
+                let value = self.heap.root_value(*root).unwrap();
                 result = self.wire_write(program, serializer, hooks, value);
             }
-            self.core.heap.release_root(*root);
+            self.heap.release_root(*root);
         }
         result
     }
@@ -246,20 +245,17 @@ impl Vm {
         object: Value,
         skip_indices: bool,
     ) -> Result<Vec<RootId>, JsError> {
-        let object_root = self.core.heap.root(object);
+        let object_root = self.heap.root(object);
         let keys = self.object_own_key_values(program, object);
         let result = keys.and_then(|keys| {
-            let keys: Vec<RootId> = keys
-                .into_iter()
-                .map(|key| self.core.heap.root(key))
-                .collect();
+            let keys: Vec<RootId> = keys.into_iter().map(|key| self.heap.root(key)).collect();
             let selected = self.select_enumerable_keys(program, object_root, &keys, skip_indices);
             for key in keys {
-                self.core.heap.release_root(key);
+                self.heap.release_root(key);
             }
             selected
         });
-        self.core.heap.release_root(object_root);
+        self.heap.release_root(object_root);
         result
     }
 
@@ -275,8 +271,8 @@ impl Vm {
         let mut selected = Vec::new();
         let mut outcome = Ok(());
         for key_root in keys {
-            let key = self.core.heap.root_value(*key_root).unwrap();
-            let Some(name) = self.core.heap.string(key).cloned() else {
+            let key = self.heap.root_value(*key_root).unwrap();
+            let Some(name) = self.heap.string(key).cloned() else {
                 continue;
             };
             let atom = self.intern_js_atom(&name);
@@ -287,10 +283,10 @@ impl Vm {
             {
                 continue;
             }
-            let object = self.core.heap.root_value(object_root).unwrap();
+            let object = self.heap.root_value(object_root).unwrap();
             match self.ordinary_own_property(program, object, key) {
                 Ok(Some((_, attributes))) if attributes.enumerable => {
-                    selected.push(self.core.heap.root(key))
+                    selected.push(self.heap.root(key))
                 }
                 Ok(_) => {}
                 Err(error) => outcome = Err(error),
@@ -313,14 +309,14 @@ impl Vm {
         object: Value,
         keys: &[RootId],
     ) -> Result<u32, JsError> {
-        let object_root = self.core.heap.root(object);
+        let object_root = self.heap.root(object);
         let mut written = 0;
         let mut result = Ok(());
         for key_root in keys {
             if result.is_ok() {
                 result = (|| {
-                    let object = self.core.heap.root_value(object_root).unwrap();
-                    let key = self.core.heap.root_value(*key_root).unwrap();
+                    let object = self.heap.root_value(object_root).unwrap();
+                    let key = self.heap.root_value(*key_root).unwrap();
                     if self.ordinary_own_property(program, object, key)?.is_none() {
                         return Ok(());
                     }
@@ -330,9 +326,9 @@ impl Vm {
                     Ok(())
                 })();
             }
-            self.core.heap.release_root(*key_root);
+            self.heap.release_root(*key_root);
         }
-        self.core.heap.release_root(object_root);
+        self.heap.release_root(object_root);
         result.map(|()| written)
     }
 
@@ -345,15 +341,15 @@ impl Vm {
         key_root: RootId,
         value: Value,
     ) -> Result<(), JsError> {
-        let value_root = self.core.heap.root(value);
-        let key = self.core.heap.root_value(key_root).unwrap();
+        let value_root = self.heap.root(value);
+        let key = self.heap.root_value(key_root).unwrap();
         let outcome = self
             .wire_property_key(program, serializer, hooks, key)
             .and_then(|()| {
-                let value = self.core.heap.root_value(value_root).unwrap();
+                let value = self.heap.root_value(value_root).unwrap();
                 self.wire_write(program, serializer, hooks, value)
             });
-        self.core.heap.release_root(value_root);
+        self.heap.release_root(value_root);
         outcome
     }
 
@@ -365,7 +361,7 @@ impl Vm {
         hooks: &mut D,
         key: Value,
     ) -> Result<(), JsError> {
-        if let Some(name) = self.core.heap.string(key)
+        if let Some(name) = self.heap.string(key)
             && let Some(index) = super::super::object_static::array_index(&name.to_string())
         {
             put_number(&serializer.output, f64::from(index));
@@ -385,14 +381,10 @@ impl Vm {
     ) -> Result<(), JsError> {
         let output = serializer.output.clone();
         let length = self.own_array_length(array).unwrap_or_default();
-        let dense = self.core.heap.sparse_length(array).is_none()
-            && self
-                .core
-                .heap
-                .array_elements(array)
-                .is_some_and(|elements| {
-                    elements.len() == length && elements.iter().all(|element| !element.is_deleted())
-                })
+        let dense = self.heap.sparse_length(array).is_none()
+            && self.heap.array_elements(array).is_some_and(|elements| {
+                elements.len() == length && elements.iter().all(|element| !element.is_deleted())
+            })
             && (0..length).all(|index| self.array_descriptor(array, index).is_none());
         if !dense {
             put_tag(&output, tag::BEGIN_SPARSE_JS_ARRAY);
@@ -417,15 +409,12 @@ impl Vm {
 
     /// A numeric array holding any non-Smi has double elements: all of its numbers write as doubles.
     fn dense_elements_are_doubles(&self, array: Value) -> bool {
-        self.core
-            .heap
-            .array_elements(array)
-            .is_some_and(|elements| {
-                elements.iter().all(|element| element.as_number().is_some())
-                    && elements
-                        .iter()
-                        .any(|element| element.as_number().and_then(smi).is_none())
-            })
+        self.heap.array_elements(array).is_some_and(|elements| {
+            elements.iter().all(|element| element.as_number().is_some())
+                && elements
+                    .iter()
+                    .any(|element| element.as_number().and_then(smi).is_none())
+        })
     }
 
     /// The elements of a dense array, in index order; returns the array as it stands
@@ -440,19 +429,19 @@ impl Vm {
         length: usize,
     ) -> Result<Value, JsError> {
         let doubles = self.dense_elements_are_doubles(array);
-        let array_root = self.core.heap.root(array);
+        let array_root = self.heap.root(array);
         let mut result = Ok(());
         for index in 0..length {
             // Writing earlier elements can run getters that change this array.
-            let array = self.core.heap.root_value(array_root).unwrap();
+            let array = self.heap.root_value(array_root).unwrap();
             result =
                 self.wire_dense_element(program, serializer, hooks, output, array, index, doubles);
             if result.is_err() {
                 break;
             }
         }
-        let array = self.core.heap.root_value(array_root).unwrap();
-        self.core.heap.release_root(array_root);
+        let array = self.heap.root_value(array_root).unwrap();
+        self.heap.release_root(array_root);
         result?;
         Ok(array)
     }
@@ -480,10 +469,7 @@ impl Vm {
                 Ok(())
             }
             None => {
-                let key = self
-                    .core
-                    .heap
-                    .alloc_string(index.to_string().as_str().into());
+                let key = self.heap.alloc_string(index.to_string().as_str().into());
                 self.get_index(program, array, key)
                     .and_then(|element| self.wire_write(program, serializer, hooks, element))
             }

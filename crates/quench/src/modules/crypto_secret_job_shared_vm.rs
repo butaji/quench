@@ -1,7 +1,7 @@
 //! Draft native SecretKeyGenJob. Uses the configured SDK's key policy and classes.
 use super::crypto_secret_material::Material;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::js::{define, get, node_state, Context};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
 use std::sync::mpsc::Receiver;
 
@@ -77,7 +77,7 @@ pub(crate) use mac::{create_hmac, create_kmac};
 pub(crate) use sign::create_sign;
 
 #[cfg(quench_openssl_provider)]
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 #[cfg(quench_openssl_provider)]
 use requests::NativeRequest;
 

@@ -3,7 +3,7 @@
 
 use super::timers::{clear_timeout_timer, socket_reset_timeout};
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::js::{define_method, is_nullish};
 
 const SOCKET_METHODS: &[(&str, MarkedOperation)] = &[

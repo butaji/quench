@@ -10,7 +10,7 @@ use std::{
 };
 
 use quench_wasm_test::TestSuite;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 fn main() -> ExitCode {

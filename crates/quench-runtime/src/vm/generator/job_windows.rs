@@ -36,7 +36,7 @@ impl Vm {
         resume: JobResume,
     ) -> JobEnd {
         // Keeps the spill: a stack `nested_lane_run` parks has held records alone so far (one-frame-one-call.md, F2).
-        let nested = self.lanes.lane_stack.has_frames() || self.lanes.lane_deferred.is_some();
+        let nested = self.lane_stack.has_frames() || self.lane_deferred.is_some();
         let admitted = if nested {
             let innermost = self.innermost_lane_state();
             self.nested_lane_run(innermost, |vm| vm.run_lane_job(code, job, frame, resume))
@@ -65,7 +65,7 @@ impl Vm {
         self.resume_job_window(job, sent)
             .expect("a job's owner keeps the frame its suspension parked");
         self.push_job_window_frame(job, std::iter::empty(), std::iter::empty());
-        let frame = self.call_stack.frames.len() - 1;
+        let frame = self.frames.len() - 1;
         JobEnd::Frames(self.run_frame_general_until::<false>(code, frame, None, error, None))
     }
 
@@ -73,9 +73,9 @@ impl Vm {
     /// generator parked at an `await` or a `yield` in its record.
     pub(in crate::vm) fn job_frame(&self, job: JobRoot) -> Option<&FrameRecord> {
         match job.kind {
-            SuspendKind::AsyncFunction => self.core.heap.await_state(job.object)?.suspended_frame(),
+            SuspendKind::AsyncFunction => self.heap.await_state(job.object)?.suspended_frame(),
             SuspendKind::AsyncGenerator | SuspendKind::Generator => {
-                let IteratorRecord { ext, .. } = self.core.heap.iterator(job.object)?;
+                let IteratorRecord { ext, .. } = self.heap.iterator(job.object)?;
                 Some(&*ext.generator.as_deref()?.continuation()?.frame)
             }
         }
@@ -86,11 +86,9 @@ impl Vm {
     /// box keeps until the run ends.
     pub fn resume_job_window(&mut self, job: JobRoot, sent: Value) -> Option<*mut FrameRecord> {
         let resumed = match job.kind {
-            SuspendKind::AsyncFunction => self
-                .core
-                .heap
-                .await_state_mut(job.object)?
-                .resume_windowed()?,
+            SuspendKind::AsyncFunction => {
+                self.heap.await_state_mut(job.object)?.resume_windowed()?
+            }
             SuspendKind::AsyncGenerator | SuspendKind::Generator => {
                 self.generator_record_mut(job.object)?.resume_windowed()?
             }
@@ -173,7 +171,7 @@ impl Vm {
         self.park_frame(&mut continuation.frame, pc, depth);
         continuation.completion = completion;
         continuation.resume_register = Some(destination);
-        if let Some(state) = self.core.heap.await_state_mut(job.object) {
+        if let Some(state) = self.heap.await_state_mut(job.object) {
             *state = AwaitState::arm(AwaitKind::AsyncFunction(continuation), realm, promise);
         }
     }
@@ -221,7 +219,7 @@ impl Vm {
     /// A finished windowed activation's frame goes back to the frame pool, so the next call's
     /// frame reuses its buffers instead of allocating them anew.
     pub(in crate::vm) fn pool_finished_frame(&mut self, frame: Box<FrameRecord>) {
-        let with_base = self.call_stack.with_stack.len();
+        let with_base = self.with_stack.len();
         self.pool_frame(frame.into_buffers(with_base));
     }
 

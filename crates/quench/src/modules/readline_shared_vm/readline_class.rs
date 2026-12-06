@@ -2,11 +2,11 @@
 
 use super::cursor::{movement_text, parameter};
 use super::{
-    CLEAR_LINE, CLEAR_SCREEN_DOWN, CLEAR_TO_LINE_BEGINNING, CLEAR_TO_LINE_END, invalid_type,
-    is_function, text, thrown, units_of,
+    invalid_type, is_function, text, thrown, units_of, CLEAR_LINE, CLEAR_SCREEN_DOWN,
+    CLEAR_TO_LINE_BEGINNING, CLEAR_TO_LINE_END,
 };
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, closure, get, is_undefined, node_state,
+    arg, call_method, closure, get, is_undefined, node_state, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::truthy_member;
 use quench_runtime::{RootId, RootedError};

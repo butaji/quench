@@ -18,7 +18,7 @@ mod resolution_errors;
 mod search_paths;
 
 use builtins::builtin_named;
-pub(crate) use builtins::{BUILTIN_MODULES, is_builtin};
+pub(crate) use builtins::{is_builtin, BUILTIN_MODULES};
 pub(crate) use compile_cache::{enable_compile_cache, flush_compile_cache, get_compile_cache_dir};
 pub(crate) use extension_handlers::{extension_default, extensions, replaced_extension_handler};
 use install::{
@@ -27,8 +27,8 @@ use install::{
     install_prototype_methods,
 };
 use package_lookup::{
-    BasePathError, file_url_path, find_package_base, find_specifier_package, has_url_scheme,
-    package_scope,
+    file_url_path, find_package_base, find_specifier_package, has_url_scheme, package_scope,
+    BasePathError,
 };
 use resolution_errors::{coded_module_error, invalid_url, invalid_url_scheme, module_not_found};
 pub(crate) use search_paths::{

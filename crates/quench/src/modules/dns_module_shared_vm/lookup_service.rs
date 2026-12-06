@@ -1,12 +1,12 @@
 //! `lookupService` (`dns.lookupService` and `dns/promises.lookupService`): argument checks,
 //! the `getnameinfo` request, and its completion.
 
-use super::delivery::{Delivery, ip_family, number};
+use super::delivery::{ip_family, number, Delivery};
 use super::errors::dns_exception;
 use super::intrinsics::intrinsics;
 use super::request::{deliver, deliver_failure, refuse, request};
 use super::tables::{SERVICE_LOOKUP_ARGS, THIRD_ARG};
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_undefined, put};
+use crate::modules::js::{arg, call_method, get, is_undefined, put, Context, Outcome};
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{RootId, RootedError};
 

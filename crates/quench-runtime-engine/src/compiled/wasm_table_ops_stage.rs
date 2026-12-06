@@ -185,7 +185,7 @@ impl Vm {
             ));
         };
         if op == TableOp::SegmentDrop {
-            let environment = self.call_stack.frames[f].env;
+            let environment = self.frames[f].env;
             self.wasm_segment_drop(environment, i.imm() as usize);
             return Ok(());
         }

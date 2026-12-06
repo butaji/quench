@@ -3,10 +3,10 @@
 
 use super::errors::{self, StreamError};
 use super::{
-    Class, Key, Slot, define_accessor, define_methods, get_slot, intrinsic, put_number, put_slot,
+    define_accessor, define_methods, get_slot, intrinsic, put_number, put_slot, Class, Key, Slot,
 };
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, closure, get, is_nullish, is_undefined, put,
+    arg, call_method, closure, get, is_nullish, is_undefined, put, Context, Outcome,
 };
 use quench_runtime::{RootId, RootedError};
 

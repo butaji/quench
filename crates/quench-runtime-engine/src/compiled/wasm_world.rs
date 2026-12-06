@@ -97,7 +97,7 @@ impl Analysis<'_> {
     /// `naming` decides the rest.
     fn constant_frame_word(&self, at: usize, naming: &Naming<'_>) -> Option<u64> {
         let (vm, program) = (self.vm, self.program);
-        let value = vm.program_state.programs.constant(program, at)?;
+        let value = vm.programs.constant(program, at)?;
         if vm.heap_reads().v128(value).is_some() {
             return None;
         }
@@ -128,8 +128,7 @@ impl Analysis<'_> {
     /// The 128-bit vector constant at `at`, whose bytes a row may read.
     fn vector_constant_at(&self, at: usize) -> Option<[u8; quench_runtime::wasm::V128_BYTES]> {
         let (vm, program) = (self.vm, self.program);
-        vm.heap_reads()
-            .v128(vm.program_state.programs.constant(program, at)?)
+        vm.heap_reads().v128(vm.programs.constant(program, at)?)
     }
 }
 

@@ -10,11 +10,11 @@ impl Vm {
             .realm
             .intrinsics
             .builtin_prototypes
-            .get(&(self.core.realm.globals, native))
+            .get(&(self.realm.globals, native))
         {
             return *prototype;
         }
-        self.prototypes.typed_array_protos[kind as usize]
+        self.typed_array_protos[kind as usize]
     }
 
     pub(in crate::vm) fn install_typed_array_species(
@@ -78,7 +78,7 @@ impl Vm {
         let kind = self
             .typed_array_kind(source)
             .ok_or_else(|| self.type_error(p, "typed array species source is invalid".into()))?;
-        let constructor_atom = self.atom_state.runtime_atoms.constructor;
+        let constructor_atom = self.runtime_atoms.constructor;
         let mut constructor = self.get_property(p, source, constructor_atom)?;
         if self.is_object_like(constructor) {
             constructor = self.species_of(p, constructor)?;

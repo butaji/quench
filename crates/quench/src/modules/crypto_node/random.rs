@@ -7,7 +7,7 @@ pub(crate) use primes::{check_prime, check_prime_sync, generate_prime, generate_
 
 use super::errors::{self, CryptoError};
 use super::{callback_argument, complete};
-use crate::modules::js::{Context, Outcome, arg, get, is_undefined};
+use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 /// `kMaxPossibleLength`: the largest byte count a random operation fills.

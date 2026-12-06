@@ -18,8 +18,9 @@ pub mod ratchet;
 pub mod reporting;
 mod runner_support;
 pub use runner_support::{
-    WORK_BATCH, cached_harness as harness_sources, negative as classify_test_outcome,
+    cached_harness as harness_sources, negative as classify_test_outcome,
     outcome as execution_outcome, required_timeout_ms, script_source, select_files, worker_jobs,
+    WORK_BATCH,
 };
 pub mod runtime_host;
 mod stages;
@@ -36,7 +37,7 @@ pub const NATIVE_SUPPORT_IS_EXECUTION_ONLY: bool =
 /// A hybrid native image requires the shared interpreter and JIT.
 pub const NATIVE_SUPPORT_HAS_JIT: bool =
     quench_runtime::NativeImageSupport::DynamicSource.is_available();
-pub use stages::{ConformanceStage, ResolvedStage, list_stages, resolve_stages};
+pub use stages::{list_stages, resolve_stages, ConformanceStage, ResolvedStage};
 
 use quench_runtime::{ExecutionMode, JitMode};
 
@@ -306,7 +307,7 @@ mod tests {
 
     #[test]
     fn variant_aggregation_preserves_waiver_reasons_and_rejects_missing_records() {
-        use super::{TestOutcome, TestVariant, VariantOutcome, aggregate_variants};
+        use super::{aggregate_variants, TestOutcome, TestVariant, VariantOutcome};
         let failed = |variant, reason: &str| VariantOutcome {
             variant,
             outcome: TestOutcome::Fail {

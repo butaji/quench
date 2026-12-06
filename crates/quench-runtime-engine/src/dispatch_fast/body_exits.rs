@@ -64,11 +64,8 @@ pub(super) fn note_body_end_in_lane(
 /// tier events and, with diagnostics, the view's report.
 #[cold]
 pub(super) fn body_refused_in_lane(vm: &Vm, own: &LaneView) {
-    vm.program_state
-        .programs
-        .tier_events()
-        .record(Event::Refused);
-    if vm.program_state.programs.js_jit_diagnostics_enabled() {
+    vm.programs.tier_events().record(Event::Refused);
+    if vm.programs.js_jit_diagnostics_enabled() {
         own.tier()
             .body_stats
             .refused
@@ -233,22 +230,22 @@ pub(crate) unsafe fn refresh_region_bases_of(context: u64) {
 /// activations become first (`in_place_in_lane`).
 pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
     let vm = unsafe { vm(cx) };
-    let (function, throw_pc) = crate::compiled::raise_site_parts(vm.lanes.lane_raise_site);
+    let (function, throw_pc) = crate::compiled::raise_site_parts(vm.lane_raise_site);
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    if let Some(error) = vm.lanes.lane_completion.raised_mut() {
+    if let Some(error) = vm.lane_completion.raised_mut() {
         error.capture_source_location(code, function, throw_pc);
     }
     if let Some(settled) = raised_windows::settle_raised_window(cx, record) {
         return settled;
     }
-    if vm.lanes.lane_stack.has_frames() {
+    if vm.lane_stack.has_frames() {
         // SAFETY: `record` is one of the running function's records.
         let call_pc = unsafe { record_pc(cx, record) } as usize;
-        vm.lanes.lane_deferred = Some(DeferredLaneCall {
+        vm.lane_deferred = Some(DeferredLaneCall {
             cx: cx.cast(),
             call_pc,
-            frames: vm.call_stack.frames.len(),
+            frames: vm.frames.len(),
         });
         vm.materialize_deferred_lane();
     }

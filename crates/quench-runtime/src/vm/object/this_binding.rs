@@ -9,7 +9,7 @@ impl Vm {
         p: &ResidualProgram,
         frame: usize,
     ) -> Result<Value, JsError> {
-        let activation = &self.call_stack.frames[frame];
+        let activation = &self.frames[frame];
         if activation.fixed_this {
             return Ok(activation.this);
         }
@@ -35,8 +35,8 @@ impl Vm {
     /// a derived constructor has not yet initialized it.
     #[inline(always)]
     pub fn current_this(&mut self, frame: usize) -> Option<Value> {
-        if self.call_stack.frames[frame].fixed_this {
-            return Some(self.call_stack.frames[frame].this);
+        if self.frames[frame].fixed_this {
+            return Some(self.frames[frame].this);
         }
         self.lexical_this(frame)
     }
@@ -45,15 +45,15 @@ impl Vm {
     /// constructor has not yet initialized it.
     #[inline(never)]
     fn lexical_this(&mut self, frame: usize) -> Option<Value> {
-        let atom = self.atom_state.runtime_atoms.lexical_this;
+        let atom = self.runtime_atoms.lexical_this;
         let value = self
             .dynamic_binding(self.frame_caller(frame), atom)
-            .unwrap_or(self.call_stack.frames[frame].this);
+            .unwrap_or(self.frames[frame].this);
         // An initialized `this` binding never changes (a second `super()` throws), so the
         // frame keeps it as its fixed receiver; only a derived constructor's binding before
         // `super()` stays to be resolved again.
         let initialized = this_is_fixed(false, value);
-        let activation = &mut self.call_stack.frames[frame];
+        let activation = &mut self.frames[frame];
         activation.this = value;
         activation.fixed_this = initialized;
         initialized.then_some(value)

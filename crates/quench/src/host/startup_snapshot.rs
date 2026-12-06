@@ -21,7 +21,7 @@ pub(crate) use builder::{
 };
 #[cfg(test)]
 use builder::{remove_unfinished_writes, unfinished_write};
-pub(crate) use host_snap::{HostSnap, host_snap_struct};
+pub(crate) use host_snap::{host_snap_struct, HostSnap};
 
 /// Refuses a snapshot unless `quiescent`: the named state must be empty at the snapshot point.
 pub(crate) fn require_quiescent(quiescent: bool, what: &str) -> Result<(), String> {

@@ -19,7 +19,7 @@ fn run(source: &str, native: bool) -> Vec<String> {
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     if native {
-        vm.program_state.programs.enable_js_lane_methods();
+        vm.programs.enable_js_lane_methods();
     }
     let program = Engine::specialize(source, "native-frames.js").unwrap();
     vm.execute(&program).unwrap();

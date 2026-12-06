@@ -48,14 +48,11 @@ impl Vm {
             function,
             env,
             numeric: self.numeric_body(program, function),
-            cross: program != self.program_state.active_program,
+            cross: program != self.active_program,
         };
         // Only plain closures' functions are known (`remember_target`): a hit needs no class or admission.
         if !site.cross
-            && let Some(known) = self
-                .lanes
-                .lane_stack
-                .function_target(program, function, false)
+            && let Some(known) = self.lane_stack.function_target(program, function, false)
         {
             return self.closure_target_of(code, site, known);
         }
@@ -98,8 +95,7 @@ impl Vm {
         }
         // SAFETY: no program is installed or retired while a call resolves, so the residual lives
         // through the lane run.
-        let callee_code =
-            unsafe { &*std::ptr::from_ref(self.program_state.programs.residual(site.program)?) };
+        let callee_code = unsafe { &*std::ptr::from_ref(self.programs.residual(site.program)?) };
         self.admits_in_lane(site.program, callee_code)
             .then_some(callee_code)
     }
@@ -115,9 +111,9 @@ impl Vm {
         let target = self.closure_target(code, site.program, site.callee, site.env, known)?;
         let policy = self.heap_reads().memory_policy();
         if site.cross {
-            self.lanes.lane_stack.remember_cross_target(target, policy);
+            self.lane_stack.remember_cross_target(target, policy);
         } else {
-            self.lanes.lane_stack.remember_script_target(target, policy);
+            self.lane_stack.remember_script_target(target, policy);
         }
         Some(target)
     }
@@ -240,7 +236,7 @@ impl Vm {
     fn frame_target(&mut self, site: CallSite) -> ScriptCallTarget {
         let target = ScriptCallTarget {
             callee: site.callee,
-            admission: self.lanes.lane_stack.target_admission(site.program),
+            admission: self.lane_stack.target_admission(site.program),
             function: site.function,
             env: site.env,
             entry: CallEntry::Frame,
@@ -311,7 +307,7 @@ impl Vm {
             && shape.entry == CallEntry::Activates
             && tier_may_claim
             // SAFETY: as below.
-            && (!self.program_state.programs.js_jit_lane_methods_enabled() || unsafe { &*view }.tier_unclaimed_in_lane())
+            && (!self.programs.js_jit_lane_methods_enabled() || unsafe { &*view }.tier_unclaimed_in_lane())
         {
             // SAFETY: the program store keeps a derived view alive with its program.
             unsafe { &*view }.claim_for_tier(
@@ -340,7 +336,7 @@ impl Vm {
         let capture = self.target_capture(code, site.program, site.env);
         Some(ScriptCallTarget {
             callee: site.callee,
-            admission: self.lanes.lane_stack.target_admission(site.program),
+            admission: self.lane_stack.target_admission(site.program),
             function: site.function,
             env: site.env,
             view,
@@ -370,7 +366,7 @@ impl Vm {
         match lexical_this {
             Some(this) => this.unwrap_or(Value::UNDEFINED),
             None if strict => Value::UNDEFINED,
-            None => self.core.realm.globals,
+            None => self.realm.globals,
         }
     }
 
@@ -386,7 +382,7 @@ impl Vm {
             .then(|| body.forwarded_this_method(&code.constants))
             .flatten()
         {
-            Some(method) => self.lanes.lane_stack.forwarded_method_index(method),
+            Some(method) => self.lane_stack.forwarded_method_index(method),
             None => NO_FORWARDED_METHOD,
         }
     }
@@ -394,7 +390,7 @@ impl Vm {
     /// Whether a callee of another program (where `cross`) may take the tier prologue: a lane
     /// body runs in its own program's context, which the activation enters first.
     fn claims_across(&self, cross: bool) -> bool {
-        !cross || self.program_state.programs.js_jit_lane_methods_enabled()
+        !cross || self.programs.js_jit_lane_methods_enabled()
     }
 
     /// Record a resolved `target`, also as its function's unless its closure is numeric; a
@@ -405,13 +401,12 @@ impl Vm {
             // A numeric body's target is its closure's, held per callee: another program's in
             // the cross-program set, which its callers activate across programs.
             if cross {
-                self.lanes.lane_stack.remember_cross_target(target, policy);
+                self.lane_stack.remember_cross_target(target, policy);
             } else {
-                self.lanes.lane_stack.remember_script_target(target, policy);
+                self.lane_stack.remember_script_target(target, policy);
             }
         } else {
-            self.lanes
-                .lane_stack
+            self.lane_stack
                 .remember_function_target(target, cross, policy);
         }
     }
@@ -441,7 +436,7 @@ impl Vm {
         if *function == u32::MAX
             || (*function == quench_runtime::vm::ROOT_FUNCTION_ID
                 && (scope.program() != Some(program.raw())
-                    || !self.program_state.programs.root_slots_are_bindings(program)))
+                    || !self.programs.root_slots_are_bindings(program)))
         {
             return std::ptr::null();
         }

@@ -5,10 +5,10 @@
 //! marks the signal and every dependent aborted first, then dispatches each one's trusted
 //! `abort` event in that order.
 use super::event_target_shared_vm::{
-    Member, Shallow, api, attach_slot, custom_inspect, flag, install_members,
-    install_tag_and_inspect, put_flag, receiver_slot, require_new, slot,
+    api, attach_slot, custom_inspect, flag, install_members, install_tag_and_inspect, put_flag,
+    receiver_slot, require_new, slot, Member, Shallow,
 };
-use crate::modules::js::{Context, arg, get, is_undefined, put};
+use crate::modules::js::{arg, get, is_undefined, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "abort_controller_shared_vm/composite.rs"]

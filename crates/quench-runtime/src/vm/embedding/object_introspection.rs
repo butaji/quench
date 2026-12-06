@@ -4,11 +4,11 @@ use super::*;
 
 impl Vm {
     pub(crate) fn embedding_heap_memory_composition(&self) -> crate::HeapMemoryComposition {
-        self.core.heap.memory_composition()
+        self.heap.memory_composition()
     }
 
     pub(crate) fn embedding_objects_with_prototype(&self, prototype: Value) -> Vec<Value> {
-        self.core.heap.objects_with_prototype(prototype)
+        self.heap.objects_with_prototype(prototype)
     }
 
     pub(in crate::vm) fn boxed_primitive_value(&self, value: Value) -> Option<Value> {
@@ -21,9 +21,9 @@ impl Vm {
     ) -> Option<(crate::BuiltinBrand, Value)> {
         let payload = self.boxed_primitive_value(value)?;
         use crate::BuiltinBrand as B;
-        let brand = match self.core.heap.get(payload) {
-            _ if self.core.heap.is_string(payload) => B::StringObject,
-            _ if self.core.heap.is_symbol(payload) => B::SymbolObject,
+        let brand = match self.heap.get(payload) {
+            _ if self.heap.is_string(payload) => B::StringObject,
+            _ if self.heap.is_symbol(payload) => B::SymbolObject,
             Some(Cell::BigInt(_)) => B::BigIntObject,
             _ if payload.as_bool().is_some() => B::BooleanObject,
             _ if payload.as_number().is_some() => B::NumberObject,
@@ -41,20 +41,20 @@ impl Vm {
             .ok_or_else(|| JsError("host weak reference requires a live heap value".into()))?;
         // The existing WeakRef cell owns target pruning before slot reuse. This
         // private cell has no guest prototype and never adds a kept object.
-        let reference = self.core.heap.alloc(Cell::WeakRef {
+        let reference = self.heap.alloc(Cell::WeakRef {
             object: Box::new(Self::empty_object(Value::NULL)),
             target: Some(target),
         });
-        Ok(self.core.heap.root(reference))
+        Ok(self.heap.root(reference))
     }
 
     pub(crate) fn embedding_collection_epoch(&self) -> u64 {
-        self.core.heap.collection_epoch()
+        self.heap.collection_epoch()
     }
 
     #[quench_macros::test_visible]
     pub(crate) fn embedding_host_weak_value(&self, reference: RootId) -> Option<Value> {
-        self.core.heap.weak_reference_value(reference)
+        self.heap.weak_reference_value(reference)
     }
 
     pub(crate) fn embedding_weak_map_get(
@@ -64,7 +64,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let map = self.embedding_value(map)?;
         let key = self.embedding_value(key)?;
-        let Some(Cell::WeakMap { entries, .. }) = self.core.heap.get(map) else {
+        let Some(Cell::WeakMap { entries, .. }) = self.heap.get(map) else {
             return Err(JsError("WeakMap method receiver is not a WeakMap".into()));
         };
         Ok(entries.get(key).unwrap_or(Value::UNDEFINED))
@@ -77,7 +77,7 @@ impl Vm {
     ) -> Result<bool, JsError> {
         use crate::BuiltinBrand as B;
         let value = self.embedding_value(root)?;
-        let cell = self.core.heap.get(value);
+        let cell = self.heap.get(value);
         Ok(match brand {
             B::External | B::Date | B::RegExp | B::NativeError | B::Promise | B::Map | B::Set => {
                 self.heap_brand_matches(value, cell, brand)
@@ -123,8 +123,8 @@ impl Vm {
             B::RegExp => matches!(cell, Some(Cell::RegExp { .. })),
             B::NativeError => self.error_is_error(value) || matches!(cell, Some(Cell::Error(_))),
             B::Promise => self.is_promise(value),
-            B::Map => self.core.heap.is_map(value),
-            B::Set => self.core.heap.is_set(value),
+            B::Map => self.heap.is_map(value),
+            B::Set => self.heap.is_set(value),
             _ => false,
         }
     }
@@ -152,7 +152,7 @@ impl Vm {
     /// Whether `value` is an async or generator function, by its header.
     fn function_brand_matches(&self, value: Value, brand: crate::BuiltinBrand) -> bool {
         use crate::BuiltinBrand as B;
-        match self.core.heap.function(value) {
+        match self.heap.function(value) {
             Some(FunctionRecord {
                 kind: FunctionKind::User(program, function),
                 ..
@@ -179,14 +179,14 @@ impl Vm {
         use crate::BuiltinBrand as B;
         match brand {
             B::GeneratorObject => matches!(
-                self.core.heap.iterator(value),
+                self.heap.iterator(value),
                 Some(IteratorRecord {
                     kind: IteratorKind::Generator | IteratorKind::AsyncGenerator,
                     ..
                 })
             ),
             B::MapIterator => matches!(
-                self.core.heap.iterator(value),
+                self.heap.iterator(value),
                 Some(IteratorRecord {
                     kind: IteratorKind::MapKeys
                         | IteratorKind::MapValues
@@ -195,7 +195,7 @@ impl Vm {
                 })
             ),
             B::SetIterator => matches!(
-                self.core.heap.iterator(value),
+                self.heap.iterator(value),
                 Some(IteratorRecord {
                     kind: IteratorKind::SetValues | IteratorKind::SetEntries,
                     ..
@@ -216,7 +216,7 @@ impl Vm {
         root: RootId,
     ) -> Result<Option<(Value, Value)>, JsError> {
         let value = self.embedding_value(root)?;
-        Ok(match self.core.heap.get(value) {
+        Ok(match self.heap.get(value) {
             Some(Cell::Proxy {
                 target, handler, ..
             }) => Some((*target, *handler)),
@@ -231,7 +231,7 @@ impl Vm {
     ) -> Result<Option<crate::CollectionPreview<Value>>, JsError> {
         use crate::CollectionPreview;
         let value = self.embedding_value(root)?;
-        if let Some(record) = self.core.heap.collection(value) {
+        if let Some(record) = self.heap.collection(value) {
             return Ok(Some(match &record.entries {
                 CollectionStorage::Map(entries) => CollectionPreview {
                     entries: entries
@@ -255,7 +255,7 @@ impl Vm {
     /// The preview of a weak collection or a live iterator `value`, or `None` for any other value.
     fn weak_or_iterator_preview(&self, value: Value) -> Option<crate::CollectionPreview<Value>> {
         use crate::CollectionPreview;
-        match (self.core.heap.iterator(value), self.core.heap.get(value)) {
+        match (self.heap.iterator(value), self.heap.get(value)) {
             (_, Some(Cell::WeakMap { entries, .. })) => Some(CollectionPreview {
                 entries: entries
                     .iter()
@@ -317,7 +317,7 @@ impl Vm {
         position: &mut usize,
         output: &mut Vec<Value>,
     ) {
-        if let Some(entries) = self.core.heap.map_entries(source) {
+        if let Some(entries) = self.heap.map_entries(source) {
             while let Some((slot, (key, value))) = entries.next_live(*position) {
                 match kind {
                     IteratorKind::MapKeys => output.push(key),
@@ -327,7 +327,7 @@ impl Vm {
                 }
                 *position = slot + 1;
             }
-        } else if let Some(entries) = self.core.heap.set_entries(source) {
+        } else if let Some(entries) = self.heap.set_entries(source) {
             while let Some((slot, value)) = entries.next_live(*position) {
                 output.push(value);
                 if is_key_value {
@@ -357,10 +357,10 @@ impl Vm {
                 .boxed_primitive_data(value)
                 .map(|(brand, value)| D::Primitive { brand, value }));
         }
-        if let Some(entries) = self.core.heap.map_entries(value) {
+        if let Some(entries) = self.heap.map_entries(value) {
             return Ok(Some(D::Map(entries.to_vec())));
         }
-        if let Some(entries) = self.core.heap.set_entries(value) {
+        if let Some(entries) = self.heap.set_entries(value) {
             return Ok(Some(D::Set(entries.to_vec())));
         }
         Ok(self.cell_builtin_data(value))
@@ -369,7 +369,7 @@ impl Vm {
     /// The builtin data of a heap cell that is not an error, a promise, a primitive or a collection.
     fn cell_builtin_data(&self, value: Value) -> Option<crate::BuiltinData<Value>> {
         use crate::{BuiltinBrand as B, BuiltinData as D};
-        match self.core.heap.get(value) {
+        match self.heap.get(value) {
             Some(Cell::Date { milliseconds, .. }) => Some(D::Primitive {
                 brand: B::Date,
                 value: Value::number(*milliseconds),
@@ -402,7 +402,7 @@ impl Vm {
     /// The bytes of a typed array or DataView, branded by its element kind.
     fn view_builtin_data(&self, value: Value) -> Option<crate::BuiltinData<Value>> {
         use crate::{BuiltinBrand as B, BuiltinData as D};
-        match self.core.heap.get(value) {
+        match self.heap.get(value) {
             Some(Cell::TypedArray { object, .. }) => Some(D::Bytes {
                 brand: typed_array_brand(object.native.kind()),
                 bytes: self.embedding_view_bytes(value).unwrap_or_default(),
@@ -421,7 +421,7 @@ impl Vm {
     ) -> Result<Option<Vec<f64>>, JsError> {
         let value = self.embedding_value(root)?;
         if !matches!(
-            self.core.heap.get(value),
+            self.heap.get(value),
             Some(Cell::TypedArray { object, .. })
                 if matches!(object.native.kind(), TypedArrayKind::Float16 | TypedArrayKind::Float32 | TypedArrayKind::Float64)
         ) {

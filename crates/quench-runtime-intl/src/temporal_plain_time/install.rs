@@ -57,11 +57,7 @@ impl Vm {
         &mut self,
         prototype: Value,
     ) -> Result<(), JsError> {
-        if let Some(symbol) = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-        {
+        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
             let value = self.allocate_string("Temporal.PlainTime".into());
             self.set_symbol_property(prototype, symbol, value)?;
             self.set_property_attributes(

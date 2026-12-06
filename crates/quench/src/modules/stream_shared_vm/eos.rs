@@ -4,7 +4,7 @@
 use super::errors;
 use super::utils::{self, is_readable_node_stream, is_writable_node_stream};
 use super::{intrinsic, next_tick, on, put_bool};
-use crate::modules::js::{Context, Outcome, arg, closure, get, is_nullish, is_undefined, put};
+use crate::modules::js::{arg, closure, get, is_nullish, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "eos/events.rs"]
@@ -18,7 +18,7 @@ pub(crate) use events::{
     abort, cleanup, on_close, on_closed, on_end, on_error, on_finish, on_legacy_finish, on_request,
 };
 pub(crate) use promises::{
-    Tolerated, dispose_settle, promises_finished, promises_finished_settle, settle_when_finished,
+    dispose_settle, promises_finished, promises_finished_settle, settle_when_finished, Tolerated,
 };
 use web::eos_web;
 pub(crate) use web::{web_abort, web_deliver, web_settled};

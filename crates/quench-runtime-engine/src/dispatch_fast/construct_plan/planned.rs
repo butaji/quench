@@ -40,7 +40,7 @@ pub(crate) fn planned_inline_quick(
     argument: impl Fn(u16) -> Value,
 ) -> Option<Value> {
     let index = holding_construct_plan_index(vm, callee)?;
-    let plan = &vm.lanes.lane_stack.construct_plans[index];
+    let plan = &vm.lane_stack.construct_plans[index];
     let len = usize::from(plan.fields);
     if plan.kind != ConstructPlanKind::Passed || len > INLINE_PROPERTY_COUNT {
         return None;
@@ -69,7 +69,7 @@ pub(crate) fn planned_construction(
 ) -> Option<Value> {
     let index = holding_construct_plan_index(vm, callee)?;
     // The plan in place: the allocation borrows the heap beside it, not a copy.
-    let plan = &vm.lanes.lane_stack.construct_plans[index];
+    let plan = &vm.lane_stack.construct_plans[index];
     if plan.kind != ConstructPlanKind::Passed {
         return defaulted_construction_in_lane(vm, index, argument);
     }
@@ -109,7 +109,7 @@ fn defaulted_construction_in_lane(
     index: usize,
     argument: impl Fn(u16) -> Value,
 ) -> Option<Value> {
-    let plan = &vm.lanes.lane_stack.construct_plans[index];
+    let plan = &vm.lane_stack.construct_plans[index];
     if plan.kind == ConstructPlanKind::Forwarding {
         return None;
     }
@@ -125,7 +125,7 @@ fn defaulted_construction_in_lane(
         }
     }
     {
-        let plan = vm.lanes.lane_stack.construct_plans[index];
+        let plan = vm.lane_stack.construct_plans[index];
         Some(plan.allocate_values(vm, &values))
     }
 }

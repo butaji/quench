@@ -7,7 +7,7 @@
 //! Control flow is part of the machine: `require` fails the run where a flag does not hold,
 //! `when` makes an effect conditional, `choose` continues one of two ways. The interpreter
 //! reads the flag; an emitting machine branches on it and goes on along both paths.
-use super::matcher::{Admission, AssertionTest, MatchStage, admits, assertion_holds, takes_unit};
+use super::matcher::{admits, assertion_holds, takes_unit, Admission, AssertionTest, MatchStage};
 
 // The instructions a lookbehind body runs, read backward, and backreferences either way.
 #[path = "machine/backward.rs"]
@@ -34,7 +34,7 @@ pub use captures::{capture_close, capture_open, reset_captures};
 pub use interface::Machine;
 pub use loops::{empty_check, loop_head, loop_init, loop_iterate, loop_tail};
 pub use matching::{assertion, dispatch, guarded_split, split, unit, unit_repeat};
-pub use resume::{Resumed, give_back, resume, take_more};
+pub use resume::{give_back, resume, take_more, Resumed};
 pub use step::step;
 
 /// A static count that exceeds any subject (`Inst::UnitRepeat`, `Inst::LoopHead`).

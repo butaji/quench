@@ -56,7 +56,7 @@ impl Vm {
             .map(|written| written.then(|| JsString::from_str(json_text_str(&writer.output))));
         self.json_keep_writer(writer);
         Ok(match text? {
-            Some(text) => self.core.heap.alloc_string(text),
+            Some(text) => self.heap.alloc_string(text),
             None => Value::UNDEFINED,
         })
     }
@@ -65,7 +65,7 @@ impl Vm {
     /// freed record's id. A prototype's layout is not in it: each proof holds the chain cell of
     /// the prototypes it read (`json_chain_cell`), which a layout change of any of them retires.
     pub(super) fn json_epoch(&self) -> u64 {
-        self.core.heap.collection_epoch()
+        self.heap.collection_epoch()
     }
 
     /// The validity cell of the prototype chain from `prototype` to its end, which a proof about
@@ -78,7 +78,7 @@ impl Vm {
     /// The kept writer (`JsonPlainCache`), or a new one, set up for a run under `options`.
     fn json_writer(&mut self, options: JsonOptions) -> Box<JsonWriter> {
         let epoch = self.json_epoch();
-        let mut writer = match self.object_tables.json_plain.write.take() {
+        let mut writer = match self.json_plain.write.take() {
             Some(writer) => writer,
             None => {
                 let to_json = self.intern_atom("toJSON");
@@ -103,7 +103,7 @@ impl Vm {
         if writer.key_text.len() > JSON_RETAINED_KEY_BYTES {
             writer.forget_plans();
         }
-        self.object_tables.json_plain.write = Some(writer);
+        self.json_plain.write = Some(writer);
     }
 
     /// SerializeJSONProperty of the root value under the key "" of its wrapper object, which
@@ -174,10 +174,10 @@ impl Vm {
             } else {
                 output.extend_from_slice(b"null");
             }
-        } else if let Some(text) = self.core.heap.string(value) {
+        } else if let Some(text) = self.heap.string(value) {
             write_json_string(text, output);
         } else {
-            return self.core.heap.is_symbol(value).then_some(false);
+            return self.heap.is_symbol(value).then_some(false);
         }
         Some(true)
     }
@@ -209,7 +209,7 @@ impl Vm {
     /// decided once per (shape, prototype) of a run's arrays and held while the chain cell of
     /// the prototype holds. `None` for a value that is no array.
     fn json_plain_array(&mut self, value: Value, w: &mut JsonWriter) -> Option<bool> {
-        let array = self.core.heap.array(value)?;
+        let array = self.heap.array(value)?;
         if array.has_side_descriptors() || self.array_search_elements(value).is_none() {
             return Some(false);
         }
@@ -273,7 +273,7 @@ impl Vm {
     /// its dense backing, which holds as proved while no guest code has run (`proved`).
     fn json_element(&self, array: Value, index: usize, proved: bool) -> Option<Value> {
         let elements = if proved {
-            self.core.heap.array(array).map(|array| array.elements())
+            self.heap.array(array).map(|array| array.elements())
         } else {
             self.array_search_elements(array)
         };
@@ -360,10 +360,10 @@ impl Vm {
     /// The value in `slot` of a planned object, read while no guest code has run since its
     /// plan was read; `None` where the slot holds none.
     fn json_planned_value(&self, object: Value, slot: u32) -> Option<Value> {
-        let data = self.core.heap.object_record(object)?;
+        let data = self.heap.object_record(object)?;
         // SAFETY: the plan's slots are its shape's, which the object keeps while no guest code
         // runs.
-        unsafe { self.core.heap.property_get_shaped(data, slot as usize) }
+        unsafe { self.heap.property_get_shaped(data, slot as usize) }
             .filter(|value| !value.is_deleted())
     }
 
@@ -424,7 +424,7 @@ impl Vm {
         if w.options.property_list.is_some() {
             return None;
         }
-        let data = self.core.heap.object_record(value)?;
+        let data = self.heap.object_record(value)?;
         // Shape facts decide the plan; these per-object facts do not.
         if data.is_raw_json()
             || data.has_side_descriptors()

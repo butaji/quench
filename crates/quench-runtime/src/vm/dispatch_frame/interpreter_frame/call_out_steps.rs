@@ -40,15 +40,11 @@ pub(super) fn template_object_value(
     step: LiteralStep,
     first: Option<Value>,
 ) -> Value {
-    let (program, function) = (
-        vm.call_stack.frames[frame].program,
-        vm.call_stack.frames[frame].function,
-    );
+    let (program, function) = (vm.frames[frame].program, vm.frames[frame].function);
     match step {
         LiteralStep::CacheTemplate { site } => {
             let first = first.expect("CacheTemplateObject names its template object");
-            *vm.core
-                .realm
+            *vm.realm
                 .template_objects
                 .entry((program, function, site))
                 .or_insert(first)

@@ -1,8 +1,8 @@
 //! `process`'s members Node defines late in bootstrap (lib/internal/bootstrap/node.js,
 //! lib/internal/process/per_thread.js and lib/internal/process/finalization.js), defined
 //! together on the first read of any of them (`process_surface::LAZY_MEMBERS`).
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, arg, define, functions, get, node_state};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{arg, define, functions, get, node_state, Context};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 #[path = "process_lazy_shared_vm/allowed_flags.rs"]

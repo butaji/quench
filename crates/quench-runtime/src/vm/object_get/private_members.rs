@@ -37,11 +37,11 @@ impl Vm {
             .filter(|body| body.binding_sites.is_empty())?;
         let key = PrivateHomeKey {
             environment,
-            program: self.program_state.active_program,
+            program: self.active_program,
             function,
             name: atom,
         };
-        if let Some(home) = self.object_tables.private_homes.get(&key) {
+        if let Some(home) = self.private_homes.get(&key) {
             return Some(PrivateBrand {
                 home: *home,
                 name: atom,
@@ -82,17 +82,13 @@ impl Vm {
         object: Value,
     ) -> Option<super::super::private_site_home::PrivateElement> {
         use super::super::private_site_home::PrivateElement;
-        if let Some(element) = self
-            .shape_proofs
-            .private_site_homes
-            .element(site, brand.home)
-        {
+        if let Some(element) = self.private_site_homes.element(site, brand.home) {
             return Some(element);
         }
         let key = PropertyKey::string(brand.name);
         let mut link = object;
         let element = loop {
-            if matches!(self.core.heap.get(link), Some(Cell::Proxy { .. })) {
+            if matches!(self.heap.get(link), Some(Cell::Proxy { .. })) {
                 return None;
             }
             if let Some(attributes) = self.property_attributes(link, key) {
@@ -107,8 +103,7 @@ impl Vm {
                 return None;
             }
         };
-        self.shape_proofs
-            .private_site_homes
+        self.private_site_homes
             .record_element(site, brand.home, element);
         Some(element)
     }
@@ -145,7 +140,7 @@ impl Vm {
     /// Whether `object` may gain a private element: always, unless the host applies
     /// non-extensibility to private elements (`Host::nonextensible_applies_to_private`).
     pub fn private_element_addable(&self, object: &Object) -> bool {
-        object.is_extensible() || !self.core.host.nonextensible_applies_to_private()
+        object.is_extensible() || !self.host.nonextensible_applies_to_private()
     }
 
     pub fn initialize_private_field(
@@ -298,19 +293,19 @@ impl Vm {
         p: &ResidualProgram,
         atom: Atom,
     ) -> Option<Value> {
-        let frame_index = self.call_stack.frames.len().checked_sub(1)?;
+        let frame_index = self.frames.len().checked_sub(1)?;
         let owner = VarOwner::Frame(frame_index);
         let start = self.captured_parent_environment(self.owner_view(owner));
         let key = PrivateHomeKey {
             environment: start,
-            program: self.call_stack.frames[frame_index].program,
-            function: self.call_stack.frames[frame_index].function,
+            program: self.frames[frame_index].program,
+            function: self.frames[frame_index].function,
             name: atom,
         };
         if let Some(home) = self.cached_or_bound_private_home(p, owner, key, atom) {
             return home;
         }
-        let frame_function = self.call_stack.frames[frame_index].function;
+        let frame_function = self.frames[frame_index].function;
         self.private_home_in_chain(p, start, frame_function, key, atom)
     }
 
@@ -330,7 +325,7 @@ impl Vm {
         let static_bindings = p
             .function_get(key.function as usize)
             .is_some_and(|function| function.binding_sites.is_empty());
-        if static_bindings && let Some(home) = self.object_tables.private_homes.get(&key) {
+        if static_bindings && let Some(home) = self.private_homes.get(&key) {
             return Some(Some(*home));
         }
         if let Some(binding) = self.name_binding(self.owner_view(owner), atom)
@@ -338,14 +333,11 @@ impl Vm {
         {
             let home = self.load_name_binding(p, owner, binding).ok();
             if static_bindings && let Some(home) = home {
-                self.object_tables.private_homes.insert(key, home);
+                self.private_homes.insert(key, home);
             }
             return Some(home);
         }
-        self.object_tables
-            .private_homes
-            .get(&key)
-            .map(|home| Some(*home))
+        self.private_homes.get(&key).map(|home| Some(*home))
     }
 
     pub(in crate::vm) fn get_private_proxy_field(

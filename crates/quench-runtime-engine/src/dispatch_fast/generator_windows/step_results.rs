@@ -18,7 +18,7 @@ pub(crate) fn suspend_generator_in_lane(
     passed_on: Option<Value>,
 ) -> Resumed {
     let vm = unsafe { vm(cx) };
-    let depth = vm.lanes.lane_stack.activation_count() - 1;
+    let depth = vm.lane_stack.activation_count() - 1;
     // Read where it is (no spill): a generator's frame is a heap-window record. It is read once,
     // as it pops, after its frame took back what it held.
     let running = vm

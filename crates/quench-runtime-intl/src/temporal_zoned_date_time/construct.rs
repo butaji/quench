@@ -29,11 +29,8 @@ impl Vm {
         p: &ResidualProgram,
         temporal: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_with_realm(
-            Native::TemporalZonedDateTime,
-            temporal,
-            self.core.realm.globals,
-        );
+        let constructor =
+            self.native_with_realm(Native::TemporalZonedDateTime, temporal, self.realm.globals);
         self.set_builtin_function_name(constructor, "ZonedDateTime")?;
         let prototype = self.object();
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
@@ -91,11 +88,7 @@ impl Vm {
 
     /// The `Symbol.toStringTag` of the ZonedDateTime prototype.
     fn install_zoned_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
-        if let Some(symbol) = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-        {
+        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
             let tag = self.allocate_string("Temporal.ZonedDateTime".into());
             self.set_symbol_property(prototype, symbol, tag)?;
             self.set_property_attributes(
@@ -134,7 +127,7 @@ impl Vm {
         let prototype = if self.is_object_like(prototype) {
             prototype
         } else {
-            self.prototypes.object_proto
+            self.object_proto
         };
         Ok(self.allocate_cell(Cell::TemporalZonedDateTime {
             object: Box::new(Self::empty_object(prototype)),
@@ -260,7 +253,7 @@ impl Vm {
         p: &ResidualProgram,
     ) -> Result<Value, JsError> {
         let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.core.realm.globals, temporal_atom)?;
+        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
         let constructor_atom = self.intern_atom("ZonedDateTime");
         self.get_property(p, temporal, constructor_atom)
     }
@@ -278,7 +271,7 @@ impl Vm {
         let prototype = if self.is_object_like(prototype) {
             prototype
         } else {
-            self.prototypes.object_proto
+            self.object_proto
         };
         Ok(self.allocate_cell(Cell::TemporalZonedDateTime {
             object: Box::new(Self::empty_object(prototype)),

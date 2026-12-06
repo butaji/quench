@@ -45,7 +45,11 @@ type Signature = Option<(Val, Val)>;
 pub(super) fn signatures(functions: &[Option<FunctionKinds>]) -> Vec<Signature> {
     functions
         .iter()
-        .map(|kinds| kinds.as_ref().map(|kinds| (kinds.returns.clone(), kinds.throws.clone())))
+        .map(|kinds| {
+            kinds
+                .as_ref()
+                .map(|kinds| (kinds.returns.clone(), kinds.throws.clone()))
+        })
         .collect()
 }
 
@@ -93,10 +97,19 @@ impl Reuse {
     /// The last solve of `function`, where nothing it read changed since: its kinds hold `current`.
     pub(super) fn hit(&self, function: usize, current: &FunctionKinds) -> Option<&[Call]> {
         let solved = self.solved.get(function)?.as_ref()?;
-        let fresh = solved.signatures.iter().all(|(at, epoch)| self.signature(*at) == *epoch)
+        let fresh = solved
+            .signatures
+            .iter()
+            .all(|(at, epoch)| self.signature(*at) == *epoch)
             && solved.shared == self.shared
-            && solved.env.iter().all(|(slot, epoch)| self.epoch(*slot) == *epoch);
-        (fresh && (&solved.entry.0, &solved.entry.1, &solved.entry.2) == (&current.params, &current.this, &current.argc)).then_some(solved.calls.as_slice())
+            && solved
+                .env
+                .iter()
+                .all(|(slot, epoch)| self.epoch(*slot) == *epoch);
+        (fresh
+            && (&solved.entry.0, &solved.entry.1, &solved.entry.2)
+                == (&current.params, &current.this, &current.argc))
+            .then_some(solved.calls.as_slice())
     }
 
     /// The epoch of the environment `slot` names.
@@ -104,7 +117,12 @@ impl Reuse {
         let at = function as usize;
         match slot {
             None => self.env.get(at).copied().unwrap_or(0),
-            Some(slot) => self.slots.get(at).and_then(|slots| slots.get(usize::from(slot))).copied().unwrap_or(0),
+            Some(slot) => self
+                .slots
+                .get(at)
+                .and_then(|slots| slots.get(usize::from(slot)))
+                .copied()
+                .unwrap_or(0),
         }
     }
 
@@ -127,7 +145,10 @@ impl Reuse {
         let mut callees: Vec<u32> = calls.iter().map(|call| call.0).collect();
         callees.sort_unstable();
         callees.dedup();
-        let signatures = callees.into_iter().map(|at| (at, self.signature(at))).collect();
+        let signatures = callees
+            .into_iter()
+            .map(|at| (at, self.signature(at)))
+            .collect();
         self.solved[function] = Some(Solved {
             entry: (output.params.clone(), output.this.clone(), output.argc),
             calls,

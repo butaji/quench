@@ -1,8 +1,8 @@
 //! `events.EventEmitterAsyncResource`: an EventEmitter whose emits run in the scope of its own
 //! `AsyncResource`, an `EventEmitterReferencingAsyncResource` that names it back.
 use super::event_target_shared_vm::{api, attach_slot, receiver_slot, require_new};
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, arg, get, is_nullish, put};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{arg, get, is_nullish, put, Context};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The event group's members naming the private slots: an emitter's resource, a resource's

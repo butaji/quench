@@ -37,10 +37,10 @@ impl Vm {
         let pinned = if repin {
             0
         } else {
-            self.shape_state.rc_pinned_shapes.min(shape_count)
+            self.rc_pinned_shapes.min(shape_count)
         };
         for shape in 0..pinned {
-            if shape_lookup::is_owned_dictionary(&self.shape_state.shapes[shape]) {
+            if shape_lookup::is_owned_dictionary(&self.shapes[shape]) {
                 shape_trace.append_shape_edges(GcTraceKind::Collection, shape as u32, false, roots);
             }
         }
@@ -53,38 +53,28 @@ impl Vm {
     /// traces as roots.
     fn append_counted_roots(&self, owned_roots: &OwnedRoots, roots: &mut Vec<Value>) {
         roots.extend(owned_roots.values().flatten().copied());
-        if let Some(strings) = &self.atom_state.dynamic_strings {
+        if let Some(strings) = &self.dynamic_strings {
             roots.extend(strings.values().copied());
         }
         roots.extend(
-            self.field_state
-                .holder_hints
+            self.holder_hints
                 .holder
                 .iter()
                 .flat_map(|hint| [hint.holder, hint.value]),
         );
+        roots.extend(self.holder_hints.getter.iter().map(|hint| hint.holder));
         roots.extend(
-            self.field_state
-                .holder_hints
-                .getter
-                .iter()
-                .map(|hint| hint.holder),
-        );
-        roots.extend(
-            self.field_state
-                .holder_hints
+            self.holder_hints
                 .own
                 .iter()
                 .flat_map(|hint| [hint.holder, hint.value]),
         );
         roots.extend(
-            self.object_tables
-                .private_homes
+            self.private_homes
                 .iter()
                 .flat_map(|(key, home)| [key.environment, *home]),
         );
-        self.shape_proofs
-            .private_site_homes
+        self.private_site_homes
             .for_each_value(|value| roots.push(value));
     }
 }

@@ -77,11 +77,7 @@ fn image_body_declined(
     !own.entry_published()
         && own.body_view_in_lane().is_none()
         && !own.declined_in_lane()
-        && vm
-            .program_state
-            .programs
-            .ahead_images(program, code)
-            .is_some()
+        && vm.programs.ahead_images(program, code).is_some()
         && !specialize_in_lane(cx, own, function, true, &[], None)
 }
 

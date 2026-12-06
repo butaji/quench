@@ -1,7 +1,7 @@
 //! The report's resource members: the process's `getrusage` figures, memory and CPU usage,
 //! the environment, the user limits and the shared objects loaded into the process.
 use super::*;
-use crate::modules::js::{Context, define, node_state};
+use crate::modules::js::{define, node_state, Context};
 use quench_runtime::units::PERCENT;
 use quench_runtime::{RootId, RootedError};
 

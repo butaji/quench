@@ -1,10 +1,10 @@
 //! The `keypress` events: decoding `data` into keys and emitting them.
 
 use super::code_units::{char_length_at, decode_chunk, utf8_decoder};
-use super::key_codes::{Decoded, Key, decode};
+use super::key_codes::{decode, Decoded, Key};
 use super::slot::Slot;
 use super::{text, units_of};
-use crate::modules::js::{Context, Outcome, arg, captures, get_slot, is_undefined, put, put_slot};
+use crate::modules::js::{arg, captures, get_slot, is_undefined, put, put_slot, Context, Outcome};
 use crate::modules::stream_shared_vm::{emit, listener_count, on, put_bool, remove_listener};
 use quench_runtime::{RootId, RootedError};
 
@@ -176,7 +176,7 @@ pub(crate) fn keypress_new_listener(c: &mut Context<'_>, _: RootId, args: &[Root
 
 #[cfg(test)]
 mod tests {
-    use super::{Decoded, decode};
+    use super::{decode, Decoded};
 
     fn name(input: &str) -> (Option<String>, bool, bool, bool, usize) {
         let characters: Vec<char> = input.chars().collect();

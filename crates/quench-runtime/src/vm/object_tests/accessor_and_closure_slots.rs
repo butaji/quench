@@ -92,7 +92,7 @@ fn getter_only_accessors_keep_their_getters_in_slots_and_share_shapes() {
             let mut vm = Vm::new(TestHost::default());
             vm.execute(&compile(&source, "slot-getter-shapes.js").unwrap())
                 .unwrap();
-            vm.shape_state.shapes.len()
+            vm.shapes.len()
         };
         assert_eq!(layout_shapes(64), layout_shapes(1), "{mode}");
     }
@@ -121,12 +121,11 @@ fn only_arrow_closures_keep_their_creator_s_implicit_bindings() {
     );
     let environment_bindings = |vm: &mut Vm, name: &str| {
         let atom = vm.intern_atom(name);
-        let closure = vm.own_property(vm.core.realm.globals, atom).unwrap();
-        let Some(crate::heap::FunctionRecord { env, .. }) = vm.core.heap.function(closure) else {
+        let closure = vm.own_property(vm.realm.globals, atom).unwrap();
+        let Some(crate::heap::FunctionRecord { env, .. }) = vm.heap.function(closure) else {
             panic!("{name} is a closure");
         };
-        let Some(crate::heap::EnvironmentRecord { scope, .. }) = vm.core.heap.environment(*env)
-        else {
+        let Some(crate::heap::EnvironmentRecord { scope, .. }) = vm.heap.environment(*env) else {
             panic!("{name} captured its creator's environment");
         };
         match scope.dynamic_bindings() {

@@ -26,7 +26,12 @@ pub(crate) fn broadcast(
     r: RootId,
     a: &[RootId],
 ) -> Result<RootId, RootedError> {
-    option(c, r, a, crate::modules::udp_transport::SocketOption::Broadcast)
+    option(
+        c,
+        r,
+        a,
+        crate::modules::udp_transport::SocketOption::Broadcast,
+    )
 }
 pub(crate) fn ttl(c: &mut Context<'_>, r: RootId, a: &[RootId]) -> Result<RootId, RootedError> {
     option(c, r, a, crate::modules::udp_transport::SocketOption::Ttl)
@@ -36,14 +41,24 @@ pub(crate) fn multicast_ttl(
     r: RootId,
     a: &[RootId],
 ) -> Result<RootId, RootedError> {
-    option(c, r, a, crate::modules::udp_transport::SocketOption::MulticastTtl)
+    option(
+        c,
+        r,
+        a,
+        crate::modules::udp_transport::SocketOption::MulticastTtl,
+    )
 }
 pub(crate) fn multicast_loop(
     c: &mut Context<'_>,
     r: RootId,
     a: &[RootId],
 ) -> Result<RootId, RootedError> {
-    option(c, r, a, crate::modules::udp_transport::SocketOption::MulticastLoop)
+    option(
+        c,
+        r,
+        a,
+        crate::modules::udp_transport::SocketOption::MulticastLoop,
+    )
 }
 
 fn membership(
@@ -82,28 +97,52 @@ pub(crate) fn join_membership(
     r: RootId,
     a: &[RootId],
 ) -> Result<RootId, RootedError> {
-    membership(c, r, a, crate::modules::udp_transport::Membership::Join, false)
+    membership(
+        c,
+        r,
+        a,
+        crate::modules::udp_transport::Membership::Join,
+        false,
+    )
 }
 pub(crate) fn leave_membership(
     c: &mut Context<'_>,
     r: RootId,
     a: &[RootId],
 ) -> Result<RootId, RootedError> {
-    membership(c, r, a, crate::modules::udp_transport::Membership::Leave, false)
+    membership(
+        c,
+        r,
+        a,
+        crate::modules::udp_transport::Membership::Leave,
+        false,
+    )
 }
 pub(crate) fn join_source_membership(
     c: &mut Context<'_>,
     r: RootId,
     a: &[RootId],
 ) -> Result<RootId, RootedError> {
-    membership(c, r, a, crate::modules::udp_transport::Membership::Join, true)
+    membership(
+        c,
+        r,
+        a,
+        crate::modules::udp_transport::Membership::Join,
+        true,
+    )
 }
 pub(crate) fn leave_source_membership(
     c: &mut Context<'_>,
     r: RootId,
     a: &[RootId],
 ) -> Result<RootId, RootedError> {
-    membership(c, r, a, crate::modules::udp_transport::Membership::Leave, true)
+    membership(
+        c,
+        r,
+        a,
+        crate::modules::udp_transport::Membership::Leave,
+        true,
+    )
 }
 pub(crate) fn multicast_interface(
     c: &mut Context<'_>,

@@ -18,7 +18,7 @@ pub(crate) fn window_plan(
         (frame.program, frame.function, frame.env, frame.captured);
     let key = (
         vm.heap_reads().collection_epoch(),
-        vm.program_state.programs.context_epoch(),
+        vm.programs.context_epoch(),
         env,
         captured,
     );

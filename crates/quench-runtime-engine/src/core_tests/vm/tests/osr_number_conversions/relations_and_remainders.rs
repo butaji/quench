@@ -38,7 +38,7 @@ fn shared_osr_remainder_preserves_number_edges_and_coercion() {
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         if compiled {
             vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-            vm.program_state.programs.enable_js_jit_diagnostics();
+            vm.programs.enable_js_jit_diagnostics();
         }
         vm.execute(&program).unwrap();
         assert_eq!(
@@ -93,7 +93,7 @@ fn shared_osr_number_comparison_results_are_booleans() {
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         if compiled {
             vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-            vm.program_state.programs.enable_js_jit_diagnostics();
+            vm.programs.enable_js_jit_diagnostics();
         }
         vm.execute(&program).unwrap();
         assert_eq!(

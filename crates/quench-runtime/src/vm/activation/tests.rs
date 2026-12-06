@@ -18,16 +18,16 @@ fn call_completion_preserves_other_modes_and_consumes_promise_lease_once() {
     assert!(constructor.take_promise().is_none());
     assert!(matches!(constructor, CallCompletion::Constructor(receiver) if receiver == this));
     let mut vm = super::super::Vm::new(crate::test_host::TestHost::default());
-    let root = vm.core.heap.root(Value::number(42.0));
+    let root = vm.heap.root(Value::number(42.0));
     let mut promise = CallCompletion::Promise(root);
     assert!(promise.take_generator().is_none());
     assert!(promise.is_settling());
     assert_eq!(promise.take_promise(), Some(root));
     assert!(matches!(promise, CallCompletion::Value));
     assert!(promise.take_promise().is_none());
-    assert_eq!(vm.core.heap.root_value(root), Some(Value::number(42.0)));
-    assert!(vm.core.heap.release_root(root));
-    assert!(vm.core.heap.root_value(root).is_none());
+    assert_eq!(vm.heap.root_value(root), Some(Value::number(42.0)));
+    assert!(vm.heap.release_root(root));
+    assert!(vm.heap.root_value(root).is_none());
 }
 
 #[test]

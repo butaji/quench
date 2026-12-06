@@ -60,7 +60,7 @@ fn import_activation_target(
     callee: Value,
     argc: u16,
 ) -> Option<ScriptCallTarget> {
-    if constructing_in_lane(vm, callee) || vm.call_stack.with_scope_entered {
+    if constructing_in_lane(vm, callee) || vm.with_scope_entered {
         return None;
     }
     let target = match vm.cross_call_entry(callee) {
@@ -150,9 +150,8 @@ fn enter_import_return(
     result: Option<quench_runtime::WasmType>,
 ) -> Carried {
     let vm = unsafe { vm(cx) };
-    vm.lanes.lane_stack.recomplete_top(Completion::ToWasm);
-    vm.lanes
-        .lane_stack
+    vm.lane_stack.recomplete_top(Completion::ToWasm);
+    vm.lane_stack
         .attach_payload(SidePayload::ToWasm(ToWasmCall {
             instance,
             memory,
@@ -172,11 +171,11 @@ fn enter_import_return(
 /// derived (`js_import_plan`) and cached.
 #[inline(always)]
 pub(super) fn js_import_of(vm: &mut Vm, wrapper: Value) -> Option<JsImportPlan> {
-    match vm.lanes.lane_stack.callees.js_import {
+    match vm.lane_stack.callees.js_import {
         Some(plan) if plan.wrapper == wrapper => Some(plan),
         _ => {
             let plan = js_import_plan(vm, wrapper)?;
-            vm.lanes.lane_stack.callees.js_import = Some(plan);
+            vm.lane_stack.callees.js_import = Some(plan);
             Some(plan)
         }
     }

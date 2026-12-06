@@ -1,6 +1,6 @@
 //! `node:querystring` in Rust (lib/querystring.js and internal/querystring.js), over
 //! UTF-16 code units as the JavaScript implementation reads them.
-use crate::modules::js::{Context, arg};
+use crate::modules::js::{arg, Context};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 pub(crate) const PERCENT: u16 = b'%' as u16;

@@ -331,6 +331,6 @@ fn known_callee(vm: &Vm, link: &std::cell::Cell<u16>, function: FunctionId) -> O
         .script_targets
         .entries
         .get(usize::from(link.get()))?;
-    (entry.function == u32::from(function) && entry.program() == vm.program_state.active_program)
+    (entry.function == u32::from(function) && entry.program() == vm.active_program)
         .then_some(entry.callee)
 }

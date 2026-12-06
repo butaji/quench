@@ -18,8 +18,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use quench_node_test::case_process::{
-    CaseObservation, DEFAULT_CASE_TIMEOUT_SECS, RunResult, cleanup_adopted_children,
-    observe_parallel_case, worker_entry,
+    cleanup_adopted_children, observe_parallel_case, worker_entry, CaseObservation, RunResult,
+    DEFAULT_CASE_TIMEOUT_SECS,
 };
 
 #[path = "run-parallel/checkpoint.rs"]

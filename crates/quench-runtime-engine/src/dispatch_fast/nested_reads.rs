@@ -28,7 +28,7 @@ pub(super) fn geometry_read_in_lane(
 /// (`Vm::typed_array_geometry_read_inline`); `None` for any other receiver.
 #[inline(always)]
 pub(super) fn length_read(vm: &mut Vm, receiver: Value) -> Option<Value> {
-    let atom = vm.atom_state.length_atom;
+    let atom = vm.length_atom;
     vm.arguments_object_length(receiver)
         .or_else(|| vm.plain_function_length(receiver))
         .or_else(|| vm.typed_array_geometry_read_inline(receiver, atom))
@@ -44,9 +44,9 @@ pub(super) fn field_site_tier_in_lane(
         // (`Vm::reads_function_info`); only an array's own `length` needs no preparing.
         let nested_own = code.field_sites.get(i.imm() as usize).is_some_and(|site| {
             !vm.reads_function_info(site.first.0)
-                && site.second.is_none_or(|(atom, _)| {
-                    atom == vm.atom_state.length_atom || !vm.reads_function_info(atom)
-                })
+                && site
+                    .second
+                    .is_none_or(|(atom, _)| atom == vm.length_atom || !vm.reads_function_info(atom))
         });
         if nested_own {
             FieldSiteTier::Nested
@@ -134,7 +134,7 @@ pub(super) fn lane_nested_second_value(
     first: Value,
 ) -> Option<Value> {
     match site.second {
-        Some((atom, cache)) if atom != vm.atom_state.length_atom => {
+        Some((atom, cache)) if atom != vm.length_atom => {
             vm.megamorphic_field_hit(code, first, atom, cache)
         }
         _ => None,
@@ -173,7 +173,7 @@ pub(super) unsafe fn nested_polymorphic_value_in_lane(
     }
     match site.second {
         None => Some(first),
-        Some((atom, _)) if atom == vm.atom_state.length_atom => own_length(vm, first),
+        Some((atom, _)) if atom == vm.length_atom => own_length(vm, first),
         Some((atom, cache)) => vm
             .primary_own_field_hit(code, first, cache)
             .or_else(|| vm.megamorphic_field_hit(code, first, atom, cache)),
@@ -191,10 +191,7 @@ pub(crate) fn nested_own_field_hit(
 ) -> Option<Value> {
     // Two ordinary field reads are one chain row, which proves the tables once
     // (`Vm::primary_own_chain_hit`); a single read or a `length` step is `nested_last_step`'s.
-    let Some((_, second)) = site
-        .second
-        .filter(|(atom, _)| *atom != vm.atom_state.length_atom)
-    else {
+    let Some((_, second)) = site.second.filter(|(atom, _)| *atom != vm.length_atom) else {
         let first = vm.primary_own_field_hit(code, base, site.first.1)?;
         return nested_last_step(vm, code, site, first);
     };
@@ -214,18 +211,12 @@ pub(super) fn pair_census(
     hit: bool,
 ) {
     use quench_runtime::profile::field_primitives::Path;
-    vm.core
-        .profile
-        .field_primitives
-        .hit(Path::NestedOwnPairAttempt);
+    vm.profile.field_primitives.hit(Path::NestedOwnPairAttempt);
     if hit || vm.primary_own_field_hit(code, base, first).is_some() {
-        vm.core
-            .profile
-            .field_primitives
-            .hit(Path::NestedOwnPairFirstHit);
+        vm.profile.field_primitives.hit(Path::NestedOwnPairFirstHit);
     }
     if hit {
-        vm.core.profile.field_primitives.hit(Path::NestedOwnPairHit);
+        vm.profile.field_primitives.hit(Path::NestedOwnPairHit);
     }
 }
 
@@ -240,13 +231,12 @@ pub(super) fn nested_last_step(
 ) -> Option<Value> {
     match site.second {
         None => Some(first),
-        Some((atom, _)) if atom == vm.atom_state.length_atom => own_length(vm, first),
+        Some((atom, _)) if atom == vm.length_atom => own_length(vm, first),
         Some((_, cache)) => {
             let value = vm.primary_own_field_hit(code, first, cache);
             #[cfg(feature = "profile-field-primitives")]
             if value.is_some() {
-                vm.core
-                    .profile
+                vm.profile
                     .field_primitives
                     .hit(quench_runtime::profile::field_primitives::Path::NestedOwnPairHit);
             }
@@ -264,7 +254,7 @@ pub(super) fn own_length(vm: &Vm, object: Value) -> Option<Value> {
     vm.length_value(object)
         .or_else(|| match vm.heap_reads().string(object) {
             Some(text) => Some(Value::length(text.len())),
-            None => vm.array_length_field(object, vm.atom_state.length_atom),
+            None => vm.array_length_field(object, vm.length_atom),
         })
 }
 

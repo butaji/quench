@@ -1,7 +1,7 @@
 //! `node:string_decoder` in Rust (lib/string_decoder.js) over the native decoder state.
-use super::string_decoder_codec::{DecoderState, ENCODINGS, Layout, StringTooLong};
-use crate::modules::js::{Context, define, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use super::string_decoder_codec::{DecoderState, Layout, StringTooLong, ENCODINGS};
+use crate::modules::js::{define, node_state, Context};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0binding:string_decoder";

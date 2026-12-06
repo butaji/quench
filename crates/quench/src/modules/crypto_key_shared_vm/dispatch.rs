@@ -1,7 +1,7 @@
 //! Native key operations: the source classes' calls into their key slots, routed by operation name.
 use super::stored::stored_key_method;
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 
 /// The index of `KeyObjectHandle.init`'s format argument.
 const INIT_FORMAT_ARGUMENT: usize = 2;

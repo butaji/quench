@@ -1,6 +1,6 @@
 //! Construction of the zlib-family engine: the window, level, memory, strategy and dictionary options.
 
-use crate::modules::js::{Context, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::js::{call_method, get, is_nullish, is_undefined, put, Context};
 use crate::modules::stream_shared_vm::put_number;
 use crate::modules::zlib_constants::{self as constants, Mode};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
@@ -10,7 +10,7 @@ use super::buffers::buffer_over;
 use super::construct::{binding_handle, write_state};
 use super::families::Family;
 use super::validation::{brand, in_range_or, invalid_type, option_in_range};
-use super::{Internal, internal};
+use super::{internal, Internal};
 
 /// The `windowBits` option: an inflater's `0` or `undefined` reads the window from the stream.
 pub(super) fn window_bits_option(

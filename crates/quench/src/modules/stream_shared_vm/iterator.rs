@@ -5,9 +5,9 @@
 //! runs, `null` once it finished cleanly, the error once it failed.
 
 use super::errors;
-use super::{Key, Slot, define_methods, intrinsic, iterator_result, on, remove_listener};
+use super::{define_methods, intrinsic, iterator_result, on, remove_listener, Key, Slot};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, is_null, is_undefined, put,
+    arg, call_method, captures, closure, get, is_null, is_undefined, put, Context, Outcome,
 };
 use quench_runtime::{RootId, RootedError};
 

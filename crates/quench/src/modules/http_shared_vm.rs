@@ -20,11 +20,11 @@ pub(crate) use crate::modules::host_members::{
     accessors, captured, constructor, current, function, members, methods,
 };
 pub(crate) use exports::{build_module, internal_module};
-pub(crate) use slots::{Class, Intrinsics, Slot, class, set_class, slot};
+pub(crate) use slots::{class, set_class, slot, Class, Intrinsics, Slot};
 pub(crate) use state::State;
 
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::js::{arg, call_method, get, is_nullish, node_state, Context, Outcome};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 
 /// `Number.MAX_SAFE_INTEGER`, the bound of Node's integer option validation.

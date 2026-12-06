@@ -15,16 +15,14 @@ impl Vm {
     pub(super) fn gather_owned_roots(&mut self, full: bool) -> (OwnedRoots, Vec<Value>) {
         // Out-of-cell metadata belongs to its object. Derive the edge index for
         // this collection and visit it only when the owner becomes reachable.
-        let mut owned_roots = OwnedRoots::with_capacity_and_hasher(
-            self.call_stack.gc_owned_root_count,
-            Default::default(),
-        );
+        let mut owned_roots =
+            OwnedRoots::with_capacity_and_hasher(self.gc_owned_root_count, Default::default());
         let mut own = |owner: Value, edge: Value| {
             if edge.heap_index().is_some() {
                 owned_roots.entry(owner).or_default().push(edge);
             }
         };
-        for ((owner, key), attributes) in &self.object_tables.descriptors {
+        for ((owner, key), attributes) in &self.descriptors {
             for edge in key
                 .symbol_value()
                 .into_iter()
@@ -33,14 +31,14 @@ impl Vm {
                 own(*owner, edge);
             }
         }
-        self.core.realm.promise.for_each_owned_edge(&mut own);
-        self.call_stack.gc_owned_root_count = owned_roots.len();
+        self.realm.promise.for_each_owned_edge(&mut own);
+        self.gc_owned_root_count = owned_roots.len();
         let external_roots = if full {
             Vec::new()
         } else {
             owned_roots
                 .iter()
-                .filter(|(owner, _)| self.core.heap.is_old(**owner))
+                .filter(|(owner, _)| self.heap.is_old(**owner))
                 .flat_map(|(_, edges)| edges.iter().copied())
                 .collect::<Vec<_>>()
         };

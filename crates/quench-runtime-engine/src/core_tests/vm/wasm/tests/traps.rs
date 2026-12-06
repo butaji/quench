@@ -19,7 +19,7 @@ fn unreachable_trap_unwinds_the_shared_activation() {
         vm.execute_wasm_i32(&function, &[]).unwrap_err().wasm_trap(),
         Some(quench_runtime::WasmTrap::Unreachable)
     );
-    assert!(vm.call_stack.frames.is_empty());
+    assert!(vm.frames.is_empty());
     vm.collect_now(function.residual());
 }
 
@@ -81,7 +81,7 @@ fn compiled_wasm_unreachable_lowers_to_a_native_trap() {
             )
         )
     );
-    assert!(vm.program_state.programs.wasm_tier(program, 0).is_none());
+    assert!(vm.programs.wasm_tier(program, 0).is_none());
     assert_root_only_compiled_trap_entry(&function);
 }
 
@@ -91,9 +91,7 @@ fn trap_in_interpreter_then_compiled(
     function: &quench_runtime::WasmI32Function,
 ) -> (Vm, quench_runtime::vm::program_store::ProgramId) {
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.program_state
-        .programs
-        .compile_wasm_modules_at_first_entry();
+    vm.programs.compile_wasm_modules_at_first_entry();
     assert_eq!(
         vm.execute_wasm_i32(function, &[]).unwrap_err().wasm_trap(),
         Some(quench_runtime::WasmTrap::Unreachable)
@@ -118,7 +116,7 @@ fn assert_trapping_entries_count_toward_promotion(
     program: quench_runtime::vm::program_store::ProgramId,
 ) {
     assert!(
-        matches!(vm.program_state.programs.wasm_tier_state(program, 0), Some(quench_runtime::vm::program_store::WasmTierState::Counting(n)) if n == 1)
+        matches!(vm.programs.wasm_tier_state(program, 0), Some(quench_runtime::vm::program_store::WasmTierState::Counting(n)) if n == 1)
     );
 
     for _ in 0..(quench_runtime::vm::tier_policy::TierRows::PROCESS
@@ -133,9 +131,9 @@ fn assert_trapping_entries_count_toward_promotion(
         );
     }
     assert!(
-        matches!(vm.program_state.programs.wasm_tier_state(program, 0), Some(quench_runtime::vm::program_store::WasmTierState::Counting(n)) if n == quench_runtime::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries - 1)
+        matches!(vm.programs.wasm_tier_state(program, 0), Some(quench_runtime::vm::program_store::WasmTierState::Counting(n)) if n == quench_runtime::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries - 1)
     );
-    assert!(vm.program_state.programs.wasm_tier(program, 0).is_none());
+    assert!(vm.programs.wasm_tier(program, 0).is_none());
 }
 
 /// Asserts that the hot trapping root of `program` has been tiered into a native entry.
@@ -146,7 +144,7 @@ fn assert_hot_root_is_tiered(vm: &Vm, program: quench_runtime::vm::program_store
         .expect("hot Wasm root is tiered after the entry threshold");
     assert_eq!(tier.native_entries(0), Some(1));
     assert!(matches!(
-        vm.program_state.programs.wasm_tier_state(program, 0),
+        vm.programs.wasm_tier_state(program, 0),
         Some(
             quench_runtime::vm::program_store::WasmTierState::Attempted
                 | quench_runtime::vm::program_store::WasmTierState::Compiled(_)
@@ -159,10 +157,7 @@ fn assert_hot_root_is_tiered(vm: &Vm, program: quench_runtime::vm::program_store
 fn assert_root_only_compiled_trap_entry(function: &quench_runtime::WasmI32Function) {
     let mut root_vm = Vm::new(quench_runtime::SystemHost);
 
-    root_vm
-        .program_state
-        .programs
-        .compile_wasm_modules_at_first_entry();
+    root_vm.programs.compile_wasm_modules_at_first_entry();
     assert_eq!(
         root_vm
             .execute_wasm_i32(function, &[])
@@ -234,7 +229,7 @@ fn nested_call_trap_unwinds_every_shared_activation() {
         vm.execute_wasm_i32(&function, &[]).unwrap_err().wasm_trap(),
         Some(quench_runtime::WasmTrap::Unreachable)
     );
-    assert!(vm.call_stack.frames.is_empty());
+    assert!(vm.frames.is_empty());
     vm.collect_now(function.residual());
 }
 
@@ -262,9 +257,9 @@ fn integer_traps_unwind_the_shared_activation() {
                 .wasm_trap()
                 .is_some()
         );
-        assert!(vm.call_stack.frames.is_empty());
+        assert!(vm.frames.is_empty());
         vm.collect_now(function.residual());
     }
     assert_eq!(vm.execute_wasm_i32(&function, &[7, 2]).unwrap(), Some(3));
-    assert!(vm.call_stack.frames.is_empty());
+    assert!(vm.frames.is_empty());
 }

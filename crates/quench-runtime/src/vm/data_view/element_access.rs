@@ -42,7 +42,7 @@ impl Vm {
     /// Whether `buffer` is an immutable ArrayBuffer, which no DataView may write.
     fn buffer_is_immutable(&self, buffer: Value) -> bool {
         matches!(
-            self.core.heap.get(buffer),
+            self.heap.get(buffer),
             Some(Cell::ArrayBuffer {
                 immutable: true,
                 ..
@@ -95,7 +95,7 @@ impl Vm {
         } else {
             unsigned
         };
-        Ok(self.core.heap.alloc(Cell::bigint(value)))
+        Ok(self.heap.alloc(Cell::bigint(value)))
     }
 
     /// A DataView set method: converts its value argument, checks the element's view, then

@@ -24,7 +24,7 @@ impl Vm {
         path: crate::profile::BinaryValuePath,
     ) {
         #[cfg(feature = "profile-aggregate")]
-        self.core.profile.binary_value_path(
+        self.profile.binary_value_path(
             operator as usize,
             left.profile_kind(),
             right.profile_kind(),
@@ -88,7 +88,7 @@ impl Vm {
             self.call_native_rooted::<ROOT_ARGUMENTS>(p, native, this, args)
         };
         // String natives make text on demand; charge it before the caller's next safepoint.
-        self.core.heap.charge_materialized_text();
+        self.heap.charge_materialized_text();
         if native.searches_regexps() {
             return self.regexp_search_outcome(result);
         }
@@ -108,26 +108,25 @@ impl Vm {
         // (`call_native_arguments_held`), are rooted for the native's run: the values may
         // be a copy only this call holds. Pushed as a slice: the chained iterator's extend
         // cost each call a callback per value (`call_value_with_target`).
-        let start = self.call_stack.active_call_roots.len();
+        let start = self.active_call_roots.len();
         if ROOT_ARGUMENTS {
-            self.call_stack
-                .active_call_roots
+            self.active_call_roots
                 .reserve(args.len() + CALL_ROOT_RECEIVER_SLOTS);
-            self.call_stack.active_call_roots.push(this);
-            self.call_stack.active_call_roots.extend_from_slice(args);
+            self.active_call_roots.push(this);
+            self.active_call_roots.extend_from_slice(args);
         } else {
-            self.call_stack.active_call_roots.push(this);
+            self.active_call_roots.push(this);
         }
         let result = self
             .string_method_receiver(p, native, this)
             .and_then(|receiver| {
                 if receiver != this {
                     // A boxed receiver only this call holds.
-                    self.call_stack.active_call_roots.push(receiver);
+                    self.active_call_roots.push(receiver);
                 }
                 self.call_native_dispatch(p, native, receiver, args)
             });
-        self.call_stack.active_call_roots.truncate(start);
+        self.active_call_roots.truncate(start);
         result
     }
 
@@ -136,7 +135,7 @@ impl Vm {
     #[inline(always)]
     pub(super) fn native_family_of(&mut self, native: Native) -> NativeFamily {
         let index = native as usize;
-        if let Some(&family) = self.atom_state.native_families.get(index)
+        if let Some(&family) = self.native_families.get(index)
             && family != NativeFamily::Unresolved
         {
             return family;
@@ -149,12 +148,11 @@ impl Vm {
     pub(super) fn resolve_native_family(&mut self, native: Native) -> NativeFamily {
         let family = Self::native_family(native);
         let index = native as usize;
-        if self.atom_state.native_families.len() <= index {
-            self.atom_state
-                .native_families
+        if self.native_families.len() <= index {
+            self.native_families
                 .resize(index + 1, NativeFamily::Unresolved);
         }
-        self.atom_state.native_families[index] = family;
+        self.native_families[index] = family;
         family
     }
 

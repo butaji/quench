@@ -4,12 +4,7 @@ use super::*;
 impl Vm {
     pub(super) fn install_boolean(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         let constructor = self.native_value(Native::Boolean);
-        self.install_boolean_for_realm(
-            p,
-            self.core.realm.globals,
-            self.prototypes.object_proto,
-            constructor,
-        )
+        self.install_boolean_for_realm(p, self.realm.globals, self.object_proto, constructor)
     }
 
     pub(super) fn install_boolean_for_realm(
@@ -31,12 +26,8 @@ impl Vm {
         object_prototype: Value,
         constructor: Value,
     ) -> Result<(), JsError> {
-        let prototype = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
-        self.core
-            .realm
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Boolean), prototype);
@@ -73,7 +64,7 @@ impl Vm {
         global: Value,
         constructor: Value,
     ) -> Result<(), JsError> {
-        if global == self.core.realm.globals {
+        if global == self.realm.globals {
             self.global(p, "Boolean", constructor)
         } else {
             let atom = self.intern_atom("Boolean");

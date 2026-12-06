@@ -20,17 +20,8 @@ pub(crate) fn url_to_http_options(
     }
     let options = c.null_object_rooted()?;
     copy_own_properties(c, url, options)?;
-    let [
-        protocol,
-        hostname,
-        hash,
-        search,
-        pathname,
-        href,
-        port,
-        username,
-        password,
-    ] = read_http_fields(c, url)?;
+    let [protocol, hostname, hash, search, pathname, href, port, username, password] =
+        read_http_fields(c, url)?;
     define_location(
         c,
         options,

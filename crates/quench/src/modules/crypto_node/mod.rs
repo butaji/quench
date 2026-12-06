@@ -42,7 +42,7 @@ use errors::CryptoError;
 use quench_runtime::{BuiltinBrand, DescriptorFields, HostWeakRoot, RootId, RootedError, Runtime};
 
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put,
+    arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome,
 };
 pub(crate) use crate::modules::stream_shared_vm::{attempt, inherit};
 

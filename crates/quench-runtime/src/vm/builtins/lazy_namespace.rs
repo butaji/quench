@@ -10,7 +10,7 @@ impl Vm {
         initializer: Native,
     ) -> Result<(), JsError> {
         let initializer = self.native_with_env(initializer, Value::NULL);
-        let global = self.core.realm.globals;
+        let global = self.realm.globals;
         self.define_lazy_builtin_namespace(program, global, name, initializer)
     }
 
@@ -21,7 +21,7 @@ impl Vm {
         program: &ResidualProgram,
         name: &str,
     ) -> Result<(), JsError> {
-        let global = self.core.realm.globals;
+        let global = self.realm.globals;
         let atom = self.intern_atom(name);
         self.materialize_lazy_data_property(program, global, PropertyKey::string(atom))
     }
@@ -37,7 +37,7 @@ impl Vm {
         initializer: Value,
     ) -> Result<(), JsError> {
         let atom = self.intern_atom(name);
-        let key = self.core.heap.alloc_string(self.atom_value(atom));
+        let key = self.heap.alloc_string(self.atom_value(atom));
         self.with_call_roots([holder, initializer, key], |vm| {
             vm.define_lazy_data_properties(
                 program,

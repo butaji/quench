@@ -296,8 +296,8 @@ mod inspect;
 #[path = "console_shared_vm/layout.rs"]
 mod layout;
 
-pub(crate) use inspect::STRING_LINE_RESERVE;
 use inspect::inspect_flat;
+pub(crate) use inspect::STRING_LINE_RESERVE;
 pub(crate) use layout::{ENTRY_INDENTATION, SEPARATOR_SPACE, SINGLE_LINE_START};
 
 /// Whether the SDK console could colorize `stream` (`shouldColorize`): `FORCE_COLOR` is set

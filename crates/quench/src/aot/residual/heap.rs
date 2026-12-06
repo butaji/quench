@@ -39,10 +39,10 @@ pub(super) const GROWN_WORDS: usize = 3;
 /// array's values move out only past them (`arena::quench_array_push`), as the C analogue's first block holds four.
 pub(super) const INLINE_VALUES: usize = 4;
 
-pub(super) use constructions::{ERRORS, construct, define_literal, failure, object_literal};
+pub(super) use constructions::{construct, define_literal, failure, object_literal, ERRORS};
 pub(super) use elements::{define_constants, define_element, literal_length, store_element};
 pub(super) use environments::{capture, capture_home, captures, scopes, store_capture};
-pub(super) use facts::{Facts, share_prototypes};
+pub(super) use facts::{share_prototypes, Facts};
 pub(super) use fields::{load_field, store_field, written_object};
 pub(super) use keys::InternedKeys;
 pub(super) use narrowing::{narrowed, observe_identity, pointer_comparison};

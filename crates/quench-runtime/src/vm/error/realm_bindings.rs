@@ -47,7 +47,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        self.global(program, "globalThis", self.core.realm.globals)?;
+        self.global(program, "globalThis", self.realm.globals)?;
         self.install_function_global(program)?;
         self.install_symbol_and_primitive_prototypes(program)?;
         self.install_boolean(program)?;
@@ -65,32 +65,31 @@ impl Vm {
     /// the global's `Function` binding.
     fn install_function_global(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         let function = self.native_value(Native::Function);
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .function_constructors
-            .insert((self.core.realm.globals, Native::Function), function);
-        self.set_builtin_value_named(function, "prototype", self.prototypes.function_proto)?;
+            .insert((self.realm.globals, Native::Function), function);
+        self.set_builtin_value_named(function, "prototype", self.function_proto)?;
         let prototype = self.prototype_atom();
         self.set_property_attributes(
             function,
             PropertyKey::string(prototype),
             hidden_attributes(false),
         );
-        self.set_builtin_value_named(self.prototypes.function_proto, "constructor", function)?;
+        self.set_builtin_value_named(self.function_proto, "constructor", function)?;
         self.set_builtin_value_named(
-            self.prototypes.function_proto,
+            self.function_proto,
             "length",
             Value::number(FUNCTION_PROTOTYPE_LENGTH),
         )?;
-        let prototype_length = self.atom_state.length_atom;
+        let prototype_length = self.length_atom;
         self.set_property_attributes(
-            self.prototypes.function_proto,
+            self.function_proto,
             PropertyKey::string(prototype_length),
             hidden_attributes(true),
         );
-        self.set_builtin_function_name(self.prototypes.function_proto, "")?;
-        let length = self.atom_state.length_atom;
+        self.set_builtin_function_name(self.function_proto, "")?;
+        let length = self.length_atom;
         self.set_builtin_value_named(function, "length", Value::number(1.0))?;
         self.set_property_attributes(
             function,
@@ -139,11 +138,11 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        for global in self.core.host.globals() {
+        for global in self.host.globals() {
             let native = match global.capability {
                 CapabilityId::Done => Native::HostDone,
                 CapabilityId::CreateRealm => {
-                    let realm = self.install_realm_host_api(program, self.core.realm.globals)?;
+                    let realm = self.install_realm_host_api(program, self.realm.globals)?;
                     self.install_test262_agent(program, realm)?;
                     self.global(program, global.name, realm)?;
                     continue;
@@ -151,7 +150,7 @@ impl Vm {
                 CapabilityId::IsHTMLDDA => {
                     let realm_atom = self.intern_atom(global.name);
                     let realm = self
-                        .own_property(self.core.realm.globals, realm_atom)
+                        .own_property(self.realm.globals, realm_atom)
                         .ok_or_else(|| JsError("IsHTMLDDA capability requires $262".into()))?;
                     let native_is_h_t_m_l_d_d_a = self.native_value(Native::IsHTMLDDA);
                     self.set_named(program, realm, "IsHTMLDDA", native_is_h_t_m_l_d_d_a)?;
@@ -175,11 +174,11 @@ impl Vm {
         let prototype = self.object();
         self.set_named(program, constructor, "prototype", prototype)?;
         self.set_named(program, prototype, "constructor", constructor)?;
-        let name = self.core.heap.alloc_string("AbstractModuleSource".into());
+        let name = self.heap.alloc_string("AbstractModuleSource".into());
         self.set_named(program, constructor, "name", name)?;
         let name_atom = self.intern_atom("name");
         let prototype_atom = self.prototype_atom();
-        let constructor_atom = self.atom_state.runtime_atoms.constructor;
+        let constructor_atom = self.runtime_atoms.constructor;
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
@@ -239,19 +238,19 @@ impl Vm {
             Some(value) => self.to_primitive(program, value, "number")?,
             None => Value::UNDEFINED,
         };
-        if matches!(self.core.heap.get(primitive), Some(Cell::BigInt(_))) {
+        if matches!(self.heap.get(primitive), Some(Cell::BigInt(_))) {
             return Ok(primitive);
         }
         if let Some(number) = primitive.as_number() {
             return self.bigint_from_number(program, primitive, number);
         }
         if let Some(value) = primitive.as_bool() {
-            return Ok(self.core.heap.alloc(Cell::bigint(u8::from(value).into())));
+            return Ok(self.heap.alloc(Cell::bigint(u8::from(value).into())));
         }
-        if let Some(text) = self.core.heap.string(primitive) {
+        if let Some(text) = self.heap.string(primitive) {
             let parsed = crate::bigint::parse_string(text.host_string());
             return match parsed {
-                Some(value) => Ok(self.core.heap.alloc(Cell::bigint(value))),
+                Some(value) => Ok(self.heap.alloc(Cell::bigint(value))),
                 None => {
                     let message = self.bigint_conversion_message(primitive);
                     self.syntax_error_result(program, &message)
@@ -282,7 +281,7 @@ impl Vm {
                 ),
             ));
         };
-        Ok(self.core.heap.alloc(Cell::bigint(integer)))
+        Ok(self.heap.alloc(Cell::bigint(integer)))
     }
 
     pub(in crate::vm) fn create_realm(
@@ -291,7 +290,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let global = self.create_realm_global(program)?;
         let realm = self.install_realm_host_api(program, global)?;
-        for binding in self.core.host.globals() {
+        for binding in self.host.globals() {
             if binding.capability == CapabilityId::CreateRealm {
                 self.set_builtin_value_named(global, binding.name, realm)?;
             }
@@ -306,7 +305,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let realm = self.object();
         self.set_named(program, realm, "global", global)?;
-        let current_realm = global == self.core.realm.globals;
+        let current_realm = global == self.realm.globals;
         for (name, native) in [
             ("createRealm", Native::CreateRealm),
             ("evalScript", Native::EvalScript),
@@ -329,7 +328,7 @@ impl Vm {
         program: &ResidualProgram,
         global: Value,
     ) -> Result<(), JsError> {
-        let source_global = self.core.realm.globals;
+        let source_global = self.realm.globals;
         for name in SHARED_BINDINGS {
             let atom = self.intern_atom(name);
             if self.own_property(global, atom).is_some() {
@@ -338,7 +337,7 @@ impl Vm {
             let Some(value) = self.own_property(source_global, atom) else {
                 continue;
             };
-            let value = match self.core.heap.function(value) {
+            let value = match self.heap.function(value) {
                 _ if *name == "Symbol" => value,
                 Some(FunctionRecord {
                     kind: FunctionKind::Native(native),

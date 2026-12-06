@@ -1,4 +1,4 @@
-use super::{Suite, fixture_selection_is_valid};
+use super::{fixture_selection_is_valid, Suite};
 
 #[test]
 fn jetstream_subset_accepts_only_unique_pinned_lane_fixtures() {

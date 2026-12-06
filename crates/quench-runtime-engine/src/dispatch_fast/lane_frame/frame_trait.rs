@@ -2,10 +2,10 @@
 
 use super::*;
 
-#[path = "frame_trait/state.rs"]
-mod state;
 #[path = "frame_trait/memory.rs"]
 mod memory;
+#[path = "frame_trait/state.rs"]
+mod state;
 #[path = "frame_trait/vm_step.rs"]
 mod vm_step;
 

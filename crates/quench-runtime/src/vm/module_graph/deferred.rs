@@ -57,7 +57,7 @@ impl Vm {
                 "deferred module is not ready for synchronous evaluation".into(),
             ));
         }
-        let Some(record) = self.core.realm.promise.modules.get_mut(&cache_key) else {
+        let Some(record) = self.realm.promise.modules.get_mut(&cache_key) else {
             return Err(self.type_error(p, "deferred module record is unavailable".into()));
         };
         if record.begin_deferred_evaluation().is_none() {
@@ -167,7 +167,7 @@ impl Vm {
             return Ok(());
         }
         let key = module_cache_key(&module.name, "javascript");
-        let record = self.core.realm.promise.modules.get(&key);
+        let record = self.realm.promise.modules.get(&key);
         if record.and_then(ModuleRecord::deferred_namespace).is_some() {
             return Ok(());
         }
@@ -177,8 +177,7 @@ impl Vm {
             return self.syntax_error_result(p, &message).map(|_| ());
         }
         let namespace = self.deferred_module_namespace(p, module)?;
-        self.core
-            .realm
+        self.realm
             .promise
             .modules
             .entry(key)
@@ -210,7 +209,7 @@ impl Vm {
         if !asynchronous.is_empty() {
             self.evaluate_deferred_async_dependencies(p, asynchronous)?;
         }
-        if let Some(record) = self.core.realm.promise.modules.get_mut(&key) {
+        if let Some(record) = self.realm.promise.modules.get_mut(&key) {
             record.defer_evaluation();
         }
         Ok(())
@@ -261,7 +260,7 @@ impl Vm {
             vec![("default".into(), default_value)],
             "Deferred Module",
         )?;
-        let Some(record) = self.core.realm.promise.modules.get_mut(&key) else {
+        let Some(record) = self.realm.promise.modules.get_mut(&key) else {
             return Err(self.type_error(p, "synthetic module record is unavailable".into()));
         };
         record.cache_deferred_namespace(deferred);
@@ -284,8 +283,7 @@ impl Vm {
             return Ok(namespace);
         }
         let namespace = self.deferred_module_namespace(p, module)?;
-        self.core
-            .realm
+        self.realm
             .promise
             .modules
             .get_mut(key)

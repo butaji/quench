@@ -226,11 +226,7 @@ fn waits_for_first_plan(vm: &Vm, site: &LoopSite, unplanned: bool) -> bool {
     unplanned
         && vm
             .programs
-            .planned_lane_ir(&(
-                vm.program_state.active_program.raw(),
-                site.function,
-                Some(site.header),
-            ))
+            .planned_lane_ir(&(vm.active_program.raw(), site.function, Some(site.header)))
             .is_none()
         && wait_for_iterations(vm, site)
 }
@@ -293,23 +289,11 @@ fn wait_for_iterations(vm: &Vm, site: &LoopSite) -> bool {
 fn body_due(vm: &Vm, site: &LoopSite) -> u64 {
     let ir = vm
         .programs
-        .planned_lane_ir(&(
-            vm.program_state.active_program.raw(),
-            site.function,
-            Some(site.header),
-        ))
+        .planned_lane_ir(&(vm.active_program.raw(), site.function, Some(site.header)))
         .unwrap_or_else(|| {
-            crate::compiled::lane_facts::unplanned_ir(
-                &vm.program_state.programs.tiers().loops,
-                site.span(),
-            )
+            crate::compiled::lane_facts::unplanned_ir(&vm.programs.tiers().loops, site.span())
         });
-    crate::compiled::loop_model::body_taken(
-        vm.program_state.programs.tiers(),
-        site.span(),
-        ir,
-        true,
-    )
+    crate::compiled::loop_model::body_taken(vm.programs.tiers(), site.span(), ir, true)
 }
 
 /// The header dispatch rule, at a loop's backward jump and at its held header: a `Ready` body
@@ -324,9 +308,9 @@ pub(crate) fn enter_loop_body(
     site: &LoopSite,
 ) -> Option<LoopAttempt> {
     let vm = unsafe { vm(cx) };
-    vm.lanes.execution_interrupt.clear_tier_up();
+    vm.execution_interrupt.clear_tier_up();
     // A declined body is terminal: its dispatch has nothing to plan, run or count.
-    if !vm.program_state.programs.js_jit_lane_methods_enabled()
+    if !vm.programs.js_jit_lane_methods_enabled()
         || matches!(*site.body.borrow(), LoopBody::Declined)
         || !site.is_hot()
         || site.tier.borrow().is_published()
@@ -363,7 +347,7 @@ fn run_loop_body(
     // A failed entry contract resumes at the loop's header, not at the function's first record.
     let run = crate::compiled::RegionRun {
         exit,
-        nested: vm.lanes.lane_stack.native_depth() != 0,
+        nested: vm.lane_stack.native_depth() != 0,
     };
     let resume = if run.entered_nothing() {
         LaneExit::At(site.header as usize)

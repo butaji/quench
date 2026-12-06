@@ -1,8 +1,8 @@
 //! The vocabulary that names an opcode or an opcode family: the catalog's opcodes, predicates and
 //! families, and the staged rows' operations and meanings.
 
-use super::*;
 use super::scan::src_root;
+use super::*;
 
 /// The vocabulary that names an opcode or an opcode family.
 pub(super) struct Vocabulary {

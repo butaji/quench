@@ -80,8 +80,7 @@ impl Compiler<'_> {
         }
         let delta = span.start.wrapping_sub(offset);
         let facts = deferred_prototype_facts(&parsed.program);
-        self
-            .prototype_unobservable
+        self.prototype_unobservable
             .extend(facts.into_iter().map(|start| start.wrapping_add(delta)));
     }
 }

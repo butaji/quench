@@ -83,9 +83,8 @@ fn in_place_lane_native(
         Native::DataViewGetFloat64 | Native::DataViewSetFloat64 => {
             let vm = unsafe { vm(cx) };
             let value = vm.data_view_access_of(native, receiver, args)?;
-            if vm.lanes.execution_mode.compiles() {
-                vm.program_state
-                    .programs
+            if vm.execution_mode.compiles() {
+                vm.programs
                     .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
             }
             Some(value)
@@ -239,7 +238,7 @@ fn promise_catch_in_lane(
     receiver: Value,
     on_rejected: Value,
 ) -> Option<Value> {
-    let then_atom = vm.atom_state.runtime_atoms.then;
+    let then_atom = vm.runtime_atoms.then;
     let then = vm.plain_named_load(receiver, then_atom)?;
     if !matches!(
         vm.function_record(then),
@@ -296,13 +295,13 @@ pub(super) fn call_native_out_in_lane(
     let in_window = arguments_in_window(cx, args);
     // Without activations the window lies in the lane's frame's register file, which nothing
     // moves or writes while the frame is parked at the call: the native reads it in place.
-    if in_window && !vm.lanes.lane_stack.has_frames() && registers_are_frames(vm, cx) {
+    if in_window && !vm.lane_stack.has_frames() && registers_are_frames(vm, cx) {
         return call_from_frame_in_lane(cx, ip, |vm, code| {
             vm.call_native_from_lane_arguments_held(code, native, receiver, args, callee)
         });
     }
     // With activations the innermost one's frame holds the window once they become frames.
-    let held = in_window && vm.lanes.lane_stack.has_frames();
+    let held = in_window && vm.lane_stack.has_frames();
     call_native_copied_out(cx, ip, native, callee, receiver, args, held)
 }
 
@@ -327,7 +326,7 @@ fn call_native_copied_out(
     let call = |vm: &mut Vm, code: &ResidualProgram| {
         call_native_with_arguments(vm, code, native, receiver, &arguments, callee, held)
     };
-    if vm.lanes.lane_stack.has_frames()
+    if vm.lane_stack.has_frames()
         && (vm.runs_beside_activations(native, callee)
             || vm.steps_beside_activations(native, receiver))
     {
@@ -371,28 +370,28 @@ pub(super) fn call_deferred_native_in_lane(
     call: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<Value, JsError>,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    vm.lanes.lane_deferred = Some(DeferredLaneCall {
+    vm.lane_deferred = Some(DeferredLaneCall {
         cx: cx.cast(),
         call_pc,
-        frames: vm.call_stack.frames.len(),
+        frames: vm.frames.len(),
     });
     let result = call(vm, unsafe { &*(*cx).code });
     note_allocation(vm);
-    vm.lanes.lane_stack.refresh_activation_limit();
-    let unobserved = vm.lanes.lane_deferred.take().is_some();
+    vm.lane_stack.refresh_activation_limit();
+    let unobserved = vm.lane_deferred.take().is_some();
     match result {
         Ok(value) => Some(value),
         Err(error) => {
             // The general path raises it from the frames its activations become.
             if unobserved {
-                vm.lanes.lane_deferred = Some(DeferredLaneCall {
+                vm.lane_deferred = Some(DeferredLaneCall {
                     cx: cx.cast(),
                     call_pc,
-                    frames: vm.call_stack.frames.len(),
+                    frames: vm.frames.len(),
                 });
                 vm.materialize_deferred_lane();
             }
-            vm.lanes.lane_completion.raise(error);
+            vm.lane_completion.raise(error);
             None
         }
     }

@@ -4,7 +4,7 @@
 //! private slot: a SocketAddress one record, a BlockList its rules newest first.
 
 use crate::host::shared_vm::MarkedOperation;
-use crate::modules::js::{Context, Outcome, arg, define_method, get};
+use crate::modules::js::{arg, define_method, get, Context, Outcome};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 use std::net::{Ipv4Addr, Ipv6Addr};
 

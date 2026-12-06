@@ -19,7 +19,7 @@ impl Vm {
     /// object its window holds, where an element's write finds its parameter
     /// (`LaneStack::window_parameter`).
     pub(crate) fn record_window_owner(&mut self, code: &ResidualProgram, depth: usize) {
-        let Some((body, entries)) = self.lanes.lane_stack.window_at(code, depth) else {
+        let Some((body, entries)) = self.lane_stack.window_at(code, depth) else {
             return;
         };
         let Some(slot) = body.arguments_slot.filter(|_| body.arguments_ride_window()) else {

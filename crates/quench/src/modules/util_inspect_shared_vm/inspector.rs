@@ -7,7 +7,7 @@ use super::entries::all_numeric;
 use super::options::{Compact, Options, Sorted, Stylize};
 use super::primitives::stylize_with_color;
 use super::shape::{
-    Body, ITERABLE_OPENS, Opened, PLAIN_OPENS, Probe, classify_iterable, classify_plain,
+    classify_iterable, classify_plain, Body, Opened, Probe, ITERABLE_OPENS, PLAIN_OPENS,
 };
 use super::text::{js_length, remove_colors};
 use super::*;

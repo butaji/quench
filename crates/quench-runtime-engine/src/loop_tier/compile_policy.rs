@@ -88,7 +88,7 @@ pub(crate) fn loop_compile_in_lane(
     let machine = unsafe { vm(cx) };
     // The tier of this compile: b-jit first, u-jit once the loop's native iterations repay it (`base_region`).
     // A loop whose iterations leave natively takes the stencil tier alone (`LoopRegion::stencil_only`), never promoted.
-    let base = compiles_base(machine.program_state.programs.tiers(), site, region, tier);
+    let base = compiles_base(machine.programs.tiers(), site, region, tier);
     tier.base = false;
     let _mark = quench_runtime::trace::CompileMark::begin(
         if base { "b-jit" } else { "u-jit" },
@@ -97,18 +97,15 @@ pub(crate) fn loop_compile_in_lane(
         u32::from(region.header),
         || site.span() as usize,
     );
-    tier.promote_at = promotion_at(machine.program_state.programs.tiers(), site, region, tier);
-    machine.core.host.before_native_compilation();
+    tier.promote_at = promotion_at(machine.programs.tiers(), site, region, tier);
+    machine.host.before_native_compilation();
     let facts = region_facts(cx, machine, r, region, site.function(), base);
     let started = start_region(cx, machine, site, region, tier, base, &facts);
     if let Some(pending) = &started {
         let (watch, callees) = pending.native_calls();
-        machine
-            .program_state
-            .programs
-            .note_pending_native_calls(&watch, callees);
+        machine.programs.note_pending_native_calls(&watch, callees);
     }
-    machine.core.host.after_native_compilation();
+    machine.host.after_native_compilation();
     tier.start(started, machine, site);
 }
 
@@ -133,7 +130,7 @@ fn region_facts(
         entry_types: entry_types(region, r),
         string_entries: string_registers(machine, r, region),
         operand_kinds: machine.region_operand_kinds(
-            machine.program_state.active_program,
+            machine.active_program,
             function,
             region.header as usize..=region.backedge as usize,
         ),
@@ -181,10 +178,7 @@ fn start_region(
     base: bool,
     facts: &RegionFacts,
 ) -> Option<crate::compiled::PendingOsrRegion> {
-    let program = machine
-        .program_state
-        .programs
-        .get(machine.program_state.active_program);
+    let program = machine.programs.get(machine.active_program);
     let program = program.as_deref();
     let function = site.function();
     let (calls, stores) = region_plans(cx, machine, program, function, base);
@@ -201,7 +195,7 @@ fn start_region(
             region,
             tier.views,
             &facts.observation(),
-            machine.program_state.programs.tiers(),
+            machine.programs.tiers(),
             program,
             function,
             crate::compiled::process_lane_helpers(),
@@ -238,8 +232,8 @@ fn region_plans(
         })
         .unwrap_or_default();
     let stores = program
-        .filter(|program| machine.core.specialized && program.specialized)
-        .map(|_| machine.field_state.method_cache_atoms.bits().clone());
+        .filter(|program| machine.specialized && program.specialized)
+        .map(|_| machine.method_cache_atoms.bits().clone());
     (calls, stores)
 }
 

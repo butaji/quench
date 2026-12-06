@@ -5,9 +5,9 @@
 //! counts with the kernel's spec (the target, reported) and the shrink-only ratchet (the gate:
 //! only a count above its recorded entry fails).
 
-use super::{TIER_RUN_TIMEOUT_MS, fail, usage};
+use super::{fail, usage, TIER_RUN_TIMEOUT_MS};
 use quench_tier_corpus::residuals::{
-    CATEGORIES, CATEGORY_COUNT, Counts, KERNELS, Kernel, Ratchet, Tier,
+    Counts, Kernel, Ratchet, Tier, CATEGORIES, CATEGORY_COUNT, KERNELS,
 };
 use std::{
     collections::HashMap,

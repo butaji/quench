@@ -158,7 +158,7 @@ fn global_text_under(policy: quench_runtime::MemoryPolicy, source: &str, name: &
     vm.set_memory_policy(policy);
     vm.execute(&program).unwrap();
     let name = vm.intern_atom(name);
-    let value = vm.own_property(vm.core.realm.globals, name).unwrap();
+    let value = vm.own_property(vm.realm.globals, name).unwrap();
     vm.to_string(&program, value).unwrap()
 }
 
@@ -180,8 +180,7 @@ fn method_entry_for_test(shape: u32, atom: quench_runtime::bytecode::Atom) -> Me
 
 fn pending_await_continuations(vm: &mut Vm) -> usize {
     let mut pending = 0;
-    vm.core
-        .heap
+    vm.heap
         .for_each_await_state(|state| pending += usize::from(state.holds_continuation()));
     pending
 }
@@ -194,14 +193,14 @@ fn assert_lane_matches_interpreter(source: &str, name: &str, globals: &[&str]) {
     let program = Engine::compile(quench_runtime::ExecutionRequest::script(source, name)).unwrap();
     let read = |mode: quench_runtime::ExecutionMode| {
         let mut vm = Vm::new(TestHost::default().with_test262());
-        vm.program_state.programs.enable_js_lane_methods();
+        vm.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
         globals
             .iter()
             .map(|global| {
                 let atom = vm.intern_atom(global);
-                vm.own_property(vm.core.realm.globals, atom)
+                vm.own_property(vm.realm.globals, atom)
                     .map(|value| vm.to_string(&program, value).unwrap())
             })
             .collect::<Vec<_>>()
@@ -217,7 +216,7 @@ fn assert_lane_matches_interpreter(source: &str, name: &str, globals: &[&str]) {
 /// evaluated once (`PrivateClasses::unique_name`), so its warm sites answer from shapes alone.
 fn private_name_unique(vm: &Vm, label: &str) -> bool {
     let suffix = format!(":{label}");
-    let count = vm.atom_state.atom_text.len() + vm.atom_state.atom_sequence.appended_len();
+    let count = vm.atom_text.len() + vm.atom_sequence.appended_len();
     let names = (0..count as quench_runtime::bytecode::Atom)
         .filter(|atom| {
             let name = vm.atom_name(*atom);
@@ -225,7 +224,7 @@ fn private_name_unique(vm: &Vm, label: &str) -> bool {
         })
         .collect::<Vec<_>>();
     assert_eq!(names.len(), 1, "one identity for #{label}");
-    vm.shape_proofs.private_classes.unique_name(names[0])
+    vm.private_classes.unique_name(names[0])
 }
 
 /// Asserts that the lane body of `drive`, run in `vm`, never left at a method call.
@@ -283,7 +282,7 @@ fn compiled_loop_diagnostics(
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.program_state.programs.enable_js_jit_diagnostics();
+        compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), expected, "{policy:?}");
         let views = compiled
@@ -307,9 +306,9 @@ fn leaf_call_output(source: &str, name: &str) -> (Vec<String>, u64) {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, name).unwrap();
-    let epoch = vm.core.heap.collection_epoch();
+    let epoch = vm.heap.collection_epoch();
     vm.execute(&program).unwrap();
-    let collections = vm.core.heap.collection_epoch() - epoch;
+    let collections = vm.heap.collection_epoch() - epoch;
     let printed = output.borrow().clone();
     (printed, collections)
 }

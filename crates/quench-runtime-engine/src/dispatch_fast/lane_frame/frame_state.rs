@@ -172,7 +172,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         // A string's own `length`, which its chain never shadows, as a tokenizer's
         // `this.input.length` reads: no cache records a primitive's, and the probes below
         // all decline it (`Vm::cached_string_field_hit`).
-        if atom == vm.atom_state.length_atom {
+        if atom == vm.length_atom {
             if let Some(length) = vm.string_length_value(object) {
                 return Ok(Some(length));
             }
@@ -351,7 +351,7 @@ fn private_miss_value(
     object: Value,
     atom: quench_runtime::bytecode::Atom,
 ) -> Option<Value> {
-    match vm.lanes.lane_stack.top_frame() {
+    match vm.lane_stack.top_frame() {
         None => vm.private_field_value(code, object, atom),
         Some(activation) => {
             let function = activation.script().map(|_| activation.function())?;

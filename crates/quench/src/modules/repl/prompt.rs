@@ -3,7 +3,7 @@
 //! `setupHistory`, `complete`, `clearBufferedCommand` and `setPrompt`.
 use super::input::{buffered, set_buffered};
 use super::*;
-use crate::modules::js::{Context, call_method, define_method, get};
+use crate::modules::js::{call_method, define_method, get, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The prompt while lines are buffered (Node's `...` with its trailing space).

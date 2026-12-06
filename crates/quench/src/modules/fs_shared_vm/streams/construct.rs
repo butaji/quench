@@ -3,7 +3,7 @@
 
 use super::is_number;
 use super::operations::open;
-use crate::modules::js::{Context, Outcome, arg, call_method, captures, closure, get, put};
+use crate::modules::js::{arg, call_method, captures, closure, get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{emit, once};
 use quench_runtime::{RootId, RootedError};
 

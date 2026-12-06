@@ -92,11 +92,11 @@ new A(instance,first);new B(instance,second);
         let mut weak = Vec::new();
         for name in ["first", "second"] {
             let atom = vm.intern_atom(name);
-            let value = vm.own_property(vm.core.realm.globals, atom).unwrap();
-            let strong = vm.core.heap.root(value);
+            let value = vm.own_property(vm.realm.globals, atom).unwrap();
+            let strong = vm.heap.root(value);
             weak.push(vm.embedding_host_weak_root(strong).unwrap());
-            vm.core.heap.release_root(strong);
-            vm.set_property(vm.core.realm.globals, atom, Value::UNDEFINED)
+            vm.heap.release_root(strong);
+            vm.set_property(vm.realm.globals, atom, Value::UNDEFINED)
                 .unwrap();
         }
         vm.collect_now(&program);
@@ -104,12 +104,12 @@ new A(instance,first);new B(instance,second);
             assert!(vm.embedding_host_weak_value(*root).is_some());
         }
         let instance = vm.intern_atom("instance");
-        vm.set_property(vm.core.realm.globals, instance, Value::UNDEFINED)
+        vm.set_property(vm.realm.globals, instance, Value::UNDEFINED)
             .unwrap();
         vm.collect_now(&program);
         for root in weak {
             assert!(vm.embedding_host_weak_value(root).is_none());
-            vm.core.heap.release_root(root);
+            vm.heap.release_root(root);
         }
     }
 }

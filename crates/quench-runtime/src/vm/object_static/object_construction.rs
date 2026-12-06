@@ -10,7 +10,7 @@ impl Vm {
         if !proto.is_null() && self.object_data(proto).is_none() && !self.is_wasm_gc_object(proto) {
             return None;
         }
-        Some(self.core.heap.alloc_object(Self::empty_object(proto)))
+        Some(self.heap.alloc_object(Self::empty_object(proto)))
     }
 
     #[quench_macros::test_visible]
@@ -22,7 +22,7 @@ impl Vm {
         // The plain body answers when every copy is an ordinary data copy; it declines before
         // any guest code could observe a difference, so only the spec slow tail is left below.
         // A fast call that already declined (`declined_fast`) is not tried again.
-        if self.job_queue.declined_fast.take() != Some(Native::ObjectAssign)
+        if self.declined_fast.take() != Some(Native::ObjectAssign)
             && let Some(target) = self.plain_object_assign(args)
         {
             return Ok(target);
@@ -49,20 +49,20 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.require_object_coercible(p, iterable)?;
         let iterator = self.get_iterator(p, iterable)?;
-        let iterator = self.core.heap.root(iterator);
+        let iterator = self.heap.root(iterator);
         let mut next_root = None;
         let mut result_root = None;
         let outcome = (|| {
-            let receiver = self.core.heap.root_value(iterator).unwrap();
-            let next = self.get_property(p, receiver, self.atom_state.runtime_atoms.next)?;
-            let next = self.core.heap.root(next);
+            let receiver = self.heap.root_value(iterator).unwrap();
+            let next = self.get_property(p, receiver, self.runtime_atoms.next)?;
+            let next = self.heap.root(next);
             next_root = Some(next);
             let result = self.new_from_entries_result();
-            let result = self.core.heap.root(result);
+            let result = self.heap.root(result);
             result_root = Some(result);
             loop {
                 let Some(entry) = self.rooted_iterator_step_value(p, iterator, next)? else {
-                    return Ok(self.core.heap.root_value(result).unwrap());
+                    return Ok(self.heap.root_value(result).unwrap());
                 };
                 self.install_iterated_entry(p, iterator, result, entry)?;
             }
@@ -71,7 +71,7 @@ impl Vm {
             .into_iter()
             .flatten()
         {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         outcome
     }
@@ -85,16 +85,16 @@ impl Vm {
         result: crate::heap::RootId,
         entry: Value,
     ) -> Result<(), JsError> {
-        let entry = self.core.heap.root(entry);
+        let entry = self.heap.root(entry);
         let mut key_root = None;
         let mut value_root = None;
         let install = self
             .install_from_entry(p, entry, result, &mut key_root, &mut value_root)
             .map_err(|error| {
-                self.iterator_abrupt(p, self.core.heap.root_value(iterator).unwrap(), error)
+                self.iterator_abrupt(p, self.heap.root_value(iterator).unwrap(), error)
             });
         for root in [Some(entry), key_root, value_root].into_iter().flatten() {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         install
     }
@@ -106,10 +106,10 @@ impl Vm {
             .realm
             .intrinsics
             .builtin_prototypes
-            .get(&(self.core.realm.globals, Native::Object))
+            .get(&(self.realm.globals, Native::Object))
             .copied()
-            .unwrap_or(self.prototypes.object_proto);
-        self.core.heap.alloc_object(Self::empty_object(prototype))
+            .unwrap_or(self.object_proto);
+        self.heap.alloc_object(Self::empty_object(prototype))
     }
 
     /// Installs one `[key, value]` entry of `Object.fromEntries` on `result`. `entry` is the
@@ -123,29 +123,29 @@ impl Vm {
         key_root: &mut Option<crate::heap::RootId>,
         value_root: &mut Option<crate::heap::RootId>,
     ) -> Result<(), JsError> {
-        let object = self.core.heap.root_value(entry).unwrap();
+        let object = self.heap.root_value(entry).unwrap();
         if !self.is_object_like(object) {
             return Err(self.type_error(p, "Object.fromEntries entry is not an object".into()));
         }
         let key = self.get_index(p, object, Value::number(0.0))?;
-        let key = self.core.heap.root(key);
+        let key = self.heap.root(key);
         *key_root = Some(key);
-        let object = self.core.heap.root_value(entry).unwrap();
+        let object = self.heap.root_value(entry).unwrap();
         let value = self.get_index(p, object, Value::number(1.0))?;
-        let value = self.core.heap.root(value);
+        let value = self.heap.root(value);
         *value_root = Some(value);
-        let raw_key = self.core.heap.root_value(key).unwrap();
+        let raw_key = self.heap.root_value(key).unwrap();
         let property_key = self.to_property_key(p, raw_key)?;
-        self.core.heap.update_root(key, property_key);
-        let key = if self.core.heap.is_symbol(property_key) {
+        self.heap.update_root(key, property_key);
+        let key = if self.heap.is_symbol(property_key) {
             PropertyKey::symbol(property_key)
         } else if let Some(atom) = self.string_key_atom(property_key) {
             PropertyKey::string(atom)
         } else {
             unreachable!("ToPropertyKey returns a string or symbol")
         };
-        let object = self.core.heap.root_value(result).unwrap();
-        let value = self.core.heap.root_value(value).unwrap();
+        let object = self.heap.root_value(result).unwrap();
+        let value = self.heap.root_value(value).unwrap();
         // The unexposed ordinary result owns only default data properties.
         self.set_shape_property(object, key, value)
     }

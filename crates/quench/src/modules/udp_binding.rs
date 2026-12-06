@@ -2,7 +2,7 @@
 use super::udp_transport::{Endpoint, Pending, SendMode, Submission};
 use crate::host::shared_vm::marked_operation;
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::js::{Context, define, functions, get, node_state};
+use crate::modules::js::{define, functions, get, node_state, Context};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime, Value};
 use std::{
     cell::{Cell, RefCell},

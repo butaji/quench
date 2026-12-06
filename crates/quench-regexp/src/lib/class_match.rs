@@ -174,7 +174,11 @@ pub(super) fn class_matches(
                 && !class.items.iter().skip(1).any(item_matches)
         }
     };
-    if class.negative { !matches } else { matches }
+    if class.negative {
+        !matches
+    } else {
+        matches
+    }
 }
 
 pub(super) const fn escape_matches(

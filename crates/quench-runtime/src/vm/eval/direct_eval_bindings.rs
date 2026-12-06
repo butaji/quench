@@ -10,8 +10,8 @@ impl Vm {
     /// Whether a call of `callee` flagged as a direct eval is one: the running realm's `eval`.
     pub fn calls_direct_eval(&self, callee: Value) -> bool {
         matches!(
-            self.core.heap.function(callee),
-            Some(record @ FunctionRecord { kind: FunctionKind::Native(Native::Eval), .. }) if self.record_realm(record) == self.core.realm.globals
+            self.heap.function(callee),
+            Some(record @ FunctionRecord { kind: FunctionKind::Native(Native::Eval), .. }) if self.record_realm(record) == self.realm.globals
         )
     }
 
@@ -30,21 +30,18 @@ impl Vm {
     /// Whether the binding site resuming at `pc` of `function` of `program` records bindings,
     /// which a closure made there captures with its environment.
     pub fn site_has_bindings(&self, program: ProgramId, function: u32, pc: u32) -> bool {
-        self.program_state
-            .programs
-            .get(program)
-            .is_some_and(|program| {
-                program
-                    .function_get(function as usize)
-                    .and_then(|function| {
-                        function
-                            .binding_sites
-                            .binary_search_by_key(&pc, |site| site.resume_pc)
-                            .ok()
-                            .map(|index| &function.binding_sites[index])
-                    })
-                    .is_some_and(|site| !site.bindings.is_empty())
-            })
+        self.programs.get(program).is_some_and(|program| {
+            program
+                .function_get(function as usize)
+                .and_then(|function| {
+                    function
+                        .binding_sites
+                        .binary_search_by_key(&pc, |site| site.resume_pc)
+                        .ok()
+                        .map(|index| &function.binding_sites[index])
+                })
+                .is_some_and(|site| !site.bindings.is_empty())
+        })
     }
 
     /// `environment`, the captured environment of an activation making a closure at the binding
@@ -92,7 +89,7 @@ impl Vm {
             function,
             scope,
             ..
-        }) = self.core.heap.environment(environment)
+        }) = self.heap.environment(environment)
         else {
             return Err(JsError("invalid eval scope environment".into()));
         };
@@ -116,7 +113,7 @@ impl Vm {
         p: &ResidualProgram,
         source: &str,
     ) -> Result<(), JsError> {
-        if self.program_state.direct_eval
+        if self.direct_eval
             && self.in_class_initializer(p)
             && crate::Engine::class_eval_references_arguments(source)
         {
@@ -136,13 +133,13 @@ impl Vm {
     }
 
     pub(super) fn direct_eval_function_context(&self, p: &ResidualProgram) -> bool {
-        if !self.program_state.direct_eval {
+        if !self.direct_eval {
             return false;
         }
         if self.in_class_initializer(p) {
             return true;
         }
-        let new_target = self.atom_state.runtime_atoms.new_target;
+        let new_target = self.runtime_atoms.new_target;
         self.eval_caller()
             .is_some_and(|caller| self.dynamic_binding(caller, new_target).is_some())
     }
@@ -162,9 +159,7 @@ impl Vm {
         // it through `active_roots` (`store_global_var_binding`), so it must sit at the index
         // pushed here, with no deferred lane activations materializing above it later.
         self.materialize_deferred_lane();
-        self.call_stack
-            .active_roots
-            .push(self.call_stack.frames.len());
+        self.active_roots.push(self.frames.len());
         let result = self.with_call_roots([callee, this], |vm| {
             vm.call_user(
                 program,
@@ -179,7 +174,7 @@ impl Vm {
                 },
             )
         });
-        self.call_stack.active_roots.pop();
+        self.active_roots.pop();
         result
     }
 
@@ -191,26 +186,23 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
     ) -> Option<crate::compile::EvalContext> {
-        if !self.program_state.direct_eval {
+        if !self.direct_eval {
             return None;
         }
         let caller = self.eval_caller()?;
         let home_atom = p.function_get(caller.function() as usize)?.super_home_atom;
         let class_initializer = self.in_class_initializer(p);
-        let atom = self.atom_state.runtime_atoms.lexical_this;
+        let atom = self.runtime_atoms.lexical_this;
         let super_calls = home_atom.is_some()
             && !class_initializer
             && self
                 .lexical_this_owner(caller, atom)
                 .and_then(|(program, function, _)| {
-                    self.program_state
-                        .programs
-                        .get(program)
-                        .and_then(|program| {
-                            program
-                                .function_get(function as usize)
-                                .map(|f| f.derived_constructor)
-                        })
+                    self.programs.get(program).and_then(|program| {
+                        program
+                            .function_get(function as usize)
+                            .map(|f| f.derived_constructor)
+                    })
                 })
                 .unwrap_or(false);
         Some(crate::compile::EvalContext {
@@ -249,8 +241,7 @@ impl Vm {
             .iter()
             .copied()
             .filter(|atom| {
-                (self.program_state.parameter_eval
-                    || self.activation_binding_slot(caller, *atom).is_none())
+                (self.parameter_eval || self.activation_binding_slot(caller, *atom).is_none())
                     && !bindings.iter().any(|(candidate, _)| candidate == atom)
             })
             .map(|atom| (atom, Value::UNDEFINED))

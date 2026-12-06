@@ -92,7 +92,7 @@ pub(crate) fn run(
     let mut vm = Vm::with_tier_rows(TestHost::writing_to(output.clone()), TierRows::Floor);
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(&mut vm, mode);
-    vm.program_state.programs.enable_js_lane_methods();
+    vm.programs.enable_js_lane_methods();
     let completion = quench_runtime::jit_mode::with_mode(jit, || {
         if scripts.is_empty() {
             quench_runtime::test_support::execute(&mut vm, &program).map(drop)
@@ -103,9 +103,7 @@ pub(crate) fn run(
     })
     .map_err(|error| format!("{error:?}"));
     let atom = vm.intern_atom("answer");
-    let answer = vm
-        .own_property(vm.core.realm.globals, atom)
-        .map(Value::to_bits);
+    let answer = vm.own_property(vm.realm.globals, atom).map(Value::to_bits);
     let printed = output.borrow().clone();
     Run {
         outcome: Outcome {

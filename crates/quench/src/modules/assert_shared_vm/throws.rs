@@ -2,8 +2,8 @@
 //! value against the expected error, as `rejects` and `doesNotReject` do once a promise settles.
 use super::error_object::fail_with;
 use super::expected::{expected_exception, has_matching_error};
-use super::{Assertion, Invocation, is_object_like};
-use crate::modules::js::{Context, arg, get, is_nullish};
+use super::{is_object_like, Assertion, Invocation};
+use crate::modules::js::{arg, get, is_nullish, Context};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 /// The arguments after the function of a throws-family call that hold an `error` and a message.

@@ -51,7 +51,7 @@ impl Vm {
     /// barrier needs. `None` leaves any other call to `array_push_dense`.
     #[inline(always)]
     pub(in crate::vm) fn array_push_one(&mut self, this: Value, value: Value) -> Option<Value> {
-        let object = self.core.heap.record_array(this)?;
+        let object = self.heap.record_array(this)?;
         let length = object.elements().len();
         let room = object.elements().capacity();
         if !object.holds_ordinary_elements()
@@ -70,8 +70,7 @@ impl Vm {
     /// held proof's links.
     #[inline(always)]
     pub(super) fn link_chain_holds_no_index(&self, link: crate::heap::ProtoLink) -> bool {
-        self.core
-            .heap
+        self.heap
             .dependencies()
             .index_free_chain()
             .is_some_and(|proof| proof.links.contains(&link.bits()))
@@ -89,10 +88,8 @@ impl Vm {
         value: Value,
         room: usize,
     ) -> Option<Value> {
-        let records = self.core.heap.array_record_base()?;
-        self.core
-            .heap
-            .record_array_store_mut_unlogged(array, value)?;
+        let records = self.heap.array_record_base()?;
+        self.heap.record_array_store_mut_unlogged(array, value)?;
         crate::staged::builtins::concrete_array_push(records, array, room, value)
     }
 
@@ -106,7 +103,7 @@ impl Vm {
         value: Value,
         length: usize,
     ) -> Option<Value> {
-        self.core.heap.push_array_element(this, value)?;
+        self.heap.push_array_element(this, value)?;
         Some(Value::length(length + 1))
     }
 
@@ -158,7 +155,7 @@ impl Vm {
         {
             return false;
         }
-        if self.core.heap.push_double_element(this, value) {
+        if self.heap.push_double_element(this, value) {
             return true;
         }
         if self
@@ -183,7 +180,7 @@ impl Vm {
         if index > length || index >= MAX_ARRAY_LENGTH {
             return false;
         }
-        let Some(object) = self.core.heap.array_store_mut(array, value) else {
+        let Some(object) = self.heap.array_store_mut(array, value) else {
             return false;
         };
         if index < length {
@@ -192,7 +189,7 @@ impl Vm {
             super::super::index::set_dense_element(object.elements_mut(), index, value);
             return true;
         }
-        self.core.heap.push_double_element(array, value)
+        self.heap.push_double_element(array, value)
             || self
                 .heap
                 .grow_array_elements(array, |elements| elements.push(value))

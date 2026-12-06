@@ -8,9 +8,9 @@
 //! stdio streams.
 
 use super::state;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::event_target_shared_vm as events;
-use crate::modules::js::{Context, arg, call_method, get, node_state, put};
+use crate::modules::js::{arg, call_method, get, node_state, put, Context};
 use crate::modules::util_shared_vm::{argument_type_error, argument_type_error_with_expected};
 use quench_runtime::{DescriptorFields, RootId, RootedError, ValueType};
 

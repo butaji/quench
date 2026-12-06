@@ -26,7 +26,7 @@ impl Vm {
     /// false. `None` where a side is a BigInt, a Symbol or an object.
     fn primitive_relation(&self, op: u32, left: Value, right: Value) -> Option<bool> {
         let relation = RelationalOperator::from_immediate(op)?;
-        if self.core.heap.string(left).is_some() && self.core.heap.string(right).is_some() {
+        if self.heap.string(left).is_some() && self.heap.string(right).is_some() {
             return None;
         }
         Some(relation.compare_numbers(
@@ -52,13 +52,11 @@ impl Vm {
         if nullish(left) || nullish(right) {
             return Some(nullish(left) && nullish(right));
         }
-        let symbol = |value: Value| self.core.heap.is_symbol(value);
+        let symbol = |value: Value| self.heap.is_symbol(value);
         if symbol(left) || symbol(right) {
             return Some(left == right);
         }
-        if let (Some(left), Some(right)) =
-            (self.core.heap.string(left), self.core.heap.string(right))
-        {
+        if let (Some(left), Some(right)) = (self.heap.string(left), self.heap.string(right)) {
             return Some(left == right);
         }
         Some(self.primitive_to_number(left)? == self.primitive_to_number(right)?)

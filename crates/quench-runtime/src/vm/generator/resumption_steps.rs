@@ -55,7 +55,7 @@ impl Vm {
         destination: crate::bytecode::Register,
         value: Value,
     ) {
-        frame.with_objects = self.call_stack.with_stack.split_off(frame.with_base);
+        frame.with_objects = self.with_stack.split_off(frame.with_base);
         if let Some(record) = self.generator_record_mut(generator) {
             record.suspend(Continuation::suspend(
                 frame,
@@ -83,7 +83,7 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let is_running = match self.core.heap.iterator(receiver) {
+        let is_running = match self.heap.iterator(receiver) {
             Some(IteratorRecord {
                 kind: IteratorKind::Generator,
                 ext,
@@ -171,7 +171,7 @@ impl Vm {
     }
 
     pub(super) fn generator_kind(&self, generator: Value) -> Result<IteratorKind, JsError> {
-        match self.core.heap.iterator(generator) {
+        match self.heap.iterator(generator) {
             Some(IteratorRecord { kind, .. })
                 if matches!(kind, IteratorKind::Generator | IteratorKind::AsyncGenerator) =>
             {
@@ -276,11 +276,7 @@ impl Vm {
             .generator_record_mut(generator)
             .and_then(GeneratorRecord::take_suspended);
         if let Some(continuation) = continuation {
-            self.pool_frame(
-                continuation
-                    .frame
-                    .into_frame(self.call_stack.with_stack.len()),
-            );
+            self.pool_frame(continuation.frame.into_frame(self.with_stack.len()));
         }
         self.close_generator(generator)?;
         Err(error)

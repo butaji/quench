@@ -279,9 +279,7 @@ fn lower_vector_region_module() -> quench_runtime::WasmModule {
 fn fixture(mode: quench_runtime::ExecutionMode) -> Fixture {
     let module = lower_vector_region_module();
     let mut vm = quench_runtime::test_support::vm(quench_runtime::SystemHost);
-    vm.program_state
-        .programs
-        .compile_wasm_modules_at_first_entry();
+    vm.programs.compile_wasm_modules_at_first_entry();
     quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(&mut vm, mode);
     let instance = vm.instantiate_wasm_module(&module).unwrap();
     Fixture {

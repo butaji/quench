@@ -26,7 +26,7 @@ impl Vm {
             parent,
             scope,
             ..
-        } = self.core.heap.environment(env)?;
+        } = self.heap.environment(env)?;
         Some((
             super::super::ProgramId::from_raw(scope.program()?),
             *function,
@@ -40,7 +40,7 @@ impl Vm {
         frame: usize,
         value: Value,
     ) -> Result<(), JsError> {
-        let atom = self.atom_state.runtime_atoms.lexical_this;
+        let atom = self.runtime_atoms.lexical_this;
         let owner = self.lexical_this_owner(self.frame_caller(frame), atom);
         if !self.store_owner_binding(VarOwner::Frame(frame), atom, value)
             && !self.store_outer_dynamic_binding(VarOwner::Frame(frame), atom, value)
@@ -71,8 +71,7 @@ impl Vm {
         owner
             .and_then(|(program, function)| {
                 (0..=frame).rev().find(|&index| {
-                    self.call_stack.frames[index].program == program
-                        && self.call_stack.frames[index].function == function
+                    self.frames[index].program == program && self.frames[index].function == function
                 })
             })
             .unwrap_or(0)
@@ -85,11 +84,11 @@ impl Vm {
             // An ordinary activation's receiver is authoritative even when it
             // omits unobservable lexical-this bindings. Only activations that
             // resolve this through an environment can inherit super()'s update.
-            if self.call_stack.frames[index].fixed_this {
+            if self.frames[index].fixed_this {
                 continue;
             }
             if let Some(value) = self.dynamic_binding(self.frame_caller(index), atom) {
-                self.call_stack.frames[index].this = value;
+                self.frames[index].this = value;
             }
         }
     }
@@ -124,14 +123,12 @@ impl Vm {
     }
 
     pub fn captured_lexical_this(&self, mut env: Value) -> Option<Value> {
-        while let Some(crate::heap::EnvironmentRecord { parent, .. }) =
-            self.core.heap.environment(env)
-        {
-            let dynamic_bindings = self.core.heap.environment_bindings(env)?;
+        while let Some(crate::heap::EnvironmentRecord { parent, .. }) = self.heap.environment(env) {
+            let dynamic_bindings = self.heap.environment_bindings(env)?;
             if let Some((_, value)) = dynamic_bindings
                 .iter()
                 .rev()
-                .find(|(atom, _)| *atom == self.atom_state.runtime_atoms.lexical_this)
+                .find(|(atom, _)| *atom == self.runtime_atoms.lexical_this)
             {
                 return Some(*value);
             }
@@ -141,7 +138,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn check_super_call(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
-        let atom = self.atom_state.runtime_atoms.lexical_this;
+        let atom = self.runtime_atoms.lexical_this;
         let frame = self
             .frames
             .len()

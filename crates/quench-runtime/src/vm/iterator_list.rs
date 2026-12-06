@@ -20,32 +20,32 @@ impl Vm {
         p: &ResidualProgram,
         iterator: Value,
     ) -> Result<Vec<RootId>, JsError> {
-        let iterator_root = self.core.heap.root(iterator);
+        let iterator_root = self.heap.root(iterator);
         let mut next = None;
         let mut values = Vec::new();
         let outcome = (|| {
-            let value = self.core.heap.root_value(iterator_root).unwrap();
-            let next_atom = self.atom_state.runtime_atoms.next;
+            let value = self.heap.root_value(iterator_root).unwrap();
+            let next_atom = self.runtime_atoms.next;
             let value = self.get_property(p, value, next_atom)?;
-            let next_root = self.core.heap.root(value);
+            let next_root = self.heap.root(value);
             next = Some(next_root);
-            let iterator = self.core.heap.root_value(iterator_root).unwrap();
+            let iterator = self.heap.root_value(iterator_root).unwrap();
             if self.steps_as_array_iterator(iterator, value)
                 && let Some(rest) = self.take_present_array_values(iterator)
             {
-                values.extend(rest.into_iter().map(|value| self.core.heap.root(value)));
+                values.extend(rest.into_iter().map(|value| self.heap.root(value)));
                 return Ok(());
             }
             loop {
                 let outcome = self.rooted_iterator_step_value(p, iterator_root, next_root);
                 match outcome? {
-                    Some(value) => values.push(self.core.heap.root(value)),
+                    Some(value) => values.push(self.heap.root(value)),
                     None => return Ok(()),
                 }
             }
         })();
         for root in [Some(iterator_root), next].into_iter().flatten() {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         self.rooted_values_or_release(values, outcome)
     }
@@ -60,7 +60,7 @@ impl Vm {
             Ok(()) => Ok(values),
             Err(error) => {
                 for value in values {
-                    self.core.heap.release_root(value);
+                    self.heap.release_root(value);
                 }
                 Err(error)
             }
@@ -74,8 +74,8 @@ impl Vm {
         iterator: RootId,
         next: RootId,
     ) -> Result<Option<Value>, JsError> {
-        let receiver = self.core.heap.root_value(iterator).unwrap();
-        let method = self.core.heap.root_value(next).unwrap();
+        let receiver = self.heap.root_value(iterator).unwrap();
+        let method = self.heap.root_value(next).unwrap();
         // A built-in step that runs no guest code goes straight to its value, with no result
         // object and no reads of its `done` and `value`, as the lane's for-of step makes it.
         match self.iteration_step(receiver, method) {
@@ -111,12 +111,12 @@ impl Vm {
     ) -> Result<Option<Value>, JsError> {
         self.require_iterator_result(p, step)?;
         self.with_call_roots([step], |vm| {
-            let done_atom = vm.atom_state.runtime_atoms.done;
+            let done_atom = vm.runtime_atoms.done;
             let done = vm.get_property(p, step, done_atom)?;
             if vm.truthy(done) {
                 return Ok(None);
             }
-            let value_atom = vm.atom_state.runtime_atoms.value;
+            let value_atom = vm.runtime_atoms.value;
             vm.get_property(p, step, value_atom).map(Some)
         })
     }

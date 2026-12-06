@@ -1,7 +1,7 @@
 //! The `fs` module and `fs/promises`: every operation is one Rust implementation (`ops`)
 //! presented through the sync, callback and promise APIs (`api`).
 
-use crate::modules::js::{Context, Outcome, arg, get, node_state, put};
+use crate::modules::js::{arg, get, node_state, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 pub(crate) mod api;

@@ -1,7 +1,7 @@
 //! Cipher discovery follows the active OpenSSL provider and Node TLS policy.
 use crate::{
     modules::js::node_state,
-    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
+    modules::node_errors_shared_vm::{throw_plain_coded, Plain},
 };
 use foreign_types::ForeignType;
 use openssl::ssl::{Ssl, SslContextBuilder, SslMethod};

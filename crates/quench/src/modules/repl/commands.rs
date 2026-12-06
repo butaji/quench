@@ -4,8 +4,8 @@ use super::context::reset_context;
 use super::input::{evaluate_input, set_buffered};
 use super::prompt::display_prompt;
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, call_method, get, set};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{call_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
 const CLEAR_ALIAS_HELP: &str = "Alias for .break";

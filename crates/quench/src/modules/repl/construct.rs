@@ -5,7 +5,7 @@ use super::context::reset_context;
 use super::prompt::display_prompt;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{Context, call_method, define_method, get, is_nullish, node_state, set};
+use crate::modules::js::{call_method, define_method, get, is_nullish, node_state, set, Context};
 use crate::modules::keys::DEFAULT_PROMPT;
 use quench_runtime::{RootId, RootedError};
 

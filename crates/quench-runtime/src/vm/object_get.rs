@@ -74,7 +74,7 @@ impl Vm {
         key: Value,
         receiver: Value,
     ) -> Result<Value, JsError> {
-        if matches!(self.core.heap.get(object), Some(Cell::Proxy { .. })) {
+        if matches!(self.heap.get(object), Some(Cell::Proxy { .. })) {
             return Ok(Value::UNDEFINED);
         }
         let Some((value, attributes)) = self.ordinary_own_property(p, object, key)? else {
@@ -101,7 +101,7 @@ impl Vm {
     ) -> Option<Result<Value, JsError>> {
         if let Some(Cell::Proxy {
             target, handler, ..
-        }) = self.core.heap.get(owner)
+        }) = self.heap.get(owner)
         {
             let (target, handler) = (*target, *handler);
             return Some(self.proxy_get(p, target, handler, receiver, PropertyKey::symbol(key)));
@@ -217,7 +217,7 @@ impl Vm {
     ) -> Option<Result<Value, JsError>> {
         let Some(Cell::Proxy {
             target, handler, ..
-        }) = self.core.heap.get(object)
+        }) = self.heap.get(object)
         else {
             return None;
         };
@@ -304,12 +304,12 @@ impl Vm {
     fn array_index_own_value(&self, object: Value, atom: Atom) -> Option<Value> {
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
-            && let Some(elements) = self.core.heap.array_elements(object)
+            && let Some(elements) = self.heap.array_elements(object)
         {
             let value = elements
                 .get(index as usize)
                 .filter(|value| !value.is_deleted())
-                .or_else(|| self.core.heap.sparse_get(object, index as usize));
+                .or_else(|| self.heap.sparse_get(object, index as usize));
             return value.filter(|value| !value.is_deleted());
         }
         None
@@ -318,7 +318,7 @@ impl Vm {
     /// The read of a typed array's index `atom`: its element, or `undefined` for an index out of
     /// range. `None` where `atom` is not a canonical numeric key.
     fn typed_array_own_read(&mut self, object: Value, atom: Atom) -> Option<Value> {
-        if !matches!(self.core.heap.get(object), Some(Cell::TypedArray { .. })) {
+        if !matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
             return None;
         }
         match Self::typed_array_index_key(self.atom_name(atom)) {

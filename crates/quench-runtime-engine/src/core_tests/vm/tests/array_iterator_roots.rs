@@ -17,7 +17,7 @@ fn array_iterator_advance_roots_owner_and_applies_index_transition() {
 fn instantiate_source(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -> Value {
     vm.execute(program).unwrap();
     let atom = vm.intern_atom("source");
-    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
     vm.call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap()
 }
@@ -56,16 +56,16 @@ fn advance_case(unspecialized: bool, native: Native, phase: &str) {
     );
     let source = instantiate_source(&mut vm, &program);
     let iterator = vm.array_iterator_native(&program, native, source).unwrap();
-    let handles = [iterator, source].map(|v| vm.core.heap.weak_handle(v).unwrap());
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let handles = [iterator, source].map(|v| vm.heap.weak_handle(v).unwrap());
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let result = vm.iterator_next(&program, iterator);
     let throws = phase == "length" || (phase == "item" && native != Native::ArrayKeys);
     assert_eq!(result.is_err(), throws);
-    assert_eq!(vm.core.heap.root_count_for_test(), roots);
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
     assert_eq!(
-        vm.core.heap.weak_value(handles[0]),
+        vm.heap.weak_value(handles[0]),
         Some(iterator),
         "{native:?} {phase}"
     );
@@ -74,16 +74,13 @@ fn advance_case(unspecialized: bool, native: Native, phase: &str) {
         Err(error) => assert_thrown_kind(&mut vm, &program, error, phase),
     }
     assert_iterator_record(&mut vm, iterator, phase, source);
-    let owner = vm.core.heap.root(iterator);
+    let owner = vm.heap.root(iterator);
     vm.collect_now(&program);
-    assert_eq!(
-        vm.core.heap.weak_value(handles[1]).is_none(),
-        phase == "done"
-    );
-    vm.core.heap.release_root(owner);
+    assert_eq!(vm.heap.weak_value(handles[1]).is_none(), phase == "done");
+    vm.heap.release_root(owner);
     vm.collect_now(&program);
     for handle in handles {
-        assert!(vm.core.heap.weak_value(handle).is_none());
+        assert!(vm.heap.weak_value(handle).is_none());
     }
 }
 
@@ -145,7 +142,7 @@ fn assert_yielded_value(vm: &mut Vm, mut value: Value, native: Native) {
 
 /// The index, done flag and captured source of the iterator after one advance.
 fn assert_iterator_record(vm: &mut Vm, iterator: Value, phase: &str, source: Value) {
-    match vm.core.heap.iterator(iterator) {
+    match vm.heap.iterator(iterator) {
         Some(quench_runtime::heap::IteratorRecord {
             index,
             done,
@@ -200,28 +197,27 @@ fn array_iterator_retains_captured_source_after_reentrant_completion() {
             .array_iterator_native(&program, Native::ArrayValues, source)
             .unwrap();
         let atom = vm.intern_atom("iterator");
-        vm.set_property(vm.core.realm.globals, atom, iterator)
-            .unwrap();
-        let handles = [source, iterator].map(|v| vm.core.heap.weak_handle(v).unwrap());
-        let roots = vm.core.heap.root_count_for_test();
-        let calls = vm.call_stack.active_call_roots.len();
+        vm.set_property(vm.realm.globals, atom, iterator).unwrap();
+        let handles = [source, iterator].map(|v| vm.heap.weak_handle(v).unwrap());
+        let roots = vm.heap.root_count_for_test();
+        let calls = vm.active_call_roots.len();
         let result = vm.iterator_next(&program, iterator).unwrap();
         let value_atom = vm.intern_atom("value");
         let value = vm.own_property(result, value_atom).unwrap();
         let tag = vm.intern_atom("tag");
         assert_eq!(vm.own_property(value, tag).unwrap().as_number(), Some(42.0));
-        assert_eq!(vm.core.heap.weak_value(handles[0]), Some(source));
-        assert_eq!(vm.core.heap.root_count_for_test(), roots);
-        assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+        assert_eq!(vm.heap.weak_value(handles[0]), Some(source));
+        assert_eq!(vm.heap.root_count_for_test(), roots);
+        assert_eq!(vm.active_call_roots.len(), calls);
         assert!(
-            matches!(vm.core.heap.iterator(iterator),Some(quench_runtime::heap::IteratorRecord {source,index:1,done:true,..}) if source.is_undefined())
+            matches!(vm.heap.iterator(iterator),Some(quench_runtime::heap::IteratorRecord {source,index:1,done:true,..}) if source.is_undefined())
         );
         vm.collect_now(&program);
-        assert!(vm.core.heap.weak_value(handles[0]).is_none());
-        assert_eq!(vm.core.heap.weak_value(handles[1]), Some(iterator));
-        vm.set_property(vm.core.realm.globals, atom, Value::UNDEFINED)
+        assert!(vm.heap.weak_value(handles[0]).is_none());
+        assert_eq!(vm.heap.weak_value(handles[1]), Some(iterator));
+        vm.set_property(vm.realm.globals, atom, Value::UNDEFINED)
             .unwrap();
         vm.collect_now(&program);
-        assert!(vm.core.heap.weak_value(handles[1]).is_none());
+        assert!(vm.heap.weak_value(handles[1]).is_none());
     }
 }

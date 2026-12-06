@@ -10,19 +10,18 @@ impl Vm {
         object: Value,
         atom: Atom,
     ) -> ControlFlow<Result<Value, JsError>, Value> {
-        if let Some(data) = self.core.heap.object_record(object) {
+        if let Some(data) = self.heap.object_record(object) {
             return ControlFlow::Continue(data.proto());
         }
         if object.direct_array_index().is_some() {
             return ControlFlow::Continue(
-                self.core
-                    .heap
+                self.heap
                     .object(object)
                     .expect("live direct array retains its object header")
                     .proto(),
             );
         }
-        if self.core.heap.symbol_data(object).is_some() {
+        if self.heap.symbol_data(object).is_some() {
             return self.symbol_chain_step(object, atom);
         }
         self.cell_chain_step(p, object, atom)
@@ -42,7 +41,7 @@ impl Vm {
             "valueOf" => ControlFlow::Break(Ok(self.native_value(Native::SymbolValueOf))),
             _ => ControlFlow::Continue(
                 self.primitive_prototype(object)
-                    .unwrap_or(self.prototypes.object_proto),
+                    .unwrap_or(self.object_proto),
             ),
         }
     }
@@ -56,7 +55,7 @@ impl Vm {
             .and_then(|symbol| symbol.description.as_deref())
             .map(String::from);
         description.map_or(Value::UNDEFINED, |text| {
-            self.core.heap.alloc_string(text.as_str().into())
+            self.heap.alloc_string(text.as_str().into())
         })
     }
 
@@ -72,15 +71,15 @@ impl Vm {
         if let Some(prototype) = self.cell_record_proto(object) {
             return ControlFlow::Continue(prototype);
         }
-        if let Some(length) = self.core.heap.string(object).map(|v| v.len()) {
+        if let Some(length) = self.heap.string(object).map(|v| v.len()) {
             return self.string_chain_step(p, object, atom, length);
         }
-        match self.core.heap.get(object) {
+        match self.heap.get(object) {
             Some(Cell::BigInt(_)) => ControlFlow::Continue(
                 self.primitive_prototype(object)
-                    .unwrap_or(self.prototypes.object_proto),
+                    .unwrap_or(self.object_proto),
             ),
-            _ => match self.core.heap.object(object) {
+            _ => match self.heap.object(object) {
                 Some(x) => ControlFlow::Continue(x.proto()),
                 None => ControlFlow::Break(Ok(Value::UNDEFINED)),
             },
@@ -90,7 +89,7 @@ impl Vm {
     /// The prototype link of a cell that holds its object record in its own variant (a buffer, a view,
     /// a date, a temporal value, a weak collection and the like). `None` for the other cells.
     fn cell_record_proto(&self, object: Value) -> Option<Value> {
-        match self.core.heap.get(object) {
+        match self.heap.get(object) {
             Some(Cell::ArrayBuffer { object: x, .. }) => Some(x.proto()),
             Some(Cell::TypedArray { object: x, .. }) => Some(x.proto()),
             Some(Cell::DataView { object: x, .. }) => Some(x.proto()),
@@ -128,12 +127,12 @@ impl Vm {
         {
             return ControlFlow::Break(Ok(unit));
         }
-        if atom == self.atom_state.length_atom {
+        if atom == self.length_atom {
             return ControlFlow::Break(Ok(Value::number(length as f64)));
         }
         let prototype = self
             .primitive_prototype(object)
-            .unwrap_or(self.prototypes.string_proto);
+            .unwrap_or(self.string_proto);
         ControlFlow::Break(self.get_property_with_receiver(p, prototype, atom, object))
     }
 }

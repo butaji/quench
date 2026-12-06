@@ -44,7 +44,7 @@ use std::process::ExitCode;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 const ENGINES: [&str; 3] = ["quench", "node", "bun"];
 /// Quench must beat every other engine by this fraction in an area: its value at most
@@ -71,7 +71,7 @@ use process::measure;
 
 #[path = "conformance-compare/summary.rs"]
 mod summary;
-use summary::{METRICS, summarize};
+use summary::{summarize, METRICS};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Suite {

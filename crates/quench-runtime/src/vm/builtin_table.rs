@@ -102,7 +102,7 @@ fn install_date(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
 }
 
 fn install_json(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
-    let global = vm.core.realm.globals;
+    let global = vm.realm.globals;
     vm.install_json_for_realm(program, global)
 }
 
@@ -138,31 +138,31 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        if self.core.builtins.collections.is_some() {
+        if self.builtins.collections.is_some() {
             self.install_collection_family_symbols()?;
         }
-        if self.core.builtins.typed_memory.is_some() {
+        if self.builtins.typed_memory.is_some() {
             self.install_typed_array_iterator_symbol(program)?;
             let native_typed_array = self.native_value(Native::TypedArray);
             self.install_typed_array_species(
                 native_typed_array,
-                self.prototypes.typed_array_proto,
-                self.core.realm.globals,
+                self.typed_array_proto,
+                self.realm.globals,
             )?;
             self.install_array_buffer_species()?;
         }
-        if self.core.builtins.regexp.is_some() {
+        if self.builtins.regexp.is_some() {
             let native_reg_exp = self.native_value(Native::RegExp);
             self.install_regexp_symbol_properties(
                 native_reg_exp,
-                self.prototypes.regexp_proto,
-                self.core.realm.globals,
+                self.regexp_proto,
+                self.realm.globals,
             )?;
         }
-        if self.core.builtins.shadow_realm.is_some() {
-            self.install_shadow_realm_tag(self.prototypes.shadow_realm_proto)?;
+        if self.builtins.shadow_realm.is_some() {
+            self.install_shadow_realm_tag(self.shadow_realm_proto)?;
         }
-        if self.core.builtins.date.is_some() {
+        if self.builtins.date.is_some() {
             self.install_date_to_primitive(program)?;
         }
         Ok(())
@@ -174,11 +174,11 @@ impl Vm {
         let native_set = self.native_value(Native::Set);
         self.install_collection_symbols(
             native_map,
-            self.prototypes.map_proto,
+            self.map_proto,
             native_set,
-            self.prototypes.set_proto,
-            self.prototypes.weak_map_proto,
-            self.prototypes.weak_set_proto,
+            self.set_proto,
+            self.weak_map_proto,
+            self.weak_set_proto,
         )
     }
 }

@@ -2,8 +2,8 @@
 
 use super::encoding::encode_key;
 use super::input::key_error;
-use super::pair_request::{PairEncoding, PairRequest, pair_encoding, pair_request};
-use super::{Key, key_object};
+use super::pair_request::{pair_encoding, pair_request, PairEncoding, PairRequest};
+use super::{key_object, Key};
 use crate::modules::crypto_asymmetric::{KeyError, OwnedKey};
 use crate::modules::crypto_asymmetric_generate::{DhParameters, Generation, Pss};
 use crate::modules::crypto_digest::Digest;
@@ -12,7 +12,7 @@ use crate::modules::crypto_node::hash::digest_by_name;
 use crate::modules::crypto_node::{
     callback_argument, complete, errors, object_argument, string_argument,
 };
-use crate::modules::js::{Context, Outcome, THIRD_ARGUMENT, arg, is_undefined, put};
+use crate::modules::js::{arg, is_undefined, put, Context, Outcome, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 

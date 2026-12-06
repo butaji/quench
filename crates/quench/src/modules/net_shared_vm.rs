@@ -1,5 +1,5 @@
 use super::net_connect_error::TcpConnectFailure;
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::{
     host::shared_vm::marked_operation,
     modules::js::{node_host, node_state},
@@ -122,7 +122,7 @@ impl Transport {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         require_quiescent(self.is_quiescent(), "a TCP socket")?;
         self.next_id.write(writer)
     }

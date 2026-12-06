@@ -28,12 +28,12 @@ pub(crate) fn get_trap_call(
     }
     // The handler's `get` through the fact table (`Vm::ordinary_chain_read_proved`), else
     // the plain walk, which declines an accessor.
-    let trap = match vm.ordinary_chain_read_proved(handler, vm.atom_state.runtime_atoms.get) {
+    let trap = match vm.ordinary_chain_read_proved(handler, vm.runtime_atoms.get) {
         Some(ChainRead::Value(trap)) => trap,
         Some(ChainRead::Absent) => return None,
         _ => vm.plain_property_lookup(
             handler,
-            quench_runtime::vm::PropertyKey::string(vm.atom_state.runtime_atoms.get),
+            quench_runtime::vm::PropertyKey::string(vm.runtime_atoms.get),
         )??,
     };
     vm.shape_leaves_atom_unconstrained(target, atom).then_some((
@@ -65,7 +65,7 @@ pub(crate) fn owe_invariants(
     // An array's `length` and elements are answered by its element facts too, which its
     // layout does not name; any other name by its shape, which its layout does.
     let by_layout = vm.heap_reads().array(target).is_none()
-        || (atom != vm.atom_state.length_atom
+        || (atom != vm.length_atom
             && !vm
                 .atom_class(atom)
                 .contains(quench_runtime::vm::object::AtomClass::ARRAY_INDEX));
@@ -80,10 +80,8 @@ pub(crate) fn owe_invariants(
         access,
         layout,
     };
-    vm.lanes.lane_stack.recomplete_top(completion);
-    vm.lanes
-        .lane_stack
-        .attach_payload(SidePayload::Trapped(check));
+    vm.lane_stack.recomplete_top(completion);
+    vm.lane_stack.attach_payload(SidePayload::Trapped(check));
 }
 
 /// Whether `activation` is a trap's (`Completion::ReadsTrapped`, `AssignsTrapped`) whose
@@ -125,7 +123,7 @@ pub(crate) fn set_trap_call(
     }
     let trap = vm.plain_property_lookup(
         handler,
-        quench_runtime::vm::PropertyKey::string(vm.atom_state.runtime_atoms.set),
+        quench_runtime::vm::PropertyKey::string(vm.runtime_atoms.set),
     )??;
     vm.shape_leaves_atom_unconstrained(target, atom).then_some((
         trap,

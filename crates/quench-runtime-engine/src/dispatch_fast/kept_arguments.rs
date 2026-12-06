@@ -11,13 +11,13 @@ use super::*;
 pub(super) unsafe fn kept_arguments_in_lane(cx: *mut LaneContext) -> Option<ActivationArguments> {
     let vm = unsafe { vm(cx) };
     if unsafe { (*cx).registers }.env().is_deleted() {
-        let frame = &vm.call_stack.frames[unsafe { (*cx).frame() }];
+        let frame = &vm.frames[unsafe { (*cx).frame() }];
         return Some(ActivationArguments::Kept(
             frame.original_arguments.as_ptr(),
             frame.original_arguments.len(),
         ));
     }
-    let activation = vm.lanes.lane_stack.top_frame()?;
+    let activation = vm.lane_stack.top_frame()?;
     let script = activation.script().filter(|script| script.forwards)?;
     let registers = usize::from(
         unsafe { &*(*cx).code }
@@ -127,8 +127,7 @@ unsafe fn keeping_activation_arguments_object(
 /// holds (`Vm::construct_target`): a lane activation would not bind it.
 #[inline(always)]
 pub(super) fn constructing_in_lane(vm: &Vm, callee: Value) -> bool {
-    vm.lanes
-        .construct_target
+    vm.construct_target
         .is_some_and(|target| target.callee == callee)
 }
 
@@ -163,10 +162,10 @@ pub(super) fn script_target_in_in_lane(
     // A cached entry or cross entry is admitted by its link's compare, which refuses under
     // any condition (no script calls, a construction pending); a resolve makes no compare, so
     // the conditions refuse it here, once, for every unlinked caller.
-    if vm.lanes.lane_stack.refuses_any() || vm.cross_call_entry(callee).is_some() {
+    if vm.lane_stack.refuses_any() || vm.cross_call_entry(callee).is_some() {
         return None;
     }
-    let active = vm.program_state.active_program;
+    let active = vm.active_program;
     *resolved = vm
         .resolve_script_call_target(unsafe { &*(*cx).code }, callee)
         .filter(|target| target.program() == active && admits_activation_in_lane(target));
@@ -182,7 +181,7 @@ pub(super) fn instance_env_in_lane(cx: *mut LaneContext) -> Value {
     if !instance.is_deleted() {
         return instance;
     }
-    unsafe { vm(cx).call_stack.frames[(*cx).frame()].env }
+    unsafe { vm(cx).frames[(*cx).frame()].env }
 }
 
 /// Make `program` the lane's running program, as a call into or a return to one of its
@@ -199,7 +198,7 @@ pub(super) fn enter_program_in_lane(cx: *mut LaneContext, program: ProgramId) {
     // writing it, so after a crossing push (whose side record keeps its own caller program)
     // the word must name the entered program, or a plain frame pushed above it by emitted
     // code reads its caller as the crossing frame's caller program.
-    vm.lanes.lane_stack.plain.program.set(program);
+    vm.lane_stack.plain.program.set(program);
     // SAFETY: the context outlives the lane run; the store keeps the program's residual,
     // views and constants for it, and its context names them.
     unsafe {

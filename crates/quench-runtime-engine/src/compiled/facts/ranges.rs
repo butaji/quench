@@ -204,8 +204,6 @@ pub(crate) fn bitwise(
         }
         _ => IntRange::FULL,
     }
-
-
 }
 
 /// The relation an edge proves of its operands: `relation` where `truth`, else its negation.

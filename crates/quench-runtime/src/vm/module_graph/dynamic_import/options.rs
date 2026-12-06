@@ -27,7 +27,7 @@ impl Vm {
             return Err(self.type_error(p, "dynamic import attributes must be an object".into()));
         }
         let keys = self.object_own_keys(p, attributes)?;
-        let Some(elements) = self.core.heap.array_elements(keys) else {
+        let Some(elements) = self.heap.array_elements(keys) else {
             return Err(JsError(
                 "dynamic import own keys result is not an array".into(),
             ));
@@ -50,11 +50,9 @@ impl Vm {
         attributes: Value,
         key: Value,
     ) -> Result<Option<String>, JsError> {
-        let key_name = match self.core.heap.get(key) {
-            _ if let Some(value) = self.core.heap.string(key) => {
-                Some(value.host_string().to_owned())
-            }
-            _ if self.core.heap.is_symbol(key) => return Ok(None),
+        let key_name = match self.heap.get(key) {
+            _ if let Some(value) = self.heap.string(key) => Some(value.host_string().to_owned()),
+            _ if self.heap.is_symbol(key) => return Ok(None),
             _ => return Err(JsError("invalid import attribute key".into())),
         };
         let descriptor = self.object_get_own_property_descriptor(p, &[attributes, key])?;
@@ -67,13 +65,13 @@ impl Vm {
             return Ok(None);
         }
         let value = self.get_index(p, attributes, key)?;
-        if !self.core.heap.is_string(value) {
+        if !self.heap.is_string(value) {
             return Err(
                 self.type_error(p, "dynamic import attribute values must be strings".into())
             );
         }
         if key_name.as_deref() == Some("type")
-            && let Some(value) = self.core.heap.string(value)
+            && let Some(value) = self.heap.string(value)
         {
             return Ok(Some(value.host_string().to_owned()));
         }

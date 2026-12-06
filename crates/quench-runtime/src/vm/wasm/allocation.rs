@@ -31,9 +31,9 @@ impl Vm {
                 crate::wasm::memory::LinearBytes::heap(bytes)
             }
         };
-        Ok(self.core.heap.alloc(Cell::WasmMemory {
+        Ok(self.heap.alloc(Cell::WasmMemory {
             header: Box::new(crate::heap::WasmMemoryHeader {
-                object: Self::empty_object(self.object_tables.wasm_js.memory),
+                object: Self::empty_object(self.wasm_js.memory),
                 ty,
             }),
             bytes: std::rc::Rc::new(crate::wasm::memory::MemoryStorage::new(bytes, ty.shared)),
@@ -55,8 +55,8 @@ impl Vm {
         let target = self.wasm_element_target(initial);
         let elements = crate::heap::WasmTableElements::filled(length, ty.maximum, initial, target)
             .ok_or_else(|| JsError::validation("Wasm table allocation failed".into()))?;
-        Ok(self.core.heap.alloc(Cell::WasmTable {
-            object: Box::new(Self::empty_object(self.object_tables.wasm_js.table)),
+        Ok(self.heap.alloc(Cell::WasmTable {
+            object: Box::new(Self::empty_object(self.wasm_js.table)),
             table64: ty.table64,
             elements: Box::new(elements),
             element_type: ty.element_type,
@@ -74,9 +74,9 @@ impl Vm {
         mutable: bool,
     ) -> Value {
         let bits = self.wasm_global_bits(ty, value);
-        self.core.heap.alloc(Cell::WasmGlobal {
+        self.heap.alloc(Cell::WasmGlobal {
             header: Box::new(crate::heap::WasmGlobalHeader {
-                object: Self::empty_object(self.object_tables.wasm_js.global),
+                object: Self::empty_object(self.wasm_js.global),
                 declarations,
             }),
             bits,
@@ -103,7 +103,7 @@ impl Vm {
             }
             // Materializing references can allocate. The instance root owns each
             // completed segment until it is installed in a table or kept passive.
-            let elements = self.core.heap.alloc(Cell::WasmElements(values));
+            let elements = self.heap.alloc(Cell::WasmElements(values));
             *self
                 .heap
                 .environment_slot_mut(environment, element_base + index)

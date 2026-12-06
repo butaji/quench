@@ -2,7 +2,7 @@
 //! headers a request is sent with, defaulted from the session, and the fields to send.
 
 use super::*;
-use crate::modules::http2_shared_vm::{Slot, get_slot, strict_single_values, throw};
+use crate::modules::http2_shared_vm::{get_slot, strict_single_values, throw, Slot};
 use crate::modules::js::put;
 
 /// A request head: the headers as given or defaulted, the fields to send and the values

@@ -2,7 +2,7 @@
 //! collection and compilation boundaries, compiled programs, modules and bootstrap.
 
 use super::bootstrap_globals::{install_event_emitter, install_gc_global};
-use super::catalog::{BESIDE_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS, global_operations};
+use super::catalog::{global_operations, BESIDE_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS};
 use super::*;
 use crate::modules::js::node_state;
 use quench_runtime::{HostFunctionDescriptor, SystemHost};

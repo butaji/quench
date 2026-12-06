@@ -4,12 +4,12 @@
 
 use super::headers;
 use super::{
-    Class, Slot, class, class_methods, emit_warning, get_slot, proxy, proxy_handler, put_slot,
-    set_class, with_state,
+    class, class_methods, emit_warning, get_slot, proxy, proxy_handler, put_slot, set_class,
+    with_state, Class, Slot,
 };
 use crate::modules::host_members::{accessors, constructor, members};
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, call_method, get, is_undefined, put,
+    call_method, get, is_undefined, put, Context, Outcome, FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
 use crate::modules::stream_shared_vm::{emit, put_number, truthy_member};
 use quench_runtime::{RootId, RootedError};

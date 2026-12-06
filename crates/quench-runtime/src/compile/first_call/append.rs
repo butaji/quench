@@ -395,7 +395,8 @@ impl<'a> Compiler<'a> {
     fn finish_chunk(mut self, base: TableLengths) -> Option<ChunkDelta> {
         let first = base.functions as u32;
         let private_members = self
-            .names.deferred_name_bindings
+            .names
+            .deferred_name_bindings
             .values()
             .any(|deferred| deferred.names_private_members);
         if !self.errors.is_empty() || self.sites.template_sites != 0 || private_members {

@@ -1,6 +1,6 @@
 //! EventEmitter inspection derives copies and counts from its listener store.
 
-use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined, node_state};
+use crate::modules::js::{arg, get, is_undefined, node_state, FOURTH_ARGUMENT, THIRD_ARGUMENT};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 #[path = "event_emitter_shared_vm/dispatch.rs"]

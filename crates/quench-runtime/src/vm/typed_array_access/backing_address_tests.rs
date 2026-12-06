@@ -5,14 +5,14 @@ fn observed_alignment_accounts_owned_bytes_once_and_preserves_original_store() {
     let program = crate::Engine::specialize("0;", "alignment-owner.js").unwrap();
     vm.execute(&program).unwrap();
     let buffer = vm.new_fixed_array_buffer(&program, 4096, false).unwrap();
-    let root = vm.core.heap.root(buffer);
-    let accounted = vm.core.heap.stats().5;
+    let root = vm.heap.root(buffer);
+    let accounted = vm.heap.stats().5;
     assert!(accounted >= 4096, "a fresh buffer owns its zeroed bytes");
     let offset = vm.embedding_array_buffer_aligned_offset(root, 64).unwrap();
     assert!(offset < 64);
-    assert_eq!(vm.core.heap.stats().5, accounted);
-    let snapshot = vm.core.heap.get(buffer).unwrap().clone();
-    let Some(Cell::ArrayBuffer { bytes, .. }) = vm.core.heap.get_mut(buffer) else {
+    assert_eq!(vm.heap.stats().5, accounted);
+    let snapshot = vm.heap.get(buffer).unwrap().clone();
+    let Some(Cell::ArrayBuffer { bytes, .. }) = vm.heap.get_mut(buffer) else {
         panic!("ArrayBuffer");
     };
     bytes.make_mut()[offset] = 17;
@@ -24,6 +24,6 @@ fn observed_alignment_accounts_owned_bytes_once_and_preserves_original_store() {
         vm.embedding_array_buffer_aligned_offset(root, 64).unwrap(),
         offset
     );
-    assert_eq!(vm.core.heap.stats().5, accounted);
-    vm.core.heap.release_root(root);
+    assert_eq!(vm.heap.stats().5, accounted);
+    vm.heap.release_root(root);
 }

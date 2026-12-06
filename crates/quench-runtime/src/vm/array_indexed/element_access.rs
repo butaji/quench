@@ -119,7 +119,7 @@ impl Vm {
         if let Some(length) = self.own_array_length(object) {
             return Ok(length);
         }
-        let length_atom = self.atom_state.length_atom;
+        let length_atom = self.length_atom;
         let value = self.get_property(p, object, length_atom)?;
         let number = self.to_number(p, value)?;
         Ok(crate::units::to_length(number))

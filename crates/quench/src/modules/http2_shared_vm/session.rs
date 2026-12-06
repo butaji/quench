@@ -39,21 +39,21 @@ pub(super) use timers::{set_timeout, update_timer};
 
 use super::connection::{Category, Connection, Event, Refusal, Role};
 use super::faults::{Fault, NghttpCode};
-use super::frame::{self, ErrorCode, flags};
+use super::frame::{self, flags, ErrorCode};
 use super::hpack::Field;
 use super::stream::{self, stream_flags};
 use super::{
-    Class, SessionHandle, Slot, assert_is_object, assign, bound, buffer, class, class_methods,
-    closure, emit_next_tick, get_slot, handle_of, has_flag, headers, inspect_as, install_inspect,
-    latin1, latin1_string, number_text, proxy, proxy_handler, put_slot, put_slot_bool,
-    put_slot_number, set_class, set_flag, set_immediate, slot_number, slot_truthy, spread, throw,
-    types_expectation, url, validate_boolean, validate_function, validate_integer, validate_number,
-    with_state,
+    assert_is_object, assign, bound, buffer, class, class_methods, closure, emit_next_tick,
+    get_slot, handle_of, has_flag, headers, inspect_as, install_inspect, latin1, latin1_string,
+    number_text, proxy, proxy_handler, put_slot, put_slot_bool, put_slot_number, set_class,
+    set_flag, set_immediate, slot_number, slot_truthy, spread, throw, types_expectation, url,
+    validate_boolean, validate_function, validate_integer, validate_number, with_state, Class,
+    SessionHandle, Slot,
 };
 use crate::modules::host_members::{accessors, captured, constructor, current, members};
 use crate::modules::http2_shared_vm::compat::INFORMATIONAL;
 use crate::modules::js::{
-    Context, Outcome, call_method, get, is_null, is_nullish, is_undefined, put,
+    call_method, get, is_null, is_nullish, is_undefined, put, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{attempt, emit, next_tick, on, once, truthy_member};
 use quench_runtime::{RootId, RootedError};

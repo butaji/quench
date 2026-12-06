@@ -110,7 +110,11 @@ pub(super) fn remove_colors(text: &str) -> String {
 
 /// The plural ending for `count` (`s` above one).
 pub(super) fn plural(count: usize) -> &'static str {
-    if count > 1 { "s" } else { "" }
+    if count > 1 {
+        "s"
+    } else {
+        ""
+    }
 }
 
 /// `... N more items`, when `remaining` entries were left out.

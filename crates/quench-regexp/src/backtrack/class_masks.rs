@@ -35,7 +35,11 @@ pub(super) fn class_ascii_mask(class: &ClassExpr, ignore_case: bool, unicode: bo
             items.fold(first, |bits, item| bits & !item)
         }
     };
-    if class.negative { !members } else { members }
+    if class.negative {
+        !members
+    } else {
+        members
+    }
 }
 
 /// The ASCII units one class item admits (`class_item_matches`): exact for a character and,

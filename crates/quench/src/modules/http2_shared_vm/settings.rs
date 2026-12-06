@@ -1,11 +1,11 @@
 //! Settings as JavaScript sees them (lib/internal/http2/util.js): the object form, its
 //! validation, the SETTINGS entries it submits, and the packed `HTTP2-Settings` form.
 
-use super::MAX_INT;
 use super::connection::Settings;
 use super::faults::Fault;
 use super::frame::{self, SettingId};
-use crate::modules::js::{Context, Outcome, get, is_undefined, put};
+use super::MAX_INT;
+use crate::modules::js::{get, is_undefined, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{put_bool, put_number};
 use quench_runtime::{RootId, RootedError};
 

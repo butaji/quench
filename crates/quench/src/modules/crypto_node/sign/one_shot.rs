@@ -1,7 +1,7 @@
 //! One-shot `crypto.sign()` and `crypto.verify()`: the whole message digested in one call.
 
 use super::super::errors::{self, CryptoError};
-use super::super::keys::{KeyUse, asymmetric_key, key_error};
+use super::super::keys::{asymmetric_key, key_error, KeyUse};
 use super::{asymmetric, signature_options};
 use crate::modules::crypto_asymmetric::{KeyError, OwnedKey};
 use crate::modules::crypto_asymmetric_operations::{self as operations, SignatureOptions};
@@ -10,7 +10,8 @@ use crate::modules::crypto_node::{
     binary_like, buffer, callback_argument, complete, string_argument,
 };
 use crate::modules::js::{
-    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, is_nullish, is_undefined,
+    arg, is_nullish, is_undefined, Context, Outcome, FIFTH_ARGUMENT, FOURTH_ARGUMENT,
+    THIRD_ARGUMENT,
 };
 use openssl::md_ctx::MdCtx;
 use quench_runtime::{RootId, RootedError};

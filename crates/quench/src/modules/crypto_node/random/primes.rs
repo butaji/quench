@@ -4,10 +4,10 @@
 use super::MAX_LENGTH;
 use crate::modules::crypto_node::errors::{self, CryptoError};
 use crate::modules::crypto_node::{
-    Completion, array_buffer, buffer_bytes, callback_argument, complete_as, integer_argument,
-    object_argument, option,
+    array_buffer, buffer_bytes, callback_argument, complete_as, integer_argument, object_argument,
+    option, Completion,
 };
-use crate::modules::js::{Context, Outcome, THIRD_ARGUMENT, arg, get, is_undefined};
+use crate::modules::js::{arg, get, is_undefined, Context, Outcome, THIRD_ARGUMENT};
 use openssl::bn::{BigNum, BigNumContext};
 use quench_runtime::{RootId, RootedError, ValueType};
 

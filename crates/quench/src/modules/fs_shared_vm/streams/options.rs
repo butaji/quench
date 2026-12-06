@@ -1,9 +1,9 @@
 //! The options a stream is built from: the copied `options` object, the file it opens or the
 //! descriptor it is given, and the `fs` operations it uses in place of the host's.
 
-use super::{Slot, invalid_type, is_function, is_number, non_negative_integer, require_function};
+use super::{invalid_type, is_function, is_number, non_negative_integer, require_function, Slot};
 use crate::modules::js::{
-    Context, Outcome, get, get_slot, is_null, is_nullish, is_string, is_undefined, put, put_slot,
+    get, get_slot, is_null, is_nullish, is_string, is_undefined, put, put_slot, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::put_number;
 use quench_runtime::{RootId, RootedError};

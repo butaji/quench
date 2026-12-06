@@ -45,9 +45,9 @@ fn an_inlined_call_loop_runs_through_the_lane_unit() {
         &mut vm,
         quench_runtime::ExecutionMode::Compiled,
     );
-    vm.program_state.programs.enable_js_jit_diagnostics();
-    vm.program_state.programs.enable_js_lane_methods();
-    vm.program_state.programs.disable_js_entry_specializations();
+    vm.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_lane_methods();
+    vm.programs.disable_js_entry_specializations();
     let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
     assert_eq!(
         error.thrown_value(),

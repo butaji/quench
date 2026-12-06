@@ -38,12 +38,12 @@ impl Vm {
         if let Some(loaded) = self.load_dynamic_scope_name(p, object, atom, strict) {
             return loaded;
         }
-        if object == self.core.realm.globals {
+        if object == self.realm.globals {
             let owner = self.running_owner();
             let location = self.locate_name_without_with(p, owner, atom);
             return self.read_name_location(p, owner, atom, location, None, false);
         }
-        let key = self.core.heap.alloc_string(self.atom_name(atom).into());
+        let key = self.heap.alloc_string(self.atom_name(atom).into());
         if !self.has_property(p, object, key)? {
             if strict {
                 return Err(self.name_not_defined(p, atom));
@@ -62,7 +62,7 @@ impl Vm {
         atom: Atom,
         strict: bool,
     ) -> Option<Result<Value, JsError>> {
-        let dynamic_bindings = self.core.heap.environment_bindings(object)?;
+        let dynamic_bindings = self.heap.environment_bindings(object)?;
         let value = dynamic_bindings
             .iter()
             .rev()
@@ -86,10 +86,10 @@ impl Vm {
         // program without projections, is the binding itself.
         if let Some(crate::heap::EnvironmentRecord {
             function, scope, ..
-        }) = self.core.heap.environment(env)
+        }) = self.heap.environment(env)
             && (*function != super::super::ROOT_FUNCTION_ID
                 || self.root_environment_slot_is_binding(scope.program(), slot))
-            && let Some(value) = self.core.heap.environment_slot(env, usize::from(slot))
+            && let Some(value) = self.heap.environment_slot(env, usize::from(slot))
             && !value.is_deleted()
         {
             return Ok(value);
@@ -117,15 +117,15 @@ impl Vm {
         let slot = usize::from(slot);
         let owner_id = program
             .map(super::super::ProgramId::from_raw)
-            .unwrap_or(self.program_state.active_program);
-        let owner = self.program_state.programs.residual(owner_id).unwrap_or(p);
+            .unwrap_or(self.active_program);
+        let owner = self.programs.residual(owner_id).unwrap_or(p);
         let atom = self.root_global_var_atom(owner, owner_id, function, slot);
         let lexical_atom = self.root_global_lexical_atom(owner, function, slot);
         if let Some(atom) = atom {
-            return self.get_property(p, self.core.realm.globals, atom);
+            return self.get_property(p, self.realm.globals, atom);
         }
         if let Some(atom) = lexical_atom
-            && let Some(value) = self.core.realm.global_lexical_bindings.get(&atom).copied()
+            && let Some(value) = self.realm.global_lexical_bindings.get(&atom).copied()
         {
             return self.checked_binding_read(p, atom, value);
         }
@@ -153,7 +153,7 @@ impl Vm {
                     slot,
                 )
             })
-            .or_else(|| self.core.heap.environment_slot(env, slot))
+            .or_else(|| self.heap.environment_slot(env, slot))
             .ok_or_else(|| JsError("invalid capture slot".into()))
     }
 
@@ -168,8 +168,7 @@ impl Vm {
     ) -> Atom {
         program
             .and_then(|program| {
-                self.program_state
-                    .programs
+                self.programs
                     .get(super::super::program_store::ProgramId::from_raw(program))
             })
             .and_then(|program| {
@@ -272,7 +271,7 @@ impl Vm {
         cache: Option<u16>,
         allow_unresolvable: bool,
     ) -> Result<(Value, Value), JsError> {
-        if self.lanes.scope_names.probe.is_some() {
+        if self.scope_names.probe.is_some() {
             self.settle_name_probe(p, atom);
         }
         let location = self.locate_name(p, owner, atom)?;

@@ -2,20 +2,20 @@
 //! `ReadableStreamBYOBRequest`, their pull-into descriptors and the byte-stream tee.
 
 use super::readable::field::{
-    CANCEL, CLOSE_REQUESTED, CONTROLLER, HIGH_WATER_MARK, PROMISE, PULL, PULL_AGAIN, PULLING,
+    CANCEL, CLOSE_REQUESTED, CONTROLLER, HIGH_WATER_MARK, PROMISE, PULL, PULLING, PULL_AGAIN,
     QUEUE, QUEUE_SIZE, REQUESTS, SELF, STARTED, STREAM,
 };
 use super::readable::{
-    self, ReadSteps, State, add_request, cancel, desired_size_value, fulfill_request,
-    has_byob_reader, has_default_reader, new_request, queued_requests, reset_queue, state,
+    self, add_request, cancel, desired_size_value, fulfill_request, has_byob_reader,
+    has_default_reader, new_request, queued_requests, reset_queue, state, ReadSteps, State,
 };
 use super::readable::{request, tee};
 use super::{
-    Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg,
-    buffer_length, callback, class, construct_view, copy_bytes, create_error, custom_inspect,
-    deferred, dictionary, flag, get, install, instance, is_detached, is_undefined, key, list,
-    literal, num, optional, put, put_flag, put_num, record, resolved_undefined, run_algorithm,
-    slice, slots, this_state, throw, transfer, uint8_view, upon, view_parts,
+    algorithm, arg, buffer_length, callback, class, construct_view, copy_bytes, create_error,
+    custom_inspect, deferred, dictionary, flag, get, install, instance, is_detached, is_undefined,
+    key, list, literal, num, optional, put, put_flag, put_num, record, resolved_undefined,
+    run_algorithm, slice, slots, this_state, throw, transfer, uint8_view, upon, view_parts, Brand,
+    ClassMember, Context, Dictionary, Done, Outcome, WebError,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use quench_runtime::{RootId, RootedError};

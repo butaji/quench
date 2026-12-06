@@ -28,22 +28,22 @@ impl Vm {
     pub(super) fn inherited_receiver(&self, value: Value) -> Option<(&Object, InheritedReceiver)> {
         if let Some(record_id) = value.direct_object_index() {
             return Some((
-                self.core.heap.object_record_by_id(record_id),
+                self.heap.object_record_by_id(record_id),
                 InheritedReceiver::Record,
             ));
         }
-        if let Some(function) = self.core.heap.function(value) {
+        if let Some(function) = self.heap.function(value) {
             return Some((&function.object, InheritedReceiver::Function));
         }
-        let builtin: Option<&Object> = self.core.heap.array(value).map(|array| &**array);
+        let builtin: Option<&Object> = self.heap.array(value).map(|array| &**array);
         // A typed array inherits its methods two links up (`%TypedArray%.prototype`); its numeric
         // names are its own elements, which `inherited_entry_answers` keeps from any entry.
         builtin
-            .or_else(|| self.core.heap.ordinary_builtin_object(value))
+            .or_else(|| self.heap.ordinary_builtin_object(value))
             // A typed array's shape holds every own name but its canonical numeric strings,
             // which `inherited_entry_answers` refuses (`AtomClass::TYPED_ARRAY_INDEX`): its
             // prototype methods (`u8.fill`, `f64.indexOf`) take the inherited entry.
-            .or_else(|| match self.core.heap.get(value) {
+            .or_else(|| match self.heap.get(value) {
                 Some(cell @ Cell::TypedArray { .. }) => cell.object(),
                 _ => None,
             })
@@ -79,8 +79,8 @@ impl Vm {
         atom: Atom,
         site: u16,
     ) -> GlobalNameRead {
-        let globals = self.core.realm.globals;
-        if self.core.realm.global_lexical_declarations.contains(&atom) {
+        let globals = self.realm.globals;
+        if self.realm.global_lexical_declarations.contains(&atom) {
             return self
                 .realm
                 .global_lexical_bindings
@@ -109,8 +109,7 @@ impl Vm {
     /// in its temporal dead zone, gives `None` and the caller takes its walk or refresh.
     #[inline(always)]
     pub fn global_lexical_at(&self, atom: Atom, index: u16) -> Option<Value> {
-        self.core
-            .realm
+        self.realm
             .global_lexical_bindings
             .get_index(usize::from(index))
             .filter(|(bound, value)| **bound == atom && !value.is_deleted())
@@ -123,17 +122,12 @@ impl Vm {
     /// and the by-name store settles it: a temporal dead zone, a const, or a stale index.
     pub(super) fn global_lexical_store_at(&mut self, atom: Atom, index: u16, value: Value) -> bool {
         let index = usize::from(index);
-        let Some((bound, current)) = self.core.realm.global_lexical_bindings.get_index(index)
-        else {
+        let Some((bound, current)) = self.realm.global_lexical_bindings.get_index(index) else {
             return false;
         };
         if *bound != atom
             || current.is_deleted()
-            || self
-                .core
-                .realm
-                .immutable_global_lexical_bindings
-                .contains(&atom)
+            || self.realm.immutable_global_lexical_bindings.contains(&atom)
         {
             return false;
         }
@@ -159,32 +153,32 @@ impl Vm {
     // Shapes prove ordinary data storage only when no exotic or virtual lookup intervenes.
     pub(super) fn shape_property_lookup(&self, value: Value, atom: Atom) -> Option<&Object> {
         let class = self.atom_class(atom);
-        if let Some(object) = self.core.heap.object_record(value) {
+        if let Some(object) = self.heap.object_record(value) {
             return self.shape_answers(object, class, ReceiverKind::Ordinary);
         }
-        if let Some(object) = self.core.heap.array(value) {
+        if let Some(object) = self.heap.array(value) {
             if class.contains(AtomClass::ARRAY_INDEX) {
                 return None;
             }
             return self.shape_answers(object, class, ReceiverKind::Exotic);
         }
-        if let Some(function) = self.core.heap.function(value) {
+        if let Some(function) = self.heap.function(value) {
             return self.shape_property_lookup_function(function, atom, class);
         }
-        if let Some(iterator) = self.core.heap.iterator(value) {
+        if let Some(iterator) = self.heap.iterator(value) {
             return self.shape_answers(&iterator.object, class, ReceiverKind::Exotic);
         }
         // A Map's or Set's entries are no named properties: its shape answers every name but its
         // virtual `size`, as a cell's does (`shape_property_lookup_cell`). Without this arm a
         // collection record's reads (`m.get`, `s.has`) were never cached.
         if value.direct_collection_index().is_some() {
-            return self.shape_answers(self.core.heap.object(value)?, class, ReceiverKind::Exotic);
+            return self.shape_answers(self.heap.object(value)?, class, ReceiverKind::Exotic);
         }
         // A promise's internal slots change no object operation, as for its cell form below.
-        if let Some(promise) = self.core.heap.promise(value) {
+        if let Some(promise) = self.heap.promise(value) {
             return self.shape_answers(&promise.object, class, ReceiverKind::Ordinary);
         }
-        self.shape_property_lookup_cell(self.core.heap.get(value)?, class)
+        self.shape_property_lookup_cell(self.heap.get(value)?, class)
     }
 
     /// A function's shape answers what it stores, but not its restricted `caller` and
@@ -199,9 +193,7 @@ impl Vm {
         atom: Atom,
         class: AtomClass,
     ) -> Option<&'a Object> {
-        if atom == self.atom_state.length_atom
-            || class.contains(AtomClass::RESTRICTED_FUNCTION_PROPERTY)
-        {
+        if atom == self.length_atom || class.contains(AtomClass::RESTRICTED_FUNCTION_PROPERTY) {
             return None;
         }
         self.shape_answers(&function.object, class, ReceiverKind::Ordinary)
@@ -210,7 +202,7 @@ impl Vm {
     /// Whether `atom` names an element of `object` as a typed array's numeric key, which no
     /// shape stores: the generic [[Set]] converts and writes it.
     pub(super) fn is_typed_array_element(&self, object: Value, atom: Atom) -> bool {
-        matches!(self.core.heap.get(object), Some(Cell::TypedArray { .. }))
+        matches!(self.heap.get(object), Some(Cell::TypedArray { .. }))
             && self.atom_class(atom).contains(AtomClass::TYPED_ARRAY_INDEX)
     }
 
@@ -276,15 +268,15 @@ impl Vm {
     /// holder tier `polymorphic_field_hit` probes for a record receiver. Every function named
     /// differently has a shape of its own, so such a site records one entry per name.
     pub fn cell_polymorphic_holder_hit(&self, object: Value, site: u16) -> Option<Value> {
-        let receiver = self.core.heap.object(object)?;
-        let holder = self.core.heap.object(receiver.proto())?;
+        let receiver = self.heap.object(object)?;
+        let holder = self.heap.object(receiver.proto())?;
         let entry = self.megamorphic_field_cache(
             self.field_cache_index(site),
             receiver.exact_shape(),
             holder.exact_shape(),
         )?;
         (entry.holder != NO_FIELD_HOLDER)
-            .then(|| self.core.heap.property_get(holder, usize::from(entry.slot)))?
+            .then(|| self.heap.property_get(holder, usize::from(entry.slot)))?
     }
 
     /// Whether the field cache site `site`'s primary entry holds a receiver: a plan-time admission fact for a
@@ -292,8 +284,7 @@ impl Vm {
     pub fn field_cache_filled(&self, site: u16) -> bool {
         // SAFETY: the active layout reserves every compiler-emitted site, as `cached_field_store_hit` reads it.
         let cache = unsafe {
-            self.field_state
-                .field_caches
+            self.field_caches
                 .get_unchecked(self.field_cache_index(site))
         };
         cache.receiver != EMPTY_CACHE.receiver

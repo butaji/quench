@@ -5,7 +5,7 @@ use super::*;
 impl Vm {
     pub(crate) fn parse_embedding_json(&mut self, source: &str) -> Result<Value, JsError> {
         let program = self.embedding_program()?;
-        let source = self.core.heap.alloc_string(source.into());
+        let source = self.heap.alloc_string(source.into());
         self.json_parse(&program, &[source])
     }
 

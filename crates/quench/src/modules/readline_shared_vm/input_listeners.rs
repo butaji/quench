@@ -3,7 +3,7 @@
 use super::slot::Slot;
 use super::{call_slot, text, units_of};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, get, get_slot, is_nullish, is_string,
+    arg, call_method, captures, get, get_slot, is_nullish, is_string, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{emit, remove_listener};
 use quench_runtime::RootId;

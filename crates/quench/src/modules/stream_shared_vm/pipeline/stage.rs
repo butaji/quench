@@ -4,7 +4,7 @@
 use quench_runtime::RootId;
 
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, put,
+    arg, call_method, captures, closure, get, is_nullish, put, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::errors::{self, StreamError};
 use crate::modules::stream_shared_vm::{destroy, eos, next_tick, on, put_bool, remove_listener};

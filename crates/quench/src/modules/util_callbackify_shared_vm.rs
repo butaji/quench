@@ -1,6 +1,6 @@
 //! Native callbackify lifecycle: call original, settle, queue, invoke.
 use crate::modules::js::{get, set};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn function(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {

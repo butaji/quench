@@ -8,7 +8,7 @@ use super::host_members::leading;
 use crate::host::NodeHost;
 use crate::{
     modules::js::node_state,
-    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
+    modules::node_errors_shared_vm::{throw_plain_coded, Plain},
 };
 use quench_runtime::{NativeContext, RootId, RootedError, Runtime};
 use std::{cell::RefCell, rc::Rc};

@@ -26,8 +26,7 @@ fn install_uninitialized_module_environment(vm: &mut Vm, program: &ResidualProgr
             ),
         )
         .0;
-    vm.program_state
-        .programs
+    vm.programs
         .set_module_environment(super::super::program_store::ProgramId::MAIN, environment);
 }
 
@@ -102,9 +101,9 @@ fn check_uninitialized_namespace_operation(compile: ModuleCompileFn, operation: 
     let program = compile("export let answer;", "uninitialized-module-export.mjs").unwrap();
     vm.initialize(&program).unwrap();
     let (namespace, atom) = uninitialized_export_namespace(&mut vm, &program);
-    let key = vm.core.heap.alloc_string("answer".into());
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let key = vm.heap.alloc_string("answer".into());
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let outcome = namespace_operation(&mut vm, &program, operation, namespace, atom, key);
     let error = outcome.unwrap_err();
     assert!(
@@ -112,8 +111,8 @@ fn check_uninitialized_namespace_operation(compile: ModuleCompileFn, operation: 
             .starts_with("ReferenceError:"),
         "{operation}"
     );
-    assert_eq!(vm.core.heap.root_count_for_test(), roots);
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
 }
 
 #[test]

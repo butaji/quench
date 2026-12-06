@@ -5,8 +5,8 @@
 //! on how it ended and what it printed.
 use super::*;
 use crate::compiled::tests::entries::started;
-use crate::native_program::NativeJsProgramOps1 as _;
 use crate::ext_traits::*;
+use crate::native_program::NativeJsProgramOps1 as _;
 use quench_runtime::{Engine, ExecutionMode, ResidualProgram, test_host::TestHost};
 use std::{sync::mpsc, thread, time::Duration};
 
@@ -342,7 +342,6 @@ fn bounded_entries_split_stop_control_and_keep_generator_parameters() {
         assert_eq!(show(&program, ExecutionMode::NativeOnly, true), interpreted);
     }
 }
-
 
 /// Runs `source` as an image on a worker, requests termination once it signals `started()`,
 /// and checks the run ends terminated with its call budget restored.

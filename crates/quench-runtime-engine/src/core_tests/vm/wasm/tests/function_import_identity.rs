@@ -245,7 +245,7 @@ fn identity_release_and_invoke(
     assert!(vm.release_root(first.environment));
     assert!(vm.release_root(handle));
     vm.collect_now(importer.residual());
-    assert!(vm.core.heap.is_live(owner_env));
+    assert!(vm.heap.is_live(owner_env));
     assert_eq!(
         vm.invoke_wasm(&second, 0, &[]).unwrap(),
         Some(WasmValue::I64(i64::MAX))
@@ -281,7 +281,7 @@ fn identity_third(
         vm.invoke_wasm(&second, 5, &[WasmValue::FuncRef(wrong_signature)])
             .is_err()
     );
-    assert_eq!(vm.program_state.active_program, ProgramId::MAIN);
+    assert_eq!(vm.active_program, ProgramId::MAIN);
     let reference = vm.wasm_function(&second, 2).unwrap();
     let imported_handle = vm.root(reference);
     let third = vm
@@ -332,7 +332,7 @@ fn identity_mismatch_checks(
     imported_handle: quench_runtime::RootId,
 ) {
     let mismatch = identity_mismatch();
-    let roots = vm.core.heap.root_count_for_test();
+    let roots = vm.heap.root_count_for_test();
     assert!(
         vm.instantiate_wasm_module_with_imports(&mismatch, &[imported_handle])
             .err()
@@ -340,7 +340,7 @@ fn identity_mismatch_checks(
             .wasm_link_error()
             .is_some()
     );
-    assert_eq!(vm.core.heap.root_count_for_test(), roots);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
     assert!(vm.release_root(imported_handle));
     assert!(
         vm.instantiate_wasm_module_with_imports(&importer, &[imported_handle; 3])
@@ -383,6 +383,6 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
     identity_mismatch_checks(&mut vm, &importer, imported_handle);
     assert!(vm.release_root(third.environment));
     vm.collect_now(importer.residual());
-    assert!(!vm.core.heap.is_live(owner_env));
-    assert!(!vm.core.heap.is_live(function));
+    assert!(!vm.heap.is_live(owner_env));
+    assert!(!vm.heap.is_live(function));
 }

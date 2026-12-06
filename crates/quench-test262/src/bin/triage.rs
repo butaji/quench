@@ -5,8 +5,8 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
     sync::{
-        Arc,
         atomic::{AtomicUsize, Ordering},
+        Arc,
     },
     thread,
 };
@@ -14,8 +14,8 @@ use std::{
 use serde_json::json;
 
 use quench_test262::{
-    HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, TestOutcome, discover_js_files,
-    required_timeout_ms, select_files,
+    discover_js_files, required_timeout_ms, select_files, HarnessCache, Test262Runner,
+    Test262RuntimeHost, TestMetadata, TestOutcome,
 };
 
 /// Per-thread outcomes for one contiguous chunk of files.

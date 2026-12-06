@@ -31,7 +31,7 @@ impl Vm {
     }
 
     pub(super) fn plain_error(&mut self, program: &ResidualProgram, message: &str) -> JsError {
-        let text = self.core.heap.alloc_string(message.into());
+        let text = self.heap.alloc_string(message.into());
         match self.construct_error_native(program, Native::Error, &[text]) {
             Ok(error) => JsError::thrown(error, message.into()),
             Err(error) => error,
@@ -66,7 +66,7 @@ impl Vm {
             }
         };
         drop(input);
-        Ok(self.core.heap.alloc_string(text))
+        Ok(self.heap.alloc_string(text))
     }
 
     /// `ReadString`: a string record.
@@ -77,11 +77,7 @@ impl Vm {
         hooks: &mut D,
     ) -> Read<JsString> {
         let value = self.wire_read(program, deserializer, hooks)?;
-        self.core
-            .heap
-            .string(value)
-            .cloned()
-            .ok_or(ReadFailure::Invalid)
+        self.heap.string(value).cloned().ok_or(ReadFailure::Invalid)
     }
 
     pub(super) fn wire_read_bigint(&mut self, deserializer: &mut ValueDeserializer) -> Read<Value> {
@@ -97,7 +93,7 @@ impl Vm {
         };
         let value = num_bigint::BigInt::from_biguint(sign, magnitude);
         drop(input);
-        Ok(self.core.heap.alloc(Cell::bigint(value)))
+        Ok(self.heap.alloc(Cell::bigint(value)))
     }
 
     pub(super) fn wire_read_host_object<D: ReadHooks + ?Sized>(
@@ -120,8 +116,8 @@ impl Vm {
     }
 
     pub(super) fn new_wire_array(&mut self) -> Value {
-        let prototype = self.array_prototype_for_realm(self.core.realm.globals);
-        self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
             Self::empty_object(prototype),
             Vec::new(),
         ))
@@ -159,14 +155,14 @@ impl Vm {
                 return Ok(count);
             }
             let key = self.wire_read(program, deserializer, hooks)?;
-            if key.as_number().is_none() && !self.core.heap.is_string(key) {
+            if key.as_number().is_none() && !self.heap.is_string(key) {
                 return Err(ReadFailure::Invalid);
             }
             let key = self.to_property_key(program, key)?;
-            let key = self.core.heap.root(key);
+            let key = self.heap.root(key);
             let value = self.wire_read(program, deserializer, hooks);
-            let key_value = self.core.heap.root_value(key).unwrap();
-            self.core.heap.release_root(key);
+            let key_value = self.heap.root_value(key).unwrap();
+            self.heap.release_root(key);
             let value = value?;
             self.wire_define_fresh_property(program, target, key_value, value)?;
             count += 1;
@@ -182,7 +178,7 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> Read<()> {
-        let object = self.core.heap.root_value(target).unwrap();
+        let object = self.heap.root_value(target).unwrap();
         if self.ordinary_own_property(program, object, key)?.is_some()
             || !self.define_own_property_record(
                 program,
@@ -206,7 +202,7 @@ impl Vm {
         let id = Self::wire_reserve_id(deserializer);
         let object = self
             .heap
-            .alloc_object(Self::empty_object(self.prototypes.object_proto));
+            .alloc_object(Self::empty_object(self.object_proto));
         let root = self.wire_add_object(deserializer, id, object);
         let count =
             self.wire_read_properties(program, deserializer, hooks, root, tag::END_JS_OBJECT)?;
@@ -214,7 +210,7 @@ impl Vm {
         if count != expected {
             return Err(ReadFailure::Invalid);
         }
-        Ok(self.core.heap.root_value(root).unwrap())
+        Ok(self.heap.root_value(root).unwrap())
     }
 
     /// `BEGIN_SPARSE_JS_ARRAY`: an array of the length it names, its properties, then the trailer.
@@ -237,7 +233,7 @@ impl Vm {
             tag::END_SPARSE_JS_ARRAY,
         )?;
         self.wire_read_array_trailer(deserializer, count, length)?;
-        Ok(self.core.heap.root_value(root).unwrap())
+        Ok(self.heap.root_value(root).unwrap())
     }
 
     /// `ReadJSArrayBufferView` over the buffer just read.
@@ -251,7 +247,7 @@ impl Vm {
             shared,
             resizable,
             ..
-        }) = self.core.heap.get(buffer)
+        }) = self.heap.get(buffer)
         else {
             return Err(ReadFailure::Invalid);
         };
@@ -307,7 +303,7 @@ impl Vm {
         let program = self.embedding_program()?;
         self.materialize_global_intrinsic(&program, "DataView")?;
         let prototype = self.intrinsic_builtin_prototype(Native::DataView);
-        Ok(self.core.heap.alloc(Cell::DataView {
+        Ok(self.heap.alloc(Cell::DataView {
             object: Box::new(crate::heap::BufferViewObject {
                 native: Default::default(),
                 object: Self::empty_object(prototype),
@@ -338,7 +334,7 @@ impl Vm {
             return Err(ReadFailure::Invalid);
         }
         let prototype = self.typed_array_proto(kind);
-        Ok(self.core.heap.alloc(Cell::TypedArray {
+        Ok(self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),
                 object: Self::empty_object(prototype),
@@ -351,8 +347,8 @@ impl Vm {
 
     /// The `message` property of a decoded error.
     fn set_decoded_error_message(&mut self, root: RootId, message: JsString) -> Read<()> {
-        let message = self.core.heap.alloc_string(message);
-        let error = self.core.heap.root_value(root).unwrap();
+        let message = self.heap.alloc_string(message);
+        let error = self.heap.root_value(root).unwrap();
         self.set_builtin_value_named(error, "message", message)?;
         Ok(())
     }
@@ -374,11 +370,11 @@ impl Vm {
         let mut stack = Value::UNDEFINED;
         if tag == error_tag::STACK {
             let text = self.wire_read_tagged_string(program, deserializer, hooks)?;
-            stack = self.core.heap.alloc_string(text);
+            stack = self.heap.alloc_string(text);
             tag = next_error_tag(deserializer)?;
         }
         let prototype = self.intrinsic_builtin_prototype(native);
-        let error = self.core.heap.alloc_object(Object::error(prototype));
+        let error = self.heap.alloc_object(Object::error(prototype));
         let root = self.wire_add_object(deserializer, id, error);
         self.install_error_stack(program, error, StackData::Formatted(stack))?;
         if let Some(message) = message {
@@ -390,7 +386,7 @@ impl Vm {
         if tag != error_tag::END {
             return Err(ReadFailure::Invalid);
         }
-        Ok(self.core.heap.root_value(root).unwrap())
+        Ok(self.heap.root_value(root).unwrap())
     }
 
     /// The `cause` of a decoded error: the value read next, then the tag after it.
@@ -402,7 +398,7 @@ impl Vm {
         root: RootId,
     ) -> Read<u8> {
         let cause = self.wire_read(program, deserializer, hooks)?;
-        let error = self.core.heap.root_value(root).unwrap();
+        let error = self.heap.root_value(root).unwrap();
         self.set_builtin_value_named(error, "cause", cause)?;
         next_error_tag(deserializer)
     }

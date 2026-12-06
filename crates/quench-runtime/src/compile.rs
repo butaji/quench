@@ -1587,7 +1587,8 @@ impl<'a> Compiler<'a> {
             return;
         };
         let (entry, call) = self
-            .replays.replay_calls
+            .replays
+            .replay_calls
             .remove(&id)
             .expect("an early-finished function has a replay call");
         let layout = self.early_capture_layout(id, &function, exit);
@@ -1732,7 +1733,8 @@ impl<'a> Compiler<'a> {
             self.source_type,
         );
         let mut allocator = self
-            .lazy.lazy_arenas
+            .lazy
+            .lazy_arenas
             .pop()
             .unwrap_or_else(|| lazy_bodies::arena(&text));
         let id = self.compile_parsed_again(&allocator, &text, offset, function, context);
@@ -1836,7 +1838,8 @@ impl<'a> Compiler<'a> {
     /// run when the stream's own run is that function's whole body (`stream_run`).
     fn stream_body(&mut self, start: u32, body: Span, strict: bool) {
         let one_run = self
-            .lazy.stream_run
+            .lazy
+            .stream_run
             .is_some_and(|run| run.start == start && run.from.is_none());
         if one_run && let Some(run) = self.lazy.stream_run {
             run.found.set(Some((
@@ -2540,7 +2543,8 @@ impl<'a> Compiler<'a> {
 
     fn constant(&mut self, value: Constant) -> u32 {
         if let Some(index) = self
-            .sites.constant_index
+            .sites
+            .constant_index
             .get(ConstantKey::from(&value), &self.constants)
         {
             // A replay finds every constant; one at its cursor was added here at load.
@@ -2580,7 +2584,8 @@ impl<'a> Compiler<'a> {
             let index = self.constants.len() as u32;
             // A replay's index already holds every constant, so it is only read.
             if self
-                .sites.constant_index
+                .sites
+                .constant_index
                 .get(ConstantKey::from(&value), &self.constants)
                 .is_none()
             {

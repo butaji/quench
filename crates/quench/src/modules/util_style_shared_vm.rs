@@ -1,6 +1,6 @@
 //! ANSI color facts and native util.styleText policy.
 use crate::modules::js::{get, is_nullish, set};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const DEFAULT_FOREGROUND: u16 = 39;

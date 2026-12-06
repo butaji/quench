@@ -8,7 +8,7 @@ impl Vm {
             return Value::UNDEFINED;
         };
         let name = kind.name();
-        self.core.heap.alloc_string(name.into())
+        self.heap.alloc_string(name.into())
     }
 
     pub(in crate::vm) fn typed_array_getter_native(
@@ -45,13 +45,13 @@ impl Vm {
             object,
             length,
             ..
-        }) = self.core.heap.get(this)
+        }) = self.heap.get(this)
         else {
             return None;
         };
         let (buffer, offset, length, kind) =
             (*buffer, object.offset, *length, object.native.kind());
-        let view_length = match self.core.heap.get(buffer) {
+        let view_length = match self.heap.get(buffer) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 detached: false,

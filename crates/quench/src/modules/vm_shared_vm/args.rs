@@ -1,7 +1,7 @@
 //! Argument and option validation for the `vm` functions: Node's `validateObject`,
 //! `validateInt32`, `validateBuffer`, `validateOneOf` and the reads of an `options` object.
 use super::*;
-use crate::modules::js::{Context, get};
+use crate::modules::js::{get, Context};
 use crate::modules::util_shared_vm::{
     argument_type_error, argument_type_error_with_expected, argument_value_error, validate_integer,
 };

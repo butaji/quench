@@ -58,7 +58,8 @@ impl Compiler<'_> {
         };
         let (text, offset) = self.method_text_alone(span);
         let mut allocator = self
-            .lazy.lazy_arenas
+            .lazy
+            .lazy_arenas
             .pop()
             .unwrap_or_else(|| super::arena(&text));
         let id = self.compile_reparsed_method(method, place, span, &text, offset, &allocator);

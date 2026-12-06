@@ -57,7 +57,7 @@ pub(super) fn return_from_in_lane<
     let then = resolution_then::<SETTLES>(vm, value)?;
     value = constructed_return::<CONSTRUCTS>(cx, vm, value);
     // The innermost read where it is: a header with its side record or a record (no spill: one-frame-one-call.md F4).
-    let top = vm.lanes.lane_stack.top_frame()?;
+    let top = vm.lane_stack.top_frame()?;
     if top.completion() != Some(returning_completion(CROSSES, CONSTRUCTS, SETTLES)) {
         return None;
     }
@@ -127,7 +127,7 @@ fn pop_returning_frame<const CROSSES: bool>(
     top: ActivationView,
 ) -> (Registers, Ip) {
     let vm = unsafe { vm(cx) };
-    let stack: &mut LaneStack = &mut vm.lanes.lane_stack;
+    let stack: &mut LaneStack = &mut vm.lane_stack;
     let call = top.call();
     let (caller_registers, caller_base) = (top.caller_registers(), top.caller_base());
     let window = top.window_word();
@@ -164,7 +164,7 @@ fn pop_returning_frame<const CROSSES: bool>(
 #[inline(always)]
 pub(super) fn return_chain_in_lane(cx: *mut LaneContext, value: Value) -> Option<(Registers, Ip)> {
     let vm = unsafe { vm(cx) };
-    let stack: &mut LaneStack = &mut vm.lanes.lane_stack;
+    let stack: &mut LaneStack = &mut vm.lane_stack;
     // The run walked where its frames are, headers with their side records, then records: no
     // spill and no record built (one-frame-one-call.md F4).
     let (outer, destination, above) = chain_outer_frame(stack)?;
@@ -222,13 +222,13 @@ pub(super) fn complete_activation_in_lane(
         return Some(resumed);
     }
     let vm = unsafe { vm(cx) };
-    let top = vm.lanes.lane_stack.top_frame()?;
+    let top = vm.lane_stack.top_frame()?;
     let completion = top.completion();
     let mut then = match innermost_then(cx, vm, ip, &top, completion, value) {
         Ok(then) => then,
         Err(resumed) => return Some(resumed),
     };
-    let mut frame = vm.lanes.lane_stack.pop_activation()?;
+    let mut frame = vm.lane_stack.pop_activation()?;
     loop {
         let (caller_memory, this) = restore_caller_in_lane(cx, &frame);
         value = match frame_result(cx, vm, &frame, this, caller_memory, value, then) {

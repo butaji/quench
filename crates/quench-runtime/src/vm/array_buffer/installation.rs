@@ -7,19 +7,16 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        let (array_buffer, prototype) = self.install_array_buffer_for_realm(
-            program,
-            self.core.realm.globals,
-            self.prototypes.object_proto,
-        )?;
-        self.prototypes.array_buffer_proto = prototype;
+        let (array_buffer, prototype) =
+            self.install_array_buffer_for_realm(program, self.realm.globals, self.object_proto)?;
+        self.array_buffer_proto = prototype;
         self.global(program, "ArrayBuffer", array_buffer)?;
         let (shared_array_buffer, prototype) = self.install_shared_array_buffer_for_realm(
             program,
-            self.core.realm.globals,
-            self.prototypes.object_proto,
+            self.realm.globals,
+            self.object_proto,
         )?;
-        self.prototypes.shared_array_buffer_proto = prototype;
+        self.shared_array_buffer_proto = prototype;
         self.global(program, "SharedArrayBuffer", shared_array_buffer)
     }
 
@@ -29,14 +26,10 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(Value, Value), JsError> {
-        let current_realm = global == self.core.realm.globals;
+        let current_realm = global == self.realm.globals;
         let array_buffer = self.realm_native_value(Native::ArrayBuffer, global, current_realm);
-        let prototype = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
-        self.core
-            .realm
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::ArrayBuffer), prototype);
@@ -62,19 +55,15 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(Value, Value), JsError> {
-        let current_realm = global == self.core.realm.globals;
+        let current_realm = global == self.realm.globals;
         let constructor = self.realm_native_value(Native::SharedArrayBuffer, global, current_realm);
         if current_realm {
             self.set_native_name(program, Native::SharedArrayBuffer, "SharedArrayBuffer")?;
         } else {
             self.set_builtin_function_name(constructor, "SharedArrayBuffer")?;
         }
-        let prototype = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
-        self.core
-            .realm
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::SharedArrayBuffer), prototype);
@@ -169,7 +158,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let function = self.native_value(native);
         let name_atom = self.intern_atom("name");
-        let name_value = self.core.heap.alloc_string(name.into());
+        let name_value = self.heap.alloc_string(name.into());
         self.set_named(program, function, "name", name_value)?;
         self.set_property_attributes(
             function,
@@ -209,19 +198,15 @@ impl Vm {
 
     pub(in crate::vm) fn install_array_buffer_species(&mut self) -> Result<(), JsError> {
         for (native, prototype, tag) in [
-            (
-                Native::ArrayBuffer,
-                self.prototypes.array_buffer_proto,
-                "ArrayBuffer",
-            ),
+            (Native::ArrayBuffer, self.array_buffer_proto, "ArrayBuffer"),
             (
                 Native::SharedArrayBuffer,
-                self.prototypes.shared_array_buffer_proto,
+                self.shared_array_buffer_proto,
                 "SharedArrayBuffer",
             ),
         ] {
             let native_function = self.native_value(native);
-            self.install_buffer_species(native_function, prototype, self.core.realm.globals, tag)?;
+            self.install_buffer_species(native_function, prototype, self.realm.globals, tag)?;
         }
         Ok(())
     }

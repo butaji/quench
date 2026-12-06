@@ -148,9 +148,7 @@ impl Vm {
         element: Value,
         index: usize,
     ) -> ArrayStepCall {
-        let roots = iteration
-            .values(element)
-            .map(|value| self.core.heap.root(value));
+        let roots = iteration.values(element).map(|value| self.heap.root(value));
         ArrayStepCall {
             iteration,
             element,
@@ -189,7 +187,7 @@ impl Vm {
 
     fn release_array_step(&mut self, roots: [crate::heap::RootId; ARRAY_STEP_VALUES]) {
         for root in roots {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
     }
 }

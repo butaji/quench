@@ -43,7 +43,7 @@ mod tests {
         program.functions[0].register_roots = quench_runtime::bytecode::RegisterRoots::new(false);
         let mut vm = quench_runtime::test_support::vm(TestHost::default());
         quench_runtime::test_support::execute(&mut vm, &program).unwrap();
-        let held = vm.allocate_object(Vm::empty_object(vm.prototypes.object_proto));
+        let held = vm.allocate_object(Vm::empty_object(vm.object_proto));
         let registers = [held, Value::integer(7)];
         let wasm = Activation::of_parts(
             0,
@@ -58,23 +58,22 @@ mod tests {
                 pc: 0,
             },
         );
-        let window = vm.lanes.lane_stack.values.top();
+        let window = vm.lane_stack.values.top();
         // SAFETY: the fresh stack's capacity holds the window, the next one's context words and
         // the activation, and the window's values are initialized.
         unsafe {
             window.copy_from_nonoverlapping(registers.as_ptr(), registers.len());
-            vm.lanes
-                .lane_stack
+            vm.lane_stack
                 .values
                 .set_top(window.add(registers.len() + lane_values::CONTEXT));
-            vm.lanes.lane_stack.push_activation(wasm, window);
+            vm.lane_stack.push_activation(wasm, window);
         }
         vm.nested_lane_run([Value::UNDEFINED; 2], |vm| vm.collect_now(&program));
         assert!(
-            vm.core.heap.is_live(held),
+            vm.heap.is_live(held),
             "the parked activation's reference survived the nested collection"
         );
-        vm.lanes.lane_stack.pop_activation();
-        vm.lanes.lane_stack.values.clear();
+        vm.lane_stack.pop_activation();
+        vm.lane_stack.values.clear();
     }
 }

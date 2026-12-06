@@ -1,8 +1,8 @@
 //! UTF-8 decoding of input chunks and the code unit and column helpers.
 
-use super::{SUPPLEMENTARY_PLANE, units_of};
-use crate::modules::js::{Context, Outcome, is_string};
-use crate::modules::string_decoder_codec::{DecoderState, ENCODINGS, Layout};
+use super::{units_of, SUPPLEMENTARY_PLANE};
+use crate::modules::js::{is_string, Context, Outcome};
+use crate::modules::string_decoder_codec::{DecoderState, Layout, ENCODINGS};
 use quench_runtime::{RootId, RootedError};
 
 /// A UTF-8 `StringDecoder` state, as the bytes the shared codec keeps.

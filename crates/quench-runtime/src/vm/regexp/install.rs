@@ -4,11 +4,10 @@ use super::*;
 
 impl Vm {
     pub(in crate::vm) fn regexp_intrinsic_constructor(&self) -> Value {
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.core.realm.globals)
+            .get(&self.realm.globals)
             .expect("RegExp intrinsics are installed for the active realm")
             .constructor
     }
@@ -19,13 +18,11 @@ impl Vm {
         constructor: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .regexp_intrinsics
             .insert(realm, RegExpIntrinsics::new(constructor, prototype));
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((realm, Native::RegExp), prototype);
@@ -82,24 +79,12 @@ impl Vm {
             self.intern_atom(name);
         }
         let constructor = self.native_value(Native::RegExp);
-        self.prototypes.regexp_proto = self.object();
-        self.install_regexp_intrinsics(
-            self.core.realm.globals,
-            constructor,
-            self.prototypes.regexp_proto,
-        )?;
+        self.regexp_proto = self.object();
+        self.install_regexp_intrinsics(self.realm.globals, constructor, self.regexp_proto)?;
         self.set_builtin_named(program, constructor, "escape", Native::RegExpEscape)?;
-        self.install_regexp_symbol_properties(
-            constructor,
-            self.prototypes.regexp_proto,
-            self.core.realm.globals,
-        )?;
-        self.install_regexp_accessors(
-            program,
-            self.prototypes.regexp_proto,
-            self.core.realm.globals,
-        )?;
-        self.install_regexp_legacy_accessors(program, constructor, self.core.realm.globals)?;
+        self.install_regexp_symbol_properties(constructor, self.regexp_proto, self.realm.globals)?;
+        self.install_regexp_accessors(program, self.regexp_proto, self.realm.globals)?;
+        self.install_regexp_legacy_accessors(program, constructor, self.realm.globals)?;
         self.global(program, "RegExp", constructor)
     }
 
@@ -162,7 +147,7 @@ impl Vm {
         realm: Value,
     ) -> Result<(), JsError> {
         for (symbol, native, name) in regexp_symbol_methods() {
-            if let Some(symbol) = self.atom_state.well_known_symbols.get(symbol) {
+            if let Some(symbol) = self.well_known_symbols.get(symbol) {
                 self.install_symbol_method(prototype, symbol, native, name, realm)?;
             }
         }

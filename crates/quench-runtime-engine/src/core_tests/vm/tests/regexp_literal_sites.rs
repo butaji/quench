@@ -30,8 +30,7 @@ fn regexp_literal_sites_share_matchers_but_create_fresh_objects() {
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     assert_eq!(
-        vm.program_state
-            .programs
+        vm.programs
             .regexp_literal_record_count(super::super::program_store::ProgramId::MAIN),
         1
     );

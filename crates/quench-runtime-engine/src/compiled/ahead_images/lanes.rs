@@ -55,11 +55,7 @@ impl Vm {
             }
             return None;
         }
-        let Some(images) = self
-            .program_state
-            .programs
-            .ahead_images(self.program_state.active_program, program)
-        else {
+        let Some(images) = self.programs.ahead_images(self.active_program, program) else {
             if traced {
                 eprintln!(
                     "aot-lanes: install function {function}: refused, no image for the program"
@@ -211,7 +207,7 @@ impl Vm {
             closed: lane_is_closed(program, &unit, function, &images.image),
             function,
             invalidation: linked.invalidation.clone(),
-            tiers: self.program_state.programs.tiers(),
+            tiers: self.programs.tiers(),
             fault_poll: lane.fault_poll,
             exits: lane_exit_table(lane),
             summary: None,
@@ -272,11 +268,7 @@ impl Vm {
         (function, pc): (u32, u32),
         (argc, target): (u16, crate::dispatch_fast::ScriptCallTarget),
     ) -> &'static str {
-        let Some(images) = self
-            .program_state
-            .programs
-            .ahead_images(self.program_state.active_program, program)
-        else {
+        let Some(images) = self.programs.ahead_images(self.active_program, program) else {
             return "no-image";
         };
         let Some(live) = images.linked.as_ref() else {
@@ -312,11 +304,7 @@ impl Vm {
         (function, pc): (u32, u32),
         (argc, target): (u16, crate::dispatch_fast::ScriptCallTarget),
     ) -> Result<DirectCallee, &'static str> {
-        let Some(views) = self
-            .program_state
-            .programs
-            .views_in_lane(self.program_state.active_program)
-        else {
+        let Some(views) = self.programs.views_in_lane(self.active_program) else {
             return Err("no-views");
         };
         let Some(view) = views
@@ -343,10 +331,10 @@ impl Vm {
         // system-linked image's do (`load_linked_image`).
         // Their activations' `this` is no binding the lane checked, so the lane trusts none (`note_lane_this`).
         if images.linked.is_some() {
-            self.program_state.programs.enable_ahead_lane_bodies();
+            self.programs.enable_ahead_lane_bodies();
             crate::dispatch_fast::retire_this_trust(self);
         }
-        self.program_state.programs.add_ahead_images(images);
+        self.programs.add_ahead_images(images);
     }
 
     /// Keeps the image the system linker placed at `table` for the program it was compiled from
@@ -357,18 +345,17 @@ impl Vm {
         program: &ResidualProgram,
         table: &live::LinkedTable,
     ) -> Result<(), String> {
-        if self.program_state.programs.has_linked_image(table) {
+        if self.programs.has_linked_image(table) {
             return Ok(());
         }
         for index in 0..program.function_count() {
             program.lowered_function(index);
         }
-        self.program_state
-            .programs
+        self.programs
             .add_ahead_images(AheadImages::of_linked(table)?);
         // The image's bodies are compiled already, so the gate that keeps runtime lane-body
         // compiles off on AArch64 (`enable_js_lane_methods`) does not apply to them.
-        self.program_state.programs.enable_ahead_lane_bodies();
+        self.programs.enable_ahead_lane_bodies();
         crate::dispatch_fast::retire_this_trust(self);
         Ok(())
     }

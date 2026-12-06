@@ -20,9 +20,9 @@ impl Vm {
         args: &[Value],
         mode: AggregateMode,
     ) -> Result<Value, JsError> {
-        let constructor_root = self.core.heap.root(constructor);
+        let constructor_root = self.heap.root(constructor);
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let source_root = self.core.heap.root(source);
+        let source_root = self.heap.root(source);
         let mut capability = None;
         let mut promise_resolve_root = None;
         let outcome = (|| {
@@ -30,9 +30,9 @@ impl Vm {
             let capability = capability.as_ref().unwrap();
             let Some(resolve) = self.aggregate_resolve_method(p, constructor_root, capability)?
             else {
-                return Ok(self.core.heap.root_value(capability.output).unwrap());
+                return Ok(self.heap.root_value(capability.output).unwrap());
             };
-            promise_resolve_root = Some(self.core.heap.root(resolve));
+            promise_resolve_root = Some(self.heap.root(resolve));
             self.perform_promise_aggregate(
                 p,
                 constructor_root,
@@ -58,12 +58,12 @@ impl Vm {
         p: &ResidualProgram,
         constructor_root: RootId,
     ) -> Result<AggregateCapabilityRoots, JsError> {
-        let constructor = self.core.heap.root_value(constructor_root).unwrap();
+        let constructor = self.heap.root_value(constructor_root).unwrap();
         let (output, resolve, reject) = self.new_promise_capability(p, constructor)?;
         Ok(AggregateCapabilityRoots {
-            output: self.core.heap.root(output),
-            resolve: self.core.heap.root(resolve),
-            reject: self.core.heap.root(reject),
+            output: self.heap.root(output),
+            resolve: self.heap.root(resolve),
+            reject: self.heap.root(reject),
         })
     }
 
@@ -76,7 +76,7 @@ impl Vm {
         capability: &AggregateCapabilityRoots,
     ) -> Result<Option<Value>, JsError> {
         let resolve_atom = self.intern_atom("resolve");
-        let constructor = self.core.heap.root_value(constructor_root).unwrap();
+        let constructor = self.heap.root_value(constructor_root).unwrap();
         match self.get_property(p, constructor, resolve_atom) {
             Ok(resolve) if self.is_function(resolve) => Ok(Some(resolve)),
             completion => {
@@ -84,7 +84,7 @@ impl Vm {
                     Err(error) => error,
                     Ok(_) => self.type_error(p, "Promise resolve method is not callable".into()),
                 };
-                let reject = self.core.heap.root_value(capability.reject).unwrap();
+                let reject = self.heap.root_value(capability.reject).unwrap();
                 self.reject_aggregate_completion(p, reject, error)?;
                 Ok(None)
             }
@@ -99,15 +99,15 @@ impl Vm {
         capability: Option<AggregateCapabilityRoots>,
         promise_resolve_root: Option<RootId>,
     ) {
-        self.core.heap.release_root(constructor_root);
-        self.core.heap.release_root(source_root);
+        self.heap.release_root(constructor_root);
+        self.heap.release_root(source_root);
         if let Some(capability) = capability {
             for root in [capability.output, capability.resolve, capability.reject] {
-                self.core.heap.release_root(root);
+                self.heap.release_root(root);
             }
         }
         if let Some(root) = promise_resolve_root {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
     }
 
@@ -145,7 +145,7 @@ impl Vm {
                 }
             }
             self.settle_aggregate_element(p, capability, mode)?;
-            Ok(self.core.heap.root_value(capability.output).unwrap())
+            Ok(self.heap.root_value(capability.output).unwrap())
         })();
         self.release_aggregate_input(input);
         outcome
@@ -157,13 +157,13 @@ impl Vm {
         capability: &AggregateCapabilityRoots,
         mode: AggregateMode,
     ) {
-        self.core.realm.promise.aggregates.insert(
-            self.core.heap.root_value(capability.output).unwrap(),
+        self.realm.promise.aggregates.insert(
+            self.heap.root_value(capability.output).unwrap(),
             AggregateRecord {
                 mode,
-                output: self.core.heap.root_value(capability.output).unwrap(),
-                resolve: self.core.heap.root_value(capability.resolve).unwrap(),
-                reject: self.core.heap.root_value(capability.reject).unwrap(),
+                output: self.heap.root_value(capability.output).unwrap(),
+                resolve: self.heap.root_value(capability.resolve).unwrap(),
+                reject: self.heap.root_value(capability.reject).unwrap(),
                 remaining: AGGREGATE_ITERATION_SENTINEL,
                 values: vec![],
                 called: vec![],
@@ -185,13 +185,13 @@ impl Vm {
     ) -> Result<(), JsError> {
         let index = self.push_aggregate_slot(capability, key);
         let (resolve, constructor) = (
-            self.core.heap.root_value(promise_resolve_root).unwrap(),
-            self.core.heap.root_value(constructor_root).unwrap(),
+            self.heap.root_value(promise_resolve_root).unwrap(),
+            self.heap.root_value(constructor_root).unwrap(),
         );
         let resolved = self.aggregate_element_resolve(p, resolve, constructor, value)?;
         self.enqueue_aggregate_input(
             p,
-            self.core.heap.root_value(capability.output).unwrap(),
+            self.heap.root_value(capability.output).unwrap(),
             index,
             resolved,
         )
@@ -208,7 +208,7 @@ impl Vm {
             .realm
             .promise
             .aggregates
-            .get_mut(&self.core.heap.root_value(capability.output).unwrap())
+            .get_mut(&self.heap.root_value(capability.output).unwrap())
             .unwrap();
         let index = record.values.len();
         if let Some(key) = key {
@@ -233,7 +233,7 @@ impl Vm {
             .realm
             .promise
             .aggregates
-            .get_mut(&self.core.heap.root_value(capability.output).unwrap())
+            .get_mut(&self.heap.root_value(capability.output).unwrap())
             .unwrap();
         let Some((values, keys)) = count_element_settled(record) else {
             return Ok(());
@@ -244,7 +244,7 @@ impl Vm {
             let error = self.aggregate_error(p, values)?;
             self.call_value(
                 p,
-                self.core.heap.root_value(capability.reject).unwrap(),
+                self.heap.root_value(capability.reject).unwrap(),
                 Value::UNDEFINED,
                 &[error],
             )?;
@@ -266,13 +266,13 @@ impl Vm {
         let values = self.aggregate_result(keys, values)?;
         if let Err(error) = self.call_value(
             p,
-            self.core.heap.root_value(capability.resolve).unwrap(),
+            self.heap.root_value(capability.resolve).unwrap(),
             Value::UNDEFINED,
             &[values],
         ) {
             self.reject_aggregate_completion(
                 p,
-                self.core.heap.root_value(capability.reject).unwrap(),
+                self.heap.root_value(capability.reject).unwrap(),
                 error,
             )?;
         }
@@ -288,10 +288,10 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.reject_aggregate_completion(
             p,
-            self.core.heap.root_value(capability.reject).unwrap(),
+            self.heap.root_value(capability.reject).unwrap(),
             error,
         )?;
-        Ok(self.core.heap.root_value(capability.output).unwrap())
+        Ok(self.heap.root_value(capability.output).unwrap())
     }
 
     /// Rejects the output of `capability` with `error`, closing the iteration of `input`
@@ -304,19 +304,19 @@ impl Vm {
         error: JsError,
     ) -> Result<Value, JsError> {
         self.reject_aggregate_input_completion(p, input, capability.reject, error)?;
-        Ok(self.core.heap.root_value(capability.output).unwrap())
+        Ok(self.heap.root_value(capability.output).unwrap())
     }
 
     /// Releases the roots that hold the iteration of `input`.
     fn release_aggregate_input(&mut self, input: AggregateInput) {
         match input {
             AggregateInput::Iterable { iterator, next } => {
-                self.core.heap.release_root(iterator);
-                self.core.heap.release_root(next);
+                self.heap.release_root(iterator);
+                self.heap.release_root(next);
             }
             AggregateInput::Keyed { keys, .. } => {
                 for key in keys {
-                    self.core.heap.release_root(key);
+                    self.heap.release_root(key);
                 }
             }
         }

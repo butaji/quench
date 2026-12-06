@@ -37,14 +37,10 @@ impl Vm {
         let Some(constructor) = constructor else {
             return false;
         };
-        let Some(tag) = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-        else {
+        let Some(tag) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) else {
             return false;
         };
-        [self.prototypes.object_proto, self.prototypes.array_proto]
+        [self.object_proto, self.array_proto]
             .into_iter()
             .all(|prototype| {
                 self.own_data_property(prototype, PropertyKey::string(constructor))
@@ -55,7 +51,7 @@ impl Vm {
     /// Whether `object` owns `key` as a data property its shape records. `%Array.prototype%`
     /// is an array, whose non-index string keys are ordinary.
     fn own_data_property(&self, object: Value, key: PropertyKey) -> bool {
-        let Some(data) = self.core.heap.object(object) else {
+        let Some(data) = self.heap.object(object) else {
             return false;
         };
         let shape = data.shape();
@@ -64,8 +60,7 @@ impl Vm {
                 && self
                     .slot_attributes(data, slot)
                     .is_none_or(|attributes| attributes.accessor))
-                && !(data.has_side_descriptors()
-                    && self.object_tables.descriptors.contains_key(&(object, key)))
+                && !(data.has_side_descriptors() && self.descriptors.contains_key(&(object, key)))
         })
     }
 
@@ -83,7 +78,7 @@ impl Vm {
             return false;
         }
         ancestors.push(left);
-        let equal = if self.core.heap.array(left).is_some() {
+        let equal = if self.heap.array(left).is_some() {
             self.plain_equal_arrays(left, right, constructor, ancestors)
         } else {
             self.plain_equal_objects(left, right, constructor, ancestors)
@@ -93,8 +88,8 @@ impl Vm {
     }
 
     fn plain_array_elements(&self, value: Value) -> Option<std::borrow::Cow<'_, [Value]>> {
-        let array = self.core.heap.array(value)?;
-        if array.proto() != self.prototypes.array_proto
+        let array = self.heap.array(value)?;
+        if array.proto() != self.array_proto
             || array.has_side_descriptors()
             || self.shape_entry_count(array.shape()) != 0
         {
@@ -128,9 +123,9 @@ impl Vm {
         value: Value,
         constructor: Option<Atom>,
     ) -> Option<&crate::heap::Object> {
-        let data = self.core.heap.object_record(value)?;
+        let data = self.heap.object_record(value)?;
         let shape = data.shape();
-        let plain = data.proto() == self.prototypes.object_proto
+        let plain = data.proto() == self.object_proto
             && !data.is_raw_json()
             && !data.is_module_namespace()
             && data.deferred_module().is_none()
@@ -181,7 +176,7 @@ impl Vm {
                     self.slot_attributes(right_data, slot).is_some_and(|attributes| attributes.enumerable)
                 })
             };
-            let values = (self.core.heap.property_get(left_data, slot as usize), right_slot.and_then(|slot| self.core.heap.property_get(right_data, slot)));
+            let values = (self.heap.property_get(left_data, slot as usize), right_slot.and_then(|slot| self.heap.property_get(right_data, slot)));
             matches!(values, (Some(a), Some(b)) if self.plain_equal_values(a, b, constructor, ancestors))
         })
     }

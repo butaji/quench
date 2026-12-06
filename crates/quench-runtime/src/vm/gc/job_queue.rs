@@ -13,7 +13,7 @@ impl Vm {
             self.poll_shared_async_waiters(program)?;
             self.advance_static_module_jobs(program)?;
             self.advance_dynamic_import_jobs(program, true)?;
-            if self.core.realm.jobs.is_empty() {
+            if self.realm.jobs.is_empty() {
                 break;
             }
         }
@@ -26,19 +26,19 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<Value, JsError> {
-        let previous = std::mem::replace(&mut self.job_queue.native_microtask_running, true);
+        let previous = std::mem::replace(&mut self.native_microtask_running, true);
         let result = (|| {
             self.check_execution_interrupt()?;
             self.run_job_queue(program, true, |_| true)?;
             Ok(Value::UNDEFINED)
         })();
-        self.job_queue.native_microtask_running = previous;
+        self.native_microtask_running = previous;
         result
     }
 
     /// The VM-wide admission fact shared with native embedder task checkpoints.
     pub(crate) fn native_microtask_checkpoint_is_active(&self) -> bool {
-        self.job_queue.native_microtask_running
+        self.native_microtask_running
     }
 
     /// A native microtask-only checkpoint, with no native agent-task polling.
@@ -46,7 +46,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<Value, JsError> {
-        if self.job_queue.native_microtask_running {
+        if self.native_microtask_running {
             return Ok(Value::UNDEFINED);
         }
         self.drain_pending_microtasks(program)
@@ -81,12 +81,12 @@ impl Vm {
         chains: bool,
         more: impl FnMut(&Self) -> bool,
     ) -> Result<(), JsError> {
-        let home = self.core.realm.globals;
-        let home_program = self.program_state.active_program;
-        self.job_queue.job_queue_programs.push(home_program);
-        let outer_chains = std::mem::replace(&mut self.job_queue.queue_chains, chains);
+        let home = self.realm.globals;
+        let home_program = self.active_program;
+        self.job_queue_programs.push(home_program);
+        let outer_chains = std::mem::replace(&mut self.queue_chains, chains);
         // An enclosing queue's entry stays in place below this queue's own.
-        let outer = std::mem::replace(&mut self.job_queue.unobserved_jobs_entered, false);
+        let outer = std::mem::replace(&mut self.unobserved_jobs_entered, false);
         let result = self.run_queued_jobs(program, home, home_program, more);
         self.leave_job_queue_realm(home, home_program, outer);
         self.end_job_queue(outer_chains);
@@ -102,7 +102,7 @@ impl Vm {
         mut more: impl FnMut(&Self) -> bool,
     ) -> Result<(), JsError> {
         while more(self)
-            && let Some(job) = self.core.realm.jobs.pop_front()
+            && let Some(job) = self.realm.jobs.pop_front()
         {
             self.check_execution_interrupt()?;
             if matches!(job, PendingJob::Call { .. }) {
@@ -127,22 +127,22 @@ impl Vm {
     /// Leaves the realm and program a queue ran in for its home ones, and its unobserved-job entry.
     fn leave_job_queue_realm(&mut self, home: Value, home_program: ProgramId, outer: bool) {
         self.leave_unobserved_jobs();
-        self.job_queue.unobserved_jobs_entered = outer;
+        self.unobserved_jobs_entered = outer;
         self.switch_realm_global(home);
         self.restore_active_program(home_program);
     }
 
     /// Pops the program a queue pushed and restores its chaining.
     fn end_job_queue(&mut self, outer_chains: bool) {
-        self.job_queue.job_queue_programs.pop();
-        self.job_queue.queue_chains = outer_chains;
+        self.job_queue_programs.pop();
+        self.queue_chains = outer_chains;
     }
 
     /// Makes the innermost running job queue's own program active again, where an await's job
     /// left its function's (`Vm::run_job_queue`): a host's job hooks run in it, as they would
     /// had the job restored it.
     pub(in crate::vm) fn restore_queue_program(&mut self) {
-        if let Some(&home) = self.job_queue.job_queue_programs.last() {
+        if let Some(&home) = self.job_queue_programs.last() {
             self.restore_active_program(home);
         }
     }
@@ -150,9 +150,9 @@ impl Vm {
     /// Leaves the context unobserved Promise jobs of the running queue share, if entered: a
     /// host job and module advancement run in the queue's own.
     pub(super) fn leave_unobserved_jobs(&mut self) {
-        if std::mem::take(&mut self.job_queue.unobserved_jobs_entered) {
-            for root in self.core.host.leave_unobserved_job() {
-                self.core.heap.release_root(root);
+        if std::mem::take(&mut self.unobserved_jobs_entered) {
+            for root in self.host.leave_unobserved_job() {
+                self.heap.release_root(root);
             }
         }
     }
@@ -166,15 +166,15 @@ impl Vm {
         job: PendingJob,
         home: Value,
     ) -> Result<(), JsError> {
-        let start = self.call_stack.active_call_roots.len();
-        job.push_roots(&mut self.call_stack.active_call_roots);
+        let start = self.active_call_roots.len();
+        job.push_roots(&mut self.active_call_roots);
         // A job boundary is a safepoint, as a back edge is: a job may run no loop, so a due
         // collection would otherwise wait while job after job allocates, and the lane, which
         // admits no frameless call while one is due, would push a frame for every call. The
         // job's own values are call roots, and a collection inside its callback, which any
         // back edge makes, is no less possible.
         self.maybe_collect(program);
-        let previous = std::mem::replace(&mut self.job_queue.native_microtask_running, true);
+        let previous = std::mem::replace(&mut self.native_microtask_running, true);
         let result = match job {
             PendingJob::Call {
                 callback,
@@ -187,8 +187,8 @@ impl Vm {
             PendingJob::Reaction(reaction) => self.run_promise_reaction(program, reaction),
             PendingJob::Thenable(thenable) => self.run_thenable_job(program, thenable),
         };
-        self.job_queue.native_microtask_running = previous;
-        self.call_stack.active_call_roots.truncate(start);
+        self.native_microtask_running = previous;
+        self.active_call_roots.truncate(start);
         result
     }
 
@@ -209,13 +209,13 @@ impl Vm {
             if self
                 .promise_record(promise)
                 .is_none_or(|record| record.state() != PromiseState::Pending)
-                || !self.core.realm.jobs.is_empty()
+                || !self.realm.jobs.is_empty()
             {
                 return Ok(());
             }
             self.advance_static_module_jobs(program)?;
             self.advance_dynamic_import_jobs(program, true)?;
-            if self.core.realm.jobs.is_empty() {
+            if self.realm.jobs.is_empty() {
                 return Ok(());
             }
         }

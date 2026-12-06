@@ -192,7 +192,11 @@ impl Beyond {
                     .iter()
                     .take_while(|(min, _)| *min < ASCII_UNITS)
                     .fold(0u128, |bits, &(min, max)| bits | range_ascii_mask(min, max));
-                if *negative { !members } else { members }
+                if *negative {
+                    !members
+                } else {
+                    members
+                }
             }
             Self::Literal { value, unicode } => folded_ascii_mask(*value, *unicode),
             Self::Class {

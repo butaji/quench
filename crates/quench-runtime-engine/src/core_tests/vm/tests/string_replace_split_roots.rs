@@ -13,15 +13,15 @@ fn factory_results(vm: &mut Vm, program: &ResidualProgram, names: &[&str]) -> Ve
     let mut owners = Vec::new();
     for &name in names {
         let atom = vm.intern_atom(name);
-        let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
+        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
         let value = vm
             .call_value(program, factory, Value::UNDEFINED, &[])
             .unwrap();
         values.push(value);
-        owners.push(vm.core.heap.root(value));
+        owners.push(vm.heap.root(value));
     }
     for owner in owners {
-        vm.core.heap.release_root(owner);
+        vm.heap.release_root(owner);
     }
     values
 }
@@ -30,7 +30,7 @@ fn factory_results(vm: &mut Vm, program: &ResidualProgram, names: &[&str]) -> Ve
 fn weak_handles_of(vm: &Vm, values: &[Value]) -> Vec<WeakHandle> {
     values
         .iter()
-        .map(|v| vm.core.heap.weak_handle(*v).unwrap())
+        .map(|v| vm.heap.weak_handle(*v).unwrap())
         .collect()
 }
 
@@ -42,10 +42,10 @@ fn assert_call_kept_roots(
     roots: usize,
     calls: usize,
 ) {
-    assert_eq!(vm.core.heap.root_count_for_test(), roots);
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
     for (handle, value) in handles.iter().zip(values) {
-        assert_eq!(vm.core.heap.weak_value(*handle), Some(*value));
+        assert_eq!(vm.heap.weak_value(*handle), Some(*value));
     }
 }
 
@@ -56,10 +56,10 @@ fn check_after_collection(
     value: Value,
     check: impl FnOnce(&mut Vm),
 ) {
-    let owner = vm.core.heap.root(value);
+    let owner = vm.heap.root(value);
     vm.collect_now(program);
     check(vm);
-    vm.core.heap.release_root(owner);
+    vm.heap.release_root(owner);
 }
 
 /// The `kind` of the value `error` threw: the name of the phase that threw it.
@@ -75,7 +75,7 @@ fn thrown_kind(vm: &mut Vm, program: &ResidualProgram, error: &JsError) -> Strin
 fn assert_handles_collected(vm: &mut Vm, program: &ResidualProgram, handles: Vec<WeakHandle>) {
     vm.collect_now(program);
     for handle in handles {
-        assert!(vm.core.heap.weak_value(handle).is_none());
+        assert!(vm.heap.weak_value(handle).is_none());
     }
 }
 
@@ -126,8 +126,8 @@ fn replace_protocol_case(compile: Compile, all: bool, phase: &str, abrupt: bool)
     vm.execute(&program).unwrap();
     let values = factory_results(&mut vm, &program, &["receiver", "search", "replacement"]);
     let handles = weak_handles_of(&vm, &values);
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let outcome = vm.string_replace_native(&program, values[0], &values[1..], all);
     assert_eq!(outcome.is_ok(), !abrupt, "{all}/{phase}/{abrupt}");
     assert_call_kept_roots(&vm, &handles, &values, roots, calls);
@@ -183,8 +183,8 @@ fn replace_fallback_case(compile: Compile, all: bool, kind: &str, phase: &str, a
     vm.execute(&program).unwrap();
     let values = factory_results(&mut vm, &program, &["receiver", "search", "replacement"]);
     let handles = weak_handles_of(&vm, &values);
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let outcome = vm.string_replace_native(&program, values[0], &values[1..], all);
     assert_eq!(outcome.is_ok(), !abrupt, "{all}/{kind}/{phase}/{abrupt}");
     assert_call_kept_roots(&vm, &handles, &values, roots, calls);
@@ -232,8 +232,8 @@ fn split_case(compile: Compile, custom: bool, phase: &str, abrupt: bool) {
     vm.execute(&program).unwrap();
     let values = factory_results(&mut vm, &program, &["receiver", "separator", "limit"]);
     let handles = weak_handles_of(&vm, &values);
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let outcome = vm.string_split_native(&program, values[0], &values[1..]);
     assert_eq!(outcome.is_ok(), !abrupt, "{custom}/{phase}/{abrupt}");
     assert_call_kept_roots(&vm, &handles, &values, roots, calls);

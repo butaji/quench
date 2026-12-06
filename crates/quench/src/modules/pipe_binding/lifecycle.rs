@@ -1,10 +1,10 @@
 //! Pipe teardown: `close` marks the endpoint closing and schedules `onclose`, the table
 //! entry is detached once the close has run, and closed identities are answered here.
 use super::writes::queue_write_context;
-use super::{WriteRequest, id};
+use super::{id, WriteRequest};
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::ipc_pipe::Pipe;
-use crate::modules::js::{Context, node_state};
+use crate::modules::js::{node_state, Context};
 use quench_runtime::{RootId, RootedError, Runtime};
 use std::{cell::RefCell, os::unix::net::UnixListener, path::PathBuf, rc::Rc};
 

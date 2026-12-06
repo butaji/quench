@@ -186,7 +186,7 @@ fn pushed_frame_in_lane(
             enter_pushed_frame_in_lane(call.cx, vm, frame)
         }
         Some(Err(error)) => {
-            vm.lanes.lane_completion.raise(error);
+            vm.lane_completion.raise(error);
             Resumed::Exit(exit(call.ip))
         }
         _ => Resumed::Exit(exit(call.ip)),
@@ -196,12 +196,12 @@ fn pushed_frame_in_lane(
 /// Enters the frame a push made above `caller`: the pushed frame's guard narrows the activations
 /// the thread admits, and the tier observes the frame's entry as the general loop's would.
 fn enter_pushed_frame_in_lane(cx: *mut LaneContext, vm: &mut Vm, caller: usize) -> Resumed {
-    vm.lanes.lane_stack.refresh_activation_limit();
+    vm.lane_stack.refresh_activation_limit();
     // A native result continues at the `Return` that completes the frame.
     let callee_frame = caller + 1;
     // SAFETY: the context's program, now the callee's, outlives the lane run.
     if let Some(return_pc) = vm.js_tier_frame_entry(unsafe { &*(*cx).code }, callee_frame) {
-        vm.call_stack.frames[callee_frame].pc = return_pc;
+        vm.frames[callee_frame].pc = return_pc;
     }
     enter_script_frame_in_lane(cx, callee_frame)
 }
@@ -217,10 +217,7 @@ fn enter_callee_program_in_lane(
     let executing = unsafe { &mut *(*cx).executing };
     let saved = quench_runtime::vm::dispatch_frame::SavedProgram {
         id: executing.id,
-        retained: std::mem::replace(
-            &mut executing.retained,
-            vm.program_state.programs.get(program),
-        ),
+        retained: std::mem::replace(&mut executing.retained, vm.programs.get(program)),
     };
     executing.id = program;
     enter_program_in_lane(cx, program);

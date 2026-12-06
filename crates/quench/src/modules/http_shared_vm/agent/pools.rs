@@ -3,9 +3,9 @@
 
 use super::sockets::set_request_socket;
 use super::{Member, SCHEDULINGS};
-use crate::modules::http_shared_vm::{Class, Slot, arguments, class, function, get_slot, put_slot};
+use crate::modules::http_shared_vm::{arguments, class, function, get_slot, put_slot, Class, Slot};
 use crate::modules::js::{
-    Context, Outcome, call_method, get, is_nullish, is_string, is_undefined, put,
+    call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{number, truthy_member};
 use quench_runtime::{RootId, RootedError};

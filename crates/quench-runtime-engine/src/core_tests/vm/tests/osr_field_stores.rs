@@ -58,7 +58,7 @@ fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
     let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
     compiled.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.program_state.programs.enable_js_jit_diagnostics();
+    compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
 
     assert_eq!(
@@ -167,7 +167,7 @@ fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
     let views = vm
@@ -228,7 +228,7 @@ fn shared_osr_stores_fields_of_receivers_the_loop_redefines() {
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.program_state.programs.enable_js_jit_diagnostics();
+        compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
         assert_eq!(*output.borrow(), expected, "{policy:?}");
         if !crate::compiled::loop_tier_compiles(policy) {

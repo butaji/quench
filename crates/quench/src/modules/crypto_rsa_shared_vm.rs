@@ -5,7 +5,7 @@ use super::{
     crypto_digest::Digest,
 };
 use crate::modules::js::Context;
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 fn digest(c: &mut Context<'_>, arg: RootId) -> Result<Option<Digest>, RootedError> {
     let name = c.string_text(arg)?;

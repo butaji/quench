@@ -82,7 +82,7 @@ impl Vm {
     fn wasm_fill_registers(&mut self, f: usize, i: WideInstruction) -> Result<(), JsError> {
         let value = self
             .programs
-            .constant(self.call_stack.frames[f].program, i.constant_index())
+            .constant(self.frames[f].program, i.constant_index())
             .ok_or_else(|| JsError::validation("constant index is outside program".into()))?;
         // The registers the staged fill names (`Instance::Fill`).
         for register in Instance::Fill.constant_registers(i).into_iter().flatten() {
@@ -351,8 +351,8 @@ impl Vm {
     /// result register when it makes a value.
     fn wasm_gc_arm(&mut self, f: usize, i: WideInstruction) -> Result<(), JsError> {
         if let Some(value) = self.wasm_gc_general_step(
-            self.call_stack.frames[f].program,
-            self.call_stack.frames[f].env,
+            self.frames[f].program,
+            self.frames[f].env,
             i,
             |vm, register| vm.read(f, register),
         )? {
@@ -401,7 +401,7 @@ impl Vm {
         } else {
             None
         };
-        let Some(Cell::WasmMemory { bytes, .. }) = self.core.heap.get(memory) else {
+        let Some(Cell::WasmMemory { bytes, .. }) = self.heap.get(memory) else {
             return Err(JsError::validation("invalid atomic memory binding".into()));
         };
         let result = operator
@@ -455,7 +455,7 @@ impl Vm {
         memory: Value,
         rule: impl FnOnce(&mut ConcreteMemory<'_>) -> Result<(), crate::WasmTrap>,
     ) -> Result<(), JsError> {
-        let Some(Cell::WasmMemory { bytes, .. }) = self.core.heap.get(memory) else {
+        let Some(Cell::WasmMemory { bytes, .. }) = self.heap.get(memory) else {
             return Err(JsError::validation(
                 "invalid mutable Wasm memory binding".into(),
             ));

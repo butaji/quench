@@ -12,7 +12,7 @@ impl Vm {
     ) -> Option<Atom> {
         if program.root_variables_are_local()
             || function != super::super::ROOT_FUNCTION_ID
-            || self.program_state.direct_eval_var_program == Some(program_id)
+            || self.direct_eval_var_program == Some(program_id)
         {
             return None;
         }
@@ -30,7 +30,7 @@ impl Vm {
         if caller.function() != super::super::ROOT_FUNCTION_ID {
             return None;
         }
-        let program = self.program_state.programs.get(caller.program())?;
+        let program = self.programs.get(caller.program())?;
         self.root_global_var_atom(&program, caller.program(), caller.function(), slot)
     }
 
@@ -58,7 +58,7 @@ impl Vm {
         slot: usize,
     ) -> Option<Value> {
         self.root_global_lexical_atom(program, function, slot)
-            .and_then(|atom| self.core.realm.global_lexical_bindings.get(&atom).copied())
+            .and_then(|atom| self.realm.global_lexical_bindings.get(&atom).copied())
     }
 
     /// Runs the root activation `root` of `p` to completion, recorded in `active_roots` while it
@@ -71,11 +71,9 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         self.materialize_deferred_lane();
-        self.call_stack
-            .active_roots
-            .push(self.call_stack.frames.len());
+        self.active_roots.push(self.frames.len());
         let result = self.call_value(p, root, this, &[]);
-        self.call_stack.active_roots.pop();
+        self.active_roots.pop();
         result
     }
 
@@ -115,9 +113,9 @@ impl Vm {
         }
         match self.root_binding(self.owner_view(owner), slot) {
             Some(RootBinding::GlobalLexical(value) | RootBinding::Import(value)) => Ok(Some(value)),
-            Some(RootBinding::GlobalVar(atom)) => self
-                .get_property(p, self.core.realm.globals, atom)
-                .map(Some),
+            Some(RootBinding::GlobalVar(atom)) => {
+                self.get_property(p, self.realm.globals, atom).map(Some)
+            }
             None => Ok(None),
         }
     }
@@ -134,14 +132,14 @@ impl Vm {
             p,
             atom,
             value,
-            self.owner_is_strict(p, VarOwner::Frame(self.call_stack.frames.len() - 1)),
+            self.owner_is_strict(p, VarOwner::Frame(self.frames.len() - 1)),
         )? {
             return Ok(());
         }
         if strict {
             self.require_global_assignment_binding(p, atom)?;
         }
-        self.set_property_with_program_mode(p, self.core.realm.globals, atom, value, strict)
+        self.set_property_with_program_mode(p, self.realm.globals, atom, value, strict)
     }
 
     /// Whether the function the activation `owner` runs is strict.
@@ -167,11 +165,11 @@ impl Vm {
         p: &ResidualProgram,
         atom: Atom,
     ) -> Result<bool, JsError> {
-        if self.own_property(self.core.realm.globals, atom).is_some() {
+        if self.own_property(self.realm.globals, atom).is_some() {
             return Ok(true);
         }
-        let key = self.core.heap.alloc_string(self.atom_name(atom).into());
-        self.has_property(p, self.core.realm.globals, key)
+        let key = self.heap.alloc_string(self.atom_name(atom).into());
+        self.has_property(p, self.realm.globals, key)
     }
 
     pub(super) fn load_global_lexical_binding(
@@ -179,7 +177,7 @@ impl Vm {
         p: &ResidualProgram,
         atom: Atom,
     ) -> Result<Value, JsError> {
-        let Some(value) = self.core.realm.global_lexical_bindings.get(&atom).copied() else {
+        let Some(value) = self.realm.global_lexical_bindings.get(&atom).copied() else {
             return Err(self.uninitialized_binding_error(p, atom));
         };
         self.checked_binding_read(p, atom, value)
@@ -192,12 +190,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         self.load_global_lexical_binding(p, atom)?;
-        if self
-            .core
-            .realm
-            .immutable_global_lexical_bindings
-            .contains(&atom)
-        {
+        if self.realm.immutable_global_lexical_bindings.contains(&atom) {
             return Err(self.type_error(p, "Assignment to constant variable.".into()));
         }
         self.bind_global_lexical(atom, value);
@@ -208,16 +201,13 @@ impl Vm {
     /// `None`) is the binding itself rather than a projection.
     #[inline(always)]
     pub(super) fn root_environment_slot_is_binding(&self, program: Option<u32>, slot: u16) -> bool {
-        let owner = program.map_or(
-            self.program_state.active_program,
-            super::super::ProgramId::from_raw,
-        );
-        match self.program_state.programs.root_slot(owner, slot) {
+        let owner = program.map_or(self.active_program, super::super::ProgramId::from_raw);
+        match self.programs.root_slot(owner, slot) {
             crate::bytecode::RootSlotRule::Binding => true,
             // A live script owns its slots until its bindings are retained in the
             // realm. Captures must then read the realm record, even in later scripts.
             crate::bytecode::RootSlotRule::GlobalLexical(atom) => {
-                !self.core.realm.global_lexical_bindings.contains_key(&atom)
+                !self.realm.global_lexical_bindings.contains_key(&atom)
             }
             crate::bytecode::RootSlotRule::GlobalVar(_) | crate::bytecode::RootSlotRule::Import => {
                 false
@@ -239,7 +229,7 @@ impl Vm {
         owner: VarOwner,
         atom: Atom,
     ) -> bool {
-        !self.core.realm.global_lexical_declarations.contains(&atom)
+        !self.realm.global_lexical_declarations.contains(&atom)
             && self.global_scope_names_resolve_statically(p, owner)
     }
 
@@ -266,7 +256,7 @@ impl Vm {
         program: super::super::ProgramId,
         function: u32,
     ) -> bool {
-        self.program_state.programs.names_are_global(program)
+        self.programs.names_are_global(program)
             && p.function_get(function as usize)
                 .is_some_and(|function| function.names_resolve_statically(p))
     }
@@ -282,7 +272,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         if let Some(cache) = cache
             && let super::super::object::FieldCacheProbe::Hit(value) =
-                self.cached_field_hit(p, self.core.realm.globals, cache)
+                self.cached_field_hit(p, self.realm.globals, cache)
         {
             return Ok(value);
         }
@@ -293,8 +283,8 @@ impl Vm {
             return Err(self.name_not_defined(p, atom));
         }
         match cache {
-            Some(cache) => self.get_field_cached(p, self.core.realm.globals, atom, cache),
-            None => self.get_property(p, self.core.realm.globals, atom),
+            Some(cache) => self.get_field_cached(p, self.realm.globals, atom, cache),
+            None => self.get_property(p, self.realm.globals, atom),
         }
     }
 
@@ -307,32 +297,25 @@ impl Vm {
     ) -> Result<bool, JsError> {
         // Script and eval roots are the only ROOT_FUNCTION_ID activations whose `this` is the
         // global object; both are recorded in `active_roots` (`call_root`, `call_eval_closure`).
-        let Some(()) = self
-            .call_stack
-            .active_roots
-            .iter()
-            .rev()
-            .find_map(|&index| {
-                let frame = self.call_stack.frames.get(index)?;
-                if frame.function != super::super::ROOT_FUNCTION_ID
-                    || frame.this != self.core.realm.globals
-                {
-                    return None;
-                }
-                let program = self.program_state.programs.get(frame.program)?;
-                let function = program.functions.first()?;
-                (!program.root_variables_are_local() && function.declares_global_var(atom))
-                    .then_some(())
-            })
-        else {
+        let Some(()) = self.active_roots.iter().rev().find_map(|&index| {
+            let frame = self.frames.get(index)?;
+            if frame.function != super::super::ROOT_FUNCTION_ID || frame.this != self.realm.globals
+            {
+                return None;
+            }
+            let program = self.programs.get(frame.program)?;
+            let function = program.functions.first()?;
+            (!program.root_variables_are_local() && function.declares_global_var(atom))
+                .then_some(())
+        }) else {
             return Ok(false);
         };
         if !self.set_property_with_receiver(
             p,
-            self.core.realm.globals,
+            self.realm.globals,
             atom,
             value,
-            self.core.realm.globals,
+            self.realm.globals,
         )? {
             return if strict {
                 Err(self.type_error(p, "cannot assign to read-only global binding".into()))
@@ -349,20 +332,20 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) {
-        if object != self.core.realm.globals {
+        if object != self.realm.globals {
             return;
         }
         // Each script/eval activation has its own local layout. The global
         // object owns the binding; refresh every active projection in this realm.
         // Only script and eval roots (`active_roots`) project global vars into their locals.
-        for &index in &self.call_stack.active_roots {
-            let Some(frame) = self.call_stack.frames.get_mut(index) else {
+        for &index in &self.active_roots {
+            let Some(frame) = self.frames.get_mut(index) else {
                 continue;
             };
             if frame.function != super::super::ROOT_FUNCTION_ID || frame.this != object {
                 continue;
             }
-            let Some(program) = self.program_state.programs.get(frame.program) else {
+            let Some(program) = self.programs.get(frame.program) else {
                 continue;
             };
             let Some(function) = program.functions.first() else {
@@ -375,7 +358,7 @@ impl Vm {
                 continue;
             };
             if frame.captured {
-                if let Some(binding) = self.core.heap.environment_slot_mut(frame.env, slot) {
+                if let Some(binding) = self.heap.environment_slot_mut(frame.env, slot) {
                     *binding = value;
                 }
             } else {

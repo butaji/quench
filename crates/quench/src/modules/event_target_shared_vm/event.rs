@@ -1,6 +1,6 @@
 //! The `Event` and `CustomEvent` instances: their slot and flags, and the `Event.prototype`
 //! and `CustomEvent.prototype` members that read and write them.
-use super::class::{Shallow, custom_inspect};
+use super::class::{custom_inspect, Shallow};
 
 /// The argument position of `initEvent`'s `cancelable`.
 const INIT_CANCELABLE_ARG: usize = 2;

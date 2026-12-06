@@ -6,7 +6,7 @@
 
 use std::{cell::OnceCell, ops::Range};
 
-use oxc::regular_expression::{LiteralParser, Options, ast};
+use oxc::regular_expression::{ast, LiteralParser, Options};
 
 mod ascii_search;
 
@@ -50,10 +50,10 @@ use source::*;
 use string_props::*;
 use subject::*;
 
-pub use lowering::{UNICODE_ESCAPE_DIGITS, decode_identifier_escapes};
-pub use properties::{PropertyMatcher, compile_property_matcher, property_matches};
+pub use lowering::{decode_identifier_escapes, UNICODE_ESCAPE_DIGITS};
+pub use properties::{compile_property_matcher, property_matches, PropertyMatcher};
 pub use source::validate_property_escapes;
-pub use subject::{INLINE_SUBJECT_BYTES, Subject};
+pub use subject::{Subject, INLINE_SUBJECT_BYTES};
 
 pub fn is_stack_exhaustion_message(message: &str) -> bool {
     message == quench_stack::STACK_EXHAUSTED_MESSAGE
@@ -190,7 +190,7 @@ use quench_stack::projection;
 
 mod canonical;
 
-use canonical::{ASCII_MAX, canonical};
+use canonical::{canonical, ASCII_MAX};
 
 pub struct Regex {
     /// The complete matcher's program, lowered when it first runs. A pattern the byte

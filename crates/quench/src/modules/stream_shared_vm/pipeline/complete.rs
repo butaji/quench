@@ -3,9 +3,9 @@
 
 use quench_runtime::{RootId, RootedError};
 
-use crate::modules::js::{Context, Outcome, arg, call_method, captures, get, is_nullish, put};
+use crate::modules::js::{arg, call_method, captures, get, is_nullish, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{
-    Slot, errors, intrinsic, next_tick, number, put_bool, put_number,
+    errors, intrinsic, next_tick, number, put_bool, put_number, Slot,
 };
 
 /// `on_error`: a stage's error finishes the pipeline, unless it is an abort or a premature

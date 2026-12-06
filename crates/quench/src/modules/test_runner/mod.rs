@@ -18,8 +18,8 @@ pub(crate) mod reporters;
 pub(crate) mod run;
 pub(crate) mod wait_for;
 
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, define, get, node_state};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{define, get, node_state, Context};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
 use std::time::Instant;
 

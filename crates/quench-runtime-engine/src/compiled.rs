@@ -321,8 +321,8 @@ mod js_object_bases;
 pub use js_object_bases::*;
 #[path = "compiled/js_dispatch_entry.rs"]
 mod js_dispatch_entry;
-pub use js_dispatch_entry::*;
 pub use js_dispatch_entry::native_js_operation_entry_for;
+pub use js_dispatch_entry::*;
 #[path = "compiled/lane_body_context.rs"]
 mod lane_body_context;
 pub(crate) use lane_body_context::*;

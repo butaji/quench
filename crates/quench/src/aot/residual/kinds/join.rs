@@ -342,12 +342,20 @@ fn integer_hull(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
 
 /// The lesser of two binary64s in the total order, where `-0` is below `+0` (`f64::min` leaves the zeros' order open).
 pub(in crate::aot::residual) fn total_min(a: f64, b: f64) -> f64 {
-    if a.total_cmp(&b).is_gt() { b } else { a }
+    if a.total_cmp(&b).is_gt() {
+        b
+    } else {
+        a
+    }
 }
 
 /// The greater of two binary64s in the total order (`total_min`).
 pub(in crate::aot::residual) fn total_max(a: f64, b: f64) -> f64 {
-    if a.total_cmp(&b).is_lt() { b } else { a }
+    if a.total_cmp(&b).is_lt() {
+        b
+    } else {
+        a
+    }
 }
 
 /// The join of an int32 kind and `undefined` or `null` (or an `Optional`): an `Optional` of the widened range,

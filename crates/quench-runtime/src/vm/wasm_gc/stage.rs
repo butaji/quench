@@ -40,13 +40,7 @@ impl WasmGc for HeapStage<'_> {
     }
 
     fn is_object(&mut self, reference: u64) -> u64 {
-        u64::from(
-            self.vm
-                .core
-                .heap
-                .wasm_gc(Value::from_bits(reference))
-                .is_some(),
-        )
+        u64::from(self.vm.heap.wasm_gc(Value::from_bits(reference)).is_some())
     }
 
     /// One heap lookup: the address of the field's stored bytes in the object's payload, at the
@@ -54,7 +48,7 @@ impl WasmGc for HeapStage<'_> {
     /// rules read it at once, before anything allocates.
     fn field_slot(&mut self, reference: u64, index: u64) -> u64 {
         let index = usize::try_from(index).unwrap_or(usize::MAX);
-        let Some(record) = self.vm.core.heap.wasm_gc(Value::from_bits(reference)) else {
+        let Some(record) = self.vm.heap.wasm_gc(Value::from_bits(reference)) else {
             return 0;
         };
         match record.layout() {
@@ -70,7 +64,7 @@ impl WasmGc for HeapStage<'_> {
     /// given, so the object is logged as the store into it requires.
     fn field_slot_for_write(&mut self, reference: u64, index: u64) -> u64 {
         let index = usize::try_from(index).unwrap_or(usize::MAX);
-        let Some(record) = self.vm.core.heap.wasm_gc_mut(Value::from_bits(reference)) else {
+        let Some(record) = self.vm.heap.wasm_gc_mut(Value::from_bits(reference)) else {
             return 0;
         };
         match record.split_mut() {
@@ -82,7 +76,7 @@ impl WasmGc for HeapStage<'_> {
     }
 
     fn field_count(&mut self, reference: u64) -> u64 {
-        match self.vm.core.heap.wasm_gc(Value::from_bits(reference)) {
+        match self.vm.heap.wasm_gc(Value::from_bits(reference)) {
             Some(record) => {
                 let layout = record
                     .layout()
@@ -146,7 +140,7 @@ impl WasmGc for HeapStage<'_> {
 
     fn copy_fields(&mut self, destination: u64, output: u64, source: u64, input: u64, extent: u64) {
         let (output, input, extent) = (output as usize, input as usize, extent as usize);
-        let Some(record) = self.vm.core.heap.wasm_gc_mut(Value::from_bits(destination)) else {
+        let Some(record) = self.vm.heap.wasm_gc_mut(Value::from_bits(destination)) else {
             unreachable!("the rules copy into an array they checked")
         };
         let layout = record.layout().expect("a validated array");
@@ -162,11 +156,11 @@ impl WasmGc for HeapStage<'_> {
         }
         // Distinct arrays cannot alias: the destination's payload leaves its record for one pass.
         let mut to = std::mem::take(record.fields_mut());
-        let Some(from) = self.vm.core.heap.wasm_gc(Value::from_bits(source)) else {
+        let Some(from) = self.vm.heap.wasm_gc(Value::from_bits(source)) else {
             unreachable!("the rules copy from an array they checked")
         };
         to.copy_from(output, from.fields(), input);
-        if let Some(record) = self.vm.core.heap.wasm_gc_mut(Value::from_bits(destination)) {
+        if let Some(record) = self.vm.heap.wasm_gc_mut(Value::from_bits(destination)) {
             record.set_fields(to);
         }
     }
@@ -197,7 +191,7 @@ impl HeapStage<'_> {
             .array_element(reference)
             .expect("the rules fill an array they checked");
         let field = GcField::new(0, element).expect("index 0 fits");
-        let Some(record) = self.vm.core.heap.wasm_gc_mut(Value::from_bits(reference)) else {
+        let Some(record) = self.vm.heap.wasm_gc_mut(Value::from_bits(reference)) else {
             unreachable!("the rules fill an array they checked")
         };
         let Some((layout, fields)) = record.split_mut() else {
@@ -215,7 +209,7 @@ impl HeapStage<'_> {
     /// The element declaration of the array `reference`, with the declarations that own it, if it
     /// is an array.
     fn array_owner(&self, reference: u64) -> Option<(wasmparser::FieldType, &WasmTypes)> {
-        let record = self.vm.core.heap.wasm_gc(Value::from_bits(reference))?;
+        let record = self.vm.heap.wasm_gc(Value::from_bits(reference))?;
         Some((
             record.declarations().array_field(record.ty())?,
             record.declarations(),
@@ -234,7 +228,7 @@ impl HeapStage<'_> {
         if reference.is_null() {
             return Some(target.is_nullable());
         }
-        let object = match self.vm.core.heap.wasm_gc(reference) {
+        let object = match self.vm.heap.wasm_gc(reference) {
             Some(record) => Some((record.declarations(), record.ty())),
             _ if crate::wasm::i31::bits(reference).is_some() => None,
             _ => return None,

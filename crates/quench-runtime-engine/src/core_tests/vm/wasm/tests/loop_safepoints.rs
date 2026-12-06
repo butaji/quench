@@ -47,7 +47,7 @@ fn counted_loop_steps_once_when_its_safepoint_leaves_the_lane() {
     let mut vm = Vm::new(quench_runtime::SystemHost);
     let script = quench_runtime::Engine::specialize("void 0", "counted-loop-host.js").unwrap();
     vm.execute(&script).unwrap();
-    vm.core.heap.make_collection_due_for_test();
+    vm.heap.make_collection_due_for_test();
     assert_eq!(vm.execute_wasm_i32(&function, &[5]).unwrap(), Some(5));
 }
 
@@ -158,9 +158,7 @@ fn compiled_wasm_loop_backedge_polls_execution_interrupt() {
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
         .spawn(move || {
             let mut vm = Vm::new_with_execution_interrupt(StartHost(entered_tx), worker_interrupt);
-            vm.program_state
-                .programs
-                .compile_wasm_modules_at_first_entry();
+            vm.programs.compile_wasm_modules_at_first_entry();
             vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
             assert_backedge_polls_interrupt(&mut vm);
             finished_tx.send(()).unwrap();

@@ -58,8 +58,8 @@ pub(crate) fn loop_function_in_lane(
     Vec<Value>,
 )> {
     let machine = unsafe { vm(cx) };
-    let function_index = machine.lanes.lane_stack.top_frame().map_or_else(
-        || machine.call_stack.frames[unsafe { (*cx).frame() }].function,
+    let function_index = machine.lane_stack.top_frame().map_or_else(
+        || machine.frames[unsafe { (*cx).frame() }].function,
         |activation| activation.function(),
     );
     let function = code.function_get(function_index as usize)?;

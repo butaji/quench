@@ -70,13 +70,13 @@ impl Vm {
             return self.disposal_result_promise(p, completion);
         };
         let resource_count = values.len();
-        let resources = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        let resources = self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             values,
         ));
         let result = self.with_call_roots([resources], |vm| vm.promise_object())?;
-        let state = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        let state = self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             vec![
                 resources,
                 Value::number(resource_count as f64),
@@ -89,15 +89,14 @@ impl Vm {
     }
 
     fn async_disposal_state_value(&self, state: Value, slot: usize) -> Value {
-        self.core
-            .heap
+        self.heap
             .array_elements(state)
             .and_then(|elements| elements.get(slot))
             .unwrap_or(Value::UNDEFINED)
     }
 
     fn set_async_disposal_state_value(&mut self, state: Value, slot: usize, value: Value) {
-        if let Some(elements) = self.core.heap.array_elements_mut(state) {
+        if let Some(elements) = self.heap.array_elements_mut(state) {
             let mut updated = elements.to_vec();
             updated[slot] = value;
             *elements = updated.into();
@@ -129,7 +128,7 @@ impl Vm {
         p: &ResidualProgram,
         state: Value,
     ) -> Result<Value, JsError> {
-        let state_root = self.core.heap.root(state);
+        let state_root = self.heap.root(state);
         let result = (|| -> Result<Value, JsError> {
             let state = self
                 .heap
@@ -145,7 +144,7 @@ impl Vm {
                 }
             }
         })();
-        self.core.heap.release_root(state_root);
+        self.heap.release_root(state_root);
         result
     }
 
@@ -177,7 +176,7 @@ impl Vm {
             Value::number(cursor as f64),
         );
         let resources = self.async_disposal_state_value(state, ASYNC_DISPOSAL_ENTRIES_SLOT);
-        let Some(resource_elements) = self.core.heap.array_elements(resources) else {
+        let Some(resource_elements) = self.heap.array_elements(resources) else {
             return Err(JsError("DisposableStack entries are invalid".into()));
         };
         let entry = resource_elements.get(cursor).expect("resource entry");

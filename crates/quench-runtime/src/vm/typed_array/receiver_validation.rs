@@ -9,7 +9,7 @@ impl Vm {
         native: Native,
         this: Value,
     ) -> Result<Value, JsError> {
-        let Some(Cell::TypedArray { buffer, .. }) = self.core.heap.get(this) else {
+        let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
             let message = self.non_typed_array_receiver_message(p, native, this)?;
             return Err(self.type_error(p, message));
         };
@@ -57,12 +57,7 @@ impl Vm {
             "undefined".to_owned()
         } else if self.is_function(this) {
             self.function_source_value(this)
-                .and_then(|source| {
-                    self.core
-                        .heap
-                        .string(source)
-                        .map(|s| s.host_string().to_owned())
-                })
+                .and_then(|source| self.heap.string(source).map(|s| s.host_string().to_owned()))
                 .unwrap_or_else(|| "function () { [native code] }".to_owned())
         } else if this.direct_array_index().is_some() {
             "[object Array]".to_owned()
@@ -78,14 +73,14 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<String, JsError> {
-        Ok(match self.core.heap.get(this) {
+        Ok(match self.heap.get(this) {
             Some(Cell::DataView { .. }) => "#<DataView>".to_owned(),
             Some(Cell::Date { .. }) => "[object Date]".to_owned(),
-            _ if let Some(description) = self.core.heap.symbol_data(this) => {
+            _ if let Some(description) = self.heap.symbol_data(this) => {
                 format!("Symbol({})", description.as_deref().unwrap_or(""))
             }
             Some(Cell::BigInt(_)) => self.to_string(p, this)?,
-            _ if self.core.heap.is_string(this) => self.to_string(p, this)?,
+            _ if self.heap.is_string(this) => self.to_string(p, this)?,
             _ if this.as_number().is_some() || this.as_bool().is_some() => {
                 self.to_string(p, this)?
             }

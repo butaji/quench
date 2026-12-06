@@ -296,8 +296,8 @@ pub(super) const DETECTED_KIND_NAME: &str = "\0quench:detected-source-kind";
 /// The cache facts derived from a file's text alone are kept in (its detected parse goal,
 /// its static CommonJS exports): this build's compile cache, read from the environment as
 /// the host's own is, since they are derived where no host is reachable.
-pub(in crate::host::shared_vm) fn text_facts_cache()
--> &'static crate::host::compile_cache::CompileCache {
+pub(in crate::host::shared_vm) fn text_facts_cache(
+) -> &'static crate::host::compile_cache::CompileCache {
     static CACHE: std::sync::OnceLock<crate::host::compile_cache::CompileCache> =
         std::sync::OnceLock::new();
     CACHE.get_or_init(crate::host::compile_cache::CompileCache::from_environment)

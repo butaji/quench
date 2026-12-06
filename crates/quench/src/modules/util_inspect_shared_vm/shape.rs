@@ -8,9 +8,9 @@ mod iterable_open;
 mod plain_open;
 
 use super::{
-    Context, Extras, Formatter, Inspector, array_length, call_primordial, function_base, get,
-    is_error, iterator_braces, number_of, prefix, primitive_text, primordial, type_of,
-    typed_array_name,
+    array_length, call_primordial, function_base, get, is_error, iterator_braces, number_of,
+    prefix, primitive_text, primordial, type_of, typed_array_name, Context, Extras, Formatter,
+    Inspector,
 };
 use quench_runtime::{BuiltinBrand, BuiltinData, RootId, RootedError, ValueType};
 

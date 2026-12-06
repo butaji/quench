@@ -41,12 +41,12 @@ impl Vm {
         let program = self.embedding_program()?;
         let target = self.embedding_value(root)?;
         let target = self.box_object_or_type_error(&program, target)?;
-        let target_root = self.core.heap.root(target);
+        let target_root = self.heap.root(target);
         let mut key_root = None;
         let outcome = (|| {
             let key = self.embedding_value(key)?;
             let key = self.to_property_key(&program, key)?;
-            key_root = Some(self.core.heap.root(key));
+            key_root = Some(self.heap.root(key));
             let record = self.own_property_record(&program, target, key)?;
             Ok(record.map(|record| crate::api::DescriptorFields {
                 value: record.value,
@@ -58,7 +58,7 @@ impl Vm {
             }))
         })();
         for root in [Some(target_root), key_root].into_iter().flatten() {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         outcome
     }
@@ -71,7 +71,7 @@ impl Vm {
         target: Value,
         key: Value,
     ) -> Result<Option<super::super::object_descriptors::PropertyDescriptorRecord>, JsError> {
-        if matches!(self.core.heap.get(target), Some(Cell::Proxy { .. })) {
+        if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) {
             let descriptor = self.object_get_own_property_descriptor(program, &[target, key])?;
             if descriptor.is_undefined() {
                 Ok(None)
@@ -115,15 +115,15 @@ impl Vm {
     ) -> Result<Vec<RootId>, JsError> {
         let value = self.embedding_value(root)?;
         let program = self.embedding_program()?;
-        let keys =
-            if !include_indices && !matches!(self.core.heap.get(value), Some(Cell::Proxy { .. })) {
-                self.ordinary_own_key_values(value, false)
-            } else {
-                self.object_own_key_values(&program, value)?
-            }
-            .into_iter()
-            .map(|key| self.root(key))
-            .collect::<Vec<_>>();
+        let keys = if !include_indices && !matches!(self.heap.get(value), Some(Cell::Proxy { .. }))
+        {
+            self.ordinary_own_key_values(value, false)
+        } else {
+            self.object_own_key_values(&program, value)?
+        }
+        .into_iter()
+        .map(|key| self.root(key))
+        .collect::<Vec<_>>();
         let mut retained = vec![false; keys.len()];
         let outcome = self.retain_enumerable_keys(
             &program,
@@ -158,12 +158,12 @@ impl Vm {
         for (index, key) in keys.iter().enumerate() {
             let property = self.root_value(*key).expect("own key root is live");
             if !include_indices
-                && let Some(text) = self.core.heap.string(property)
+                && let Some(text) = self.heap.string(property)
                 && super::super::object_static::array_index(text.host_string()).is_some()
             {
                 continue;
             }
-            if !include_symbols && self.core.heap.is_symbol(property) {
+            if !include_symbols && self.heap.is_symbol(property) {
                 continue;
             }
             // As `Object.keys` asks: a pending lazy data property answers from its
@@ -194,7 +194,7 @@ impl Vm {
         name: &str,
     ) -> Result<bool, JsError> {
         let object = self.embedding_value(root)?;
-        if matches!(self.core.heap.get(object), Some(Cell::Proxy { .. })) {
+        if matches!(self.heap.get(object), Some(Cell::Proxy { .. })) {
             return Ok(false);
         }
         let Some(atom) = self.lookup_atom(name) else {

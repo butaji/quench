@@ -20,12 +20,11 @@ impl Vm {
         } else {
             stack_pointer().saturating_sub(LANE_STACK_SLACK)
         };
-        let cell: *const std::sync::atomic::AtomicUsize =
-            self.lanes.execution_interrupt.floor_in_lane();
+        let cell: *const std::sync::atomic::AtomicUsize = self.execution_interrupt.floor_in_lane();
         let outer_cell = LANE_FLOOR.with(|current| current.replace(cell));
         // SAFETY: the VM holds its interrupt state for the whole run.
         let outer_floor = unsafe { &*cell }.swap(floor, std::sync::atomic::Ordering::SeqCst);
-        if self.lanes.execution_interrupt.is_termination_requested() {
+        if self.execution_interrupt.is_termination_requested() {
             unsafe { &*cell }.store(COLLECTION_DUE_FLOOR, std::sync::atomic::Ordering::SeqCst);
         }
         LaneFloor {
@@ -40,7 +39,7 @@ impl Vm {
     fn leave_lane_floor(&self, entered: LaneFloor) {
         // SAFETY: the VM holds its interrupt state for the whole run.
         let floor = unsafe { &*entered.cell };
-        if self.lanes.execution_interrupt.is_termination_requested() {
+        if self.execution_interrupt.is_termination_requested() {
             floor.store(COLLECTION_DUE_FLOOR, std::sync::atomic::Ordering::SeqCst);
         } else {
             floor.store(entered.outer_floor, std::sync::atomic::Ordering::Relaxed);
@@ -63,17 +62,11 @@ impl Vm {
         // the state of the native's caller (`restore_caller_in_lane`), so only an exit, which makes
         // frames, writes the copy back.
         let saved = unsafe { std::ptr::read(cx) };
-        let mut run = CallbackRun::new(
-            saved,
-            self.call_stack
-                .pending_call_stacks
-                .pop()
-                .unwrap_or_default(),
-        );
+        let mut run = CallbackRun::new(saved, self.pending_call_stacks.pop().unwrap_or_default());
         run.point_lane_at_run(cx);
         let Some(start) = push_callback_in_lane(cx, site.call, target, args, this, crosses) else {
             run.restore_callers(cx);
-            self.call_stack.pending_call_stacks.push(run.pending);
+            self.pending_call_stacks.push(run.pending);
             return None;
         };
         Some((run, start))
@@ -92,7 +85,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         unsafe { (*cx).memory = MemoryView::script(cx) };
         let exit = dispatch_in_lane(cx, start);
-        match self.lanes.lane_completion.take_native_returned() {
+        match self.lane_completion.take_native_returned() {
             Some(value) => {
                 run.restore_callers(cx);
                 if crosses {
@@ -108,9 +101,9 @@ impl Vm {
     /// registers and program are its caller's again.
     fn end_callback_run(&mut self, mut run: CallbackRun, registers: *mut Value) {
         run.pending.clear();
-        self.call_stack.pending_call_stacks.push(run.pending);
-        self.call_stack.active_registers = registers;
-        if self.program_state.active_program != run.program {
+        self.pending_call_stacks.push(run.pending);
+        self.active_registers = registers;
+        if self.active_program != run.program {
             self.set_active_program(run.program);
         }
     }
@@ -123,15 +116,12 @@ impl Vm {
         // A due collection runs on the general path, whose safepoints take it; the lane's
         // floor, set for the native's caller, bounds this run's stack as it bounds the lane's
         // own calls (`LANE_STACK_SLACK`).
-        site.frames != self.call_stack.frames.len()
+        site.frames != self.frames.len()
             || context_in_lane() != cx
-            || self.lanes.lane_stack.activation_count() != 0
-            || self.lanes.lane_deferred.is_some()
-            || self.call_stack.with_scope_entered
-            || !self
-                .lanes
-                .lane_stack
-                .admits_program(unsafe { (*cx).program })
+            || self.lane_stack.activation_count() != 0
+            || self.lane_deferred.is_some()
+            || self.with_scope_entered
+            || !self.lane_stack.admits_program(unsafe { (*cx).program })
             || self.collection_due()
     }
 
@@ -156,15 +146,15 @@ impl Vm {
             frame >= site.frames,
             "the callback's activation became a frame"
         );
-        self.call_stack.frames[frame].pc = pc;
-        let raised = self.lanes.lane_completion.take_raised();
+        self.frames[frame].pc = pc;
+        let raised = self.lane_completion.take_raised();
         // SAFETY: as above; the copy holds no drop glue.
         unsafe { restore_context_in_lane(cx, std::ptr::read(&run.saved)) };
         // SAFETY: the lane's program outlives its run.
         let code = unsafe { &*code };
         let result = self.resume_exited_callback(code, frame, run, raised);
         debug_assert_eq!(
-            self.call_stack.frames.len(),
+            self.frames.len(),
             site.frames + 1,
             "the loop leaves the callback's frame"
         );
@@ -181,8 +171,7 @@ impl Vm {
         crosses: bool,
     ) -> *const ResidualProgram {
         if crosses {
-            self.program_state
-                .programs
+            self.programs
                 .residual(target.program())
                 .map_or(run.saved.code, std::ptr::from_ref)
         } else {

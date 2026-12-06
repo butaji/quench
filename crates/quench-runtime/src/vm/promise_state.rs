@@ -4,10 +4,7 @@ use super::*;
 impl Vm {
     /// The state of `promise`, or `None` when the value is not a promise.
     pub fn promise_record(&self, promise: Value) -> Option<&super::promise::PromiseRecord> {
-        self.core
-            .heap
-            .promise(promise)
-            .map(|promise| &promise.record)
+        self.heap.promise(promise).map(|promise| &promise.record)
     }
 
     /// The state of `promise` for an update; the heap's write barrier logs the promise, so a
@@ -16,8 +13,7 @@ impl Vm {
         &mut self,
         promise: Value,
     ) -> Option<&mut super::promise::PromiseRecord> {
-        self.core
-            .heap
+        self.heap
             .promise_mut(promise)
             .map(|promise| &mut promise.record)
     }
@@ -32,8 +28,7 @@ impl Vm {
             return;
         };
         if let Some(notification) = mark_rejection_observed(record, promise) {
-            self.core
-                .realm
+            self.realm
                 .promise
                 .rejection_notifications
                 .push_back(notification);
@@ -43,7 +38,7 @@ impl Vm {
     pub(crate) fn take_promise_rejection_handled_events(
         &mut self,
     ) -> Vec<crate::api::PromiseRejectionEvent> {
-        let notifications = std::mem::take(&mut self.core.realm.promise.rejection_notifications);
+        let notifications = std::mem::take(&mut self.realm.promise.rejection_notifications);
         let mut pending = std::collections::VecDeque::new();
         let mut events = Vec::new();
         for notification in notifications {
@@ -69,14 +64,14 @@ impl Vm {
                 promise: self.root(promise),
             });
         }
-        self.core.realm.promise.rejection_notifications = pending;
+        self.realm.promise.rejection_notifications = pending;
         events
     }
 
     pub(crate) fn take_promise_rejection_unhandled_events(
         &mut self,
     ) -> Vec<crate::api::PromiseRejectionEvent> {
-        let notifications = std::mem::take(&mut self.core.realm.promise.rejection_notifications);
+        let notifications = std::mem::take(&mut self.realm.promise.rejection_notifications);
         let mut pending = std::collections::VecDeque::new();
         let mut events = Vec::new();
         for notification in notifications {
@@ -103,7 +98,7 @@ impl Vm {
                 reason: self.root(result),
             });
         }
-        self.core.realm.promise.rejection_notifications = pending;
+        self.realm.promise.rejection_notifications = pending;
         events
     }
 
@@ -139,14 +134,13 @@ impl Vm {
             .last_rejection_id
             .checked_add(1)
             .expect("Promise rejection identifier space exhausted");
-        self.core.realm.promise.last_rejection_id = id;
+        self.realm.promise.last_rejection_id = id;
         self.promise_record_mut(promise)
             .expect("settled Promise record remains registered")
             .set_rejection(PromiseRejectionState::AwaitingReport(
                 std::num::NonZeroU64::new(id).expect("rejection identifiers start at one"),
             ));
-        self.core
-            .realm
+        self.realm
             .promise
             .rejection_notifications
             .push_back(RejectionNotification::Unhandled(promise));
@@ -179,7 +173,7 @@ impl Vm {
                 record.host_context(),
             )
         };
-        self.core.realm.promise.async_module_settled |= module_evaluation;
+        self.realm.promise.async_module_settled |= module_evaluation;
         if let Some(resource) = host_context.get() {
             self.run_promise_settled_hook(promise, result, &reactions, resource)?;
         }

@@ -19,12 +19,12 @@ mod handles;
 mod poll;
 mod snapshot;
 
-pub use capabilities::{HostCapabilities, HostPoller, HostPollers, unlinked_operation};
+pub use capabilities::{unlinked_operation, HostCapabilities, HostPoller, HostPollers};
 pub(crate) use entry::{CommonJsCache, CommonJsEntry, InlineSource};
 pub(crate) use handles::{
     ChildHandlePhase, ChildProcessEvent, LazyState, NetSocket, SharedChildProcess,
 };
-pub(crate) use poll::{POLL_SLOTS, PollSlot, PollSource};
+pub(crate) use poll::{PollSlot, PollSource, POLL_SLOTS};
 
 /// Output callback owned by the canonical Node host boundary.
 pub type NodeOutputSink = std::sync::Arc<dyn Fn(&str) + Send + Sync>;

@@ -4,7 +4,7 @@
 //! machine: one step per `next()` result, the iterator closed when a chunk fails.
 
 use crate::modules::host_members::{captured, current, members};
-use crate::modules::js::{Context, Outcome, arg, get, is_nullish, put};
+use crate::modules::js::{arg, get, is_nullish, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{deferred, literal, record, resolved, upon};
 use quench_runtime::{RootId, RootedError, ValueType};
 

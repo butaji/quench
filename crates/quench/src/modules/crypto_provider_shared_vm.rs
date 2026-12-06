@@ -1,8 +1,8 @@
 //! Native provider facts consumed by the configured SDK normalization policy.
 #[path = "crypto_provider_facts.rs"]
 pub(crate) mod native;
-use crate::modules::js::{Context, define, get};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::js::{define, get, Context};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     openssl::init();

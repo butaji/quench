@@ -11,12 +11,11 @@ impl Vm {
         flags: &str,
         pattern: PatternValidity,
     ) -> Result<Rc<quench_regexp::Regex>, JsError> {
-        if let Some(matcher) = self.string_state.regexp_matchers.find(source, flags) {
+        if let Some(matcher) = self.regexp_matchers.find(source, flags) {
             return Ok(matcher);
         }
         let matcher = Rc::new(Self::compile_regexp(source, flags, pattern)?);
-        self.string_state
-            .regexp_matchers
+        self.regexp_matchers
             .insert(source, flags, Rc::clone(&matcher));
         Ok(matcher)
     }
@@ -59,7 +58,7 @@ impl Vm {
             let input =
                 vm.regexp_constructor_input(p, pattern_value, flags_value, pattern_is_regexp)?;
             let prototype = vm.regexp_constructor_prototype(p, new_target)?;
-            vm.call_stack.active_call_roots.push(prototype);
+            vm.active_call_roots.push(prototype);
             let (pattern, flags) = vm.regexp_constructor_strings(p, input, flags_value)?;
             let legacy_constructor = vm.regexp_constructor_legacy_owner(new_target);
             vm.regexp_from_source(prototype, pattern, flags, legacy_constructor)
@@ -76,7 +75,7 @@ impl Vm {
         pattern_is_regexp: bool,
     ) -> Result<RegExpConstructorInput, JsError> {
         let flags_omitted = flags_value.is_undefined();
-        if let Some(Cell::RegExp { meta, .. }) = self.core.heap.get(pattern_value) {
+        if let Some(Cell::RegExp { meta, .. }) = self.heap.get(pattern_value) {
             return Ok(RegExpConstructorInput::Internal {
                 source: meta.source.clone(),
                 original_flags: flags_omitted.then(|| meta.flags.text()),
@@ -88,14 +87,14 @@ impl Vm {
         } else {
             pattern_value
         };
-        self.call_stack.active_call_roots.push(source);
+        self.active_call_roots.push(source);
         let flags = if flags_omitted && pattern_is_regexp {
             let flags_atom = self.intern_atom("flags");
             self.get_property(p, pattern_value, flags_atom)?
         } else {
             flags_value
         };
-        self.call_stack.active_call_roots.push(flags);
+        self.active_call_roots.push(flags);
         Ok(RegExpConstructorInput::Observable { source, flags })
     }
 
@@ -112,7 +111,7 @@ impl Vm {
                 .realm
                 .intrinsics
                 .regexp_intrinsics
-                .get(&self.core.realm.globals)
+                .get(&self.realm.globals)
                 .expect("RegExp intrinsics are installed for the active realm")
                 .prototype),
         }
@@ -168,7 +167,7 @@ impl Vm {
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.core.realm.globals)
+            .get(&self.realm.globals)
             .expect("RegExp intrinsics are installed for the active realm")
             .prototype;
         let (source, flags) = self.regexp_initialization_strings(p, pattern, flags)?;
@@ -238,12 +237,12 @@ impl Vm {
         &mut self,
         prototype: Value,
     ) -> Option<crate::heap::InlineObjectHeader> {
-        let (derived_for, header) = self.string_state.regexp_object_header?;
+        let (derived_for, header) = self.regexp_object_header?;
         if derived_for == prototype {
             return Some(header);
         }
         let header = crate::heap::InlineObjectHeader::of(prototype, header.shape());
-        self.string_state.regexp_object_header = Some((prototype, header));
+        self.regexp_object_header = Some((prototype, header));
         Some(header)
     }
 
@@ -260,11 +259,11 @@ impl Vm {
         if let Some(header) = self.regexp_object_header(prototype)
             && let Some(object) = Object::from_inline_header(header, last_index)
         {
-            return Ok(self.core.heap.alloc_regexp(object, meta));
+            return Ok(self.heap.alloc_regexp(object, meta));
         }
         let empty = Self::empty_object(prototype);
         let source = empty.shape();
-        let object = self.core.heap.alloc_regexp(empty, meta);
+        let object = self.heap.alloc_regexp(empty, meta);
         let last_index_atom = self.intern_atom("lastIndex");
         let attributes = PropertyAttributes {
             writable: true,
@@ -279,7 +278,7 @@ impl Vm {
             && !self.shape_is_dictionary(source)
             && !self.shape_is_dictionary(target)
         {
-            self.string_state.regexp_object_header = Some((
+            self.regexp_object_header = Some((
                 prototype,
                 crate::heap::InlineObjectHeader::of(prototype, target),
             ));
@@ -297,7 +296,7 @@ impl Vm {
         self.with_call_roots(
             std::iter::once(receiver).chain(args.iter().copied()),
             |vm| {
-                let Some(Cell::RegExp { .. }) = vm.core.heap.get(receiver) else {
+                let Some(Cell::RegExp { .. }) = vm.heap.get(receiver) else {
                     return Err(vm.type_error(
                         p,
                         "RegExp.prototype.compile called on incompatible receiver".into(),
@@ -320,7 +319,7 @@ impl Vm {
     /// Whether the RegExp `receiver` has the legacy statics enabled for this realm's RegExp
     /// constructor, which a `compile` needs.
     fn regexp_compile_enabled(&mut self, receiver: Value) -> bool {
-        let owner = match self.core.heap.get(receiver) {
+        let owner = match self.heap.get(receiver) {
             Some(Cell::RegExp { meta, .. }) => match &meta.legacy_constructor {
                 crate::heap::RegExpLegacyOwner::Enabled(owner) => *owner,
                 _ => return false,
@@ -339,7 +338,7 @@ impl Vm {
         pattern: Value,
         flags: Value,
     ) -> Result<(JsString, String), JsError> {
-        if let Some(Cell::RegExp { meta, .. }) = self.core.heap.get(pattern) {
+        if let Some(Cell::RegExp { meta, .. }) = self.heap.get(pattern) {
             if !flags.is_undefined() {
                 return Err(self.type_error(
                     p,
@@ -371,7 +370,7 @@ impl Vm {
                     .map(|_| Value::UNDEFINED);
             }
         };
-        let Some(Cell::RegExp { meta, .. }) = self.core.heap.get_mut(receiver) else {
+        let Some(Cell::RegExp { meta, .. }) = self.heap.get_mut(receiver) else {
             unreachable!("RegExp receiver slot was validated before compilation")
         };
         // The record may be a literal site's, shared with its other objects.

@@ -5,8 +5,7 @@ use super::*;
 impl Vm {
     #[quench_macros::test_visible]
     pub(in crate::vm) fn error_is_error(&self, value: Value) -> bool {
-        self.core
-            .heap
+        self.heap
             .object_record(value)
             .is_some_and(Object::has_error_data)
     }
@@ -40,7 +39,7 @@ impl Vm {
             text.append(&message);
             self.string_build_result(program, text.finish())?
         };
-        Ok(self.core.heap.alloc_string(text))
+        Ok(self.heap.alloc_string(text))
     }
 
     /// The `name` and `message` of an error-like object, as strings: `Error` and the empty string
@@ -83,17 +82,12 @@ impl Vm {
         let name = self
             .get_property(program, value, name_atom)
             .ok()
-            .and_then(|value| self.core.heap.string(value).map(|name| name.to_string()))
+            .and_then(|value| self.heap.string(value).map(|name| name.to_string()))
             .unwrap_or_default();
         let message = self
             .get_property(program, value, message_atom)
             .ok()
-            .and_then(|value| {
-                self.core
-                    .heap
-                    .string(value)
-                    .map(|message| message.to_string())
-            })
+            .and_then(|value| self.heap.string(value).map(|message| message.to_string()))
             .unwrap_or_default();
         match (name.is_empty(), message.is_empty()) {
             (true, true) => display,
@@ -104,7 +98,7 @@ impl Vm {
     }
 
     pub fn type_error(&mut self, program: &ResidualProgram, text: String) -> JsError {
-        let message = self.core.heap.alloc_string(JsString::from_str(&text));
+        let message = self.heap.alloc_string(JsString::from_str(&text));
         let object = self
             .construct_error_native(program, Native::TypeError, &[message])
             .unwrap_or(Value::UNDEFINED);
@@ -136,18 +130,15 @@ impl Vm {
             crate::ModuleLoadErrorKind::Error => Native::Error,
             crate::ModuleLoadErrorKind::TypeError => Native::TypeError,
         };
-        let message = self
-            .core
-            .heap
-            .alloc_string(JsString::from_str(&error.message));
+        let message = self.heap.alloc_string(JsString::from_str(&error.message));
         let object = match self.construct_error_native(program, native, &[message]) {
             Ok(object) => object,
             Err(failure) => return failure,
         };
         let code = error.code.map(|code| ("code", code.to_owned()));
         for (name, value) in code.into_iter().chain(error.fields) {
-            let name = self.core.heap.alloc_string(JsString::from_str(name));
-            let value = self.core.heap.alloc_string(JsString::from_str(&value));
+            let name = self.heap.alloc_string(JsString::from_str(name));
+            let value = self.heap.alloc_string(JsString::from_str(&value));
             let defined = self.to_property_key(program, name).and_then(|key| {
                 let record =
                     super::super::object_descriptors::PropertyDescriptorRecord::data(value);
@@ -165,7 +156,7 @@ impl Vm {
         program: &ResidualProgram,
         text: String,
     ) -> JsError {
-        let message = self.core.heap.alloc_string(JsString::from_str(&text));
+        let message = self.heap.alloc_string(JsString::from_str(&text));
         let object = self
             .construct_error_native(program, Native::ReferenceError, &[message])
             .unwrap_or(Value::UNDEFINED);
@@ -193,9 +184,9 @@ impl Vm {
     #[quench_macros::test_visible]
     pub(in crate::vm) fn stack_exhaustion_error(&mut self) -> JsError {
         // Exhaustion must not invoke guest accessors or constructors.
-        let prototype = self.core.realm.intrinsics.builtin_prototypes
-            [&(self.core.realm.globals, Native::RangeError)];
-        let object = self.core.heap.alloc_object(Object::error(prototype));
+        let prototype =
+            self.realm.intrinsics.builtin_prototypes[&(self.realm.globals, Native::RangeError)];
+        let object = self.heap.alloc_object(Object::error(prototype));
         let message = self
             .heap
             .alloc_string(crate::stack::STACK_EXHAUSTED_MESSAGE.into());
@@ -213,7 +204,7 @@ impl Vm {
             && let Some(program) = self
                 .frames
                 .last()
-                .and_then(|frame| self.program_state.programs.get(frame.program))
+                .and_then(|frame| self.programs.get(frame.program))
         {
             CAPTURING_EXHAUSTION.with(|capturing| capturing.set(true));
             let _ = self.error_capture_stack_trace(&program, &[object]);
@@ -223,7 +214,7 @@ impl Vm {
     }
 
     pub fn range_error(&mut self, program: &ResidualProgram, text: String) -> JsError {
-        let message = self.core.heap.alloc_string(JsString::from_str(&text));
+        let message = self.heap.alloc_string(JsString::from_str(&text));
         let object = self
             .construct_error_native(program, Native::RangeError, &[message])
             .unwrap_or(Value::UNDEFINED);
@@ -231,7 +222,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn uri_error(&mut self, program: &ResidualProgram, text: String) -> JsError {
-        let message = self.core.heap.alloc_string(JsString::from_str(&text));
+        let message = self.heap.alloc_string(JsString::from_str(&text));
         let object = self
             .construct_error_native(program, Native::URIError, &[message])
             .unwrap_or(Value::UNDEFINED);
@@ -250,7 +241,7 @@ impl Vm {
         }
         let text = error.into_message();
         let native = native_for_error_text(&text);
-        let message = self.core.heap.alloc_string(JsString::from_str(&text));
+        let message = self.heap.alloc_string(JsString::from_str(&text));
         self.construct_error_native(program, native, &[message])
             .unwrap_or(Value::UNDEFINED)
     }

@@ -22,7 +22,7 @@ fn shorten(text: String, head: usize, tail: usize) -> String {
 /// The `Native` brand check shared by the description and class-name paths.
 fn native_function_is(vm: &Vm, function: Option<Value>, native: Native) -> bool {
     function.is_some_and(|function| {
-        matches!(vm.core.heap.function(function), Some(FunctionRecord { kind: FunctionKind::Native(found), .. }) if *found == native)
+        matches!(vm.heap.function(function), Some(FunctionRecord { kind: FunctionKind::Native(found), .. }) if *found == native)
     })
 }
 
@@ -50,7 +50,7 @@ impl Vm {
         let serialized =
             transfers.and_then(|transfers| self.embedding_serialize(source, &transfers, &[]));
         for root in roots {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         self.deserialize_message(&program, serialized?, &[])
     }
@@ -62,7 +62,7 @@ impl Vm {
         while let Some((target, _)) = self.proxy_parts(value) {
             value = target;
         }
-        if let Some(description) = self.core.heap.symbol_data(value) {
+        if let Some(description) = self.heap.symbol_data(value) {
             let description = description
                 .as_deref()
                 .map(|text| shorten(text.to_string(), DESCRIPTION_END, DESCRIPTION_END));
@@ -84,7 +84,7 @@ impl Vm {
             .well_known_symbols
             .get(WellKnownSymbol::ToStringTag)
             .and_then(|symbol| self.diagnostic_data_property(value, PropertyKey::symbol(symbol)))
-            .and_then(|tag| self.core.heap.string(tag).map(ToString::to_string));
+            .and_then(|tag| self.heap.string(tag).map(ToString::to_string));
         format!(
             "[object {}]",
             tag.unwrap_or_else(|| self.class_name(value).to_owned())
@@ -115,7 +115,7 @@ impl Vm {
     fn function_description(&mut self, value: Value) -> String {
         let source = self
             .function_source_value(value)
-            .and_then(|source| self.core.heap.string(source).map(ToString::to_string));
+            .and_then(|source| self.heap.string(source).map(ToString::to_string));
         let source = source.unwrap_or_else(|| {
             let name = self
                 .debug_function_name(value)
@@ -130,7 +130,7 @@ impl Vm {
     fn error_description(&mut self, value: Value) -> String {
         let text = |vm: &mut Self, name: &str| {
             vm.data_property(value, name)
-                .and_then(|value| vm.core.heap.string(value).map(ToString::to_string))
+                .and_then(|value| vm.heap.string(value).map(ToString::to_string))
         };
         let name = text(self, "name").unwrap_or_else(|| "Error".to_owned());
         let message = text(self, "message").unwrap_or_default();
@@ -171,16 +171,16 @@ impl Vm {
         if self.is_promise(value) {
             return "Promise";
         }
-        if self.core.heap.array(value).is_some() {
+        if self.heap.array(value).is_some() {
             return "Array";
         }
-        if self.core.heap.is_map(value) {
+        if self.heap.is_map(value) {
             return "Map";
         }
-        if self.core.heap.is_set(value) {
+        if self.heap.is_set(value) {
             return "Set";
         }
-        match self.core.heap.get(value) {
+        match self.heap.get(value) {
             // A typed array on a resizable buffer has no per-type name.
             Some(Cell::TypedArray { buffer, .. }) if self.array_buffer_resizable(*buffer) => {
                 "Object"
@@ -198,15 +198,11 @@ impl Vm {
         program: &ResidualProgram,
         message: &str,
     ) -> JsError {
-        let message_value = self.core.heap.alloc_string(message.into());
+        let message_value = self.heap.alloc_string(message.into());
         let error = self
             .construct_error_native(program, Native::Error, &[message_value])
-            .unwrap_or_else(|_| {
-                self.core
-                    .heap
-                    .alloc_object(Object::error(self.prototypes.object_proto))
-            });
-        let name = self.core.heap.alloc_string("DataCloneError".into());
+            .unwrap_or_else(|_| self.heap.alloc_object(Object::error(self.object_proto)));
+        let name = self.heap.alloc_string("DataCloneError".into());
         let _ = self.set_builtin_value_named(error, "name", name);
         JsError::data_clone(error, message)
     }

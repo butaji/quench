@@ -1,10 +1,10 @@
 //! The module's fixed members: the cached holder object with the binding, the Resolver
 //! classes and their default instances.
 
-use super::delivery::{Delivery, method};
+use super::delivery::{method, Delivery};
 use super::tables::{ORDERS, QUERIES};
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{Context, Outcome, get, put};
+use crate::modules::js::{get, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// The module's fixed members.

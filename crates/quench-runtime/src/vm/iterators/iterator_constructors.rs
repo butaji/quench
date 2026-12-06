@@ -10,16 +10,8 @@ impl Vm {
         self.install_iterator_objects(program)?;
         let (generator_function_proto, async_generator_function_proto, async_function_proto) =
             self.install_function_prototypes(program)?;
-        self.install_generator_prototype(
-            self.iteration_prototypes.generator_proto,
-            generator_function_proto,
-            None,
-        )?;
-        self.install_iterator_constructor(
-            self.core.realm.globals,
-            self.iteration_prototypes.iterator_proto,
-            None,
-        )?;
+        self.install_generator_prototype(self.generator_proto, generator_function_proto, None)?;
+        self.install_iterator_constructor(self.realm.globals, self.iterator_proto, None)?;
         self.install_function_constructors([
             (Native::AsyncFunction, async_function_proto, "AsyncFunction"),
             (
@@ -36,7 +28,7 @@ impl Vm {
         let native_iterator_next = self.native_value(Native::IteratorNext);
         self.set_named(
             program,
-            self.iteration_prototypes.async_from_sync_iterator_proto,
+            self.async_from_sync_iterator_proto,
             "next",
             native_iterator_next,
         )
@@ -45,35 +37,35 @@ impl Vm {
     /// The iterator, generator and async iterator objects and the prototypes of the iterator
     /// kinds, with their `next` methods.
     fn install_iterator_objects(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        self.iteration_prototypes.iterator_proto = self.object();
-        self.iteration_prototypes.string_iterator_proto = self
+        self.iterator_proto = self.object();
+        self.string_iterator_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.iteration_prototypes.iterator_proto));
+            .alloc_object(Self::empty_object(self.iterator_proto));
         self.set_builtin_named(
             program,
-            self.iteration_prototypes.string_iterator_proto,
+            self.string_iterator_proto,
             "next",
             Native::StringIteratorNext,
         )?;
-        self.iteration_prototypes.regexp_string_iterator_proto = self
+        self.regexp_string_iterator_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.iteration_prototypes.iterator_proto));
+            .alloc_object(Self::empty_object(self.iterator_proto));
         self.set_builtin_named(
             program,
-            self.iteration_prototypes.regexp_string_iterator_proto,
+            self.regexp_string_iterator_proto,
             "next",
             Native::RegExpStringIteratorNext,
         )?;
-        self.iteration_prototypes.generator_proto = self
+        self.generator_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.iteration_prototypes.iterator_proto));
-        self.iteration_prototypes.async_iterator_proto = self.object();
-        self.iteration_prototypes.async_generator_proto = self.core.heap.alloc_object(
-            Self::empty_object(self.iteration_prototypes.async_iterator_proto),
-        );
-        self.iteration_prototypes.async_from_sync_iterator_proto = self.core.heap.alloc_object(
-            Self::empty_object(self.iteration_prototypes.async_iterator_proto),
-        );
+            .alloc_object(Self::empty_object(self.iterator_proto));
+        self.async_iterator_proto = self.object();
+        self.async_generator_proto = self
+            .heap
+            .alloc_object(Self::empty_object(self.async_iterator_proto));
+        self.async_from_sync_iterator_proto = self
+            .heap
+            .alloc_object(Self::empty_object(self.async_iterator_proto));
         Ok(())
     }
 
@@ -90,7 +82,7 @@ impl Vm {
             program,
             async_generator_function_proto,
             "prototype",
-            self.iteration_prototypes.async_generator_proto,
+            self.async_generator_proto,
         )?;
         let prototype_atom = self.prototype_atom();
         self.set_builtin_constant_attributes(
@@ -101,7 +93,7 @@ impl Vm {
             generator_function_proto,
             PropertyKey::string(prototype_atom),
         );
-        let constructor_atom = self.atom_state.runtime_atoms.constructor;
+        let constructor_atom = self.runtime_atoms.constructor;
         self.set_builtin_constant_attributes(
             generator_function_proto,
             PropertyKey::string(constructor_atom),
@@ -132,7 +124,7 @@ impl Vm {
             "constructor",
             native_async_generator_function,
         )?;
-        let constructor_atom = self.atom_state.runtime_atoms.constructor;
+        let constructor_atom = self.runtime_atoms.constructor;
         self.set_builtin_constant_attributes(
             async_generator_function_proto,
             PropertyKey::string(constructor_atom),
@@ -145,13 +137,13 @@ impl Vm {
     fn alloc_function_prototypes(&mut self) -> (Value, Value, Value) {
         let generator_function_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.prototypes.function_proto));
+            .alloc_object(Self::empty_object(self.function_proto));
         let async_generator_function_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.prototypes.function_proto));
+            .alloc_object(Self::empty_object(self.function_proto));
         let async_function_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.prototypes.function_proto));
+            .alloc_object(Self::empty_object(self.function_proto));
         (
             generator_function_proto,
             async_generator_function_proto,
@@ -169,7 +161,7 @@ impl Vm {
             program,
             generator_function_proto,
             "prototype",
-            self.iteration_prototypes.generator_proto,
+            self.generator_proto,
         )?;
         let native_generator_function = self.native_value(Native::GeneratorFunction);
         self.set_builtin_value_named(
@@ -185,17 +177,15 @@ impl Vm {
         constructors: [(Native, Value, &str); 3],
     ) -> Result<(), JsError> {
         for (native, prototype, name) in constructors {
-            self.core
-                .realm
+            self.realm
                 .intrinsics
                 .builtin_prototypes
-                .insert((self.core.realm.globals, native), prototype);
+                .insert((self.realm.globals, native), prototype);
             let constructor = self.native_value(native);
-            self.core
-                .realm
+            self.realm
                 .intrinsics
                 .function_constructors
-                .insert((self.core.realm.globals, native), constructor);
+                .insert((self.realm.globals, native), constructor);
             self.set_builtin_function_name(constructor, name)?;
             let function = self.native_value(Native::Function);
             self.object_data_mut(constructor)
@@ -223,39 +213,30 @@ impl Vm {
     /// The iterator prototype itself, and the helper, wrapper and generator prototypes that the
     /// realm's intrinsics record.
     fn install_iterator_helper_protos(&mut self) -> Result<(), JsError> {
-        self.install_iterator_prototype(self.iteration_prototypes.iterator_proto, None)?;
+        self.install_iterator_prototype(self.iterator_proto, None)?;
+        self.install_builtin_to_string_tag(self.string_iterator_proto, "String Iterator")?;
         self.install_builtin_to_string_tag(
-            self.iteration_prototypes.string_iterator_proto,
-            "String Iterator",
-        )?;
-        self.install_builtin_to_string_tag(
-            self.iteration_prototypes.regexp_string_iterator_proto,
+            self.regexp_string_iterator_proto,
             "RegExp String Iterator",
         )?;
-        self.iteration_prototypes.iterator_helper_proto = self
+        self.iterator_helper_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.iteration_prototypes.iterator_proto));
-        self.iteration_prototypes.wrap_for_valid_iterator_proto = self
+            .alloc_object(Self::empty_object(self.iterator_proto));
+        self.wrap_for_valid_iterator_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.iteration_prototypes.iterator_proto));
-        self.install_iterator_helper_prototype(
-            self.iteration_prototypes.iterator_helper_proto,
-            None,
-        )?;
-        self.install_wrap_for_valid_iterator_prototype(
-            self.iteration_prototypes.wrap_for_valid_iterator_proto,
-            None,
-        )?;
-        self.core.realm.intrinsics.iterator_prototypes.insert(
-            self.core.realm.globals,
+            .alloc_object(Self::empty_object(self.iterator_proto));
+        self.install_iterator_helper_prototype(self.iterator_helper_proto, None)?;
+        self.install_wrap_for_valid_iterator_prototype(self.wrap_for_valid_iterator_proto, None)?;
+        self.realm.intrinsics.iterator_prototypes.insert(
+            self.realm.globals,
             IteratorRealmPrototypes {
-                helper: self.iteration_prototypes.iterator_helper_proto,
-                wrapper: self.iteration_prototypes.wrap_for_valid_iterator_proto,
-                generator: self.iteration_prototypes.generator_proto,
-                async_generator: self.iteration_prototypes.async_generator_proto,
+                helper: self.iterator_helper_proto,
+                wrapper: self.wrap_for_valid_iterator_proto,
+                generator: self.generator_proto,
+                async_generator: self.async_generator_proto,
             },
         );
-        self.install_builtin_to_string_tag(self.iteration_prototypes.generator_proto, "Generator")?;
+        self.install_builtin_to_string_tag(self.generator_proto, "Generator")?;
         Ok(())
     }
 
@@ -269,7 +250,7 @@ impl Vm {
             let constructor = self.native_value(native);
             let prototype = self
                 .own_property(constructor, prototype_atom)
-                .unwrap_or(self.prototypes.object_proto);
+                .unwrap_or(self.object_proto);
             self.install_builtin_to_string_tag(prototype, tag)?;
         }
         Ok(())
@@ -277,17 +258,13 @@ impl Vm {
 
     /// The async iterator and async generator prototypes.
     fn install_async_iterator_protos(&mut self, prototype_atom: Atom) -> Result<(), JsError> {
-        self.install_async_iterator_prototype(
-            self.iteration_prototypes.async_iterator_proto,
-            self.prototypes.object_proto,
-            None,
-        )?;
+        self.install_async_iterator_prototype(self.async_iterator_proto, self.object_proto, None)?;
         let native_async_generator_function = self.native_value(Native::AsyncGeneratorFunction);
         let async_generator_function_prototype = self
             .own_property(native_async_generator_function, prototype_atom)
-            .unwrap_or(self.prototypes.function_proto);
+            .unwrap_or(self.function_proto);
         self.install_async_generator_prototype(
-            self.iteration_prototypes.async_generator_proto,
+            self.async_generator_proto,
             async_generator_function_prototype,
             None,
         )
@@ -295,64 +272,42 @@ impl Vm {
 
     /// The array iterator prototype, and the collection iterators.
     fn install_array_iterator_proto(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
-        self.iteration_prototypes.array_iterator_proto = self
+        self.array_iterator_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.iteration_prototypes.iterator_proto));
+            .alloc_object(Self::empty_object(self.iterator_proto));
         self.set_builtin_named(
             p,
-            self.iteration_prototypes.array_iterator_proto,
+            self.array_iterator_proto,
             "next",
             Native::ArrayIteratorNext,
         )?;
         let native_array = self.native_value(Native::Array);
-        self.set_builtin_value_named(
-            self.iteration_prototypes.array_iterator_proto,
-            "constructor",
-            native_array,
-        )?;
-        self.install_builtin_to_string_tag(
-            self.iteration_prototypes.array_iterator_proto,
-            "Array Iterator",
-        )?;
+        self.set_builtin_value_named(self.array_iterator_proto, "constructor", native_array)?;
+        self.install_builtin_to_string_tag(self.array_iterator_proto, "Array Iterator")?;
         self.install_collection_iterators(p)
     }
 
     /// The `[Symbol.iterator]` members: the iterator prototypes' `self` method, and the array
     /// and string values methods.
     fn install_iterator_symbol_members(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
-        let Some(iterator) = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::Iterator)
-        else {
+        let Some(iterator) = self.well_known_symbols.get(WellKnownSymbol::Iterator) else {
             return Ok(());
         };
         let native_iterator_self = self.native_value(Native::IteratorSelf);
-        self.set_index(
-            p,
-            self.iteration_prototypes.iterator_proto,
-            iterator,
-            native_iterator_self,
-        )?;
+        self.set_index(p, self.iterator_proto, iterator, native_iterator_self)?;
         let native_iterator_self = self.native_value(Native::IteratorSelf);
         self.set_index(
             p,
-            self.iteration_prototypes.string_iterator_proto,
+            self.string_iterator_proto,
             iterator,
             native_iterator_self,
         )?;
         let native_array_values = self.native_value(Native::ArrayValues);
-        self.set_symbol_property(self.prototypes.array_proto, iterator, native_array_values)?;
+        self.set_symbol_property(self.array_proto, iterator, native_array_values)?;
         let native_string_values = self.native_value(Native::StringValues);
-        self.set_symbol_property(self.prototypes.string_proto, iterator, native_string_values)?;
-        self.set_builtin_method_attributes(
-            self.prototypes.array_proto,
-            PropertyKey::symbol(iterator),
-        );
-        self.set_builtin_method_attributes(
-            self.prototypes.string_proto,
-            PropertyKey::symbol(iterator),
-        );
+        self.set_symbol_property(self.string_proto, iterator, native_string_values)?;
+        self.set_builtin_method_attributes(self.array_proto, PropertyKey::symbol(iterator));
+        self.set_builtin_method_attributes(self.string_proto, PropertyKey::symbol(iterator));
         Ok(())
     }
 
@@ -392,8 +347,7 @@ impl Vm {
         prototype: Value,
         realm: Option<Value>,
     ) -> Result<(), JsError> {
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Iterator), prototype);

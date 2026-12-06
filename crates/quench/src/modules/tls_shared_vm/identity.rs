@@ -1,5 +1,5 @@
 //! Certificate name authorization shared by public TLS and encrypted sockets.
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, throw_plain_coded, Plain};
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 use std::net::IpAddr;
 

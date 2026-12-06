@@ -12,12 +12,12 @@ impl Vm {
             .chain(matched.captures.iter().cloned())
             .map(|range| self.regexp_index_pair(range))
             .collect::<Vec<_>>();
-        let indices = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        let indices = self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             entries,
         ));
         let groups = if !named.is_empty() {
-            let groups = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
+            let groups = self.heap.alloc_object(Self::empty_object(Value::NULL));
             for (name, range) in named {
                 let atom = self.intern_atom(name);
                 let pair = self.regexp_index_pair(range.clone());
@@ -40,8 +40,8 @@ impl Vm {
             Value::number(range.start as f64),
             Value::number(range.end as f64),
         ];
-        self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             pair,
         ))
     }

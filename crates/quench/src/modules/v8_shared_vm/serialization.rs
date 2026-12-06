@@ -1,6 +1,6 @@
 //! `node:v8` serialization: the default serializer and deserializer classes and host objects.
 
-use crate::modules::js::{Context, arg, call_method, get, put};
+use crate::modules::js::{arg, call_method, get, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// `class Sub extends Base`: the constructor and prototype chains.

@@ -10,19 +10,11 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.name_iterator_accessors(realm)?;
         self.install_iterator_constructor_accessor(prototype, realm)?;
-        if let Some(symbol) = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-        {
+        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
             self.set_symbol_property(prototype, symbol, Value::UNDEFINED)?;
             self.install_iterator_tag_accessor(prototype, symbol, realm);
         }
-        if let Some(symbol) = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::Iterator)
-        {
+        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
             self.install_iterator_symbol_method(
                 prototype,
                 symbol,
@@ -31,11 +23,7 @@ impl Vm {
                 realm,
             )?;
         }
-        if let Some(symbol) = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::Dispose)
-        {
+        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Dispose) {
             self.install_iterator_symbol_method(
                 prototype,
                 symbol,
@@ -83,7 +71,7 @@ impl Vm {
             self.iterator_native(Native::IteratorPrototypeConstructorGetter, realm);
         let constructor_setter =
             self.iterator_native(Native::IteratorPrototypeConstructorSetter, realm);
-        let constructor_atom = self.atom_state.runtime_atoms.constructor;
+        let constructor_atom = self.runtime_atoms.constructor;
         self.set_property_with_attributes(
             prototype,
             constructor_atom,

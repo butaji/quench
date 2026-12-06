@@ -1,7 +1,7 @@
 //! `t.waitFor(condition[, { interval, timeout }])`: poll `condition` until it returns or
 //! fulfills, rejecting with `ERR_TEST_FAILURE` once `timeout` elapses.
 use super::function;
-use crate::modules::js::{Context, define, get};
+use crate::modules::js::{define, get, Context};
 use quench_runtime::{RootId, RootedError};
 
 const DEFAULT_INTERVAL_MS: f64 = 50.0;

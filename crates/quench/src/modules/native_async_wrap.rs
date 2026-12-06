@@ -1,11 +1,11 @@
 //! Shared native AsyncWrap base. Views come from actual wrapper/IO owners;
 //! uninitialized request shells and detached wrappers own no async resource.
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::js::{Context, define, functions, get, node_state};
+use crate::modules::js::{define, functions, get, node_state, Context};
 use quench_runtime::{RootId, RootedError, Runtime};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 const UNINITIALIZED_ASYNC_ID: i64 = -1; // AsyncWrap::kInvalidAsyncId.
-// Node src/async_wrap.h NODE_ASYNC_PROVIDER_TYPES, before crypto providers.
+                                        // Node src/async_wrap.h NODE_ASYNC_PROVIDER_TYPES, before crypto providers.
 pub(crate) const PROVIDER_TYPES: &[&str] = &[
     "NONE",
     "DIRHANDLE",

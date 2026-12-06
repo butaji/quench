@@ -41,8 +41,8 @@ impl Vm {
             }
             step => return (step, None),
         };
-        self.call_stack.frames[frame].pc = pc;
-        self.call_stack.frames[frame].pc_is_resume = true;
+        self.frames[frame].pc = pc;
+        self.frames[frame].pc_is_resume = true;
         (Ok(StepResult::Return(value)), Some(stop))
     }
 

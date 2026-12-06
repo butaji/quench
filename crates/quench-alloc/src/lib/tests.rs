@@ -57,11 +57,9 @@ fn blocks_are_reused_and_empty_pages_change_class() {
         })
         .collect();
     for (index, block) in blocks.iter().enumerate() {
-        assert!(
-            unsafe { std::slice::from_raw_parts(*block, small.size()) }
-                .iter()
-                .all(|byte| *byte == index as u8)
-        );
+        assert!(unsafe { std::slice::from_raw_parts(*block, small.size()) }
+            .iter()
+            .all(|byte| *byte == index as u8));
     }
     for block in &blocks {
         unsafe { allocator.dealloc(*block, small) };
@@ -225,17 +223,13 @@ fn realloc_moves_between_classes_and_the_system_allocator() {
         let same = allocator.realloc(block, layout, 48);
         assert_eq!(same, block);
         let grown = allocator.realloc(same, Layout::from_size_align(48, 8).unwrap(), 4000);
-        assert!(
-            std::slice::from_raw_parts(grown, 40)
-                .iter()
-                .all(|byte| *byte == 7)
-        );
+        assert!(std::slice::from_raw_parts(grown, 40)
+            .iter()
+            .all(|byte| *byte == 7));
         let shrunk = allocator.realloc(grown, Layout::from_size_align(4000, 8).unwrap(), 100);
-        assert!(
-            std::slice::from_raw_parts(shrunk, 40)
-                .iter()
-                .all(|byte| *byte == 7)
-        );
+        assert!(std::slice::from_raw_parts(shrunk, 40)
+            .iter()
+            .all(|byte| *byte == 7));
         allocator.dealloc(shrunk, Layout::from_size_align(100, 8).unwrap());
     }
 }
@@ -250,11 +244,9 @@ fn zeroed_blocks_are_zero_in_either_allocator() {
             block.write_bytes(9, size);
             allocator.dealloc(block, layout);
             let zeroed = allocator.alloc_zeroed(layout);
-            assert!(
-                std::slice::from_raw_parts(zeroed, size)
-                    .iter()
-                    .all(|byte| *byte == 0)
-            );
+            assert!(std::slice::from_raw_parts(zeroed, size)
+                .iter()
+                .all(|byte| *byte == 0));
             allocator.dealloc(zeroed, layout);
         }
     }
@@ -274,11 +266,9 @@ fn frees_go_to_the_allocator_that_holds_the_block() {
         system.write_bytes(5, 48);
         let moved = allocator.realloc(system, layout, 64);
         assert!(owns(moved));
-        assert!(
-            std::slice::from_raw_parts(moved, 48)
-                .iter()
-                .all(|byte| *byte == 5)
-        );
+        assert!(std::slice::from_raw_parts(moved, 48)
+            .iter()
+            .all(|byte| *byte == 5));
         allocator.dealloc(moved, Layout::from_size_align(64, 8).unwrap());
         allocator.dealloc(here, layout);
     }

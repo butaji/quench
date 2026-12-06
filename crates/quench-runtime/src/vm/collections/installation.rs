@@ -8,31 +8,17 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let weak_map = self.native_value(Native::WeakMap);
-        self.prototypes.weak_map_proto = self.object();
-        self.install_weak_map_prototype(program, weak_map, self.prototypes.weak_map_proto)?;
-        self.set_named(
-            program,
-            weak_map,
-            "prototype",
-            self.prototypes.weak_map_proto,
-        )?;
+        self.weak_map_proto = self.object();
+        self.install_weak_map_prototype(program, weak_map, self.weak_map_proto)?;
+        self.set_named(program, weak_map, "prototype", self.weak_map_proto)?;
         self.set_builtin_function_name(weak_map, "WeakMap")?;
         self.set_constructor_prototype_attributes(weak_map);
         self.global(program, "WeakMap", weak_map)?;
         let weak_set = self.native_value(Native::WeakSet);
-        self.prototypes.weak_set_proto = self.object();
-        self.install_native_rows(
-            program,
-            self.prototypes.weak_set_proto,
-            Holder::WeakSetPrototype,
-        )?;
-        self.set_builtin_value_named(self.prototypes.weak_set_proto, "constructor", weak_set)?;
-        self.set_named(
-            program,
-            weak_set,
-            "prototype",
-            self.prototypes.weak_set_proto,
-        )?;
+        self.weak_set_proto = self.object();
+        self.install_native_rows(program, self.weak_set_proto, Holder::WeakSetPrototype)?;
+        self.set_builtin_value_named(self.weak_set_proto, "constructor", weak_set)?;
+        self.set_named(program, weak_set, "prototype", self.weak_set_proto)?;
         self.set_constructor_prototype_attributes(weak_set);
         self.set_builtin_function_name(weak_set, "WeakSet")?;
         self.global(program, "WeakSet", weak_set)?;
@@ -46,19 +32,14 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let weak_ref = self.native_value(Native::WeakRef);
-        self.prototypes.weak_ref_proto = self.object();
-        self.install_weak_ref_prototype(program, weak_ref, self.prototypes.weak_ref_proto)?;
-        self.install_builtin_to_string_tag(self.prototypes.weak_ref_proto, "WeakRef")?;
-        self.set_named(
-            program,
-            weak_ref,
-            "prototype",
-            self.prototypes.weak_ref_proto,
-        )?;
+        self.weak_ref_proto = self.object();
+        self.install_weak_ref_prototype(program, weak_ref, self.weak_ref_proto)?;
+        self.install_builtin_to_string_tag(self.weak_ref_proto, "WeakRef")?;
+        self.set_named(program, weak_ref, "prototype", self.weak_ref_proto)?;
         self.set_constructor_prototype_attributes(weak_ref);
         self.set_builtin_function_name(weak_ref, "WeakRef")?;
         self.seal_initialized_intrinsic(weak_ref);
-        self.seal_initialized_intrinsic(self.prototypes.weak_ref_proto);
+        self.seal_initialized_intrinsic(self.weak_ref_proto);
         self.global(program, "WeakRef", weak_ref)
     }
 
@@ -107,10 +88,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let weak_map = self.native_with_realm(Native::WeakMap, Value::NULL, global);
         self.set_builtin_function_name(weak_map, "WeakMap")?;
-        let weak_map_prototype = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let weak_map_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_weak_map_prototype(program, weak_map, weak_map_prototype)?;
         self.set_builtin_value_named(weak_map, "prototype", weak_map_prototype)?;
         self.set_constructor_prototype_attributes(weak_map);
@@ -118,10 +96,7 @@ impl Vm {
 
         let weak_set = self.native_with_realm(Native::WeakSet, Value::NULL, global);
         self.set_builtin_function_name(weak_set, "WeakSet")?;
-        let weak_set_prototype = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let weak_set_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.set_builtin_value_named(weak_set, "prototype", weak_set_prototype)?;
         self.set_builtin_value_named(weak_set_prototype, "constructor", weak_set)?;
         self.install_native_rows(program, weak_set_prototype, Holder::WeakSetPrototype)?;
@@ -130,10 +105,7 @@ impl Vm {
 
         let weak_ref = self.native_with_realm(Native::WeakRef, Value::NULL, global);
         self.set_builtin_function_name(weak_ref, "WeakRef")?;
-        let weak_ref_prototype = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let weak_ref_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_weak_ref_prototype(program, weak_ref, weak_ref_prototype)?;
         self.install_builtin_to_string_tag(weak_ref_prototype, "WeakRef")?;
         self.set_builtin_value_named(weak_ref, "prototype", weak_ref_prototype)?;
@@ -146,17 +118,11 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let map = self.native_value(Native::Map);
-        self.prototypes.map_proto = self.object();
-        self.install_map(
-            program,
-            self.core.realm.globals,
-            map,
-            self.prototypes.map_proto,
-        )?;
+        self.map_proto = self.object();
+        self.install_map(program, self.realm.globals, map, self.map_proto)?;
         self.global(program, "Map", map)?;
         let set = self.native_value(Native::Set);
-        self.prototypes.set_proto =
-            self.install_set_prototype(program, set, self.prototypes.object_proto)?;
+        self.set_proto = self.install_set_prototype(program, set, self.object_proto)?;
         self.global(program, "Set", set)
     }
 
@@ -168,8 +134,7 @@ impl Vm {
         map: Value,
         map_proto: Value,
     ) -> Result<(), JsError> {
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Map), map_proto);
@@ -214,13 +179,9 @@ impl Vm {
         set: Value,
         prototype_parent: Value,
     ) -> Result<Value, JsError> {
-        let set_proto = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(prototype_parent));
+        let set_proto = self.heap.alloc_object(Self::empty_object(prototype_parent));
         let global = self.function_realm(program, set)?;
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Set), set_proto);
@@ -264,7 +225,7 @@ impl Vm {
 
     /// Makes the prototype's own method `method` (`entries` or `values`) its `@@iterator`.
     fn install_iterator_symbol(&mut self, prototype: Value, method: &str) -> Result<(), JsError> {
-        let iterator = self.atom_state.well_known_symbols[WellKnownSymbol::Iterator];
+        let iterator = self.well_known_symbols[WellKnownSymbol::Iterator];
         let atom = self.intern_atom(method);
         let method = self
             .own_property(prototype, atom)
@@ -289,33 +250,27 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        self.iteration_prototypes.map_iterator_proto = self
+        self.map_iterator_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.iteration_prototypes.iterator_proto));
+            .alloc_object(Self::empty_object(self.iterator_proto));
         self.set_builtin_named(
             program,
-            self.iteration_prototypes.map_iterator_proto,
+            self.map_iterator_proto,
             "next",
             Native::IteratorNext,
         )?;
-        self.install_builtin_to_string_tag(
-            self.iteration_prototypes.map_iterator_proto,
-            "Map Iterator",
-        )?;
+        self.install_builtin_to_string_tag(self.map_iterator_proto, "Map Iterator")?;
 
-        self.iteration_prototypes.set_iterator_proto = self
+        self.set_iterator_proto = self
             .heap
-            .alloc_object(Self::empty_object(self.iteration_prototypes.iterator_proto));
+            .alloc_object(Self::empty_object(self.iterator_proto));
         self.set_builtin_named(
             program,
-            self.iteration_prototypes.set_iterator_proto,
+            self.set_iterator_proto,
             "next",
             Native::IteratorNext,
         )?;
-        self.install_builtin_to_string_tag(
-            self.iteration_prototypes.set_iterator_proto,
-            "Set Iterator",
-        )?;
+        self.install_builtin_to_string_tag(self.set_iterator_proto, "Set Iterator")?;
 
         Ok(())
     }

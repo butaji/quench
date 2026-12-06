@@ -22,18 +22,18 @@ impl<'a> NativeContext<'a> {
     }
 
     pub fn host_mut(&mut self) -> &mut dyn Host {
-        &mut *self.vm.core.host
+        &mut *self.vm.host
     }
 
     pub(crate) fn host_statics(&self) -> crate::host::HostStatics {
-        self.vm.core.host_statics
+        self.vm.host_statics
     }
 
     /// The host as its own type. The VM names no host type; a native written for one host
     /// recovers it here (one type check, which the host's natives assume).
     #[inline]
     pub fn host_as<T: Host>(&mut self) -> &mut T {
-        crate::host::host_as::<T>(&mut *self.vm.core.host)
+        crate::host::host_as::<T>(&mut *self.vm.host)
     }
 
     /// Retain a private weak reference without ECMAScript kept-object effects.

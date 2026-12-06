@@ -92,7 +92,11 @@ fn first_kind<K: Copy>(
 
 /// The outcome of a kind's own checks: `None` when they pass and the keys decide.
 fn keys_decide(checks_pass: bool) -> Option<bool> {
-    if checks_pass { None } else { Some(false) }
+    if checks_pass {
+        None
+    } else {
+        Some(false)
+    }
 }
 
 /// Whether two objects share a constructor identity (Strict mode): `left`'s constructor is

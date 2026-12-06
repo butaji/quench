@@ -1,6 +1,6 @@
 //! Unicode property escapes: resolving a property to a matcher over code points.
 use super::*;
-use icu_properties::{PropertyParser, props};
+use icu_properties::{props, PropertyParser};
 
 const SURROGATE_FIRST: u32 = 0xD800;
 const SURROGATE_LAST: u32 = 0xDFFF;
@@ -121,7 +121,7 @@ fn ranges_contain(ranges: &[(u32, u32)], value: u32) -> bool {
 
 impl PropertyMatcher {
     pub fn matches(self, character: char) -> bool {
-        use icu_properties::{CodePointMapData, script::ScriptWithExtensions};
+        use icu_properties::{script::ScriptWithExtensions, CodePointMapData};
         match self.kind {
             PropertyMatcherKind::Any => true,
             PropertyMatcherKind::Assigned => {

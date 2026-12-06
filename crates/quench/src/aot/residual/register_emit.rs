@@ -4,7 +4,7 @@
 //! residual keeps only where each register lives and realizes the control a row ends in.
 use super::emit::{Emitter, Held};
 use super::heap::{GROWN_LENGTH, GROWN_VALUES};
-use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
+use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
 use super::lower::{Key, Variables};
 use super::ops;
 use quench_layers::engine::closed::{self, ClosedPlans, Flow, Homes, Rep, Stepped};
@@ -241,7 +241,11 @@ pub(super) fn grown_length_of(
 }
 
 /// The values pointer of the growing array in frame slot `slot`, from its header.
-pub(super) fn grown_values_of(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize) -> ir::Value {
+pub(super) fn grown_values_of(
+    b: &mut FunctionBuilder<'_>,
+    vars: &mut Variables,
+    slot: usize,
+) -> ir::Value {
     let var = vars.get(b, Key::GrownValues(slot));
     b.use_var(var)
 }

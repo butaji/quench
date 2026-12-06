@@ -1,6 +1,6 @@
 //! Process observations and filesystem effects of the npm AOT scenario runs.
-use quench_node_test::case_process::{CaseObservation, observe_command};
-use serde_json::{Value, json};
+use quench_node_test::case_process::{observe_command, CaseObservation};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command, time::Duration};
 

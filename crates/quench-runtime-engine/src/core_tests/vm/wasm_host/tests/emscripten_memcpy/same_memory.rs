@@ -52,7 +52,7 @@ fn same_memory_vm(interrupt: quench_runtime::ExecutionInterrupt) -> (Vm, Value) 
             page_size_log2: None,
         })
         .unwrap();
-    vm.set_builtin_value_named(vm.core.realm.globals, "memory", memory)
+    vm.set_builtin_value_named(vm.realm.globals, "memory", memory)
         .unwrap();
     (vm, memory)
 }
@@ -192,8 +192,7 @@ fn same_memory_alternate(
     let alternate_view = vm
         .evaluate_embedding_compiled_script(&alternate_script)
         .unwrap();
-    *vm.core
-        .heap
+    *vm.heap
         .environment_slot_mut(view_environment, view_slot)
         .expect("captured HEAPU8 slot") = alternate_view;
     vm.invoke_wasm(
@@ -250,8 +249,7 @@ fn same_memory_restore(
         .flatten()
         .expect("diagnostic Wasm program");
     let (view_environment, view_slot) = view;
-    *vm.core
-        .heap
+    *vm.heap
         .environment_slot_mut(view_environment, view_slot)
         .expect("captured HEAPU8 slot") = original_view;
     assert_eq!(vm.wasm_memory_grow(memory, 1).unwrap(), Some(1));
@@ -288,8 +286,7 @@ fn same_memory_fresh(
     let fresh_view = vm
         .evaluate_embedding_compiled_script(&fresh_view_script)
         .unwrap();
-    *vm.core
-        .heap
+    *vm.heap
         .environment_slot_mut(view_environment, view_slot)
         .expect("captured HEAPU8 slot") = fresh_view;
     same_memory_fresh_read(vm, instance, memory, program, hits);
@@ -376,12 +373,9 @@ fn same_memory_tail(
     hits: u64,
 ) {
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.call_stack.active_call_roots.is_empty());
-    assert!(vm.call_stack.frames.is_empty());
-    assert_eq!(
-        vm.program_state.active_program,
-        quench_runtime::vm::ProgramId::MAIN
-    );
+    assert!(vm.active_call_roots.is_empty());
+    assert!(vm.frames.is_empty());
+    assert_eq!(vm.active_program, quench_runtime::vm::ProgramId::MAIN);
 
     same_memory_interrupted_import(
         vm, interrupt, module, program, imported, helper, signature, view, memory,
@@ -424,10 +418,7 @@ fn same_memory_interrupted_import(
         .unwrap_err();
     assert!(error.is_execution_terminated());
     assert!(vm.host_frame_count() == 0);
-    assert!(vm.call_stack.active_call_roots.is_empty());
-    assert!(vm.call_stack.frames.is_empty());
-    assert_eq!(
-        vm.program_state.active_program,
-        quench_runtime::vm::ProgramId::MAIN
-    );
+    assert!(vm.active_call_roots.is_empty());
+    assert!(vm.frames.is_empty());
+    assert_eq!(vm.active_program, quench_runtime::vm::ProgramId::MAIN);
 }

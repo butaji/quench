@@ -71,9 +71,7 @@ fn compiled_wasm_indirect_call_refreshes_guarded_memory_after_growth() {
 fn assert_guarded_memory_refreshes_after_growth(indirect: bool) {
     let module = lower_growth_module(growth_caller_operators(indirect));
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.program_state
-        .programs
-        .compile_wasm_modules_at_first_entry();
+    vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     let instance = vm.instantiate_wasm_module(&module).unwrap();
 
@@ -253,9 +251,7 @@ fn assert_indirect_targets_compiled(vm: &Vm, module: &quench_runtime::WasmModule
 fn compiled_wasm_indirect_call_uses_foreign_instance_memory() {
     let module = lower_foreign_memory_module();
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.program_state
-        .programs
-        .compile_wasm_modules_at_first_entry();
+    vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     assert_foreign_instance_memory_call(&mut vm, &module);
     assert_indirect_targets_compiled(&vm, &module);
@@ -318,8 +314,7 @@ fn unguarded_memory_indirect_growth_stays_on_the_vm_fallback() {
         .find_shared(&module.program)
         .expect("registered Wasm program");
     assert!(
-        vm.program_state
-            .programs
+        vm.programs
             .compiled(program)
             .flatten()
             .is_none_or(|compiled| compiled.native_entries(1).is_none())
@@ -377,14 +372,14 @@ fn unguarded_growth_bodies() -> [quench_runtime::WasmFunctionBody<OperatorStream
 /// Swaps the memory's storage for an unshared heap buffer without a guard, so that
 /// indirect growth cannot be handled by the guarded native path.
 fn replace_memory_with_unguarded_heap(vm: &mut Vm, memory: Value) {
-    let Cell::WasmMemory { bytes, .. } = vm.core.heap.get_mut(memory).unwrap() else {
+    let Cell::WasmMemory { bytes, .. } = vm.heap.get_mut(memory).unwrap() else {
         panic!("memory binding must name a Wasm memory");
     };
     *bytes = std::rc::Rc::new(quench_runtime::wasm::memory::MemoryStorage::new(
         quench_runtime::wasm::memory::LinearBytes::heap(vec![0; 65_536]),
         false,
     ));
-    let Cell::WasmMemory { bytes, .. } = vm.core.heap.get(memory).unwrap() else {
+    let Cell::WasmMemory { bytes, .. } = vm.heap.get(memory).unwrap() else {
         unreachable!("memory binding was just checked");
     };
     let quench_runtime::wasm::memory::MemoryStorage::Unshared(state) = &**bytes else {

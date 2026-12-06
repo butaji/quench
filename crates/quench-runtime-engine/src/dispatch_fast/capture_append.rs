@@ -247,8 +247,7 @@ print(JSON.stringify(out));
 
     /// The append target the ordinary calls of `vm`'s run resolved.
     fn append_target(vm: &Vm) -> ScriptCallTarget {
-        vm.lanes
-            .lane_stack
+        vm.lane_stack
             .resolved
             .script_targets
             .entries
@@ -289,8 +288,7 @@ print(JSON.stringify(out));
                 "the primitive calls must admit direct writes"
             );
             assert!(
-                vm.lanes
-                    .lane_stack
+                vm.lane_stack
                     .resolved
                     .read_memos
                     .iter()

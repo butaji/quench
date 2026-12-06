@@ -3,7 +3,7 @@
 //! `Recoverable`, and `isValidSyntax`.
 use super::errors::report_error;
 use super::*;
-use crate::modules::js::{Context, call_method, get, set};
+use crate::modules::js::{call_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The positions of `defaultEval(code, context, file, callback)`'s arguments after `code`.

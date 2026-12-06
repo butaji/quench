@@ -15,12 +15,12 @@ impl Vm {
         self.set_uint8_bytes_per_element(program, uint8_array)?;
         self.install_native_rows(
             program,
-            self.prototypes.typed_array_proto,
+            self.typed_array_proto,
             super::super::native_rows::Holder::TypedArrayPrototype,
         )?;
         self.install_native_rows(
             program,
-            self.prototypes.typed_array_protos[TypedArrayKind::Uint8 as usize],
+            self.typed_array_protos[TypedArrayKind::Uint8 as usize],
             super::super::native_rows::Holder::Uint8ArrayPrototype,
         )?;
         self.install_typed_array_getters(program)?;
@@ -30,9 +30,9 @@ impl Vm {
             uint8_array,
             super::super::native_rows::Holder::Uint8ArrayConstructor,
         )?;
-        self.core.realm.intrinsics.builtin_prototypes.insert(
-            (self.core.realm.globals, Native::Uint8Array),
-            self.prototypes.typed_array_protos[TypedArrayKind::Uint8 as usize],
+        self.realm.intrinsics.builtin_prototypes.insert(
+            (self.realm.globals, Native::Uint8Array),
+            self.typed_array_protos[TypedArrayKind::Uint8 as usize],
         );
         self.install_non_uint8_typed_array_kinds(program)
     }
@@ -51,7 +51,7 @@ impl Vm {
         )?;
         self.set_named_constant(
             program,
-            self.prototypes.typed_array_protos[TypedArrayKind::Uint8 as usize],
+            self.typed_array_protos[TypedArrayKind::Uint8 as usize],
             "BYTES_PER_ELEMENT",
             Value::number(1.0),
         )
@@ -79,30 +79,18 @@ impl Vm {
         program: &ResidualProgram,
         typed_array: Value,
     ) -> Result<(), JsError> {
-        self.prototypes.typed_array_protos[TypedArrayKind::Uint8 as usize] = self.object();
-        self.prototypes.typed_array_proto = self.object();
-        let (typed_array_proto, function_proto) = (
-            self.prototypes.typed_array_proto,
-            self.prototypes.function_proto,
-        );
-        self.object_data_mut(self.prototypes.typed_array_protos[TypedArrayKind::Uint8 as usize])
+        self.typed_array_protos[TypedArrayKind::Uint8 as usize] = self.object();
+        self.typed_array_proto = self.object();
+        let (typed_array_proto, function_proto) = (self.typed_array_proto, self.function_proto);
+        self.object_data_mut(self.typed_array_protos[TypedArrayKind::Uint8 as usize])
             .expect("Uint8Array prototype")
             .set_proto(typed_array_proto);
         self.object_data_mut(typed_array)
             .expect("TypedArray constructor")
             .set_proto(function_proto);
-        self.set_named(
-            program,
-            typed_array,
-            "prototype",
-            self.prototypes.typed_array_proto,
-        )?;
-        self.set_builtin_value_named(
-            self.prototypes.typed_array_proto,
-            "constructor",
-            typed_array,
-        )?;
-        let typed_name = self.core.heap.alloc_string("TypedArray".into());
+        self.set_named(program, typed_array, "prototype", self.typed_array_proto)?;
+        self.set_builtin_value_named(self.typed_array_proto, "constructor", typed_array)?;
+        let typed_name = self.heap.alloc_string("TypedArray".into());
         self.set_named(program, typed_array, "name", typed_name)?;
         Ok(())
     }
@@ -140,7 +128,7 @@ impl Vm {
             program,
             uint8_array,
             "prototype",
-            self.prototypes.typed_array_protos[TypedArrayKind::Uint8 as usize],
+            self.typed_array_protos[TypedArrayKind::Uint8 as usize],
         )?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
@@ -156,7 +144,7 @@ impl Vm {
             },
         );
         self.set_builtin_value_named(
-            self.prototypes.typed_array_protos[TypedArrayKind::Uint8 as usize],
+            self.typed_array_protos[TypedArrayKind::Uint8 as usize],
             "constructor",
             uint8_array,
         )?;
@@ -172,17 +160,12 @@ impl Vm {
             ("byteOffset", Native::TypedArrayByteOffsetGetter),
             ("length", Native::TypedArrayLengthGetter),
         ] {
-            let getter = self.native_with_realm(native, Value::NULL, self.core.realm.globals);
+            let getter = self.native_with_realm(native, Value::NULL, self.realm.globals);
             self.set_builtin_function_name(getter, &format!("get {name}"))?;
             let atom = self.intern_atom(name);
-            self.set_named(
-                program,
-                self.prototypes.typed_array_proto,
-                name,
-                Value::UNDEFINED,
-            )?;
+            self.set_named(program, self.typed_array_proto, name, Value::UNDEFINED)?;
             self.set_property_attributes(
-                self.prototypes.typed_array_proto,
+                self.typed_array_proto,
                 PropertyKey::string(atom),
                 PropertyAttributes {
                     writable: false,
@@ -201,12 +184,12 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
     ) -> Result<(), JsError> {
-        let iterator = self.atom_state.well_known_symbols[WellKnownSymbol::Iterator];
+        let iterator = self.well_known_symbols[WellKnownSymbol::Iterator];
         let values_atom = self.intern_atom("values");
-        let values = self.get_property(p, self.prototypes.typed_array_proto, values_atom)?;
-        self.set_symbol_property(self.prototypes.typed_array_proto, iterator, values)?;
+        let values = self.get_property(p, self.typed_array_proto, values_atom)?;
+        self.set_symbol_property(self.typed_array_proto, iterator, values)?;
         self.set_property_attributes(
-            self.prototypes.typed_array_proto,
+            self.typed_array_proto,
             PropertyKey::symbol(iterator),
             PropertyAttributes {
                 writable: true,

@@ -64,7 +64,7 @@ fn environment_arguments<'a>(
         return Err(exit(ip));
     }
     let extra = extra_arguments_kept(vm, ip, target, argc, rest)?;
-    if vm.call_stack.with_scope_entered {
+    if vm.with_scope_entered {
         return Err(exit(ip));
     }
     Ok(if extra {
@@ -87,7 +87,7 @@ fn extra_arguments_kept(
     if argc <= target.params || rest {
         return Ok(false);
     }
-    let Some(code) = vm.program_state.programs.residual(target.program()) else {
+    let Some(code) = vm.programs.residual(target.program()) else {
         return Err(exit(ip));
     };
     let plan = code.function(target.function as usize).call_plan(code);
@@ -107,9 +107,9 @@ fn environment_room(target: &ScriptCallTarget, argc: u16) -> usize {
 /// Whether both stacks have the room `needed` names (`call_environment::admit_environment`).
 fn environment_room_admitted(vm: &Vm, needed: usize) -> bool {
     environment_row::concrete_admit_environment(
-        vm.lanes.lane_stack.activation_count() as u64,
-        vm.lanes.lane_stack.activation_limit.get() as u64,
-        vm.lanes.lane_stack.values.room() as u64,
+        vm.lane_stack.activation_count() as u64,
+        vm.lane_stack.activation_limit.get() as u64,
+        vm.lane_stack.values.room() as u64,
         needed as u64,
     )
 }
@@ -130,7 +130,7 @@ fn enter_environment_window(
     debug_assert!(fill_room::<SCRIPT_FILL_BLOCK>(held) <= usize::from(target.room));
     let passed = window_arguments(target, layout, passed, argc, gathered);
     note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
-    let stack: &mut LaneStack = &mut vm.lanes.lane_stack;
+    let stack: &mut LaneStack = &mut vm.lane_stack;
     // SAFETY: capacity holds the window (`ScriptCallTarget::room`); each slot is written
     // before the length covers it, and no activation's window moves.
     unsafe {
@@ -262,8 +262,7 @@ fn push_environment_activation(
     let activation = environment_activation(cx, r, ip, target, (argc, constructs, cross));
     // SAFETY: the capacity check above leaves room for the activation.
     unsafe {
-        vm.lanes
-            .lane_stack
+        vm.lane_stack
             .push_activation(activation, callee_registers.0)
     };
     // SAFETY: the program store keeps a derived view alive with its program.
@@ -276,8 +275,7 @@ fn push_environment_activation(
     if cross {
         enter_program_in_lane(cx, target.program());
     }
-    vm.program_state
-        .programs
+    vm.programs
         .record_js_jit_lane_entry(target.program(), target.function);
     base
 }

@@ -1,5 +1,5 @@
 //! Differential observations of pinned, published npm packages.
-use quench_node_test::case_process::{CaseObservation, observe_command};
+use quench_node_test::case_process::{observe_command, CaseObservation};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,

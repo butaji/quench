@@ -1,6 +1,6 @@
 //! Native key slot ownership for the configured Node key classes.
 use super::crypto_secret_material::Material;
-use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::js::{define, get, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 

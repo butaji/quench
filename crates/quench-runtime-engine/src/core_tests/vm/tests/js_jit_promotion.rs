@@ -5,9 +5,7 @@ use super::*;
 #[test]
 fn third_method_receiver_promotes_site_to_megamorphic() {
     let mut vm = Vm::new(TestHost::default());
-    vm.field_state
-        .method_caches
-        .push([super::super::EMPTY_METHOD_CACHE; 2]);
+    vm.method_caches.push([super::super::EMPTY_METHOD_CACHE; 2]);
     for shape in 1..=4 {
         vm.record_method_cache(
             0,
@@ -25,7 +23,7 @@ fn third_method_receiver_promotes_site_to_megamorphic() {
             },
         );
     }
-    assert_eq!(vm.field_state.megamorphic_methods[0].len, 4);
+    assert_eq!(vm.megamorphic_methods[0].len, 4);
 }
 
 #[test]
@@ -64,15 +62,12 @@ fn js_jit_failed_install_leaves_the_function_terminal() {
         .unwrap() as u32;
     let mut vm = Vm::new(TestHost::default());
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    let id = vm.program_state.programs.insert(program.clone()).unwrap();
+    let id = vm.programs.insert(program.clone()).unwrap();
     for _ in 0..32 {
-        vm.program_state
-            .programs
+        vm.programs
             .note_js_function_entry(id, function, false, false);
     }
-    vm.program_state
-        .programs
-        .install_js_tier(id, function, None);
+    vm.programs.install_js_tier(id, function, None);
     assert!(
         !vm.js_tier_may_claim(&program, id, function),
         "code-cache or codegen exhaustion remains terminal"
@@ -181,8 +176,7 @@ fn js_jit_leaves_profiling_builds_on_the_instrumented_dispatcher() {
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     vm.execute(&program).unwrap();
     assert!(
-        vm.program_state
-            .programs
+        vm.programs
             .js_tier(super::super::program_store::ProgramId::MAIN, 1)
             .is_none()
     );

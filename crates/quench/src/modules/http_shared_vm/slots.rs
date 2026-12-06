@@ -1,7 +1,7 @@
 //! The `http` intrinsics: the private symbols the classes key their state with, the classes
 //! and shared listeners the members construct or delegate to, and their roots.
 
-use crate::modules::js::{Context, Outcome, node_state};
+use crate::modules::js::{node_state, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// The private symbols the classes key their state with, by Node's names.

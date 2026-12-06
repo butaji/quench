@@ -5,7 +5,7 @@
 use super::{form_data, headers, type_error};
 use crate::modules::blob_shared_vm;
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{Context, Outcome, arg, get, is_nullish, put};
+use crate::modules::js::{arg, get, is_nullish, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{self as web, byte, deferred, readable, record, slots};
 use quench_runtime::{RootId, RootedError, ValueType};
 

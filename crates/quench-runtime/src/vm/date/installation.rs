@@ -7,8 +7,8 @@ impl Vm {
         let date = self.native_value(Native::Date);
         let prototype = self
             .heap
-            .alloc_object(Self::empty_object(self.prototypes.object_proto));
-        self.install_date_for_realm(program, self.core.realm.globals, date, prototype)
+            .alloc_object(Self::empty_object(self.object_proto));
+        self.install_date_for_realm(program, self.realm.globals, date, prototype)
     }
 
     pub(in crate::vm) fn install_date_for_realm(
@@ -37,8 +37,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         self.set_builtin_function_name(constructor, "Date")?;
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Date), prototype);
@@ -87,11 +86,7 @@ impl Vm {
         prototype: Value,
         global: Value,
     ) -> Result<(), JsError> {
-        if let Some(symbol) = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::ToPrimitive)
-        {
+        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) {
             let method = self.native_with_realm(Native::DateToPrimitive, global, global);
             self.set_builtin_function_name(method, "[Symbol.toPrimitive]")?;
             self.set_symbol_property(prototype, symbol, method)?;
@@ -118,7 +113,7 @@ impl Vm {
         global: Value,
         constructor: Value,
     ) -> Result<(), JsError> {
-        if global == self.core.realm.globals {
+        if global == self.realm.globals {
             self.global(program, "Date", constructor)
         } else {
             let atom = self.intern_atom("Date");

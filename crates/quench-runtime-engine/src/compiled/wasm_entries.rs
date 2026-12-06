@@ -38,8 +38,7 @@ pub(super) fn stitched_entry(
 ) -> Option<Vec<u8>> {
     let (vm, program, env) = (analysis.vm, analysis.program, analysis.env);
     // The indirect call row calls the non-diagnostic reference callout.
-    if !crate::compiled::admission::wasm_stencils_only()
-        || vm.program_state.programs.js_jit_diagnostics_enabled()
+    if !crate::compiled::admission::wasm_stencils_only() || vm.programs.js_jit_diagnostics_enabled()
     {
         return None;
     }
@@ -81,8 +80,7 @@ fn callee_target(
 /// The canonical type word of type `index` of `program`, which indirect sites compare.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn canonical_word(vm: &Vm, program: ProgramId, index: u32) -> Option<u64> {
-    vm.program_state
-        .programs
+    vm.programs
         .wasm_signatures(program)?
         .type_canonical(index)
         .map(|canonical| canonical.word())
@@ -164,15 +162,14 @@ pub(super) fn compiled_reference_target(
     let current_artifact = if caller.is_null() {
         None
     } else {
-        vm.program_state
-            .programs
+        vm.programs
             .compiled(program)
             .flatten()
             .filter(|compiled| std::ptr::eq(Rc::as_ptr(compiled), caller))
             .filter(|compiled| compiled.has_function(function))
             .or_else(|| {
                 u32::try_from(function).ok().and_then(|function| {
-                    vm.program_state.programs.wasm_tier_for_artifact_containing(
+                    vm.programs.wasm_tier_for_artifact_containing(
                         program,
                         function as usize,
                         caller,
@@ -182,17 +179,14 @@ pub(super) fn compiled_reference_target(
     };
     current_artifact
         .or_else(|| {
-            vm.program_state
-                .programs
+            vm.programs
                 .compiled(program)
                 .flatten()
                 .filter(|compiled| compiled.has_function(function))
         })
         .or_else(|| {
-            u32::try_from(function).ok().and_then(|function| {
-                vm.program_state
-                    .programs
-                    .wasm_tier_containing(program, function)
-            })
+            u32::try_from(function)
+                .ok()
+                .and_then(|function| vm.programs.wasm_tier_containing(program, function))
         })
 }

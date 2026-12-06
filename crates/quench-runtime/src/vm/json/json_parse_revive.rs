@@ -4,8 +4,8 @@ use super::*;
 
 impl Vm {
     pub(super) fn json_object(&mut self) -> Value {
-        let prototype = self.realm_object_prototype(self.core.realm.globals);
-        self.core.heap.alloc_object(Self::empty_object(prototype))
+        let prototype = self.realm_object_prototype(self.realm.globals);
+        self.heap.alloc_object(Self::empty_object(prototype))
     }
 
     pub(in crate::vm) fn json_raw_json(
@@ -25,9 +25,9 @@ impl Vm {
                 data.set_raw_json();
             }
             let raw_atom = vm.intern_atom("rawJSON");
-            let raw_text_value = vm.core.heap.alloc_string(text);
+            let raw_text_value = vm.heap.alloc_string(text);
             vm.with_call_roots([raw_text_value], |vm| {
-                let key = vm.core.heap.alloc_string(vm.atom_name(raw_atom).into());
+                let key = vm.heap.alloc_string(vm.atom_name(raw_atom).into());
                 let descriptor = PropertyDescriptorRecord {
                     writable: Some(false),
                     configurable: Some(false),
@@ -85,7 +85,7 @@ impl Vm {
             Err(JsonBuildError::Parse(error)) => return self.json_syntax_error(p, text, error),
             Err(JsonBuildError::Runtime(error)) => return Err(error),
         };
-        let reviver_root = self.core.heap.root(reviver);
+        let reviver_root = self.heap.root(reviver);
         let holder = self.json_object();
         let empty = self.intern_atom("");
         let result = self.with_call_roots([holder], |vm| {
@@ -99,9 +99,9 @@ impl Vm {
                 reviver_root,
             )
         });
-        self.core.heap.release_root(reviver_root);
+        self.heap.release_root(reviver_root);
         for root in snapshot.roots.drain(..) {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         result
     }
@@ -159,20 +159,20 @@ impl Vm {
         reviver_root: crate::heap::RootId,
     ) -> Result<Value, JsError> {
         let _stack = self.enter_stack()?;
-        let holder_root = self.core.heap.root(holder);
+        let holder_root = self.heap.root(holder);
         let mut value_held = None;
         let mut key_held = None;
         let mut context_held = None;
         let result = (|| {
-            let holder = self.core.heap.root_value(holder_root).unwrap();
+            let holder = self.heap.root_value(holder_root).unwrap();
             let value = self.get_property(p, holder, key_atom)?;
-            let value_root = *value_held.insert(self.core.heap.root(value));
+            let value_root = *value_held.insert(self.heap.root(value));
             let source_text = source.and_then(|node| self.json_source_text(snapshot, node, value));
             self.json_internalize_children(p, value, value_root, source, snapshot, reviver_root)?;
             let key_value = self.atom_string(key_atom);
-            let key_root = *key_held.insert(self.core.heap.root(key_value));
+            let key_root = *key_held.insert(self.heap.root(key_value));
             let context = self.json_object();
-            let context_root = *context_held.insert(self.core.heap.root(context));
+            let context_root = *context_held.insert(self.heap.root(context));
             if let Some(source) = source_text {
                 self.json_set_source_context(context_root, source)?;
             }
@@ -181,7 +181,7 @@ impl Vm {
         })();
         let held = [Some(holder_root), value_held, key_held, context_held];
         for root in held.into_iter().flatten() {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         result
     }
@@ -214,10 +214,10 @@ impl Vm {
         snapshot: &JsonSnapshot,
         reviver_root: RootId,
     ) -> Result<(), JsError> {
-        let array = self.core.heap.root_value(value_handle).unwrap();
+        let array = self.heap.root_value(value_handle).unwrap();
         let length = self.array_like_length(p, array)?;
         for index in 0..length {
-            let array = self.core.heap.root_value(value_handle).unwrap();
+            let array = self.heap.root_value(value_handle).unwrap();
             let child_key = self.index_key_atom(index);
             let child_source = source.and_then(|node| snapshot.array_child(node, index));
             let child =
@@ -237,10 +237,10 @@ impl Vm {
         snapshot: &JsonSnapshot,
         reviver_root: RootId,
     ) -> Result<(), JsError> {
-        let object = self.core.heap.root_value(value_handle).unwrap();
+        let object = self.heap.root_value(value_handle).unwrap();
         let keys = self.json_enumerable_keys(p, object)?;
         for key_atom in keys {
-            let object = self.core.heap.root_value(value_handle).unwrap();
+            let object = self.heap.root_value(value_handle).unwrap();
             let child_source = source.and_then(|node| snapshot.object_child(node, key_atom));
             let child =
                 self.json_internalize(p, object, key_atom, child_source, snapshot, reviver_root)?;
@@ -256,12 +256,12 @@ impl Vm {
         source: JsString,
     ) -> Result<(), JsError> {
         let source_atom = self.intern_atom("source");
-        let source_value = self.core.heap.alloc_string(source);
-        let source_root = self.core.heap.root(source_value);
-        let context = self.core.heap.root_value(context).unwrap();
-        let source_value = self.core.heap.root_value(source_root).unwrap();
+        let source_value = self.heap.alloc_string(source);
+        let source_root = self.heap.root(source_value);
+        let context = self.heap.root_value(context).unwrap();
+        let source_value = self.heap.root_value(source_root).unwrap();
         let set = self.set_property(context, source_atom, source_value);
-        self.core.heap.release_root(source_root);
+        self.heap.release_root(source_root);
         set?;
         Ok(())
     }
@@ -275,17 +275,17 @@ impl Vm {
         holder_root: RootId,
         [value_root, key_root, context_root]: [RootId; 3],
     ) -> Result<Value, JsError> {
-        let reviver = self.core.heap.root_value(reviver_root).unwrap();
-        let holder = self.core.heap.root_value(holder_root).unwrap();
-        let value = self.core.heap.root_value(value_root).unwrap();
+        let reviver = self.heap.root_value(reviver_root).unwrap();
+        let holder = self.heap.root_value(holder_root).unwrap();
+        let value = self.heap.root_value(value_root).unwrap();
         self.call_value(
             p,
             reviver,
             holder,
             &[
-                self.core.heap.root_value(key_root).unwrap(),
+                self.heap.root_value(key_root).unwrap(),
                 value,
-                self.core.heap.root_value(context_root).unwrap(),
+                self.heap.root_value(context_root).unwrap(),
             ],
         )
     }
@@ -300,7 +300,7 @@ impl Vm {
         self.with_call_roots([value], |vm| {
             let key = vm.atom_string(key);
             vm.with_call_roots([key], |vm| {
-                let holder = vm.core.heap.root_value(holder).unwrap();
+                let holder = vm.heap.root_value(holder).unwrap();
                 if value.is_undefined() {
                     vm.object_delete_property(p, &[holder, key]).map(|_| ())
                 } else {

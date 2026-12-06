@@ -149,8 +149,6 @@ pub(crate) fn restartable(
     })
 }
 
-
-
 /// Whether a call keeps its result in its register or returns it: the two a unit inlines.
 pub(crate) fn returns_or_keeps(instruction: WideInstruction) -> bool {
     matches!(
@@ -167,8 +165,7 @@ pub(super) fn inline_recovery(
     target: &CallTarget,
     code: &[WideInstruction],
 ) -> CallRecovery {
-    if target.callee == CalleeBinding::Function && restartable(program, callee, code)
-    {
+    if target.callee == CalleeBinding::Function && restartable(program, callee, code) {
         CallRecovery::RestartCall
     } else {
         CallRecovery::Materialize

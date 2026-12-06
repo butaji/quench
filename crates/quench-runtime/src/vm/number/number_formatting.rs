@@ -38,7 +38,7 @@ impl Vm {
             Native::NumberFixed if number.abs() < crate::number_format::FIXED_EXPONENTIAL_FROM => {
                 let mut text = [0; crate::number_format::FORMAT_BYTES];
                 let length = crate::number_format::fixed(number, digits.unwrap_or(0), &mut text);
-                return Ok(self.core.heap.alloc_ascii_run(&text[..length]));
+                return Ok(self.heap.alloc_ascii_run(&text[..length]));
             }
             Native::NumberFixed => number_to_decimal(number),
             Native::NumberPrecision => match digits {
@@ -47,12 +47,12 @@ impl Vm {
                 Some(digits) => {
                     let mut text = [0; crate::number_format::FORMAT_BYTES];
                     let length = crate::number_format::precision(number, digits, &mut text);
-                    return Ok(self.core.heap.alloc_ascii_run(&text[..length]));
+                    return Ok(self.heap.alloc_ascii_run(&text[..length]));
                 }
             },
             _ => unreachable!(),
         };
-        Ok(self.core.heap.alloc_string(text.into()))
+        Ok(self.heap.alloc_string(text.into()))
     }
 
     /// `toFixed` and `toPrecision` of a non-finite number: the digits argument is still converted.
@@ -70,10 +70,7 @@ impl Vm {
                 let _ = self.to_number(p, value)?;
             }
         }
-        Ok(self
-            .core
-            .heap
-            .alloc_string(number_to_decimal(number).into()))
+        Ok(self.heap.alloc_string(number_to_decimal(number).into()))
     }
 
     pub(super) fn number_format_digits(
@@ -101,7 +98,7 @@ impl Vm {
         let number = if number == 0.0 { 0.0 } else { number };
         let digits = self.exponential_digits(p, number, args.first().copied())?;
         let text = exponential_text(number, digits);
-        Ok(self.core.heap.alloc_string(text.into()))
+        Ok(self.heap.alloc_string(text.into()))
     }
 
     /// The digits argument of `toExponential`: `None` when it is absent or undefined.

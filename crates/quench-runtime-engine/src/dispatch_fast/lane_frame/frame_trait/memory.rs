@@ -14,7 +14,13 @@ const RETURN_IN_LANE: [fn(*mut LaneContext, Registers, Value) -> Option<Resumed>
 
 impl<const ACC: u8> LaneFrame<ACC> {
     #[inline]
-    pub(super) fn frame_scoped_name(&mut self, _stage: &mut Concrete, destination: Register, receiver: Option<Register>, atom: u32) -> Option<()> {
+    pub(super) fn frame_scoped_name(
+        &mut self,
+        _stage: &mut Concrete,
+        destination: Register,
+        receiver: Option<Register>,
+        atom: u32,
+    ) -> Option<()> {
         let ScopeReads {
             context,
             ip,
@@ -38,7 +44,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_scoped_store(&mut self, _stage: &mut Concrete, atom: u32, value: u64) -> Option<()> {
+    pub(super) fn frame_scoped_store(
+        &mut self,
+        _stage: &mut Concrete,
+        atom: u32,
+        value: u64,
+    ) -> Option<()> {
         let ScopeReads {
             context, ip, store, ..
         } = self.scope?;
@@ -47,7 +58,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_scoped_local_store(&mut self, _stage: &mut Concrete, slot: u16, value: u64) -> Option<()> {
+    pub(super) fn frame_scoped_local_store(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+        value: u64,
+    ) -> Option<()> {
         let ScopeReads {
             context, ip, local, ..
         } = self.scope?;
@@ -56,7 +72,13 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_capture_slot(&mut self, _stage: &mut Concrete, depth: u16, slot: u16, root: bool) -> Option<(u64, Boxing)> {
+    pub(super) fn frame_capture_slot(
+        &mut self,
+        _stage: &mut Concrete,
+        depth: u16,
+        slot: u16,
+        root: bool,
+    ) -> Option<(u64, Boxing)> {
         // The own scope's slot first, each test its own branch: the read is the hot capture.
         if depth == 0 && !root
             && let Some(slots) = self.capture_slots
@@ -81,7 +103,13 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_environment_write(&mut self, _stage: &mut Concrete, slot: u16, value: u64, initialize: bool) -> Option<()> {
+    pub(super) fn frame_environment_write(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+        value: u64,
+        initialize: bool,
+    ) -> Option<()> {
         // A window whose names resolve through its scope leaves its local stores to the scope's rules (`scoped_local_store`).
         if self.scope.is_some() {
             return None;
@@ -108,7 +136,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_wasm_read(&mut self, _stage: &mut Concrete, register: Register, rep: WasmRep) -> Option<u64> {
+    pub(super) fn frame_wasm_read(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+        rep: WasmRep,
+    ) -> Option<u64> {
         let value = self.registers.get(register);
         Some(match rep {
             WasmRep::Int32 => u64::from(value.as_int()? as u32),
@@ -118,7 +151,13 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_wasm_write(&mut self, _stage: &mut Concrete, register: Register, word: u64, rep: WasmRep) -> Option<u64> {
+    pub(super) fn frame_wasm_write(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+        word: u64,
+        rep: WasmRep,
+    ) -> Option<u64> {
         let value = match rep {
             WasmRep::Int32 => self.view.integers.encode(word as u32 as i32),
             WasmRep::Bits64 => Value::from_bits64(word)?,
@@ -129,7 +168,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_return_raw(&mut self, stage: &mut Concrete, register: Register) -> Option<LaneControl> {
+    pub(super) fn frame_return_raw(
+        &mut self,
+        stage: &mut Concrete,
+        register: Register,
+    ) -> Option<LaneControl> {
         let (context, complete) = self.wasm_return?;
         let value = Value::from_bits64(self.raw_read(stage, register)?)?;
         // SAFETY: the running lane's context, which `row_frame` took the completion from.
@@ -138,7 +181,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_ret(&mut self, _stage: &mut Concrete, register: Register) -> Option<LaneControl> {
+    pub(super) fn frame_ret(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+    ) -> Option<LaneControl> {
         let (cx, leaf) = self.returns?;
         let value = self.read_value(register);
         // A leaf past the table's last form completes as the last form.
@@ -148,7 +195,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_wasm_global_load(&mut self, _stage: &mut Concrete, binding: u64) -> Option<u64> {
+    pub(super) fn frame_wasm_global_load(
+        &mut self,
+        _stage: &mut Concrete,
+        binding: u64,
+    ) -> Option<u64> {
         let globals = self.globals?;
         // SAFETY: the context is the running lane's, which `row_frame` took it from.
         let value = unsafe { (globals.load)(globals.context, Value::from_bits(binding))? };
@@ -156,7 +207,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_wasm_global_store(&mut self, _stage: &mut Concrete, binding: u64, value: u64) -> Option<()> {
+    pub(super) fn frame_wasm_global_store(
+        &mut self,
+        _stage: &mut Concrete,
+        binding: u64,
+        value: u64,
+    ) -> Option<()> {
         let globals = self.globals?;
         // SAFETY: as for `wasm_global_load`.
         let stored = unsafe {
@@ -170,7 +226,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_wasm_instance_slot(&mut self, _stage: &mut Concrete, slot: u32) -> Option<u64> {
+    pub(super) fn frame_wasm_instance_slot(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u32,
+    ) -> Option<u64> {
         let globals = self.globals?;
         // SAFETY: the context is the running lane's, which `row_frame` took it from.
         let value = unsafe { (globals.instance_slot)(globals.context, slot) }?;
@@ -178,7 +238,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_vector_constant(&mut self, stage: &mut Concrete, constant: Constant) -> Option<[u8; 16]> {
+    pub(super) fn frame_vector_constant(
+        &mut self,
+        stage: &mut Concrete,
+        constant: Constant,
+    ) -> Option<[u8; 16]> {
         let vectors = self.vectors?;
         let (word, _) = <Self as Frame<Concrete>>::constant(self, stage, constant);
         // SAFETY: as for `vector`.
@@ -186,7 +250,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_set_vector(&mut self, _stage: &mut Concrete, register: Register, bytes: [u8; 16]) -> Option<u64> {
+    pub(super) fn frame_set_vector(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+        bytes: [u8; 16],
+    ) -> Option<u64> {
         let vectors = self.vectors?;
         // SAFETY: as for `vector`.
         let value = unsafe { (vectors.alloc)(vectors.context, bytes) }?;
@@ -206,7 +275,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_wasm_memory(&mut self, _stage: &mut Concrete, register: Register) -> Option<(&mut [u8], bool)> {
+    pub(super) fn frame_wasm_memory(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+    ) -> Option<(&mut [u8], bool)> {
         let WasmMemories {
             context, resolve, ..
         } = self.memories?;
@@ -224,7 +297,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline]
-    pub(super) fn frame_wasm_memory_page_bits(&mut self, _stage: &mut Concrete, register: Register) -> Option<u32> {
+    pub(super) fn frame_wasm_memory_page_bits(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+    ) -> Option<u32> {
         let WasmMemories {
             context, page_bits, ..
         } = self.memories?;

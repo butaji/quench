@@ -102,7 +102,7 @@ impl Vm {
             Some(environment) => self.execute_wasm_in_environment(function, args, environment),
             None => Err(JsError::validation("invalid Wasm instance root".into())),
         };
-        self.core.heap.release_root(instance.environment);
+        self.heap.release_root(instance.environment);
         result
     }
 

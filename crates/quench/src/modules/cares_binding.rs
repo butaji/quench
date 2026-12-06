@@ -1,6 +1,6 @@
 //! Native getaddrinfo subset of cares_wrap. Deliberately no ChannelWrap facade.
 use crate::host::NodeHost;
-use crate::modules::js::{Context, define, node_state};
+use crate::modules::js::{define, node_state, Context};
 use quench_runtime::{RootId, RootedError, Value};
 use std::sync::mpsc;
 #[path = "dns_backend.rs"]
@@ -340,7 +340,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         let Self {
             array_factory,
             pending,

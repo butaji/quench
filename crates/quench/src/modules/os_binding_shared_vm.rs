@@ -2,7 +2,7 @@
 //!
 //! Every operation mirrors the source libuv reads for Node on the host
 //! platform, so the projected values keep Node's identities and units.
-use crate::modules::js::{Context, arg, define};
+use crate::modules::js::{arg, define, Context};
 use quench_runtime::{RootId, RootedError};
 use std::ffi::CStr;
 

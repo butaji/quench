@@ -178,7 +178,7 @@ impl Vm {
         zoned: &crate::temporal_zoned_date_time::ZonedDateTimeRecord,
     ) -> Value {
         self.allocate_cell(Cell::TemporalZonedDateTime {
-            object: Box::new(Self::empty_object(self.prototypes.object_proto)),
+            object: Box::new(Self::empty_object(self.object_proto)),
             instant: Box::new(quench_runtime::library_surface::ZonedInstant {
                 epoch_nanoseconds: zoned.epoch_nanoseconds,
                 time_zone: zoned.time_zone.clone(),

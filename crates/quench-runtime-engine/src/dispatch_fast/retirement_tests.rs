@@ -57,7 +57,7 @@ fn vm_with_hot_osr_loop() -> Vm {
 fn osr_shape_retirement_unlinks_actual_code_and_keeps_recovery_alive() {
     let mut vm = vm_with_hot_osr_loop();
     let atom = vm.intern_atom("owner");
-    let owner = vm.own_property(vm.core.realm.globals, atom).unwrap();
+    let owner = vm.own_property(vm.realm.globals, atom).unwrap();
     let shape = vm.heap_reads().object(owner).unwrap().shape();
     let publications = osr_publications_on_shape(&vm, shape);
     assert!(
@@ -79,7 +79,7 @@ fn osr_shape_retirement_unlinks_actual_code_and_keeps_recovery_alive() {
             .all(|code| code.is_published() && code.lease().is_some()),
         "a receiver shape departure must fall out at its guard, not retire the code"
     );
-    vm.program_state.programs.invalidate_shape_bindings();
+    vm.programs.invalidate_shape_bindings();
     assert!(
         publications
             .iter()

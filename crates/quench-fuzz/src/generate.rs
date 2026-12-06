@@ -5,18 +5,54 @@ use crate::model::{Driver, Expr, FIELDS, Function, LOCALS, PARAMS, Program, Shap
 use quench_tier_corpus::Rng;
 
 const BINARY: &[&str] = &[
-    "+", "-", "*", "/", "%", "|", "&", "^", "<<", ">>", ">>>", "<", "<=", ">", "===", "==", "!==", "&&", "||",
-    "??", "**",
+    "+", "-", "*", "/", "%", "|", "&", "^", "<<", ">>", ">>>", "<", "<=", ">", "===", "==", "!==",
+    "&&", "||", "??", "**",
 ];
 const UNARY: &[&str] = &["-", "+", "!", "~", "typeof ", "void "];
 const LITERALS: &[&str] = &[
-    "0", "1", "-1", "2147483647", "-2147483648", "4294967295", "0.5", "-0", "NaN", "Infinity", "1e21", "\"\"",
-    "\"7\"", "\"ab\"", "true", "false", "null", "undefined", "[]", "({})", "[1, , 3]",
+    "0",
+    "1",
+    "-1",
+    "2147483647",
+    "-2147483648",
+    "4294967295",
+    "0.5",
+    "-0",
+    "NaN",
+    "Infinity",
+    "1e21",
+    "\"\"",
+    "\"7\"",
+    "\"ab\"",
+    "true",
+    "false",
+    "null",
+    "undefined",
+    "[]",
+    "({})",
+    "[1, , 3]",
 ];
 /// Arguments a driver passes: the first ones while code warms up, then a different kind.
-const EARLY: &[&str] = &["i", "i | 0", "i * 0.5", "i - 100", "\"k\" + (i % 7)", "new C0(i)", "[i, i + 1]"];
+const EARLY: &[&str] = &[
+    "i",
+    "i | 0",
+    "i * 0.5",
+    "i - 100",
+    "\"k\" + (i % 7)",
+    "new C0(i)",
+    "[i, i + 1]",
+];
 const LATE: &[&str] = &[
-    "0.25", "-0", "NaN", "\"s\"", "undefined", "null", "2147483647", "new C1(i)", "({ f0: i })", "[]",
+    "0.25",
+    "-0",
+    "NaN",
+    "\"s\"",
+    "undefined",
+    "null",
+    "2147483647",
+    "new C1(i)",
+    "({ f0: i })",
+    "[]",
     "-2147483648",
 ];
 
@@ -30,7 +66,13 @@ pub struct Limits {
     pub calls: u16,
 }
 
-pub const LIMITS: Limits = Limits { functions: 4, statements: 6, depth: 2, trip: 32, calls: 2500 };
+pub const LIMITS: Limits = Limits {
+    functions: 4,
+    statements: 6,
+    depth: 2,
+    trip: 32,
+    calls: 2500,
+};
 /// The deepest expression tree a generated operand nests.
 const EXPRESSION_DEPTH: u8 = 3;
 /// An expression ends at a leaf one time in this many draws, even before its depth is spent.
@@ -130,14 +172,25 @@ struct Scope {
 pub fn program(seed: u64, limits: &Limits) -> Program {
     let mut rng = Rng::new(seed);
     let count = 1 + rng.below(limits.functions);
-    let functions = (0..count).map(|index| function(&mut rng, limits, index as u8)).collect();
-    let drivers = (0..count).map(|index| driver(&mut rng, limits, index as u8)).collect();
+    let functions = (0..count)
+        .map(|index| function(&mut rng, limits, index as u8))
+        .collect();
+    let drivers = (0..count)
+        .map(|index| driver(&mut rng, limits, index as u8))
+        .collect();
     Program { functions, drivers }
 }
 
 fn function(rng: &mut Rng, limits: &Limits, index: u8) -> Function {
-    let scope = Scope { function: index, loops: 0, nesting: 0 };
-    Function { body: block(rng, limits, scope), result: expr(rng, scope, EXPRESSION_DEPTH) }
+    let scope = Scope {
+        function: index,
+        loops: 0,
+        nesting: 0,
+    };
+    Function {
+        body: block(rng, limits, scope),
+        result: expr(rng, scope, EXPRESSION_DEPTH),
+    }
 }
 
 fn driver(rng: &mut Rng, limits: &Limits, function: u8) -> Driver {
@@ -153,22 +206,37 @@ fn driver(rng: &mut Rng, limits: &Limits, function: u8) -> Driver {
 }
 
 fn block(rng: &mut Rng, limits: &Limits, scope: Scope) -> Vec<Stmt> {
-    (0..1 + rng.below(limits.statements)).map(|_| stmt(rng, limits, scope)).collect()
+    (0..1 + rng.below(limits.statements))
+        .map(|_| stmt(rng, limits, scope))
+        .collect()
 }
 
 fn stmt(rng: &mut Rng, limits: &Limits, scope: Scope) -> Stmt {
     let e = |rng: &mut Rng| expr(rng, scope, EXPRESSION_DEPTH);
     let nested = scope.nesting < limits.depth;
-    let inner = Scope { nesting: scope.nesting + 1, ..scope };
+    let inner = Scope {
+        nesting: scope.nesting + 1,
+        ..scope
+    };
     match *rng.pick(STATEMENTS) {
-        StmtKind::SetField => Stmt::SetField(local(rng), rng.below(usize::from(FIELDS)) as u8, e(rng)),
+        StmtKind::SetField => {
+            Stmt::SetField(local(rng), rng.below(usize::from(FIELDS)) as u8, e(rng))
+        }
         StmtKind::SetElement => Stmt::SetElement(local(rng), e(rng), e(rng)),
         StmtKind::Delete => Stmt::Delete(local(rng), rng.below(usize::from(FIELDS)) as u8),
         StmtKind::Loop if nested => {
-            let looped = Scope { loops: scope.loops + 1, ..inner };
-            Stmt::Loop(1 + rng.below(usize::from(limits.trip)) as u16, block(rng, limits, looped))
+            let looped = Scope {
+                loops: scope.loops + 1,
+                ..inner
+            };
+            Stmt::Loop(
+                1 + rng.below(usize::from(limits.trip)) as u16,
+                block(rng, limits, looped),
+            )
         }
-        StmtKind::If if nested => Stmt::If(e(rng), block(rng, limits, inner), block(rng, limits, inner)),
+        StmtKind::If if nested => {
+            Stmt::If(e(rng), block(rng, limits, inner), block(rng, limits, inner))
+        }
         StmtKind::Try if nested => Stmt::Try(block(rng, limits, inner)),
         StmtKind::Throw if rng.one_in(EXIT_ODDS) => Stmt::Throw(e(rng)),
         StmtKind::Return if rng.one_in(EXIT_ODDS) => Stmt::Return(e(rng)),
@@ -191,9 +259,11 @@ fn expr(rng: &mut Rng, scope: Scope, depth: u8) -> Expr {
         ExprKind::Field => Expr::Field(sub(rng), rng.below(usize::from(FIELDS)) as u8),
         ExprKind::Element => Expr::Element(sub(rng), sub(rng)),
         ExprKind::Call => call_or_make(rng, scope, sub),
-        ExprKind::Array => {
-            Expr::Array((0..rng.below(ARRAY_LENGTH_BOUND)).map(|_| expr(rng, scope, depth - 1)).collect())
-        }
+        ExprKind::Array => Expr::Array(
+            (0..rng.below(ARRAY_LENGTH_BOUND))
+                .map(|_| expr(rng, scope, depth - 1))
+                .collect(),
+        ),
         ExprKind::Choose => Expr::Choose(sub(rng), sub(rng), sub(rng)),
     }
 }
@@ -202,9 +272,16 @@ fn expr(rng: &mut Rng, scope: Scope, depth: u8) -> Expr {
 /// size; otherwise an object.
 fn call_or_make(rng: &mut Rng, scope: Scope, sub: impl Fn(&mut Rng) -> Box<Expr>) -> Expr {
     if scope.function > 0 && scope.loops == 0 {
-        Expr::Call(rng.below(usize::from(scope.function)) as u8, sub(rng), sub(rng))
+        Expr::Call(
+            rng.below(usize::from(scope.function)) as u8,
+            sub(rng),
+            sub(rng),
+        )
     } else {
-        Expr::Make(*rng.pick(&[Shape::First, Shape::Second, Shape::Literal]), sub(rng))
+        Expr::Make(
+            *rng.pick(&[Shape::First, Shape::Second, Shape::Literal]),
+            sub(rng),
+        )
     }
 }
 

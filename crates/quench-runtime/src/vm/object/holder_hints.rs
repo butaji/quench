@@ -32,11 +32,7 @@ impl Vm {
     /// The watch lives as long as the hint, which outlives the read it is given to.
     #[inline(always)]
     pub fn holder_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64, u64)> {
-        let hint = self
-            .field_state
-            .holder_hints
-            .holder
-            .get(usize::from(index))?;
+        let hint = self.holder_hints.holder.get(usize::from(index))?;
         (hint.atom == atom).then(|| {
             (
                 hint.guard,
@@ -54,11 +50,7 @@ impl Vm {
         atom: Atom,
         receiver: &crate::heap::Object,
     ) -> Option<Value> {
-        let hint = self
-            .field_state
-            .holder_hints
-            .holder
-            .get(usize::from(index))?;
+        let hint = self.holder_hints.holder.get(usize::from(index))?;
         // SAFETY: the hint's watch is live as long as the hint.
         (hint.atom == atom).then(|| unsafe {
             crate::staged::holder::concrete_holder_read(
@@ -95,8 +87,7 @@ impl Vm {
     /// Whether the holder hint `index` is held and its watch still published.
     #[inline(always)]
     pub fn holder_hint_live(&self, index: u16) -> bool {
-        self.field_state
-            .holder_hints
+        self.holder_hints
             .holder
             .get(usize::from(index))
             .is_some_and(|hint| hint.watch.is_published())
@@ -106,12 +97,8 @@ impl Vm {
     /// address and its value's bits; `None` where no `String.prototype` hint of that atom is held.
     #[inline(always)]
     pub fn string_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64)> {
-        let hint = self
-            .field_state
-            .holder_hints
-            .holder
-            .get(usize::from(index))?;
-        (hint.atom == atom && hint.holder == self.prototypes.string_proto).then(|| {
+        let hint = self.holder_hints.holder.get(usize::from(index))?;
+        (hint.atom == atom && hint.holder == self.string_proto).then(|| {
             (
                 std::rc::Rc::as_ptr(&hint.watch) as u64,
                 hint.value.to_bits(),
@@ -123,12 +110,8 @@ impl Vm {
     /// address and its value's bits; `None` where no `Number.prototype` hint of that atom is held.
     #[inline(always)]
     pub fn number_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64)> {
-        let hint = self
-            .field_state
-            .holder_hints
-            .holder
-            .get(usize::from(index))?;
-        (hint.atom == atom && hint.holder == self.prototypes.number_proto).then(|| {
+        let hint = self.holder_hints.holder.get(usize::from(index))?;
+        (hint.atom == atom && hint.holder == self.number_proto).then(|| {
             (
                 std::rc::Rc::as_ptr(&hint.watch) as u64,
                 hint.value.to_bits(),
@@ -141,9 +124,9 @@ impl Vm {
     #[inline(always)]
     fn hinted_receiver(&self, object: Value) -> Option<&crate::heap::Object> {
         if let Some(record_id) = object.direct_object_index() {
-            return Some(self.core.heap.object_record_by_id(record_id));
+            return Some(self.heap.object_record_by_id(record_id));
         }
-        self.core.heap.held_other_receiver(object)
+        self.heap.held_other_receiver(object)
     }
 
     /// The layout id (`Object::hint_shape`) of any receiver with an object part a hint reads
@@ -187,7 +170,7 @@ impl Vm {
             owned,
             atom,
             u64::from(NO_FIELD_RECEIVER) << u32::BITS,
-            self.prototypes.string_proto,
+            self.string_proto,
             value,
             limit,
         )
@@ -207,7 +190,7 @@ impl Vm {
             owned,
             atom,
             u64::from(NO_FIELD_RECEIVER) << u32::BITS,
-            self.prototypes.number_proto,
+            self.number_proto,
             value,
             limit,
         )
@@ -226,9 +209,9 @@ impl Vm {
         value: Value,
         limit: u16,
     ) -> Option<u16> {
-        self.core.heap.mark_prototype(prototype);
+        self.heap.mark_prototype(prototype);
         let watch =
-            crate::heap::watch_prototype_values(self.core.heap.object(prototype)?.exact_shape())?;
+            crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
         let hint = super::super::holder_hints::HolderHint {
             guard,
             atom,
@@ -237,15 +220,15 @@ impl Vm {
             watch,
         };
         if let Some(index) =
-            owned.filter(|&index| usize::from(index) < self.field_state.holder_hints.holder.len())
+            owned.filter(|&index| usize::from(index) < self.holder_hints.holder.len())
         {
-            self.field_state.holder_hints.holder[usize::from(index)] = hint;
+            self.holder_hints.holder[usize::from(index)] = hint;
             return Some(index);
         }
-        let index = u16::try_from(self.field_state.holder_hints.holder.len())
+        let index = u16::try_from(self.holder_hints.holder.len())
             .ok()
             .filter(|&index| index < limit)?;
-        self.field_state.holder_hints.holder.push(hint);
+        self.holder_hints.holder.push(hint);
         Some(index)
     }
 

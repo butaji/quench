@@ -1,13 +1,13 @@
 //! `lookup` (`dns.lookup` and `dns/promises.lookup`): the options it reads, the outcomes it
 //! knows without a lookup, and the `getaddrinfo` request for the rest.
 
-use super::delivery::{Delivery, ip_family, number};
+use super::delivery::{ip_family, number, Delivery};
 use super::errors::dns_exception;
 use super::intrinsics::{intrinsic, intrinsics};
 use super::request::{deliver, deliver_failure, refuse, request};
-use super::tables::{FAMILIES, FAMILY_LIST, IPV4, IPV6, ORDER_LIST, ORDERS, THIRD_ARG};
+use super::tables::{FAMILIES, FAMILY_LIST, IPV4, IPV6, ORDERS, ORDER_LIST, THIRD_ARG};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, define_method, get, is_nullish, is_undefined, put,
+    arg, call_method, define_method, get, is_nullish, is_undefined, put, Context, Outcome,
 };
 use crate::modules::util_shared_vm::{validate_boolean, validate_function};
 use quench_runtime::{RootId, RootedError};

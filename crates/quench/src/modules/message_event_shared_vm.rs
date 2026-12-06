@@ -3,7 +3,7 @@
 //! dictionary; one table describes every interface's fields and their Web IDL types.
 
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, node_state, put};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, node_state, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{self as web, record};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 

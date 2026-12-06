@@ -4,19 +4,14 @@
 
 use super::scan::{ident_at, ident_char};
 use super::stencil_rows::{
-    lane_handlers_staged, named_function_bodies, stencil_functions_staged,
-    staged_stencil_functions, Reach,
+    Reach, lane_handlers_staged, named_function_bodies, staged_stencil_functions,
+    stencil_functions_staged,
 };
-use super::vocabulary::{vocabulary, Vocabulary};
+use super::vocabulary::{Vocabulary, vocabulary};
 use super::*;
 
 /// Adds each opcode decision in `code` to `debt` under `file`.
-pub(super) fn count_decisions(
-    code: &str,
-    file: &str,
-    words: &Vocabulary,
-    debt: &mut DebtMap,
-) {
+pub(super) fn count_decisions(code: &str, file: &str, words: &Vocabulary, debt: &mut DebtMap) {
     for token in decision_tokens(code, file, words) {
         *debt.entry((file.to_owned(), token)).or_insert(0) += 1;
     }

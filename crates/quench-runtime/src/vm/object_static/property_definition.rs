@@ -12,30 +12,18 @@ impl Vm {
         if let Some(found) = self.plain_property_lookup(descriptor, PropertyKey::string(atom)) {
             return Ok(found);
         }
-        let descriptor_root = self.core.heap.root(descriptor);
+        let descriptor_root = self.heap.root(descriptor);
         let result = (|| {
-            let descriptor = self
-                .core
-                .heap
-                .root_value(descriptor_root)
-                .unwrap_or(descriptor);
+            let descriptor = self.heap.root_value(descriptor_root).unwrap_or(descriptor);
             let key = self.atom_string(atom);
-            let descriptor = self
-                .core
-                .heap
-                .root_value(descriptor_root)
-                .unwrap_or(descriptor);
+            let descriptor = self.heap.root_value(descriptor_root).unwrap_or(descriptor);
             if !self.has_property(p, descriptor, key)? {
                 return Ok(None);
             }
-            let descriptor = self
-                .core
-                .heap
-                .root_value(descriptor_root)
-                .unwrap_or(descriptor);
+            let descriptor = self.heap.root_value(descriptor_root).unwrap_or(descriptor);
             Ok(Some(self.get_property(p, descriptor, atom)?))
         })();
-        self.core.heap.release_root(descriptor_root);
+        self.heap.release_root(descriptor_root);
         result
     }
 
@@ -43,10 +31,10 @@ impl Vm {
         if let Some(same) = crate::staged::builtins::concrete_same_number(left, right) {
             return same;
         }
-        if let (Some(a), Some(b)) = (self.core.heap.string(left), self.core.heap.string(right)) {
+        if let (Some(a), Some(b)) = (self.heap.string(left), self.heap.string(right)) {
             return a == b;
         }
-        match (self.core.heap.get(left), self.core.heap.get(right)) {
+        match (self.heap.get(left), self.heap.get(right)) {
             (Some(Cell::BigInt(a)), Some(Cell::BigInt(b))) => a == b,
             _ => left == right,
         }

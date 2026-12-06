@@ -14,7 +14,7 @@ script_handler! {
     fn name_probe_miss<KIND: u8>(cx, r, ip, i, view) {
         materialize_running_leaf_in_lane(cx);
         let vm = unsafe { vm(cx) };
-        vm.lanes.scope_names.probe = Some(quench_runtime::vm::name_scope::NameProbe {
+        vm.scope_names.probe = Some(quench_runtime::vm::name_scope::NameProbe {
             program: unsafe { (*cx).program },
             function: running_function_in_lane(cx),
             pc: unsafe { record_pc(cx, ip) } as u32,

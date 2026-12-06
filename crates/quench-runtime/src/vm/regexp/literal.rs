@@ -41,7 +41,7 @@ impl Vm {
         frame: usize,
         site_index: usize,
     ) -> Result<Value, JsError> {
-        self.regexp_literal_of(p, self.call_stack.frames[frame].program, site_index)
+        self.regexp_literal_of(p, self.frames[frame].program, site_index)
     }
 
     /// The new RegExp object regular expression literal site `site_index` of `p`, the
@@ -78,15 +78,11 @@ impl Vm {
             .realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.core.realm.globals)
+            .get(&self.realm.globals)
             .map(|intrinsics| (intrinsics.prototype, intrinsics.constructor))
             .expect("RegExp intrinsics are installed for the active realm");
         let owner = crate::heap::RegExpLegacyOwner::Enabled(constructor);
-        let meta = match self
-            .program_state
-            .programs
-            .regexp_literal_meta(program, site_index)
-        {
+        let meta = match self.programs.regexp_literal_meta(program, site_index) {
             Some(meta) => meta,
             None => {
                 self.regexp_literal_site_meta(program, site_index, (source, flags_text), owner)?
@@ -120,12 +116,12 @@ impl Vm {
         let source = self
             .programs
             .constant(program, site.pattern_constant as usize)
-            .and_then(|value| self.core.heap.string(value).cloned())
+            .and_then(|value| self.heap.string(value).cloned())
             .ok_or_else(|| JsError::validation("RegExp literal pattern is not a string".into()))?;
         let flags_text = self
             .programs
             .constant(program, site.flags_constant as usize)
-            .filter(|value| self.core.heap.string(*value).is_some())
+            .filter(|value| self.heap.string(*value).is_some())
             .ok_or_else(|| JsError::validation("RegExp literal flags are not a string".into()))?;
         Ok((source, flags_text))
     }
@@ -177,11 +173,7 @@ impl Vm {
         site_index: usize,
     ) -> Result<Value, JsError> {
         let reusable = self.regexp_builtins_never_replaced();
-        if reusable
-            && let Some(object) = self
-                .program_state
-                .programs
-                .regexp_literal_receiver(program, site_index)
+        if reusable && let Some(object) = self.programs.regexp_literal_receiver(program, site_index)
         {
             return Ok(object);
         }
@@ -189,14 +181,13 @@ impl Vm {
             Some(object) => object,
             None => self.regexp_literal_fresh(p, program, site_index)?,
         };
-        let stateless = matches!(self.core.heap.get(object), Some(Cell::RegExp { meta, .. })
+        let stateless = matches!(self.heap.get(object), Some(Cell::RegExp { meta, .. })
             if !meta.flags.contains(RegExpFlags::GLOBAL) && !meta.flags.contains(RegExpFlags::STICKY));
         if reusable && stateless {
-            let fuses = self.core.heap.dependencies_mut().fuses_mut();
+            let fuses = self.heap.dependencies_mut().fuses_mut();
             fuses.guard(crate::code_dependencies::IntactFuse::RegExpTest);
             fuses.guard(crate::code_dependencies::IntactFuse::RegExpExec);
-            self.program_state
-                .programs
+            self.programs
                 .cache_regexp_literal_receiver(program, site_index, object);
         }
         Ok(object)
@@ -246,7 +237,7 @@ impl Vm {
     ) {
         match self.regexp_argument_share_proof(object) {
             Some((constructor, watch)) => {
-                let realm = self.core.realm.globals;
+                let realm = self.realm.globals;
                 let share = crate::vm::program_store::RegExpArgumentShare {
                     object,
                     frame,
@@ -254,8 +245,7 @@ impl Vm {
                     constructor,
                     watch,
                 };
-                self.program_state
-                    .programs
+                self.programs
                     .cache_regexp_literal_argument(program, site_index, share);
             }
             None => self
@@ -268,9 +258,9 @@ impl Vm {
     /// `split`.
     fn regexp_argument_callee(&self, callee: Value) -> bool {
         matches!(
-            self.core.heap.function(callee),
+            self.heap.function(callee),
             Some(record @ FunctionRecord { kind: FunctionKind::Native(native), .. })
-                if self.record_realm(record) == self.core.realm.globals
+                if self.record_realm(record) == self.realm.globals
                     && matches!(native, Native::StringReplace | Native::StringMatch | Native::StringSearch | Native::StringSplit)
         )
     }
@@ -295,10 +285,10 @@ impl Vm {
                     share.watch.is_published(),
                 )
             })?;
-        if held_frame != frame || realm != self.core.realm.globals || !published {
+        if held_frame != frame || realm != self.realm.globals || !published {
             return None;
         }
-        let fuses = self.core.heap.dependencies().fuses();
+        let fuses = self.heap.dependencies().fuses();
         if fuses.intact(
             crate::code_dependencies::IntactFuse::RegExpSpecies,
             constructor,
@@ -328,9 +318,9 @@ impl Vm {
             return None;
         }
         let prototype = self.object_data(object)?.proto();
-        self.core.heap.mark_prototype(prototype);
+        self.heap.mark_prototype(prototype);
         let watch =
-            crate::heap::watch_prototype_values(self.core.heap.object(prototype)?.exact_shape())?;
+            crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
         self.verify_regexp_builtin_layout(object, prototype)?;
         self.regexp_symbol_methods_held(object)?;
         let constructor_atom = self.intern_atom("constructor");
@@ -360,12 +350,9 @@ impl Vm {
             (WellKnownSymbol::Search, Native::RegExpSymbolSearch),
             (WellKnownSymbol::Split, Native::RegExpSymbolSplit),
         ] {
-            let symbol = self.atom_state.well_known_symbols.get(symbol)?;
+            let symbol = self.well_known_symbols.get(symbol)?;
             let slot = self.verify_regexp_symbol_layout(object, prototype, symbol)?;
-            let method = self
-                .core
-                .heap
-                .property_get(self.object_data(prototype)?, slot)?;
+            let method = self.heap.property_get(self.object_data(prototype)?, slot)?;
             if !self.is_current_realm_native(method, native) {
                 return None;
             }
@@ -381,6 +368,6 @@ impl Vm {
         fuses.into_iter().all(|fuse| self.fuse_intact(fuse))
             && !fuses
                 .into_iter()
-                .any(|fuse| self.core.heap.dependencies().fuses().ever_changed(fuse))
+                .any(|fuse| self.heap.dependencies().fuses().ever_changed(fuse))
     }
 }

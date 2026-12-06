@@ -1,14 +1,14 @@
 //! Creating keys from material, and generating secret keys.
 
-use super::input::{KeyUse, asymmetric_key, key_error};
-use super::{Key, key_object, key_of};
+use super::input::{asymmetric_key, key_error, KeyUse};
+use super::{key_object, key_of, Key};
 use crate::modules::crypto_asymmetric::KeyKind;
 use crate::modules::crypto_node::{
     accepts, buffer_bytes, callback_argument, complete, errors, integer_argument, object_argument,
     random, string_argument, string_bytes,
 };
 use crate::modules::crypto_secret_material::Material;
-use crate::modules::js::{Context, Outcome, THIRD_ARGUMENT, arg, get, is_string};
+use crate::modules::js::{arg, get, is_string, Context, Outcome, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 

@@ -86,7 +86,7 @@ fn call(vm: &mut Vm, instance: &WasmInstance, index: i32) -> Result<i32, WasmTra
 }
 
 fn signatures(vm: &Vm, table: Value) -> Vec<CanonicalSignature> {
-    match vm.core.heap.get(table) {
+    match vm.heap.get(table) {
         Some(Cell::WasmTable { elements, .. }) => elements
             .targets()
             .iter()
@@ -163,7 +163,7 @@ fn a_table_carries_the_signature_of_each_element_through_every_write() {
 }
 
 fn rows(vm: &Vm, table: Value) -> Vec<TableTarget> {
-    match vm.core.heap.get(table) {
+    match vm.heap.get(table) {
         Some(Cell::WasmTable { elements, .. }) => elements.targets().to_vec(),
         _ => panic!("a table"),
     }
@@ -241,9 +241,7 @@ fn calls(vm: &mut Vm, instance: &WasmInstance, indices: &[i32]) -> Vec<Result<i3
 fn vm_running(compiled: bool) -> Vm {
     let mut vm = Vm::new(quench_runtime::SystemHost);
     if compiled {
-        vm.program_state
-            .programs
-            .compile_wasm_modules_at_first_entry();
+        vm.programs.compile_wasm_modules_at_first_entry();
         vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     }
     vm
@@ -251,9 +249,8 @@ fn vm_running(compiled: bool) -> Vm {
 
 /// How many times the VM entered function `index` of `module`'s compiled code.
 pub fn entries(vm: &Vm, module: &quench_runtime::WasmModule, index: usize) -> Option<u64> {
-    let program = vm.program_state.programs.find_shared(&module.program)?;
-    vm.program_state
-        .programs
+    let program = vm.programs.find_shared(&module.program)?;
+    vm.programs
         .compiled(program)
         .flatten()?
         .native_entries(index)

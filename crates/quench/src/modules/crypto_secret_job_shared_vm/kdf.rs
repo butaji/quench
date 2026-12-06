@@ -12,14 +12,8 @@ pub(crate) fn create_hkdf(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let missing = c.undefined();
-    let [
-        mode_arg,
-        digest_arg,
-        key_arg,
-        salt_arg,
-        info_arg,
-        length_arg,
-    ]: [RootId; 6] = arguments(args, missing);
+    let [mode_arg, digest_arg, key_arg, salt_arg, info_arg, length_arg]: [RootId; 6] =
+        arguments(args, missing);
     let mode = uint(c, mode_arg)?;
     if mode > WEBCRYPTO {
         return Err(fail(c, "Invalid crypto job mode"));
@@ -136,14 +130,8 @@ pub(crate) fn create_pbkdf2(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let missing = c.undefined();
-    let [
-        mode_arg,
-        password_arg,
-        salt_arg,
-        iterations_arg,
-        length_arg,
-        digest_arg,
-    ]: [RootId; 6] = arguments(args, missing);
+    let [mode_arg, password_arg, salt_arg, iterations_arg, length_arg, digest_arg]: [RootId; 6] =
+        arguments(args, missing);
     let mode = uint(c, mode_arg)?;
     if mode > WEBCRYPTO {
         return Err(fail(c, "Invalid crypto job mode"));
@@ -189,13 +177,7 @@ fn pbkdf2_request(
     mode: u32,
     args: [RootId; 5],
 ) -> Result<(Pbkdf2Request, bool), RootedError> {
-    let [
-        password_arg,
-        salt_arg,
-        iterations_arg,
-        length_arg,
-        digest_arg,
-    ] = args;
+    let [password_arg, salt_arg, iterations_arg, length_arg, digest_arg] = args;
     let (password, handle) = key_material(c, password_arg)?;
     let salt = c
         .bytes_prefix_rooted(salt_arg, usize::MAX)

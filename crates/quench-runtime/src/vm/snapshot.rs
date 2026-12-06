@@ -85,10 +85,7 @@ impl Vm {
     ) -> SnapshotResult<()> {
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("snapshot_restore_begin");
-        let mut reader = Reader::new(
-            (*bytes).as_ref(),
-            Some(self.core.host_statics.kept_bytes_read),
-        )?;
+        let mut reader = Reader::new((*bytes).as_ref(), Some(self.host_statics.kept_bytes_read))?;
         self.read_header(&mut reader, native)?;
         quench_alloc::align_dump_phase();
         self.read_atoms(&mut reader, native.map(|program| &program.atoms))?;
@@ -126,8 +123,7 @@ impl Vm {
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("snapshot_realm");
         quench_alloc::align_dump_phase();
-        self.program_state.programs =
-            ProgramStore::read_snapshot(reader, bytes, &self.atom_state.atom_sequence)?;
+        self.programs = ProgramStore::read_snapshot(reader, bytes, &self.atom_sequence)?;
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("snapshot_programs");
         Ok(())
@@ -135,7 +131,7 @@ impl Vm {
 
     /// Reads the heap, then the typeof names and learned receivers it leaves to derive again.
     fn read_heap(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
-        self.core.heap = Heap::read_snapshot(reader, self.core.heap.memory_policy())?;
+        self.heap = Heap::read_snapshot(reader, self.heap.memory_policy())?;
         self.forget_learned_receivers();
         self.intern_typeof_names();
         Ok(())
@@ -147,9 +143,9 @@ impl Vm {
         reader: &mut Reader<'_>,
         native: Option<&ResidualProgram>,
     ) -> SnapshotResult<()> {
-        self.core.specialized = reader.bool()?;
-        self.core.main_realm = reader.value()?;
-        if native.is_some_and(|program| program.specialized != self.core.specialized) {
+        self.specialized = reader.bool()?;
+        self.main_realm = reader.value()?;
+        if native.is_some_and(|program| program.specialized != self.specialized) {
             return Err(SnapshotError(
                 "native script specialization does not match runtime".into(),
             ));
@@ -160,35 +156,35 @@ impl Vm {
     /// Reads the realm's globals, lexical state, intrinsics, builtin prototypes and promise
     /// state, as `write_realm` wrote them.
     fn read_realm(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
-        self.core.realm.globals = reader.value()?;
-        self.lanes.realm_native_proofs.forget();
-        self.core.realm.global_lexical_declarations = Snap::unsnap(reader)?;
-        self.core.realm.global_lexical_bindings = Snap::unsnap(reader)?;
-        self.core.realm.immutable_global_lexical_bindings = Snap::unsnap(reader)?;
-        self.core.realm.global_lexical_states = Snap::unsnap(reader)?;
-        self.core.realm.parked = Snap::unsnap(reader)?;
-        self.core.realm.intrinsics = Snap::unsnap(reader)?;
-        self.core.realm.template_objects = Snap::unsnap(reader)?;
+        self.realm.globals = reader.value()?;
+        self.realm_native_proofs.forget();
+        self.realm.global_lexical_declarations = Snap::unsnap(reader)?;
+        self.realm.global_lexical_bindings = Snap::unsnap(reader)?;
+        self.realm.immutable_global_lexical_bindings = Snap::unsnap(reader)?;
+        self.realm.global_lexical_states = Snap::unsnap(reader)?;
+        self.realm.parked = Snap::unsnap(reader)?;
+        self.realm.intrinsics = Snap::unsnap(reader)?;
+        self.realm.template_objects = Snap::unsnap(reader)?;
         // The restored realms' declarations may shadow names a derived view's hints read.
         self.note_global_lexical_names();
-        self.core.realm.promise = promise::PromiseRuntime::read_snapshot(reader)?;
+        self.realm.promise = promise::PromiseRuntime::read_snapshot(reader)?;
         macro_rules! read_prototypes {
             ($($field:ident),*) => { $( self.$field = reader.value()?; )* };
         }
         builtin_prototypes!(read_prototypes);
-        for proto in &mut self.prototypes.typed_array_protos {
+        for proto in &mut self.typed_array_protos {
             *proto = reader.value()?;
         }
         // The promise fields follow the restored active realm from its intrinsics.
-        let intrinsics = &self.core.realm.intrinsics;
-        self.prototypes.promise_proto = intrinsics
+        let intrinsics = &self.realm.intrinsics;
+        self.promise_proto = intrinsics
             .builtin_prototypes
-            .get(&(self.core.realm.globals, Native::Promise))
+            .get(&(self.realm.globals, Native::Promise))
             .copied()
             .unwrap_or(Value::NULL);
-        self.prototypes.promise_constructor = intrinsics
+        self.promise_constructor = intrinsics
             .promise_constructors
-            .get(&self.core.realm.globals)
+            .get(&self.realm.globals)
             .copied()
             .unwrap_or(Value::NULL);
         Ok(())
@@ -197,13 +193,12 @@ impl Vm {
     /// Reads the native table, the kept atom strings, the startup intrinsics and the scope flag,
     /// then refreshes the call refusal they decide.
     fn read_runtime_tables(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
-        self.core.natives = Snap::unsnap(reader)?;
+        self.natives = Snap::unsnap(reader)?;
         Vec::<(Atom, Value)>::unsnap(reader)?
             .into_iter()
-            .for_each(|(atom, string)| self.core.heap.register_string_atom(string, atom, true));
-        self.core.startup_intrinsics =
-            startup_intrinsics::StartupIntrinsics::read_snapshot(reader)?;
-        self.call_stack.with_scope_entered = reader.bool()?;
+            .for_each(|(atom, string)| self.heap.register_string_atom(string, atom, true));
+        self.startup_intrinsics = startup_intrinsics::StartupIntrinsics::read_snapshot(reader)?;
+        self.with_scope_entered = reader.bool()?;
         self.refresh_call_refusal();
         Ok(())
     }
@@ -211,14 +206,14 @@ impl Vm {
     /// Reads the symbol registries, the fixed atoms and the descriptors that
     /// `write_shapes_and_symbols` wrote.
     fn read_symbols_and_descriptors(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
-        self.atom_state.symbol_registry = Snap::unsnap(reader)?;
-        self.atom_state.well_known_symbols = Snap::unsnap(reader)?;
-        self.atom_state.length_atom = reader.u32()?;
-        self.atom_state.prototype_atom = reader.u32()?;
-        self.atom_state.to_fixed_atom = reader.u32()?;
-        self.atom_state.to_precision_atom = reader.u32()?;
-        self.atom_state.runtime_atoms = Snap::unsnap(reader)?;
-        self.object_tables.descriptors = Snap::unsnap(reader)?;
+        self.symbol_registry = Snap::unsnap(reader)?;
+        self.well_known_symbols = Snap::unsnap(reader)?;
+        self.length_atom = reader.u32()?;
+        self.prototype_atom = reader.u32()?;
+        self.to_fixed_atom = reader.u32()?;
+        self.to_precision_atom = reader.u32()?;
+        self.runtime_atoms = Snap::unsnap(reader)?;
+        self.descriptors = Snap::unsnap(reader)?;
         Ok(())
     }
 
@@ -229,10 +224,10 @@ impl Vm {
         reader: &mut Reader<'_>,
         read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
     ) -> SnapshotResult<()> {
-        self.object_tables.private_homes = Snap::unsnap(reader)?;
-        self.shape_proofs.private_classes = Snap::unsnap(reader)?;
+        self.private_homes = Snap::unsnap(reader)?;
+        self.private_classes = Snap::unsnap(reader)?;
         let [module, instance, memory, table, global, tag, js_tag] = <[Value; 7]>::unsnap(reader)?;
-        self.object_tables.wasm_js = wasm_js::WasmJsIntrinsics {
+        self.wasm_js = wasm_js::WasmJsIntrinsics {
             module,
             instance,
             memory,
@@ -245,10 +240,10 @@ impl Vm {
         self.set_instanceof_has_instance_holder(holder);
         quench_alloc::align_dump_phase();
         read_host(
-            &mut *self.core.host,
+            &mut *self.host,
             &mut crate::SnapshotReader {
                 reader: &mut *reader,
-                heap: &self.core.heap,
+                heap: &self.heap,
             },
         )
         .map_err(SnapshotError)?;
@@ -264,12 +259,12 @@ impl Vm {
             let handles = functions
                 .into_iter()
                 .map(|function| {
-                    self.core.heap.weak_handle(function).ok_or_else(|| {
+                    self.heap.weak_handle(function).ok_or_else(|| {
                         SnapshotError("snapshot function cache names a dead value".into())
                     })
                 })
                 .collect::<SnapshotResult<Vec<_>>>()?;
-            self.object_tables.function_values.record(key, handles);
+            self.function_values.record(key, handles);
         }
         Ok(())
     }
@@ -281,16 +276,16 @@ impl Vm {
             Ok((<ProgramId>::unsnap(reader)?, reader.u32()?, reader.value()?))
         })?;
         for (program, id, function) in functions {
-            let handle = self.core.heap.weak_handle(function).ok_or_else(|| {
+            let handle = self.heap.weak_handle(function).ok_or_else(|| {
                 SnapshotError("snapshot module function names a dead value".into())
             })?;
-            self.object_tables.module_functions.set(program, id, handle);
+            self.module_functions.set(program, id, handle);
         }
         Ok(())
     }
 
     pub fn install_restored_main(&mut self, main: Rc<ResidualProgram>) {
-        self.program_state.programs.install_main(main.clone());
+        self.programs.install_main(main.clone());
         self.rebuild_program_cache_layouts();
         self.materialize_program_constants(ProgramId::MAIN, &main);
         self.set_active_program(ProgramId::MAIN);
@@ -304,23 +299,19 @@ impl Vm {
         native: Option<&AtomTable>,
     ) -> SnapshotResult<()> {
         let base = reader.len()?;
-        self.atom_state.atom_text = read_base_atoms(reader, base, native)?;
+        self.atom_text = read_base_atoms(reader, base, native)?;
         let appended = reader.len()?;
-        self.atom_state.atom_sequence = Rc::new(crate::bytecode::AtomSequence::new(
-            self.atom_state.atom_text.clone(),
-        ));
+        self.atom_sequence = Rc::new(crate::bytecode::AtomSequence::new(self.atom_text.clone()));
         // Sized for every atom at once: growing would hash every name again.
-        self.atom_state.atoms = hashbrown::HashTable::with_capacity(base + appended);
-        self.atom_state.array_index_atoms.clear();
-        self.atom_state.name_atom_memo.clear();
-        self.shape_proofs.private_site_homes.clear();
-        self.atom_state.atom_classes.clear();
-        self.atom_state.intrinsic_natives.clear();
-        self.atom_state.atom_classes.reserve(base + appended);
-        self.atom_state
-            .atom_classes
-            .resize_with(base, Default::default);
-        let atom_text = self.atom_state.atom_text.clone();
+        self.atoms = hashbrown::HashTable::with_capacity(base + appended);
+        self.array_index_atoms.clear();
+        self.name_atom_memo.clear();
+        self.private_site_homes.clear();
+        self.atom_classes.clear();
+        self.intrinsic_natives.clear();
+        self.atom_classes.reserve(base + appended);
+        self.atom_classes.resize_with(base, Default::default);
+        let atom_text = self.atom_text.clone();
         for (id, name) in atom_text.iter().enumerate() {
             self.index_atom(Self::atom_hash_str(name), id as Atom, name);
         }
@@ -351,18 +342,15 @@ impl Vm {
         if shapes.is_empty() {
             return Err(SnapshotError("snapshot shape table has no root".into()));
         }
-        self.shape_state.shapes = shapes;
-        self.shape_state.shape_constructors = Snap::unsnap(reader)?;
-        self.shape_state.shape_accessors = Snap::unsnap(reader)?;
-        self.shape_state.transitions = shape_transitions::ShapeTransitionIndex::from_slots(
-            self.shape_state.shapes.len(),
+        self.shapes = shapes;
+        self.shape_constructors = Snap::unsnap(reader)?;
+        self.shape_accessors = Snap::unsnap(reader)?;
+        self.transitions = shape_transitions::ShapeTransitionIndex::from_slots(
+            self.shapes.len(),
             reader.u64_iter()?,
         )
         .ok_or_else(|| SnapshotError("snapshot transition index names no shape".into()))?;
-        shape_lookup::restore_owned_dictionaries(
-            &mut self.shape_state.shapes,
-            Snap::unsnap(reader)?,
-        )?;
+        shape_lookup::restore_owned_dictionaries(&mut self.shapes, Snap::unsnap(reader)?)?;
         Ok(())
     }
 
@@ -398,10 +386,7 @@ impl Vm {
                     .map_err(|error| SnapshotError(format!("snapshot entry: {error}")))?
             }
         };
-        main.atoms = AtomTable::shared(
-            self.atom_state.atom_sequence.clone(),
-            self.atom_state.atom_sequence.len(),
-        );
+        main.atoms = AtomTable::shared(self.atom_sequence.clone(), self.atom_sequence.len());
         if entry.validated.holds() {
             main.validated.establish();
         }
@@ -410,36 +395,33 @@ impl Vm {
 
     /// Every program's cache layout, in id order, with empty caches.
     fn rebuild_program_cache_layouts(&mut self) {
-        self.program_state.program_cache_layouts.clear();
-        self.program_state.free_cache_layouts.clear();
-        self.field_state.field_caches.clear();
-        self.field_state.megamorphic_field_indices.clear();
-        self.field_state.field_add_indices.clear();
-        self.field_state.inherited_field_indices.clear();
-        self.field_state.accessor_field_indices.clear();
-        self.field_state.accessor_fields.clear();
-        self.field_state.method_caches.clear();
-        self.shape_state.object_shapes.clear();
-        self.field_state.field_cache_writes = Some(Vec::new());
-        for index in 0..self.program_state.programs.len() {
+        self.program_cache_layouts.clear();
+        self.free_cache_layouts.clear();
+        self.field_caches.clear();
+        self.megamorphic_field_indices.clear();
+        self.field_add_indices.clear();
+        self.inherited_field_indices.clear();
+        self.accessor_field_indices.clear();
+        self.accessor_fields.clear();
+        self.method_caches.clear();
+        self.object_shapes.clear();
+        self.field_cache_writes = Some(Vec::new());
+        for index in 0..self.programs.len() {
             let id = ProgramId::from_raw(index as u32);
             // A restored program's layout comes from its recorded site counts: decoding it
             // waits for its first use, which primes its loops.
-            match self.program_state.programs.cache_site_counts(id) {
+            match self.programs.cache_site_counts(id) {
                 Some(sites) => self.append_cache_layout(id, sites),
-                None => self
-                    .program_state
-                    .program_cache_layouts
-                    .push(ProgramCacheLayout {
-                        sites: Default::default(),
-                        field_base: self.field_state.field_caches.len(),
-                        method_base: self.field_state.method_caches.len(),
-                        object_base: self.shape_state.object_shapes.len(),
-                        shared_uncached_field: None,
-                    }),
+                None => self.program_cache_layouts.push(ProgramCacheLayout {
+                    sites: Default::default(),
+                    field_base: self.field_caches.len(),
+                    method_base: self.method_caches.len(),
+                    object_base: self.object_shapes.len(),
+                    shared_uncached_field: None,
+                }),
             }
         }
-        self.program_state.programs.bump_context_epoch();
+        self.programs.bump_context_epoch();
     }
 }
 

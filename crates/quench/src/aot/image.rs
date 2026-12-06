@@ -5,7 +5,7 @@ use super::cli::{BOOTSTRAP_WORKER_OPTION, WAIT_WORKER_OPTION};
 use super::{CompiledSources, DependencyGraph, NativeSupport, SourceManifest};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::native_link::{NativeImageInputs, NativeLinkAudit};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     fs,
     io::Write,
@@ -195,15 +195,13 @@ fn record_unnamed_globals(
     heaps: &[super::prefix::HeldOperations],
     kept: &dyn Fn(&Vec<String>) -> bool,
 ) {
-    report["unnamed_globals"] = json!(
-        heaps
-            .iter()
-            .flat_map(|heap| &heap.1)
-            .map(|(names, operations)| json!({
-                "names": names, "operations": operations.len(), "kept": kept(names),
-            }))
-            .collect::<Vec<_>>()
-    );
+    report["unnamed_globals"] = json!(heaps
+        .iter()
+        .flat_map(|heap| &heap.1)
+        .map(|(names, operations)| json!({
+            "names": names, "operations": operations.len(), "kept": kept(names),
+        }))
+        .collect::<Vec<_>>());
 }
 
 /// The worker: runs the native entry's residual `program` with the build-time gate armed

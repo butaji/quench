@@ -1,8 +1,8 @@
 //! `Cipheriv` and `Decipheriv`, `getCiphers()` and `getCipherInfo()`.
 
 use super::errors::{self, CryptoError};
-use super::{Class, Native, attach, construct_if_called, with_variant};
-use crate::modules::js::{Context, Outcome, arg, put};
+use super::{attach, construct_if_called, with_variant, Class, Native};
+use crate::modules::js::{arg, put, Context, Outcome};
 use crate::modules::string_decoder_codec::{self as decoder, DecoderState, Layout};
 use foreign_types::ForeignTypeRef;
 use openssl::cipher::{Cipher, CipherRef};

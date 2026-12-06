@@ -2,7 +2,7 @@
 //! the `perf_hooks` group's host state (its shared data and timeline).
 use super::perf_hooks::UNREACHED_MILESTONE;
 use crate::host::NodeHost;
-use crate::modules::js::{Context, define, functions, node_state};
+use crate::modules::js::{define, functions, node_state, Context};
 use quench_runtime::{RootId, RootedError, Runtime, Value};
 include!("performance_constants.rs");
 #[derive(Default)]

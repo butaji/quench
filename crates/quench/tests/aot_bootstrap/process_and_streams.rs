@@ -123,4 +123,3 @@ fn assert_lazy_native_matches(
     );
     assert_eq!(native.stderr, oracle.stderr);
 }
-

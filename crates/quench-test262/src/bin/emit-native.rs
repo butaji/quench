@@ -250,14 +250,8 @@ fn options(
 fn run() -> Result<(), String> {
     let args = std::env::args().collect::<Vec<_>>();
     const USAGE: &str = "usage: emit-native CASE OUTPUT_DIRECTORY VARIANT HARNESS_DIRECTORY [--dynamic-source|--static] [--sdk-report CARGO_REPORT]";
-    let [
-        _,
-        case_path,
-        output_directory,
-        variant_name,
-        harness_directory,
-        trailing @ ..,
-    ] = args.as_slice()
+    let [_, case_path, output_directory, variant_name, harness_directory, trailing @ ..] =
+        args.as_slice()
     else {
         return Err(USAGE.into());
     };
@@ -478,7 +472,7 @@ fn link_native(
     variant: TestVariant,
     support: quench_runtime::NativeImageSupport,
 ) -> Result<(), String> {
-    use quench_runtime::native_link::{NativeImageInputs, remove_offline_symbols};
+    use quench_runtime::native_link::{remove_offline_symbols, NativeImageInputs};
     let inputs = NativeImageInputs::new(root.to_path_buf(), objects, BTreeSet::new());
     let executable = root.join("native-test");
     let staged = root.join("native-test-linking");

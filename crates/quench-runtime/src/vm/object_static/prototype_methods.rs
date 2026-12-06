@@ -21,17 +21,16 @@ fn legacy_accessor_descriptor(native: Native, function: Value) -> PropertyDescri
 
 impl Vm {
     pub(in crate::vm) fn intrinsic_builtin_prototype(&mut self, native: Native) -> Value {
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .builtin_prototypes
-            .get(&(self.core.realm.globals, native))
+            .get(&(self.realm.globals, native))
             .copied()
             .unwrap_or_else(|| {
                 let constructor = self.native_value(native);
                 let atom = self.prototype_atom();
                 self.own_property(constructor, atom)
-                    .unwrap_or(self.prototypes.object_proto)
+                    .unwrap_or(self.object_proto)
             })
     }
 
@@ -43,7 +42,7 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let receiver = self.core.heap.root(receiver);
+        let receiver = self.heap.root(receiver);
         let key_input = self
             .heap
             .root(args.first().copied().unwrap_or(Value::UNDEFINED));
@@ -52,18 +51,18 @@ impl Vm {
             .root(args.get(1).copied().unwrap_or(Value::UNDEFINED));
         let mut target_root = None;
         let outcome = (|| {
-            let value = self.core.heap.root_value(receiver).unwrap();
+            let value = self.heap.root_value(receiver).unwrap();
             let target = self.box_object_or_type_error(p, value)?;
-            let target = self.core.heap.root(target);
+            let target = self.heap.root(target);
             target_root = Some(target);
-            if !self.is_function(self.core.heap.root_value(accessor).unwrap()) {
+            if !self.is_function(self.heap.root_value(accessor).unwrap()) {
                 return Err(self.type_error(p, "accessor is not callable".into()));
             }
-            let input = self.core.heap.root_value(key_input).unwrap();
+            let input = self.heap.root_value(key_input).unwrap();
             let key = self.to_property_key(p, input)?;
-            let function = self.core.heap.root_value(accessor).unwrap();
+            let function = self.heap.root_value(accessor).unwrap();
             let descriptor = legacy_accessor_descriptor(native, function);
-            let target = self.core.heap.root_value(target).unwrap();
+            let target = self.heap.root_value(target).unwrap();
             self.define_property_or_throw(p, target, key, descriptor)?;
             Ok(Value::UNDEFINED)
         })();
@@ -71,7 +70,7 @@ impl Vm {
             .into_iter()
             .flatten()
         {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         outcome
     }
@@ -82,9 +81,9 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         self.require_object_coercible(p, this)?;
-        if this.as_number().is_some() || matches!(self.core.heap.get(this), Some(Cell::BigInt(_))) {
+        if this.as_number().is_some() || matches!(self.heap.get(this), Some(Cell::BigInt(_))) {
             let text = self.to_string(p, this)?;
-            return Ok(self.core.heap.alloc_string(text.into()));
+            return Ok(self.heap.alloc_string(text.into()));
         }
         if let Some((
             crate::BuiltinBrand::NumberObject | crate::BuiltinBrand::BigIntObject,
@@ -92,7 +91,7 @@ impl Vm {
         )) = self.boxed_primitive_data(this)
         {
             let text = self.to_string(p, value)?;
-            return Ok(self.core.heap.alloc_string(text.into()));
+            return Ok(self.heap.alloc_string(text.into()));
         }
         let to_string = self.intern_atom("toString");
         let method = self.get_property(p, this, to_string)?;
@@ -107,8 +106,8 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<Value, JsError> {
-        let proxy_array = matches!(self.core.heap.get(value), Some(Cell::Proxy { .. }))
-            && self.is_array(p, value)?;
+        let proxy_array =
+            matches!(self.heap.get(value), Some(Cell::Proxy { .. })) && self.is_array(p, value)?;
         let boxed_brand = self.boxed_primitive_data(value).and_then(|(brand, _)| {
             use crate::BuiltinBrand as B;
             match brand {
@@ -122,13 +121,12 @@ impl Vm {
         let tag = if value.is_null() || value.is_undefined() {
             None
         } else {
-            self.atom_state
-                .well_known_symbols
+            self.well_known_symbols
                 .get(WellKnownSymbol::ToStringTag)
                 .map(|symbol| self.get_index(p, value, symbol))
                 .transpose()?
         };
-        let tag = tag.and_then(|tag| self.core.heap.string(tag).map(|text| text.to_string()));
+        let tag = tag.and_then(|tag| self.heap.string(tag).map(|text| text.to_string()));
         Ok(self.builtin_brand_string(tag.as_deref().unwrap_or(brand)))
     }
 
@@ -144,13 +142,13 @@ impl Vm {
             brand
         } else if let Some(brand) = boxed_brand {
             brand
-        } else if let Some(object) = self.core.heap.array(value) {
+        } else if let Some(object) = self.heap.array(value) {
             if object.is_arguments_object() {
                 "Arguments"
             } else {
                 "Array"
             }
-        } else if self.core.heap.is_function_value(value) {
+        } else if self.heap.is_function_value(value) {
             "Function"
         } else {
             self.object_prototype_cell_tag(value, proxy_array)
@@ -179,19 +177,19 @@ impl Vm {
         // Object.prototype.toString's builtinTag, a separate concept from `Cell::class_name`
         // (BigInt and Symbol read as Object here). The spec's builtinTag names only Date,
         // RegExp and Error among these cells; the buffer, view and weak rows are extra.
-        match self.core.heap.get(value) {
+        match self.heap.get(value) {
             Some(Cell::Proxy { .. }) if proxy_array => "Array",
             Some(Cell::Proxy { .. }) if self.is_function(value) => "Function",
-            _ if self.core.heap.is_string(value) => "String",
+            _ if self.heap.is_string(value) => "String",
             Some(Cell::BigInt(_)) => "Object",
-            _ if self.core.heap.is_symbol(value) => "Object",
+            _ if self.heap.is_symbol(value) => "Object",
             _ => self.object_prototype_object_tag(value),
         }
     }
 
     /// The builtinTag of the object cells `object_prototype_cell_tag` leaves to their kind.
     fn object_prototype_object_tag(&self, value: Value) -> &'static str {
-        match self.core.heap.get(value) {
+        match self.heap.get(value) {
             Some(Cell::Date { .. }) => "Date",
             Some(Cell::RegExp { .. }) => "RegExp",
             Some(Cell::ArrayBuffer { .. }) => "ArrayBuffer",

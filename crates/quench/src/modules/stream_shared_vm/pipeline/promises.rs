@@ -3,7 +3,7 @@
 use quench_runtime::RootId;
 
 use super::run;
-use crate::modules::js::{Context, Outcome, arg, captures, closure, get, put};
+use crate::modules::js::{arg, captures, closure, get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::utils::{is_iterable, is_node_stream};
 use crate::modules::stream_shared_vm::{attempt, utils};
 

@@ -23,14 +23,14 @@ script_handler! {
                 // record's hint holds the field's shape and slot (`hint_private_field`), the
                 // site's entry a method's or accessor's brand.
                 let vm = unsafe { vm(cx) };
-                if vm.shape_proofs.private_classes.unique_name(i.imm()) {
+                if vm.private_classes.unique_name(i.imm()) {
                     let data = vm.object_data(object)?;
                     let shape = data.shape();
                     let hint = i.field_hint();
                     if shape == hint.receiver {
                         return vm.heap_reads().property_get(data, usize::from(hint.slot)).map(PrivateRead::Value);
                     }
-                    if let Some(element) = vm.shape_proofs.private_site_homes.unique_element(ip.addr(), shape) {
+                    if let Some(element) = vm.private_site_homes.unique_element(ip.addr(), shape) {
                         return Some(element_read(element, object));
                     }
                 }
@@ -53,9 +53,9 @@ script_handler! {
                     // the home is the class's that owns the name.
                     if let Some(shape) = vm.object_data(object).map(|data| data.shape())
                         && vm.private_shape_cacheable(shape)
-                        && vm.shape_proofs.private_classes.register(i.imm(), brand.home)
+                        && vm.private_classes.register(i.imm(), brand.home)
                     {
-                        vm.shape_proofs.private_site_homes.record_brand_shape(ip.addr(), brand.home, shape);
+                        vm.private_site_homes.record_brand_shape(ip.addr(), brand.home, shape);
                     }
                     Some(element_read(element, object))
                 }

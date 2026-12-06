@@ -84,7 +84,7 @@ unsafe fn osr_locals(cx: *mut LaneContext, registers: *mut Value) -> BodyLocals 
     }
     // SAFETY: the caller's contract; the context's program outlives the lane run.
     let (vm, code) = unsafe { (vm(cx), &*(*cx).code) };
-    if let Some(activation) = vm.lanes.lane_stack.top_frame() {
+    if let Some(activation) = vm.lane_stack.top_frame() {
         return match activation.script() {
             // SAFETY: as the caller's contract.
             Some(script) if script.environment => unsafe {
@@ -111,7 +111,7 @@ unsafe fn osr_frame_locals(
     none: BodyLocals,
 ) -> BodyLocals {
     // SAFETY: its frame is the running one.
-    let Some(frame) = vm.call_stack.frames.get_mut(unsafe { (*cx).frame() }) else {
+    let Some(frame) = vm.frames.get_mut(unsafe { (*cx).frame() }) else {
         return none;
     };
     let function = frame.function;
@@ -158,7 +158,7 @@ unsafe fn activation_window(cx: *mut LaneContext) -> Option<BodyLocals> {
     let cx = std::ptr::NonNull::new(cx)?.as_ptr();
     // SAFETY: the caller's contract; the program's views outlive the lane run.
     unsafe {
-        if !vm(cx).lanes.lane_stack.has_frames() || (*cx).registers.env().is_deleted() {
+        if !vm(cx).lane_stack.has_frames() || (*cx).registers.env().is_deleted() {
             return None;
         }
         let function = running_function_in_lane(cx);

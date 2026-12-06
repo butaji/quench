@@ -136,7 +136,11 @@ fn from_array_buffer(
         0.0
     } else {
         let offset = c.to_number(offset)?;
-        if offset.is_nan() { 0.0 } else { offset }
+        if offset.is_nan() {
+            0.0
+        } else {
+            offset
+        }
     };
     let maximum = byte_length - offset;
     if maximum < 0.0 {

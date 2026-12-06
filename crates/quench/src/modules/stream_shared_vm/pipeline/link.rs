@@ -4,7 +4,7 @@
 use quench_runtime::{RootId, RootedError};
 
 use super::complete::finish_impl;
-use crate::modules::js::{Context, Outcome, arg, call_method, captures, closure, get, put};
+use crate::modules::js::{arg, call_method, captures, closure, get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::errors::{self, StreamError};
 use crate::modules::stream_shared_vm::{eos, next_tick, on, once, put_bool, utils};
 

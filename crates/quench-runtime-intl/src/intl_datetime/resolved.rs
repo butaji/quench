@@ -10,7 +10,7 @@ impl Vm {
         let locale = self
             .date_time_locale(this)
             .ok_or_else(|| self.type_error(p, "incompatible DateTimeFormat receiver".into()))?;
-        let result = self.allocate_object(Self::empty_object(self.prototypes.object_proto));
+        let result = self.allocate_object(Self::empty_object(self.object_proto));
         let resolved = self
             .date_time_slot(this, DATE_TIME_FORMAT_RESOLVED_SLOT)
             .unwrap_or(Value::UNDEFINED);

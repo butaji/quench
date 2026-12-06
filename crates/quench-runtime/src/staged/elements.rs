@@ -15,28 +15,28 @@ use super::Stage;
 #[allow(unused_imports)]
 pub use super::double_view::{double_view, reloaded_double_view};
 use super::region::Region;
+#[cfg(test)]
+pub(crate) use backing::array_header;
 pub use backing::{
     Backing, CollectionLayout, array_backing, array_length, array_record, collection_of,
     plain_array_of, record_backing, writable_backing,
 };
 pub(crate) use backing::{any_backing_element, resizable_backing};
-#[cfg(test)]
-pub(crate) use backing::array_header;
-pub(crate) use concrete::{
-    concrete_append_in_room, concrete_array_length, concrete_other, concrete_recount,
-    concrete_record_element,
-};
-pub use concrete::{concrete_replace_elements, concrete_replace_run};
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use concrete::concrete_replace_element;
+pub(crate) use concrete::{
+    concrete_append_in_room, concrete_array_length, concrete_other, concrete_record_element,
+    concrete_recount,
+};
+pub use concrete::{concrete_replace_elements, concrete_replace_run};
 pub use view::DenseView;
 pub(crate) use view::{prove_view, read_element, replace_present};
+#[cfg(stencil_build)]
+pub(crate) use write::append_in_room;
 pub use write::{
     append_element, fill_hole, replace_element, replace_uncounted_element, uncount_backing,
 };
 pub(super) use write::{other, recount};
-#[cfg(stencil_build)]
-pub(crate) use write::append_in_room;
 
 /// Element `index` of the dense backing of `length` values at `values`, with its address:
 /// `None` (leaving at `miss`) past the backing or at a hole (`Value::DELETED`), which the

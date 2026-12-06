@@ -2,13 +2,13 @@
 //! `run`/`step` loop and its shutdown actions.
 
 use super::readable::field::{CLOSED, PROMISE, STORED_ERROR};
-use super::readable::{self, ReadSteps, new_request, request};
+use super::readable::{self, new_request, request, ReadSteps};
 use super::writable::{self, field::READY};
 use super::{
-    Brand, Context, Dictionary, Done, Outcome, WebError, arg, attempt, create_error, deferred,
-    dictionary, fail, flag, get, is, is_undefined, literal, mark_handled, num, optional, put,
-    put_flag, put_num, record, rejected, resolved, resolved_undefined, same, settle,
-    settle_undefined, slots, state_of, this_state, throw, upon,
+    arg, attempt, create_error, deferred, dictionary, fail, flag, get, is, is_undefined, literal,
+    mark_handled, num, optional, put, put_flag, put_num, record, rejected, resolved,
+    resolved_undefined, same, settle, settle_undefined, slots, state_of, this_state, throw, upon,
+    Brand, Context, Dictionary, Done, Outcome, WebError,
 };
 use crate::modules::host_members::members;
 use quench_runtime::{RootId, RootedError};

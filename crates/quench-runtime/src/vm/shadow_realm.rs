@@ -11,13 +11,13 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let constructor = self.native_value(Native::ShadowRealm);
-        self.prototypes.shadow_realm_proto = self.install_shadow_realm_for_realm(
+        self.shadow_realm_proto = self.install_shadow_realm_for_realm(
             program,
-            self.core.realm.globals,
+            self.realm.globals,
             constructor,
-            self.prototypes.object_proto,
+            self.object_proto,
         )?;
-        self.install_shadow_realm_tag(self.prototypes.shadow_realm_proto)?;
+        self.install_shadow_realm_tag(self.shadow_realm_proto)?;
         self.global(program, "ShadowRealm", constructor)
     }
 
@@ -28,10 +28,7 @@ impl Vm {
         constructor: Value,
         object_prototype: Value,
     ) -> Result<Value, JsError> {
-        let prototype = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_shadow_realm_methods(prototype, global)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
@@ -80,7 +77,7 @@ impl Vm {
                 setter: None,
             },
         );
-        let constructor_atom = self.atom_state.runtime_atoms.constructor;
+        let constructor_atom = self.runtime_atoms.constructor;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),
@@ -96,14 +93,10 @@ impl Vm {
     }
 
     pub(super) fn install_shadow_realm_tag(&mut self, prototype: Value) -> Result<(), JsError> {
-        let Some(tag) = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-        else {
+        let Some(tag) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) else {
             return Ok(());
         };
-        let value = self.core.heap.alloc_string("ShadowRealm".into());
+        let value = self.heap.alloc_string("ShadowRealm".into());
         self.set_symbol_property(prototype, tag, value)?;
         self.set_property_attributes(
             prototype,
@@ -125,7 +118,7 @@ impl Vm {
         function: Value,
         length: f64,
     ) -> Result<(), JsError> {
-        let atom = self.atom_state.length_atom;
+        let atom = self.length_atom;
         if self
             .own_property(function, atom)
             .and_then(|value| value.as_number())
@@ -166,7 +159,7 @@ impl Vm {
             caller_global,
             realm_global,
             ..
-        }) = self.core.heap.get(this)
+        }) = self.heap.get(this)
         else {
             return Err(self.type_error(
                 p,
@@ -174,9 +167,9 @@ impl Vm {
             ));
         };
         let (caller_global, realm_global) = (*caller_global, *realm_global);
-        let evaluation_caller = self.core.realm.globals;
+        let evaluation_caller = self.realm.globals;
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let Some(source) = self.core.heap.string(source) else {
+        let Some(source) = self.heap.string(source) else {
             return self.with_realm_type_error(
                 p,
                 caller_global,
@@ -274,17 +267,16 @@ impl Vm {
         caller_root: crate::heap::RootId,
     ) -> Result<Value, JsError> {
         let formatter = self.initialize_host_shadow_realm(global_root)?;
-        let global = self.core.heap.root_value(global_root).unwrap();
-        self.core
-            .realm
+        let global = self.heap.root_value(global_root).unwrap();
+        self.realm
             .intrinsics
             .error_intrinsics
             .get_mut(&global)
             .expect("new realm Error intrinsics")
             .host_formatter = formatter;
-        let prototype = self.core.heap.root_value(prototype_root).unwrap();
-        let caller_global = self.core.heap.root_value(caller_root).unwrap();
-        Ok(self.core.heap.alloc(Cell::ShadowRealm {
+        let prototype = self.heap.root_value(prototype_root).unwrap();
+        let caller_global = self.heap.root_value(caller_root).unwrap();
+        Ok(self.heap.alloc(Cell::ShadowRealm {
             object: Box::new(Self::empty_object(prototype)),
             caller_global,
             realm_global: global,
@@ -299,21 +291,21 @@ impl Vm {
         let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
             vm.realm_constructor_prototype(p, realm, "ShadowRealm", None)
         })?;
-        let prototype_root = self.core.heap.root(prototype);
-        let caller_root = self.core.heap.root(self.core.realm.globals);
+        let prototype_root = self.heap.root(prototype);
+        let caller_root = self.heap.root(self.realm.globals);
         let result = (|| {
             let realm_record = self.create_realm(p)?;
-            let record_root = self.core.heap.root(realm_record);
+            let record_root = self.heap.root(realm_record);
             let global_atom = self.intern_atom("global");
             let global = self.get_property(p, realm_record, global_atom);
-            self.core.heap.release_root(record_root);
-            let global_root = self.core.heap.root(global?);
+            self.heap.release_root(record_root);
+            let global_root = self.heap.root(global?);
             let result = self.finish_shadow_realm(global_root, prototype_root, caller_root);
-            self.core.heap.release_root(global_root);
+            self.heap.release_root(global_root);
             result
         })();
-        self.core.heap.release_root(caller_root);
-        self.core.heap.release_root(prototype_root);
+        self.heap.release_root(caller_root);
+        self.heap.release_root(prototype_root);
         result
     }
 }

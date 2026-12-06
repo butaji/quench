@@ -1,10 +1,10 @@
 //! Which module updates are accepted, by the module itself or by the importers it is part of.
 
-use super::AcceptCallback;
 use super::object::{
-    ACCEPT_CALLBACKS, DECLINED, DEPENDENCY_ACCEPTS, INVALIDATED, REGISTRATION_CALLBACK,
-    REGISTRATION_DEPENDENCIES, REGISTRATION_EXPECTS_ARRAY, SELF_ACCEPTED, flag,
+    flag, ACCEPT_CALLBACKS, DECLINED, DEPENDENCY_ACCEPTS, INVALIDATED, REGISTRATION_CALLBACK,
+    REGISTRATION_DEPENDENCIES, REGISTRATION_EXPECTS_ARRAY, SELF_ACCEPTED,
 };
+use super::AcceptCallback;
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
 use rustc_hash::FxHashSet;

@@ -8,7 +8,8 @@ use std::{path::Path, process::Command};
 /// compile cache (a warm one decodes the program instead of compiling it).
 fn evaluation(name: &str) -> serde_json::Value {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/residual");
-    let work = std::env::temp_dir().join(format!("quench-stdin-alone-{}-{name}", std::process::id()));
+    let work =
+        std::env::temp_dir().join(format!("quench-stdin-alone-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&work).unwrap();
     let journal = work.join("journal.json");
     for _ in 0..2 {

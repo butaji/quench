@@ -2,7 +2,7 @@
 //! src/node_serdes.cc). Heap statistics report Quench's heap: one space, sized by the
 //! runtime's heap accounting, under Node's default heap limit. A heap snapshot is V8's
 //! format holding only its root; the GC profiler and coverage report nothing collected.
-use crate::modules::js::{Context, arg, call_method, get, is_undefined, methods, node_state, put};
+use crate::modules::js::{arg, call_method, get, is_undefined, methods, node_state, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "v8_shared_vm/heap.rs"]

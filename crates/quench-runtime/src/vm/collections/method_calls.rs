@@ -151,14 +151,14 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
-            Native::MapSizeGetter => match self.core.heap.map_entries(this) {
+            Native::MapSizeGetter => match self.heap.map_entries(this) {
                 Some(entries) => Ok(Value::number(entries.len() as f64)),
                 _ => Err(self.type_error(
                     p,
                     "Map.prototype.size called on incompatible receiver".into(),
                 )),
             },
-            Native::SetSizeGetter => match self.core.heap.set_entries(this) {
+            Native::SetSizeGetter => match self.heap.set_entries(this) {
                 Some(entries) => Ok(Value::number(entries.len() as f64)),
                 _ => Err(self.type_error(
                     p,
@@ -183,7 +183,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let key = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if self.job_queue.declined_fast.take() != Some(native)
+        if self.declined_fast.take() != Some(native)
             && let Some(found) = self.pure_collection_lookup(native, this, key)
         {
             return Ok(found);
@@ -233,22 +233,21 @@ impl Vm {
                 let Some(index) = self.map_entry_index(this, key) else {
                     return Ok(Value::FALSE);
                 };
-                let Some(entries) = self.core.heap.map_entries_mut(this) else {
+                let Some(entries) = self.heap.map_entries_mut(this) else {
                     unreachable!("receiver validated above")
                 };
                 if let Some(compaction) = entries.remove(index) {
-                    self.core
-                        .heap
+                    self.heap
                         .move_collection_iterators(this, |slot| compaction.new_slot(slot));
                 }
                 Ok(Value::TRUE)
             }
             Native::MapClear => {
-                let Some(entries) = self.core.heap.map_entries_mut(this) else {
+                let Some(entries) = self.heap.map_entries_mut(this) else {
                     unreachable!("receiver validated above")
                 };
                 entries.clear();
-                self.core.heap.move_collection_iterators(this, |_| 0);
+                self.heap.move_collection_iterators(this, |_| 0);
                 Ok(Value::UNDEFINED)
             }
             _ => unreachable!("Map native dispatch is exhaustive"),
@@ -299,7 +298,7 @@ impl Vm {
         let computed_callback = self.collection_computed_callback(p, native, args)?;
         let key_hash = self.same_value_zero_hash(key);
         if let Some(index) = self.map_entry_index_hashed(this, key, key_hash)
-            && let Some(entries) = self.core.heap.map_entries(this)
+            && let Some(entries) = self.heap.map_entries(this)
         {
             return Ok(entries.value_at(index));
         }
@@ -334,7 +333,7 @@ impl Vm {
         let Some(index) = self.map_entry_index_hashed(this, key, key_hash) else {
             return false;
         };
-        if let Some(entries) = self.core.heap.map_entries_mut(this) {
+        if let Some(entries) = self.heap.map_entries_mut(this) {
             entries.set_value(index, value);
         }
         true
@@ -342,7 +341,7 @@ impl Vm {
 
     /// Appends the entry `key` → `value` to the Map `this`, whose hash of `key` is `key_hash`.
     fn push_map_entry(&mut self, this: Value, key: Value, key_hash: u64, value: Value) {
-        self.core.heap.grow_collection_payload(this, |storage| {
+        self.heap.grow_collection_payload(this, |storage| {
             if let CollectionStorage::Map(entries) = storage {
                 entries.push((key, value), key_hash);
             }
@@ -435,7 +434,7 @@ impl Vm {
     }
 
     pub(super) fn set_collection_walk(&mut self, collection: Value, active: bool) {
-        match self.core.heap.collection_storage_mut(collection) {
+        match self.heap.collection_storage_mut(collection) {
             Some(CollectionStorage::Map(entries)) if active => entries.begin_walk(),
             Some(CollectionStorage::Map(entries)) => entries.end_walk(),
             Some(CollectionStorage::Set(entries)) if active => entries.begin_walk(),
@@ -458,12 +457,8 @@ impl Vm {
         args: &[Value],
     ) -> Option<Value> {
         let owns = match native {
-            Native::MapSet | Native::MapDelete | Native::MapClear => {
-                self.core.heap.is_map(receiver)
-            }
-            Native::SetAdd | Native::SetDelete | Native::SetClear => {
-                self.core.heap.is_set(receiver)
-            }
+            Native::MapSet | Native::MapDelete | Native::MapClear => self.heap.is_map(receiver),
+            Native::SetAdd | Native::SetDelete | Native::SetClear => self.heap.is_set(receiver),
             _ => false,
         };
         owns.then(|| self.call_collection_native(p, native, receiver, args).ok())

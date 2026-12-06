@@ -4,13 +4,13 @@
 //! index the build fixes (`ops::static_index`) with no bounds test.
 use super::emit::{Emitter, Held};
 use super::heap::{FIELD_BYTES, GROWN_CAPACITY, GROWN_VALUES, GROWN_WORDS, INLINE_VALUES};
-use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
+use super::kinds::{self, Val, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL};
 use super::lower::Edge;
 use quench_layers::engine::closed::{self, ClosedPlans};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
-use quench_runtime::staged::{Allocation, sealed};
+use quench_runtime::staged::{sealed, Allocation};
 
 #[path = "object_emit/constants.rs"]
 mod constants;

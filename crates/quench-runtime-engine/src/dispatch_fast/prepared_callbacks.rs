@@ -63,8 +63,7 @@ impl PreparedShape {
         let params = usize::from(target.params);
         (!keeps).then(|| {
             // SAFETY: the lane's VM, which outlives its context; the trampoline is the lane stack's.
-            let (trampoline, result) =
-                unsafe { (*caller.vm).lanes.lane_stack.callback_return.bind() };
+            let (trampoline, result) = unsafe { (*caller.vm).lane_stack.callback_return.bind() };
             CallbackHeader {
                 plain: quench_runtime::staged::protocol::PlainHeader::new(
                     trampoline,
@@ -122,13 +121,13 @@ script_handler! {
     pub(super) fn callback_trampoline_returned<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
         let value = r.get(i.a);
-        let stack = &mut vm.lanes.lane_stack;
+        let stack = &mut vm.lane_stack;
         let (call, caller_registers) = (stack.callback_return.call.get(), stack.callback_return.caller_registers.get());
         // SAFETY: the running lane's context, which nothing else accesses.
         unsafe { (*cx).registers = caller_registers };
         // What the callback's loops and scopes owned completed with it.
         stack.drop_owned_from(stack.activation_count());
-        vm.lanes.lane_completion.set(LaneCompletion::NativeReturned(value));
+        vm.lane_completion.set(LaneCompletion::NativeReturned(value));
         exit(call)
     }
 }

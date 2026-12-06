@@ -6,17 +6,14 @@ impl Vm {
     /// A frame from the pool, or a fresh one; its fields are set by activation.
     #[quench_macros::test_visible]
     pub(in crate::vm) fn pooled_frame(&mut self) -> Box<Frame> {
-        self.call_stack
-            .frame_pool
-            .pop()
-            .unwrap_or_else(|| self.empty_frame())
+        self.frame_pool.pop().unwrap_or_else(|| self.empty_frame())
     }
 
     pub fn promote_frame_environment(&mut self, frame: usize) -> Value {
-        if self.call_stack.frames[frame].captured {
-            return self.call_stack.frames[frame].env;
+        if self.frames[frame].captured {
+            return self.frames[frame].env;
         }
-        let state = &mut *self.call_stack.frames[frame];
+        let state = &mut *self.frames[frame];
         let (mut locals, bindings) = (
             std::mem::take(&mut state.locals),
             std::mem::take(&mut state.dynamic_bindings),
@@ -25,12 +22,10 @@ impl Vm {
         let (env, _) = self.promoted_environment(parent, program, function, &mut locals, bindings);
         // A root's promoted environment is the one its written-once slots are read from (`root_environment`).
         if function == super::super::ROOT_FUNCTION_ID {
-            self.program_state
-                .programs
-                .note_root_environment(program, env);
+            self.programs.note_root_environment(program, env);
         }
         // The locals' buffer stays with the frame for its next activation.
-        let state = &mut *self.call_stack.frames[frame];
+        let state = &mut *self.frames[frame];
         state.locals = locals;
         state.env = env;
         state.captured = true;
@@ -49,13 +44,13 @@ impl Vm {
         locals: &mut Vec<Value>,
         bindings: Vec<(Atom, Value)>,
     ) -> (Value, *const crate::heap::EnvironmentSlots) {
-        let code = self.program_state.programs.get(program);
+        let code = self.programs.get(program);
         let selective = code
             .as_ref()
             .and_then(|code| code.function_get(function as usize))
             .and_then(|function| function.selective_capture_slots.as_deref());
         let slots = captured_slots(locals, selective);
-        self.core.heap.alloc_environment(
+        self.heap.alloc_environment(
             parent,
             function,
             slots,
@@ -75,15 +70,15 @@ impl Vm {
         fresh: &[u16],
         reset: crate::bytecode::Resets<'_>,
     ) -> Result<(), JsError> {
-        if !self.call_stack.frames[frame].captured {
+        if !self.frames[frame].captured {
             return Ok(());
         }
         let (source, program, function) = (
-            self.call_stack.frames[frame].env,
-            self.call_stack.frames[frame].program,
-            self.call_stack.frames[frame].function,
+            self.frames[frame].env,
+            self.frames[frame].program,
+            self.frames[frame].function,
         );
-        self.call_stack.frames[frame].env =
+        self.frames[frame].env =
             self.iteration_environment(source, program, function, fresh, reset)?;
         Ok(())
     }
@@ -103,19 +98,14 @@ impl Vm {
             .heap
             .environment_bindings(source)
             .is_some_and(Vec::is_empty)
-            && self
-                .program_state
-                .programs
-                .residual(program)
-                .is_some_and(|p| {
-                    p.function_get(function as usize)
-                        .is_some_and(|function| function.names_resolve_statically(p))
-                });
+            && self.programs.residual(program).is_some_and(|p| {
+                p.function_get(function as usize)
+                    .is_some_and(|function| function.names_resolve_statically(p))
+            });
         if never_binds_dynamically {
             return Ok(None);
         }
-        self.core
-            .heap
+        self.heap
             .environment_binding_owner(source)
             .map(Some)
             .ok_or_else(|| JsError("invalid environment clone owner".into()))
@@ -140,7 +130,7 @@ impl Vm {
             .clone_environment_slots(source, fresh, reset)
             .ok_or_else(|| JsError("invalid environment clone slots".into()))?;
         let owner = self.copy_binding_owner(source, program, function)?;
-        let Some(record) = self.core.heap.environment(source) else {
+        let Some(record) = self.heap.environment(source) else {
             return Err(JsError("invalid environment clone".into()));
         };
         let (parent, function) = (record.parent, record.function);
@@ -168,8 +158,8 @@ impl Vm {
         match outcome {
             Ok(FrameOutcome::Suspend(..)) => {
                 // Without `with` scopes the activation entered, its (empty) list stays.
-                if self.call_stack.with_stack.len() > frame.with_base {
-                    frame.with_objects = self.call_stack.with_stack.split_off(frame.with_base);
+                if self.with_stack.len() > frame.with_base {
+                    frame.with_objects = self.with_stack.split_off(frame.with_base);
                 }
             }
             _ => self.finish_frame_scopes(frame),
@@ -208,25 +198,21 @@ impl Vm {
     /// Drops the `with` scopes a finished (not suspended) activation entered.
     #[inline(always)]
     pub fn finish_frame_scopes(&mut self, frame: &Frame) {
-        self.call_stack.with_stack.truncate(frame.with_base);
+        self.with_stack.truncate(frame.with_base);
     }
 
     /// Return a Wasm frame the lane pushed to the pool.
     #[inline(always)]
     pub fn retire_wasm_frame(&mut self) {
-        let frame = self
-            .call_stack
-            .frames
-            .pop()
-            .expect("pending frame is active");
-        self.call_stack.with_stack.truncate(frame.with_base);
+        let frame = self.frames.pop().expect("pending frame is active");
+        self.with_stack.truncate(frame.with_base);
         self.pool_frame(frame);
     }
 
     pub fn pool_frame(&mut self, frame: impl Into<Box<Frame>>) {
         let mut frame = frame.into();
         Self::recycle_frame(&mut frame);
-        self.call_stack.frame_pool.push(frame);
+        self.frame_pool.push(frame);
     }
 
     /// Empties a finished frame's appendable buffers and drops its callee for reuse, bounding

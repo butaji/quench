@@ -11,11 +11,11 @@ fn minor_collection_roots_external_edges_of_old_owners() {
     let program = Engine::specialize("", "minor-external-roots.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     let owner = vm.object();
-    let owner_root = vm.core.heap.root(owner);
+    let owner_root = vm.heap.root(owner);
     vm.collect_slow(&program, true);
 
-    let getter = vm.core.heap.alloc_string("young getter".into());
-    let getter_weak = vm.core.heap.weak_handle(getter).unwrap();
+    let getter = vm.heap.alloc_string("young getter".into());
+    let getter_weak = vm.heap.weak_handle(getter).unwrap();
     let key = PropertyKey::string(vm.intern_atom("field"));
     vm.set_property_attributes(
         owner,
@@ -27,12 +27,12 @@ fn minor_collection_roots_external_edges_of_old_owners() {
     );
 
     vm.collect_slow(&program, false);
-    assert_eq!(vm.core.heap.weak_value(getter_weak), Some(getter));
+    assert_eq!(vm.heap.weak_value(getter_weak), Some(getter));
 
     vm.set_property_attributes(owner, key, DEFAULT_PROPERTY_ATTRIBUTES);
     vm.collect_slow(&program, true);
-    assert!(vm.core.heap.weak_value(getter_weak).is_none());
-    assert!(vm.core.heap.release_root(owner_root));
+    assert!(vm.heap.weak_value(getter_weak).is_none());
+    assert!(vm.heap.release_root(owner_root));
 }
 
 #[test]
@@ -42,14 +42,14 @@ fn minor_collection_keeps_accessor_pairs_added_to_old_owners() {
     let program = Engine::specialize("", "minor-accessor-add.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     let owner = vm.object();
-    let owner_root = vm.core.heap.root(owner);
+    let owner_root = vm.heap.root(owner);
     vm.collect_slow(&program, true);
 
-    let getter = vm.core.heap.alloc_string("young getter".into());
-    let setter = vm.core.heap.alloc_string("young setter".into());
+    let getter = vm.heap.alloc_string("young getter".into());
+    let setter = vm.heap.alloc_string("young setter".into());
     let weak = [
-        vm.core.heap.weak_handle(getter).unwrap(),
-        vm.core.heap.weak_handle(setter).unwrap(),
+        vm.heap.weak_handle(getter).unwrap(),
+        vm.heap.weak_handle(setter).unwrap(),
     ];
     let key = PropertyKey::string(vm.intern_atom("binding"));
     vm.create_shape_accessor_property(
@@ -68,10 +68,10 @@ fn minor_collection_keeps_accessor_pairs_added_to_old_owners() {
 
     vm.collect_slow(&program, false);
     assert_eq!(
-        weak.map(|handle| vm.core.heap.weak_value(handle)),
+        weak.map(|handle| vm.heap.weak_value(handle)),
         [Some(getter), Some(setter)]
     );
-    assert!(vm.core.heap.release_root(owner_root));
+    assert!(vm.heap.release_root(owner_root));
 }
 
 /// A program's changed roots are traced by as many minor collections as promote what they
@@ -84,19 +84,17 @@ fn minor_collections_trace_changed_program_roots_until_promoted() {
     let program = Engine::specialize("", "aged-program-constant.js").unwrap();
     for age in PromotionAge::ALL {
         let mut vm = Vm::new(TestHost::default());
-        vm.core.heap.set_promotion_age_for_test(age);
-        let id = vm.program_state.programs.insert(program.clone()).unwrap();
+        vm.heap.set_promotion_age_for_test(age);
+        let id = vm.programs.insert(program.clone()).unwrap();
         vm.collect_slow(&program, true);
-        let constant = vm.core.heap.alloc_string("young constant".into());
-        let weak = vm.core.heap.weak_handle(constant).unwrap();
-        vm.program_state
-            .programs
-            .set_constants(id, vec![constant], 0);
+        let constant = vm.heap.alloc_string("young constant".into());
+        let weak = vm.heap.weak_handle(constant).unwrap();
+        vm.programs.set_constants(id, vec![constant], 0);
         for _ in 0..=PromotionAge::OLDEST.minors() {
             vm.collect_slow(&program, false);
-            assert_eq!(vm.core.heap.weak_value(weak), Some(constant), "{age:?}");
+            assert_eq!(vm.heap.weak_value(weak), Some(constant), "{age:?}");
         }
-        assert!(vm.core.heap.is_old(constant), "{age:?}");
+        assert!(vm.heap.is_old(constant), "{age:?}");
     }
 }
 
@@ -106,41 +104,33 @@ fn rootless_shapes_survive_collection_and_shape_compaction() {
     let mut vm = Vm::new(TestHost::default());
     let atom = vm.intern_atom("survivor");
     let live_shape = vm.transition_shape(0, atom);
-    assert!(
-        !vm.shape_state.shapes[live_shape as usize]
-            .facts
-            .may_have_gc_roots()
-    );
+    assert!(!vm.shapes[live_shape as usize].facts.may_have_gc_roots());
     let owner =
-        vm.core
-            .heap
+        vm.heap
             .alloc_object_with_properties(Value::NULL, live_shape, &[Value::integer(42)]);
-    let root = vm.core.heap.root(owner);
+    let root = vm.heap.root(owner);
     // Dead transition history must be reclaimed even when the surviving
     // object's shape has no symbol keys or accessor functions to trace.
-    let dead_shape_count = vm.shape_state.shapes.len() * 2;
+    let dead_shape_count = vm.shapes.len() * 2;
     for index in 0..dead_shape_count {
         let dead_atom = vm.intern_atom(&format!("dead-{index}"));
         vm.transition_shape(0, dead_atom);
     }
-    let before = vm.shape_state.shapes.len();
+    let before = vm.shapes.len();
     vm.collect_now(&program);
-    assert!(vm.shape_state.shapes.len() < before);
+    assert!(vm.shapes.len() < before);
     let object = vm.object_data(owner).unwrap();
+    assert_eq!(vm.shapes[object.shape() as usize].storage_len(), 1);
     assert_eq!(
-        vm.shape_state.shapes[object.shape() as usize].storage_len(),
-        1
-    );
-    assert_eq!(
-        vm.core.heap.property_get(vm.object_data(owner).unwrap(), 0),
+        vm.heap.property_get(vm.object_data(owner).unwrap(), 0),
         Some(Value::integer(42))
     );
     vm.collect_now(&program);
     assert_eq!(
-        vm.core.heap.property_get(vm.object_data(owner).unwrap(), 0),
+        vm.heap.property_get(vm.object_data(owner).unwrap(), 0),
         Some(Value::integer(42))
     );
-    assert!(vm.core.heap.release_root(root));
+    assert!(vm.heap.release_root(root));
 }
 
 #[test]

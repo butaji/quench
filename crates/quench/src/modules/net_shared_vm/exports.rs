@@ -97,12 +97,8 @@ fn shared_hooks(context: &mut NativeContext<'_>) -> Result<SharedHooks, RootedEr
     let (duplex, byte_length) = stream_base(context)?;
     let emitter = emitter_constructor(context)?;
     let internal_net = crate::modules::net_internal_shared_vm::module(context)?;
-    let [
-        init_socket_options,
-        set_no_delay,
-        set_keep_alive,
-        init_server_options,
-    ] = crate::modules::net_socket_options::install(context, internal_net)?;
+    let [init_socket_options, set_no_delay, set_keep_alive, init_server_options] =
+        crate::modules::net_socket_options::install(context, internal_net)?;
     let normalized_args =
         context.get_named_property_rooted(internal_net, "normalizedArgsSymbol")?;
     Ok(SharedHooks {

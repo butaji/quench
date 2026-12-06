@@ -128,14 +128,10 @@ impl Vm {
         if let Some(keys) = self.listed_for_in_keys(object) {
             return Ok(self.for_in_state(object, keys));
         }
-        let root = self.core.heap.root(object);
+        let root = self.heap.root(object);
         let keys = self.object_for_in_keys(p, object);
-        let object = self
-            .core
-            .heap
-            .root_value(root)
-            .expect("rooted for-in object");
-        self.core.heap.release_root(root);
+        let object = self.heap.root_value(root).expect("rooted for-in object");
+        self.heap.release_root(root);
         Ok(self.for_in_state(object, keys?))
     }
 
@@ -151,8 +147,8 @@ impl Vm {
     fn for_in_state(&mut self, object: Value, keys: Value) -> Value {
         let state = self.for_in_state_record(object, keys);
         // The new loop steps next: it becomes the active one.
-        if let Some(len) = self.core.heap.array(keys).map(|keys| keys.elements().len()) {
-            self.object_tables.for_in.active = Some(ActiveForIn {
+        if let Some(len) = self.heap.array(keys).map(|keys| keys.elements().len()) {
+            self.for_in.active = Some(ActiveForIn {
                 state,
                 object,
                 keys,
@@ -181,7 +177,7 @@ impl Vm {
         elements[FOR_IN_SHAPE] = Value::from_bits(shape);
         elements[FOR_IN_EPOCH] = Value::from_bits(listed_epoch);
         elements[FOR_IN_SLOTS] = slot_words;
-        let epoch = self.core.heap.collection_epoch();
+        let epoch = self.heap.collection_epoch();
         if let Some(state) = self.take_spared_state(epoch) {
             let values = self
                 .heap
@@ -196,11 +192,9 @@ impl Vm {
             return state;
         }
         // Its own backing, not a young run, which the cursor's first write would copy.
-        let object = crate::heap::ArrayObject::fresh(
-            self.prototypes.array_proto,
-            ArrayElements::from_slice(&elements),
-        );
-        self.core.heap.alloc_array(object)
+        let object =
+            crate::heap::ArrayObject::fresh(self.array_proto, ArrayElements::from_slice(&elements));
+        self.heap.alloc_array(object)
     }
 
     /// Takes the spared state of a finished loop, if its record no collection has passed since
@@ -216,7 +210,7 @@ impl Vm {
             .active
             .is_some_and(|active| active.state == state)
         {
-            self.object_tables.for_in.active = None;
+            self.for_in.active = None;
         }
         Some(state)
     }
@@ -234,15 +228,15 @@ impl Vm {
         }
         while let Some((object, keys, key, cursor)) = self.for_in_peek(state) {
             self.for_in_advance(state, cursor);
-            let root = self.core.heap.root(key);
+            let root = self.heap.root(key);
             let enumerable = self.for_in_key_is_enumerable(p, object, keys, key);
-            let key = self.core.heap.root_value(root).expect("rooted for-in key");
-            self.core.heap.release_root(root);
+            let key = self.heap.root_value(root).expect("rooted for-in key");
+            self.heap.release_root(root);
             if enumerable? {
                 return Ok(Some(key));
             }
         }
-        self.object_tables.for_in.spare_state = Some((state, self.core.heap.collection_epoch()));
+        self.for_in.spare_state = Some((state, self.heap.collection_epoch()));
         Ok(None)
     }
 
@@ -257,15 +251,14 @@ impl Vm {
             return Some(Some(key));
         }
         let Some((object, keys, key, cursor)) = self.for_in_peek(state) else {
-            self.object_tables.for_in.spare_state =
-                Some((state, self.core.heap.collection_epoch()));
+            self.for_in.spare_state = Some((state, self.heap.collection_epoch()));
             return Some(None);
         };
         if !self.for_in_snapshot_current(object, keys) {
             return None;
         }
         self.for_in_advance(state, cursor);
-        if let Some(listed) = self.object_tables.for_in.own_keys.as_mut() {
+        if let Some(listed) = self.for_in.own_keys.as_mut() {
             listed.stepped = Some((key, cursor));
         }
         Some(Some(key))
@@ -278,10 +271,10 @@ impl Vm {
     #[inline(always)]
     fn for_in_staged_step(&self, state: Value) -> Option<Value> {
         let (arrays, objects) = (
-            self.core.heap.array_record_base()?,
-            self.core.heap.object_record_base()?,
+            self.heap.array_record_base()?,
+            self.heap.object_record_base()?,
         );
-        concrete_for_in_next(arrays, objects, state, self.core.heap.collection_epoch())
+        concrete_for_in_next(arrays, objects, state, self.heap.collection_epoch())
     }
 
     /// The state's object, snapshot, key at the cursor and cursor; `None` past the last key.
@@ -295,16 +288,11 @@ impl Vm {
             .get(FOR_IN_CURSOR)?
             .as_int()?;
         let cursor = usize::try_from(cursor).ok()?;
-        if let Some(active) = self
-            .object_tables
-            .for_in
-            .active
-            .filter(|active| active.state == state)
-        {
+        if let Some(active) = self.for_in.active.filter(|active| active.state == state) {
             if cursor >= active.len {
                 return None;
             }
-            let key = self.core.heap.array(active.keys)?.elements().get(cursor)?;
+            let key = self.heap.array(active.keys)?.elements().get(cursor)?;
             return Some((active.object, active.keys, key, cursor));
         }
         self.for_in_activate(state, cursor)
@@ -319,12 +307,12 @@ impl Vm {
         state: Value,
         cursor: usize,
     ) -> Option<(Value, Value, Value, usize)> {
-        let elements = self.core.heap.array(state)?.elements();
+        let elements = self.heap.array(state)?.elements();
         let (object, keys) = (elements.get(FOR_IN_OBJECT)?, elements.get(FOR_IN_KEYS)?);
-        let listed = self.core.heap.array(keys)?.elements();
+        let listed = self.heap.array(keys)?.elements();
         let len = listed.len();
         let key = listed.get(cursor)?;
-        self.object_tables.for_in.active = Some(ActiveForIn {
+        self.for_in.active = Some(ActiveForIn {
             state,
             object,
             keys,
@@ -335,12 +323,12 @@ impl Vm {
 
     /// Forgets the active loop, whose words a collection may move or free.
     pub(in crate::vm) fn for_in_forget_active(&mut self) {
-        self.object_tables.for_in.active = None;
+        self.for_in.active = None;
     }
 
     fn for_in_store_cursor(&mut self, state: Value, cursor: usize) {
         let next = Value::integer(i32::try_from(cursor).expect("for-in snapshot fits an index"));
-        let Some(array) = self.core.heap.array_mut(state) else {
+        let Some(array) = self.heap.array_mut(state) else {
             return;
         };
         if !array.replace_in_place(FOR_IN_CURSOR, next) {
@@ -359,12 +347,12 @@ impl Vm {
     /// property of `object`, as a step asks, without a lookup.
     #[inline(always)]
     fn for_in_snapshot_current(&self, object: Value, keys: Value) -> bool {
-        let Some(listed) = self.object_tables.for_in.own_keys.as_ref() else {
+        let Some(listed) = self.for_in.own_keys.as_ref() else {
             return false;
         };
         self.object_data(object)
             .filter(|data| !data.has_side_descriptors())
-            .and_then(|data| listed.keys(data.shape(), self.core.heap.collection_epoch()))
+            .and_then(|data| listed.keys(data.shape(), self.heap.collection_epoch()))
             == Some(keys)
     }
 
@@ -372,7 +360,7 @@ impl Vm {
     /// no side descriptors, module namespace or boxed primitive.
     #[inline(always)]
     fn shape_keyed_object(&self, object: Value) -> Option<&Object> {
-        self.core.heap.ordinary_object(object).filter(|data| {
+        self.heap.ordinary_object(object).filter(|data| {
             !data.has_side_descriptors()
                 && !data.is_module_namespace()
                 && data.boxed_primitive().is_none()
@@ -384,9 +372,9 @@ impl Vm {
     /// whose prototype is the one listed, with the chain from it still holding its cell, in the
     /// same epoch. None of the prototypes has an enumerable key then, as when listed.
     pub fn listed_for_in_keys(&self, receiver: Value) -> Option<Value> {
-        let listed = self.object_tables.for_in.own_keys.as_ref()?;
+        let listed = self.for_in.own_keys.as_ref()?;
         let data = self.shape_keyed_object(receiver)?;
-        let keys = listed.keys(data.shape(), self.core.heap.collection_epoch())?;
+        let keys = listed.keys(data.shape(), self.heap.collection_epoch())?;
         (data.proto() == listed.prototype && listed.chain.holds()).then_some(keys)
     }
 
@@ -395,8 +383,8 @@ impl Vm {
     /// and the prototype link the walk followed (`ForInWalk`). Nothing else is read.
     #[inline(always)]
     fn for_in_walk_holds(&self, object: Value, keys: Value) -> bool {
-        let walked = &self.object_tables.for_in.walked;
-        if walked.keys != Some(keys) || walked.epoch != self.core.heap.collection_epoch() {
+        let walked = &self.for_in.walked;
+        if walked.keys != Some(keys) || walked.epoch != self.heap.collection_epoch() {
             return false;
         }
         let chain = walked.chain.as_slice();
@@ -440,17 +428,17 @@ impl Vm {
     /// as the shape has no accessor, holds the value. `None` for any other read.
     #[inline(always)]
     pub(in crate::vm) fn enumerated_key_get(&self, base: Value, key: Value) -> Option<Value> {
-        let listed = self.object_tables.for_in.own_keys.as_ref()?;
+        let listed = self.for_in.own_keys.as_ref()?;
         let (_, index) = listed.stepped.filter(|&(stepped, _)| stepped == key)?;
         let data = self.shape_keyed_object(base)?;
         let shape = data.shape();
-        listed.keys(shape, self.core.heap.collection_epoch())?;
+        listed.keys(shape, self.heap.collection_epoch())?;
         let (atom, slot) = *listed.slots.get(index)?;
         if self.shape_may_have_accessors(shape) || !self.plain_named_key(atom) {
             return None;
         }
         // SAFETY: the snapshot recorded this slot of `shape`, the receiver's shape.
-        Some(unsafe { self.core.heap.property_get_unchecked(data, slot as usize) })
+        Some(unsafe { self.heap.property_get_unchecked(data, slot as usize) })
     }
 
     /// `base[key]` of a string `key` that names no array index, where the shapes alone answer:
@@ -474,7 +462,7 @@ impl Vm {
         keys: crate::heap::ArrayElements,
         prototype: Value,
     ) -> Value {
-        self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
             Self::empty_object(prototype),
             keys,
         ))

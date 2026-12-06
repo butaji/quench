@@ -47,9 +47,7 @@ pub(super) fn undecoding_staged_files(root: &Path) -> Vec<String> {
     files_under(root, "staged")
         .into_iter()
         .filter(|file| {
-            file.ends_with(".rs")
-                && !is_test_file(file)
-                && !file.starts_with("staged/wasm_emit/")
+            file.ends_with(".rs") && !is_test_file(file) && !file.starts_with("staged/wasm_emit/")
         })
         .filter(|file| {
             let source = std::fs::read_to_string(root.join(file)).unwrap();

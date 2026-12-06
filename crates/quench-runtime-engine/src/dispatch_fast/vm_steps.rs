@@ -46,9 +46,9 @@ pub(crate) unsafe extern "C" fn body_string_concat(
     let vm = unsafe { vm(cx) };
     let r = unsafe { (*cx).registers };
     // Read where it is (no spill, one-frame-one-call.md F4).
-    let function = match vm.lanes.lane_stack.top_frame() {
+    let function = match vm.lane_stack.top_frame() {
         Some(activation) => activation.function(),
-        None => vm.call_stack.frames[unsafe { (*cx).frame() }].function,
+        None => vm.frames[unsafe { (*cx).frame() }].function,
     };
     // SAFETY: the context's program outlives the lane run.
     let body = unsafe { &*(*cx).code }.function(function as usize);
@@ -216,7 +216,7 @@ unsafe fn body_general_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     use crate::compiled::LANE_CALL_MISSED;
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run, and `call_pc` is a record of the running frame's function.
-    if vm.lanes.lane_stack.has_frames() {
+    if vm.lane_stack.has_frames() {
         return unsafe { activation_step_in(cx, call_pc) };
     }
     let (code, frame, ip) = unsafe {
@@ -226,7 +226,7 @@ unsafe fn body_general_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
             (*cx).base.add(call_pc as usize),
         )
     };
-    let function = code.function(vm.call_stack.frames[frame].function as usize);
+    let function = code.function(vm.frames[frame].function as usize);
     // A returning record (`return a + b`) is made as the step that writes its result register: the body's
     // own `Return` row completes the activation with it.
     let instruction = function

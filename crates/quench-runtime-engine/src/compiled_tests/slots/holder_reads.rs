@@ -20,7 +20,7 @@ fn nullable_slot_observations_keep_checks_across_execution_tiers() {
         ] {
             let mut vm =
                 quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-            vm.program_state.programs.enable_js_lane_methods();
+            vm.programs.enable_js_lane_methods();
             vm.set_execution_mode(mode);
             if mode == ExecutionMode::NativeOnly {
                 vm.execute_native_program(&native, true).unwrap();
@@ -30,7 +30,7 @@ fn nullable_slot_observations_keep_checks_across_execution_tiers() {
             let atom = vm.lookup_atom("answer").unwrap();
             // Local Node oracle: 3000 warm writes, 12 widening cases, 64 later writes.
             assert_eq!(
-                vm.own_property(vm.core.realm.globals, atom),
+                vm.own_property(vm.realm.globals, atom),
                 Some(Value::integer(3076))
             );
         }
@@ -47,8 +47,8 @@ fn activation_admits_only_authoritative_this_and_dense_function_captures() {
 }
 
 fn assert_authoritative_this_slot_is_null(vm: &mut Vm, receiver: Value) {
-    vm.call_stack.frames[0].this = receiver;
-    vm.call_stack.frames[0].fixed_this = false;
+    vm.frames[0].this = receiver;
+    vm.frames[0].fixed_this = false;
     JsStepDispatch::with(vm, ProgramId::MAIN, 0, 0, false, true, |activation, _| {
         assert!(activation.fixed_this_slot.is_null());
     })
@@ -56,19 +56,19 @@ fn assert_authoritative_this_slot_is_null(vm: &mut Vm, receiver: Value) {
 }
 
 fn assert_capture_slot_points_at_this(vm: &mut Vm) {
-    vm.call_stack.frames[0].fixed_this = true;
+    vm.frames[0].fixed_this = true;
     let slots = quench_runtime::tier_surface::EnvironmentSlots::from(vec![Value::number(7.0)]);
-    vm.call_stack.frames[0].capture_cache = quench_runtime::vm::CaptureCache {
-        env: vm.call_stack.frames[0].env,
-        captured: vm.call_stack.frames[0].captured,
-        epoch: vm.program_state.cache_epochs.gc,
+    vm.frames[0].capture_cache = quench_runtime::vm::CaptureCache {
+        env: vm.frames[0].env,
+        captured: vm.frames[0].captured,
+        epoch: vm.cache_epochs.gc,
         slots: &slots,
         root: None,
     };
     JsStepDispatch::with(vm, ProgramId::MAIN, 0, 0, false, true, |activation, vm| {
         assert_eq!(
             activation.fixed_this_slot,
-            &vm.call_stack.frames[0].this as *const Value
+            &vm.frames[0].this as *const Value
         );
         assert!(quench_bjit::shared_words::capture_values(activation.captures_word()) != 0);
     })
@@ -76,7 +76,7 @@ fn assert_capture_slot_points_at_this(vm: &mut Vm) {
 }
 
 fn assert_cleared_root_hides_captures(vm: &mut Vm) {
-    vm.call_stack.frames[0].capture_cache.root = Some(Some(ProgramId::MAIN.raw()));
+    vm.frames[0].capture_cache.root = Some(Some(ProgramId::MAIN.raw()));
     JsStepDispatch::with(vm, ProgramId::MAIN, 0, 0, false, true, |activation, _| {
         assert_eq!(
             quench_bjit::shared_words::capture_values(activation.captures_word()),

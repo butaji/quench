@@ -1,8 +1,8 @@
 //! Pipe endpoints: the `Pipe` constructor, adopting and opening descriptors, binding a socket
 //! path, the read state and reference, and the descriptor and queue queries.
-use super::{Entry, err, id};
+use super::{err, id, Entry};
 use crate::modules::ipc_pipe::Pipe;
-use crate::modules::js::{Context, define, node_state};
+use crate::modules::js::{define, node_state, Context};
 use crate::modules::native_async_wrap::{Provider, Resource};
 use quench_runtime::{RootId, RootedError, Value};
 use std::{

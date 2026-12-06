@@ -1,6 +1,6 @@
 //! Building the `URL` and `URLSearchParams` classes and their prototypes once, at startup.
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use quench_runtime::HostFunctionId;
 
 /// The `URLSearchParams.prototype` methods, in Node's order, with the arguments each

@@ -7,7 +7,7 @@ use super::intrinsics::intrinsics;
 use super::resolver::handle;
 use super::tables::{QUERIES, THIRD_ARG};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, define_method, get, is_undefined, put,
+    arg, call_method, define_method, get, is_undefined, put, Context, Outcome,
 };
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{RootId, RootedError};

@@ -8,7 +8,7 @@ use super::keys::{self, Key};
 use super::web;
 use crate::modules::crypto_asymmetric::{Encoding, Format, KeyKind, OwnedKey};
 use crate::modules::crypto_secret_material::Material;
-use crate::modules::js::{Context, get, put};
+use crate::modules::js::{get, put, Context};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 

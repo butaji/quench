@@ -3,7 +3,7 @@
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::crypto_node::{
-    Members, Native, attach, binary_like, define_methods, string_argument, with_variant,
+    attach, binary_like, define_methods, string_argument, with_variant, Members, Native,
 };
 use openssl::bn::BigNumRef;
 use openssl::ec::{EcGroup, EcKey, EcPoint, PointConversionForm};

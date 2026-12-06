@@ -94,7 +94,7 @@ fn common_completion_in_lane(
 fn complete_trapped_read_in_lane(cx: *mut LaneContext, ip: Ip, value: Value) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     // The trap's frame read where it is (no spill, one-frame-one-call.md F4).
-    let top = vm.lanes.lane_stack.top_frame();
+    let top = vm.lane_stack.top_frame();
     if proxy_traps::trap_result_needs_general_path(
         vm,
         top.map_or(SidePayload::None, |frame| frame.payload()),
@@ -106,7 +106,7 @@ fn complete_trapped_read_in_lane(cx: *mut LaneContext, ip: Ip, value: Value) -> 
     if concrete_returns_callee_completion(unsafe { (*top?.call()).a }) {
         return None;
     }
-    let frame = vm.lanes.lane_stack.pop_activation()?;
+    let frame = vm.lane_stack.pop_activation()?;
     let (caller_memory, _) = restore_caller_in_lane(cx, &frame);
     if frame.caller_program() != unsafe { (*cx).program } {
         enter_program_in_lane(cx, frame.caller_program());
@@ -221,7 +221,7 @@ pub(crate) fn complete_cross_activation_in_lane(
 #[inline(always)]
 pub(crate) fn returning_call_admitted(cx: *mut LaneContext) -> bool {
     let vm = unsafe { vm(cx) };
-    let proper = vm.core.host.proper_tail_calls();
+    let proper = vm.host.proper_tail_calls();
     // The running function's strictness is read only where proper tail calls are on.
     let strict = proper && running_body_in_lane(cx).strict;
     concrete_admits_returning_call(proper, strict)
@@ -231,9 +231,7 @@ pub(crate) fn returning_call_admitted(cx: *mut LaneContext) -> bool {
 /// general loop returns it from the frame at that instruction (`Vm::returned_in_lane`).
 #[inline(always)]
 pub(crate) fn frame_return(vm: &mut Vm, call: Ip, value: Value) -> Ip {
-    vm.lanes
-        .lane_completion
-        .set(LaneCompletion::Returned(value));
+    vm.lane_completion.set(LaneCompletion::Returned(value));
     exit(call)
 }
 
@@ -325,13 +323,12 @@ pub(crate) fn complete_native_callback_in_lane(
     let vm = unsafe { vm(cx) };
     // The callback read where it is, then popped where it is (`LaneStack::pop_activation`): no
     // spill, and a header's pop builds no record.
-    if vm.lanes.lane_stack.top_frame()?.completion() != Some(Completion::ReturnsToNative) {
+    if vm.lane_stack.top_frame()?.completion() != Some(Completion::ReturnsToNative) {
         return None;
     }
-    let frame = vm.lanes.lane_stack.pop_activation()?;
+    let frame = vm.lane_stack.pop_activation()?;
     restore_caller_in_lane(cx, &frame);
-    vm.lanes
-        .lane_completion
+    vm.lane_completion
         .set(LaneCompletion::NativeReturned(value));
     Some(Resumed::Exit(exit(frame.call())))
 }
@@ -348,12 +345,7 @@ pub(crate) fn restore_caller_in_lane(
 ) -> (MemoryView, Value) {
     let vm = unsafe { vm(cx) };
     // SAFETY: the values hold no drop glue.
-    unsafe {
-        vm.lanes
-            .lane_stack
-            .values
-            .release_window(frame.window_word())
-    };
+    unsafe { vm.lane_stack.values.release_window(frame.window_word()) };
     let caller_memory = frame.caller_memory(cx);
     // The returning frame's receiver, its window's context word.
     let this = concrete_returning_this(frame.window_ptr().expose_provenance() as u64);
@@ -415,7 +407,7 @@ pub(crate) fn resume_at_in_lane(
 #[inline(always)]
 pub(crate) fn caller_returns_in_frame(vm: &mut Vm, value: Value, then: &mut Value) -> bool {
     // The caller read where it is (no spill, one-frame-one-call.md F4).
-    match vm.lanes.lane_stack.top_frame() {
+    match vm.lane_stack.top_frame() {
         None => true,
         Some(caller) if caller.completion() == Some(Completion::SettlesPromise) => {
             match settled_then_in_lane(vm, value) {
@@ -437,7 +429,7 @@ pub(crate) fn caller_returns_in_frame(vm: &mut Vm, value: Value, then: &mut Valu
 /// `Vm::promise_resolve_value` does.
 #[inline(always)]
 pub(crate) fn settled_then_in_lane(vm: &mut Vm, value: Value) -> Option<Value> {
-    if !concrete_settles_in_lane(vm.core.host.observes_promise_lifecycle()) {
+    if !concrete_settles_in_lane(vm.host.observes_promise_lifecycle()) {
         return None;
     }
     vm.plain_resolution_then(value)

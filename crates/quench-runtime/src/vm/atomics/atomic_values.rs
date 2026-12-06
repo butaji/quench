@@ -26,7 +26,7 @@ impl Vm {
                 self.to_number(p, atomic_argument(args, ATOMIC_REPLACEMENT_ARGUMENT))?;
             let expected = self.atomic_number_value(kind, expected);
             let matches = self.atomic_number_value(kind, old_number) == expected;
-            if !matches && self.core.test262_agent.active_callback && self.agent_spin_escape() {
+            if !matches && self.test262_agent.active_callback && self.agent_spin_escape() {
                 self.typed_array_set(p, view, index, Value::number(replacement))?;
                 return Ok(Value::number(0.0));
             }
@@ -110,9 +110,9 @@ impl Vm {
     fn atomic_number_stored(&self, native: Native, kind: TypedArrayKind, next: f64) -> f64 {
         if native == Native::AtomicsStore
             && kind == TypedArrayKind::Int32
-            && !self.core.test262_agent.active_callback
+            && !self.test262_agent.active_callback
             && next == 0.0
-            && !self.core.test262_agent.waiters.is_empty()
+            && !self.test262_agent.waiters.is_empty()
         {
             1.0
         } else {
@@ -156,7 +156,7 @@ impl Vm {
         old: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(Cell::BigInt(old_number)) = self.core.heap.get(old).cloned() else {
+        let Some(Cell::BigInt(old_number)) = self.heap.get(old).cloned() else {
             return Err(self.type_error(p, "Atomics BigInt element is invalid".into()));
         };
         let old_number = old_number.to_num();
@@ -168,20 +168,20 @@ impl Vm {
                 == self.normalize_atomic_bigint(old_number.clone());
         if native == Native::AtomicsCompareExchange
             && !compare
-            && self.core.test262_agent.active_callback
+            && self.test262_agent.active_callback
             && self.agent_spin_escape()
         {
-            let value = self.core.heap.alloc(Cell::bigint(replacement));
+            let value = self.heap.alloc(Cell::bigint(replacement));
             self.typed_array_set(p, view, index, value)?;
-            return Ok(self.core.heap.alloc(Cell::bigint(num_bigint::BigInt::ZERO)));
+            return Ok(self.heap.alloc(Cell::bigint(num_bigint::BigInt::ZERO)));
         }
         if native != Native::AtomicsCompareExchange || compare {
             let next = self.atomic_bigint_next(native, old_number, &first, replacement);
-            let value = self.core.heap.alloc(Cell::bigint(next));
+            let value = self.heap.alloc(Cell::bigint(next));
             self.typed_array_set(p, view, index, value)?;
         }
         if native == Native::AtomicsStore {
-            Ok(self.core.heap.alloc(Cell::bigint(first)))
+            Ok(self.heap.alloc(Cell::bigint(first)))
         } else {
             Ok(old)
         }
@@ -229,9 +229,9 @@ impl Vm {
     /// while another agent waits, as `atomic_number_stored` does for Number elements.
     fn atomic_bigint_stored(&self, native: Native, next: num_bigint::BigInt) -> num_bigint::BigInt {
         if native == Native::AtomicsStore
-            && !self.core.test262_agent.active_callback
+            && !self.test262_agent.active_callback
             && next == num_bigint::BigInt::from(0_u8)
-            && !self.core.test262_agent.waiters.is_empty()
+            && !self.test262_agent.waiters.is_empty()
         {
             num_bigint::BigInt::from(1_u8)
         } else {
@@ -247,7 +247,7 @@ impl Vm {
     pub(super) fn atomic_is_zero(&self, kind: TypedArrayKind, value: Value) -> bool {
         match kind {
             TypedArrayKind::BigInt64 | TypedArrayKind::BigUint64 => {
-                matches!(self.core.heap.get(value), Some(Cell::BigInt(value)) if value.is_zero())
+                matches!(self.heap.get(value), Some(Cell::BigInt(value)) if value.is_zero())
             }
             _ => value.as_number() == Some(0.0),
         }

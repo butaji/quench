@@ -7,7 +7,7 @@ mod shared;
 mod tests;
 
 use super::*;
-use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+use crate::host::startup_snapshot::{require_quiescent, HostSnap};
 use quench_runtime::{SnapshotReader, SnapshotWriter};
 
 impl NodeHost {

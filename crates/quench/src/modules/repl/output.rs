@@ -1,7 +1,7 @@
 //! The REPL's writer: `repl.writer`, `util.inspect` with the writer's options, and the
 //! coloured writer a server prints with when it uses colours.
 use super::*;
-use crate::modules::js::{Context, call_method, get, set};
+use crate::modules::js::{call_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// `repl.writer`: `util.inspect` with `writer.options` (Node's defaults plus `showProxy`).

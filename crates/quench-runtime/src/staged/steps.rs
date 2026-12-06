@@ -20,6 +20,8 @@ mod rows;
 mod values;
 
 pub use arith::step_arith;
+#[cfg(stencil_build)]
+pub(crate) use arith::step_arith_of;
 pub use dispatch::{step, step_of};
 #[cfg(not(stencil_build))]
 pub use rows::step_wasm_jump;
@@ -27,8 +29,6 @@ pub use rows::{
     step_flow, step_generic, step_keyed, step_local, step_names, step_number, step_property,
     step_value,
 };
-#[cfg(stencil_build)]
-pub(crate) use arith::step_arith_of;
 #[cfg(stencil_build)]
 pub(crate) use rows::{
     step_flow_of, step_generic_of, step_keyed_of, step_local_of, step_names_of, step_number_of,

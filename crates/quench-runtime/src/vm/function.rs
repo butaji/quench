@@ -24,7 +24,7 @@ impl Vm {
         function: Value,
         source: &str,
     ) -> Result<(), JsError> {
-        let source_value = self.core.heap.alloc_string(source.into());
+        let source_value = self.heap.alloc_string(source.into());
         self.set_function_source_value(function, source_value)
     }
 
@@ -42,16 +42,11 @@ impl Vm {
     /// read observing nothing. `None` for an accessor, an absent name or any other object.
     pub fn plain_own_data(&self, object: Value, atom: Atom) -> Option<Value> {
         let data = self.object_data(object)?;
-        if data.has_side_descriptors()
-            || self.shape_state.shapes[data.shape() as usize]
-                .facts
-                .slot_getters()
-        {
+        if data.has_side_descriptors() || self.shapes[data.shape() as usize].facts.slot_getters() {
             return None;
         }
         let slot = self.shape_slot(data.shape(), atom)?;
-        self.core
-            .heap
+        self.heap
             .property_get(data, slot)
             .filter(|value| !self.is_accessor_pair(data.shape(), *value))
     }
@@ -71,7 +66,7 @@ impl Vm {
             // `Function.prototype.call` bound to a function, as Node's primordials uncurry every
             // method: the call is that function's, with the first argument as its receiver.
             if matches!(
-                self.core.heap.function(target),
+                self.heap.function(target),
                 Some(FunctionRecord {
                     kind: FunctionKind::Native(Native::FunctionCall),
                     ..
@@ -99,7 +94,7 @@ impl Vm {
     ) -> Option<Forwarded<A>> {
         let mut through_call = false;
         for depth in 0..CALL_FORWARDING_DEPTH {
-            match self.core.heap.function(callee) {
+            match self.heap.function(callee) {
                 Some(record)
                     if matches!(record.kind, FunctionKind::Native(Native::FunctionBoundCall)) =>
                 {
@@ -181,7 +176,7 @@ impl Vm {
         let (target, receiver, list) = self.bound_function_words(env)?;
         let arguments = Some(list)
             .filter(|list| !list.is_undefined())
-            .and_then(|list| self.core.heap.array_elements(list))
+            .and_then(|list| self.heap.array_elements(list))
             .map_or(std::borrow::Cow::Borrowed(&[][..]), |elements| {
                 elements.as_slice()
             });
@@ -191,10 +186,10 @@ impl Vm {
     /// The slots of a bound function's three words in `shape`'s layout: the layout
     /// `bound_parts_layout` keeps when it is `shape`'s, else found by name once per shape.
     fn bound_parts_slots(&self, shape: u32) -> Option<[u16; 3]> {
-        match self.atom_state.bound_parts_layout.get() {
+        match self.bound_parts_layout.get() {
             Some((layout, slots)) if layout == shape => Some(slots),
             _ => {
-                let atoms = self.atom_state.runtime_atoms;
+                let atoms = self.runtime_atoms;
                 let slots = [atoms.bound_target, atoms.bound_this, atoms.bound_args].map(|atom| {
                     self.shape_slot(shape, atom)
                         .and_then(|slot| u16::try_from(slot).ok())
@@ -204,8 +199,7 @@ impl Vm {
                         if !self.shape_may_have_accessors(shape)
                             && !self.shape_is_dictionary(shape) =>
                     {
-                        self.atom_state
-                            .bound_parts_layout
+                        self.bound_parts_layout
                             .set(Some((shape, [target, this, args])));
                         Some([target, this, args])
                     }
@@ -230,17 +224,17 @@ impl Vm {
             // holds the three slots; nothing deletes a bound function's internal properties.
             Some([target, this, args]) => unsafe {
                 (
-                    self.core.heap.property_get_flat(data, usize::from(target)),
-                    self.core.heap.property_get_flat(data, usize::from(this)),
-                    Some(self.core.heap.property_get_flat(data, usize::from(args)))
+                    self.heap.property_get_flat(data, usize::from(target)),
+                    self.heap.property_get_flat(data, usize::from(this)),
+                    Some(self.heap.property_get_flat(data, usize::from(args)))
                         .filter(|list| !list.is_undefined()),
                 )
             },
             None => (
-                self.own_property(env, self.atom_state.runtime_atoms.bound_target)?,
-                self.own_property(env, self.atom_state.runtime_atoms.bound_this)
+                self.own_property(env, self.runtime_atoms.bound_target)?,
+                self.own_property(env, self.runtime_atoms.bound_this)
                     .unwrap_or(Value::UNDEFINED),
-                self.own_property(env, self.atom_state.runtime_atoms.bound_args),
+                self.own_property(env, self.runtime_atoms.bound_args),
             ),
         };
         Some((target, receiver, arguments.unwrap_or(Value::UNDEFINED)))

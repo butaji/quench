@@ -109,7 +109,7 @@ impl Vm {
         value: Value,
     ) -> Result<TypedArrayTargetSet, JsError> {
         use super::object_descriptors::TypedArrayIndexKey;
-        if !matches!(self.core.heap.get(target), Some(Cell::TypedArray { .. })) {
+        if !matches!(self.heap.get(target), Some(Cell::TypedArray { .. })) {
             return Ok(TypedArrayTargetSet::Ordinary);
         }
         match Self::typed_array_index_key(self.atom_name(atom)) {
@@ -218,7 +218,7 @@ impl Vm {
         value: Value,
     ) -> Result<Option<OrdinarySetLevel>, JsError> {
         use super::object_descriptors::TypedArrayIndexKey;
-        if !matches!(self.core.heap.get(current), Some(Cell::TypedArray { .. })) {
+        if !matches!(self.heap.get(current), Some(Cell::TypedArray { .. })) {
             return Ok(None);
         }
         let level = match Self::typed_array_index_key(self.atom_name(atom)) {
@@ -351,7 +351,7 @@ impl Vm {
         if let Some(done) = self.typed_array_receiver_set(p, receiver, atom, value) {
             return Some(done);
         }
-        if matches!(self.core.heap.get(receiver), Some(Cell::Proxy { .. })) {
+        if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
             return Some(self.set_receiver_proxy_data_property(
                 p,
                 receiver,
@@ -372,7 +372,7 @@ impl Vm {
         value: Value,
     ) -> Option<Result<bool, JsError>> {
         use super::object_descriptors::TypedArrayIndexKey;
-        if !matches!(self.core.heap.get(receiver), Some(Cell::TypedArray { .. })) {
+        if !matches!(self.heap.get(receiver), Some(Cell::TypedArray { .. })) {
             return None;
         }
         match Self::typed_array_index_key(self.atom_name(atom)) {
@@ -397,13 +397,13 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) -> Result<bool, JsError> {
-        let key = self.core.heap.alloc_string(self.atom_value(atom));
+        let key = self.heap.alloc_string(self.atom_value(atom));
         let descriptor = self.object_get_own_property_descriptor(p, &[receiver, key])?;
         if descriptor.is_undefined() {
             return Ok(false);
         }
         let current = self
-            .descriptor_field(p, descriptor, self.atom_state.runtime_atoms.value)?
+            .descriptor_field(p, descriptor, self.runtime_atoms.value)?
             .unwrap_or(Value::UNDEFINED);
         Ok(self.same_value(current, value))
     }
@@ -446,10 +446,10 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) -> Result<Option<bool>, JsError> {
-        if !self.core.heap.array(receiver).is_some() {
+        if !self.heap.array(receiver).is_some() {
             return Ok(None);
         }
-        if atom == self.atom_state.length_atom
+        if atom == self.length_atom
             && !self
                 .object_data(receiver)
                 .is_some_and(Object::is_arguments_object)

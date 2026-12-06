@@ -118,7 +118,7 @@ fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    vm.program_state.programs.enable_js_jit_diagnostics();
+    vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
     let before = main_osr(&vm, function_id).native_region_runs;
@@ -158,15 +158,13 @@ fn assert_nested_receivers_survive_debt_exit(
 ) {
     vm.collect_now(program);
     let function_atom = vm.intern_atom("nestedGrow");
-    let function = vm
-        .own_property(vm.core.realm.globals, function_atom)
-        .unwrap();
+    let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
     let rows_atom = vm.intern_atom("nestedRows");
-    let rows = vm.own_property(vm.core.realm.globals, rows_atom).unwrap();
+    let rows = vm.own_property(vm.realm.globals, rows_atom).unwrap();
     let seed_atom = vm.intern_atom("nestedSeed");
-    let seed = vm.own_property(vm.core.realm.globals, seed_atom).unwrap();
-    let epoch = vm.core.heap.collection_epoch();
-    vm.core.heap.make_collection_due_after_growth_for_test();
+    let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
+    let epoch = vm.heap.collection_epoch();
+    vm.heap.make_collection_due_after_growth_for_test();
     let result = vm
         .call_value(
             program,
@@ -179,7 +177,7 @@ fn assert_nested_receivers_survive_debt_exit(
     assert_eq!(result, Value::integer(expected_sum));
     assert!(main_osr(vm, function_id).native_region_runs > before);
     assert!(
-        vm.core.heap.collection_epoch() > epoch,
+        vm.heap.collection_epoch() > epoch,
         "nested receivers survive rooted debt exit"
     );
 }
@@ -196,7 +194,7 @@ fn run_tagged_callback_program(program: &quench_runtime::ResidualProgram, expect
     let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
     compiled.set_memory_policy(quench_runtime::MemoryPolicy::Throughput);
     compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.program_state.programs.enable_js_jit_diagnostics();
+    compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(program).unwrap();
     assert_eq!(
         compiled_output.borrow().as_slice(),
@@ -393,7 +391,7 @@ fn shared_osr_guards_replaced_nested_array_receivers() {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         vm.set_execution_mode(mode);
-        vm.program_state.programs.enable_js_jit_diagnostics();
+        vm.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         assert_eq!(
             output.borrow().as_slice(),

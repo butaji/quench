@@ -1,10 +1,10 @@
 //! The cursor commands: `cursorTo`, `moveCursor`, `clearLine` and `clearScreenDown`.
 
 use super::{
-    CLEAR_LINE, CLEAR_SCREEN_DOWN, CLEAR_TO_LINE_BEGINNING, CLEAR_TO_LINE_END, arguments,
-    invalid_value, is_function, is_number, number_of, require_function, text, thrown,
+    arguments, invalid_value, is_function, is_number, number_of, require_function, text, thrown,
+    CLEAR_LINE, CLEAR_SCREEN_DOWN, CLEAR_TO_LINE_BEGINNING, CLEAR_TO_LINE_END,
 };
-use crate::modules::js::{Context, Outcome, arg, call_method, is_nullish, is_undefined};
+use crate::modules::js::{arg, call_method, is_nullish, is_undefined, Context, Outcome};
 use crate::modules::node_errors_shared_vm;
 use crate::modules::stream_shared_vm::next_tick;
 use quench_runtime::{RootId, RootedError};

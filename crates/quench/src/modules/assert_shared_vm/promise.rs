@@ -2,7 +2,7 @@
 //! check its settlement as the throws family checks a throw.
 use super::throws::{expects_error, expects_no_error};
 use super::{Assertion, Invocation};
-use crate::modules::js::{Context, arg, get};
+use crate::modules::js::{arg, get, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// `checkIsPromise`: a promise, or an object with `then` and `catch` methods.

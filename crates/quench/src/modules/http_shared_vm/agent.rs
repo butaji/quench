@@ -9,9 +9,9 @@ mod pools;
 #[path = "agent/sockets.rs"]
 mod sockets;
 
-use super::{Class, arguments, current, function};
+use super::{arguments, current, function, Class};
 use crate::modules::https_shared_vm::GLOBAL_TIMEOUT;
-use crate::modules::js::{Context, Outcome, arg, get, put};
+use crate::modules::js::{arg, get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{put_bool, put_number};
 use quench_runtime::RootId;
 

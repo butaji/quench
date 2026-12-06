@@ -313,7 +313,10 @@ fn row_of(native: quench_runtime::tier_surface::Native, shape: &CallShape) -> Op
 
 /// The row a call of the Math method `native` with `shape` runs: its Number operation on its arguments, if the call
 /// takes the arguments it computes.
-pub(crate) fn math_row(native: quench_runtime::tier_surface::Native, shape: &CallShape) -> Option<Decoded> {
+pub(crate) fn math_row(
+    native: quench_runtime::tier_surface::Native,
+    shape: &CallShape,
+) -> Option<Decoded> {
     let kind = math_kind(native)?;
     let binary = matches!(kind, Kind::Min | Kind::Max | Kind::Imul);
     (u16::from(binary) + 1 == shape.argc).then_some(())?;

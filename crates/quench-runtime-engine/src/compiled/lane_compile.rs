@@ -146,11 +146,7 @@ impl Vm {
         {
             caller.note_compile_level(
                 true,
-                super::ahead_images::ahead_quick_ir(
-                    self.program_state.programs.tiers(),
-                    program,
-                    function,
-                ),
+                super::ahead_images::ahead_quick_ir(self.programs.tiers(), program, function),
             );
             return LaneBodyOutcome::Published(published);
         }

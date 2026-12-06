@@ -7,8 +7,8 @@ use super::{
     },
     crypto_secret_material::Material,
 };
-use crate::modules::js::{Context, is_nullish};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::js::{is_nullish, Context};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 
@@ -281,18 +281,19 @@ fn named_parameters(
     arg: impl Fn(usize) -> RootId,
 ) -> Result<(Parameters, usize), RootedError> {
     let name = string(c, arg(1))?;
-    let native = super::crypto_provider_facts::named_generation_algorithm(&name, mode == WEBCRYPTO_MODE)
-        .ok_or_else(|| {
-            throw_plain_coded(
-                c,
-                Plain::TypeError,
-                crate::modules::codes::INVALID_ARG_VALUE,
-                &format!(
-                    "The argument 'type' must be a supported key type. Received '{}'",
-                    super::crypto_strings::null_terminated_prefix(&name)
-                ),
-            )
-        })?;
+    let native =
+        super::crypto_provider_facts::named_generation_algorithm(&name, mode == WEBCRYPTO_MODE)
+            .ok_or_else(|| {
+                throw_plain_coded(
+                    c,
+                    Plain::TypeError,
+                    crate::modules::codes::INVALID_ARG_VALUE,
+                    &format!(
+                        "The argument 'type' must be a supported key type. Received '{}'",
+                        super::crypto_strings::null_terminated_prefix(&name)
+                    ),
+                )
+            })?;
     Ok((Parameters::Named(native.into()), NAMED_FIELDS))
 }
 

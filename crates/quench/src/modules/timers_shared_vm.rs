@@ -1,6 +1,6 @@
 //! Shared timers, immediates and `timers/promises` for the shared VM.
 use crate::modules::js::{arg, get, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::modules::shared_event_loop::SharedCallback;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -24,14 +24,14 @@ pub(crate) use handles::{
 };
 pub(crate) use immediates::{clear_immediate, set_immediate};
 pub(crate) use invocation::{invoke_timeout, refresh, repeat_delay};
-use promises::{PromiseTimerSpec, promise_timer};
 pub(crate) use promises::{
     abort_error, abort_promise_operation, complete_promise_operation, promise_set_immediate,
     promises_module, schedule_promise_timeout, scheduler_constructor, scheduler_wait,
     scheduler_yield,
 };
+use promises::{promise_timer, PromiseTimerSpec};
 pub(super) use schedule::schedule_timer;
-pub(crate) use schedule::{TimerDurationWarnings, set_interval, set_timeout};
+pub(crate) use schedule::{set_interval, set_timeout, TimerDurationWarnings};
 
 pub(crate) const TIMER_DESTROYED: &str = "_destroyed";
 pub(crate) const TIMER_REPEAT: &str = "_repeat";

@@ -147,7 +147,7 @@ impl Vm {
             buffer,
             object,
             length,
-        }) = self.core.heap.get(this)
+        }) = self.heap.get(this)
         else {
             return None;
         };
@@ -162,7 +162,7 @@ impl Vm {
             bytes,
             detached: false,
             ..
-        }) = self.core.heap.get(access.buffer)
+        }) = self.heap.get(access.buffer)
         else {
             return None;
         };
@@ -190,7 +190,7 @@ impl Vm {
             detached: false,
             immutable: false,
             ..
-        }) = self.core.heap.buffer_bytes_mut(access.buffer)
+        }) = self.heap.buffer_bytes_mut(access.buffer)
         else {
             return None;
         };

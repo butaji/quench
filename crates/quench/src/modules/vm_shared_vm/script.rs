@@ -6,7 +6,7 @@ use super::args::{
 };
 use super::context::new_context;
 use crate::modules::contextify_shared_vm as contextify;
-use crate::modules::js::{Context, arg, get, methods};
+use crate::modules::js::{arg, get, methods, Context};
 use crate::modules::util_shared_vm::{validate_boolean, validate_string};
 use quench_runtime::{RootId, RootedError, ValueType};
 

@@ -9,12 +9,8 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::Symbol, global, global);
         self.set_builtin_function_name(constructor, "Symbol")?;
-        let prototype = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
-        self.core
-            .realm
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Symbol), prototype);
@@ -26,7 +22,7 @@ impl Vm {
             super::native_rows::Holder::SymbolConstructor,
             global,
         )?;
-        for (name, symbol) in self.atom_state.well_known_symbols.clone().entries() {
+        for (name, symbol) in self.well_known_symbols.clone().entries() {
             self.set_named_constant(program, constructor, name, symbol)?;
         }
         self.install_realm_native_rows(
@@ -46,11 +42,7 @@ impl Vm {
         prototype: Value,
         global: Value,
     ) -> Result<(), JsError> {
-        if let Some(to_primitive) = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::ToPrimitive)
-        {
+        if let Some(to_primitive) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) {
             let method = self.native_with_realm(Native::SymbolToPrimitive, global, global);
             self.set_builtin_function_name(method, "[Symbol.toPrimitive]")?;
             self.set_symbol_property(prototype, to_primitive, method)?;
@@ -72,12 +64,8 @@ impl Vm {
 
     /// `Symbol.prototype[@@toStringTag]` of a realm, the text `"Symbol"`, when the symbol exists.
     fn install_realm_symbol_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
-        if let Some(to_string_tag) = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag)
-        {
-            let tag = self.core.heap.alloc_string(JsString::from_str("Symbol"));
+        if let Some(to_string_tag) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
+            let tag = self.heap.alloc_string(JsString::from_str("Symbol"));
             self.set_symbol_property(prototype, to_string_tag, tag)?;
             self.set_property_attributes(
                 prototype,
@@ -143,11 +131,11 @@ impl Vm {
             Native::SymbolToString => {
                 let value =
                     self.symbol_receiver(p, this, "Symbol method receiver is not a symbol")?;
-                let Some(description) = self.core.heap.symbol_data(value) else {
+                let Some(description) = self.heap.symbol_data(value) else {
                     unreachable!("symbol value was checked above")
                 };
                 let text = format!("Symbol({})", description.as_deref().unwrap_or(""));
-                Ok(self.core.heap.alloc_string(text.into()))
+                Ok(self.heap.alloc_string(text.into()))
             }
             Native::SymbolValueOf | Native::SymbolToPrimitive => self.symbol_receiver(
                 p,
@@ -174,21 +162,21 @@ impl Vm {
         this: Value,
         message: &str,
     ) -> Result<Value, JsError> {
-        if self.core.heap.is_symbol(this) {
+        if self.heap.is_symbol(this) {
             return Ok(this);
         }
         self.boxed_primitive_value(this)
-            .filter(|value| self.core.heap.is_symbol(*value))
+            .filter(|value| self.heap.is_symbol(*value))
             .ok_or_else(|| self.type_error(p, message.into()))
     }
 
     /// `Symbol.prototype.description` of the validated `symbol`: its text, or undefined.
     fn symbol_description_value(&mut self, symbol: Value) -> Result<Value, JsError> {
-        match self.core.heap.symbol_data(symbol) {
+        match self.heap.symbol_data(symbol) {
             Some(crate::heap::SymbolData {
                 description: Some(description),
                 ..
-            }) => Ok(self.core.heap.alloc_string(JsString::from_str(description))),
+            }) => Ok(self.heap.alloc_string(JsString::from_str(description))),
             Some(crate::heap::SymbolData {
                 description: None, ..
             }) => Ok(Value::UNDEFINED),
@@ -205,26 +193,25 @@ impl Vm {
         match native {
             Native::SymbolFor => {
                 let key = self.to_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                if let Some(value) = self.atom_state.symbol_registry.get(&key).copied() {
+                if let Some(value) = self.symbol_registry.get(&key).copied() {
                     return Ok(value);
                 }
                 let value = self
                     .heap
                     .alloc_symbol(crate::heap::SymbolData::public(Some(key.clone())));
-                self.atom_state.symbol_registry.insert(key, value);
+                self.symbol_registry.insert(key, value);
                 Ok(value)
             }
             Native::SymbolKeyFor => {
                 let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-                if !self.core.heap.is_symbol(value) {
+                if !self.heap.is_symbol(value) {
                     return Err(self.type_error(p, "symbol keyFor argument is not a symbol".into()));
                 }
                 Ok(self
                     .symbol_registry
                     .iter()
                     .find_map(|(key, candidate)| {
-                        (*candidate == value)
-                            .then(|| self.core.heap.alloc_string(key.clone().into()))
+                        (*candidate == value).then(|| self.heap.alloc_string(key.clone().into()))
                     })
                     .unwrap_or(Value::UNDEFINED))
             }

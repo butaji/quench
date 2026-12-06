@@ -115,15 +115,25 @@ impl Program {
 
 impl Function {
     fn render(&self, index: usize, text: &mut String) {
-        text.push_str(&format!("function g{index}(a0, a1) {{\n  let x0 = a0, x1 = a1, x2 = new C0(a0), x3 = [a1];\n"));
+        text.push_str(&format!(
+            "function g{index}(a0, a1) {{\n  let x0 = a0, x1 = a1, x2 = new C0(a0), x3 = [a1];\n"
+        ));
         render_block(&self.body, 1, 0, text);
-        text.push_str(&format!("  return [{}, x0, x1, x2, x3];\n}}\n", self.result.render()));
+        text.push_str(&format!(
+            "  return [{}, x0, x1, x2, x3];\n}}\n",
+            self.result.render()
+        ));
     }
 }
 
 impl Driver {
     fn render(&self, text: &mut String) {
-        let argument = |side: usize| format!("i < {} ? {} : {}", self.switch, self.early[side], self.late[side]);
+        let argument = |side: usize| {
+            format!(
+                "i < {} ? {} : {}",
+                self.switch, self.early[side], self.late[side]
+            )
+        };
         let last = self.calls - 1;
         let edge = self.switch.saturating_sub(SWITCH_WINDOW);
         text.push_str(&format!(
@@ -145,9 +155,16 @@ impl Stmt {
         let pad = "  ".repeat(indent);
         let line = match self {
             Stmt::Set(local, value) => format!("x{local} = clamp({});", value.render()),
-            Stmt::SetField(object, field, value) => format!("({}).f{field} = {};", object.render(), value.render()),
+            Stmt::SetField(object, field, value) => {
+                format!("({}).f{field} = {};", object.render(), value.render())
+            }
             Stmt::SetElement(object, key, value) => {
-                format!("({})[{}] = {};", object.render(), key.render(), value.render())
+                format!(
+                    "({})[{}] = {};",
+                    object.render(),
+                    key.render(),
+                    value.render()
+                )
             }
             Stmt::Delete(object, field) => format!("delete ({}).f{field};", object.render()),
             Stmt::Throw(value) => format!("throw {};", value.render()),
@@ -166,13 +183,17 @@ impl Stmt {
                 render_block(otherwise, indent, depth, text);
             }
             Stmt::Loop(trip, body) => {
-                text.push_str(&format!("{pad}for (let i{depth} = 0; i{depth} < {trip}; i{depth}++) {{\n"));
+                text.push_str(&format!(
+                    "{pad}for (let i{depth} = 0; i{depth} < {trip}; i{depth}++) {{\n"
+                ));
                 render_block(body, indent, depth + 1, text);
             }
             Stmt::Try(body) => {
                 text.push_str(&format!("{pad}try {{\n"));
                 render_block(body, indent, depth, text);
-                text.push_str(&format!("{pad}}} catch (e) {{ x3 = \"E\" + (e && e.name); }}\n"));
+                text.push_str(&format!(
+                    "{pad}}} catch (e) {{ x3 = \"E\" + (e && e.name); }}\n"
+                ));
                 return;
             }
             _ => unreachable!("simple statements render in `render`"),
@@ -199,8 +220,17 @@ impl Expr {
             Expr::Element(object, key) => format!("({})[{}]", object.render(), key.render()),
             Expr::Call(callee, a, b) => format!("g{callee}({}, {})", a.render(), b.render()),
             Expr::Make(shape, value) => shape.render(&value.render()),
-            Expr::Array(items) => format!("[{}]", items.iter().map(Expr::render).collect::<Vec<_>>().join(", ")),
-            Expr::Choose(test, yes, no) => format!("({} ? {} : {})", test.render(), yes.render(), no.render()),
+            Expr::Array(items) => format!(
+                "[{}]",
+                items
+                    .iter()
+                    .map(Expr::render)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Expr::Choose(test, yes, no) => {
+                format!("({} ? {} : {})", test.render(), yes.render(), no.render())
+            }
             _ => unreachable!("atoms render in `render`"),
         }
     }

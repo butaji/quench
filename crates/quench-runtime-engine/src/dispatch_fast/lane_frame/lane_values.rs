@@ -114,14 +114,14 @@ pub(super) unsafe fn kept_values(cx: *mut ()) -> Option<(u16, *const Value)> {
     let registers = unsafe { (*cx).registers };
     if registers.env().is_deleted() {
         // Only the frame's own registers: a body entered beside it runs with none of its own.
-        let frame = &vm.call_stack.frames[unsafe { (*cx).frame() }];
+        let frame = &vm.frames[unsafe { (*cx).frame() }];
         if !std::ptr::eq(frame.registers.as_ptr(), registers.0.cast_const()) {
             return None;
         }
         let kept = &frame.original_arguments;
         return Some((u16::try_from(kept.len()).ok()?, kept.as_ptr()));
     }
-    let activation = vm.lanes.lane_stack.top_frame()?;
+    let activation = vm.lane_stack.top_frame()?;
     let script = activation.script().filter(|script| script.forwards)?;
     // SAFETY: the activation's window holds its registers, then its kept values.
     Some((
@@ -154,12 +154,7 @@ pub(super) unsafe fn name_value_in_lane(cx: *mut (), read: NameRead, atom: u32) 
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
     match read {
         NameRead::Native => {
-            let native = vm
-                .atom_state
-                .intrinsic_natives
-                .get(atom as usize)
-                .copied()
-                .flatten()?;
+            let native = vm.intrinsic_natives.get(atom as usize).copied().flatten()?;
             Some(vm.native_value(native))
         }
         NameRead::Intrinsic => vm.intrinsic_name_value(atom),
@@ -214,7 +209,7 @@ pub(super) fn const_array_value_in_lane(
 #[inline(never)]
 pub(super) fn template_value_in_lane(cx: *mut LaneContext, template: u32) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if vm.lanes.lane_stack.has_frames() {
+    if vm.lane_stack.has_frames() {
         return None;
     }
     // SAFETY: the context's program outlives the lane run.

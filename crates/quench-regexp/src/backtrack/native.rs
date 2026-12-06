@@ -6,8 +6,8 @@
 use super::dispatch::Interval;
 use super::matcher::Admission;
 use super::{
-    ASCII_UNITS, Inst, MAXIMUM_STACK_FRAMES, Program, Search, StringClass, Text, UnitTest,
-    canonical,
+    canonical, Inst, Program, Search, StringClass, Text, UnitTest, ASCII_UNITS,
+    MAXIMUM_STACK_FRAMES,
 };
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;

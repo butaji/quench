@@ -77,7 +77,7 @@ impl Vm {
             return Err(self.type_error(p, "cannot access a revoked proxy".into()));
         }
         self.with_call_roots([target, handler, receiver, key], |vm| {
-            let trap = vm.proxy_trap(p, handler, vm.atom_state.runtime_atoms.get)?;
+            let trap = vm.proxy_trap(p, handler, vm.runtime_atoms.get)?;
             if trap.is_null() || trap.is_undefined() {
                 return vm.proxy_get_target(p, target, receiver, property, key);
             }
@@ -116,7 +116,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let property = match property {
             Some(property) => property,
-            None if self.core.heap.is_symbol(key) => PropertyKey::symbol(key),
+            None if self.heap.is_symbol(key) => PropertyKey::symbol(key),
             None => PropertyKey::string(self.key_atom(p, key)?),
         };
         match property {
@@ -186,11 +186,11 @@ impl Vm {
     /// Whether `key` is a string naming an index of an array whose elements all have default
     /// attributes: an extensible array no descriptor was recorded an index for.
     fn array_leaves_index_unconstrained(&self, target: Value, key: Value) -> bool {
-        self.core.heap.array(target).is_some()
+        self.heap.array(target).is_some()
             && self
                 .object_data(target)
                 .is_some_and(|data| data.is_extensible() && !data.has_indexed_descriptors())
-            && self.core.heap.string(key).is_some_and(|text| {
+            && self.heap.string(key).is_some_and(|text| {
                 super::super::object_static::array_index(text.host_string()).is_some()
             })
     }
@@ -220,9 +220,7 @@ impl Vm {
         match self.shape_slot(data.shape(), atom) {
             None => {
                 if let Some((layout, key32, _)) = facts {
-                    self.shape_proofs
-                        .symbol_load_proofs
-                        .record_absent_own(layout, key32);
+                    self.symbol_load_proofs.record_absent_own(layout, key32);
                 }
                 true
             }
@@ -243,10 +241,9 @@ impl Vm {
         target: Value,
         atom: Atom,
     ) -> Option<(u32, u32, &crate::heap::Object)> {
-        self.core
-            .heap
+        self.heap
             .ordinary_object(target)
-            .or_else(|| self.core.heap.ordinary_builtin_object(target))
+            .or_else(|| self.heap.ordinary_builtin_object(target))
             .filter(|data| {
                 !data.is_arguments_object()
                     && !data.has_side_descriptors()
@@ -273,7 +270,7 @@ impl Vm {
             KIND_ABSENT, KIND_ABSENT_OWN, KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT,
             KIND_INHERITED, KIND_OWN,
         };
-        let word = self.shape_proofs.symbol_load_proofs.word(layout, key32)?;
+        let word = self.symbol_load_proofs.word(layout, key32)?;
         match word.kind() {
             KIND_OWN => Some(
                 self.shape_slot_attributes(data.shape(), word.slot())
@@ -296,7 +293,7 @@ impl Vm {
             .filter(|array| !array.is_arguments_object())?;
         // An array's `length` is non-configurable and writable unless a descriptor says
         // otherwise; its elements are configurable unless a descriptor was recorded.
-        if atom == self.atom_state.length_atom {
+        if atom == self.length_atom {
             return Some(!array.has_length_descriptor());
         }
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
@@ -308,14 +305,14 @@ impl Vm {
     /// Whether `target`'s shape holds each own name it has beyond the virtual ones
     /// `shape_property_lookup` excludes and the indices it leaves to the caller.
     fn shape_names_own_keys(&self, target: Value) -> bool {
-        match self.core.heap.ordinary_object(target) {
+        match self.heap.ordinary_object(target) {
             Some(data) => !data.is_arguments_object(),
             None => {
-                self.core.heap.array(target).is_some()
-                    || self.core.heap.is_map(target)
-                    || self.core.heap.is_set(target)
+                self.heap.array(target).is_some()
+                    || self.heap.is_map(target)
+                    || self.heap.is_set(target)
                     || matches!(
-                        self.core.heap.get(target),
+                        self.heap.get(target),
                         Some(Cell::WeakMap { .. } | Cell::WeakSet { .. })
                     )
             }

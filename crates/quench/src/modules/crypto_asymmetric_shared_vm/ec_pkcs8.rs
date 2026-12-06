@@ -1,7 +1,7 @@
 //! WebCrypto's EC private key export: PKCS#8 with the public point inside the RFC 5915 key.
 use super::der::{
-    TAG_BIT_STRING, TAG_EC_PUBLIC_KEY, TAG_OCTET_STRING, TAG_SEQUENCE, der_error, encode_tlv,
-    read_tlv,
+    der_error, encode_tlv, read_tlv, TAG_BIT_STRING, TAG_EC_PUBLIC_KEY, TAG_OCTET_STRING,
+    TAG_SEQUENCE,
 };
 use super::*;
 

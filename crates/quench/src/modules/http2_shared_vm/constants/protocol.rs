@@ -1,10 +1,10 @@
 //! The framing, settings, padding and error-code constants of `http2.constants`, read from the
 //! layers that own them.
 
-use super::super::DEFAULT_MAX_HEADER_LIST_SIZE;
 use super::super::connection::{Settings, StreamPhase};
-use super::super::frame::{self, ErrorCode, SettingId, flags};
+use super::super::frame::{self, flags, ErrorCode, SettingId};
 use super::super::session::SessionType;
+use super::super::DEFAULT_MAX_HEADER_LIST_SIZE;
 use super::Constant;
 
 pub(super) const TABLE: &[(&str, Constant)] = &[

@@ -1,7 +1,7 @@
 //! `node:v8` object queries over the heap: `queryObjects` and its counts and summaries.
 
 use super::{validate_object, warn_experimental_once};
-use crate::modules::js::{Context, arg, get, is_undefined};
+use crate::modules::js::{arg, get, is_undefined, Context};
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{NativeContext, RootId, RootedError};
 

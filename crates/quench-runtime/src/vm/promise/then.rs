@@ -102,8 +102,7 @@ impl Vm {
             ThenCapability::Resolving => {
                 let next = self.fresh_derived_promise(promise)?;
                 let resolving = self.promise_resolving_functions(next);
-                self.core
-                    .realm
+                self.realm
                     .promise
                     .reaction_capabilities
                     .insert(next, resolving);
@@ -136,8 +135,7 @@ impl Vm {
             return Ok(None);
         }
         let (next, resolve, reject) = self.new_promise_capability(p, constructor)?;
-        self.core
-            .realm
+        self.realm
             .promise
             .reaction_capabilities
             .insert(next, (resolve, reject));
@@ -189,7 +187,7 @@ impl Vm {
         let reaction = self.promise_reaction_for(on_fulfilled, on_rejected, next);
         // Species selection, capability construction and lifecycle hooks may settle the
         // source: its state is read only when the reaction is installed.
-        let Some(cell) = self.core.heap.promise_mut(source) else {
+        let Some(cell) = self.heap.promise_mut(source) else {
             return self.await_non_promise(p, source, reaction);
         };
         let record = &mut cell.record;
@@ -199,8 +197,7 @@ impl Vm {
             record.push_reaction(reaction);
         }
         if let Some(notification) = notification {
-            self.core
-                .realm
+            self.realm
                 .promise
                 .rejection_notifications
                 .push_back(notification);
@@ -222,7 +219,7 @@ impl Vm {
         let parent = self
             .promise_record(next)
             .and_then(|record| record.host_context().get());
-        let execution_context = self.core.host.capture_job_context(parent).into();
+        let execution_context = self.host.capture_job_context(parent).into();
         PromiseReaction {
             on_fulfilled,
             on_rejected,
@@ -258,7 +255,7 @@ impl Vm {
         target: Value,
     ) -> Result<(), JsError> {
         let next = match self.species_capability(p, promise) {
-            Ok(None) if !self.core.host.observes_promise_lifecycle() => {
+            Ok(None) if !self.host.observes_promise_lifecycle() => {
                 self.perform_promise_then(p, promise, Value::UNDEFINED, Value::UNDEFINED, target);
                 return Ok(());
             }

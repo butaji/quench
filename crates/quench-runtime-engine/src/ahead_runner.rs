@@ -46,12 +46,12 @@ pub(crate) fn view_in_lane<'a>(
         crate::compiled::admission::record_plan(
             vm.tier_may_run(crate::compiled::admission::Tier::ANY),
         ),
-        vm.program_state.programs.reports_on_drop(),
-        vm.core.host.proper_tail_calls(),
-        vm.program_state.programs.tiers(),
+        vm.programs.reports_on_drop(),
+        vm.host.proper_tail_calls(),
+        vm.programs.tiers(),
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
-    if image && !vm.lanes.execution_mode.allows_dynamic_execution() {
+    if image && !vm.execution_mode.allows_dynamic_execution() {
         view.admit_every_record();
     }
     view
@@ -72,7 +72,7 @@ pub(crate) fn view_in_lane<'a>(
     _sites: &[FieldSite],
     _image: bool,
 ) -> LaneView {
-    ahead_lane_view(code, constants, vm.program_state.programs.tiers())
+    ahead_lane_view(code, constants, vm.programs.tiers())
 }
 
 /// The lane view of an execution-only build: its records are entered only at the first, where
@@ -178,8 +178,8 @@ impl Vm {
         }
         // SAFETY: the cursor's view outlives the run.
         let view = unsafe { &*view };
-        let registers = Registers(self.call_stack.frames[*frame].registers.as_mut_ptr());
-        let function = self.call_stack.frames[*frame].function;
+        let registers = Registers(self.frames[*frame].registers.as_mut_ptr());
+        let function = self.frames[*frame].function;
         let entered = self.enter_lane_floor(code, program);
         let start = frame_start(
             self,
@@ -236,7 +236,7 @@ fn frame_start<'a>(
         code,
         program,
         root: LaneRoot::Frame(frame),
-        registers: Registers(vm.call_stack.frames[frame].registers.as_mut_ptr()),
+        registers: Registers(vm.frames[frame].registers.as_mut_ptr()),
         base: view.records(),
         this: vm.frame_lane_this(frame),
         pending,
@@ -244,9 +244,9 @@ fn frame_start<'a>(
         inline_calls,
         script_calls: inline_calls
             && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
-            && frame + 1 == vm.call_stack.frames.len(),
+            && frame + 1 == vm.frames.len(),
         script_constructs: code
-            .function_get(vm.call_stack.frames[frame].function as usize)
+            .function_get(vm.frames[frame].function as usize)
             .is_some_and(|function| {
                 function.dispatch == quench_runtime::bytecode::DispatchClass::General
             }),

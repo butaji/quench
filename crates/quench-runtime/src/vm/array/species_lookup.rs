@@ -8,14 +8,14 @@ impl Vm {
     /// holds it as one (`own_plain_data`), with the value `undefined` or this realm's
     /// `%Array%`, whose `@@species` getter is intrinsic. The reads observe nothing.
     pub(super) fn array_species_is_intrinsic(&self, array: Value) -> bool {
-        let atom = self.atom_state.runtime_atoms.constructor;
-        if self.core.heap.array(array).is_none() {
+        let atom = self.runtime_atoms.constructor;
+        if self.heap.array(array).is_none() {
             return false;
         }
         let constructor = match self.own_plain_data(array, atom) {
             Some(Some(constructor)) => constructor,
             Some(None) => {
-                let prototype = self.array_prototype_for_realm(self.core.realm.globals);
+                let prototype = self.array_prototype_for_realm(self.realm.globals);
                 if self.object_data(array).map(Object::proto) != Some(prototype) {
                     return false;
                 }
@@ -28,9 +28,9 @@ impl Vm {
         };
         constructor.is_undefined()
             || (matches!(
-                self.core.heap.function(constructor),
+                self.heap.function(constructor),
                 Some(record @ FunctionRecord { kind: FunctionKind::Native(Native::Array), .. })
-                    if self.record_realm(record) == self.core.realm.globals
+                    if self.record_realm(record) == self.realm.globals
             ) && self.has_intrinsic_species_getter(constructor))
     }
 
@@ -46,11 +46,11 @@ impl Vm {
         let constructor = self.array_species_constructor(p, source)?;
         // `new Array(length)` of this realm is ArrayCreate: Array.prototype is fixed.
         let constructor_is_intrinsic_array = matches!(
-            self.core.heap.function(constructor),
+            self.heap.function(constructor),
             Some(record @ FunctionRecord {
                 kind: FunctionKind::Native(Native::Array),
                 ..
-            }) if self.record_realm(record) == self.core.realm.globals
+            }) if self.record_realm(record) == self.realm.globals
         );
         if constructor.is_undefined() || constructor_is_intrinsic_array {
             return self.array_create(p, length);
@@ -72,20 +72,20 @@ impl Vm {
         let mut constructor = if self.is_array(p, source)? {
             // An array's `constructor` is a data property of its chain where none runs guest code
             // (`plain_property_lookup`); a Proxy or an accessor takes the general read.
-            let key = PropertyKey::string(self.atom_state.runtime_atoms.constructor);
+            let key = PropertyKey::string(self.runtime_atoms.constructor);
             match self.plain_property_lookup(source, key) {
                 Some(found) => found.unwrap_or(Value::UNDEFINED),
-                None => self.get_property(p, source, self.atom_state.runtime_atoms.constructor)?,
+                None => self.get_property(p, source, self.runtime_atoms.constructor)?,
             }
         } else {
             Value::UNDEFINED
         };
         let constructor_is_foreign_intrinsic_array = matches!(
-            self.core.heap.function(constructor),
+            self.heap.function(constructor),
             Some(record @ FunctionRecord {
                 kind: FunctionKind::Native(Native::Array),
                 ..
-            }) if self.record_realm(record) != self.core.realm.globals
+            }) if self.record_realm(record) != self.realm.globals
         );
         if constructor_is_foreign_intrinsic_array {
             constructor = Value::UNDEFINED;
@@ -107,8 +107,8 @@ impl Vm {
     /// bits and one slot read.
     pub(in crate::vm) fn array_species_is_array_create(&mut self, source: Value) -> bool {
         use crate::code_dependencies::IntactFuse;
-        let prototype = self.array_prototype_for_realm(self.core.realm.globals);
-        let Some(array) = self.core.heap.array(source) else {
+        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        let Some(array) = self.heap.array(source) else {
             return false;
         };
         if array.is_arguments_object() || array.has_side_descriptors() || array.proto() != prototype
@@ -120,11 +120,11 @@ impl Vm {
             shape: proved,
             prototype: holder,
             constructor: Some(constructor),
-        }) = self.shape_proofs.array_species_proof
+        }) = self.array_species_proof
             && proved == shape
             && holder == prototype
         {
-            let fuses = self.core.heap.dependencies().fuses();
+            let fuses = self.heap.dependencies().fuses();
             if fuses.intact(IntactFuse::ArrayConstructor, prototype) == Some(true)
                 && fuses.intact(IntactFuse::ArraySpecies, constructor) == Some(true)
             {
@@ -143,7 +143,7 @@ impl Vm {
         prototype: Value,
     ) -> bool {
         use crate::code_dependencies::IntactFuse;
-        let proved = matches!(self.shape_proofs.array_species_proof, Some(proof) if proof.shape == shape && proof.prototype == prototype);
+        let proved = matches!(self.array_species_proof, Some(proof) if proof.shape == shape && proof.prototype == prototype);
         if !proved && !self.array_shape_lacks_constructor(shape, prototype) {
             return false;
         }
@@ -157,7 +157,7 @@ impl Vm {
             .slot(IntactFuse::ArrayConstructor);
         let Some(constructor) = self
             .object_data(prototype)
-            .and_then(|data| self.core.heap.property_get(data, slot))
+            .and_then(|data| self.heap.property_get(data, slot))
         else {
             return false;
         };
@@ -180,13 +180,10 @@ impl Vm {
     #[inline(never)]
     pub(super) fn array_shape_lacks_constructor(&mut self, shape: u32, prototype: Value) -> bool {
         let lacks = self
-            .property_shape_slot(
-                shape,
-                PropertyKey::string(self.atom_state.runtime_atoms.constructor),
-            )
+            .property_shape_slot(shape, PropertyKey::string(self.runtime_atoms.constructor))
             .is_none();
         if lacks && !self.shape_is_dictionary(shape) {
-            self.shape_proofs.array_species_proof = Some(ArraySpeciesProof {
+            self.array_species_proof = Some(ArraySpeciesProof {
                 shape,
                 prototype,
                 constructor: None,

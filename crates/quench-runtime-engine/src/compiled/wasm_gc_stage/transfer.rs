@@ -99,10 +99,7 @@ impl Analysis<'_> {
                 state.set(instruction.a(), registers, Slot::Value(Kind::I32))
             }
             GcOp::Test => {
-                self.vm
-                    .program_state
-                    .programs
-                    .wasm_signatures(self.program)?;
+                self.vm.programs.wasm_signatures(self.program)?;
                 reference(state, instruction.b())?;
                 state.set(
                     instruction.a(),

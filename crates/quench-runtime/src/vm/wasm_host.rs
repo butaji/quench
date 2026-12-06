@@ -40,7 +40,7 @@ impl Vm {
         }
         self.ensure_wasm_host_bootstrap()?;
         let length = signature.params.len();
-        let environment = self.core.heap.alloc(Cell::WasmHostFunction {
+        let environment = self.heap.alloc(Cell::WasmHostFunction {
             target,
             signature: Rc::new(crate::wasm::WasmHostSignature { signature, owner }),
         });
@@ -52,7 +52,7 @@ impl Vm {
 
     /// Lowers the bootstrap program that hosts Wasm functions run in, when no program exists yet.
     fn ensure_wasm_host_bootstrap(&mut self) -> Result<(), JsError> {
-        if self.program_state.programs.len() == 0 {
+        if self.programs.len() == 0 {
             type Empty = std::iter::Empty<
                 Result<wasmparser::Operator<'static>, wasmparser::BinaryReaderError>,
             >;
@@ -74,7 +74,7 @@ impl Vm {
         function: Value,
         length: usize,
     ) -> Result<(), JsError> {
-        let atom = self.atom_state.length_atom;
+        let atom = self.length_atom;
         self.set_property_with_attributes(
             function,
             atom,
@@ -102,11 +102,11 @@ impl Vm {
             kind: FunctionKind::Native(Native::WasmHost),
             env,
             ..
-        }) = self.core.heap.function(function)
+        }) = self.heap.function(function)
         else {
             return Err(JsError::wasm_link("not a typed Wasm host function"));
         };
-        let Some(Cell::WasmHostFunction { signature, .. }) = self.core.heap.get(*env) else {
+        let Some(Cell::WasmHostFunction { signature, .. }) = self.heap.get(*env) else {
             return Err(JsError::validation("invalid Wasm host binding".into()));
         };
         let signature = signature.clone();
@@ -116,7 +116,7 @@ impl Vm {
         let arguments = self.encode_wasm_host_arguments(args, &signature)?;
         let program = self
             .programs
-            .get(self.program_state.active_program)
+            .get(self.active_program)
             .ok_or_else(|| JsError::validation("missing host caller program".into()))?;
         let result = self.call_value(&program, function, Value::UNDEFINED, &arguments)?;
         self.decode_wasm_result_types(&signature.results, result, signature.declarations())
@@ -153,11 +153,11 @@ impl Vm {
             kind: FunctionKind::Native(Native::WasmHost),
             env,
             ..
-        }) = self.core.heap.function(function)
+        }) = self.heap.function(function)
         else {
             return None;
         };
-        match self.core.heap.get(*env) {
+        match self.heap.get(*env) {
             Some(Cell::WasmHostFunction { target, signature }) => match target {
                 crate::heap::WasmHostTarget::Js(target) => Some((*target, None, signature.clone())),
                 crate::heap::WasmHostTarget::JsEmscriptenMemcpy(target) => Some((
@@ -172,20 +172,17 @@ impl Vm {
     }
 
     pub(super) fn wasm_callable_signature(&self, function: Value) -> Option<&WasmSignature> {
-        match self.core.heap.function(function)? {
+        match self.heap.function(function)? {
             FunctionRecord {
                 kind: FunctionKind::User(program, index),
                 ..
-            } => self
-                .program_state
-                .programs
-                .wasm_function_signature(*program, *index),
+            } => self.programs.wasm_function_signature(*program, *index),
             FunctionRecord {
                 kind: FunctionKind::Native(Native::WasmHost),
                 env,
                 ..
             } => {
-                let Cell::WasmHostFunction { signature, .. } = self.core.heap.get(*env)? else {
+                let Cell::WasmHostFunction { signature, .. } = self.heap.get(*env)? else {
                     return None;
                 };
                 Some(signature)
@@ -201,12 +198,12 @@ impl Vm {
         expected_index: u32,
         exact: bool,
     ) -> Option<bool> {
-        match self.core.heap.function(function)? {
+        match self.heap.function(function)? {
             FunctionRecord {
                 kind: FunctionKind::User(program, index),
                 ..
             } => {
-                let actual = self.program_state.programs.wasm_signatures(*program)?;
+                let actual = self.programs.wasm_signatures(*program)?;
                 Some(expected.accepts(
                     expected_index,
                     actual,
@@ -240,13 +237,13 @@ impl Vm {
         current_memory: Value,
         memcpy_fast_path_hits: *mut u64,
     ) -> Result<Value, JsError> {
-        let call_roots = self.call_stack.active_call_roots.len();
-        self.call_stack.active_call_roots.extend(
+        let call_roots = self.active_call_roots.len();
+        self.active_call_roots.extend(
             [wrapper, receiver, current_memory]
                 .into_iter()
                 .chain(args.iter().copied()),
         );
-        self.core.profile.call_target(0, args.len());
+        self.profile.call_target(0, args.len());
         let import = WasmJsImport {
             target,
             memcpy_capture,
@@ -256,7 +253,7 @@ impl Vm {
             memcpy_fast_path_hits,
         };
         let called = self.call_wasm_js_import_for_wrapper(program, p, wrapper, receiver, import);
-        self.call_stack.active_call_roots.truncate(call_roots);
+        self.active_call_roots.truncate(call_roots);
         match called {
             Ok(result) => result,
             Err(panic) => std::panic::resume_unwind(panic),
@@ -280,7 +277,7 @@ impl Vm {
         self.push_host_frame(
             wrapper,
             Value::UNDEFINED,
-            self.call_stack.frames.len(),
+            self.frames.len(),
             super::activation::NativeCallBoundary::Opaque,
         );
         let called = self.call_wasm_js_import_in_host_frame(p, receiver, import);
@@ -294,14 +291,14 @@ impl Vm {
     /// The realm a host wrapper's JS-backed import runs in: the wrapper's own realm when it is the
     /// current one or the wrapper is not shared, else the current realm's global.
     fn wasm_host_wrapper_realm(&self, wrapper: Value) -> Value {
-        match self.core.heap.function(wrapper) {
+        match self.heap.function(wrapper) {
             Some(record)
-                if self.record_realm(record) == self.core.realm.globals
+                if self.record_realm(record) == self.realm.globals
                     || !self.is_shared_native(wrapper) =>
             {
                 self.record_realm(record)
             }
-            _ => self.core.realm.globals,
+            _ => self.realm.globals,
         }
     }
 

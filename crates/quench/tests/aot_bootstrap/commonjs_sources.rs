@@ -15,12 +15,10 @@ fn frozen_module_inputs_reject_conflicting_entries_without_changing_the_manifest
     fs::write(&entry, "throw 2;").unwrap();
     let mut second = SourceManifest::default();
     second.add_module_graph(&entry).unwrap();
-    assert!(
-        first
-            .extend(second)
-            .unwrap_err()
-            .contains("conflicting module input")
-    );
+    assert!(first
+        .extend(second)
+        .unwrap_err()
+        .contains("conflicting module input"));
     assert_eq!(
         first.assets().files[&entry.canonicalize().unwrap()]
             .bytes
@@ -67,21 +65,17 @@ fn manifest_retains_full_source_identity_and_compiles_without_guest_execution() 
     assert!(manifest.insert("unit.cts", &parts).unwrap());
     assert!(!manifest.insert("unit.cts", &parts).unwrap());
     assert!(manifest.insert("other.cts", &parts).unwrap());
-    assert!(
-        manifest
-            .insert("unit.cts", &["specialized", &goal, "throw 42;"])
-            .unwrap()
-    );
+    assert!(manifest
+        .insert("unit.cts", &["specialized", &goal, "throw 42;"])
+        .unwrap());
     assert_eq!(manifest.units().len(), 3);
     let compiled = manifest.compile().unwrap();
     assert_eq!(compiled.units.len(), 3);
     for (index, unit) in compiled.units.iter().enumerate() {
         let module = lower_native_js_module(&unit.program, &format!("unit_{index}")).unwrap();
-        assert!(
-            !emit_native_module("unit", module.functions, module.data)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(!emit_native_module("unit", module.functions, module.data)
+            .unwrap()
+            .is_empty());
     }
 }
 
@@ -127,12 +121,10 @@ fn graph_rechecks_a_dependency_created_after_a_failed_resolution() {
     let entry = directory.join("entry.cjs");
     fs::write(&entry, "require('./later');").unwrap();
     let first = SourceManifest::default().add_module_graph(&entry).unwrap();
-    assert!(
-        first
-            .requirements
-            .iter()
-            .any(|edge| matches!(edge, quench::aot::GraphRequirement::Unresolved { .. }))
-    );
+    assert!(first
+        .requirements
+        .iter()
+        .any(|edge| matches!(edge, quench::aot::GraphRequirement::Unresolved { .. })));
     fs::write(directory.join("later.js"), "module.exports = 42;").unwrap();
     let second = SourceManifest::default().add_module_graph(&entry).unwrap();
     assert_eq!(second.files.len(), 2);

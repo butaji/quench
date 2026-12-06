@@ -26,15 +26,14 @@ fn call_global_factory(
     name: &str,
 ) -> Value {
     let atom = vm.intern_atom(name);
-    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
     vm.call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap()
 }
 
 /// The two elements of the array `array`.
 fn array_pair(vm: &Vm, array: Value) -> (Value, Value) {
-    vm.core
-        .heap
+    vm.heap
         .array_elements(array)
         .map(|elements| (elements[0], elements[1]))
         .expect("operands")
@@ -54,16 +53,13 @@ fn assert_error_kind(
 
 /// The root count and the active call roots an operation must restore when it completes.
 fn call_marks(vm: &Vm) -> (usize, usize) {
-    (
-        vm.core.heap.root_count_for_test(),
-        vm.call_stack.active_call_roots.len(),
-    )
+    (vm.heap.root_count_for_test(), vm.active_call_roots.len())
 }
 
 /// Checks that an operation has restored the root count and call roots it started with.
 fn assert_marks_restored(vm: &Vm, marks: (usize, usize)) {
-    assert_eq!(vm.core.heap.root_count_for_test(), marks.0);
-    assert_eq!(vm.call_stack.active_call_roots.len(), marks.1);
+    assert_eq!(vm.heap.root_count_for_test(), marks.0);
+    assert_eq!(vm.active_call_roots.len(), marks.1);
 }
 
 /// The script whose two operands coerce through `Symbol.toPrimitive`, one of them throwing in `phase`.
@@ -128,7 +124,7 @@ fn check_coerced_binary_case(
     vm.execute(&program).unwrap();
     let values = call_global_factory(&mut vm, &program, "operands");
     let (left, right) = array_pair(&vm, values);
-    let handles = [left, right].map(|value| vm.core.heap.weak_handle(value).unwrap());
+    let handles = [left, right].map(|value| vm.heap.weak_handle(value).unwrap());
     let marks = call_marks(&vm);
     let result = vm.binary(&program, operator as u32, left, right);
     assert_eq!(result.is_ok(), phase == "success", "{kind} {token} {phase}");
@@ -137,11 +133,9 @@ fn check_coerced_binary_case(
         Ok(value) => {
             assert_coerced_string(&mut vm, &program, value, kind, token);
             for (handle, value) in handles.iter().zip([left, right]) {
-                assert_eq!(vm.core.heap.weak_value(*handle), Some(value));
+                assert_eq!(vm.heap.weak_value(*handle), Some(value));
             }
-            value
-                .is_heap()
-                .then(|| vm.core.heap.weak_handle(value).unwrap())
+            value.is_heap().then(|| vm.heap.weak_handle(value).unwrap())
         }
         Err(error) => {
             assert_error_kind(&mut vm, &program, error.thrown_value().unwrap(), phase);
@@ -181,7 +175,7 @@ fn assert_released_after_collection(
 ) {
     vm.collect_now(program);
     for handle in handles {
-        assert!(vm.core.heap.weak_value(handle).is_none(), "{label}");
+        assert!(vm.heap.weak_value(handle).is_none(), "{label}");
     }
 }
 
@@ -213,9 +207,9 @@ fn equality_operand_script(bigint: bool, throws: bool) -> String {
 /// The primitive operand of an equality case: the BigInt 42, or the string "ab".
 fn equality_primitive(vm: &mut Vm, bigint: bool) -> Value {
     if bigint {
-        vm.core.heap.alloc(super::super::Cell::bigint(42.into()))
+        vm.heap.alloc(super::super::Cell::bigint(42.into()))
     } else {
-        vm.core.heap.alloc_string("ab".into())
+        vm.heap.alloc_string("ab".into())
     }
 }
 
@@ -227,7 +221,7 @@ fn check_equality_coercion_case(specialized: bool, bigint: bool, reversed: bool,
     vm.execute(&program).unwrap();
     let object = call_global_factory(&mut vm, &program, "operand");
     let primitive = equality_primitive(&mut vm, bigint);
-    let handles = [object, primitive].map(|value| vm.core.heap.weak_handle(value).unwrap());
+    let handles = [object, primitive].map(|value| vm.heap.weak_handle(value).unwrap());
     let marks = call_marks(&vm);
     let result = if reversed {
         vm.equal(&program, object, primitive)
@@ -245,7 +239,7 @@ fn check_equality_coercion_case(specialized: bool, bigint: bool, reversed: bool,
             assert!(!value);
             let expected = if bigint { "42" } else { "ab" };
             assert_eq!(vm.to_string(&program, primitive).unwrap(), expected);
-            assert_eq!(vm.core.heap.weak_value(handles[1]), Some(primitive));
+            assert_eq!(vm.heap.weak_value(handles[1]), Some(primitive));
         }
         Err(error) => {
             assert_error_kind(&mut vm, &program, error.thrown_value().unwrap(), "coercion")
@@ -253,7 +247,7 @@ fn check_equality_coercion_case(specialized: bool, bigint: bool, reversed: bool,
     }
     vm.collect_now(&program);
     for handle in handles {
-        assert!(vm.core.heap.weak_value(handle).is_none());
+        assert!(vm.heap.weak_value(handle).is_none());
     }
 }
 
@@ -298,7 +292,7 @@ fn check_instanceof_fresh_case(specialized: bool, ordinary: bool, phase: &str) {
     vm.execute(&program).unwrap();
     let values = call_global_factory(&mut vm, &program, "operands");
     let (value, constructor) = array_pair(&vm, values);
-    let handles = [value, constructor].map(|v| vm.core.heap.weak_handle(v).unwrap());
+    let handles = [value, constructor].map(|v| vm.heap.weak_handle(v).unwrap());
     let marks = call_marks(&vm);
     let result = if ordinary {
         vm.ordinary_has_instance(&program, constructor, value)
@@ -315,14 +309,14 @@ fn check_instanceof_fresh_case(specialized: bool, ordinary: bool, phase: &str) {
         Ok(result) => {
             assert!(result, "ordinary={ordinary}");
             for (handle, value) in handles.iter().zip([value, constructor]) {
-                assert_eq!(vm.core.heap.weak_value(*handle), Some(value));
+                assert_eq!(vm.heap.weak_value(*handle), Some(value));
             }
         }
         Err(error) => assert_error_kind(&mut vm, &program, error.thrown_value().unwrap(), phase),
     }
     vm.collect_now(&program);
     for handle in handles {
-        assert!(vm.core.heap.weak_value(handle).is_none());
+        assert!(vm.heap.weak_value(handle).is_none());
     }
 }
 
@@ -367,7 +361,7 @@ fn check_instanceof_detached_case(specialized: bool, ordinary: bool, throws: boo
         .array_elements(operands)
         .map(|elements| [elements[0], elements[1], elements[2]])
         .expect("operands");
-    let handles = values.map(|value| vm.core.heap.weak_handle(value).unwrap());
+    let handles = values.map(|value| vm.heap.weak_handle(value).unwrap());
     let marks = call_marks(&vm);
     let result = if ordinary {
         vm.ordinary_has_instance(&program, values[1], values[0])
@@ -381,11 +375,11 @@ fn check_instanceof_detached_case(specialized: bool, ordinary: bool, throws: boo
     }
     assert_marks_restored(&vm, marks);
     for (handle, value) in handles.iter().zip(values) {
-        assert_eq!(vm.core.heap.weak_value(*handle), Some(value));
+        assert_eq!(vm.heap.weak_value(*handle), Some(value));
     }
     vm.collect_now(&program);
     for handle in handles {
-        assert!(vm.core.heap.weak_value(handle).is_none());
+        assert!(vm.heap.weak_value(handle).is_none());
     }
 }
 

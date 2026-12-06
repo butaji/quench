@@ -4,10 +4,10 @@
 //! a dictionary reports Node's dictionary load failure instead.
 use super::{Failure, Step};
 use crate::modules::zlib_constants::Mode;
-use brotli::enc::StandardAlloc;
 use brotli::enc::encode::{
     BrotliEncoderOperation, BrotliEncoderParameter, BrotliEncoderStateStruct,
 };
+use brotli::enc::StandardAlloc;
 use brotli::{
     Allocator, BrotliDecompressStream, BrotliResult, BrotliState, HeapAlloc, HuffmanCode,
     SliceWrapperMut,

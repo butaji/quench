@@ -4,18 +4,18 @@ use std::{
     path::{Path, PathBuf},
     process::{ChildStderr, Command, ExitCode, Stdio},
     sync::{
-        Mutex,
         atomic::{AtomicUsize, Ordering},
+        Mutex,
     },
     thread,
     time::Duration,
 };
 
-use quench_test262::ratchet::{DEFAULT_RATCHET, PassSet};
+use quench_test262::ratchet::{PassSet, DEFAULT_RATCHET};
 use quench_test262::waivers::Waivers;
 use quench_test262::{
-    HarnessCache, Test262Runner, Test262RuntimeHost, TestOutcome, required_timeout_ms,
-    resolve_stages, worker_jobs,
+    required_timeout_ms, resolve_stages, worker_jobs, HarnessCache, Test262Runner,
+    Test262RuntimeHost, TestOutcome,
 };
 use wait_timeout::ChildExt;
 
@@ -27,7 +27,7 @@ mod batch;
 use batch::run_batch;
 #[path = "run-stages/stage.rs"]
 mod stage;
-use stage::{Grading, StageTally, ratchet_regressed, run_stage_batches, stage_files};
+use stage::{ratchet_regressed, run_stage_batches, stage_files, Grading, StageTally};
 
 #[derive(Debug)]
 struct Args {

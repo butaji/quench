@@ -1,8 +1,8 @@
 //! Moving text in and out of a Buffer: `fill`, `write`, `toString` and the `*Write` and
 //! `*Slice` encoding methods, and `toJSON`.
 use super::*;
-use crate::modules::buffer_binding_shared_vm::FILL_INVALID_VALUE;
 use crate::modules::buffer_binding_shared_vm::writable_prefix;
+use crate::modules::buffer_binding_shared_vm::FILL_INVALID_VALUE;
 
 /// The lowest code unit a one-character `fill` string keeps its byte value for, as ASCII.
 const FILL_ASCII_LIMIT: u16 = 0x80;

@@ -34,13 +34,13 @@ impl Vm {
         // is one allocation of holes, with no sparse record made and then materialized.
         let length_units = length as usize;
         if length_units <= crate::heap::MAX_DENSE_ARRAY_HOLE_LENGTH {
-            return Some(self.core.heap.alloc_holes_array(prototype, length_units));
+            return Some(self.heap.alloc_holes_array(prototype, length_units));
         }
-        let array = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+        let array = self.heap.alloc_array(crate::heap::ArrayObject::new(
             Self::empty_object(prototype),
             Vec::new(),
         ));
-        self.core.heap.sparse_set_length(array, length as usize);
+        self.heap.sparse_set_length(array, length as usize);
         Some(array)
     }
 
@@ -69,7 +69,7 @@ impl Vm {
     /// RangeError the general path throws.
     pub fn intrinsic_array_construction(&mut self, callee: Value, args: &[Value]) -> Option<Value> {
         if !matches!(
-            self.core.heap.function(callee),
+            self.heap.function(callee),
             Some(FunctionRecord {
                 kind: FunctionKind::Native(Native::Array),
                 ..
@@ -79,10 +79,8 @@ impl Vm {
         }
         // This realm's `Array` has a non-writable, non-configurable `prototype` that is the realm's
         // Array.prototype, so the realm's intrinsic prototype is read with no lookup on the callee.
-        if self.realm_array_constructor(callee)
-            && self.object_data(self.prototypes.array_proto).is_some()
-        {
-            return self.array_with_prototype(self.prototypes.array_proto, args);
+        if self.realm_array_constructor(callee) && self.object_data(self.array_proto).is_some() {
+            return self.array_with_prototype(self.array_proto, args);
         }
         self.array_construction_by(callee, args)
     }
@@ -114,8 +112,7 @@ impl Vm {
     /// cell it builds lives in its own frame, not its caller's.
     #[inline(never)]
     fn array_of_values(&mut self, prototype: Value, values: &[Value]) -> Value {
-        self.core
-            .heap
+        self.heap
             .alloc_literal_array_from_parts(prototype, &[values])
     }
 }

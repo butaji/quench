@@ -35,11 +35,8 @@ impl Vm {
             self.plain_date_integer(p, reference_value)? as u32
         };
         self.validate_plain_year_month_range(p, year, month, reference)?;
-        let prototype = self.constructor_prototype(
-            p,
-            new_target,
-            self.prototypes.temporal_plain_year_month_proto,
-        )?;
+        let prototype =
+            self.constructor_prototype(p, new_target, self.temporal_plain_year_month_proto)?;
         Ok(self.allocate_cell(Cell::TemporalPlainYearMonth {
             object: Box::new(Self::empty_object(prototype)),
             year,
@@ -299,9 +296,7 @@ impl Vm {
         let date = checked_iso_date(iso.0, iso.1 as i32, iso.2 as i32)
             .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
         Ok(self.allocate_cell(Cell::TemporalPlainDate {
-            object: Box::new(Self::empty_object(
-                self.prototypes.temporal_plain_date_proto,
-            )),
+            object: Box::new(Self::empty_object(self.temporal_plain_date_proto)),
             year: date.year,
             month: date.month,
             day: date.day,
@@ -388,9 +383,7 @@ impl Vm {
         .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth".into()))?;
         self.validate_plain_year_month_range(p, result.0, result.1 as i32, result.2)?;
         Ok(self.allocate_cell(Cell::TemporalPlainYearMonth {
-            object: Box::new(Self::empty_object(
-                self.prototypes.temporal_plain_year_month_proto,
-            )),
+            object: Box::new(Self::empty_object(self.temporal_plain_year_month_proto)),
             year: result.0,
             month: result.1,
             calendar: Box::new(calendar),

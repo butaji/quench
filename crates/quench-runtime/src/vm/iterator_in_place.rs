@@ -27,7 +27,7 @@ impl Vm {
     /// record; the other kinds are decided as `iteration_step` decides them.
     #[inline(always)]
     pub fn step_in_place(&mut self, iterator: Value, method: Value) -> InPlaceStep {
-        let Some(record) = self.core.heap.iterator(iterator) else {
+        let Some(record) = self.heap.iterator(iterator) else {
             return InPlaceStep::Call;
         };
         if record.kind.is_array_values_iterator() {
@@ -65,16 +65,15 @@ impl Vm {
         source: Value,
         position: usize,
     ) -> Option<Option<Value>> {
-        let array = self.core.heap.array(source)?;
+        let array = self.heap.array(source)?;
         if array.has_indexed_descriptors()
             || array.is_arguments_object()
-            || self.core.heap.sparse_length(source).is_some()
+            || self.heap.sparse_length(source).is_some()
         {
             return None;
         }
         let Some(value) = array.elements().get(position) else {
-            if let Some(IteratorRecord { done, source, .. }) = self.core.heap.iterator_mut(iterator)
-            {
+            if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
                 *done = true;
                 *source = Value::UNDEFINED;
             }
@@ -88,17 +87,14 @@ impl Vm {
         } else {
             value
         };
-        self.core
-            .heap
-            .store_iterator_position(iterator, position + 1);
+        self.heap.store_iterator_position(iterator, position + 1);
         Some(Some(value))
     }
 
     /// Whether a Get of any hole of plain array `array` reads `undefined`: neither its own
     /// shape nor any prototype holds an index (`prototypes_hold_no_index`, the chain's proof).
     pub(super) fn holes_read_undefined(&self, array: Value) -> bool {
-        self.core
-            .heap
+        self.heap
             .array(array)
             .is_some_and(|data| !self.shape_has_index_key(data.shape()))
             && self.prototypes_hold_no_index(array)

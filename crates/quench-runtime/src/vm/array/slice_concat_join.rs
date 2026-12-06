@@ -15,7 +15,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let source = self.box_object_or_type_error(p, this)?;
         // The dense prefix, unless the dispatcher just ran it and it declined (`fast_declined`).
-        if self.job_queue.declined_fast.take() != Some(Native::ArrayConcat)
+        if self.declined_fast.take() != Some(Native::ArrayConcat)
             && let Some(result) = self.array_concat_dense(source, args)
         {
             return Ok(result);
@@ -73,7 +73,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if self.job_queue.declined_fast.take() != Some(Native::ArraySlice)
+        if self.declined_fast.take() != Some(Native::ArraySlice)
             && let Some(sliced) = self.plain_array_slice(this, args)
         {
             return Ok(sliced);
@@ -114,8 +114,8 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let declined = self.job_queue.declined_fast.take() == Some(Native::ArrayIncludes);
-        let recorded = self.job_queue.declined_resume.take();
+        let declined = self.declined_fast.take() == Some(Native::ArrayIncludes);
+        let recorded = self.declined_resume.take();
         let resume = if declined {
             recorded
         } else {
@@ -208,7 +208,7 @@ impl Vm {
                     output.append(&vm.coerce_js_string(p, value)?);
                 }
                 let output = vm.string_build_result(p, output.finish())?;
-                Ok(vm.core.heap.alloc_string(output))
+                Ok(vm.heap.alloc_string(output))
             })
         })
     }

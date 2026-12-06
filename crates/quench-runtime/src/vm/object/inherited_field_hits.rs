@@ -14,13 +14,9 @@ impl Vm {
         site: u16,
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
-        let receiver = self
-            .core
-            .heap
-            .object_record_by_id(object.direct_object_index()?);
+        let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
         let hit = self.ordinary_holder_entry_value(self.field_cache_entry(site), receiver)?;
-        self.core
-            .profile
+        self.profile
             .field_cache_hit(usize::from(hit.tier), hit.depth);
         Some(hit.value)
     }
@@ -41,7 +37,7 @@ impl Vm {
             return None;
         }
         let value = self.record_field_entry_hit(cache, object)?;
-        self.core.profile.field_cache_hit(0, 1);
+        self.profile.field_cache_hit(0, 1);
         Some(value)
     }
 
@@ -56,19 +52,15 @@ impl Vm {
         site: u16,
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
-        let receiver = self.core.heap.object(object)?;
+        let receiver = self.heap.object(object)?;
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = self.field_cache_entry(site);
         if cache.receiver != receiver.exact_shape() || cache.holder != NO_FIELD_HOLDER {
             return None;
         }
         // SAFETY: as for `cached_field_hit`; the exact match rules out a dictionary.
-        let value = unsafe {
-            self.core
-                .heap
-                .property_get_flat(receiver, cache.slot as usize)
-        };
-        self.core.profile.field_cache_hit(0, 0);
+        let value = unsafe { self.heap.property_get_flat(receiver, cache.slot as usize) };
+        self.profile.field_cache_hit(0, 0);
         Some(value)
     }
 
@@ -76,7 +68,7 @@ impl Vm {
     /// object records, at `site`: the receiver's layout id and the slot, where the site's own
     /// entry names the receiver's exact shape (`cell_own_field_hit`'s test).
     pub fn cell_own_hint(&self, object: Value, site: u16) -> Option<(u32, u16)> {
-        let receiver = self.core.heap.object(object)?;
+        let receiver = self.heap.object(object)?;
         let cache = self.field_cache_entry(site);
         if cache.receiver != receiver.exact_shape() || cache.holder != NO_FIELD_HOLDER {
             return None;
@@ -94,10 +86,9 @@ impl Vm {
         site: u16,
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
-        let receiver = self.core.heap.object(object)?;
+        let receiver = self.heap.object(object)?;
         let hit = self.ordinary_holder_entry_value(self.field_cache_entry(site), receiver)?;
-        self.core
-            .profile
+        self.profile
             .field_cache_hit(usize::from(hit.tier), hit.depth);
         Some(hit.value)
     }
@@ -131,7 +122,7 @@ impl Vm {
         // a site whose reads alternate between receiver shapes walks from the head to its own.
         let site = self.field_cache_index(site);
         // SAFETY: as `cached_inherited_field_value`: every site index was installed with its entry.
-        let head = unsafe { self.field_state.inherited_field_indices.get_unchecked(site) };
+        let head = unsafe { self.inherited_field_indices.get_unchecked(site) };
         if head != NO_INHERITED_FIELD
             && let Some(value) = self.proved_inherited_entry_value(head, object)
         {
@@ -147,8 +138,7 @@ impl Vm {
         if let Some(proof) = proof {
             self.prove_inherited_chain(proof);
         }
-        self.core
-            .profile
+        self.profile
             .field_cache_hit(usize::from(hit.tier), hit.depth);
         Some((hit.value, index))
     }
@@ -167,8 +157,7 @@ impl Vm {
         debug_assert!(self.specialized_operations_enabled(p));
         // SAFETY: as for `cached_inherited_field_value`.
         let index = unsafe {
-            self.field_state
-                .inherited_field_indices
+            self.inherited_field_indices
                 .get_unchecked(self.field_cache_index(site))
         };
         if index == NO_INHERITED_FIELD {
@@ -189,11 +178,7 @@ impl Vm {
         atom: Atom,
         others: bool,
     ) -> Option<(u64, u64, u64)> {
-        let cache = self
-            .core
-            .heap
-            .dependencies()
-            .inherited_get(u32::from(index))?;
+        let cache = self.heap.dependencies().inherited_get(u32::from(index))?;
         if cache.atom != atom || !cache.proved {
             return None;
         }
@@ -238,7 +223,7 @@ impl Vm {
         let layout = receiver.layout_id();
         // SAFETY: a site's index names a recorded entry (`record_inherited_field`), and a
         // hint's was found in the cache.
-        let cache = unsafe { self.core.heap.dependencies().inherited_unchecked(index) };
+        let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
         (cache.proved && (cache.function_links || !function_receiver)).then_some(())?;
         // The layout the proof last answered proves the receiver shape and prototype link
         // at once; another layout compares them and, matching, becomes that layout.
@@ -247,7 +232,7 @@ impl Vm {
             self.adopt_proved_receiver_layout(index, layout, shape, link)?;
         }
         // SAFETY: as above.
-        let cache = unsafe { self.core.heap.dependencies().inherited_unchecked(index) };
+        let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
         let depth = u16::from(cache.depth);
         let value = match cache.answer {
             InheritedFieldAnswer::Absent => Value::UNDEFINED,
@@ -263,7 +248,7 @@ impl Vm {
                 self.hold_inherited_constant(index, (cache.proved_holder, slot))?
             }
         };
-        self.core.profile.field_cache_hit(0, depth);
+        self.profile.field_cache_hit(0, depth);
         Some(value)
     }
 
@@ -277,7 +262,7 @@ impl Vm {
         shape: u32,
         link: ProtoLink,
     ) -> Option<()> {
-        let entry = self.core.heap.dependencies_mut().inherited_mut(index);
+        let entry = self.heap.dependencies_mut().inherited_mut(index);
         if entry.receiver != shape || entry.proved_prototype != link {
             return None;
         }
@@ -292,23 +277,18 @@ impl Vm {
         index: u32,
         (proved_holder, slot): (Value, u16),
     ) -> Option<Value> {
-        let holder = self.core.heap.object_record(proved_holder)?;
+        let holder = self.heap.object_record(proved_holder)?;
         // SAFETY: the proof keeps the holder and its recorded shape.
-        let value = unsafe {
-            self.core
-                .heap
-                .property_get_shaped(holder, usize::from(slot))
-        }?;
+        let value = unsafe { self.heap.property_get_shaped(holder, usize::from(slot)) }?;
         let watch = crate::heap::watch_prototype_values(holder.exact_shape());
-        let cache = self.core.heap.dependencies_mut().inherited_mut(index);
+        let cache = self.heap.dependencies_mut().inherited_mut(index);
         (cache.constant, cache.constant_watch) = (value, watch);
         Some(value)
     }
 
     /// Whether the site has an inherited entry (`inherited_field_hit`).
     pub(in crate::vm) fn field_site_inherited(&self, site: u16) -> bool {
-        self.field_state
-            .inherited_field_indices
+        self.inherited_field_indices
             .get(self.field_cache_index(site))
             != NO_INHERITED_FIELD
     }
@@ -320,13 +300,13 @@ impl Vm {
     pub fn field_site_tier(&self, site: u16) -> crate::vm::engine_types::FieldSiteTier {
         use crate::vm::engine_types::FieldSiteTier;
         let index = self.field_cache_index(site);
-        if self.field_state.accessor_field_indices.get(index) != NO_ACCESSOR_FIELD {
+        if self.accessor_field_indices.get(index) != NO_ACCESSOR_FIELD {
             FieldSiteTier::Getter
-        } else if self.field_state.megamorphic_field_indices.get(index) != NO_MEGAMORPHIC_FIELD {
+        } else if self.megamorphic_field_indices.get(index) != NO_MEGAMORPHIC_FIELD {
             FieldSiteTier::Polymorphic
-        } else if self.field_state.field_caches.get(index).holder != NO_FIELD_HOLDER {
+        } else if self.field_caches.get(index).holder != NO_FIELD_HOLDER {
             FieldSiteTier::Holder
-        } else if self.field_state.inherited_field_indices.get(index) != NO_INHERITED_FIELD {
+        } else if self.inherited_field_indices.get(index) != NO_INHERITED_FIELD {
             FieldSiteTier::Inherited
         } else {
             FieldSiteTier::Own
@@ -335,8 +315,7 @@ impl Vm {
 
     /// Whether a read at the site met an accessor it cached (`cached_field_getter`).
     pub(in crate::vm) fn field_site_getter(&self, site: u16) -> bool {
-        self.field_state
-            .accessor_field_indices
+        self.accessor_field_indices
             .get(self.field_cache_index(site))
             != NO_ACCESSOR_FIELD
     }
@@ -344,19 +323,12 @@ impl Vm {
     /// Whether the site's primary entry names a prototype holder (`primary_holder_field_hit`).
     /// Whether the site cached no entry yet: its first read has not recorded one.
     pub fn field_site_empty(&self, site: u16) -> bool {
-        let entry = self
-            .field_state
-            .field_caches
-            .get(self.field_cache_index(site));
+        let entry = self.field_caches.get(self.field_cache_index(site));
         entry.receiver == EMPTY_CACHE.receiver && entry.holder == EMPTY_CACHE.holder
     }
 
     /// Whether the site's primary entry is a prototype's (`FieldSiteTier::Holder`).
     pub(in crate::vm) fn field_site_holder(&self, site: u16) -> bool {
-        self.field_state
-            .field_caches
-            .get(self.field_cache_index(site))
-            .holder
-            != NO_FIELD_HOLDER
+        self.field_caches.get(self.field_cache_index(site)).holder != NO_FIELD_HOLDER
     }
 }

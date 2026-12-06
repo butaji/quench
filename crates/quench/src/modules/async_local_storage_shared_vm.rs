@@ -1,6 +1,6 @@
 //! AsyncLocalStorage over the shared async context: each storage owns one slot, by its ID,
 //! in every context's store frame.
-use super::async_hooks_shared_vm::{LOCAL_ID, invalid_function, number_property, set_number};
+use super::async_hooks_shared_vm::{invalid_function, number_property, set_number, LOCAL_ID};
 use super::async_hooks_state::{SharedAsyncHooksState, StoreContext};
 use super::host_members::leading;
 use crate::modules::js::node_state;

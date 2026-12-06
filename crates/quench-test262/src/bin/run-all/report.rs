@@ -9,13 +9,13 @@ use std::{
 };
 
 use quench_runtime::ExecutionMode;
-use quench_test262::ratchet::{RATCHET_ENGINE, relative_test_path as report_path};
+use quench_test262::ratchet::{relative_test_path as report_path, RATCHET_ENGINE};
 use quench_test262::reporting::{case_outcome, normalize_failure};
 use quench_test262::waivers::{Adjudication, Waivers};
-use quench_test262::{ResolvedStage, StageReport, TestMetadata, execution_mode_name, worker_jobs};
+use quench_test262::{execution_mode_name, worker_jobs, ResolvedStage, StageReport, TestMetadata};
 
-use super::RatchetResult;
 use super::cases::aot_serial_source_bytes;
+use super::RatchetResult;
 
 const DEFAULT_REPORT: &str = "target/test262-report.json";
 const DEFAULT_AOT_REPORT: &str = "target/test262-report-aot.json";
@@ -159,19 +159,17 @@ fn variant_records(root: &Path, path: &Path, outcome: &Result<(), String>) -> se
             let metadata = fs::read_to_string(path)
                 .ok()
                 .and_then(|source| TestMetadata::parse(&source).ok());
-            serde_json::json!(
-                metadata
-                    .map(|metadata| metadata
-                        .variants()
-                        .into_iter()
-                        .map(|variant| serde_json::json!({
-                            "variant": variant.name(),
-                            "outcome": "not_completed",
-                            "reason": outcome.as_ref().err(),
-                        }))
-                        .collect::<Vec<_>>())
-                    .unwrap_or_default()
-            )
+            serde_json::json!(metadata
+                .map(|metadata| metadata
+                    .variants()
+                    .into_iter()
+                    .map(|variant| serde_json::json!({
+                        "variant": variant.name(),
+                        "outcome": "not_completed",
+                        "reason": outcome.as_ref().err(),
+                    }))
+                    .collect::<Vec<_>>())
+                .unwrap_or_default())
         })
 }
 

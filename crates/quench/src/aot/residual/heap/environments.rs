@@ -1,6 +1,6 @@
 //! The environments an activation's captures read and write: the functions whose frames a capture walks out through,
 //! the value a capture holds, and the home where an activation keeps what it last read or wrote of a capture.
-use super::super::kinds::{self, Context, Val, register};
+use super::super::kinds::{self, register, Context, Val};
 use super::facts::Facts;
 use quench_runtime::bytecode::{Traits, WideInstruction};
 

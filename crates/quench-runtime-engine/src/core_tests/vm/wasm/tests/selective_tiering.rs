@@ -14,7 +14,7 @@ fn compiled_wasm_selective_tiering_promotes_a_function_by_its_loop_work() {
     let expected = Some((1..=ITERATIONS).fold(0i32, |sum, value| sum.wrapping_add(value)));
     let function = module.select_function(0).unwrap();
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.program_state.programs.keep_wasm_modules_selective();
+    vm.programs.keep_wasm_modules_selective();
     assert_eq!(vm.execute_wasm_i32(&function, &[]).unwrap(), expected);
     let program = vm
         .programs
@@ -22,7 +22,7 @@ fn compiled_wasm_selective_tiering_promotes_a_function_by_its_loop_work() {
         .expect("registered Wasm program");
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     // Selective mode: no eager artifact, as in `..._promotes_a_hot_fast_call_known`.
-    vm.program_state.programs.set_compiled(program, None);
+    vm.programs.set_compiled(program, None);
 
     assert_eq!(vm.execute_wasm_i32(&function, &[]).unwrap(), expected);
     assert_loop_work_stops_short_of_promotion(&vm, program);
@@ -79,11 +79,11 @@ fn assert_loop_work_stops_short_of_promotion(
     program: quench_runtime::vm::program_store::ProgramId,
 ) {
     assert!(
-        vm.program_state.programs.wasm_tier(program, 0).is_none(),
+        vm.programs.wasm_tier(program, 0).is_none(),
         "an entry never compiles mid-loop"
     );
     assert!(
-        matches!(vm.program_state.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Counting(n)) if n == quench_runtime::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries - 1),
+        matches!(vm.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Counting(n)) if n == quench_runtime::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries - 1),
         "the loop's work stops one short of the threshold"
     );
 }
@@ -98,9 +98,7 @@ fn compiled_wasm_selective_module_compiles_whole_after_its_interpreted_work() {
     let module = lower_escalation_module();
     let function = module.select_function(0).unwrap();
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.program_state
-        .programs
-        .compile_wasm_modules_after_work(WORK);
+    vm.programs.compile_wasm_modules_after_work(WORK);
     assert_eq!(vm.execute_wasm_i32(&function, &[1]).unwrap(), Some(1));
     let program = vm
         .programs
@@ -108,14 +106,14 @@ fn compiled_wasm_selective_module_compiles_whole_after_its_interpreted_work() {
         .expect("registered Wasm program");
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     // Selective mode: no eager artifact.
-    vm.program_state.programs.set_compiled(program, None);
+    vm.programs.set_compiled(program, None);
 
     assert_eq!(
         vm.execute_wasm_i32(&function, &[iterations]).unwrap(),
         Some(iterations)
     );
     assert!(
-        matches!(vm.program_state.programs.compiled(program), Some(None)),
+        matches!(vm.programs.compiled(program), Some(None)),
         "the module compiles between calls, never inside a loop"
     );
     assert_next_entry_compiles_the_whole_module(&mut vm, &function, program);
@@ -176,7 +174,7 @@ fn assert_next_entry_compiles_the_whole_module(
         .expect("the next entry compiled the whole module");
     assert_eq!(whole.native_entries(0), Some(1));
     assert!(
-        vm.program_state.programs.wasm_tier(program, 0).is_none(),
+        vm.programs.wasm_tier(program, 0).is_none(),
         "no selective artifact remains"
     );
 }
@@ -187,7 +185,7 @@ fn compiled_wasm_selective_tiering_promotes_a_hot_fast_call_known() {
     assert_loop_root_calls_known_callee_one(&module);
     let function = module.select_function(0).unwrap();
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.program_state.programs.keep_wasm_modules_selective();
+    vm.programs.keep_wasm_modules_selective();
     assert_eq!(vm.execute_wasm_i32(&function, &[]).unwrap(), Some(1_680));
     let program = vm
         .programs
@@ -196,15 +194,12 @@ fn compiled_wasm_selective_tiering_promotes_a_hot_fast_call_known() {
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     // Selective mode has no eager artifact. Recreate that state directly
     // so this regression test does not depend on process environment.
-    vm.program_state.programs.set_compiled(program, None);
+    vm.programs.set_compiled(program, None);
 
     assert_eq!(vm.execute_wasm_i32(&function, &[]).unwrap(), Some(1_680));
+    assert!(matches!(vm.programs.compiled(program), Some(None)));
     assert!(matches!(
-        vm.program_state.programs.compiled(program),
-        Some(None)
-    ));
-    assert!(matches!(
-        vm.program_state.programs.wasm_tier_state(program, 1),
+        vm.programs.wasm_tier_state(program, 1),
         Some(
             super::super::super::program_store::WasmTierState::Attempted
                 | super::super::super::program_store::WasmTierState::Compiled(_)

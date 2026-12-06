@@ -1,5 +1,5 @@
 //! Dynamic C++ fatal-exception boundary, separated from the replaceable default.
-use crate::modules::js::{Context, get, node_state};
+use crate::modules::js::{get, node_state, Context};
 use quench_runtime::{RootId, RootedError, Value};
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)

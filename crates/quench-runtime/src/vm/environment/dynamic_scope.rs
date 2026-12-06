@@ -44,18 +44,16 @@ impl Vm {
                 && binding.kind != crate::bytecode::LexicalBindingKind::FunctionName
         });
         let static_owner = lookup.static_owner(self).map(|(env, _)| env);
-        while let Some(crate::heap::EnvironmentRecord { parent, .. }) =
-            self.core.heap.environment(env)
-        {
+        while let Some(crate::heap::EnvironmentRecord { parent, .. }) = self.heap.environment(env) {
             if lexical_capture && named_owner == Some(env) {
                 return None;
             }
-            let dynamic_bindings = self.core.heap.environment_bindings(env)?;
+            let dynamic_bindings = self.heap.environment_bindings(env)?;
             if let Some(index) = dynamic_bindings
                 .iter()
                 .rposition(|(candidate, _)| *candidate == atom)
             {
-                return Some((self.core.heap.environment_binding_owner(env)?, index));
+                return Some((self.heap.environment_binding_owner(env)?, index));
             }
             if static_owner == Some(env) || named_owner == Some(env) {
                 return None;
@@ -74,7 +72,7 @@ impl Vm {
         let Some((env, index)) = self.outer_dynamic_binding(self.owner_view(owner), atom) else {
             return false;
         };
-        let Some(dynamic_bindings) = self.core.heap.environment_bindings_mut(env) else {
+        let Some(dynamic_bindings) = self.heap.environment_bindings_mut(env) else {
             return false;
         };
         dynamic_bindings[index].1 = value;

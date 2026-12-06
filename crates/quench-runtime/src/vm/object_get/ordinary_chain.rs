@@ -59,7 +59,7 @@ impl Vm {
         }
         let key = PropertyKey::string(atom);
         loop {
-            let Some(data) = self.core.heap.object_record(object) else {
+            let Some(data) = self.heap.object_record(object) else {
                 return Some(ChainRead::Exotic(object));
             };
             if data.has_exotic_access() {
@@ -111,12 +111,11 @@ impl Vm {
         key: PropertyKey,
         hops: u8,
     ) -> Option<&'a crate::heap::Object> {
-        match key.key32().and_then(|key32| {
-            self.shape_proofs
-                .symbol_load_proofs
-                .holder(data.layout_id(), key32)
-        }) {
-            Some(id) if id != 0 => Some(self.core.heap.object_record_by_id(id - 1)),
+        match key
+            .key32()
+            .and_then(|key32| self.symbol_load_proofs.holder(data.layout_id(), key32))
+        {
+            Some(id) if id != 0 => Some(self.heap.object_record_by_id(id - 1)),
             _ => self.proof_holder(data, hops),
         }
     }
@@ -131,19 +130,15 @@ impl Vm {
         inherits: bool,
     ) -> Option<Option<ChainRead>> {
         use super::super::symbol_load_proof::SymbolLoadAnswer;
-        let answer = match self
-            .shape_proofs
-            .symbol_load_proofs
-            .answer(data.layout_id(), key)
-        {
+        let answer = match self.symbol_load_proofs.answer(data.layout_id(), key) {
             // SAFETY: the proof recorded this slot for an own data property of this shape.
             Some(SymbolLoadAnswer::Own(slot)) => Some(ChainRead::Value(unsafe {
-                self.core.heap.property_get_unchecked(data, slot as usize)
+                self.heap.property_get_unchecked(data, slot as usize)
             })),
             Some(SymbolLoadAnswer::Inherited { hops, slot }) if inherits => {
                 let holder = self.proved_holder(data, key, hops)?;
                 // SAFETY: the chain epoch keeps the holder and the shape its slot was recorded in.
-                unsafe { self.core.heap.property_get_shaped(holder, slot as usize) }
+                unsafe { self.heap.property_get_shaped(holder, slot as usize) }
                     .map(ChainRead::Value)
             }
             Some(SymbolLoadAnswer::Absent) if inherits => Some(ChainRead::Absent),
@@ -186,15 +181,15 @@ impl Vm {
     /// exotic link.
     pub fn reflect_chain_read(&mut self, target: Value, key: Value) -> Option<ChainRead> {
         // An ordinary record first, the common target (a proxy's): no array probe.
-        if self.core.heap.object_record(target).is_some() {
+        if self.heap.object_record(target).is_some() {
             let atom = self.reflect_named_atom(key)?;
             return self
                 .ordinary_chain_read_proved(target, atom)
                 .filter(|read| !matches!(read, ChainRead::Exotic(_)));
         }
-        if let Some(array) = self.core.heap.array(target) {
+        if let Some(array) = self.heap.array(target) {
             let index =
-                super::super::object_static::array_index(self.core.heap.string(key)?.host_string());
+                super::super::object_static::array_index(self.heap.string(key)?.host_string());
             if let Some(index) = index {
                 // A present dense element is an own data property; any other index is the general read's.
                 let element = array
@@ -205,8 +200,8 @@ impl Vm {
             }
         }
         let atom = self.reflect_named_atom(key)?;
-        self.core.heap.array(target)?;
-        if atom == self.atom_state.length_atom {
+        self.heap.array(target)?;
+        if atom == self.length_atom {
             return self
                 .own_array_length(target)
                 .map(|length| ChainRead::Value(Value::length(length)));

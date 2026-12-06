@@ -4,7 +4,6 @@
 //! functions until call sites and returns agree. An instruction outside the forms below
 //! makes the program not residual, and the compile keeps its engine image.
 use super::trails::{self, LeTable};
-use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
@@ -15,6 +14,7 @@ use quench_runtime::staged::meaning_residual::{
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
+use quench_runtime::ResidualProgram;
 use std::rc::Rc;
 
 #[path = "kinds/apply.rs"]

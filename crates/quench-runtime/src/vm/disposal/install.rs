@@ -12,7 +12,6 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = disposable_stack;
         let prototype = self
-            .core
             .heap
             .alloc_object(Self::empty_object(object_prototype));
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
@@ -108,7 +107,7 @@ impl Vm {
         well_known: WellKnownSymbol,
         native: Native,
     ) -> Result<(), JsError> {
-        if let Some(symbol) = self.atom_state.well_known_symbols.get(well_known) {
+        if let Some(symbol) = self.well_known_symbols.get(well_known) {
             let method = self.native_value(native);
             self.set_index(p, prototype, symbol, method)?;
             self.set_property_attributes(
@@ -136,7 +135,6 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = async_disposable_stack;
         let prototype = self
-            .core
             .heap
             .alloc_object(Self::empty_object(object_prototype));
         self.install_async_disposable_stack_methods(p, prototype)?;

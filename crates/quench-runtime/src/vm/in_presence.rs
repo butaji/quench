@@ -37,7 +37,7 @@ impl Vm {
     /// Remembers that `key in object` for the key `atom` was `present`, where `object` is a direct object of a
     /// layout a shape names exactly and so is each prototype on its chain (a dictionary's layout is its own).
     pub(super) fn remember_presence(&mut self, object: Value, atom: Atom, present: bool) {
-        let Some(receiver) = self.core.heap.object_record(object) else {
+        let Some(receiver) = self.heap.object_record(object) else {
             return;
         };
         let (shape, link, proto) = (
@@ -55,7 +55,7 @@ impl Vm {
         let Some((holder, depth, cell)) = self.presence_chain(proto, shape) else {
             return;
         };
-        self.shape_proofs.in_presences[index] = Some(InPresence {
+        self.in_presences[index] = Some(InPresence {
             atom,
             shape,
             link,
@@ -69,7 +69,7 @@ impl Vm {
     /// Whether the memo entry at `index` already holds the answer `(atom, shape, link, present)`
     /// while its chain's cell holds.
     fn presence_memoized(&self, index: usize, answer: (Atom, u32, u32, bool)) -> bool {
-        self.shape_proofs.in_presences[index].is_some_and(|entry| {
+        self.in_presences[index].is_some_and(|entry| {
             (entry.atom, entry.shape, entry.link, entry.present) == answer && entry.cell.holds()
         })
     }
@@ -97,7 +97,7 @@ impl Vm {
         let mut current = proto;
         let mut depth = 0u8;
         while !current.is_null() {
-            let data = self.core.heap.object_record(current)?;
+            let data = self.heap.object_record(current)?;
             if self.shape_is_dictionary(data.shape()) {
                 return None;
             }

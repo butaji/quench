@@ -1,6 +1,6 @@
 //! The loop's poll of every child: each child's input and output progress is drained into the
 //! events it yields in order, the exit and close are delivered, and a finished child is retired.
-use super::hooks::{Payload, dispatch, dispatch_exit};
+use super::hooks::{dispatch, dispatch_exit, Payload};
 use super::*;
 use crate::host::node_host::ChildProcessEvent; // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): drive lifecycle transitions from events here, so the close test is a match on ChildHandlePhase, not a seven-term check per poll.
 use crate::host::node_host::{ChildHandlePhase, SharedChildProcess};

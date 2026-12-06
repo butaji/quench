@@ -1,9 +1,9 @@
 //! `internal/streams/legacy`: the `Stream` base class and its old-style `pipe`.
 
 use super::{
-    Class, Key, define_methods, emit, intrinsic, listener_count, on, put_bool, remove_listener,
+    define_methods, emit, intrinsic, listener_count, on, put_bool, remove_listener, Class, Key,
 };
-use crate::modules::js::{Context, Outcome, arg, call_method, captures, closure, get, put};
+use crate::modules::js::{arg, call_method, captures, closure, get, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// `Stream(opts)`: `EventEmitter.call(this, opts)`.

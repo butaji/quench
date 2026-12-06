@@ -5,7 +5,7 @@ use super::*;
 impl Vm {
     /// ToPropertyDescriptor's fields' keys, in the order it reads them.
     pub(super) fn descriptor_field_atoms(&self) -> [Atom; DESCRIPTOR_FIELDS] {
-        let atoms = self.atom_state.runtime_atoms;
+        let atoms = self.runtime_atoms;
         [
             atoms.enumerable,
             atoms.configurable,
@@ -43,7 +43,7 @@ impl Vm {
         }) {
             return self.descriptor_record(p, plain);
         }
-        let descriptor_root = self.core.heap.root(descriptor);
+        let descriptor_root = self.heap.root(descriptor);
         let mut field_roots = [None; DESCRIPTOR_FIELDS];
         let result = self.read_rooted_descriptor_fields(p, descriptor_root, keys, &mut field_roots);
         for root in [Some(descriptor_root)]
@@ -51,7 +51,7 @@ impl Vm {
             .chain(field_roots)
             .flatten()
         {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         result
     }
@@ -67,15 +67,14 @@ impl Vm {
         field_roots: &mut [Option<crate::heap::RootId>; DESCRIPTOR_FIELDS],
     ) -> Result<PropertyDescriptorRecord, JsError> {
         for (index, key) in keys.into_iter().enumerate() {
-            let descriptor = self.core.heap.root_value(descriptor_root).unwrap();
+            let descriptor = self.heap.root_value(descriptor_root).unwrap();
             let field = self.descriptor_field(p, descriptor, key)?;
-            if key == self.atom_state.runtime_atoms.get {
+            if key == self.runtime_atoms.get {
                 self.checked_accessor(p, field)?;
             }
-            field_roots[index] = field.map(|value| self.core.heap.root(value));
+            field_roots[index] = field.map(|value| self.heap.root(value));
         }
-        let fields =
-            field_roots.map(|root| root.map(|root| self.core.heap.root_value(root).unwrap()));
+        let fields = field_roots.map(|root| root.map(|root| self.heap.root_value(root).unwrap()));
         self.descriptor_record(p, fields)
     }
 
@@ -104,11 +103,11 @@ impl Vm {
         }
         let prototype_shape = prototype.shape();
         let layout = self.descriptor_layout_for(descriptor, shape, prototype_shape)?;
-        let data = self.core.heap.ordinary_object(descriptor)?;
+        let data = self.heap.ordinary_object(descriptor)?;
         let mut fields = [None; DESCRIPTOR_FIELDS];
         for (field, slot) in fields.iter_mut().zip(layout.slots) {
             if let Some(slot) = slot {
-                *field = Some(self.core.heap.property_get(data, slot as usize)?);
+                *field = Some(self.heap.property_get(data, slot as usize)?);
             }
         }
         Some(fields)
@@ -122,13 +121,13 @@ impl Vm {
         shape: u32,
         prototype_shape: u32,
     ) -> Option<DescriptorLayout> {
-        match self.shape_state.descriptor_layout {
+        match self.descriptor_layout {
             Some(layout) if layout.shape == shape && layout.prototype_shape == prototype_shape => {
                 Some(layout)
             }
             _ => {
                 let layout = self.descriptor_layout_of(descriptor, shape, prototype_shape)?;
-                self.shape_state.descriptor_layout = Some(layout);
+                self.descriptor_layout = Some(layout);
                 Some(layout)
             }
         }
@@ -145,7 +144,7 @@ impl Vm {
         if self.shape_is_dictionary(shape) || self.shape_is_dictionary(prototype_shape) {
             return None;
         }
-        let data = self.core.heap.ordinary_object(descriptor)?;
+        let data = self.heap.ordinary_object(descriptor)?;
         let mut slots = [None; DESCRIPTOR_FIELDS];
         for (slot, atom) in slots.iter_mut().zip(self.descriptor_field_atoms()) {
             let key = PropertyKey::string(atom);
@@ -208,21 +207,21 @@ impl Vm {
         record: PropertyDescriptorRecord,
     ) -> Result<Value, JsError> {
         let record = super::super::property_definition::RootedPropertyDescriptor::new(
-            &mut self.core.heap,
+            &mut self.heap,
             record,
         );
         let prototype = self
             .realm
             .intrinsics
             .builtin_prototypes
-            .get(&(self.core.realm.globals, Native::Object))
+            .get(&(self.realm.globals, Native::Object))
             .copied()
-            .unwrap_or(self.prototypes.object_proto);
-        let descriptor = self.core.heap.alloc_object(Self::empty_object(prototype));
-        let descriptor = self.core.heap.root(descriptor);
+            .unwrap_or(self.object_proto);
+        let descriptor = self.heap.alloc_object(Self::empty_object(prototype));
+        let descriptor = self.heap.root(descriptor);
         let outcome = self.write_descriptor_fields(&record, descriptor);
-        self.core.heap.release_root(descriptor);
-        record.release(&mut self.core.heap);
+        self.heap.release_root(descriptor);
+        record.release(&mut self.heap);
         outcome
     }
 
@@ -233,7 +232,7 @@ impl Vm {
         record: &super::super::property_definition::RootedPropertyDescriptor,
         descriptor: crate::heap::RootId,
     ) -> Result<Value, JsError> {
-        let fields = record.resolve(&self.core.heap);
+        let fields = record.resolve(&self.heap);
         for (name, field) in [
             ("value", fields.value),
             ("writable", fields.writable.map(Self::integrity_bool)),
@@ -247,11 +246,11 @@ impl Vm {
         ] {
             if let Some(field) = field {
                 let atom = self.intern_atom(name);
-                let object = self.core.heap.root_value(descriptor).unwrap();
+                let object = self.heap.root_value(descriptor).unwrap();
                 self.set_property(object, atom, field)?;
             }
         }
-        Ok(self.core.heap.root_value(descriptor).unwrap())
+        Ok(self.heap.root_value(descriptor).unwrap())
     }
 
     /// The keys and values of a complete descriptor's literal, in `from_property_descriptor`'s
@@ -264,7 +263,7 @@ impl Vm {
     ) -> ([Atom; 4], [Value; 4]) {
         let [enumerable, configurable] =
             [attributes.enumerable, attributes.configurable].map(Self::integrity_bool);
-        let atoms = self.atom_state.runtime_atoms;
+        let atoms = self.runtime_atoms;
         if attributes.accessor {
             (
                 [atoms.get, atoms.set, atoms.enumerable, atoms.configurable],
@@ -302,15 +301,15 @@ impl Vm {
         attributes: PropertyAttributes,
     ) -> Result<Value, JsError> {
         let (keys, values) = self.property_descriptor_literal(value, attributes);
-        let shape = match self.shape_state.descriptor_shapes[usize::from(attributes.accessor)] {
+        let shape = match self.descriptor_shapes[usize::from(attributes.accessor)] {
             Some(shape) => shape,
             None => {
                 let shape = self.literal_shape(&keys);
-                self.shape_state.descriptor_shapes[usize::from(attributes.accessor)] = Some(shape);
+                self.descriptor_shapes[usize::from(attributes.accessor)] = Some(shape);
                 shape
             }
         };
-        let prototype = self.realm_object_prototype(self.core.realm.globals);
+        let prototype = self.realm_object_prototype(self.realm.globals);
         Ok(self
             .heap
             .alloc_object_with_properties(prototype, shape, &values))

@@ -7,7 +7,7 @@ fn wasm_entry_views_preserve_js_roots_and_restore_program_after_traps() {
     let script = quench_runtime::Engine::specialize("0;", "shared-root.js").unwrap();
     let mut vm = Vm::new(quench_runtime::SystemHost);
     vm.execute(&script).unwrap();
-    let value = vm.core.heap.alloc_string("host-owned".into());
+    let value = vm.heap.alloc_string("host-owned".into());
     let root = vm.root(value);
     let module = trapping_i32_module();
     let trap = module.select_function(1).unwrap();
@@ -19,14 +19,13 @@ fn wasm_entry_views_preserve_js_roots_and_restore_program_after_traps() {
             vm.execute_wasm_i32(&trap, &[]).unwrap_err().wasm_trap(),
             Some(quench_runtime::WasmTrap::Unreachable)
         );
-        assert_eq!(vm.program_state.active_program, ProgramId::MAIN);
-        assert!(vm.call_stack.frames.is_empty());
-        assert_eq!(vm.program_state.programs.len(), 2);
+        assert_eq!(vm.active_program, ProgramId::MAIN);
+        assert!(vm.frames.is_empty());
+        assert_eq!(vm.programs.len(), 2);
         vm.collect_now(&script);
         assert_eq!(vm.root_value(root), Some(value));
         assert!(
-            vm.core
-                .heap
+            vm.heap
                 .string(value)
                 .is_some_and(|text| text.host_string() == "host-owned")
         );
@@ -34,9 +33,9 @@ fn wasm_entry_views_preserve_js_roots_and_restore_program_after_traps() {
     // A deliberate new JS execution retains its existing reset contract.
     vm.execute(&script).unwrap();
     assert!(vm.root_value(root).is_none());
-    assert_eq!(vm.program_state.programs.len(), 1);
+    assert_eq!(vm.programs.len(), 1);
     assert_eq!(vm.execute_wasm_i32(&module, &[]).unwrap(), Some(42));
-    assert_eq!(vm.program_state.programs.len(), 2);
+    assert_eq!(vm.programs.len(), 2);
 }
 
 /// The i32 module the shared-root test runs, with its functions looked up by index.
@@ -90,8 +89,8 @@ fn wasm_program_constants_remain_owned_across_registration_and_collection() {
             );
             vm.collect_now(function.residual());
         }
-        assert_eq!(vm.program_state.programs.len(), 2);
-        assert_eq!(vm.program_state.active_program, ProgramId::MAIN);
+        assert_eq!(vm.programs.len(), 2);
+        assert_eq!(vm.active_program, ProgramId::MAIN);
     }
 }
 
@@ -169,7 +168,7 @@ fn assert_foreign_and_released_bindings_reject(
     assert!(foreign.invoke_wasm(first, 0, &[]).is_err());
     assert!(vm.invoke_wasm(first, 2, &[]).is_err());
     assert!(vm.wasm_global(first, 1).is_err());
-    assert_eq!(vm.program_state.programs.len(), 1);
+    assert_eq!(vm.programs.len(), 1);
     assert!(vm.release_root(first.environment));
     assert!(vm.invoke_wasm(first, 0, &[]).is_err());
     vm.collect_now(function.residual());
@@ -209,7 +208,7 @@ fn wasm_module_without_functions_has_bindings_but_no_executable_entry() {
         vm.wasm_global(&instance, 0).unwrap(),
         quench_runtime::WasmValue::I64(i64::MAX)
     );
-    assert_eq!(vm.program_state.programs.len(), 1);
+    assert_eq!(vm.programs.len(), 1);
     let mut invalid_script = module.residual().clone();
     invalid_script.kind = quench_runtime::bytecode::ProgramKind::Script;
     assert!(invalid_script.validate().is_err());
@@ -232,16 +231,9 @@ fn assert_rebinding_rejected(vm: &mut Vm, id: ProgramId, function: &quench_runti
         )
         .unwrap(),
     );
-    assert!(
-        !vm.program_state
-            .programs
-            .attach_wasm_signatures(id, &conflicting)
-    );
+    assert!(!vm.programs.attach_wasm_signatures(id, &conflicting));
     assert!(std::ptr::eq(
-        vm.program_state
-            .programs
-            .wasm_function_signature(id, 0)
-            .unwrap(),
+        vm.programs.wasm_function_signature(id, 0).unwrap(),
         function.signature()
     ));
 }
@@ -262,29 +254,20 @@ fn wasm_program_signatures_share_module_authority_and_reject_rebinding() {
     let script = quench_runtime::Engine::specialize("void 0", "signature-host.js").unwrap();
     vm.execute(&script).unwrap();
     assert!(
-        vm.program_state
-            .programs
+        vm.programs
             .wasm_function_signature(ProgramId::MAIN, 0)
             .is_none()
     );
     let id = vm.register_wasm_program(&function.module).unwrap();
     assert!(std::ptr::eq(
-        vm.program_state
-            .programs
-            .wasm_function_signature(id, 0)
-            .unwrap(),
+        vm.programs.wasm_function_signature(id, 0).unwrap(),
         function.signature()
     ));
-    assert!(
-        vm.program_state
-            .programs
-            .wasm_function_signature(id, 1)
-            .is_none()
-    );
+    assert!(vm.programs.wasm_function_signature(id, 1).is_none());
     assert_eq!(vm.register_wasm_program(&function.module).unwrap(), id);
     assert_rebinding_rejected(&mut vm, id, &function);
     vm.collect_now(function.residual());
     assert_eq!(vm.execute_wasm_i32(&function, &[7]).unwrap(), Some(7));
-    assert_eq!(vm.program_state.active_program, ProgramId::MAIN);
-    assert_eq!(vm.program_state.programs.len(), 2);
+    assert_eq!(vm.active_program, ProgramId::MAIN);
+    assert_eq!(vm.programs.len(), 2);
 }

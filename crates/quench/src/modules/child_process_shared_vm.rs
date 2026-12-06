@@ -5,7 +5,7 @@ pub(super) const CHILD_RESULT_OWNER: &str = "set child_process result ";
 use crate::host::NodeHost;
 use crate::{
     modules::js::{is_nullish, node_state, set_checked, set_checked_string},
-    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
+    modules::node_errors_shared_vm::{throw_plain_coded, Plain},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
 #[cfg(not(unix))]

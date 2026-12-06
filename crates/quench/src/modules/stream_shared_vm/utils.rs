@@ -3,9 +3,9 @@
 
 use super::errors;
 use super::state::{self, bits, change, writable as w};
-use super::{Slot, define_accessor, eos, intrinsic, put_bool, put_number, truthy_member};
+use super::{define_accessor, eos, intrinsic, put_bool, put_number, truthy_member, Slot};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, is_undefined, put,
+    arg, call_method, captures, closure, get, is_nullish, is_undefined, put, Context, Outcome,
 };
 use quench_runtime::{RootId, RootedError};
 

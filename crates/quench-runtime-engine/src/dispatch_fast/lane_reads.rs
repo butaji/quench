@@ -123,7 +123,7 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     let vm = unsafe { vm(cx) };
     let env = unsafe { (*cx).registers }.env();
     if env.is_deleted() {
-        let frame = &vm.call_stack.frames[unsafe { (*cx).frame() }];
+        let frame = &vm.frames[unsafe { (*cx).frame() }];
         return vm.remembered_capture(frame.env, frame.captured, depth, slot);
     }
     let memo = unsafe { (*cx).walks.outer };

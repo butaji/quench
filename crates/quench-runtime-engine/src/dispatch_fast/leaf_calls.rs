@@ -51,10 +51,10 @@ script_handler! {
         // proved in a row (`plain_call_activation`), runs the leaf's records as this call does.
         {
             let (index, resolved) = (link_index(i.call_link.get()), std::ptr::from_ref(target));
-            let entry = &mut vm.lanes.lane_stack.resolved.script_targets.entries[index];
+            let entry = &mut vm.lane_stack.resolved.script_targets.entries[index];
             debug_assert!(std::ptr::eq(entry, resolved), "the link names the entry it resolved");
             entry.admission.0 &= !Admission::UNPROVEN;
-            debug_assert!(entry.admission == vm.lanes.lane_stack.admission, "an admitted entry's word is the lane's");
+            debug_assert!(entry.admission == vm.lane_stack.admission, "an admitted entry's word is the lane's");
         }
         // A proved leaf site is one its function's inlined view may splice in (N7a).
         super::inlined_views::note_leaf_site(cx, ip);
@@ -67,11 +67,11 @@ script_handler! {
         // The cached target is of the running program (`Vm::script_call_holds`).
         debug_assert!(!crosses_in_lane::<true>(cx, target));
         // An admitted target runs under no `with` scope (`LaneStack::refuse_cached_calls`).
-        debug_assert!(!vm.call_stack.with_scope_entered);
+        debug_assert!(!vm.with_scope_entered);
         if !admits_window_in_lane(vm, target, ARGC) {
             sibling!(script_call_full_miss, r, ip, Carried::script(cx))
         }
-        vm.program_state.programs.record_js_jit_lane_entry(target.program(), target.function);
+        vm.programs.record_js_jit_lane_entry(target.program(), target.function);
         // SAFETY: the target is the running program's admitted leaf of form `LEAF`, whose
         // parameters take `ARGC` values and whose window the stack holds.
         let (registers, base) = unsafe { lane_run_leaf::<LEAF, ARGC>(cx, r, ip, i, target, this) };
@@ -99,7 +99,7 @@ pub(crate) unsafe fn lane_run_leaf<const LEAF: u8, const ARGC: u16>(
     // SAFETY: the function's contract; the window is `push_passed_in_lane`'s, which the
     // stack's length covers only once the leaf is materialized: no collection runs before.
     unsafe {
-        let window = Registers(vm(cx).lanes.lane_stack.values.top());
+        let window = Registers(vm(cx).lane_stack.values.top());
         let passed =
             r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())));
         lane_enter_leaf(

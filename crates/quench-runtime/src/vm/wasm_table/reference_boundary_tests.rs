@@ -39,10 +39,7 @@ fn external_heap_reference_is_owned_by_table_and_function_boundary_checks_refere
     .unwrap();
     let mut vm = Vm::new(crate::SystemHost);
     let instance = vm.instantiate_wasm_module(&module).unwrap();
-    let host_value = vm
-        .core
-        .heap
-        .alloc_string("host-owned external identity".into());
+    let host_value = vm.heap.alloc_string("host-owned external identity".into());
     let reference = WasmValue::ExternRef(host_value);
     assert_eq!(
         vm.invoke_wasm(&instance, 0, &[reference]).unwrap(),
@@ -54,9 +51,9 @@ fn external_heap_reference_is_owned_by_table_and_function_boundary_checks_refere
             .is_err()
     );
     vm.collect_now(module.residual());
-    assert!(vm.core.heap.is_string(host_value));
+    assert!(vm.heap.is_string(host_value));
     let env = vm.root_value(instance.environment).unwrap();
-    let table = vm.core.heap.environment_slot(env, 0).unwrap();
+    let table = vm.heap.environment_slot(env, 0).unwrap();
     assert_eq!(vm.wasm_table_get(table, 0).unwrap(), host_value);
     // An imported initializer must transfer its reference into owned table
     // and segment cells, even after the import and instance roots disappear.
@@ -123,11 +120,11 @@ fn external_heap_reference_is_owned_by_table_and_function_boundary_checks_refere
     assert!(vm.release_root(imported_instance.environment));
     assert!(vm.release_root(instance.environment));
     vm.collect_now(module.residual());
-    assert!(!vm.core.heap.is_live(table));
-    assert!(!vm.core.heap.is_live(binding));
-    assert!(vm.core.heap.is_live(host_value));
+    assert!(!vm.heap.is_live(table));
+    assert!(!vm.heap.is_live(binding));
+    assert!(vm.heap.is_live(host_value));
     assert!(vm.release_root(table_root));
     vm.collect_now(module.residual());
-    assert!(!vm.core.heap.is_live(imported_table));
-    assert!(!vm.core.heap.is_live(host_value));
+    assert!(!vm.heap.is_live(imported_table));
+    assert!(!vm.heap.is_live(host_value));
 }

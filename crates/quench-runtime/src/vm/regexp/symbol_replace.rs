@@ -163,7 +163,7 @@ impl Vm {
             output.append_slice(input, next_source..input.units().len());
         }
         let output = self.string_build_result(p, output.finish())?;
-        Ok(self.core.heap.alloc_string(output))
+        Ok(self.heap.alloc_string(output))
     }
 
     /// The exec results of a protocol replace, collected in order. Results are the
@@ -185,7 +185,7 @@ impl Vm {
                 break;
             }
             results.push(result);
-            self.call_stack.active_call_roots.push(result);
+            self.active_call_roots.push(result);
             if !global {
                 break;
             }
@@ -238,7 +238,7 @@ impl Vm {
         result: Value,
         input_length: usize,
     ) -> Result<ProtocolMatch, JsError> {
-        let atom = self.atom_state.length_atom;
+        let atom = self.length_atom;
         let length = self.get_property(p, result, atom)?;
         let length = self.regexp_to_length_value(p, length)?;
         let matched = self.protocol_matched_text(p, result)?;
@@ -285,10 +285,10 @@ impl Vm {
                 capture
             } else {
                 let string = self.coerce_js_string(p, capture)?;
-                self.core.heap.alloc_string(string)
+                self.heap.alloc_string(string)
             };
             captures.push(capture);
-            self.call_stack.active_call_roots.push(capture);
+            self.active_call_roots.push(capture);
         }
         Ok(captures)
     }
@@ -335,7 +335,7 @@ impl Vm {
         found: &ProtocolMatch,
     ) -> Result<JsString, JsError> {
         let groups = found.groups;
-        let matched = self.core.heap.alloc_string(found.matched.clone());
+        let matched = self.heap.alloc_string(found.matched.clone());
         let mut args = Vec::new();
         args.push(matched);
         args.extend(found.captures.iter().copied());

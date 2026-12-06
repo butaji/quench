@@ -151,7 +151,7 @@ impl Vm {
                 .realm
                 .intrinsics
                 .intl_datetime_format_constructors
-                .get(&vm.core.realm.globals)
+                .get(&vm.realm.globals)
                 .copied()
                 .ok_or_else(|| JsError("Intl.DateTimeFormat intrinsic is not installed".into()))?;
             let formatter = vm.intl_date_time_format_construct(p, args, constructor)?;

@@ -4,9 +4,9 @@ use super::code_units::{char_length_at, char_length_left};
 use super::cursor::{clear_screen_down, command, cursor_to};
 use super::line_edit::{line_and_cursor, saw_return_at};
 use super::slot::Slot;
-use super::{NO_HISTORY_ENTRY, abort_error, call_slot, now, units_of};
+use super::{abort_error, call_slot, now, units_of, NO_HISTORY_ENTRY};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, get, get_slot, is_null, is_nullish, is_string, put_slot,
+    arg, call_method, get, get_slot, is_null, is_nullish, is_string, put_slot, Context, Outcome,
 };
 use crate::modules::readline_rules;
 use crate::modules::stream_shared_vm::{emit, listener_count, number, put_number, truthy_member};

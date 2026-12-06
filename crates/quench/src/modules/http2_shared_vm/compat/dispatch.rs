@@ -1,7 +1,7 @@
 //! The compatibility members of the current native call, each routed to the group of its domain
 //! that answers it.
 
-use super::{Member, listeners, request, response, response_head, response_headers, socket};
+use super::{listeners, request, response, response_head, response_headers, socket, Member};
 use crate::modules::host_members::current;
 use crate::modules::js::{Context, Outcome};
 use quench_runtime::RootId;

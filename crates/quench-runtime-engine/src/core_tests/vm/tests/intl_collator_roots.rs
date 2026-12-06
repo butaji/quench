@@ -65,19 +65,19 @@ fn check_collator_construction(
         .realm
         .intrinsics
         .intl_collator_constructors
-        .get(&vm.core.realm.globals)
+        .get(&vm.realm.globals)
         .unwrap();
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let locales = if matches!(phase, "length" | "index" | "locale") {
         Value::number(42.0)
     } else {
-        vm.core.heap.alloc_string("en".into())
+        vm.heap.alloc_string("en".into())
     };
     let result = vm.intl_collator_construct(program, &[locales, Value::number(7.0)], constructor);
     assert_eq!(result.is_ok(), !abrupt, "{phase}/{abrupt}");
-    assert_eq!(vm.core.heap.root_count_for_test(), roots);
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
     match result {
         Ok(collator) => assert_constructed_collator(&mut vm, program, collator, phase),
         Err(error) => {
@@ -98,10 +98,10 @@ fn assert_constructed_collator(
     collator: Value,
     phase: &str,
 ) {
-    let owner = vm.core.heap.root(collator);
+    let owner = vm.heap.root(collator);
     vm.collect_now(program);
-    let left = vm.core.heap.alloc_string("a".into());
-    let right = vm.core.heap.alloc_string("b".into());
+    let left = vm.heap.alloc_string("a".into());
+    let right = vm.heap.alloc_string("b".into());
     let result = vm
         .intl_collator_native(
             program,
@@ -112,7 +112,7 @@ fn assert_constructed_collator(
         .unwrap();
     assert_eq!(result.as_number(), Some(-1.0), "{phase}");
     let atom = vm.intern_atom("traceLog");
-    let logger = vm.own_property(vm.core.realm.globals, atom).unwrap();
+    let logger = vm.own_property(vm.realm.globals, atom).unwrap();
     let trace = vm
         .call_value(program, logger, Value::UNDEFINED, &[])
         .unwrap();
@@ -128,7 +128,7 @@ fn assert_constructed_collator(
         ),
         "{phase}"
     );
-    vm.core.heap.release_root(owner);
+    vm.heap.release_root(owner);
 }
 
 /// The script that traces one coerced Intl option view: its matcher, its selected value, and an abrupt phase.
@@ -180,20 +180,16 @@ fn check_coerced_view(
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let constructor = intl_constructor(&mut vm, program, kind);
-    let locale = vm.core.heap.alloc_string("en".into());
-    let weak = vm.core.heap.weak_handle(locale).unwrap();
-    let locale_owner = vm.core.heap.root(locale);
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let locale = vm.heap.alloc_string("en".into());
+    let weak = vm.heap.weak_handle(locale).unwrap();
+    let locale_owner = vm.heap.root(locale);
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let result = construct_coerced_view(&mut vm, program, kind, constructor, locale);
     assert_eq!(result.is_ok(), !abrupt, "{kind}/{phase}/{abrupt}");
-    assert_eq!(vm.core.heap.root_count_for_test(), roots);
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
-    assert_eq!(
-        vm.core.heap.weak_value(weak),
-        Some(locale),
-        "{kind}/{phase}"
-    );
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
+    assert_eq!(vm.heap.weak_value(weak), Some(locale), "{kind}/{phase}");
     match result {
         Ok(instance) => {
             assert_constructed_view(&mut vm, program, instance, kind, phase, expected);
@@ -206,9 +202,9 @@ fn check_coerced_view(
             assert_eq!(vm.to_string(program, value).unwrap(), phase);
         }
     }
-    vm.core.heap.release_root(locale_owner);
+    vm.heap.release_root(locale_owner);
     vm.collect_now(program);
-    assert!(vm.core.heap.weak_value(weak).is_none());
+    assert!(vm.heap.weak_value(weak).is_none());
 }
 
 /// The `Intl` constructor `kind` of `program`'s realm, materializing the lazy `Intl` namespace.
@@ -216,11 +212,11 @@ fn intl_constructor(vm: &mut Vm, program: &quench_runtime::ResidualProgram, kind
     let intl = vm.intern_atom("Intl");
     vm.materialize_lazy_data_property(
         program,
-        vm.core.realm.globals,
+        vm.realm.globals,
         super::super::property_key::PropertyKey::string(intl),
     )
     .unwrap();
-    let intl = vm.own_property(vm.core.realm.globals, intl).unwrap();
+    let intl = vm.own_property(vm.realm.globals, intl).unwrap();
     let name = vm.intern_atom(kind);
     vm.own_property(intl, name).unwrap()
 }
@@ -251,10 +247,10 @@ fn assert_constructed_view(
     phase: &str,
     expected: &str,
 ) {
-    let owner = vm.core.heap.root(instance);
+    let owner = vm.heap.root(instance);
     vm.collect_now(program);
     let atom = vm.intern_atom("inspect");
-    let inspect = vm.own_property(vm.core.realm.globals, atom).unwrap();
+    let inspect = vm.own_property(vm.realm.globals, atom).unwrap();
     let output = vm
         .call_value(program, inspect, Value::UNDEFINED, &[instance])
         .unwrap();
@@ -264,7 +260,7 @@ fn assert_constructed_view(
         "{kind}/{phase}"
     );
     assert_coerced_trace_log(vm, program, kind, phase);
-    vm.core.heap.release_root(owner);
+    vm.heap.release_root(owner);
 }
 
 fn assert_coerced_trace_log(
@@ -274,7 +270,7 @@ fn assert_coerced_trace_log(
     phase: &str,
 ) {
     let atom = vm.intern_atom("traceLog");
-    let logger = vm.own_property(vm.core.realm.globals, atom).unwrap();
+    let logger = vm.own_property(vm.realm.globals, atom).unwrap();
     let trace = vm
         .call_value(program, logger, Value::UNDEFINED, &[])
         .unwrap();

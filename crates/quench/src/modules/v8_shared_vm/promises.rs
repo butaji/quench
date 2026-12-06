@@ -1,7 +1,7 @@
 //! `node:v8` promise hooks: the per-kind hook registry and its stop functions.
 
 use super::object_with_methods;
-use crate::modules::js::{Context, arg, get, is_undefined, put};
+use crate::modules::js::{arg, get, is_undefined, put, Context};
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{RootId, RootedError};
 

@@ -69,7 +69,7 @@ impl Vm {
         }
         let realm = self
             .heap
-            .weak_handle(self.core.realm.globals)
+            .weak_handle(self.realm.globals)
             .expect("live realm global");
         let id = match self
             .programs
@@ -81,8 +81,7 @@ impl Vm {
                 else {
                     return Err(self.type_error(&context, "dynamic program store is full".into()));
                 };
-                self.program_state
-                    .programs
+                self.programs
                     .bind_script_instance(script.state.source, realm, id);
                 id
             }
@@ -133,9 +132,9 @@ impl Vm {
         name: &str,
     ) -> Result<Value, JsError> {
         let program = self.embedding_program()?;
-        let direct_eval = std::mem::replace(&mut self.program_state.direct_eval, false);
+        let direct_eval = std::mem::replace(&mut self.direct_eval, false);
         let result = self.eval_script_source(&program, source, name);
-        self.program_state.direct_eval = direct_eval;
+        self.direct_eval = direct_eval;
         result
     }
 }

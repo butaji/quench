@@ -37,7 +37,7 @@ pub(crate) use errors::*;
 pub(crate) use promises::*;
 pub(crate) use validation::*;
 
-use crate::modules::js::{Context, Done, Outcome, arg, get, is_nullish, is_undefined, put};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Done, Outcome};
 use crate::{
     modules::host_members::{self, Members},
     modules::js::node_state,

@@ -4,7 +4,7 @@
 use super::delivery::{ip_family, number};
 use super::intrinsics::intrinsics;
 use super::tables::{CHANNEL_OPTIONS, IANA_DNS_PORT, IPV6};
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_undefined, put};
+use crate::modules::js::{arg, call_method, get, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// The resolver channel options `new Resolver(options)` accepts.

@@ -2,7 +2,7 @@
 
 use super::delivery::number;
 use super::tables::{UV_EAI_NODATA, UV_EAI_NONAME};
-use crate::modules::js::{Context, Outcome, put};
+use crate::modules::js::{put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// Node's `DNSException(code, syscall, hostname)`.

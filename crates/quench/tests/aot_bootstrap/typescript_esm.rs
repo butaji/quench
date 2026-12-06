@@ -92,13 +92,11 @@ fn typescript_esm_graph_erases_type_edges_without_assuming_value_types() {
         let graph = manifest.add_module_graph(&entry).unwrap();
         assert!(graph.requirements.is_empty(), "{:?}", graph.requirements);
         assert_eq!(graph.files.len(), 3);
-        assert!(
-            manifest
-                .assets()
-                .modules
-                .values()
-                .all(|(_, typescript)| *typescript)
-        );
+        assert!(manifest
+            .assets()
+            .modules
+            .values()
+            .all(|(_, typescript)| *typescript));
         manifest.compile().unwrap();
         let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
             .arg(&entry)

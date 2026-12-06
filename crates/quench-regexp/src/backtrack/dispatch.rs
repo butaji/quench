@@ -2,8 +2,8 @@
 //! subject's unit (`Inst::Dispatch`), where trying each branch's guard in turn costs a test
 //! of its start units per branch at every start position.
 use super::{
-    ASCII_UNITS, Beyond, Compiler, Expr, Flags, Inst, Program, Starts, Unsupported, nullable,
-    starts,
+    nullable, starts, Beyond, Compiler, Expr, Flags, Inst, Program, Starts, Unsupported,
+    ASCII_UNITS,
 };
 
 /// The next unit after one: an interval ends where the next range's units begin.

@@ -8,16 +8,12 @@ impl Vm {
     /// its shape or side table) above a chain of ordinary objects (`Vm::plain_property_lookup`).
     /// `false` when they cannot, as for a Proxy, whose `get` trap observes the lookup.
     pub(in crate::vm) fn iterator_lacks_property(&self, iterator: Value, key: PropertyKey) -> bool {
-        let Some(record) = self.core.heap.iterator(iterator) else {
+        let Some(record) = self.heap.iterator(iterator) else {
             return self.plain_property_lookup(iterator, key) == Some(None);
         };
         let data = &record.object;
         if self.property_shape_slot(data.shape(), key).is_some()
-            || (data.has_side_descriptors()
-                && self
-                    .object_tables
-                    .descriptors
-                    .contains_key(&(iterator, key)))
+            || (data.has_side_descriptors() && self.descriptors.contains_key(&(iterator, key)))
         {
             return false;
         }
@@ -46,7 +42,7 @@ impl Vm {
             source,
             kind: IteratorKind::Protocol | IteratorKind::AsyncFromSync,
             ..
-        }) = self.core.heap.iterator(current)
+        }) = self.heap.iterator(current)
         {
             current = *source;
         }
@@ -58,7 +54,7 @@ impl Vm {
     /// `iterator_close`); `None` for any other, which may call guest code or throw.
     pub fn iterator_close_in_place(&self, iterator: Value) -> Option<Value> {
         let current = self.iterator_close_target(iterator);
-        let key = PropertyKey::string(self.atom_state.runtime_atoms.iterator_return);
+        let key = PropertyKey::string(self.runtime_atoms.iterator_return);
         self.iterator_lacks_property(current, key)
             .then_some(Value::UNDEFINED)
     }
@@ -75,7 +71,7 @@ impl Vm {
             if target != iterator {
                 return vm.iterator_close(p, target);
             }
-            let atom = vm.atom_state.runtime_atoms.iterator_return;
+            let atom = vm.runtime_atoms.iterator_return;
             // GetMethod of an absent `return` yields undefined and the close ends (ECMA-262
             // 7.4.11 steps 3-5); the shapes of a built-in iterator's chain decide that without
             // the general lookup.
@@ -102,7 +98,7 @@ impl Vm {
         p: &ResidualProgram,
         wrapper: Value,
     ) -> Result<Value, JsError> {
-        let source = match self.core.heap.iterator(wrapper) {
+        let source = match self.heap.iterator(wrapper) {
             Some(IteratorRecord {
                 source,
                 kind: IteratorKind::Protocol,
@@ -137,11 +133,7 @@ impl Vm {
             return self.array_iterator_native(p, Native::ArrayValues, source);
         }
         self.with_call_roots([source], |vm| {
-            if let Some(symbol) = vm
-                .atom_state
-                .well_known_symbols
-                .get(WellKnownSymbol::Iterator)
-            {
+            if let Some(symbol) = vm.well_known_symbols.get(WellKnownSymbol::Iterator) {
                 return vm.iterator_from_symbol_method(p, source, symbol);
             }
             vm.iterator_for_builtin(p, source)
@@ -176,21 +168,21 @@ impl Vm {
         p: &ResidualProgram,
         source: Value,
     ) -> Result<Value, JsError> {
-        let kind = if self.core.heap.array(source).is_some()
-            || matches!(self.core.heap.get(source), Some(Cell::TypedArray { .. }))
+        let kind = if self.heap.array(source).is_some()
+            || matches!(self.heap.get(source), Some(Cell::TypedArray { .. }))
         {
             IteratorKind::Array
-        } else if self.core.heap.is_string(source) {
+        } else if self.heap.is_string(source) {
             IteratorKind::String
-        } else if self.core.heap.is_map(source) {
+        } else if self.heap.is_map(source) {
             IteratorKind::MapEntries
-        } else if self.core.heap.is_set(source) {
+        } else if self.heap.is_set(source) {
             IteratorKind::SetValues
         } else {
             return Err(self.type_error(p, "value is not iterable".into()));
         };
-        Ok(self.core.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.iteration_prototypes.iterator_proto),
+        Ok(self.heap.alloc_iterator(IteratorRecord {
+            object: Self::empty_object(self.iterator_proto),
             source,
             kind,
             index: 0,
@@ -208,11 +200,11 @@ impl Vm {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let iterator =
             self.iterator_flattenable_source(p, value, IteratorPrimitiveHandling::IterateStrings)?;
-        let next_atom = self.atom_state.runtime_atoms.next;
+        let next_atom = self.runtime_atoms.next;
         let next_method = self.get_property(p, iterator, next_atom)?;
         self.with_call_roots([iterator, next_method], |vm| {
             let constructor_atom = vm.intern_atom("Iterator");
-            let constructor = vm.get_property(p, vm.core.realm.globals, constructor_atom)?;
+            let constructor = vm.get_property(p, vm.realm.globals, constructor_atom)?;
             let prototype_atom = vm.prototype_atom();
             let iterator_prototype = vm.get_property(p, constructor, prototype_atom)?;
             let mut current = vm.object_get_prototype_of(p, iterator)?;
@@ -234,7 +226,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         if !self.is_object_like(value)
             && !(matches!(primitives, IteratorPrimitiveHandling::IterateStrings)
-                && self.core.heap.is_string(value))
+                && self.heap.is_string(value))
         {
             return Err(self.type_error(
                 p,
@@ -242,11 +234,7 @@ impl Vm {
             ));
         }
         self.with_call_roots([value], |vm| {
-            let Some(symbol) = vm
-                .atom_state
-                .well_known_symbols
-                .get(WellKnownSymbol::Iterator)
-            else {
+            let Some(symbol) = vm.well_known_symbols.get(WellKnownSymbol::Iterator) else {
                 return vm.get_iterator(p, value);
             };
             let method = vm.get_index(p, value, symbol)?;
@@ -274,13 +262,13 @@ impl Vm {
             .realm
             .intrinsics
             .iterator_prototypes
-            .get(&self.core.realm.globals)
+            .get(&self.realm.globals)
             .copied();
         let prototype = prototypes
             .map(|prototypes| prototypes.wrapper)
-            .unwrap_or(self.iteration_prototypes.wrap_for_valid_iterator_proto);
+            .unwrap_or(self.wrap_for_valid_iterator_proto);
         Ok(self.with_call_roots([source, next_method], |vm| {
-            vm.core.heap.alloc_iterator(IteratorRecord {
+            vm.heap.alloc_iterator(IteratorRecord {
                 object: Self::empty_object(prototype),
                 source,
                 kind: IteratorKind::Protocol,
@@ -299,7 +287,7 @@ impl Vm {
         p: &ResidualProgram,
     ) -> Result<Value, JsError> {
         let iterator_atom = self.intern_atom("Iterator");
-        self.get_property(p, self.core.realm.globals, iterator_atom)
+        self.get_property(p, self.realm.globals, iterator_atom)
     }
 
     pub(in crate::vm) fn iterator_prototype_setter(
@@ -312,16 +300,15 @@ impl Vm {
         if !self.is_object_like(receiver) {
             return Err(self.type_error(p, "Iterator prototype setter requires an object".into()));
         }
-        if receiver == self.iteration_prototypes.iterator_proto {
+        if receiver == self.iterator_proto {
             return Err(self.type_error(p, "Cannot assign to Iterator.prototype intrinsic".into()));
         }
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         self.with_call_roots([receiver, value], |vm| {
             let key = if name == "constructor" {
-                vm.core.heap.alloc_string(JsString::from_str(name))
+                vm.heap.alloc_string(JsString::from_str(name))
             } else {
-                vm.atom_state
-                    .well_known_symbols
+                vm.well_known_symbols
                     .get(WellKnownSymbol::ToStringTag)
                     .unwrap()
             };

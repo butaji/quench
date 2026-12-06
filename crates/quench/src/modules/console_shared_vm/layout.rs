@@ -159,7 +159,11 @@ fn grouped_column_widths(widths: &[usize], columns: usize) -> Vec<usize> {
 /// `text` padded to `width`: on the left when `numeric`, else on the right.
 fn pad_entry(text: String, width: usize, numeric: bool) -> String {
     let fill = " ".repeat(width.saturating_sub(text.len()));
-    if numeric { fill + &text } else { text + &fill }
+    if numeric {
+        fill + &text
+    } else {
+        text + &fill
+    }
 }
 
 /// The rows of `entries` in the columns `column_widths` gives, each entry padded to its column.

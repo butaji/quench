@@ -4,18 +4,18 @@
 
 use super::stream_shared_vm::{inherit, put_bool};
 use crate::modules::js::node_state;
-use crate::modules::js::{Context, Outcome, arg, call_method, captures, get, is_undefined, put};
+use crate::modules::js::{arg, call_method, captures, get, is_undefined, put, Context, Outcome};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 
 const MODULE_CACHE: &str = "\0builtin:tty";
 
-use super::color_depth::{Environment, color_depth};
+use super::color_depth::{color_depth, Environment};
 
 #[path = "tty_shared_vm/terminal_io.rs"]
 mod terminal_io;
 pub(crate) use terminal_io::{
-    READ_CHUNK_BYTES, cursor_helper, get_window_size, read, read_retry, refresh_size, set_raw_mode,
-    write,
+    cursor_helper, get_window_size, read, read_retry, refresh_size, set_raw_mode, write,
+    READ_CHUNK_BYTES,
 };
 
 /// The colors `hasColors()` asks about by default.

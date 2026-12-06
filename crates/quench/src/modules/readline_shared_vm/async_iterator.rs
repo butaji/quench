@@ -1,10 +1,10 @@
 //! The async iterator over an interface's lines (`rl[Symbol.asyncIterator]()`).
 
 use super::slot::Slot;
-use super::{ITERATOR_HIGH_WATER_MARK, invalid_type};
+use super::{invalid_type, ITERATOR_HIGH_WATER_MARK};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, get_slot, is_undefined, put,
-    put_slot,
+    arg, call_method, captures, closure, get, get_slot, is_undefined, put, put_slot, Context,
+    Outcome,
 };
 use crate::modules::stream_shared_vm::{number, on, remove_listener, truthy_member};
 use quench_runtime::{RootId, RootedError};

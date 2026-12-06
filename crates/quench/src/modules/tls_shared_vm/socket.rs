@@ -1,6 +1,6 @@
 //! TLS session operations share the existing physical net socket owner.
 use crate::modules::js::{call_method, get, node_state, set};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, throw_plain_coded, Plain};
 use foreign_types::ForeignTypeRef;
 use openssl::ssl::{Ssl, SslContextRef, SslSession, SslVerifyMode};
 use quench_runtime::{NativeContext, RootId, RootedError};

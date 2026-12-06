@@ -56,14 +56,7 @@ fn send_arguments(
 /// an address or a port makes the slice form.
 fn unconnected_arguments(
     c: &mut Context<'_>,
-    [
-        mut buffer,
-        offset,
-        length,
-        mut port,
-        mut address,
-        mut callback,
-    ]: [RootId; 6],
+    [mut buffer, offset, length, mut port, mut address, mut callback]: [RootId; 6],
 ) -> Result<(RootId, RootId, RootId, RootId), RootedError> {
     if c.truthy_rooted(address)? || (c.truthy_rooted(port)? && !c.is_callable_rooted(port)?) {
         buffer = slice_buffer(c, buffer, offset, length)?;

@@ -1,11 +1,11 @@
 //! The report document: the report object and its members, the JavaScript stack and heap
 //! of the error it describes, and the environment and resource members.
-use super::header::{Trigger, header};
+use super::header::{header, Trigger};
 use super::resources::{
     cpu_usage, environment, resource_usage, rusage, shared_objects, user_limits,
 };
 use super::*;
-use crate::modules::js::{Context, define};
+use crate::modules::js::{define, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// Report heap members and the `getHeapStatistics()` members they report.

@@ -55,7 +55,8 @@ unsafe fn running_site<'a>(
     cx: *mut quench_runtime::vm::engine_types::LaneContext,
 ) -> Option<(&'a Vm, &'a LaneView, u32, u64)> {
     // SAFETY: the contract above; the VM and the views outlive the run.
-    let (vm, Some((_, function, pc, _))) = (unsafe { &*(*cx).vm }, unsafe { (*cx).callee.body_site })
+    let (vm, Some((_, function, pc, _))) =
+        (unsafe { &*(*cx).vm }, unsafe { (*cx).callee.body_site })
     else {
         return None;
     };

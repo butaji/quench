@@ -26,7 +26,7 @@ impl Vm {
         match native {
             Native::NumberParseFloat => {
                 let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-                if let Some(string) = self.core.heap.string(value) {
+                if let Some(string) = self.heap.string(value) {
                     return Ok(Value::number(string.read_units(number::parse_float_units)));
                 }
                 let text = self.to_string(p, value)?;
@@ -57,10 +57,7 @@ impl Vm {
             return Err(self.range_error(p, "Invalid radix".into()));
         }
         if radix == DECIMAL_RADIX || !number.is_finite() {
-            return Ok(self
-                .core
-                .heap
-                .alloc_string(wtf16::JsString::from_number(number)));
+            return Ok(self.heap.alloc_string(wtf16::JsString::from_number(number)));
         }
         Ok(self
             .heap
@@ -134,11 +131,11 @@ impl Vm {
     /// `Math.random`: one xorshift64 step of the VM's state, its top 53 bits over 2^53.
     fn math_random(&mut self) -> Value {
         crate::clock::note_input("Math.random");
-        let mut state = self.core.random_state;
+        let mut state = self.random_state;
         state ^= state << XORSHIFT64_LEFT_FIRST;
         state ^= state >> XORSHIFT64_RIGHT;
         state ^= state << XORSHIFT64_LEFT_LAST;
-        self.core.random_state = state;
+        self.random_state = state;
         Value::number(
             (state >> (u64::BITS - RANDOM_MANTISSA_BITS)) as f64
                 / (1u64 << RANDOM_MANTISSA_BITS) as f64,

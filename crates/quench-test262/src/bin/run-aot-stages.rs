@@ -1,7 +1,7 @@
 //! Separately linked Test262 qualification, preserving the existing stage and
 //! metadata authorities. Durable variant records precede aggregate summaries.
-use quench_test262::{ResolvedStage, TestMetadata, TestVariant, discover_js_files, resolve_stages};
-use serde_json::{Value, json};
+use quench_test262::{discover_js_files, resolve_stages, ResolvedStage, TestMetadata, TestVariant};
+use serde_json::{json, Value};
 use std::{
     env, fs,
     path::{Path, PathBuf},

@@ -2,7 +2,7 @@
 
 use crate::host::NodeHost;
 use crate::modules::js::{get, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 
 #[path = "async_hook_registry_shared_vm/hook_setup.rs"]
@@ -375,7 +375,7 @@ impl Registry {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         let Self {
             api,
             counts,

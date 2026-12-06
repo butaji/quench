@@ -15,7 +15,7 @@ mod shape;
 mod tables;
 mod text;
 
-use crate::modules::js::{Context, get};
+use crate::modules::js::{get, Context};
 use crate::modules::util_shared_vm::type_of_value as type_of;
 use inspector::{Extras, Formatter, Inspector};
 use quench_runtime::{RootId, RootedError, ValueType};
@@ -27,7 +27,7 @@ pub(crate) use formatting::{
 };
 pub(super) use properties::identifier_key;
 pub(crate) use tables::{
-    COLOR_ALIASES, COLORS, DEFAULT_OPTIONS, DefaultOption, PRIMORDIALS, STYLES,
+    DefaultOption, COLORS, COLOR_ALIASES, DEFAULT_OPTIONS, PRIMORDIALS, STYLES,
 };
 pub(crate) use text::{js_length, quote_units};
 

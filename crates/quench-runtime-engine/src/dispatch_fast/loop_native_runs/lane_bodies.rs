@@ -96,11 +96,8 @@ fn install_ahead_in_lane(
         own.claim_for_tier(tier_prologue_row(), function, body.params, !body.is_arrow);
     }
     let published = own.entry_published();
-    let quick_ir = crate::compiled::ahead_images::ahead_quick_ir(
-        vm.program_state.programs.tiers(),
-        code,
-        function,
-    );
+    let quick_ir =
+        crate::compiled::ahead_images::ahead_quick_ir(vm.programs.tiers(), code, function);
     let installed = own.install_ahead_lane_body(body_entry_row(), quick_ir, || {
         crate::compiled::admission::ahead_unit(function)
             .and_then(|unit| vm.install_ahead_body(unit, code, function, None, &[]))
@@ -124,7 +121,7 @@ pub(crate) fn jit_lane_body(
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let diagnostics = vm.program_state.programs.js_jit_diagnostics_enabled();
+    let diagnostics = vm.programs.js_jit_diagnostics_enabled();
     let work = with_looped(work, looped);
     let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
     if let Some(outcome) = jit_route_outcome(vm, code, function, parameters, own, &work, &direct) {
@@ -295,10 +292,8 @@ fn base_first_start(own: &LaneView, vm: &Vm, starting: bool) -> bool {
     // The default mode starts each body on the tier below u-jit: its b-jit body's completions then weigh the
     // u-jit compile over it (`LaneView::promote_base_body`), so the default is never costlier than b-jit.
     let history = own.tier().history.get();
-    let base_first = starting
-        && own.starts_on_base(history)
-        && !vm.program_state.programs.tiers().admits_all
-        && false;
+    let base_first =
+        starting && own.starts_on_base(history) && !vm.programs.tiers().admits_all && false;
     if base_first && !history.base_first {
         own.tier()
             .history

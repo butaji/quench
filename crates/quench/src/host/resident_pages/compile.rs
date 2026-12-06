@@ -1,11 +1,11 @@
 //! The read-only pages' releases at each compilation's boundaries: compile phases, the entry
 //! compilation's sequence, kept programs, and native compilations.
 
-use super::pacing::{CompileRelease, release_once_per_interval};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use super::pacing::{end_adopted_hold, release_due};
+use super::pacing::{release_once_per_interval, CompileRelease};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use super::segments::{ReleasedSegment, release_segments};
+use super::segments::{release_segments, ReleasedSegment};
 use super::*;
 
 /// The host's action at a compilation's phase boundaries (`set_compile_phase_boundary`), each

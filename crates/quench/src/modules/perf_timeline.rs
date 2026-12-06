@@ -6,14 +6,13 @@
 //! mark timings and connected observers are host state (`Timeline`), each entry retained
 //! while a buffer holds it.
 use super::event_target_shared_vm::missing_args;
-use super::node_errors_shared_vm::{ErrorClass, throw_coded};
+use super::node_errors_shared_vm::{throw_coded, ErrorClass};
 use super::perf_hooks::{
-    Getter, Method, api, api_member, attach_slot, class, define_getter, define_inspect,
-    define_methods, define_tag, illegal_constructor, inspect_as, milestone_ms, number_of,
-    plain_object, receiver_slot, slot, to_text, type_error_arg, validate_function, validate_number,
-    validate_object,
+    api, api_member, attach_slot, class, define_getter, define_inspect, define_methods, define_tag,
+    illegal_constructor, inspect_as, milestone_ms, number_of, plain_object, receiver_slot, slot,
+    to_text, type_error_arg, validate_function, validate_number, validate_object, Getter, Method,
 };
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError, Runtime};
 use std::collections::HashMap;
 

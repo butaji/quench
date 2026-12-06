@@ -211,7 +211,7 @@ impl Vm {
         // SAFETY: as `run_lane_method`; the caller's entry made the frame.
         let (saved, admits_frames) =
             unsafe { (LaneEntry::of(&(*frame).dispatch), (*frame).admits_frames) };
-        let moved_from = self.program_state.cache_epochs.field_entries;
+        let moved_from = self.cache_epochs.field_entries;
         // A reentrant entry lends the TLS context: the outer landing and its binding are kept first.
         // SAFETY: as above.
         let binding = unsafe { context_binding(&(*frame).context) };
@@ -252,7 +252,7 @@ impl Vm {
             let saved = entry_words_to_restore(saved, &(*frame).dispatch);
             saved.install(&mut (*frame).dispatch);
             (*frame).admits_frames = admits_frames;
-            if self.program_state.cache_epochs.field_entries != moved_from {
+            if self.cache_epochs.field_entries != moved_from {
                 self.rebind_lane_field_entries();
             }
             restore_context_binding(&mut (*frame).context, binding);
@@ -285,7 +285,7 @@ impl Vm {
     pub(crate) fn rearm_direct_calls(&mut self) {
         let lane = frame_in_lane();
         // SAFETY: as below.
-        if !unsafe { (*lane).admits_frames } || self.lanes.lane_stack.plain_depth_limit.get() != 0 {
+        if !unsafe { (*lane).admits_frames } || self.lane_stack.plain_depth_limit.get() != 0 {
             return;
         }
         let entry = self.stack_entry_in_lane(SHADOW_FRAMES);

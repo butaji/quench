@@ -2,7 +2,7 @@
 //! `cwd` that match any of the patterns and none of the exclusions.
 
 use super::api::{Call, Reply};
-use crate::modules::js::{Context, Outcome, get, is_undefined, node_state, put};
+use crate::modules::js::{get, is_undefined, node_state, put, Context, Outcome};
 use crate::modules::path_algorithms::posix;
 use crate::modules::path_glob::Glob;
 use crate::modules::process_state::ProcessCwd;

@@ -14,10 +14,10 @@ mod transport;
 mod wire;
 
 use crate::host::NodeHost;
-use crate::modules::js::{Context, arg, node_state};
-use answers::{Answer, Item, QUERIES, QueryKind, Reply, Status};
+use crate::modules::js::{arg, node_state, Context};
+use answers::{Answer, Item, QueryKind, Reply, Status, QUERIES};
 use quench_runtime::{RootId, RootedError, Value};
-use requests::{Completion, Completions, Pending, push};
+use requests::{push, Completion, Completions, Pending};
 use std::collections::HashMap;
 use std::net::IpAddr;
 use system::Source;

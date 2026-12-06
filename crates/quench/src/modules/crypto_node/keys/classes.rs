@@ -1,9 +1,9 @@
 //! The KeyObject class family, and the `internal/crypto/keys` module.
 
 use crate::modules::crypto_node::{
-    Class, Members, define_getters, define_methods, exports, subclass, to_string_tag,
+    define_getters, define_methods, exports, subclass, to_string_tag, Class, Members,
 };
-use crate::modules::js::{Context, Outcome, get, put};
+use crate::modules::js::{get, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedError> {

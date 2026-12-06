@@ -4,7 +4,7 @@
 //! must surface. Priority signals are read and ignored (RFC 9113 §5.3.2). The protocol's
 //! parts live in the child modules.
 
-use super::frame::{self, ErrorCode, Kind, SettingId, flags};
+use super::frame::{self, flags, ErrorCode, Kind, SettingId};
 use super::hpack::{Decoder, Encoder, Field};
 use crate::modules::net_socket_options::MILLISECONDS_PER_SECOND;
 use rustc_hash::FxHashMap;

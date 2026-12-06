@@ -46,8 +46,8 @@ impl Vm {
     pub(crate) fn create_embedding_array(&mut self, values: &[RootId]) -> Result<Value, JsError> {
         self.embedding_program()?;
         let elements = self.embedding_arguments(values)?;
-        Ok(self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             elements,
         )))
     }
@@ -58,19 +58,18 @@ impl Vm {
         message: &str,
     ) -> Result<Value, JsError> {
         let program = self.embedding_program()?;
-        let message = self.core.heap.alloc_string(message.into());
+        let message = self.heap.alloc_string(message.into());
         self.construct_error_native(&program, kind, &[message])
     }
 
     pub(crate) fn bigint_rooted(&mut self, integer: i128) -> RootId {
-        let value = self.core.heap.alloc(Cell::bigint(integer.into()));
+        let value = self.heap.alloc(Cell::bigint(integer.into()));
         self.root(value)
     }
 
     pub(crate) fn create_embedding_external(&mut self, address: usize) -> Result<Value, JsError> {
         let value = self.create_embedding_null_object()?;
-        self.core
-            .heap
+        self.heap
             .object_mut(value)
             .expect("new native object")
             .set_external_address(address);
@@ -79,11 +78,11 @@ impl Vm {
 
     pub(crate) fn embedding_external_address(&self, root: RootId) -> Option<usize> {
         let value = self.root_value(root)?;
-        self.core.heap.object(value)?.external_address()
+        self.heap.object(value)?.external_address()
     }
 
     pub(crate) fn create_embedding_object(&mut self) -> Result<Value, JsError> {
-        self.create_embedding_object_with_prototype(self.prototypes.object_proto)
+        self.create_embedding_object_with_prototype(self.object_proto)
     }
 
     pub(crate) fn create_embedding_null_object(&mut self) -> Result<Value, JsError> {
@@ -91,14 +90,12 @@ impl Vm {
     }
 
     pub(crate) fn embedding_symbol(&mut self, description: Option<String>) -> Value {
-        self.core
-            .heap
+        self.heap
             .alloc_symbol(crate::heap::SymbolData::public(description))
     }
 
     pub(crate) fn embedding_private_symbol(&mut self, description: Option<String>) -> Value {
-        self.core
-            .heap
+        self.heap
             .alloc_symbol(crate::heap::SymbolData::host_private(description))
     }
 
@@ -117,11 +114,11 @@ impl Vm {
         let shape = self.embedding_record_shape(names);
         let values = values.iter().map(|root| self.embedding_value(*root))
             .collect::<Result<smallvec::SmallVec<[Value; crate::value_vec::INLINE_PROPERTY_COUNT]>, _>>()?;
-        let (storage, inline) = self.core.heap.initial_object_storage(shape, &values, true);
+        let (storage, inline) = self.heap.initial_object_storage(shape, &values, true);
         let prototype = if null_prototype {
             Value::NULL
         } else {
-            self.prototypes.object_proto
+            self.object_proto
         };
         Ok(self
             .heap
@@ -134,10 +131,10 @@ impl Vm {
     /// the list's address: a `'static` list is never freed, so its address names it.
     fn embedding_record_shape(&mut self, names: &'static [&'static str]) -> u32 {
         let key = names.as_ptr() as usize;
-        if let Some(shape) = self.shape_state.embedding_record_shapes.get(&key) {
+        if let Some(shape) = self.embedding_record_shapes.get(&key) {
             return *shape;
         }
-        let mut shape = Self::empty_object(self.prototypes.object_proto).shape();
+        let mut shape = Self::empty_object(self.object_proto).shape();
         for name in names {
             debug_assert!(super::object_static::array_index(name).is_none());
             let atom = self.intern_atom(name);
@@ -147,7 +144,7 @@ impl Vm {
                 super::DEFAULT_DATA_ATTRIBUTES,
             );
         }
-        self.shape_state.embedding_record_shapes.insert(key, shape);
+        self.embedding_record_shapes.insert(key, shape);
         shape
     }
 
@@ -157,9 +154,8 @@ impl Vm {
     }
 
     pub(crate) fn embedding_program(&self) -> Result<Rc<ResidualProgram>, JsError> {
-        self.program_state
-            .programs
-            .get(self.program_state.active_program)
+        self.programs
+            .get(self.active_program)
             .ok_or_else(|| JsError("runtime is not initialized".into()))
     }
 

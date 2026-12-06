@@ -22,7 +22,7 @@ impl Vm {
         if frame.context == CallContext::Internal && frame.function != ROOT_FUNCTION_ID {
             return None;
         }
-        let residual = self.program_state.programs.get(frame.program)?;
+        let residual = self.programs.get(frame.program)?;
         let function = residual.function_get(frame.function as usize)?;
         let location = frame_source_location(&residual, frame)?;
         let name = self.frame_site_name(frame.context, function);
@@ -32,7 +32,7 @@ impl Vm {
                 name,
                 hide_identity,
                 is_constructor: frame.context.is_constructor(),
-                eval_origin: self.program_state.programs.eval_origin(frame.program),
+                eval_origin: self.programs.eval_origin(frame.program),
                 this_value: if frame.this == Value::DELETED {
                     Value::UNDEFINED
                 } else {
@@ -73,16 +73,16 @@ impl Vm {
                 crate::vm::program_store::ANONYMOUS_EVAL_ORIGIN,
             ));
         };
-        Self::map_call_site_source(&mut *self.core.host, &mut record, module);
+        Self::map_call_site_source(&mut *self.host, &mut record, module);
         self.string_build_result(context, eval_origin_text(&record, name))
     }
 
     /// The innermost frame's call-site record, whether its program is a module, and its display
     /// name, when that frame's program and function are known.
     fn eval_origin_caller(&self) -> Option<(CallSiteRecord, bool, Option<JsString>)> {
-        let frame = self.call_stack.frames.last()?;
+        let frame = self.frames.last()?;
         let (record, module) = self.source_call_site_record(frame, false)?;
-        let program = self.program_state.programs.get(frame.program)?;
+        let program = self.programs.get(frame.program)?;
         let function = program.function_get(frame.function as usize)?;
         let primary_constructor = self
             .programs

@@ -18,8 +18,8 @@ mod import_location;
 pub(crate) use import_location::FILE_SCHEME;
 mod operation_index;
 pub(crate) use catalog::BOOTSTRAP_ABI;
-pub use catalog::{OPERATION_CALLBACK_PATHS, OPERATION_CALLBACKS};
-pub(crate) use import_location::{Specifier, referrer_location};
+pub use catalog::{OPERATION_CALLBACKS, OPERATION_CALLBACK_PATHS};
+pub(crate) use import_location::{referrer_location, Specifier};
 pub(crate) mod esm_wasm;
 pub(crate) use commonjs::source_kind;
 

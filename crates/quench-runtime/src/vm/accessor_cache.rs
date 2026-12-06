@@ -7,12 +7,12 @@ impl Vm {
     /// The getter a field read of `atom` at cache index `site` calls on `object`, when the
     /// site's recorded accessor still answers it.
     pub fn cached_field_getter(&self, object: Value, atom: Atom, site: usize) -> Option<Value> {
-        if self.field_state.accessor_field_indices.get(site) == NO_ACCESSOR_FIELD {
+        if self.accessor_field_indices.get(site) == NO_ACCESSOR_FIELD {
             return None;
         }
         // The fact table first: one probe for the receiver's layout, whatever entries the
         // site rotates through.
-        if let Some(receiver) = self.core.heap.object_record(object)
+        if let Some(receiver) = self.heap.object_record(object)
             && let Some(getter) = self.fact_accessor(receiver, PropertyKey::string(atom), false)
         {
             return getter;
@@ -32,10 +32,10 @@ impl Vm {
         atom: Atom,
         site: usize,
     ) -> Option<Value> {
-        let Some(receiver) = self.core.heap.object_record(object) else {
+        let Some(receiver) = self.heap.object_record(object) else {
             return self.cached_field_getter(object, atom, site);
         };
-        if self.field_state.accessor_field_indices.get(site) == NO_ACCESSOR_FIELD {
+        if self.accessor_field_indices.get(site) == NO_ACCESSOR_FIELD {
             return None;
         }
         self.fact_accessor(receiver, PropertyKey::string(atom), false)
@@ -60,7 +60,7 @@ impl Vm {
         site: usize,
     ) -> Option<ShapeAccessors> {
         // A site that never met an accessor has no entry to match, whatever the receiver.
-        if self.field_state.accessor_field_indices.get(site) == NO_ACCESSOR_FIELD {
+        if self.accessor_field_indices.get(site) == NO_ACCESSOR_FIELD {
             return None;
         }
         let (receiver, cache) = self.receiver_entry(object, atom, site)?;
@@ -77,12 +77,12 @@ impl Vm {
         let holder = if cache.holder == OWN_ACCESSOR {
             (!receiver.has_side_descriptors()).then_some(receiver)?
         } else {
-            self.core.heap.ordinary_object(cache.holder)?
+            self.heap.ordinary_object(cache.holder)?
         };
-        let held = self.core.heap.property_get(holder, usize::from(cache.slot));
+        let held = self.heap.property_get(holder, usize::from(cache.slot));
         match cache.slot_accessor {
             SlotAccessor::Getter => held.map(|getter| (Some(getter), None)),
-            SlotAccessor::Pair => match self.core.heap.get(held?) {
+            SlotAccessor::Pair => match self.heap.get(held?) {
                 Some(Cell::AccessorPair { getter, setter }) => Some((Some(*getter), Some(*setter))),
                 _ => None,
             },
@@ -102,7 +102,7 @@ impl Vm {
         atom: Atom,
         site: usize,
     ) -> Option<(&Object, &AccessorFieldCache)> {
-        if let Some(receiver) = self.core.heap.object_record(object) {
+        if let Some(receiver) = self.heap.object_record(object) {
             let layout = receiver.layout_id();
             return Some((
                 receiver,
@@ -125,9 +125,9 @@ impl Vm {
         site: usize,
         matches: impl Fn(&AccessorFieldCache) -> bool,
     ) -> Option<&AccessorFieldCache> {
-        let mut index = self.field_state.accessor_field_indices.get(site);
+        let mut index = self.accessor_field_indices.get(site);
         while index != NO_ACCESSOR_FIELD {
-            let cache = self.field_state.accessor_fields.get(index as usize)?;
+            let cache = self.accessor_fields.get(index as usize)?;
             if matches(cache) {
                 return Some(cache);
             }
@@ -144,16 +144,16 @@ impl Vm {
     /// second walk (`cached_getter_after_miss`). `Miss` leaves the read to `cached_getter_after_miss`.
     #[inline(always)]
     pub fn getter_entry_read(&self, object: Value, site: usize) -> GetterEntryRead {
-        let mut index = self.field_state.accessor_field_indices.get(site);
+        let mut index = self.accessor_field_indices.get(site);
         if index == NO_ACCESSOR_FIELD {
             return GetterEntryRead::Miss;
         }
-        let Some(receiver) = self.core.heap.object_record(object) else {
+        let Some(receiver) = self.heap.object_record(object) else {
             return GetterEntryRead::Miss;
         };
         let layout = receiver.layout_id();
         while index != NO_ACCESSOR_FIELD {
-            let Some(entry) = self.field_state.accessor_fields.get(index as usize) else {
+            let Some(entry) = self.accessor_fields.get(index as usize) else {
                 return GetterEntryRead::Miss;
             };
             if entry.layout == layout && entry.cell.holds() {
@@ -199,16 +199,16 @@ impl Vm {
         getter: Value,
         answer: AccessorForward,
     ) {
-        let Some(receiver) = self.core.heap.object_record(object) else {
+        let Some(receiver) = self.heap.object_record(object) else {
             return;
         };
         if self.shape_is_dictionary(receiver.shape()) {
             return;
         }
         let layout = receiver.layout_id();
-        let mut index = self.field_state.accessor_field_indices.get(site);
+        let mut index = self.accessor_field_indices.get(site);
         while index != NO_ACCESSOR_FIELD {
-            let Some(entry) = self.field_state.accessor_fields.get_mut(index as usize) else {
+            let Some(entry) = self.accessor_fields.get_mut(index as usize) else {
                 return;
             };
             if entry.layout == layout && entry.cell.holds() {
@@ -225,13 +225,13 @@ impl Vm {
     /// forwards nothing, `Unknown` where it recorded neither.
     #[inline(always)]
     pub fn setter_entry_forward(&self, object: Value, site: usize, setter: Value) -> SetterForward {
-        let mut index = self.field_state.accessor_field_indices.get(site);
-        let Some(receiver) = self.core.heap.object_record(object) else {
+        let mut index = self.accessor_field_indices.get(site);
+        let Some(receiver) = self.heap.object_record(object) else {
             return SetterForward::Unknown;
         };
         let layout = receiver.layout_id();
         while index != NO_ACCESSOR_FIELD {
-            let Some(entry) = self.field_state.accessor_fields.get(index as usize) else {
+            let Some(entry) = self.accessor_fields.get(index as usize) else {
                 break;
             };
             if entry.layout == layout && entry.cell.holds() {

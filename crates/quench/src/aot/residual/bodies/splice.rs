@@ -6,7 +6,7 @@ use super::super::kinds::Val;
 use super::relocate::relocate;
 use super::*;
 use quench_runtime::bytecode::unfold::{Body, Site, Unfolded};
-use quench_runtime::bytecode::{ControlFlowLayout, RETURN_REGISTER, Register};
+use quench_runtime::bytecode::{ControlFlowLayout, Register, RETURN_REGISTER};
 use quench_runtime::staged::meaning;
 
 pub(super) fn splice(

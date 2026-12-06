@@ -18,8 +18,7 @@ impl Vm {
         let Some(index) = self.mapped_argument_index(arguments, slot) else {
             return fallback;
         };
-        self.core
-            .heap
+        self.heap
             .array_elements(arguments)
             .and_then(|elements| elements.get(index))
             .filter(|value| !value.is_deleted())
@@ -103,26 +102,21 @@ impl Vm {
             // A suspended function's lane activation holds the parameters in its window.
             let home = self
                 .programs
-                .residual(self.program_state.active_program)
+                .residual(self.active_program)
                 .and_then(|code| {
-                    self.lanes
-                        .lane_stack
-                        .window_parameter(&self.core.heap, code, object, slot)
+                    self.lane_stack
+                        .window_parameter(&self.heap, code, object, slot)
                 });
             if let Some(home) = home {
                 home.write(self, value);
             }
             return;
         };
-        if self.call_stack.frames[owner].captured {
-            if let Some(target) = self
-                .core
-                .heap
-                .environment_slot_mut(self.call_stack.frames[owner].env, slot)
-            {
+        if self.frames[owner].captured {
+            if let Some(target) = self.heap.environment_slot_mut(self.frames[owner].env, slot) {
                 *target = value;
             }
-        } else if let Some(target) = self.call_stack.frames[owner].locals.get_mut(slot) {
+        } else if let Some(target) = self.frames[owner].locals.get_mut(slot) {
             *target = value;
         }
     }
@@ -140,7 +134,7 @@ impl Vm {
         };
         if frame.captured {
             function.local_slot_uses_environment(slot)
-                && self.core.heap.environment_slot(frame.env, slot) == Some(object)
+                && self.heap.environment_slot(frame.env, slot) == Some(object)
         } else {
             frame.locals.get(slot) == Some(&object)
         }

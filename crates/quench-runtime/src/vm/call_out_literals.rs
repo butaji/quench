@@ -68,13 +68,13 @@ impl Vm {
         );
         let module_root = p.is_module()
             && running == ROOT_FUNCTION_ID
-            && self.program_state.programs.module_environment(program) == Some(env);
+            && self.programs.module_environment(program) == Some(env);
         // A module's hoisted declaration is the closure its instance made at instantiation
         // (`ModuleFunctions`), which a cyclic importer may already hold; the body's own
         // declaration of it is that closure, not a second one.
         let cached = if module_root {
             self.module_function(program, function)
-                .filter(|closure| matches!(self.core.heap.function(*closure), Some(crate::heap::FunctionRecord { env: closure_env, .. }) if *closure_env == env))
+                .filter(|closure| matches!(self.heap.function(*closure), Some(crate::heap::FunctionRecord { env: closure_env, .. }) if *closure_env == env))
                 .or_else(|| self.cached_functions_in_environment(program, function, env).next())
         } else {
             None
@@ -98,7 +98,7 @@ impl Vm {
             LiteralStep::Array { length } => Ok(self.hole_array(length)),
             LiteralStep::ConstArray { constant, count } => {
                 let frame = self.own_frame();
-                let program = self.call_stack.frames[frame].program;
+                let program = self.frames[frame].program;
                 self.const_array_value(program, constant, usize::from(count))
                     .ok_or_else(|| JsError::validation("constant array is outside program".into()))
             }
@@ -125,11 +125,9 @@ impl Vm {
         let frame = self.own_frame();
         let shape = self.object_site_shape(p, site);
         let start = usize::from(base);
-        let properties =
-            &self.call_stack.frames[frame].registers[start..start + usize::from(count)];
-        let prototype = self.prototypes.object_proto;
-        self.core
-            .heap
+        let properties = &self.frames[frame].registers[start..start + usize::from(count)];
+        let prototype = self.object_proto;
+        self.heap
             .alloc_object_with_properties(prototype, shape, properties)
     }
 
@@ -157,15 +155,14 @@ impl Vm {
     /// the cached one (`CacheTemplateObject`). No guest code runs.
     pub fn cache_template_object(&mut self, frame: usize, site: u32, value: Value) -> Value {
         let key = self.template_key(frame, site);
-        *self.core.realm.template_objects.entry(key).or_insert(value)
+        *self.realm.template_objects.entry(key).or_insert(value)
     }
 
     /// The template object `site` cached for the function running in `frame`, or `undefined` before its
     /// first make (`LoadCachedTemplateObject`). No guest code runs.
     pub fn load_template_object(&self, frame: usize, site: u32) -> Value {
         let key = self.template_key(frame, site);
-        self.core
-            .realm
+        self.realm
             .template_objects
             .get(&key)
             .copied()
@@ -175,8 +172,8 @@ impl Vm {
     /// The key of the template object `site` of the function running in `frame`.
     fn template_key(&self, frame: usize, site: u32) -> (ProgramId, u32, u32) {
         (
-            self.call_stack.frames[frame].program,
-            self.call_stack.frames[frame].function,
+            self.frames[frame].program,
+            self.frames[frame].function,
             site,
         )
     }

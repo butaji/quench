@@ -49,11 +49,9 @@ fn failed_module_replacement_is_not_a_fallback_to_previous_instance() {
     );
     assert_eq!(report.results.len(), 5);
     assert!(report.results[0].passed);
-    assert!(
-        report.results[1]
-            .got
-            .contains("unknown import module: missing")
-    );
+    assert!(report.results[1]
+        .got
+        .contains("unknown import module: missing"));
     for result in &report.results[1..] {
         assert!(
             !result.passed,

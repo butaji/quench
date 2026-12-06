@@ -28,7 +28,7 @@ impl Vm {
             bytes,
             detached: false,
             ..
-        }) = self.core.heap.get_mut(target_buffer)
+        }) = self.heap.get_mut(target_buffer)
         else {
             return false;
         };
@@ -57,7 +57,7 @@ impl Vm {
             bytes,
             detached: false,
             ..
-        }) = self.core.heap.get(buffer)
+        }) = self.heap.get(buffer)
         else {
             return None;
         };
@@ -74,7 +74,7 @@ impl Vm {
         match kind {
             TypedArrayKind::BigInt64 | TypedArrayKind::BigUint64 => {
                 // A BigInt primitive needs no ToPrimitive and no num_bigint copy.
-                if let Some(Cell::BigInt(value)) = self.core.heap.get(value) {
+                if let Some(Cell::BigInt(value)) = self.heap.get(value) {
                     return Ok(TypedArrayElement::BigInt(value.wrapping_u64()));
                 }
                 let value = self.to_bigint(p, value)?;

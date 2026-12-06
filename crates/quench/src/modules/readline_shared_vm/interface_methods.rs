@@ -1,14 +1,14 @@
 //! The `Interface.prototype` methods for the prompt, the line, the cursor and the lifecycle.
 
-use super::code_units::{WIDE_COLUMNS, char_length_at, character_width};
+use super::code_units::{char_length_at, character_width, WIDE_COLUMNS};
 use super::cursor::{clear_screen_down, command, cursor_to, move_cursor};
 use super::keypress::truthy_slot;
 use super::slot::Slot;
 use super::{
-    TAB, call_slot, invalid_type, is_function, member_units, text, units_of, use_after_close,
+    call_slot, invalid_type, is_function, member_units, text, units_of, use_after_close, TAB,
 };
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, get, get_slot, is_nullish, is_string, put_slot,
+    arg, call_method, get, get_slot, is_nullish, is_string, put_slot, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{emit, number, put_bool, put_number, truthy_member};
 use quench_runtime::units::LINE_FEED;

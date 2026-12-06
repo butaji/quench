@@ -28,7 +28,7 @@ impl Vm {
         );
         let transition = ShapeTransition::Add {
             key,
-            slot: u32::try_from(self.shape_state.shapes[shape as usize].storage_len())
+            slot: u32::try_from(self.shapes[shape as usize].storage_len())
                 .expect("object property index exceeds u32"),
             attributes,
         };
@@ -44,34 +44,26 @@ impl Vm {
         }
         let key = transition.cache_key();
         if let Some(key) = key {
-            let last = self.shape_state.shapes[shape as usize].last_child.get();
+            let last = self.shapes[shape as usize].last_child.get();
             let next = if last != NO_LAST_CHILD
-                && crate::vm::shape_transitions::is_transition(
-                    &self.shape_state.shapes,
-                    last,
-                    shape,
-                    key,
-                ) {
+                && crate::vm::shape_transitions::is_transition(&self.shapes, last, shape, key)
+            {
                 Some(last)
             } else {
-                self.shape_state
-                    .transitions
-                    .get(&self.shape_state.shapes, shape, key)
+                self.transitions.get(&self.shapes, shape, key)
             };
             if let Some(next) = next {
-                self.shape_state.shapes[shape as usize].last_child.set(next);
-                self.core.profile.shape_transition(true);
+                self.shapes[shape as usize].last_child.set(next);
+                self.profile.shape_transition(true);
                 self.carry_lookup_index(shape, next);
                 return next;
             }
         }
         if key.is_some() || matches!(transition, ShapeTransition::Add { .. }) {
-            self.core.profile.shape_transition(false);
+            self.profile.shape_transition(false);
         }
-        let next_storage_len = transition_storage_len(
-            transition,
-            self.shape_state.shapes[shape as usize].storage_len(),
-        );
+        let next_storage_len =
+            transition_storage_len(transition, self.shapes[shape as usize].storage_len());
         self.append_transition_shape(shape, key, transition, next_storage_len)
     }
     /// The shape an object of `shape` had before `shape` added `key` at `slot`, its last slot,
@@ -82,12 +74,12 @@ impl Vm {
         let mut added_shape = shape;
         while let ShapeTransition::Descriptor {
             slot: redefined, ..
-        } = self.shape_state.shapes[added_shape as usize].transition
+        } = self.shapes[added_shape as usize].transition
         {
-            let parent = self.shape_state.shapes[added_shape as usize].parent;
+            let parent = self.shapes[added_shape as usize].parent;
             if redefined as usize != slot
-                || self.shape_state.shapes[parent as usize].storage_len()
-                    != self.shape_state.shapes[added_shape as usize].storage_len()
+                || self.shapes[parent as usize].storage_len()
+                    != self.shapes[added_shape as usize].storage_len()
             {
                 return None;
             }
@@ -97,11 +89,11 @@ impl Vm {
             key: added,
             slot: added_slot,
             ..
-        } = self.shape_state.shapes[added_shape as usize].transition
+        } = self.shapes[added_shape as usize].transition
         else {
             return None;
         };
-        let parent = self.shape_state.shapes[added_shape as usize].parent;
+        let parent = self.shapes[added_shape as usize].parent;
         (added == key
             && added_slot as usize == slot
             && self.shape_appends_one_slot(parent, added_shape))
@@ -114,23 +106,21 @@ impl Vm {
         let data = self
             .object_data(object)
             .expect("object survived property deletion");
-        let kept = self.shape_state.shapes[parent as usize].storage_len();
+        let kept = self.shapes[parent as usize].storage_len();
         if !crate::value_vec::ValueArena::drops_last_in_place(data.properties(), kept + 1) {
             // The shorter length names a smaller arena range, so the values move to one;
             // the object owns the same edges, which its write barrier already logged.
             let values = (0..kept)
                 .map(|index| {
-                    self.core
-                        .heap
+                    self.heap
                         .property_get(data, index)
                         .unwrap_or(Value::DELETED)
                 })
                 .collect::<Vec<_>>();
-            self.core
-                .heap
+            self.heap
                 .initialize_object_properties(object, parent, &values);
         }
-        self.core.heap.set_object_shape(object, parent);
+        self.heap.set_object_shape(object, parent);
         self.reconfigure_function_name(object, key);
         self.invalidate_method_caches_for_key(key);
     }
@@ -152,7 +142,7 @@ impl Vm {
                 slot: slot as u32,
             },
         );
-        self.core.heap.set_object_shape(object, next_id);
+        self.heap.set_object_shape(object, next_id);
         self.pack_owned_dictionary(object, next_id);
         self.reconfigure_function_name(object, key);
         self.invalidate_method_caches_for_key(key);

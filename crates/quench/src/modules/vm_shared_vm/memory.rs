@@ -1,7 +1,7 @@
 //! `vm.measureMemory`: Quench's heap as one estimate, resolved at once for an eager
 //! measurement; a default one waits for a collection Quench does not report.
 use super::args::{option_or, options_object, validate_one_of};
-use crate::modules::js::{Context, arg};
+use crate::modules::js::{arg, Context};
 use quench_runtime::{RootId, RootedError};
 
 const MEASURE_MEMORY_WARNING: &str =

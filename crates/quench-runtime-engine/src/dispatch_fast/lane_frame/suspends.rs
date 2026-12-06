@@ -67,7 +67,7 @@ impl Suspender {
     #[inline(always)]
     pub(crate) fn of_await(cx: *mut LaneContext) -> Option<Self> {
         let vm = unsafe { vm(cx) };
-        let activation = vm.lanes.lane_stack.activations().last()?;
+        let activation = vm.lane_stack.activations().last()?;
         let script = activation.script()?;
         match script.completion {
             Completion::AsyncRequest => Some(Self::Request),

@@ -13,7 +13,7 @@ fn answer(vm: &mut Vm, source: &str, name: &str) -> Option<f64> {
     let program = Engine::specialize(source, name).unwrap();
     vm.execute(&program).unwrap();
     let atom = vm.intern_atom("answer");
-    vm.own_property(vm.core.realm.globals, atom)
+    vm.own_property(vm.realm.globals, atom)
         .and_then(Value::as_number)
 }
 
@@ -34,13 +34,13 @@ fn a_program_install_that_moves_the_field_cache_table_leaves_lane_entries_readin
         .map(|site| format!("w.f{site} = {site};"))
         .collect();
     let mut vm = Vm::new(TestHost::default());
-    vm.program_state.programs.enable_js_lane_methods();
+    vm.programs.enable_js_lane_methods();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     let before = answer(&mut vm, drive, "drive.js");
-    let epoch = vm.program_state.cache_epochs.field_entries;
+    let epoch = vm.cache_epochs.field_entries;
     answer(&mut vm, &format!("var w = {{}}; {wide}"), "wide.js");
     assert!(
-        vm.program_state.cache_epochs.field_entries > epoch,
+        vm.cache_epochs.field_entries > epoch,
         "installing the wide program grew the table"
     );
     assert!(before.is_some(), "the drive leaves its answer");

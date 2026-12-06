@@ -3,7 +3,7 @@
 use super::input::set_buffered;
 use super::prompt::display_prompt;
 use super::*;
-use crate::modules::js::{Context, get, set};
+use crate::modules::js::{get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
 pub(super) fn recoverable_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {

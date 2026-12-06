@@ -1,7 +1,7 @@
 //! Chunk processing: the synchronous and asynchronous handle writes and their completion callbacks.
 
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, put, set_capture,
+    arg, call_method, captures, closure, get, is_nullish, put, set_capture, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{next_tick, number, put_number};
 use quench_runtime::{RootId, RootedError};
@@ -9,7 +9,7 @@ use quench_runtime::{RootId, RootedError};
 use super::buffers::{allocate, buffer_too_large, concat, slice};
 use super::tables::THIRD_ARGUMENT_INDEX;
 use super::validation::plain_error;
-use super::{Internal, internal};
+use super::{internal, Internal};
 
 pub(super) fn byte_length(c: &mut Context<'_>, chunk: RootId) -> Result<f64, RootedError> {
     number(c, chunk, "byteLength")

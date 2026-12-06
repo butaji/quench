@@ -3,8 +3,8 @@
 
 use quench_runtime::{RootId, RootedError};
 
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, Outcome, node_state};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{node_state, Context, Outcome};
 
 use super::{module, utils};
 

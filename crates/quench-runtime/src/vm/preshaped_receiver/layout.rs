@@ -31,18 +31,16 @@ impl Vm {
         let Some(FunctionRecord {
             kind: FunctionKind::User(program_id, id),
             ..
-        }) = self.core.heap.function(constructor)
+        }) = self.heap.function(constructor)
         else {
             return none;
         };
         let (program_id, id) = (*program_id, *id);
-        if self.shape_is_dictionary(start)
-            || self.shape_state.shapes[start as usize].storage_len() != 0
-        {
+        if self.shape_is_dictionary(start) || self.shapes[start as usize].storage_len() != 0 {
             return none;
         }
         let fields = {
-            let Some(program) = self.program_state.programs.residual(program_id) else {
+            let Some(program) = self.programs.residual(program_id) else {
                 return none;
             };
             let Some(body) = program.function_get(id as usize) else {
@@ -76,13 +74,13 @@ impl Vm {
             }
             shape = self.transition_shape(shape, atom);
             if self.shape_is_dictionary(shape)
-                || self.shape_state.shapes[shape as usize].storage_len() != slot + 1
+                || self.shapes[shape as usize].storage_len() != slot + 1
             {
                 return None;
             }
             let initial = self.field_constant_value(value);
             if let Some(ty) = seed {
-                self.core.heap.seed_declared_slot(shape, slot, ty, initial);
+                self.heap.seed_declared_slot(shape, slot, ty, initial);
             }
             entry.atoms[slot] = atom;
             entry.shapes[slot] = shape;

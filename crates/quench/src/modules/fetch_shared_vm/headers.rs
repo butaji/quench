@@ -2,11 +2,11 @@
 //! in insertion order, each entry the name as first given and its combined value, with
 //! `set-cookie` values also kept apart; iteration is sorted and lowercase.
 
-use super::{Slot, iterator_class, private_slot, required, type_error, usv_or_byte_string};
+use super::{iterator_class, private_slot, required, type_error, usv_or_byte_string, Slot};
 use crate::modules::host_members::{current, members};
-use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, put};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{
-    ClassMember, custom_inspect, install, num, put_num, record,
+    custom_inspect, install, num, put_num, record, ClassMember,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -15,8 +15,8 @@ mod init;
 #[path = "headers/operations.rs"]
 mod operations;
 
-use init::NOT_CONVERTIBLE;
 pub(crate) use init::fill;
+use init::NOT_CONVERTIBLE;
 use operations::{
     append_or_set, construct, delete, for_each, get_or_has, get_set_cookie, inspect, iterator,
     iterator_next,

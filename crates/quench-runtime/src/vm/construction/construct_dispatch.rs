@@ -14,9 +14,9 @@ fn object_constructor_has_value(args: &[Value]) -> bool {
 impl Vm {
     #[quench_macros::test_visible]
     pub(in crate::vm) fn is_constructable(&self, value: Value) -> bool {
-        let Some(FunctionRecord { kind, env, .. }) = self.core.heap.function(value) else {
+        let Some(FunctionRecord { kind, env, .. }) = self.heap.function(value) else {
             return matches!(
-                self.core.heap.get(value),
+                self.heap.get(value),
                 Some(Cell::Proxy {
                     kind: ProxyKind::Constructor,
                     ..
@@ -25,18 +25,16 @@ impl Vm {
         };
         match kind {
             FunctionKind::Native(Native::HostFunction) => self.host_function_constructible(*env),
-            FunctionKind::User(program_id, id) => self
-                .program_state
-                .programs
-                .get(*program_id)
-                .is_some_and(|program| {
+            FunctionKind::User(program_id, id) => {
+                self.programs.get(*program_id).is_some_and(|program| {
                     program.functions.get(*id as usize).is_some_and(|function| {
                         let header = function.header();
                         header.constructible && !header.is_async && !header.is_generator
                     })
-                }),
+                })
+            }
             FunctionKind::Native(Native::FunctionBoundCall) => self
-                .own_property(*env, self.atom_state.runtime_atoms.bound_target)
+                .own_property(*env, self.runtime_atoms.bound_target)
                 .is_some_and(|target| self.is_constructable(target)),
             FunctionKind::Native(native) => native_constructors::native_is_constructor(*native),
         }
@@ -58,7 +56,7 @@ impl Vm {
     /// declines, as every other observation point does.
     pub fn constructs_beside_activations(&self, callee: Value) -> bool {
         matches!(
-            self.core.heap.function(callee),
+            self.heap.function(callee),
             Some(FunctionRecord { kind: FunctionKind::Native(native), .. })
                 if !matches!(native, Native::HostFunction | Native::FunctionBoundCall)
         )
@@ -91,7 +89,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let _stack = self.enter_stack()?;
-        if matches!(self.core.heap.get(callee), Some(Cell::Proxy { .. })) {
+        if matches!(self.heap.get(callee), Some(Cell::Proxy { .. })) {
             return self.proxy_construct(p, callee, new_target, args);
         }
         self.ensure_constructors(p, callee, new_target)?;
@@ -134,18 +132,16 @@ impl Vm {
 
     /// The kind of `callee`'s function, and whether it is a derived class constructor.
     fn constructed_function_kind(&self, callee: Value) -> (FunctionKind, bool) {
-        match self.core.heap.function(callee) {
+        match self.heap.function(callee) {
             Some(FunctionRecord { kind, .. }) => {
                 let derived = match kind {
-                    FunctionKind::User(program_id, id) => self
-                        .program_state
-                        .programs
-                        .get(*program_id)
-                        .is_some_and(|program| {
+                    FunctionKind::User(program_id, id) => {
+                        self.programs.get(*program_id).is_some_and(|program| {
                             program
                                 .function_get(*id as usize)
                                 .is_some_and(|function| function.derived_constructor)
-                        }),
+                        })
+                    }
                     _ => false,
                 };
                 (*kind, derived)
@@ -164,7 +160,7 @@ impl Vm {
         program_id: ProgramId,
         id: u32,
     ) -> Result<(), JsError> {
-        let Some(program) = self.program_state.programs.get(program_id) else {
+        let Some(program) = self.programs.get(program_id) else {
             return Err(self.type_error(p, "function belongs to an unavailable program".into()));
         };
         let Some(function) = program.function_get(id as usize) else {
@@ -200,20 +196,19 @@ impl Vm {
         new_target: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let env = match self.core.heap.function(callee) {
+        let env = match self.heap.function(callee) {
             Some(FunctionRecord { env, .. }) => *env,
             _ => return Err(self.type_error(p, "invalid bound function".into())),
         };
-        let target_atom = self.atom_state.runtime_atoms.bound_target;
-        let args_atom = self.atom_state.runtime_atoms.bound_args;
+        let target_atom = self.runtime_atoms.bound_target;
+        let args_atom = self.runtime_atoms.bound_args;
         let target = self
             .own_property(env, target_atom)
             .ok_or_else(|| self.type_error(p, "invalid bound function".into()))?;
         let bound_args = self
             .own_property(env, args_atom)
             .and_then(|value| {
-                self.core
-                    .heap
+                self.heap
                     .array_elements(value)
                     .map(|elements| elements.to_vec())
             })
@@ -291,7 +286,7 @@ impl Vm {
         } else {
             self.allocate_constructed_receiver(p, callee, new_target)?
         };
-        let previous_target = self.lanes.construct_target;
+        let previous_target = self.construct_target;
         self.set_construct_target(Some(ConstructionTarget { callee, new_target }));
         let result = if derived_constructor {
             self.call_user_for_construct(p, callee, args)
@@ -323,7 +318,7 @@ impl Vm {
         let mut object = Self::empty_object(proto);
         self.capture_constructed_name(&mut object, callee, callee == new_target);
         let start = object.shape();
-        let object = self.core.heap.alloc_object(object);
+        let object = self.heap.alloc_object(object);
         // `callee`'s body runs next on it: its constant layout and the storage
         // `new_target`'s receivers reach (`preshaped_receiver`).
         self.preshape_receiver(object, start, callee, new_target);
@@ -390,7 +385,7 @@ impl Vm {
         if !self.is_constructable(superclass) {
             return Err(self.type_error(p, "superclass is not a constructor".into()));
         }
-        let new_target_atom = self.atom_state.runtime_atoms.new_target;
+        let new_target_atom = self.runtime_atoms.new_target;
         let new_target = self
             .frames
             .len()

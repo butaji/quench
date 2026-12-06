@@ -9,7 +9,7 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 const KIB: f64 = 1024.0;
 /// The median of `n` sorted values is the element at index `n / MEDIAN_DIVISOR`.

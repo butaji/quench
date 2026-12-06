@@ -3,11 +3,11 @@
 use super::body::{self, Consume};
 use super::headers::{self, Guard};
 use super::request::init_member;
-use super::{Slot, private_slot, type_error, usv_or_byte_string};
+use super::{private_slot, type_error, usv_or_byte_string, Slot};
 use crate::modules::host_members::{current, members};
-use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, put};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{
-    self as web, ClassMember, custom_inspect, install, record,
+    self as web, custom_inspect, install, record, ClassMember,
 };
 use quench_runtime::{RootId, RootedError};
 

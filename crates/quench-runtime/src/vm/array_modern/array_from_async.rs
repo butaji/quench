@@ -75,13 +75,13 @@ impl Vm {
         mapper: Option<Value>,
         this_arg: Value,
     ) -> Result<(), JsError> {
-        let iterator_root = self.core.heap.root(iterator);
+        let iterator_root = self.heap.root(iterator);
         let result = self.construct_value(p, constructor, &[]);
         let iterator = self
             .heap
             .root_value(iterator_root)
             .expect("rooted Array.fromAsync iterator remains live");
-        self.core.heap.release_root(iterator_root);
+        self.heap.release_root(iterator_root);
         let result = result?;
         let state = self.new_array_from_async_state(ArrayFromAsyncState {
             output,
@@ -107,7 +107,7 @@ impl Vm {
         mapper: Option<Value>,
         this_arg: Value,
     ) -> Result<(), JsError> {
-        let length_atom = self.atom_state.length_atom;
+        let length_atom = self.length_atom;
         let length_value = self.get_property(p, source, length_atom)?;
         let number = self.to_number(p, length_value)?;
         let length = crate::units::to_length(number);
@@ -133,23 +133,16 @@ impl Vm {
 
     pub(super) fn new_array_from_async_state(&mut self, state: ArrayFromAsyncState) -> Value {
         let mut roots = vec![
-            self.core.heap.root(state.output),
-            self.core.heap.root(state.result),
-            self.core.heap.root(state.this_arg),
+            self.heap.root(state.output),
+            self.heap.root(state.result),
+            self.heap.root(state.this_arg),
         ];
-        roots.extend(state.iterator.map(|value| self.core.heap.root(value)));
-        roots.extend(state.mapper.map(|value| self.core.heap.root(value)));
-        roots.extend(
-            state
-                .array_like
-                .map(|(value, _)| self.core.heap.root(value)),
-        );
-        let state_value = self
-            .core
-            .heap
-            .alloc(Cell::ArrayFromAsyncState(Box::new(state)));
+        roots.extend(state.iterator.map(|value| self.heap.root(value)));
+        roots.extend(state.mapper.map(|value| self.heap.root(value)));
+        roots.extend(state.array_like.map(|(value, _)| self.heap.root(value)));
+        let state_value = self.heap.alloc(Cell::ArrayFromAsyncState(Box::new(state)));
         for root in roots {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         state_value
     }
@@ -159,7 +152,7 @@ impl Vm {
         p: &ResidualProgram,
         state_value: Value,
     ) -> Result<(), JsError> {
-        let state_root = self.core.heap.root(state_value);
+        let state_root = self.heap.root(state_value);
         let result = (|| {
             let state = self.array_from_async_state(state_value)?;
             let Some(iterator) = state.iterator else {
@@ -172,7 +165,7 @@ impl Vm {
                 .expect("rooted Array.fromAsync state remains live");
             self.array_from_async_await(p, state_value, next, ArrayFromAsyncAwait::IteratorStep)
         })();
-        self.core.heap.release_root(state_root);
+        self.heap.release_root(state_root);
         result
     }
 
@@ -181,7 +174,7 @@ impl Vm {
         p: &ResidualProgram,
         state_value: Value,
     ) -> Result<(), JsError> {
-        let state_root = self.core.heap.root(state_value);
+        let state_root = self.heap.root(state_value);
         let result = (|| {
             let state = self.array_from_async_state(state_value)?;
             let Some((source, length)) = state.array_like else {
@@ -198,7 +191,7 @@ impl Vm {
                 .expect("rooted Array.fromAsync state remains live");
             self.array_from_async_await(p, state_value, value, ArrayFromAsyncAwait::ArrayLikeValue)
         })();
-        self.core.heap.release_root(state_root);
+        self.heap.release_root(state_root);
         result
     }
 
@@ -209,8 +202,8 @@ impl Vm {
         value: Value,
         awaiting: ArrayFromAsyncAwait,
     ) -> Result<(), JsError> {
-        let state_root = self.core.heap.root(state_value);
-        if let Some(Cell::ArrayFromAsyncState(state)) = self.core.heap.get_mut(state_value) {
+        let state_root = self.heap.root(state_value);
+        if let Some(Cell::ArrayFromAsyncState(state)) = self.heap.get_mut(state_value) {
             state.awaiting = awaiting;
         }
         let result = (|| {
@@ -229,7 +222,7 @@ impl Vm {
                 Ok(())
             })
         })();
-        self.core.heap.release_root(state_root);
+        self.heap.release_root(state_root);
         result
     }
 
@@ -237,7 +230,7 @@ impl Vm {
         &self,
         state: Value,
     ) -> Result<ArrayFromAsyncState, JsError> {
-        match self.core.heap.get(state) {
+        match self.heap.get(state) {
             Some(Cell::ArrayFromAsyncState(state)) => Ok(**state),
             _ => Err(JsError(
                 "Array.fromAsync continuation state is invalid".into(),
@@ -326,7 +319,7 @@ impl Vm {
         mut state: ArrayFromAsyncState,
     ) -> Result<(), JsError> {
         state.index += 1;
-        if let Some(Cell::ArrayFromAsyncState(current)) = self.core.heap.get_mut(state_value) {
+        if let Some(Cell::ArrayFromAsyncState(current)) = self.heap.get_mut(state_value) {
             **current = state;
         }
         if state.iterator.is_some() {
@@ -359,10 +352,10 @@ impl Vm {
         target: Value,
         length: usize,
     ) -> Result<(), JsError> {
-        if self.core.heap.array(target).is_some() {
+        if self.heap.array(target).is_some() {
             return Ok(());
         }
-        let length_atom = self.atom_state.length_atom;
+        let length_atom = self.length_atom;
         let succeeded = self.set_property_with_receiver(
             p,
             target,

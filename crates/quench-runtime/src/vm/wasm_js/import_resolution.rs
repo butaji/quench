@@ -79,7 +79,7 @@ impl Vm {
         name: &crate::WasmImportName,
         value: Value,
     ) -> Result<Value, JsError> {
-        if matches!(self.core.heap.get(value), Some(Cell::WasmGlobal { .. })) {
+        if matches!(self.heap.get(value), Some(Cell::WasmGlobal { .. })) {
             return Ok(value);
         }
         let (ty, mutable) = module
@@ -94,8 +94,8 @@ impl Vm {
                 _ => None,
             })
             .ok_or_else(|| JsError::validation("invalid Wasm global import".into()))?;
-        let numeric = value.as_number().is_some()
-            || matches!(self.core.heap.get(value), Some(Cell::BigInt(_)));
+        let numeric =
+            value.as_number().is_some() || matches!(self.heap.get(value), Some(Cell::BigInt(_)));
         if mutable || (!numeric && !matches!(ty, WasmType::Reference { .. })) {
             return Err(self.wasm_js_error(
                 p,
@@ -118,7 +118,7 @@ impl Vm {
         name: &crate::WasmImportName,
         accepts: impl Fn(&Cell) -> bool,
     ) -> Result<Value, JsError> {
-        if self.core.heap.get(value).is_some_and(accepts) {
+        if self.heap.get(value).is_some_and(accepts) {
             return Ok(value);
         }
         Err(self.wasm_js_error(
@@ -144,7 +144,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let program = self
             .programs
-            .get(self.program_state.active_program)
+            .get(self.active_program)
             .ok_or_else(|| JsError::validation("missing host caller program".into()))?;
         let declarations = self.wasm_import_declarations(signature);
         let arguments =
@@ -182,11 +182,7 @@ impl Vm {
             .iter()
             .chain(&signature.results)
             .any(|ty| ty.requires_declarations())
-            .then(|| {
-                self.program_state
-                    .programs
-                    .wasm_signatures(self.program_state.active_program)
-            })
+            .then(|| self.programs.wasm_signatures(self.active_program))
             .flatten()
             .map(|signatures| signatures.declarations.clone())
     }
@@ -220,7 +216,7 @@ impl Vm {
             .heap
             .environment_slot(view_environment, view_slot)
             .unwrap_or(Value::UNDEFINED);
-        let copy_within_atom = self.atom_state.runtime_atoms.copy_within;
+        let copy_within_atom = self.runtime_atoms.copy_within;
         let direct_copy = self.try_emscripten_memcpy_same_memory(
             view,
             call.current_memory,
@@ -281,19 +277,19 @@ impl Vm {
             }
             let mut values = Vec::with_capacity(types.len());
             for (&root, &ty) in roots.iter().zip(types) {
-                let value = self.core.heap.root_value(root).expect("rooted result");
+                let value = self.heap.root_value(root).expect("rooted result");
                 values.push(self.js_to_wasm_value(program, value, ty, declarations)?);
             }
             Ok(values)
         })();
         for root in roots {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
         let encoded = converted?
             .into_iter()
             .map(|value| self.encode_wasm_value(value))
             .collect::<Vec<_>>();
-        Ok(self.core.heap.alloc_array(crate::heap::ArrayObject::new(
+        Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
             Self::empty_object(Value::NULL),
             encoded,
         )))

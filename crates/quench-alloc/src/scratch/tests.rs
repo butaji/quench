@@ -72,11 +72,9 @@ fn blocks_are_aligned_and_do_not_overlap() {
         .map(|(&b, &s)| (b as usize, s))
         .collect();
     spans.sort_unstable();
-    assert!(
-        spans
-            .windows(2)
-            .all(|pair| pair[0].0 + pair[0].1 <= pair[1].0)
-    );
+    assert!(spans
+        .windows(2)
+        .all(|pair| pair[0].0 + pair[0].1 <= pair[1].0));
     for (&block, &size) in blocks.iter().zip(&sizes) {
         free(block, layout(size));
     }
@@ -96,11 +94,9 @@ fn release_with_nothing_live_resets_and_zeroes_the_span() {
     let again = alloc(layout(8192));
     assert_eq!(again, block, "the reset arena hands out its start again");
     // SAFETY: as above.
-    assert!(
-        unsafe { std::slice::from_raw_parts(again, 8192) }
-            .iter()
-            .all(|&byte| byte == 0)
-    );
+    assert!(unsafe { std::slice::from_raw_parts(again, 8192) }
+        .iter()
+        .all(|&byte| byte == 0));
     free(again, layout(8192));
     release();
 }
@@ -117,11 +113,9 @@ fn a_live_block_survives_a_release_and_free_blocks_stay_usable() {
     free(spare, layout(size));
     release();
     // SAFETY: `live` was not freed.
-    assert!(
-        unsafe { std::slice::from_raw_parts(live, size) }
-            .iter()
-            .all(|&byte| byte == 0x5A)
-    );
+    assert!(unsafe { std::slice::from_raw_parts(live, size) }
+        .iter()
+        .all(|&byte| byte == 0x5A));
     assert_eq!(
         alloc(layout(size)),
         spare,

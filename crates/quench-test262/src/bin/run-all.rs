@@ -21,8 +21,8 @@ use quench_runtime::ExecutionMode;
 use quench_test262::ratchet::relative_test_path as report_path;
 use quench_test262::waivers::Waivers;
 use quench_test262::{
-    AOT_FLAG, NO_JIT_FLAG, ResolvedStage, StageReport, discover_js_files, execution_mode_name,
-    required_timeout_ms, resolve_stages, take_dynamic_source, take_execution_mode,
+    discover_js_files, execution_mode_name, required_timeout_ms, resolve_stages,
+    take_dynamic_source, take_execution_mode, ResolvedStage, StageReport, AOT_FLAG, NO_JIT_FLAG,
 };
 use ratchet::{freeze_expected_pass_set, update_ratchet};
 use report::{collect_report, write_report};

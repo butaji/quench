@@ -11,11 +11,7 @@ use std::path::Path;
 /// `matches!(op, Op::A | Op::B ..)`. A decode arm (`Op::X => ..`) gives an opcode its meaning once;
 /// a list beside it is a second home of the same knowledge, so each opcode such a list names
 /// counts (`list:X`), as a tier's would.
-pub(super) fn count_staged_opcode_lists(
-    root: &Path,
-    words: &Vocabulary,
-    debt: &mut DebtMap,
-) {
+pub(super) fn count_staged_opcode_lists(root: &Path, words: &Vocabulary, debt: &mut DebtMap) {
     let mut files = vec!["staged.rs".to_owned()];
     files.extend(files_under(root, "staged"));
     for file in files {

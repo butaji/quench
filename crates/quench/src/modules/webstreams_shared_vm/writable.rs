@@ -7,12 +7,12 @@ use super::readable::field::{
 };
 use super::readable::{dequeue, enqueue_with_size, peek, queue_length, reset_queue};
 use super::{
-    Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
-    callback, class, custom_inspect, deferred, dictionary, fail, flag, get, install,
-    install_symbol_getter, instance, intrinsic, is_pending, is_undefined, key, list, literal,
-    mark_handled, num, optional, put, put_flag, put_num, record, rejected, rejected_with,
+    algorithm, arg, attach, callback, class, custom_inspect, deferred, dictionary, fail, flag, get,
+    install, install_symbol_getter, instance, intrinsic, is_pending, is_undefined, key, list,
+    literal, mark_handled, num, optional, put, put_flag, put_num, record, rejected, rejected_with,
     released_error, resolved_undefined, run_algorithm, settle_undefined, size_algorithm, slots,
-    state_of, this_state, throw, upon,
+    state_of, this_state, throw, upon, Brand, ClassMember, Context, Dictionary, Done, Outcome,
+    WebError,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use quench_runtime::{RootId, RootedError};

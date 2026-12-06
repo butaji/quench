@@ -1,6 +1,6 @@
 //! Fork policy projects the shared spawn path; it never launches a second host.
 use crate::modules::js::{define, get, is_nullish, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// The `options` argument of `fork(modulePath, args, options)`.

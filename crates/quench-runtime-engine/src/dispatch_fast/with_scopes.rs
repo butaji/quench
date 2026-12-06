@@ -61,17 +61,15 @@ impl Vm {
     /// The first entry retires every target resolved before, on the running lane stack, the
     /// parked ones and the spares.
     pub(crate) fn enter_with_scope(&mut self) {
-        if self.call_stack.with_scope_entered {
+        if self.with_scope_entered {
             return;
         }
-        self.call_stack.with_scope_entered = true;
-        self.lanes.lane_stack.advance_generation();
-        self.lanes
-            .lane_roots
+        self.with_scope_entered = true;
+        self.lane_stack.advance_generation();
+        self.lane_roots
             .iter_mut()
             .for_each(|parked| parked.stack.advance_generation());
-        self.lanes
-            .spare_lane_stacks
+        self.spare_lane_stacks
             .iter_mut()
             .for_each(|spare| spare.advance_generation());
     }
@@ -87,24 +85,20 @@ pub(crate) fn native_with_scope(
     args: &[Value],
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if vm.lanes.lane_deferred.is_some() || vm.lanes.lane_stack.native_boundary.is_some() {
+    if vm.lane_deferred.is_some() || vm.lane_stack.native_boundary.is_some() {
         return None;
     }
-    let depth = vm.lanes.lane_stack.activation_count().checked_sub(1)?;
-    vm.lanes
-        .lane_stack
-        .top_frame()
-        .and_then(|frame| frame.script())?;
+    let depth = vm.lane_stack.activation_count().checked_sub(1)?;
+    vm.lane_stack.top_frame().and_then(|frame| frame.script())?;
     if native == Native::WithEnter {
         let object = args
             .first()
             .copied()
             .filter(|value| vm.is_object_like(*value))?;
-        vm.lanes.lane_stack.with_objects.push((depth, object));
+        vm.lane_stack.with_objects.push((depth, object));
         vm.enter_with_scope();
     } else {
-        vm.lanes
-            .lane_stack
+        vm.lane_stack
             .with_objects
             .pop_if(|(owner, _)| *owner == depth)?;
     }

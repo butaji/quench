@@ -23,11 +23,8 @@ impl Vm {
                 .unwrap_or(Value::UNDEFINED),
         )?;
         let year = self.month_day_reference_year(p, args, month, day, &calendar)?;
-        let prototype = self.constructor_prototype(
-            p,
-            new_target,
-            self.prototypes.temporal_plain_month_day_proto,
-        )?;
+        let prototype =
+            self.constructor_prototype(p, new_target, self.temporal_plain_month_day_proto)?;
         Ok(self.allocate_cell(Cell::TemporalPlainMonthDay {
             object: Box::new(Self::empty_object(prototype)),
             month: month as u32,
@@ -153,9 +150,7 @@ impl Vm {
         let year = self.resolve_calendar_year(p, &calendar, year, era.as_deref(), era_year)?;
         let date = self.month_day_date_in_year(p, year, (month, day), reference_year, &calendar)?;
         Ok(self.allocate_cell(Cell::TemporalPlainDate {
-            object: Box::new(Self::empty_object(
-                self.prototypes.temporal_plain_date_proto,
-            )),
+            object: Box::new(Self::empty_object(self.temporal_plain_date_proto)),
             year: date.year,
             month: date.month,
             day: date.day,

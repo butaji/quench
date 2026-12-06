@@ -10,10 +10,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(Value, Value), JsError> {
-        let realm_iterator_proto = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let realm_iterator_proto = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_iterator_constructor(global, realm_iterator_proto, Some(global))?;
         self.install_iterator_prototype(realm_iterator_proto, Some(global))?;
         let realm_iterator_helper_proto = self
@@ -32,7 +29,7 @@ impl Vm {
             .alloc_object(Self::empty_object(realm_iterator_proto));
         let realm_async_generator_proto =
             self.install_async_generator_protos(global, object_prototype)?;
-        self.core.realm.intrinsics.iterator_prototypes.insert(
+        self.realm.intrinsics.iterator_prototypes.insert(
             global,
             IteratorRealmPrototypes {
                 helper: realm_iterator_helper_proto,
@@ -51,10 +48,8 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<Value, JsError> {
-        let realm_async_iterator_proto = self
-            .core
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let realm_async_iterator_proto =
+            self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_async_iterator_prototype(
             realm_async_iterator_proto,
             object_prototype,

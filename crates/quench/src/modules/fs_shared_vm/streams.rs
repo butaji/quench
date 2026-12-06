@@ -29,7 +29,7 @@ pub(crate) use operations::{closed, complete, complete_operation, destroy, flush
 pub(crate) use reading::{pending, read, read_chunk, read_close, read_stream};
 pub(crate) use writing::{write, write_close, write_done, write_stream, writev, written};
 
-use crate::modules::js::{Context, Outcome, put_slot};
+use crate::modules::js::{put_slot, Context, Outcome};
 /// The largest integer a position may be, `Number.MAX_SAFE_INTEGER`.
 use quench_runtime::units::MAX_SAFE_INTEGER;
 use quench_runtime::{RootId, RootedError, ValueType};

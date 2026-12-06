@@ -134,7 +134,7 @@ fn memcpy_reference(mut bytes: Vec<u8>, dest: i32, src: i32, num: i32) -> Vec<u8
 }
 
 fn reset_test_memory(vm: &mut Vm, memory: Value) -> Vec<u8> {
-    let Some(Cell::WasmMemory { bytes, .. }) = vm.core.heap.get(memory) else {
+    let Some(Cell::WasmMemory { bytes, .. }) = vm.heap.get(memory) else {
         panic!("test memory binding should be a Wasm memory")
     };
     let mut bytes = bytes.lock();

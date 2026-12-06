@@ -4,7 +4,7 @@
 //! module's operation table (its function data) for the transport operations it projects.
 
 use crate::host::shared_vm::MarkedOperation;
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_undefined, set};
+use crate::modules::js::{arg, call_method, get, is_undefined, set, Context, Outcome};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 #[path = "net_class_shared_vm/connect.rs"]
@@ -22,8 +22,7 @@ pub(crate) use connect::{socket_connect, socket_report_error};
 pub(crate) use server::{
     server_abort_close, server_abort_detach, server_address, server_announce_close,
     server_async_dispose, server_close, server_construct, server_emit,
-    server_emit_close_if_drained, server_get_connections, server_listen, server_ref,
-    server_unref,
+    server_emit_close_if_drained, server_get_connections, server_listen, server_ref, server_unref,
 };
 pub(crate) use socket::{
     socket_address, socket_buffer_size, socket_construct, socket_emit, socket_get_type_of_service,

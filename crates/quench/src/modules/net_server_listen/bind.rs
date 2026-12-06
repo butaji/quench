@@ -1,6 +1,6 @@
 //! Wildcard TCP binds for net.Server listen, the connection key they record, and listen errors.
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 /// Node's `family` numbers in a `_connectionKey`.

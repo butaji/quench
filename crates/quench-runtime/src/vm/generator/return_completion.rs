@@ -142,7 +142,7 @@ impl Vm {
     /// generator has not started or no handler covers its suspension.
     fn return_unwind(&self, generator: Value) -> Result<Option<(u32, u16, bool, Value)>, JsError> {
         let unwind = {
-            let Some(record) = (match self.core.heap.iterator(generator) {
+            let Some(record) = (match self.heap.iterator(generator) {
                 Some(IteratorRecord { ext, .. }) => ext.generator.as_ref(),
                 _ => None,
             }) else {
@@ -196,8 +196,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         if captured {
-            let Some(target_slot) = self.core.heap.environment_slot_mut(env, usize::from(slot))
-            else {
+            let Some(target_slot) = self.heap.environment_slot_mut(env, usize::from(slot)) else {
                 return Err(JsError("generator return slot is out of bounds".into()));
             };
             *target_slot = value;

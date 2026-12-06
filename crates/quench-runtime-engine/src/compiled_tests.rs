@@ -114,7 +114,7 @@ pub(crate) fn semantic_vm(source: &str) -> Vm {
 fn semantic_program(program: ResidualProgram) -> Vm {
     let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
     vm.initialize_for_snapshot(&program).unwrap();
-    let program = vm.program_state.programs.get(ProgramId::MAIN).unwrap();
+    let program = vm.programs.get(ProgramId::MAIN).unwrap();
     let body = program.function(0);
     let mut frame = Box::new(Frame::empty(ProgramId::MAIN, 0));
     frame
@@ -124,13 +124,13 @@ fn semantic_program(program: ResidualProgram) -> Vm {
         .locals
         .resize(usize::from(body.locals), Value::UNDEFINED);
     frame.initialized_registers = frame.registers.len();
-    vm.call_stack.frames.push(frame);
-    vm.call_stack.active_registers = vm.call_stack.frames[0].registers.as_mut_ptr();
+    vm.frames.push(frame);
+    vm.active_registers = vm.frames[0].registers.as_mut_ptr();
     vm
 }
 
 fn semantic_instruction(vm: &Vm, opcode: Op) -> (usize, WideInstruction) {
-    let program = vm.program_state.programs.get(ProgramId::MAIN).unwrap();
+    let program = vm.programs.get(ProgramId::MAIN).unwrap();
     let body = program.function(0);
     body.code
         .iter()
@@ -148,7 +148,7 @@ fn invoke_semantic(
     pc: usize,
     entry: unsafe extern "C" fn(*mut std::ffi::c_void, u64, *const u64, *mut u64) -> i64,
 ) -> (i64, u64, Option<JsNativeStep>) {
-    let program = vm.program_state.programs.get(ProgramId::MAIN).unwrap();
+    let program = vm.programs.get(ProgramId::MAIN).unwrap();
     let body = program.function(0);
     let instruction = body.widened(body.code[pc]);
     let operands = quench_runtime::NativeJsOperands::new(
@@ -172,7 +172,7 @@ fn with_semantic_context(
         let dispatch = &mut *activation;
         let mut context = CallContext::native_adapter(
             (dispatch as *mut JsStepDispatch).cast(),
-            vm.lanes.execution_interrupt.attention_flag(),
+            vm.execution_interrupt.attention_flag(),
             None,
         );
         let vm = vm as *mut Vm;

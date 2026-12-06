@@ -1,7 +1,7 @@
 //! The derivation debt of the tree: each place a tier decides an opcode's meaning outside its staged
 //! row, per (file, token), held by the shrink-only ledger `staged/derivation_debt.txt`.
 
-use super::debt_files::{debt_exempt, under_debt_file, undecoding_staged_files, DEBT_FILES};
+use super::debt_files::{DEBT_FILES, debt_exempt, undecoding_staged_files, under_debt_file};
 use super::decisions::count_decisions;
 use super::opcode_lists::count_staged_opcode_lists;
 use super::scan::{is_test_file, production_code, relative_name, src_root};
@@ -72,7 +72,10 @@ fn unstaged_opcode_debt(debt: &mut DebtMap) {
         let op = Op::from_index(index).unwrap();
         if !quench_runtime::staged::op_has_row(op) {
             debt.insert(
-                ("<catalog>".to_owned(), format!("unstaged:{}", Op::NAMES[index])),
+                (
+                    "<catalog>".to_owned(),
+                    format!("unstaged:{}", Op::NAMES[index]),
+                ),
                 1,
             );
         }

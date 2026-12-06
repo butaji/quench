@@ -116,7 +116,7 @@ impl Vm {
         value: Value,
     ) -> Result<Value, JsError> {
         let (word, bit) = setter_site_bit(self.field_cache_index(site));
-        let sites = &mut self.lanes.lane_stack.setter_sites;
+        let sites = &mut self.lane_stack.setter_sites;
         if sites.is_empty() {
             sites.resize(SETTER_SITE_BITS / u64::BITS as usize, 0);
         }

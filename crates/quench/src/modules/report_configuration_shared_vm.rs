@@ -6,7 +6,7 @@
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{Context, arg, define, functions, node_state};
+use crate::modules::js::{arg, define, functions, node_state, Context};
 use quench_runtime::{RootId, RootedError, Value};
 
 #[path = "report_configuration_shared_vm/api.rs"]

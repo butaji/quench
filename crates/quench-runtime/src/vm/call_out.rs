@@ -246,7 +246,7 @@ impl Vm {
     #[inline(never)]
     pub fn retire_int_speculation(&self) {
         if crate::vm::engine_calls::note_int_speculation_retired() {
-            self.program_state.programs.retire_int_speculation();
+            self.programs.retire_int_speculation();
         }
     }
 
@@ -363,7 +363,7 @@ impl Vm {
     #[inline(always)]
     fn appends_in_room(&mut self, array: Value, value: Value, holes: usize) -> bool {
         holes == 0
-            && self.core.heap.array_record_base().is_some_and(|records| {
+            && self.heap.array_record_base().is_some_and(|records| {
                 crate::staged::elements::concrete_append_in_room(records, array, value)
             })
     }
@@ -375,7 +375,7 @@ impl Vm {
         if operation.names_activation() {
             self.running_owner()
         } else {
-            VarOwner::Frame(self.call_stack.frames.len().saturating_sub(1))
+            VarOwner::Frame(self.frames.len().saturating_sub(1))
         }
     }
 

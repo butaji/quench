@@ -7,7 +7,7 @@ impl Vm {
         debug_assert!(text.is_ascii());
         let hash = str_text_hash(text);
         if let Some(value) = self.dynamic_string(hash)
-            && self.core.heap.string(value).is_some_and(|candidate| {
+            && self.heap.string(value).is_some_and(|candidate| {
                 matches!(candidate.units(), Units::Ascii(bytes) if bytes == text.as_bytes())
             })
         {
@@ -26,7 +26,7 @@ impl Vm {
                 .is_some_and(|candidate| candidate == &text)
         {
             #[cfg(feature = "profile-aggregate")]
-            self.core.profile.dynamic_string(true);
+            self.profile.dynamic_string(true);
             return value;
         }
         self.insert_dynamic_string(text, hash)
@@ -34,8 +34,7 @@ impl Vm {
 
     /// The live interned string last made with text hash `hash`.
     fn dynamic_string(&self, hash: TextHash) -> Option<Value> {
-        self.atom_state
-            .dynamic_strings
+        self.dynamic_strings
             .as_ref()?
             .get(&u64::from(hash))
             .copied()
@@ -45,14 +44,13 @@ impl Vm {
     /// unless its text is inline, whose hash is made on each use.
     fn insert_dynamic_string(&mut self, text: JsString, hash: TextHash) -> Value {
         #[cfg(feature = "profile-aggregate")]
-        self.core.profile.dynamic_string(false);
+        self.profile.dynamic_string(false);
         let kept = !text.hashes_inline();
-        let value = self.core.heap.alloc_string(text);
+        let value = self.heap.alloc_string(text);
         if kept {
-            self.core.heap.remember_string_hash(value, hash);
+            self.heap.remember_string_hash(value, hash);
         }
-        self.atom_state
-            .dynamic_strings
+        self.dynamic_strings
             .get_or_insert_with(|| Box::new(FxHashMap::default()))
             .insert(u64::from(hash), value);
         value

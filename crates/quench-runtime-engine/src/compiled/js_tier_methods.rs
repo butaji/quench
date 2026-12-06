@@ -5,14 +5,14 @@ use super::*;
 #[quench_macros::ext(CompiledJsTierVm)]
 impl Vm {
     pub(crate) fn set_execution_mode(&mut self, mode: ExecutionMode) {
-        self.lanes.execution_mode = mode;
-        self.lanes.lane_tiers_run = None;
+        self.execution_mode = mode;
+        self.lane_tiers_run = None;
         #[cfg(feature = "jit")]
         crate::regexp_native::enable(
             mode.runs_native(),
             (
-                self.program_state.programs.tiers().regexp_stitch_runs(),
-                self.program_state.programs.tiers().regexp_native_runs,
+                self.programs.tiers().regexp_stitch_runs(),
+                self.programs.tiers().regexp_native_runs,
             ),
         );
         self.set_narrow_runs(!mode.runs_native());
@@ -20,32 +20,31 @@ impl Vm {
 
     /// Lets hot functions reach lane bodies by the tier gate (`Runtime` runs for speed).
     pub(crate) fn enable_lane_methods(&mut self) {
-        self.program_state.programs.enable_js_lane_methods();
+        self.programs.enable_js_lane_methods();
     }
 
     /// Whether the process enrolled the lane-body tier (a mode selection, not realm state).
     #[cfg(test)]
     pub(crate) fn methods_enrolled_in_lane(&self) -> bool {
-        self.program_state.programs.js_jit_lane_methods_enabled()
+        self.programs.js_jit_lane_methods_enabled()
     }
 
     pub(crate) fn native_execution_rejections(&self) -> u64 {
-        self.lanes.native_execution_rejections
+        self.native_execution_rejections
     }
 
     pub(crate) fn record_native_execution_rejection(&mut self) {
-        self.lanes.native_execution_rejections =
-            self.lanes.native_execution_rejections.saturating_add(1);
+        self.native_execution_rejections = self.native_execution_rejections.saturating_add(1);
     }
 
     pub(crate) fn execution_mode(&self) -> ExecutionMode {
-        self.lanes.execution_mode
+        self.execution_mode
     }
 
     /// A compiled tier's poll page is usable only when the shared entry can
     /// resume the protected-page fault back into the interpreter.
     pub(crate) fn compiled_poll_page(&self) -> Option<(usize, usize)> {
-        native_poll_page(&self.lanes.execution_interrupt)
+        native_poll_page(&self.execution_interrupt)
     }
 
     /// Whether the entry paths claim `function`: a numeric candidate that pays for a native
@@ -59,22 +58,16 @@ impl Vm {
         // A function of a program with a loaded AOT image is claimed at its first entry, whatever its size and mode: its
         // image body is compiled already, so there is no compile to amortize, and an execution-only build has nothing else
         // to run it with.
-        if self.images_run_in_lane()
-            && self
-                .program_state
-                .programs
-                .ahead_images(id, program)
-                .is_some()
-        {
+        if self.images_run_in_lane() && self.programs.ahead_images(id, program).is_some() {
             return true;
         }
         if !self.claim_unit_compiles(program) {
             return false;
         }
-        let Some(facts) = self.program_state.programs.js_entry_facts(id, function) else {
+        let Some(facts) = self.programs.js_entry_facts(id, function) else {
             return false;
         };
-        let state = self.program_state.programs.js_tier(id, function);
+        let state = self.programs.js_tier(id, function);
         // Lane bodies claim only bodies that can amortize an entry (`amortizes_entry`): a claim
         // costs a short call-free one its leaf calls. A function the numeric tier cannot take
         // is still theirs to claim.
@@ -96,7 +89,7 @@ impl Vm {
         admission::specialize(admission::UnitRequest {
             kind: admission::UnitKind::Claim,
             facts: admission::UnitFacts {
-                base_lane_allowed: self.program_state.programs.js_jit_lane_methods_enabled()
+                base_lane_allowed: self.programs.js_jit_lane_methods_enabled()
                     && self.tier_may_run(&[crate::compiled::admission::Tier::Base]),
                 wasm_program: program.kind == quench_runtime::bytecode::ProgramKind::Wasm,
                 ..Default::default()
@@ -109,10 +102,10 @@ impl Vm {
     /// Whether lane bodies claim `function`: only a body that can amortize an entry
     /// (`body_may_amortize_in_lane`).
     fn lane_body_claims(&mut self, program: &ResidualProgram, function: u32) -> bool {
-        self.program_state.programs.js_jit_lane_methods_enabled()
-            && program.function_get(function as usize).is_some_and(|body| {
-                body_may_amortize_in_lane(self.program_state.programs.tiers(), body)
-            })
+        self.programs.js_jit_lane_methods_enabled()
+            && program
+                .function_get(function as usize)
+                .is_some_and(|body| body_may_amortize_in_lane(self.programs.tiers(), body))
     }
 
     /// Whether a candidate `function` pays for its native entry: a leaf (`leaf_body`) that does not
@@ -122,7 +115,7 @@ impl Vm {
     fn candidate_body_claims(&mut self, program: &ResidualProgram, function: u32) -> bool {
         program.function_get(function as usize).is_some_and(|body| {
             pays_native_entry(body)
-                && (body_may_amortize_in_lane(self.program_state.programs.tiers(), body)
+                && (body_may_amortize_in_lane(self.programs.tiers(), body)
                     || crate::dispatch_fast::call_body_forms::leaf_body(body, program, |atom| {
                         self.is_private_name(atom)
                     })
@@ -176,13 +169,11 @@ impl Vm {
             program: id,
             function,
             parameters: parameters.iter().copied().collect(),
-            facts: self.program_state.programs.js_entry_facts(id, function)?,
+            facts: self.programs.js_entry_facts(id, function)?,
         };
         let entered = self.js_jit_at_entry(program, &entry);
         if entered.is_none() {
-            self.program_state
-                .programs
-                .record_js_jit_fallback_entry(id, function);
+            self.programs.record_js_jit_fallback_entry(id, function);
         }
         entered
     }
@@ -215,9 +206,8 @@ impl Vm {
             Ok(parts) => parts,
             Err(step) => return step,
         };
-        let callee = self.call_stack.frames.len() - 1;
-        let stack = (self.call_stack.frames[callee].program
-            == self.call_stack.frames[caller].program)
+        let callee = self.frames.len() - 1;
+        let stack = (self.frames[callee].program == self.frames[caller].program)
             .then(quench_runtime::stack::StackGuard::enter_optional)
             .flatten();
         let Some(_stack) = stack else {
@@ -240,10 +230,10 @@ impl Vm {
         program: &ResidualProgram,
         callee: usize,
     ) -> Result<quench_runtime::vm::FrameOutcome, JsError> {
-        let caller_registers = self.call_stack.active_registers;
-        self.call_stack.active_registers = self.call_stack.frames[callee].registers.as_mut_ptr();
+        let caller_registers = self.active_registers;
+        self.active_registers = self.frames[callee].registers.as_mut_ptr();
         let result = self.run_frame_general(program, callee);
-        self.call_stack.active_registers = caller_registers;
+        self.active_registers = caller_registers;
         result
     }
 
@@ -275,7 +265,7 @@ impl Vm {
                 Ok(quench_runtime::vm::StepResult::Return(value))
             }
             quench_runtime::vm::FrameOutcome::Complete(value) => {
-                self.call_stack.frames[caller].registers[usize::from(destination)] = value;
+                self.frames[caller].registers[usize::from(destination)] = value;
                 Ok(quench_runtime::vm::StepResult::Continue)
             }
             _ => Err(JsError::validation(
@@ -312,26 +302,23 @@ impl Vm {
         program: &ResidualProgram,
         frame: usize,
     ) -> Option<usize> {
-        if !self.lanes.execution_mode.compiles() {
+        if !self.execution_mode.compiles() {
             return None;
         }
-        if std::mem::take(&mut self.call_stack.frames[frame].js_jit_skip_entry_once) {
+        if std::mem::take(&mut self.frames[frame].js_jit_skip_entry_once) {
             return None;
         }
-        let function = self.call_stack.frames[frame].function;
-        let program_id = self.call_stack.frames[frame].program;
+        let function = self.frames[frame].function;
+        let program_id = self.frames[frame].program;
         // Most entries are of functions no tier path can take.
-        let facts = self
-            .program_state
-            .programs
-            .js_entry_facts(program_id, function)?;
-        let at_entry = self.call_stack.frames[frame].pc == 0;
+        let facts = self.programs.js_entry_facts(program_id, function)?;
+        let at_entry = self.frames[frame].pc == 0;
         if !facts.candidate && at_entry {
-            self.program_state.programs.observe_unclaimed_entry(
+            self.programs.observe_unclaimed_entry(
                 program,
                 program_id,
                 function,
-                &self.call_stack.frames[frame].registers,
+                &self.frames[frame].registers,
             );
         }
         let compiled_entry = (facts.candidate && at_entry)
@@ -341,7 +328,7 @@ impl Vm {
         if let Some((return_pc, return_register, value)) = compiled_entry {
             // The frame's own register file: a lane frame call reaches here before
             // `active_registers` names the frame (`enter_script_frame_in_lane`).
-            self.call_stack.frames[frame].registers[usize::from(return_register)] = value;
+            self.frames[frame].registers[usize::from(return_register)] = value;
             return Some(return_pc);
         }
         self.record_frame_interpreter_entry(program, frame, program_id, function);
@@ -357,7 +344,7 @@ impl Vm {
         frame: usize,
         facts: Rc<crate::js_compiled::JsEntryFacts>,
     ) -> Option<TierEntry> {
-        let record = self.call_stack.frames.get(frame)?;
+        let record = self.frames.get(frame)?;
         let params = program.function_get(record.function as usize)?.params;
         Some(TierEntry {
             program: record.program,
@@ -382,17 +369,13 @@ impl Vm {
         program_id: ProgramId,
         function: u32,
     ) {
-        self.program_state
-            .programs
+        self.programs
             .record_js_jit_fallback_entry(program_id, function);
         if program.kind != quench_runtime::bytecode::ProgramKind::Wasm
-            && self.program_state.programs.js_jit_diagnostics_enabled()
-            && self.call_stack.frames[frame]
-                .js_jit_interpreter_started
-                .is_none()
+            && self.programs.js_jit_diagnostics_enabled()
+            && self.frames[frame].js_jit_interpreter_started.is_none()
         {
-            self.call_stack.frames[frame].js_jit_interpreter_started =
-                Some(std::time::Instant::now());
+            self.frames[frame].js_jit_interpreter_started = Some(std::time::Instant::now());
         }
     }
 }

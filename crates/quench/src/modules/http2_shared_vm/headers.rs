@@ -4,8 +4,8 @@
 
 use super::faults::Fault;
 use super::hpack::Field;
-use super::{Class, class, latin1, latin1_string};
-use crate::modules::js::{Context, Outcome, call_method, get, is_undefined};
+use super::{class, latin1, latin1_string, Class};
+use crate::modules::js::{call_method, get, is_undefined, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "headers/request_head.rs"]
@@ -13,7 +13,7 @@ mod request_head;
 #[path = "headers/response_head.rs"]
 mod response_head;
 
-pub(super) use request_head::{RequestHead, request};
+pub(super) use request_head::{request, RequestHead};
 pub(super) use response_head::{response, response_object};
 
 /// A flat header list holds each field as a name then a value.

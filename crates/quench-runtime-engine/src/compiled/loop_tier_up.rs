@@ -10,7 +10,7 @@ use quench_runtime::vm::engine_types::{LaneContext, LoopBody};
 /// The running regions leave at their next backward jump (`left_for_tier_up`), and the header
 /// dispatch (`enter_loop_body`) takes the body that published.
 pub(crate) fn raise_tier_up(vm: &Vm, site: &LoopSite) {
-    vm.lanes.execution_interrupt.request_tier_up();
+    vm.execution_interrupt.request_tier_up();
     if site.diagnostics {
         site.counters
             .tier_ups
@@ -27,14 +27,13 @@ pub(crate) fn raise_tier_up(vm: &Vm, site: &LoopSite) {
 pub(crate) fn left_for_tier_up(cx: *mut LaneContext, site: &LoopSite, pc: u32) -> bool {
     let vm = unsafe { vm(cx) };
     if pc != site.backedge
-        || !vm.lanes.execution_interrupt.tier_up_requested()
-        || vm.lanes.execution_interrupt.is_termination_requested()
+        || !vm.execution_interrupt.tier_up_requested()
+        || vm.execution_interrupt.is_termination_requested()
     {
         return false;
     }
-    vm.program_state
-        .programs
-        .get(vm.program_state.active_program)
+    vm.programs
+        .get(vm.active_program)
         .as_deref()
         .is_some_and(|program| {
             let body = program.function(site.function() as usize);

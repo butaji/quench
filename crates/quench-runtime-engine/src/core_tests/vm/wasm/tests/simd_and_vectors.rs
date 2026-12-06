@@ -222,9 +222,7 @@ fn run_simd_module(
     shift: i32,
 ) -> (Vec<Option<quench_runtime::WasmValue>>, bool) {
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.program_state
-        .programs
-        .compile_wasm_modules_at_first_entry();
+    vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(mode);
     let instance = vm.instantiate_wasm_module(module).unwrap();
     write_simd_source(&mut vm, &instance);
@@ -242,7 +240,7 @@ fn run_simd_module(
     let native = vm
         .programs
         .find_shared(&module.program)
-        .and_then(|program| vm.program_state.programs.compiled(program).flatten())
+        .and_then(|program| vm.programs.compiled(program).flatten())
         .and_then(|compiled| compiled.native_entries(0));
     (words, native.is_some_and(|entries| entries > 0))
 }
@@ -250,9 +248,7 @@ fn run_simd_module(
 /// Asserts that a vector access past the end of memory traps in compiled code too.
 fn assert_simd_access_past_the_end_traps(module: &quench_runtime::WasmModule) {
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.program_state
-        .programs
-        .compile_wasm_modules_at_first_entry();
+    vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     let instance = vm.instantiate_wasm_module(module).unwrap();
     let error = vm
@@ -354,9 +350,7 @@ fn compiled_wasm_vector_accesses_compile_through_the_prologue_memory_register() 
     let function = module.residual().function_get(0).expect("double");
     assert_eq!(crate::dispatch_fast::memory_register(function), Some(0));
     let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.program_state
-        .programs
-        .compile_wasm_modules_at_first_entry();
+    vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     let instance = vm.instantiate_wasm_module(&module).unwrap();
     let words = double_lanes_and_read_back(&mut vm, &instance);
@@ -371,7 +365,7 @@ fn compiled_wasm_vector_accesses_compile_through_the_prologue_memory_register() 
     let compiled = vm
         .programs
         .find_shared(&module.program)
-        .and_then(|program| vm.program_state.programs.compiled(program).flatten())
+        .and_then(|program| vm.programs.compiled(program).flatten())
         .expect("compiled program");
     assert_eq!(compiled.native_entries(0), Some(1));
     assert_vector_boundaries_trap(&mut vm, &instance);

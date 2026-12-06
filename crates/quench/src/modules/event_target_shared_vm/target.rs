@@ -1,6 +1,6 @@
 //! An EventTarget object: its constructor, the brand `isEventTarget` reads, access to its
 //! listener table, and its inspection.
-use super::class::{Shallow, custom_inspect};
+use super::class::{custom_inspect, Shallow};
 use super::*;
 
 /// Gives `target` an EventTarget's state: an empty listener table and the default listener

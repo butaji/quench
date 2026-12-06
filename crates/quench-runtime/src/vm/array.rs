@@ -37,13 +37,12 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(super) fn array_value_at(&self, array: Value, index: usize) -> Value {
-        let value = self.core.heap.array_elements(array).and_then(|elements| {
+        let value = self.heap.array_elements(array).and_then(|elements| {
             elements
                 .get(index)
                 .filter(|value| !value.is_deleted())
                 .or_else(|| {
-                    self.core
-                        .heap
+                    self.heap
                         .sparse_get(array, index)
                         .filter(|value| !value.is_deleted())
                 })
@@ -65,7 +64,7 @@ impl Vm {
         if self.slot_attributes(data, slot)?.accessor {
             return None;
         }
-        Some(Some(self.core.heap.property_get(data, slot)?))
+        Some(Some(self.heap.property_get(data, slot)?))
     }
 
     /// The length of a plain dense array whose `push` and `pop` reduce to appending to and
@@ -73,7 +72,7 @@ impl Vm {
     /// descriptors or sparse elements, is no arguments object and has a writable `length`.
     /// `None` leaves every other receiver to the generic algorithms.
     pub fn dense_array_length(&self, this: Value) -> Option<usize> {
-        let object = self.core.heap.array(this)?;
+        let object = self.heap.array(this)?;
         if object.holds_ordinary_elements() {
             return Some(object.elements().len());
         }
@@ -81,7 +80,7 @@ impl Vm {
             || object.is_frozen()
             || !object.is_extensible()
             || object.is_arguments_object()
-            || self.core.heap.sparse_length(this).is_some()
+            || self.heap.sparse_length(this).is_some()
         {
             return None;
         }
@@ -89,7 +88,7 @@ impl Vm {
         // An array's `length` keeps non-default attributes only as a recorded descriptor.
         if object.has_length_descriptor()
             && self
-                .property_attributes(this, PropertyKey::string(self.atom_state.length_atom))
+                .property_attributes(this, PropertyKey::string(self.length_atom))
                 .is_some_and(|attributes| !attributes.writable)
         {
             return None;

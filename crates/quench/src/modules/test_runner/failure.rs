@@ -2,7 +2,7 @@
 //! TAP reporter writes (unwrapping the user's error for code and hook failures) and the
 //! inspection its spec reporter prints.
 use super::report::{Failure, Yaml};
-use super::{Context, get};
+use super::{get, Context};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 const TEST_FAILURE_CODE: &str = crate::modules::codes::TEST_FAILURE;

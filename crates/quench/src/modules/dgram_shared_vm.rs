@@ -23,14 +23,14 @@ mod socket;
 
 use crate::modules::js::node_state;
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, emit, get, is_nullish, is_undefined, methods,
-    number_option, put,
+    arg, call_method, captures, emit, get, is_nullish, is_undefined, methods, number_option, put,
+    Context, Outcome,
 };
 use quench_runtime::{RootId, RootedError};
 
 use bind::bind_implicitly;
 pub(crate) use bind::{after_bind_lookup, bind, bind_listening, bind_remove};
-use buffers::{BUFFER_TYPES, buffer_class, buffer_list, slice_buffer};
+use buffers::{buffer_class, buffer_list, slice_buffer, BUFFER_TYPES};
 pub(crate) use connect::{
     after_connect_lookup, connect, connect_failed, connect_now, disconnect, emit_event,
 };

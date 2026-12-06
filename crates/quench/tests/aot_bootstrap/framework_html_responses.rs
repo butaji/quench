@@ -240,12 +240,10 @@ fn observables_oracle_value(expected: &std::process::Output) -> serde_json::Valu
     let expected_value: serde_json::Value = serde_json::from_slice(&expected.stdout).unwrap();
     assert_eq!(expected_value["type"], "string");
     assert_eq!(expected_value["thrown"]["same"], true);
-    assert!(
-        expected_value["html"]
-            .as_str()
-            .unwrap()
-            .contains("&lt;&amp;&gt;")
-    );
+    assert!(expected_value["html"]
+        .as_str()
+        .unwrap()
+        .contains("&lt;&amp;&gt;"));
     expected_value
 }
 

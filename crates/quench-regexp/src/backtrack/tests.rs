@@ -1,6 +1,6 @@
 //! The VM against the answers recorded from the retired reference matcher, on every text form.
-use super::super::{Flags, Regex, units_from_str};
-use super::{ASCII_UNITS, Beyond};
+use super::super::{units_from_str, Flags, Regex};
+use super::{Beyond, ASCII_UNITS};
 mod ascii_masks;
 mod text_forms;
 

@@ -34,7 +34,7 @@ script_handler! {
                 next!(cx, r, following(following(ip)), Carried::script_in(cx, view))
             }
             Err(error) => {
-                vm.lanes.lane_completion.raise(error);
+                vm.lane_completion.raise(error);
                 exit(ip)
             }
         }
@@ -72,7 +72,7 @@ pub(crate) fn length_read(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> 
     let result = i.a & quench_runtime::bytecode::REGISTER_MASK;
     let reads_length = match field.field_lookup() {
         Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) => {
-            atom == vm.atom_state.length_atom && base.register_index() == Some(result)
+            atom == vm.length_atom && base.register_index() == Some(result)
         }
         _ => false,
     };

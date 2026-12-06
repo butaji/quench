@@ -4,7 +4,7 @@
 use super::api::write;
 use super::header::Trigger;
 use super::*;
-use crate::modules::js::{Context, arg};
+use crate::modules::js::{arg, Context};
 use crate::modules::keys::SIGNAL;
 use quench_runtime::{RootId, RootedError};
 

@@ -1,8 +1,8 @@
 //! Flat rendering of the events Node's reporters print one at a time: `node:test/reporters`
 //! and the dot and junit styles. A test prints when it completes, after its children; a
 //! diagnostic or plan prints at its own position in the stream. Child module of `report`.
+use super::{number, palette, spec_line, tap_escape, tap_result, Reporter, Style, TestReport};
 use super::{INFO_SYMBOL, SPEC_INDENT, TAP_INDENT};
-use super::{Reporter, Style, TestReport, number, palette, spec_line, tap_escape, tap_result};
 
 /// Node's dot reporter starts a new line after this many results (its non-terminal width).
 const DOT_LINE_LENGTH: usize = 20;

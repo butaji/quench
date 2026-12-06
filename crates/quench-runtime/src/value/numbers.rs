@@ -95,7 +95,7 @@ impl Value {
     /// The value's encoding, which a snapshot writes as is: it restores every heap index the
     /// value names at the same index (`crate::snapshot`).
     #[inline(always)]
-    pub fn to_bits(self) -> u64 {
+    pub const fn to_bits(self) -> u64 {
         self.0
     }
 

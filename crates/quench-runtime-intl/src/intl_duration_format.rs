@@ -90,13 +90,11 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlDurationFormat, global, global);
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .intl_duration_format_constructors
             .insert(global, constructor);
-        self.core
-            .realm
+        self.realm
             .intrinsics
             .intl_duration_format_prototypes
             .insert(global, prototype);
@@ -255,7 +253,7 @@ impl Vm {
         let function = self.native_with_realm(
             Native::IntlDurationFormatFormat,
             Value::NULL,
-            self.core.realm.globals,
+            self.realm.globals,
         );
         if self.duration_format_locale(p, this).is_err() {
             return Ok(function);
@@ -292,7 +290,7 @@ impl Vm {
             let kind_atom = self.intern_atom("type");
             let kind = self.allocate_string(part.kind.into());
             self.set_property(object, kind_atom, kind)?;
-            let value_atom = self.atom_state.runtime_atoms.value;
+            let value_atom = self.runtime_atoms.value;
             let value = self.allocate_string(part.value.into());
             self.set_property(object, value_atom, value)?;
             if let Some(unit) = part.unit {
@@ -304,7 +302,7 @@ impl Vm {
         }
         Ok(
             self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-                Self::empty_object(self.prototypes.array_proto),
+                Self::empty_object(self.array_proto),
                 values,
             )),
         )

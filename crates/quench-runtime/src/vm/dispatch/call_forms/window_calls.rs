@@ -42,7 +42,7 @@ impl Vm {
         {
             return result;
         }
-        self.core.profile.call_source(CallSource::Dynamic);
+        self.profile.call_source(CallSource::Dynamic);
         let call = self.prepare_window_call(p, f, form, i, pc)?;
         if let Some(step) = self.tail_window_call(p, &call)? {
             return Ok(step);
@@ -89,10 +89,10 @@ impl Vm {
         let spread_arguments = self.spread_window_arguments(p, f, form, window)?;
         let this = self.read(f, i.register_c());
         let callee = self.read(f, i.register_b());
-        let caller = &mut *self.call_stack.frames[f];
+        let caller = &mut *self.frames[f];
         caller.pc = pc;
         caller.pc_is_resume = true;
-        debug_assert_eq!(caller.program, self.program_state.active_program);
+        debug_assert_eq!(caller.program, self.active_program);
         let direct_eval = i.direct_eval() && self.calls_direct_eval(callee);
         self.check_parameter_eval_arguments(p, f, i, direct_eval)?;
         let (previous_binding_site_pc, previous_this, previous_eval) =
@@ -155,7 +155,7 @@ impl Vm {
         // other's until that call, which the lane leaves to this step.
         if direct_eval
             && i.parameter_eval()
-            && p.function(self.call_stack.frames[f].function as usize)
+            && p.function(self.frames[f].function as usize)
                 .parameter_eval_arguments_error
         {
             return Err(self
@@ -175,21 +175,18 @@ impl Vm {
         this: Value,
     ) -> (Option<Option<u32>>, Option<Value>, (bool, bool)) {
         let previous_binding_site_pc = if direct_eval {
-            Some(self.call_stack.frames[f].binding_site_pc.replace(pc as u32))
+            Some(self.frames[f].binding_site_pc.replace(pc as u32))
         } else {
             None
         };
         let parameter_eval = direct_eval && i.parameter_eval();
-        let previous_eval = (
-            self.program_state.direct_eval,
-            self.program_state.parameter_eval,
-        );
+        let previous_eval = (self.direct_eval, self.parameter_eval);
         let previous_this = (direct_eval && !this.is_undefined())
-            .then(|| std::mem::replace(&mut self.call_stack.frames[f].this, this));
+            .then(|| std::mem::replace(&mut self.frames[f].this, this));
         // The dispatch loop offers every plain call to `try_inline_user_call` first.
         // Compilation flags every call that falls into a return of its result.
-        self.program_state.direct_eval = direct_eval;
-        self.program_state.parameter_eval = parameter_eval;
+        self.direct_eval = direct_eval;
+        self.parameter_eval = parameter_eval;
         (previous_binding_site_pc, previous_this, previous_eval)
     }
 
@@ -200,20 +197,17 @@ impl Vm {
         called: Result<Value, JsError>,
     ) -> Result<Value, JsError> {
         if let Some(binding_site_pc) = call.previous_binding_site_pc {
-            self.call_stack.frames[call.f].binding_site_pc = binding_site_pc;
+            self.frames[call.f].binding_site_pc = binding_site_pc;
         }
         if let Some(previous_this) = call.previous_this {
-            self.call_stack.frames[call.f].this = previous_this;
+            self.frames[call.f].this = previous_this;
         }
         self.restore_eval_flags(call.previous_eval);
         called
     }
 
     fn restore_eval_flags(&mut self, previous: (bool, bool)) {
-        (
-            self.program_state.direct_eval,
-            self.program_state.parameter_eval,
-        ) = previous;
+        (self.direct_eval, self.parameter_eval) = previous;
     }
 
     /// The tail forms of a window call: a Wasm call that returns from its frame, or a JavaScript proper tail call.
@@ -243,9 +237,7 @@ impl Vm {
         let realm = self
             .heap
             .function(callee)
-            .map_or(self.core.realm.globals, |function| {
-                self.record_realm(function)
-            });
+            .map_or(self.realm.globals, |function| self.record_realm(function));
         let result = self.with_call_roots(
             [callee, this]
                 .into_iter()
@@ -266,7 +258,7 @@ impl Vm {
         );
         self.restore_eval_flags(call.previous_eval);
         result?;
-        self.core.profile.terminal_call(TerminalCall::Function);
+        self.profile.terminal_call(TerminalCall::Function);
         Ok(Some(StepResult::TailCall))
     }
 
@@ -277,14 +269,14 @@ impl Vm {
     ) -> Result<Option<StepResult>, JsError> {
         let (f, callee, this) = (call.f, call.callee, call.this);
         if !self.js_tail_call_allowed(p, f, call.i, call.pc)
-            || matches!(self.core.heap.get(callee), Some(Cell::Proxy { .. }))
+            || matches!(self.heap.get(callee), Some(Cell::Proxy { .. }))
         {
             return Ok(None);
         }
         let Some(CallTarget::User(program_id, id, env)) = self.call_target(callee).ok() else {
             return Ok(None);
         };
-        if program_id != self.call_stack.frames[f].program
+        if program_id != self.frames[f].program
             || p.function(id as usize).is_async
             || p.function(id as usize).is_generator
         {
@@ -307,7 +299,7 @@ impl Vm {
             },
         )?;
         self.restore_eval_flags(call.previous_eval);
-        self.core.profile.terminal_call(TerminalCall::Function);
+        self.profile.terminal_call(TerminalCall::Function);
         Ok(Some(StepResult::TailCall))
     }
 
@@ -321,10 +313,8 @@ impl Vm {
         let discarded = p.kind == crate::bytecode::ProgramKind::Wasm && i.returns_from_frame();
         if discarded {
             // Native/host calls need argument roots, not the discarded guest activation.
-            self.call_stack
-                .with_stack
-                .truncate(self.call_stack.frames[f].with_base);
-            let frame = &mut self.call_stack.frames[f];
+            self.with_stack.truncate(self.frames[f].with_base);
+            let frame = &mut self.frames[f];
             frame.context = CallContext::Internal;
             frame.reflected_parameters = 0;
             frame.original_arguments.clear();

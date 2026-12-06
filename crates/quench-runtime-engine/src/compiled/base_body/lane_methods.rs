@@ -223,9 +223,7 @@ impl Vm {
         InlineBody::of(
             program.function_get(function as usize)?,
             program.shared_register_root_masks(function),
-            self.program_state
-                .programs
-                .constants(self.program_state.active_program),
+            self.programs.constants(self.active_program),
         )
     }
 
@@ -258,7 +256,7 @@ impl Vm {
     pub(crate) fn realm_proof(&self) -> RealmProof {
         RealmProof {
             offset: u64::from(Self::realm_globals_offset().unsigned_abs()),
-            global: self.core.realm.globals.to_bits(),
+            global: self.realm.globals.to_bits(),
         }
     }
 
@@ -311,7 +309,7 @@ impl Vm {
             .iter()
             .all(|callee| self.same_realm_user_target(callee.callee).is_some());
         let Some(mut method) = LaneMethod::of_base_body(
-            self.program_state.programs.tiers(),
+            self.programs.tiers(),
             built,
             function,
             registers,
@@ -376,7 +374,7 @@ impl Vm {
         super::admission::UnitFacts {
             covers: super::base_region::covers(code),
             amortizes: super::body_may_amortize(
-                self.program_state.programs.tiers(),
+                self.programs.tiers(),
                 body,
                 crate::compiled::admission::Tier::Base,
             ),

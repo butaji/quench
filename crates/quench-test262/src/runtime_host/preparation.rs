@@ -5,7 +5,7 @@ use quench_runtime::{ModuleSource, ResidualProgram, SourceKind};
 
 use super::errors::{CompilationSite, NativePreparationError};
 use super::native_units::compile_native_dependencies;
-use super::{HARNESS_SCRIPT_NAME, Test262RuntimeHost, native_support};
+use super::{native_support, Test262RuntimeHost, HARNESS_SCRIPT_NAME};
 
 /// Source and program artifacts of one case, prepared before any execution.
 pub struct NativeCasePrograms {

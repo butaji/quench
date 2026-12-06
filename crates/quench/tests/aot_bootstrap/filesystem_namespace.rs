@@ -142,4 +142,3 @@ fn assert_fs_native_matches(
     assert_eq!(actual.stdout, oracle.stdout, "{extension}");
     assert_eq!(actual.stderr, oracle.stderr);
 }
-

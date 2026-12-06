@@ -1,10 +1,10 @@
 //! The socket lifecycle of an agent: a socket's listeners move it between the in-use and free
 //! pools, and a waiting request takes it when it frees up.
 
-use super::Member;
 use super::pools::{agent_name, delete, pool, pooled};
-use crate::modules::http_shared_vm::{Class, Slot, captured, class, function, get_slot, put_slot};
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
+use super::Member;
+use crate::modules::http_shared_vm::{captured, class, function, get_slot, put_slot, Class, Slot};
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::net_socket_options::MILLISECONDS_PER_SECOND;
 use crate::modules::stream_shared_vm::{
     emit, number, on, once, put_bool, put_number, remove_listener, truthy_member,

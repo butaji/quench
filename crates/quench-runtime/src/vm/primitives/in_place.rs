@@ -31,8 +31,8 @@ impl Vm {
         let [search, rest @ ..] = args else {
             return None;
         };
-        let text = self.core.heap.flat_text(receiver)?;
-        let needle = self.core.heap.flat_text(*search)?;
+        let text = self.heap.flat_text(receiver)?;
+        let needle = self.heap.flat_text(*search)?;
         let (text, needle) = (text.units(), needle.units());
         let number = search_argument(native, rest.first(), text.len())?;
         let position = string_search::clamped_position(native, number, text.len());
@@ -55,11 +55,11 @@ impl Vm {
         ) {
             return None;
         }
-        let flat = self.core.heap.string(receiver)?.existing_flat()?;
+        let flat = self.heap.string(receiver)?.existing_flat()?;
         let length = flat.view().len() as i64;
         let range = in_place_range(native, length, args)?;
         let text = flat.substring(range);
-        Some(self.core.heap.alloc_string(text))
+        Some(self.heap.alloc_string(text))
     }
 }
 
@@ -80,10 +80,10 @@ impl Vm {
         }
         let separator = args.first()?;
         let limit = split_limit(args.get(1))?;
-        let input = self.core.heap.string(receiver)?;
+        let input = self.heap.string(receiver)?;
         input.existing_flat()?;
         let input = input.clone();
-        let separator = self.core.heap.string(*separator)?;
+        let separator = self.heap.string(*separator)?;
         separator.existing_flat()?;
         let separator = separator.clone();
         let mut parts = SplitParts::<Value>::new();
@@ -91,9 +91,8 @@ impl Vm {
             parts.push(self.split_piece(run))
         });
         Some(
-            self.core
-                .heap
-                .alloc_literal_array_from_parts(self.prototypes.array_proto, &[parts.as_slice()]),
+            self.heap
+                .alloc_literal_array_from_parts(self.array_proto, &[parts.as_slice()]),
         )
     }
 
@@ -101,8 +100,8 @@ impl Vm {
     /// inline in its record when short.
     pub(in crate::vm) fn split_piece(&mut self, run: Units<'_>) -> Value {
         match run {
-            Units::Ascii(bytes) => self.core.heap.alloc_ascii_run(bytes),
-            _ => self.core.heap.alloc_unit_run(run),
+            Units::Ascii(bytes) => self.heap.alloc_ascii_run(bytes),
+            _ => self.heap.alloc_unit_run(run),
         }
     }
 }
@@ -169,14 +168,14 @@ impl Vm {
             .flatten()?;
         match plan {
             ReplacePlan::Unchanged => Some(receiver),
-            ReplacePlan::Derived(string) => Some(self.core.heap.alloc_string(string)),
+            ReplacePlan::Derived(string) => Some(self.heap.alloc_string(string)),
         }
     }
 
     /// A string value's flat units, read in place: a rope is left to the general path, which
     /// flattens it.
     fn flat_string(&self, value: Value) -> Option<JsString> {
-        let string = self.core.heap.string(value)?;
+        let string = self.heap.string(value)?;
         string.existing_flat()?;
         Some(string.clone())
     }
@@ -233,7 +232,7 @@ impl Vm {
             template,
             std::iter::once(first).chain(starts),
         )?;
-        Ok(Some(self.core.heap.alloc_string(output)))
+        Ok(Some(self.heap.alloc_string(output)))
     }
 
     /// The string `replace_units` writes: the unmatched runs of `input` copied around each match

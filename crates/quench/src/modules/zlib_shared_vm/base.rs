@@ -1,6 +1,6 @@
 //! `ZlibBase` construction: the Transform over a handle and its chunk and output options.
 
-use crate::modules::js::{Context, Outcome, call_method, get, put};
+use crate::modules::js::{call_method, get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::put_number;
 use crate::modules::zlib_constants as constants;
 use quench_runtime::{RootId, RootedError};
@@ -8,7 +8,7 @@ use quench_runtime::{RootId, RootedError};
 use super::buffers::allocate;
 use super::families::{Family, Flushes};
 use super::validation::{finite_number, option_in_range, out_of_range};
-use super::{Internal, internal};
+use super::{internal, Internal};
 
 /// `ZlibBase(opts, mode, handle, defaults)`: the Transform over a handle.
 pub(super) fn initialize_base(

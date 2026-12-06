@@ -21,15 +21,12 @@ impl Vm {
     // Why: decodes the suspended generator's instruction by hand to find the yield star iterator and its register.
     // Delete by: the continuation should carry its delegated iterator as an edge fact minted at suspend, not be re-decoded here.
     pub(in crate::vm) fn yield_star_iterator(&self, generator: Value) -> Option<(Value, u16)> {
-        let record = match self.core.heap.iterator(generator) {
+        let record = match self.heap.iterator(generator) {
             Some(IteratorRecord { ext, .. }) => ext.generator.as_ref()?,
             _ => return None,
         };
         let continuation = record.continuation()?;
-        let program = self
-            .program_state
-            .programs
-            .get(continuation.frame.program)?;
+        let program = self.programs.get(continuation.frame.program)?;
         let function = program.function_get(continuation.frame.function as usize)?;
         let instruction = *function.code.get(continuation.frame.pc)?;
         let instruction = if instruction.is_wide() {
@@ -137,8 +134,8 @@ impl Vm {
         destination: u16,
         unwrapped: Value,
     ) -> Result<Value, JsError> {
-        let env = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        let env = self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             vec![
                 generator,
                 Value::number(f64::from(destination)),
@@ -164,7 +161,7 @@ impl Vm {
         generator: Value,
         result: Value,
     ) -> Result<Value, JsError> {
-        let done_atom = self.atom_state.runtime_atoms.done;
+        let done_atom = self.runtime_atoms.done;
         let done = match self.get_property(p, result, done_atom) {
             Ok(done) => done,
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
@@ -172,7 +169,7 @@ impl Vm {
         if !self.truthy(done) {
             return Ok(result);
         }
-        let value_atom = self.atom_state.runtime_atoms.value;
+        let value_atom = self.runtime_atoms.value;
         let value = match self.get_property(p, result, value_atom) {
             Ok(value) => value,
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
@@ -242,7 +239,7 @@ impl Vm {
             let error = self.type_error(p, "iterator throw result is not an object".into());
             return self.resume_generator(p, generator, &[], Some(error));
         }
-        let done_atom = self.atom_state.runtime_atoms.done;
+        let done_atom = self.runtime_atoms.done;
         let done = match self.get_property(p, result, done_atom) {
             Ok(done) => self.truthy(done),
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
@@ -262,12 +259,12 @@ impl Vm {
         destination: u16,
         result: Value,
     ) -> Result<Value, JsError> {
-        let value_atom = self.atom_state.runtime_atoms.value;
+        let value_atom = self.runtime_atoms.value;
         let value = match self.get_property(p, result, value_atom) {
             Ok(value) => value,
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
         };
-        let epoch = self.core.heap.collection_epoch(); // after the reads, which may collect
+        let epoch = self.heap.collection_epoch(); // after the reads, which may collect
         if let Some(record) = self.generator_record_mut(generator)
             && let Some(continuation) = record.continuation_mut()
         {

@@ -1,7 +1,7 @@
 //! Starting a handle (`init`): builds its engine from the initialization arguments and binds
 //! the write state and callback the JavaScript side passed with them.
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 
 pub(crate) fn initialize(
     c: &mut Context<'_>,

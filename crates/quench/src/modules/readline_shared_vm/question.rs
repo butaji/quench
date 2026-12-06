@@ -2,7 +2,7 @@
 
 use super::slot::Slot;
 use super::{arguments, call_slot, is_function, text};
-use crate::modules::js::{Context, Outcome, arg, call_method, captures, closure, get, put_slot};
+use crate::modules::js::{arg, call_method, captures, closure, get, put_slot, Context, Outcome};
 use crate::modules::stream_shared_vm::{put_bool, truthy_member};
 use quench_runtime::{RootId, RootedError};
 
@@ -63,7 +63,11 @@ fn abortable_answer(
 }
 
 /// Calls `listener` once, when `signal` aborts.
-fn listen_for_abort(c: &mut Context<'_>, signal: RootId, listener: RootId) -> Result<(), RootedError> {
+fn listen_for_abort(
+    c: &mut Context<'_>,
+    signal: RootId,
+    listener: RootId,
+) -> Result<(), RootedError> {
     let listen = c.object_rooted()?;
     put_bool(c, listen, "once", true)?;
     let abort = text(c, "abort");

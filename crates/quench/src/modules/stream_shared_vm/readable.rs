@@ -5,12 +5,12 @@ use super::destroy::{self, error_or_destroy};
 use super::errors::{self, StreamError};
 use super::state::{self, bits, change, readable::*};
 use super::{
-    Class, Key, Slot, Tick, define_methods, emit, get_slot, intrinsic, listener_count, next_tick,
-    number, on, once, put_bool, put_number, remove_listener, tick,
+    define_methods, emit, get_slot, intrinsic, listener_count, next_tick, number, on, once,
+    put_bool, put_number, remove_listener, tick, Class, Key, Slot, Tick,
 };
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, is_null, is_nullish, is_string,
-    is_undefined, put,
+    arg, call_method, captures, closure, get, is_null, is_nullish, is_string, is_undefined, put,
+    Context, Outcome,
 };
 use crate::{modules::buffer_shared_vm::view_bytes, modules::js::node_state};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};

@@ -1,6 +1,6 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
 use crate::modules::js::{define, get, is_nullish, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const DEFAULT_MAX_QUEUE: f64 = 2048.0;

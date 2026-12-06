@@ -70,10 +70,10 @@ impl Vm {
         // It needs compiled metadata, never another host load or another source
         // copy. Execution and source-phase imports keep their original byte path.
         let key = module_cache_key(referrer, "javascript");
-        if let Some(record) = self.core.realm.promise.modules.get(&key)
+        if let Some(record) = self.realm.promise.modules.get(&key)
             && let Some(program) = record
                 .program
-                .and_then(|program| self.program_state.programs.get(program))
+                .and_then(|program| self.programs.get(program))
             && let Some(index) = program
                 .module_requests
                 .iter()
@@ -331,8 +331,7 @@ impl Vm {
     /// The namespace a dependency's record already holds, when it has one.
     pub(super) fn cached_dependency_namespace(&self, dependency: &ModuleSource) -> Option<Value> {
         let key = module_cache_key(&dependency.name, "javascript");
-        self.core
-            .realm
+        self.realm
             .promise
             .modules
             .get(&key)

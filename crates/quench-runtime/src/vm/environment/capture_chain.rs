@@ -7,7 +7,7 @@ impl Vm {
     /// (`owner_capture_env`), from its environment `env`, which is its own when `captured`.
     pub fn environment_capture_env(&self, env: Value, captured: bool, depth: u16) -> Option<Value> {
         let mut env = if captured {
-            match self.core.heap.reachable_environment(env)? {
+            match self.heap.reachable_environment(env)? {
                 crate::heap::EnvironmentRecord { parent, .. } => *parent,
             }
         } else {
@@ -15,7 +15,7 @@ impl Vm {
         };
         env = self.skip_with_environment_layers(env)?;
         for _ in 0..depth {
-            env = match self.core.heap.reachable_environment(env)? {
+            env = match self.heap.reachable_environment(env)? {
                 crate::heap::EnvironmentRecord { parent, .. } => *parent,
             };
             env = self.skip_with_environment_layers(env)?;
@@ -30,7 +30,7 @@ impl Vm {
             function,
             slots,
             scope,
-        }) = self.core.heap.environment(env)
+        }) = self.heap.environment(env)
         {
             if *function != u32::MAX {
                 debug_assert!(scope.with_objects().is_empty());
@@ -39,10 +39,10 @@ impl Vm {
             // Only a slotless, non-eval layer can be a lexical-this wrapper, so its dynamic
             // bindings are read only after those field checks pass.
             let lexical_this_wrapper = !scope.root_eval_scope() && slots.is_empty() && {
-                let dynamic_bindings = self.core.heap.environment_bindings(env)?;
+                let dynamic_bindings = self.heap.environment_bindings(env)?;
                 dynamic_bindings.is_empty()
                     || (dynamic_bindings.len() == 1
-                        && dynamic_bindings[0].0 == self.atom_state.runtime_atoms.lexical_this)
+                        && dynamic_bindings[0].0 == self.runtime_atoms.lexical_this)
             };
             if scope.with_objects().is_empty() && !lexical_this_wrapper {
                 break;
@@ -116,22 +116,17 @@ impl Vm {
         let Some(program) = root else {
             return self.slot_binding(slots, slot);
         };
-        let owner = program.map_or(
-            self.program_state.active_program,
-            super::super::ProgramId::from_raw,
-        );
-        match self.program_state.programs.root_slot(owner, slot) {
+        let owner = program.map_or(self.active_program, super::super::ProgramId::from_raw);
+        match self.programs.root_slot(owner, slot) {
             RootSlotRule::Binding => self.slot_binding(slots, slot),
             RootSlotRule::GlobalLexical(atom) => {
-                match self.core.realm.global_lexical_bindings.get(&atom) {
+                match self.realm.global_lexical_bindings.get(&atom) {
                     Some(value) => (!value.is_deleted()).then_some(*value),
                     None => self.slot_binding(slots, slot),
                 }
             }
-            RootSlotRule::GlobalVar(atom)
-                if self.program_state.direct_eval_var_program != Some(owner) =>
-            {
-                self.plain_named_get(self.core.realm.globals, atom)
+            RootSlotRule::GlobalVar(atom) if self.direct_eval_var_program != Some(owner) => {
+                self.plain_named_get(self.realm.globals, atom)
             }
             RootSlotRule::GlobalVar(_) | RootSlotRule::Import => None,
         }
@@ -146,13 +141,9 @@ impl Vm {
         (function == super::super::ROOT_FUNCTION_ID)
             .then(|| scope.program())
             .filter(|program| {
-                !self
-                    .program_state
-                    .programs
-                    .root_slots_are_bindings(program.map_or(
-                        self.program_state.active_program,
-                        super::super::ProgramId::from_raw,
-                    ))
+                !self.programs.root_slots_are_bindings(
+                    program.map_or(self.active_program, super::super::ProgramId::from_raw),
+                )
             })
     }
 
@@ -164,10 +155,10 @@ impl Vm {
         captured: bool,
         depth: u16,
     ) -> Option<(&crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
-        let mut cell = self.core.heap.environment(env)?;
+        let mut cell = self.heap.environment(env)?;
         if captured {
             let crate::heap::EnvironmentRecord { parent, .. } = cell;
-            cell = self.core.heap.environment(*parent)?;
+            cell = self.heap.environment(*parent)?;
         }
         let mut remaining = depth;
         loop {
@@ -188,7 +179,7 @@ impl Vm {
                 return Some((slots, root));
             }
             remaining -= 1;
-            cell = self.core.heap.environment(*parent)?;
+            cell = self.heap.environment(*parent)?;
         }
     }
 
@@ -198,7 +189,7 @@ impl Vm {
     /// root, whose dense slots a capture walk reads as they are.
     #[inline(never)]
     pub fn link_capture_chain(&self, env: Value, depth: u16) {
-        let epoch = self.core.heap.collection_epoch();
+        let epoch = self.heap.collection_epoch();
         let function_storage = |cell: Option<&crate::heap::EnvironmentRecord>| match cell {
             Some(crate::heap::EnvironmentRecord {
                 parent,
@@ -210,13 +201,12 @@ impl Vm {
             }
             _ => None,
         };
-        let Some((mut parent, mut storage)) = function_storage(self.core.heap.environment(env))
-        else {
+        let Some((mut parent, mut storage)) = function_storage(self.heap.environment(env)) else {
             return;
         };
         for _ in 0..depth {
             let Some((next_parent, parent_storage)) =
-                function_storage(self.core.heap.environment(parent))
+                function_storage(self.heap.environment(parent))
             else {
                 return;
             };
@@ -236,11 +226,11 @@ impl Vm {
         depth: u16,
         slot: u16,
     ) -> Option<Value> {
-        let walk = &self.field_state.capture_walks[capture_walk_index(env, depth)?];
+        let walk = &self.capture_walks[capture_walk_index(env, depth)?];
         if walk.depth != depth
             || walk.cache.env != env
             || walk.cache.captured != captured
-            || walk.cache.epoch != self.program_state.cache_epochs.gc
+            || walk.cache.epoch != self.cache_epochs.gc
             || walk.cache.slots.is_null()
             || walk.cache.root.is_some()
         {
@@ -262,9 +252,9 @@ impl Vm {
         captured: bool,
         depth: u16,
     ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
-        let epoch = self.program_state.cache_epochs.gc;
+        let epoch = self.cache_epochs.gc;
         let index = capture_walk_index(env, depth)?;
-        let walk = &self.field_state.capture_walks[index];
+        let walk = &self.capture_walks[index];
         if walk.depth == depth
             && walk.cache.env == env
             && walk.cache.captured == captured
@@ -288,7 +278,7 @@ impl Vm {
     ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
         let (slots, root) = self.environment_capture_slots(env, captured, depth)?;
         let slots: *const crate::heap::EnvironmentSlots = slots;
-        self.field_state.capture_walks[index] = CaptureWalk {
+        self.capture_walks[index] = CaptureWalk {
             depth,
             cache: CaptureCache {
                 env,
@@ -308,11 +298,11 @@ impl Vm {
         &self,
         frame: usize,
     ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
-        let frame = &self.call_stack.frames[frame];
+        let frame = &self.frames[frame];
         let cache = &frame.capture_cache;
         (cache.env == frame.env
             && cache.captured == frame.captured
-            && cache.epoch == self.program_state.cache_epochs.gc
+            && cache.epoch == self.cache_epochs.gc
             && !cache.slots.is_null())
         .then_some((cache.slots, cache.root))
     }
@@ -344,10 +334,7 @@ impl Vm {
         read: fn(&Self, &crate::heap::EnvironmentSlots, Option<Option<u32>>, u16) -> R,
     ) -> Option<R> {
         if depth != 0 {
-            let (env, captured) = (
-                self.call_stack.frames[frame].env,
-                self.call_stack.frames[frame].captured,
-            );
+            let (env, captured) = (self.frames[frame].env, self.frames[frame].captured);
             let (slots, root) = self.walked_capture_slots(env, captured, depth)?;
             // SAFETY: as `walked_capture_slots`: the walk ends at a live cell this collection.
             return Some(read(self, unsafe { &*slots }, root, slot));
@@ -355,16 +342,13 @@ impl Vm {
         let (slots, root) = if let Some(current) = self.current_capture_slots(frame) {
             current
         } else {
-            let epoch = self.program_state.cache_epochs.gc;
-            let (env, captured) = (
-                self.call_stack.frames[frame].env,
-                self.call_stack.frames[frame].captured,
-            );
+            let epoch = self.cache_epochs.gc;
+            let (env, captured) = (self.frames[frame].env, self.frames[frame].captured);
             let (slots, root) = self.environment_capture_slots(env, captured, 0)?;
             let slots: *const crate::heap::EnvironmentSlots = slots;
-            self.call_stack.frames[frame].capture_cache = CaptureCache {
-                env: self.call_stack.frames[frame].env,
-                captured: self.call_stack.frames[frame].captured,
+            self.frames[frame].capture_cache = CaptureCache {
+                env: self.frames[frame].env,
+                captured: self.frames[frame].captured,
                 epoch,
                 slots,
                 root,

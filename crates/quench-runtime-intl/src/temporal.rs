@@ -89,7 +89,7 @@ impl Vm {
     pub(super) fn install_temporal(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         let temporal = self.object();
         let duration =
-            self.native_with_realm(Native::TemporalDuration, temporal, self.core.realm.globals);
+            self.native_with_realm(Native::TemporalDuration, temporal, self.realm.globals);
         self.set_builtin_function_name(duration, "Duration")?;
         let prototype = self.object();
         self.set_builtin_value_named(duration, "prototype", prototype)?;
@@ -113,7 +113,7 @@ impl Vm {
         self.install_temporal_plain_date_time(p, temporal)?;
         self.install_temporal_instant(p, temporal)?;
         self.install_temporal_zoned_date_time(p, temporal)?;
-        self.set_builtin_value_named(self.core.realm.globals, "Temporal", temporal)
+        self.set_builtin_value_named(self.realm.globals, "Temporal", temporal)
     }
 
     fn install_duration_getters(&mut self, prototype: Value) -> Result<(), JsError> {
@@ -202,7 +202,7 @@ impl Vm {
         }
         self.validate_duration_fields(p, &fields)?;
         Ok(self.allocate_cell(Cell::TemporalDuration {
-            object: Box::new(Self::empty_object(self.prototypes.object_proto)),
+            object: Box::new(Self::empty_object(self.object_proto)),
             fields: Box::new(fields),
         }))
     }
@@ -294,13 +294,13 @@ impl Vm {
         fields: [f64; TEMPORAL_DURATION_FIELDS],
     ) -> Result<Value, JsError> {
         let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.core.realm.globals, temporal_atom)?;
+        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
         let duration_atom = self.intern_atom("Duration");
         let constructor = self.get_property(p, temporal, duration_atom)?;
         let prototype_atom = self.prototype_atom();
         let prototype = self.get_property(p, constructor, prototype_atom)?;
         let value = self.allocate_cell(Cell::TemporalDuration {
-            object: Box::new(Self::empty_object(self.prototypes.object_proto)),
+            object: Box::new(Self::empty_object(self.object_proto)),
             fields: Box::new(fields),
         });
         if let Some(Cell::TemporalDuration { object, .. }) = self.library_cell_mut(value) {

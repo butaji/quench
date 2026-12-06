@@ -14,13 +14,13 @@ impl Vm {
         let Some(index) = canonical_numeric_index(&name) else {
             return Ok(None);
         };
-        let key = self.core.heap.alloc_string(name.into());
+        let key = self.heap.alloc_string(name.into());
         let mut current = self
             .object_data(receiver)
             .map_or(Value::NULL, |data| data.proto());
         let mut visited = std::collections::HashSet::new();
         while !current.is_null() && visited.insert(current) {
-            match self.core.heap.get(current) {
+            match self.heap.get(current) {
                 Some(Cell::TypedArray { .. }) => {
                     return match index {
                         Some(index) => self.typed_array_set(p, current, index, value).map(Some),
@@ -55,13 +55,13 @@ impl Vm {
         if self.typed_array_set_number(object, index, value) {
             return Ok(true);
         }
-        let object = self.core.heap.root(object);
+        let object = self.heap.root(object);
         let outcome = (|| {
             let value = self.typed_array_convert_value(p, kind, value)?;
-            let object = self.core.heap.root_value(object).unwrap();
+            let object = self.heap.root_value(object).unwrap();
             Ok(self.typed_array_write_element(object, index, &value))
         })();
-        self.core.heap.release_root(object);
+        self.heap.release_root(object);
         outcome
     }
 
@@ -90,7 +90,7 @@ impl Vm {
     /// value's low 64 bits (ToBigInt64 / ToBigUint64), which run no guest code. False leaves
     /// any other store to the general write.
     pub fn typed_array_set_bigint(&mut self, object: Value, index: usize, value: Value) -> bool {
-        let Some(Cell::BigInt(integer)) = self.core.heap.get(value) else {
+        let Some(Cell::BigInt(integer)) = self.heap.get(value) else {
             return false;
         };
         let bits = integer.wrapping_u64();
@@ -111,7 +111,7 @@ impl Vm {
             detached: false,
             resizable,
             ..
-        }) = self.core.heap.buffer_bytes_mut(buffer)
+        }) = self.heap.buffer_bytes_mut(buffer)
         else {
             return None;
         };
@@ -183,7 +183,7 @@ impl Vm {
             bytes,
             detached: false,
             ..
-        }) = self.core.heap.buffer_bytes_mut(view.buffer)
+        }) = self.heap.buffer_bytes_mut(view.buffer)
         else {
             return;
         };

@@ -67,7 +67,10 @@ impl Profile {
         pc: usize,
         opcode: crate::bytecode::Op,
     ) {
-        if !opcode.traits().has(crate::bytecode::Traits::RETURNING_OBJECT_LITERAL) {
+        if !opcode
+            .traits()
+            .has(crate::bytecode::Traits::RETURNING_OBJECT_LITERAL)
+        {
             return;
         }
         *self
@@ -121,7 +124,11 @@ impl Profile {
         // The catalog's object-literal opcodes, in catalog order (`Traits::RETURNING_OBJECT_LITERAL`).
         let object_literal_ops = (0..crate::bytecode::Op::COUNT)
             .filter_map(crate::bytecode::Op::from_index)
-            .filter(|opcode| opcode.traits().has(crate::bytecode::Traits::RETURNING_OBJECT_LITERAL));
+            .filter(|opcode| {
+                opcode
+                    .traits()
+                    .has(crate::bytecode::Traits::RETURNING_OBJECT_LITERAL)
+            });
         for (index, opcode) in object_literal_ops.enumerate() {
             if index > 0 {
                 eprint!(",");

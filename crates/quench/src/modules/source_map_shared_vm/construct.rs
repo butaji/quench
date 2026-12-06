@@ -1,7 +1,7 @@
 //! `new SourceMap(payload)`: decoding a payload's sections into the sorted mapping entries
 //! the instance keeps, and the instance's payload and line-length accessors.
 
-use super::decode::{Mapping, parse_map};
+use super::decode::{parse_map, Mapping};
 use super::*;
 
 /// `new SourceMap(payload[, { lineLengths }])`.

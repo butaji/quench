@@ -3,7 +3,7 @@
 use super::*;
 use crate::modules::js::node_state;
 use crate::modules::node_errors_shared_vm::{
-    Plain, plain_coded, throw_plain_coded, throw_with_code,
+    plain_coded, throw_plain_coded, throw_with_code, Plain,
 };
 
 pub(crate) fn cwd(

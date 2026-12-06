@@ -1,7 +1,7 @@
 //! The elements of array literals on the heap: a `DefineArrayElement`, a constant array's elements, an indexed store
 //! into an array, and the count of words a literal's record takes.
 use super::super::bodies::Bodies;
-use super::super::kinds::{self, Bound, Context, Val, register};
+use super::super::kinds::{self, register, Bound, Context, Val};
 use super::super::ops;
 use super::super::trails::{self, LeTable};
 use super::super::union;

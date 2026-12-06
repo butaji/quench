@@ -78,14 +78,14 @@ impl Vm {
         owner: VarOwner,
         atom: Atom,
     ) -> bool {
-        let lands = !self.call_stack.with_scope_entered
-            && !self.lanes.scope_names.declared(atom)
+        let lands = !self.with_scope_entered
+            && !self.scope_names.declared(atom)
             && matches!(
                 self.resolve_name_source(p, owner, atom),
                 NameLocation::Global
             );
         if lands {
-            self.lanes.scope_names.landed.insert_growing(atom as usize);
+            self.scope_names.landed.insert_growing(atom as usize);
         }
         lands
     }
@@ -96,7 +96,7 @@ impl Vm {
     /// relied on them retire (`note_global_lexical_names`). A name that never lands there
     /// retires nothing, and a declared name never lands again.
     pub(super) fn note_dynamic_scope_name(&mut self, atom: Atom) {
-        let names = &mut self.lanes.scope_names;
+        let names = &mut self.scope_names;
         if names.declared.insert_growing(atom as usize) && names.landed.contains(atom as usize) {
             self.note_global_lexical_names();
         }
@@ -107,10 +107,10 @@ impl Vm {
     /// global read if the name lands on the global object, else it exits. A probe left at
     /// another instruction is dropped, its record probing again.
     pub(super) fn settle_name_probe(&mut self, p: &ResidualProgram, atom: Atom) {
-        let Some(probe) = self.lanes.scope_names.probe.take() else {
+        let Some(probe) = self.scope_names.probe.take() else {
             return;
         };
-        let Some(frame) = self.call_stack.frames.last() else {
+        let Some(frame) = self.frames.last() else {
             return;
         };
         let Some(pc) = frame
@@ -130,11 +130,8 @@ impl Vm {
         }
         let function = p.function(frame.function as usize);
         let op = function.widened(function.code[pc as usize]).op();
-        let lands = self.name_lands_on_global_object(
-            p,
-            VarOwner::Frame(self.call_stack.frames.len() - 1),
-            atom,
-        );
+        let lands =
+            self.name_lands_on_global_object(p, VarOwner::Frame(self.frames.len() - 1), atom);
         if let Some(view) = self
             .programs
             .views_in_lane(probe.program)
@@ -160,7 +157,7 @@ impl Vm {
     ) -> Option<Value> {
         // Once a `with` was entered, a scope the window does not hold may bind the name: the chain
         // eval code's environment captured (`captured_with_objects_for_function`).
-        if self.call_stack.with_scope_entered
+        if self.with_scope_entered
             || self.binds_before_global_object(
                 p,
                 &NameLookup::new(caller, atom),
@@ -194,7 +191,7 @@ impl Vm {
                 .contains(&atom)
             || self.root_local_var_binding(p, function, atom)
             || lookup.static_owner(self).is_some()
-            || self.core.realm.global_lexical_bindings.contains_key(&atom)
+            || self.realm.global_lexical_bindings.contains_key(&atom)
     }
 
     /// Where a by-name read of `atom` in `owner`, the executing activation, lands once no `with`
@@ -238,7 +235,7 @@ impl Vm {
             return Some(NameLocation::Global);
         }
         (self.global_scope_names_resolve_statically(p, owner)
-            && self.core.realm.global_lexical_bindings.contains_key(&atom))
+            && self.realm.global_lexical_bindings.contains_key(&atom))
         .then_some(NameLocation::GlobalLexical(atom))
     }
 
@@ -260,11 +257,11 @@ impl Vm {
                 NameLocation::FrameLocal(slot)
             });
         }
-        if self.core.realm.global_lexical_bindings.contains_key(&atom) {
+        if self.realm.global_lexical_bindings.contains_key(&atom) {
             return Some(NameLocation::GlobalLexical(atom));
         }
         if let Some((env, slot)) = lookup.static_owner(self)
-            && self.core.heap.environment_slot(env, slot).is_some()
+            && self.heap.environment_slot(env, slot).is_some()
         {
             return Some(NameLocation::EnvironmentSlot(env, slot));
         }

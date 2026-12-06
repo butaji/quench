@@ -47,7 +47,7 @@ pub(super) const PROXY_TRAP_COUNT: usize = PROXY_TRAP_NAMES.len();
 impl Vm {
     /// The atom naming `trap`, interned once.
     pub(super) fn trap_atom(&self, trap: ProxyTrap) -> Atom {
-        self.atom_state.runtime_atoms.proxy_traps[trap as usize]
+        self.runtime_atoms.proxy_traps[trap as usize]
     }
 
     /// `receiver` seen through the proxies whose handlers have neither a `getOwnPropertyDescriptor`
@@ -103,8 +103,8 @@ impl Vm {
                     if !vm.is_function(trap) {
                         return Err(vm.type_error(p, "proxy apply trap is not callable".into()));
                     }
-                    let arguments = vm.core.heap.alloc_array(crate::heap::ArrayObject::new(
-                        Self::empty_object(vm.prototypes.array_proto),
+                    let arguments = vm.heap.alloc_array(crate::heap::ArrayObject::new(
+                        Self::empty_object(vm.array_proto),
                         args.to_vec(),
                     ));
                     return vm.call_value(p, trap, handler, &[target, this, arguments]);
@@ -128,8 +128,8 @@ impl Vm {
         if !self.is_function(trap) {
             return Err(self.type_error(p, "proxy construct trap is not callable".into()));
         }
-        let arguments = self.core.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.prototypes.array_proto),
+        let arguments = self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
             args.to_vec(),
         ));
         let result = self.call_value(p, trap, handler, &[target, arguments, new_target])?;
@@ -179,7 +179,7 @@ impl Vm {
     #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(super) fn proxy_target(&self, mut value: Value) -> Value {
-        while let Some(Cell::Proxy { target, .. }) = self.core.heap.get(value) {
+        while let Some(Cell::Proxy { target, .. }) = self.heap.get(value) {
             value = *target;
         }
         value
@@ -207,7 +207,7 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(super) fn proxy_revoke(&mut self, revoke: Value) -> Result<Value, JsError> {
-        let proxy = match self.core.heap.function_mut(revoke) {
+        let proxy = match self.heap.function_mut(revoke) {
             Some(FunctionRecord {
                 kind: FunctionKind::Native(Native::ProxyRevoke),
                 env,
@@ -220,7 +220,7 @@ impl Vm {
         }
         let Some(Cell::Proxy {
             target, handler, ..
-        }) = self.core.heap.get_mut(proxy)
+        }) = self.heap.get_mut(proxy)
         else {
             return Err(JsError("invalid proxy revoke target".into()));
         };

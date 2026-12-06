@@ -66,7 +66,7 @@ fn check_captured_callees(scoped: bool) {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
         vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        vm.program_state.programs.enable_js_jit_diagnostics();
+        vm.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
         let diagnostics = main_osr(&vm, function);
@@ -119,7 +119,7 @@ fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
         vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        vm.program_state.programs.enable_js_jit_diagnostics();
+        vm.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         assert_eq!(*output.borrow(), *expected.borrow());
         let diagnostics = main_osr(&vm, function);
@@ -186,7 +186,7 @@ fn shared_osr_call_result_is_not_an_incoming_number() {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
         vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        vm.program_state.programs.enable_js_jit_diagnostics();
+        vm.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
         let diagnostics = main_osr(&vm, function);
@@ -215,7 +215,7 @@ fn compiled_run_under_policy(
     let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
     compiled.set_memory_policy(policy);
     compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.program_state.programs.enable_js_jit_diagnostics();
+    compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(program).unwrap();
     (compiled, output)
 }

@@ -22,7 +22,7 @@ pub(crate) use classes::{build, internal_module};
 pub(crate) use create::{
     create_private_key, create_public_key, create_secret_key, generate_key, generate_key_sync,
 };
-pub(crate) use input::{KeyUse, asymmetric_key, key_error};
+pub(crate) use input::{asymmetric_key, key_error, KeyUse};
 pub(crate) use jwk::{export_jwk, import_jwk};
 pub(crate) use members::{
     asymmetric_key_details, asymmetric_key_type, constructor, equals, export_asymmetric,
@@ -31,10 +31,10 @@ pub(crate) use members::{
 pub(crate) use pairs::{generate_key_pair, generate_key_pair_sync};
 
 use super::errors::{self, CryptoError};
-use super::{Class, Native, with_native};
+use super::{with_native, Class, Native};
 use crate::modules::crypto_asymmetric::{KeyKind, OwnedKey};
 use crate::modules::crypto_secret_material::Material;
-use crate::modules::js::{Context, Outcome, get, is_string};
+use crate::modules::js::{get, is_string, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 

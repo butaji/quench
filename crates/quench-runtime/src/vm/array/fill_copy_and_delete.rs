@@ -77,7 +77,7 @@ impl Vm {
     /// to the generic Set, having stored none.
     /// Stores `value` at each of the dense `indices` of `array`, which hold elements already.
     fn fill_dense_elements(&mut self, array: Value, indices: std::ops::Range<usize>, value: Value) {
-        let Some(array_object) = self.core.heap.array_store_mut(array, value) else {
+        let Some(array_object) = self.heap.array_store_mut(array, value) else {
             unreachable!("matched an array above");
         };
         super::super::index::mutable_array_elements(array_object.elements_mut())
@@ -92,7 +92,7 @@ impl Vm {
     ) -> bool {
         // One record serves the length, the flags that make every Set plain, and the prototype
         // whose chain is then checked.
-        let Some(object) = self.core.heap.array(array) else {
+        let Some(object) = self.heap.array(array) else {
             return false;
         };
         let dense = object.elements().len();
@@ -107,8 +107,8 @@ impl Vm {
         if !in_dense.is_empty() {
             self.fill_dense_elements(array, in_dense, value);
         }
-        if indices.end > dense && self.core.heap.fills_sparse_tail(array, &indices) {
-            self.core.heap.fill_array_tail(array, value);
+        if indices.end > dense && self.heap.fills_sparse_tail(array, &indices) {
+            self.heap.fill_array_tail(array, value);
             return true;
         }
         for index in dense.max(indices.start)..indices.end {
@@ -168,7 +168,7 @@ impl Vm {
         {
             return false;
         }
-        let Some(object) = self.core.heap.array_mut(this) else {
+        let Some(object) = self.heap.array_mut(this) else {
             unreachable!("matched an array above");
         };
         super::super::index::set_dense_element(object.elements_mut(), index, value);
@@ -185,8 +185,8 @@ impl Vm {
         if self.dense_array_length(object) == Some(length) {
             return Ok(());
         }
-        let atom = self.atom_state.length_atom;
-        if self.core.heap.array(object).is_some()
+        let atom = self.length_atom;
+        if self.heap.array(object).is_some()
             && !self
                 .object_data(object)
                 .is_some_and(Object::is_arguments_object)

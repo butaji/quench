@@ -100,13 +100,34 @@ fn alias_table() -> Vec<Alias> {
 fn element_and_arithmetic_aliases() -> Vec<Alias> {
     vec![
         alias!(reads_named_field, Operation::GetField { .. }),
-        alias!(reads_element, Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }),
-        alias!(writes_element, Operation::ElementWrite { .. } | Operation::IndexWrite { .. }),
-        alias!(computes_binary, Operation::Binary { .. } | Operation::Number(_) | Operation::Equality { .. }),
-        alias!(computes_unary, Operation::Unary { .. } | Operation::Number(_) | Operation::LogicalNot { .. } | Operation::TypeofTest { .. } | Operation::TypeofIndex { .. } | Operation::TypeofString { .. } | Operation::Void { .. }),
+        alias!(
+            reads_element,
+            Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }
+        ),
+        alias!(
+            writes_element,
+            Operation::ElementWrite { .. } | Operation::IndexWrite { .. }
+        ),
+        alias!(
+            computes_binary,
+            Operation::Binary { .. } | Operation::Number(_) | Operation::Equality { .. }
+        ),
+        alias!(
+            computes_unary,
+            Operation::Unary { .. }
+                | Operation::Number(_)
+                | Operation::LogicalNot { .. }
+                | Operation::TypeofTest { .. }
+                | Operation::TypeofIndex { .. }
+                | Operation::TypeofString { .. }
+                | Operation::Void { .. }
+        ),
         alias!(loads_constant, Operation::LoadConst { .. }),
         alias!(converts_numeric, Operation::Number(_)),
-        alias!(increments, Operation::Number(_) | Operation::IncDecLocal { .. }),
+        alias!(
+            increments,
+            Operation::Number(_) | Operation::IncDecLocal { .. }
+        ),
         alias!(calls, Operation::Call(_)),
         alias!(calls_array, Operation::SpreadCall { .. }),
         alias!(jumps, Operation::Jump),
@@ -120,7 +141,10 @@ fn environment_and_capture_aliases() -> Vec<Alias> {
         alias!(reads_name, Operation::LoadName { .. }),
         alias!(reads_environment_slot, Operation::LoadEnvLocal { .. }),
         alias!(defines_array_element, Operation::DefineElement { .. }),
-        alias!(requires_object_coercible, Operation::RequireObjectCoercible { .. }),
+        alias!(
+            requires_object_coercible,
+            Operation::RequireObjectCoercible { .. }
+        ),
         alias!(writes_this_field, Operation::SetField { .. }),
         alias!(makes_closure, Operation::Allocate { .. }),
         alias!(clones_environment, Operation::CloneEnv { .. }),
@@ -139,9 +163,15 @@ fn control_and_protocol_aliases() -> Vec<Alias> {
         alias!(awaits, Operation::Suspend { .. }),
         alias!(constructs, Operation::Call(_) | Operation::SuperCall { .. }),
         alias!(selects_string_case, Operation::StringCaseIndex { .. }),
-        alias!(requires_iterator_result, Operation::RequireIteratorResult { .. }),
+        alias!(
+            requires_iterator_result,
+            Operation::RequireIteratorResult { .. }
+        ),
         alias!(compare_jump, Operation::CompareJump { .. }),
-        alias!(binary, Operation::Binary { .. } | Operation::Number(_) | Operation::Equality { .. }),
+        alias!(
+            binary,
+            Operation::Binary { .. } | Operation::Number(_) | Operation::Equality { .. }
+        ),
         alias!(copies_register, Operation::Move { .. }),
         alias!(calls_method_site, Operation::Call(_)),
     ]

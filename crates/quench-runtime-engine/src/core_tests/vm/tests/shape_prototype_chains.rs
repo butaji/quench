@@ -46,7 +46,7 @@ fn prototype_change_on_a_non_prototype_keeps_shape_and_caches_sound() {
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), [expected.as_str()], "{mode}");
         let atom = vm.intern_atom("x");
-        let x = vm.own_property(vm.core.realm.globals, atom).unwrap();
+        let x = vm.own_property(vm.realm.globals, atom).unwrap();
         let shape = vm.object_data(x).unwrap().shape();
         assert!(
             !vm.shape_is_dictionary(shape),
@@ -239,7 +239,7 @@ fn prototype_writes_and_retirement_reach_only_the_chains_through_them() {
     );
 
     let [a, ..] = cells(&mut vm);
-    vm.core.heap.dependencies_mut().retire_cells();
+    vm.heap.dependencies_mut().retire_cells();
     assert!(!a.holds(), "an event no prototype names retires every cell");
 }
 
@@ -252,7 +252,7 @@ fn prototype_fixture() -> (quench_runtime::ResidualProgram, Vm, [Value; 3]) {
     vm.execute(&program).unwrap();
     let protos = ["a", "b", "c"].map(|name| {
         let object = global_value(&mut vm, name);
-        vm.core.heap.object(object).unwrap().proto()
+        vm.heap.object(object).unwrap().proto()
     });
     (program, vm, protos)
 }
@@ -260,7 +260,7 @@ fn prototype_fixture() -> (quench_runtime::ResidualProgram, Vm, [Value; 3]) {
 /// The global `name` of `vm`.
 fn global_value(vm: &mut Vm, name: &str) -> Value {
     let atom = vm.intern_atom(name);
-    vm.own_property(vm.core.realm.globals, atom).unwrap()
+    vm.own_property(vm.realm.globals, atom).unwrap()
 }
 
 /// Calls the global function `name` of `program` in `vm`.

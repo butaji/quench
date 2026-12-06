@@ -40,12 +40,8 @@ impl Vm {
         {
             return;
         }
-        for index in 0..self.program_state.programs.len() {
-            if let Some(residual) = self
-                .program_state
-                .programs
-                .get(ProgramId::from_raw(index as u32))
-            {
+        for index in 0..self.programs.len() {
+            if let Some(residual) = self.programs.get(ProgramId::from_raw(index as u32)) {
                 eprintln!(
                     "program {index} {:?}\n{}",
                     residual.source_name,
@@ -59,7 +55,7 @@ impl Vm {
     fn named_constructor_on(&self, current: Value, key: Atom) -> Option<JsString> {
         if let DiagnosticProperty::Data(constructor) =
             self.diagnostic_own_property(current, PropertyKey::string(key))
-            && matches!(self.core.heap.function(constructor), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
+            && matches!(self.heap.function(constructor), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
             && let Some(name) = self.original_debug_name(constructor)
             && constructor_name_is_specific(&name)
         {
@@ -99,10 +95,7 @@ impl Vm {
     /// The first `Symbol.toStringTag` or specific constructor name along `value`'s prototype
     /// chain, stopping at a proxy.
     fn prototype_chain_name(&self, value: Value) -> Option<JsString> {
-        let tag = self
-            .atom_state
-            .well_known_symbols
-            .get(WellKnownSymbol::ToStringTag);
+        let tag = self.well_known_symbols.get(WellKnownSymbol::ToStringTag);
         let constructor = self.lookup_atom("constructor");
         let mut current = value;
         while let Some(data) = self.object_data(current) {
@@ -112,7 +105,7 @@ impl Vm {
             if let Some(tag) = tag
                 && let DiagnosticProperty::Data(tag) =
                     self.diagnostic_own_property(current, PropertyKey::symbol(tag))
-                && let Some(name) = self.core.heap.string(tag)
+                && let Some(name) = self.heap.string(tag)
             {
                 return Some(name.clone());
             }
@@ -135,22 +128,22 @@ impl Vm {
         // Uncaptured intrinsic factories retain their existing class display;
         // their mutable constructor identity is a separate provenance gap.
         let uncaptured_factory = !object.was_used_as_prototype()
-            && super::provenance::shape_names(&self.shape_state.shapes, object.shape())
+            && super::provenance::shape_names(&self.shapes, object.shape())
                 .1
                 .is_none();
         if self.is_promise(value) {
             return promise_class_name(uncaptured_factory);
         }
-        if self.core.heap.is_function_value(value) {
+        if self.heap.is_function_value(value) {
             return "Function";
         }
-        if let Some(iterator) = self.core.heap.iterator(value) {
+        if let Some(iterator) = self.heap.iterator(value) {
             return iterator_class_name(&iterator.kind);
         }
-        if self.core.heap.is_map(value) {
+        if self.heap.is_map(value) {
             return "Map";
         }
-        if self.core.heap.is_set(value) {
+        if self.heap.is_set(value) {
             return "Set";
         }
         self.cell_class_name(value, uncaptured_factory)
@@ -162,7 +155,7 @@ impl Vm {
             return Some("Arguments");
         }
         // Arrays may live in the direct-record arena rather than a legacy Cell.
-        if self.core.heap.array(value).is_some() {
+        if self.heap.array(value).is_some() {
             return Some("Array");
         }
         if self.error_is_error(value) {
@@ -187,7 +180,7 @@ impl Vm {
 
     /// The class name of the heap cell that holds `value`, `Object` when it has none.
     fn cell_class_name(&self, value: Value, uncaptured_factory: bool) -> &'static str {
-        match self.core.heap.get(value) {
+        match self.heap.get(value) {
             // A DataView made by a captured factory shows as a plain object.
             Some(Cell::DataView { .. }) if !uncaptured_factory => "Object",
             cell => cell.and_then(Cell::class_name).unwrap_or("Object"),

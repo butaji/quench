@@ -5,8 +5,8 @@ use super::builtins;
 use super::heap;
 use super::kinds;
 use super::kinds::{
-    Argc, Bound, Context, INT32, Intrinsic, Out, Piece, RANK_INT32, Val, constant, operand,
-    register,
+    constant, operand, register, Argc, Bound, Context, Intrinsic, Out, Piece, Val, INT32,
+    RANK_INT32,
 };
 use super::lower;
 use super::paths;
@@ -23,7 +23,7 @@ use quench_runtime::staged::meaning_residual::{
     is_move_opcode, is_unary_opcode,
 };
 use quench_runtime::staged::{
-    Allocation, Domain, NegativeZero, NumberOperation, Overflow, numeric,
+    numeric, Allocation, Domain, NegativeZero, NumberOperation, Overflow,
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
@@ -61,9 +61,9 @@ pub(super) use arithmetic::number;
 pub(super) use branch::{bounded, relation, set_narrowed};
 pub(super) use calls::{call, forwarding_call, printable, reads_this};
 pub(super) use elements::{masked, masked_within, static_index};
-pub(super) use globals::{FROZEN_NUMBERS, INTRINSICS, host_name};
+pub(super) use globals::{host_name, FROZEN_NUMBERS, INTRINSICS};
 pub(super) use homes::{holder, loaded_local};
-pub(super) use math::{MATH_CONSTANTS, NUMBER_METHODS, math_edge, math_intrinsic, value_of};
+pub(super) use math::{math_edge, math_intrinsic, value_of, MATH_CONSTANTS, NUMBER_METHODS};
 pub(super) use operators::{
     absence, comparison, constant_number, decided_comparison, null_relation, numeric_pair,
 };

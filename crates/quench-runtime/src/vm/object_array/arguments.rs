@@ -6,8 +6,8 @@ impl Vm {
     /// (a realm's `ArgumentsObjectTemplate` shape, which fixes the property, its attributes
     /// and its slot); `None` for any other value or layout.
     pub fn arguments_object_length(&self, target: Value) -> Option<Value> {
-        let object = self.core.heap.object(target)?;
-        if !self.core.heap.array(target)?.is_arguments_object() {
+        let object = self.heap.object(target)?;
+        if !self.heap.array(target)?.is_arguments_object() {
             return None;
         }
         let shape = object.shape();
@@ -16,9 +16,9 @@ impl Vm {
                 .realm
                 .intrinsics
                 .arguments_objects
-                .get(&(self.core.realm.globals, expose_callee))?;
-            (self.core.heap.object(template.anchor)?.shape() == shape)
-                .then(|| self.core.heap.property_get(object, template.length_slot))
+                .get(&(self.realm.globals, expose_callee))?;
+            (self.heap.object(template.anchor)?.shape() == shape)
+                .then(|| self.heap.property_get(object, template.length_slot))
                 .flatten()
         })
     }

@@ -47,7 +47,7 @@ impl Vm {
         if self.shape_is_dictionary(shape) {
             return true;
         }
-        if let Some(known) = self.shape_state.shapes[shape as usize].index_keys() {
+        if let Some(known) = self.shapes[shape as usize].index_keys() {
             return known;
         }
         let mut current = Some(shape);
@@ -55,7 +55,7 @@ impl Vm {
             let Some(id) = current else {
                 break false;
             };
-            let candidate = &self.shape_state.shapes[id as usize];
+            let candidate = &self.shapes[id as usize];
             if let Some(known) = candidate.index_keys() {
                 break known;
             }
@@ -69,17 +69,16 @@ impl Vm {
             }
             current = candidate.parent();
         };
-        self.shape_state.shapes[shape as usize].set_index_keys(found);
+        self.shapes[shape as usize].set_index_keys(found);
         found
     }
 
     /// Whether array `array` has no element, dense or sparse.
     pub(super) fn array_holds_no_element(&self, array: Value) -> bool {
-        self.core
-            .heap
+        self.heap
             .array_elements(array)
             .is_none_or(|elements| elements.is_empty())
-            && self.core.heap.sparse_length(array).is_none()
+            && self.heap.sparse_length(array).is_none()
     }
 
     /// Records the proof that the chain from `first` holds no index name, over its watched `subjects`.
@@ -90,12 +89,12 @@ impl Vm {
         let proof = crate::heap::IndexFreeChainProof::new(first, next);
         // The link word mirrors the held proof only where that proof covers `Array.prototype`'s
         // chain. Recording any other proof replaces a held one, so the word clears then.
-        let link = if first == self.array_prototype_for_realm(self.core.realm.globals) {
+        let link = if first == self.array_prototype_for_realm(self.realm.globals) {
             u64::from(proof.links[0])
         } else {
             crate::heap::NO_INDEX_FREE_CHAIN_LINK
         };
-        self.core.heap.dependencies().prove(
+        self.heap.dependencies().prove(
             crate::heap::ProofKind::IndexFreeChain,
             subjects,
             |proofs| {
@@ -114,7 +113,7 @@ impl Vm {
             || data.is_module_namespace()
             || data.deferred_module().is_some()
             || self.shape_has_index_key(data.shape())
-            || (!is_array && self.core.heap.ordinary_object(object).is_none())
+            || (!is_array && self.heap.ordinary_object(object).is_none())
     }
 
     /// Whether OrdinarySet of array index `index` on `object`, which holds no own property
@@ -134,7 +133,7 @@ impl Vm {
                 holder.direct_object_index().is_some() || holder.direct_array_index().is_some();
             if !record
                 && matches!(
-                    self.core.heap.get(holder),
+                    self.heap.get(holder),
                     Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
                 )
             {
@@ -164,7 +163,7 @@ impl Vm {
         let mut current = self.object_data(object).map(|data| data.proto());
         while let Some(holder) = current.filter(|value| !value.is_null()) {
             if matches!(
-                self.core.heap.get(holder),
+                self.heap.get(holder),
                 Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
             ) {
                 return false;
@@ -221,7 +220,7 @@ impl Vm {
                 holder.direct_object_index().is_some() || holder.direct_array_index().is_some();
             if !record
                 && matches!(
-                    self.core.heap.get(holder),
+                    self.heap.get(holder),
                     Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
                 )
             {
@@ -246,7 +245,7 @@ impl Vm {
             || data.boxed_primitive().is_some()
             || data.has_indexed_descriptors()
             || self.shape_has_index_key(data.shape())
-            || self.core.heap.sparse_length(holder).is_some()
+            || self.heap.sparse_length(holder).is_some()
             || self
                 .heap
                 .array(holder)

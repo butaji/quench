@@ -45,7 +45,7 @@ impl Vm {
             cx,
             call_pc,
             frames,
-        } = self.lanes.lane_deferred?;
+        } = self.lane_deferred?;
         let cx = cx.cast::<LaneContext>();
         // SAFETY: the deferred call's lane runs, so its context lives.
         let (root, innermost_program) = unsafe { ((*cx).root, (*cx).program) };
@@ -54,7 +54,7 @@ impl Vm {
         }
         self.link_natives(cx);
         // Innermost first; each frame a copy (`ActivationView`), read where it is.
-        let walked: Vec<ActivationView> = self.lanes.lane_stack.frames_innermost().collect();
+        let walked: Vec<ActivationView> = self.lane_stack.frames_innermost().collect();
         if walked.iter().any(|frame| frame.script().is_none()) {
             return None;
         }
@@ -73,11 +73,11 @@ impl Vm {
     /// pushed since the call deferred, the root frame (if any) sits directly below the frames
     /// the call began with, and no native boundary is live.
     fn lane_sites_admitted(&self, root: LaneRoot, frames: usize) -> bool {
-        frames == self.call_stack.frames.len()
+        frames == self.frames.len()
             && root
                 .frame()
                 .is_none_or(|root_frame| root_frame + 1 == frames)
-            && self.lanes.lane_stack.native_boundary.is_none()
+            && self.lane_stack.native_boundary.is_none()
     }
 
     /// The frame sites of the walked activations, outermost first.
@@ -226,7 +226,7 @@ impl Vm {
         env: Value,
     ) -> Option<Value> {
         let (arrow, derived, strict, plain) = {
-            let code = self.program_state.programs.residual(program)?;
+            let code = self.programs.residual(program)?;
             let body = code.function_get(function as usize)?;
             let plain =
                 function != quench_runtime::vm::ROOT_FUNCTION_ID && body.plain_activation(code);

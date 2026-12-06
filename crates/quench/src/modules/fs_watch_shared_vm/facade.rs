@@ -2,7 +2,7 @@
 //! `FSWatcher`) and the adapters that route their methods to the host operations, which
 //! take the receiver as their first argument.
 
-use crate::modules::js::{Context, Outcome, get, put};
+use crate::modules::js::{get, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "facade/recursive_class.rs"]

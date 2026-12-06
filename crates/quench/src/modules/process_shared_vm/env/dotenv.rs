@@ -1,7 +1,7 @@
 //! `process.env.loadEnvFile`: reading a dotenv file under the permission model into `process.env`.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 
 pub(crate) fn load_env_file(
     context: &mut NativeContext<'_>,

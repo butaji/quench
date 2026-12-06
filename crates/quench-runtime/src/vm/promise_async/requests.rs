@@ -13,7 +13,7 @@ impl Vm {
     /// neither running nor done and has no request queued, suspended at its start or a `yield`.
     pub fn requests_in_place(&mut self, generator: Value) -> bool {
         let async_generator = matches!(
-            self.core.heap.iterator(generator),
+            self.heap.iterator(generator),
             Some(IteratorRecord { kind: IteratorKind::AsyncGenerator, ext, .. }) if ext.generator.is_some()
         );
         async_generator

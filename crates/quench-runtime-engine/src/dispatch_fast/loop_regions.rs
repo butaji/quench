@@ -121,7 +121,7 @@ fn region_probe_pointers(cx: *mut LaneContext) -> (*mut Vm, ProgramId, *const Ex
         (
             context.vm,
             context.program,
-            std::ptr::addr_of!((*context.vm).lanes.execution_interrupt),
+            std::ptr::addr_of!((*context.vm).execution_interrupt),
         )
     }
 }
@@ -398,7 +398,7 @@ pub(super) fn frame_holds_window_in_lane(
     calls: &crate::compiled::CallCode,
 ) -> bool {
     let vm = unsafe { vm(cx) };
-    if vm.lanes.lane_stack.has_frames() {
+    if vm.lane_stack.has_frames() {
         return true;
     }
     frame_reaches_in_lane(cx, calls.caller_registers(), calls.window())
@@ -411,7 +411,7 @@ pub(super) fn frame_holds_window_in_lane(
 pub(super) fn frame_reaches_in_lane(cx: *mut LaneContext, registers: u16, reach: usize) -> bool {
     let vm = unsafe { vm(cx) };
     reach == 0
-        || vm.lanes.lane_stack.has_frames()
+        || vm.lane_stack.has_frames()
         || vm
             .frames
             .get(unsafe { (*cx).frame() })
@@ -426,15 +426,14 @@ pub(super) fn frame_reaches_in_lane(cx: *mut LaneContext, registers: u16, reach:
 pub(crate) unsafe fn context_locals_in_window_in_lane(context: usize) -> bool {
     let cx = context as *mut LaneContext;
     let vm = unsafe { vm(cx) };
-    if let Some(activation) = vm.lanes.lane_stack.top_frame() {
+    if let Some(activation) = vm.lane_stack.top_frame() {
         return activation.script().is_some_and(|script| script.environment);
     }
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     // A function none of whose records addresses a local (`CallPlan::addresses_locals`) keeps
     // none anywhere: its frame holds none, and neither its records nor its bodies read any.
-    vm.call_stack
-        .frames
+    vm.frames
         .get(unsafe { (*cx).frame() })
         .is_some_and(|frame| {
             code.function_get(frame.function as usize)

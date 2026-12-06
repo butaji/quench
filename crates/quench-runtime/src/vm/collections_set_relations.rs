@@ -68,7 +68,7 @@ impl SetRecord {
     fn release(self, vm: &mut Vm) {
         match self {
             Self::Native { root, .. } => {
-                vm.core.heap.release_root(root);
+                vm.heap.release_root(root);
             }
             Self::Like {
                 receiver_root,
@@ -77,7 +77,7 @@ impl SetRecord {
                 ..
             } => {
                 for root in [receiver_root, has_root, keys_root] {
-                    vm.core.heap.release_root(root);
+                    vm.heap.release_root(root);
                 }
             }
         }
@@ -91,9 +91,8 @@ impl Vm {
             .into_iter()
             .map(|value| (value, self.same_value_zero_hash(value)));
         let entries = crate::heap::CollectionEntries::from_hashed(entries).into();
-        self.core
-            .heap
-            .alloc_set(Self::empty_object(self.prototypes.set_proto), entries)
+        self.heap
+            .alloc_set(Self::empty_object(self.set_proto), entries)
     }
 
     pub(super) fn set_relation(
@@ -103,7 +102,7 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let receiver_root = self.core.heap.root(receiver);
+        let receiver_root = self.heap.root(receiver);
         let outcome = (|| {
             self.require_brand(p, receiver, Brand::Set, "Set method")?;
             let other =
@@ -121,11 +120,11 @@ impl Vm {
                 Err(error) => Err(error),
             };
             for root in value_roots {
-                self.core.heap.release_root(root);
+                self.heap.release_root(root);
             }
             result
         })();
-        self.core.heap.release_root(receiver_root);
+        self.heap.release_root(receiver_root);
         outcome
     }
 
@@ -221,7 +220,7 @@ impl Vm {
         }
         slots.push(values.len() as u32);
         index.removed.grow(values.len() + 1);
-        roots.push(self.core.heap.root(value));
+        roots.push(self.heap.root(value));
         values.push(value);
     }
 
@@ -240,7 +239,7 @@ impl Vm {
 
     /// The size of the receiver set `own`, which must be a Set.
     fn own_set_size(&mut self, p: &ResidualProgram, own: Value) -> Result<f64, JsError> {
-        match self.core.heap.set_entries(own) {
+        match self.heap.set_entries(own) {
             Some(entries) => Ok(entries.len() as f64),
             None => Err(self.type_error(p, "Set method called on incompatible receiver".into())),
         }

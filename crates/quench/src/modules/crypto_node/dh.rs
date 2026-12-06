@@ -7,24 +7,24 @@ mod ecdh;
 mod finite_field;
 
 pub(crate) use ecdh::{
-    Ecdh, ecdh_constructor, ecdh_generate_keys, ecdh_get_private_key, ecdh_get_public_key,
-    ecdh_set_private_key, ecdh_set_public_key,
+    ecdh_constructor, ecdh_generate_keys, ecdh_get_private_key, ecdh_get_public_key,
+    ecdh_set_private_key, ecdh_set_public_key, Ecdh,
 };
 pub(crate) use finite_field::{
-    DiffieHellman, dh_generate_keys, dh_get_generator, dh_get_prime, dh_get_private_key,
-    dh_get_public_key, dh_set_private_key, dh_set_public_key, diffie_hellman_group_constructor,
+    dh_generate_keys, dh_get_generator, dh_get_prime, dh_get_private_key, dh_get_public_key,
+    dh_set_private_key, dh_set_public_key, diffie_hellman_group_constructor, DiffieHellman,
 };
 
 use super::errors::{self, CryptoError};
 use super::keys::Key;
-use super::{Class, construct_if_called};
+use super::{construct_if_called, Class};
 use crate::host::shared_vm::MarkedOperation;
 use crate::modules::crypto_asymmetric::OwnedKey;
-use crate::modules::js::{Context, Outcome, arg, get, put};
+use crate::modules::js::{arg, get, put, Context, Outcome};
 use finite_field::PeerError;
 use openssl::bn::{BigNum, BigNumContext};
 use quench_runtime::{RootId, RootedError};
-use std::ffi::{CStr, c_char, c_int};
+use std::ffi::{c_char, c_int, CStr};
 use std::sync::Arc;
 
 /// The generator a DiffieHellman uses when none is given.

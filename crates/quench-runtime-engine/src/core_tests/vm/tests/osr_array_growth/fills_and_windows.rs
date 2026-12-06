@@ -33,7 +33,7 @@ fn shared_osr_appends_and_fills_holes_in_place() {
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.program_state.programs.enable_js_jit_diagnostics();
+        compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
 
         assert_eq!(
@@ -113,7 +113,7 @@ fn shared_osr_wavefront_pairs_keep_stencil_sweep_results() {
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.program_state.programs.enable_js_jit_diagnostics();
+        compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), expected, "{policy:?}");
         if !crate::compiled::loop_tier_compiles(policy) {
@@ -162,7 +162,7 @@ fn shared_osr_appends_past_a_full_backing_keep_the_region_native() {
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.program_state.programs.enable_js_jit_diagnostics();
+        compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
         assert_eq!(*output.borrow(), expected, "{policy:?}");
         if !crate::compiled::loop_tier_compiles(policy) {

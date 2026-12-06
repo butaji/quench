@@ -115,7 +115,11 @@ fn frame_chunk(
     } else {
         stream.sent_of_first += length;
     }
-    if last { Flush::Close } else { Flush::Next }
+    if last {
+        Flush::Close
+    } else {
+        Flush::Next
+    }
 }
 
 /// Whether the stream's only queued chunk is the last data it sends before END_STREAM.

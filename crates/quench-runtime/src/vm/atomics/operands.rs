@@ -123,7 +123,7 @@ impl Vm {
     ) -> Result<(u64, Value), JsError> {
         if kind.is_bigint() {
             let n = self.to_bigint(p, value)?;
-            let stored = self.core.heap.alloc(Cell::bigint(n.clone()));
+            let stored = self.heap.alloc(Cell::bigint(n.clone()));
             let bits = u64::try_from(self.normalize_atomic_bigint(n))
                 .map_err(|_| self.type_error(p, "Invalid atomic BigInt".into()))?;
             Ok((bits, stored))

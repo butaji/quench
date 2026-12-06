@@ -36,7 +36,7 @@ impl Vm {
         if !flags.contains(RegExpFlags::GLOBAL) {
             return self.steady_regexp_call(p, Native::RegExpExec, search, this, result_used);
         }
-        let input = self.core.heap.string(this)?.clone();
+        let input = self.heap.string(this)?.clone();
         Some(self.with_call_roots([this, search], |vm| {
             vm.regexp_symbol_match_builtin(p, search, this, input, &matcher, flags)
         }))
@@ -55,18 +55,18 @@ impl Vm {
         if !self.is_string(this) {
             return None;
         }
-        let symbol = self.atom_state.well_known_symbols.get(symbol)?;
+        let symbol = self.well_known_symbols.get(symbol)?;
         if let Some(proven) = self.steady_symbol_matcher_proven(search, symbol, native) {
             return proven;
         }
         let method = self.regexp_proven_symbol_method(search, symbol)?;
-        match self.core.heap.function(method) {
+        match self.heap.function(method) {
             Some(
                 record @ FunctionRecord {
                     kind: FunctionKind::Native(found),
                     ..
                 },
-            ) if *found == native && self.record_realm(record) == self.core.realm.globals => {}
+            ) if *found == native && self.record_realm(record) == self.realm.globals => {}
             _ => return None,
         }
         self.regexp_builtin_receiver_matcher(search)
@@ -83,7 +83,7 @@ impl Vm {
         symbol: Value,
         native: Native,
     ) -> Option<Option<(Rc<quench_regexp::Regex>, RegExpFlags)>> {
-        let Some(Cell::RegExp { object, meta }) = self.core.heap.get(search) else {
+        let Some(Cell::RegExp { object, meta }) = self.heap.get(search) else {
             return None;
         };
         let (flags, proto, receiver_shape) = (meta.flags, object.proto(), object.shape());
@@ -102,7 +102,7 @@ impl Vm {
         {
             return Some(None);
         }
-        let Some(Cell::RegExp { meta, .. }) = self.core.heap.get(search) else {
+        let Some(Cell::RegExp { meta, .. }) = self.heap.get(search) else {
             return Some(None);
         };
         Some(
@@ -123,12 +123,12 @@ impl Vm {
         symbol: Value,
         native: Native,
     ) -> Option<bool> {
-        let realm = self.core.realm.globals;
+        let realm = self.realm.globals;
         let prototype = self.object_data(proto)?;
         let prototype_shape = prototype.shape();
         // The layout last proven here is kept last, where the search starts: a program's
         // steady string method calls meet it at the first compare.
-        let layouts = &mut self.string_state.regexp_symbol_layouts;
+        let layouts = &mut self.regexp_symbol_layouts;
         let found = layouts.iter().rposition(|layout| {
             layout.symbol == symbol
                 && layout.realm == realm
@@ -140,7 +140,7 @@ impl Vm {
         // recently met, which `remember_shape_proof` evicts.
         layouts[found..].rotate_left(1);
         let position = layouts.len() - 1;
-        let layout = &self.string_state.regexp_symbol_layouts[position];
+        let layout = &self.regexp_symbol_layouts[position];
         if layout
             .steady
             .as_ref()
@@ -161,8 +161,8 @@ impl Vm {
         position: usize,
         native: Native,
     ) -> Option<bool> {
-        let realm = self.core.realm.globals;
-        let method_slot = self.string_state.regexp_symbol_layouts[position].slot as usize;
+        let realm = self.realm.globals;
+        let method_slot = self.regexp_symbol_layouts[position].slot as usize;
         let exec_slot = self
             .regexp_builtin_layouts
             .iter()
@@ -175,7 +175,7 @@ impl Vm {
             .exec_slot as usize;
         let proven = self.builtin_values_at(proto, method_slot, exec_slot, native)?;
         if proven {
-            self.string_state.regexp_symbol_layouts[position].steady =
+            self.regexp_symbol_layouts[position].steady =
                 crate::heap::watch_prototype_values(prototype_shape);
         }
         Some(proven)
@@ -191,11 +191,11 @@ impl Vm {
         native: Native,
     ) -> Option<bool> {
         let prototype = self.object_data(proto)?;
-        let method = self.core.heap.property_get(prototype, method_slot)?;
-        let exec = self.core.heap.property_get(prototype, exec_slot)?;
-        let realm = self.core.realm.globals;
+        let method = self.heap.property_get(prototype, method_slot)?;
+        let exec = self.heap.property_get(prototype, exec_slot)?;
+        let realm = self.realm.globals;
         let method_is_builtin = matches!(
-            self.core.heap.function(method),
+            self.heap.function(method),
             Some(record @ FunctionRecord { kind: FunctionKind::Native(found), .. }) if *found == native && self.record_realm(record) == realm
         );
         Some(method_is_builtin && self.is_native_function(exec, Native::RegExpExec))
@@ -230,7 +230,7 @@ impl Vm {
         arguments: &[Value],
     ) -> Option<Result<Value, JsError>> {
         let [_, replacement] = replace_arguments(arguments)?;
-        if has_substitution(self.core.heap.string(replacement)?) {
+        if has_substitution(self.heap.string(replacement)?) {
             return None;
         }
         self.steady_string_replace_built(p, native, this, arguments, ReplaceResult::Length)
@@ -260,8 +260,8 @@ impl Vm {
         {
             return Some(replaced);
         }
-        let input = self.core.heap.string(this)?.clone();
-        let template = self.core.heap.string(replacement)?.clone();
+        let input = self.heap.string(this)?.clone();
+        let template = self.heap.string(replacement)?.clone();
         Some(self.with_call_roots([this, search, replacement], |vm| {
             vm.regexp_symbol_replace_fast(
                 p,
@@ -313,7 +313,7 @@ impl Vm {
     ) -> Option<Result<Value, JsError>> {
         let mut ranges = smallvec::SmallVec::new();
         let plan = AsciiReplace::plan(
-            &self.core.heap,
+            &self.heap,
             (this, replacement),
             matcher,
             flags,
@@ -327,10 +327,10 @@ impl Vm {
         }
         let Some(last) = ranges.last() else {
             return Some(Ok(
-                build.unchanged(this, self.core.heap.string(this)?.units().len())
+                build.unchanged(this, self.heap.string(this)?.units().len())
             ));
         };
-        let input = self.core.heap.string(this)?.clone();
+        let input = self.heap.string(this)?.clone();
         Some(self.ascii_replace_value(p, (receiver, input, matcher), last.start, build, plan))
     }
 
@@ -351,7 +351,7 @@ impl Vm {
         match plan.length {
             None => Err(self.range_error(p, "Invalid string length".into())),
             Some(length) => Ok(match plan.output {
-                Some(replaced) => self.core.heap.alloc_string(replaced),
+                Some(replaced) => self.heap.alloc_string(replaced),
                 None => build.value(length),
             }),
         }

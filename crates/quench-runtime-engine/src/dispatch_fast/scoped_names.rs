@@ -16,8 +16,8 @@ use quench_runtime::bytecode::Atom;
 /// The `with` objects of the activation at `depth`'s chain (`LaneStack::with_chain`), which only a `with` statement
 /// that has been entered leaves; none before that.
 fn entered_with_chain(vm: &Vm, depth: usize) -> WithChain {
-    if vm.call_stack.with_scope_entered {
-        WithChain::from_iter(vm.lanes.lane_stack.with_chain(depth))
+    if vm.with_scope_entered {
+        WithChain::from_iter(vm.lane_stack.with_chain(depth))
     } else {
         WithChain::new()
     }
@@ -33,8 +33,8 @@ pub(crate) fn window_scope(
     at_site: bool,
 ) -> Option<WindowScope> {
     let vm = unsafe { vm(cx) };
-    let depth = vm.lanes.lane_stack.activation_count().checked_sub(1)?;
-    let activation = vm.lanes.lane_stack.top_frame()?;
+    let depth = vm.lane_stack.activation_count().checked_sub(1)?;
+    let activation = vm.lane_stack.top_frame()?;
     let script = activation.script().filter(|script| script.environment)?;
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the running
     // function's view.
@@ -68,7 +68,7 @@ pub(crate) fn window_scope(
 /// environment window (`window_scope`) or a frame's run.
 pub(crate) fn plain_scope(cx: *mut LaneContext, r: Registers) -> Option<WindowScope> {
     let vm = unsafe { vm(cx) };
-    let activation = vm.lanes.lane_stack.top_frame()?;
+    let activation = vm.lane_stack.top_frame()?;
     let script = activation.script().filter(|script| !script.environment)?;
     Some(WindowScope {
         function: activation.function(),
@@ -198,13 +198,7 @@ fn closure_in_scope(
         .filter(|pc| vm.site_has_bindings(scope.program, scope.function, *pc));
     vm.site_environment(environment, site)
         .and_then(|environment| {
-            vm.closure_over_scope(
-                code,
-                function,
-                environment,
-                vm.core.realm.globals,
-                &scope.chain,
-            )
+            vm.closure_over_scope(code, function, environment, vm.realm.globals, &scope.chain)
         })
         .ok()
 }

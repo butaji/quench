@@ -15,7 +15,7 @@ pub(super) fn note_forwarded_in_lane(
     callee: Value,
 ) {
     if let Some((program, function, _, false)) = vm.same_realm_script_target(callee)
-        && program == vm.program_state.active_program
+        && program == vm.active_program
     {
         vm.note_site_callee(
             &i.call_link,
@@ -59,7 +59,7 @@ pub(super) fn remember_bound_call_in_lane(vm: &mut Vm, callee: Value) {
             ..
         })
     ) {
-        vm.lanes.lane_stack.callees.bound_call = Some((callee, target, this, list));
+        vm.lane_stack.callees.bound_call = Some((callee, target, this, list));
     }
 }
 
@@ -115,7 +115,7 @@ fn remembered_bound_call_in_lane(
     Value,
     smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>,
 )> {
-    match vm.lanes.lane_stack.callees.bound_call {
+    match vm.lane_stack.callees.bound_call {
         Some((bound, target, this, list)) if bound == r.get(i.b) && !list.is_undefined() => {
             vm.heap_reads().array_elements(list).map(|elements| {
                 let bound = elements.as_slice();
@@ -220,8 +220,7 @@ pub(super) fn forwarded_target_in_lane<'a>(
         // resolves into before the caller reads it; read in place, not copied.
         let target = unsafe {
             &*std::ptr::from_ref(
-                vm.lanes
-                    .lane_stack
+                vm.lane_stack
                     .resolved
                     .script_targets
                     .entries
@@ -259,7 +258,7 @@ pub(super) fn forwarded_cell_entry_in_lane(
     (target.entry == CallEntry::Activates
         && !crosses_in_lane::<true>(cx, target)
         && i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
-        && !vm.call_stack.with_scope_entered
+        && !vm.with_scope_entered
         && activation_room_in_lane(vm, target))
     .then_some(())?;
     let method = unsafe { (*target.view).entered_cell_body() }?;
@@ -312,8 +311,7 @@ fn cross_or_own_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<Sc
         vm.script_call_entry(callee)
             .map(|entry| unsafe { &*entry })
             .filter(|target| {
-                target.entry == CallEntry::Environment
-                    && target.program() == vm.program_state.active_program
+                target.entry == CallEntry::Environment && target.program() == vm.active_program
             })
     };
     match cross {
@@ -362,7 +360,7 @@ pub(super) fn activate_kept_in_lane<const MAY_CROSS: bool>(
     if !target.forwards()
         && (argc <= target.params || target.drops_extra_arguments())
         && (!returns || returning_call_admitted(cx))
-        && !vm.call_stack.with_scope_entered
+        && !vm.with_scope_entered
         && activation_room_in_lane(vm, target)
     {
         return Ok(push_passed_in_lane::<MAY_CROSS, false>(

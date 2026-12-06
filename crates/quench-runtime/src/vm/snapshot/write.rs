@@ -11,7 +11,7 @@ impl Vm {
         write_host: impl FnOnce(&dyn Host, &mut crate::SnapshotWriter<'_>) -> Result<(), String>,
     ) -> SnapshotResult<Vec<u8>> {
         #[cfg(feature = "native-execution")]
-        if self.lanes.native_program_resolver.is_some() {
+        if self.native_program_resolver.is_some() {
             return Err(SnapshotError::unsupported(
                 "a runtime native source resolver",
             ));
@@ -84,8 +84,7 @@ impl Vm {
             ($($field:ident),*) => { $( writer.value(self.$field); )* };
         }
         builtin_prototypes!(write_prototypes);
-        self.prototypes
-            .typed_array_protos
+        self.typed_array_protos
             .iter()
             .for_each(|proto| writer.value(*proto));
         Ok(())
@@ -101,8 +100,7 @@ impl Vm {
             ..
         } = self;
         natives.snap(&mut writer)?;
-        self.core
-            .heap
+        self.heap
             .kept_atom_strings()
             .collect::<Vec<_>>()
             .snap(&mut writer)?;
@@ -201,12 +199,12 @@ impl Vm {
 
     /// Writes each function-cache key with its live functions, held weakly by the heap.
     fn write_function_values(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        writer.len(self.object_tables.function_values.len());
-        for (key, handles) in self.object_tables.function_values.iter() {
+        writer.len(self.function_values.len());
+        for (key, handles) in self.function_values.iter() {
             key.snap(writer)?;
             let live = handles
                 .iter()
-                .filter_map(|handle| self.core.heap.weak_value(*handle))
+                .filter_map(|handle| self.heap.weak_value(*handle))
                 .collect::<Vec<_>>();
             writer.values(&live);
         }
@@ -218,9 +216,7 @@ impl Vm {
         let live_module_functions = self
             .module_functions
             .iter()
-            .filter_map(|(program, id, handle)| {
-                Some((program, id, self.core.heap.weak_value(handle)?))
-            })
+            .filter_map(|(program, id, handle)| Some((program, id, self.heap.weak_value(handle)?)))
             .collect::<Vec<_>>();
         writer.len(live_module_functions.len());
         for (program, id, function) in live_module_functions {
@@ -242,19 +238,19 @@ impl Vm {
         let running = [
             (
                 "a running frame",
-                self.call_stack.frames.is_empty()
-                    && self.call_stack.native_stack_frames.is_empty()
-                    && self.call_stack.active_call_roots.is_empty(),
+                self.frames.is_empty()
+                    && self.native_stack_frames.is_empty()
+                    && self.active_call_roots.is_empty(),
             ),
-            ("a with statement", self.call_stack.with_stack.is_empty()),
+            ("a with statement", self.with_stack.is_empty()),
             (
                 "a pending job",
-                self.core.realm.jobs.is_empty()
-                    && self.job_queue.kept_alive.is_empty()
-                    && !self.job_queue.native_microtask_running,
+                self.realm.jobs.is_empty()
+                    && self.kept_alive.is_empty()
+                    && !self.native_microtask_running,
             ),
-            ("a lane completion", self.lanes.lane_completion.is_none()),
-            ("a lane native call", self.lanes.lane_native.is_none()),
+            ("a lane completion", self.lane_completion.is_none()),
+            ("a lane native call", self.lane_native.is_none()),
         ];
         running
             .into_iter()
@@ -267,22 +263,18 @@ impl Vm {
         let running = [
             (
                 "an Atomics waiter",
-                self.job_queue.shared_async_waiters.is_empty()
-                    && !self.core.test262_agent.installed,
+                self.shared_async_waiters.is_empty() && !self.test262_agent.installed,
             ),
             (
                 "an eval or construction",
-                !self.program_state.direct_eval
-                    && self.program_state.direct_eval_var_program.is_none()
-                    && !self.program_state.parameter_eval
-                    && !self.program_state.eval_script_context
-                    && !self.program_state.deferred_dependency_batch
-                    && self.lanes.construct_target.is_none(),
+                !self.direct_eval
+                    && self.direct_eval_var_program.is_none()
+                    && !self.parameter_eval
+                    && !self.eval_script_context
+                    && !self.deferred_dependency_batch
+                    && self.construct_target.is_none(),
             ),
-            (
-                "WebAssembly",
-                self.object_tables.wasm_exported_functions.is_empty(),
-            ),
+            ("WebAssembly", self.wasm_exported_functions.is_empty()),
         ];
         running
             .into_iter()

@@ -142,7 +142,7 @@ pub(super) fn frame_state_in_lane(
     pc: usize,
 ) -> (Registers, Ip, Carried) {
     let vm = unsafe { vm(cx) };
-    let function = vm.call_stack.frames[frame].function;
+    let function = vm.frames[frame].function;
     let program = unsafe { (*cx).program };
     // The context's table holds the frame's program's views: a derived one is read there.
     // SAFETY: the table lives as long as its program entry.
@@ -154,7 +154,7 @@ pub(super) fn frame_state_in_lane(
         None => derive_lane_view(vm, program, function),
     };
     let base = view_in_lane.records();
-    let r = Registers(vm.call_stack.frames[frame].registers.as_mut_ptr());
+    let r = Registers(vm.frames[frame].registers.as_mut_ptr());
     let view = install_running_frame(cx, vm, frame, view_in_lane, r);
     // SAFETY: the view has one record per instruction of the function, and
     // `pc` is the frame's validated resume point.
@@ -172,28 +172,21 @@ pub(super) fn frame_state_in_lane(
 #[cold]
 #[inline(never)]
 fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a LaneView {
-    if !vm.core.runs_lane {
+    if !vm.runs_lane {
         unreachable!("a host that runs no lane has no lane frame");
     }
     let image = vm
-        .program_state
         .programs
         .residual(program)
-        .is_some_and(|code| {
-            vm.program_state
-                .programs
-                .ahead_images(program, code)
-                .is_some()
-        });
-    let Some(view_in_lane) = vm.program_state.programs.view_in_lane(
-        program,
-        function,
-        |code, constants, kind, live, sites| {
-            crate::ahead_runner::view_in_lane(
-                vm, function, code, constants, kind, live, sites, image,
-            )
-        },
-    ) else {
+        .is_some_and(|code| vm.programs.ahead_images(program, code).is_some());
+    let Some(view_in_lane) =
+        vm.programs
+            .view_in_lane(program, function, |code, constants, kind, live, sites| {
+                crate::ahead_runner::view_in_lane(
+                    vm, function, code, constants, kind, live, sites, image,
+                )
+            })
+    else {
         unreachable!("an inline Wasm frame runs a function of its program");
     };
     // SAFETY: views live as long as their program entry.
@@ -212,7 +205,7 @@ fn install_running_frame(
 ) -> MemoryView {
     let view = frame_memory_view(cx, view_in_lane, r);
     // The general path's register access names the active frame's register file.
-    vm.call_stack.active_registers = r.0;
+    vm.active_registers = r.0;
     unsafe {
         (*cx).root = LaneRoot::Frame(frame);
         (*cx).registers = r;

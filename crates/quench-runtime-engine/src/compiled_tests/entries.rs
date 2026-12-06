@@ -31,9 +31,7 @@ fn compiled_shared_entry_observes_live_termination() {
                 .with_state(Rc::new(ready));
             let mut vm = quench_runtime::test_support::vm(host);
             vm.set_execution_mode(ExecutionMode::Compiled);
-            send_handle
-                .send(vm.lanes.execution_interrupt.clone())
-                .unwrap();
+            send_handle.send(vm.execution_interrupt.clone()).unwrap();
             let budget = quench_runtime::stack::GuestCallGuard::remaining();
             let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
             assert!(error.is_execution_terminated(), "{error}");
@@ -81,9 +79,9 @@ fn reset_realm_binding(vm: &mut Vm, other: &mut Vm, other_base: usize) {
     // Realm initialization destroys the old heap reservation. Rebuild the
     // caller frame as semantic_program does, then admit the current table;
     // allocators may reuse the address, so pointer inequality is no proof.
-    let program = vm.program_state.programs.get(ProgramId::MAIN).unwrap();
+    let program = vm.programs.get(ProgramId::MAIN).unwrap();
     vm.initialize_for_snapshot(&program).unwrap();
-    let current = vm.program_state.programs.get(ProgramId::MAIN).unwrap();
+    let current = vm.programs.get(ProgramId::MAIN).unwrap();
     let body = current.function(0);
     let mut frame = Box::new(Frame::empty(ProgramId::MAIN, 0));
     frame
@@ -93,8 +91,8 @@ fn reset_realm_binding(vm: &mut Vm, other: &mut Vm, other_base: usize) {
         .locals
         .resize(usize::from(body.locals), Value::UNDEFINED);
     frame.initialized_registers = frame.registers.len();
-    vm.call_stack.frames.push(frame);
-    vm.call_stack.active_registers = vm.call_stack.frames[0].registers.as_mut_ptr();
+    vm.frames.push(frame);
+    vm.active_registers = vm.frames[0].registers.as_mut_ptr();
     let reset_base = vm.heap_reads().object_record_base().unwrap() as usize;
     assert_binding(vm, reset_base);
     assert_binding(other, other_base);

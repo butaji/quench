@@ -4,8 +4,8 @@
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::crypto_node::{
-    Members, Native, attach, binary_like, buffer_bytes, define_methods, string_argument,
-    string_bytes, with_variant,
+    attach, binary_like, buffer_bytes, define_methods, string_argument, string_bytes, with_variant,
+    Members, Native,
 };
 use crate::modules::js::is_string;
 

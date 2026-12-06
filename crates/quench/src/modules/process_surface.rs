@@ -28,8 +28,8 @@ pub(crate) const LAZY_MEMBERS: &[&str] = &[
 mod node_flags;
 pub(crate) use node_flags::NODE_FLAGS;
 
-use crate::modules::js::{Context, get, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::js::{get, node_state, Context};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 
 /// The variable through which Node's start-up requests V8 coverage.

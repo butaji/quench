@@ -9,7 +9,7 @@ use super::request::{self, field as rq};
 use super::response::{self, BASIC, NULL_BODY_STATUSES, REDIRECT_STATUSES};
 
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{
     self as web, byte, deferred, flag, literal, num, put_flag, readable, record, slots,
 };

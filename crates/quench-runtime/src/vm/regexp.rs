@@ -282,9 +282,9 @@ impl Vm {
         p: &ResidualProgram,
         receiver: Value,
     ) -> Result<JsString, JsError> {
-        if matches!(self.core.heap.get(receiver), Some(Cell::RegExp { .. }))
+        if matches!(self.heap.get(receiver), Some(Cell::RegExp { .. }))
             && self.regexp_builtin_layout_proof(receiver).is_some()
-            && let Some(Cell::RegExp { meta, .. }) = self.core.heap.get(receiver)
+            && let Some(Cell::RegExp { meta, .. }) = self.heap.get(receiver)
         {
             return Ok(JsString::from_str(&meta.flags.text()));
         }

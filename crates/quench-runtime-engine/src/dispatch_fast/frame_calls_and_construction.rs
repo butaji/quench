@@ -25,8 +25,7 @@ pub(super) fn registers_are_frames(vm: &Vm, cx: *mut LaneContext) -> bool {
     // SAFETY: the lane runs, so its context lives.
     unsafe {
         (*cx).has_frame()
-            && vm.call_stack.frames[(*cx).frame()].registers.as_ptr()
-                == (*cx).registers.0.cast_const()
+            && vm.frames[(*cx).frame()].registers.as_ptr() == (*cx).registers.0.cast_const()
     }
 }
 
@@ -47,8 +46,8 @@ pub(super) fn call_from_frame_in_lane(
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
     // active view, which is the running frame's.
     let (code, frame) = unsafe { (&*(*cx).code, (*cx).frame()) };
-    vm.call_stack.frames[frame].pc = call_pc + 1;
-    vm.call_stack.frames[frame].pc_is_resume = true;
+    vm.frames[frame].pc = call_pc + 1;
+    vm.frames[frame].pc_is_resume = true;
     run_native_call_from_frame(vm, cx, ip, code, call)
 }
 
@@ -66,20 +65,20 @@ fn run_native_call_from_frame(
     let site = LaneNativeCall {
         cx: cx.cast(),
         call: ip,
-        frames: vm.call_stack.frames.len(),
+        frames: vm.frames.len(),
     };
-    let outer = vm.lanes.lane_native.replace(site);
+    let outer = vm.lane_native.replace(site);
     let result = call(vm, code);
-    vm.lanes.lane_native = outer;
+    vm.lane_native = outer;
     // The native's allocations may make a collection due, which the lane's safepoints take.
     note_allocation(vm);
     // A host edge can change the thread's guest-call allowance. Rebind the
     // capacity certificate here, before any lane/native entry consumes it.
-    vm.lanes.lane_stack.refresh_activation_limit();
+    vm.lane_stack.refresh_activation_limit();
     match result {
         Ok(value) => Some(value),
         Err(error) => {
-            vm.lanes.lane_completion.raise(error);
+            vm.lane_completion.raise(error);
             None
         }
     }
@@ -99,7 +98,7 @@ pub(super) fn construct_native_in_lane(
     args: &[Value],
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } || vm.lanes.construct_target.is_some() {
+    if !unsafe { (*cx).script_calls } || vm.construct_target.is_some() {
         return None;
     }
     // The values are copied before activations become frames, which moves the registers
@@ -129,18 +128,18 @@ fn enter_construction_in_lane(
 ) -> bool {
     // A native's construction runs beside the activations, as a native call beside them
     // runs (`call_native_in_lane`): the first point that observes frames makes them frames.
-    let beside = vm.lanes.lane_stack.has_frames() && vm.constructs_beside_activations(callee);
+    let beside = vm.lane_stack.has_frames() && vm.constructs_beside_activations(callee);
     if beside {
-        vm.lanes.lane_deferred = Some(DeferredLaneCall {
+        vm.lane_deferred = Some(DeferredLaneCall {
             cx: cx.cast(),
             call_pc,
-            frames: vm.call_stack.frames.len(),
+            frames: vm.frames.len(),
         });
     } else {
         vm.materialize_lane_activations(cx);
         let frame = unsafe { (*cx).frame() };
-        vm.call_stack.frames[frame].pc = call_pc + 1;
-        vm.call_stack.frames[frame].pc_is_resume = true;
+        vm.frames[frame].pc = call_pc + 1;
+        vm.frames[frame].pc_is_resume = true;
     }
     beside
 }
@@ -155,20 +154,20 @@ fn finish_construction_in_lane(
     beside: bool,
     result: Result<Value, JsError>,
 ) -> Option<Value> {
-    let unobserved = beside && vm.lanes.lane_deferred.take().is_some();
+    let unobserved = beside && vm.lane_deferred.take().is_some();
     match result {
         Ok(value) => Some(value),
         Err(error) => {
             // The general path raises it from the frames the activations become.
             if unobserved {
-                vm.lanes.lane_deferred = Some(DeferredLaneCall {
+                vm.lane_deferred = Some(DeferredLaneCall {
                     cx: cx.cast(),
                     call_pc,
-                    frames: vm.call_stack.frames.len(),
+                    frames: vm.frames.len(),
                 });
                 vm.materialize_deferred_lane();
             }
-            vm.lanes.lane_completion.raise(error);
+            vm.lane_completion.raise(error);
             None
         }
     }
@@ -185,9 +184,9 @@ pub(super) fn super_forwarded_parent_in_lane(
 ) -> Option<(Value, quench_runtime::bytecode::SuperForwarded)> {
     // A plan with a recorded user parent (`super_construction`) is no native forwarding: its
     // construction goes straight to that plan, not decoding the constructor's body each time.
-    if holding_construct_plan_index(vm, callee).is_some_and(|index| {
-        vm.lanes.lane_stack.construct_plans[index].super_parent != Value::UNDEFINED
-    }) {
+    if holding_construct_plan_index(vm, callee)
+        .is_some_and(|index| vm.lane_stack.construct_plans[index].super_parent != Value::UNDEFINED)
+    {
         return None;
     }
     let Some(FunctionRecord {
@@ -197,7 +196,7 @@ pub(super) fn super_forwarded_parent_in_lane(
     else {
         return None;
     };
-    let code = vm.program_state.programs.residual(*program)?;
+    let code = vm.programs.residual(*program)?;
     let body = code.function_get(*function as usize)?;
     if !body.derived_constructor {
         return None;
@@ -209,10 +208,7 @@ pub(super) fn super_forwarded_parent_in_lane(
     if !native_parent_constructed_in_lane(vm, parent) {
         return None;
     }
-    Some((
-        parent,
-        body.super_forwarding(&code.atom_state.atoms, &code.constants)?,
-    ))
+    Some((parent, body.super_forwarding(&code.atoms, &code.constants)?))
 }
 
 /// Whether `parent` is a native that a forwarding `super(...)` constructs in the lane: one the
@@ -247,7 +243,7 @@ pub(super) fn construct_forwarded_parent_in_lane(
     let vm = unsafe { vm(cx) };
     // An array subclass's `super(...)`: the intrinsic's array with the class's `prototype`,
     // made in place and named as the general path names it (`capture_constructed_value`).
-    if vm.lanes.construct_target.is_none()
+    if vm.construct_target.is_none()
         && matches!(
             vm.function_record(parent),
             Some(FunctionRecord {
@@ -436,14 +432,14 @@ fn admit_keeping_window_in_lane(
     window_size: usize,
 ) -> Result<(), Ip> {
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if (returns && !returning_call_admitted(cx)) || vm.call_stack.with_scope_entered {
+    if (returns && !returning_call_admitted(cx)) || vm.with_scope_entered {
         return Err(exit(ip));
     }
     let room = fill_room::<ACTIVATION_FILL_BLOCK>(window_size).max(usize::from(target.room));
     if !quench_runtime::staged::call_keeping::concrete_admits_keeping(
-        vm.lanes.lane_stack.activation_count(),
-        vm.lanes.lane_stack.activation_limit.get(),
-        vm.lanes.lane_stack.values.room(),
+        vm.lane_stack.activation_count(),
+        vm.lane_stack.activation_limit.get(),
+        vm.lane_stack.values.room(),
         room,
     ) {
         return Err(script_call_frame_in_lane(ip, room));
@@ -475,8 +471,7 @@ fn fill_keeping_window_in_lane(
             passed.expose_provenance() as u64,
             argc,
         );
-        vm.lanes
-            .lane_stack
+        vm.lane_stack
             .values
             .set_top(registers.0.add(window_size + lane_values::CONTEXT));
         registers

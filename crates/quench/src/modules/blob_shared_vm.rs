@@ -5,10 +5,10 @@
 //! handle's parts own the bytes, so slices share them.
 
 use crate::modules::blob_binding_shared_vm as binding;
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{
-    self as web, Brand, ClassMember, WebError, custom_inspect, deferred, install, literal, record,
-    rejected_with, throw,
+    self as web, custom_inspect, deferred, install, literal, record, rejected_with, throw, Brand,
+    ClassMember, WebError,
 };
 use crate::{
     modules::host_members::{captured, current, function, members},

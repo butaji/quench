@@ -284,17 +284,14 @@ impl Vm {
         specifier: &str,
     ) -> Result<Option<ModuleSource>, crate::ModuleLoadError> {
         let key = (referrer.to_owned(), specifier.to_owned());
-        if let Some(module) = self.program_state.resolved_module_requests.get(&key) {
+        if let Some(module) = self.resolved_module_requests.get(&key) {
             return Ok(Some(module.clone()));
         }
-        let module = self.core.host.resolve_dynamic_import(referrer, specifier)?;
+        let module = self.host.resolve_dynamic_import(referrer, specifier)?;
         if let Some(module) = &module {
-            self.program_state
-                .resolved_module_names
+            self.resolved_module_names
                 .insert(key.clone(), module.name.clone());
-            self.program_state
-                .resolved_module_requests
-                .insert(key, module.clone());
+            self.resolved_module_requests.insert(key, module.clone());
         }
         Ok(module)
     }
@@ -307,7 +304,7 @@ impl Vm {
         specifier: &str,
     ) -> Result<Option<String>, crate::ModuleLoadError> {
         let key = (referrer.to_owned(), specifier.to_owned());
-        if let Some(name) = self.program_state.resolved_module_names.get(&key) {
+        if let Some(name) = self.resolved_module_names.get(&key) {
             return Ok(Some(name.clone()));
         }
         Ok(self
@@ -343,8 +340,7 @@ impl Vm {
                 .module_type
                 .as_deref()
                 .unwrap_or(JAVASCRIPT_MODULE_TYPE);
-            self.core
-                .host
+            self.host
                 .validate_module_type(module, requested)
                 .map_err(|error| self.module_load_error(p, error))?;
         }

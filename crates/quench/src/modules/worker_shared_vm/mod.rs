@@ -25,7 +25,7 @@ pub(crate) const NATIVE_ENTRY_UNAVAILABLE: &str =
     "native worker entry is not linked into this image";
 
 use crate::host::NodeHost;
-use crate::modules::js::{Context, node_state};
+use crate::modules::js::{node_state, Context};
 pub(crate) use api::{
     broadcast_close, broadcast_constructor, broadcast_inspect, broadcast_name,
     broadcast_post_message, broadcast_ref, broadcast_unref, channel_constructor,
@@ -42,7 +42,7 @@ use ports::{Endpoint, Message};
 use quench_runtime::{RootId, RootedError};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-pub(crate) use thread::{WorkerContext, capture_error, capture_fatal};
+pub(crate) use thread::{capture_error, capture_fatal, WorkerContext};
 use workers::{set_worker_referenced, start_worker, terminate_worker, worker_exited};
 
 /// A port this VM holds: its endpoint and its JavaScript object, retained while open.
@@ -420,7 +420,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         let Self {
             ports,
             workers,

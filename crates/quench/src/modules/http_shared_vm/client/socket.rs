@@ -2,8 +2,8 @@
 //! requests destroyed along with their sockets (lib/_http_client.js `socketOnData`,
 //! `socketCloseListener`, `socketErrorListener`, `socketOnEnd`, `onSocketNT`).
 
-use super::*;
 use super::timers::listen_socket_timeout;
+use super::*;
 
 /// Header pairs the parser allows per header count: a header is a name and a value.
 const HEADER_PAIRS_PER_COUNT: f64 = 2.0;
@@ -215,7 +215,11 @@ pub(super) fn detach_parser_listeners(
 }
 
 /// `socketErrorListener`: the request errors with the socket, and the parser is freed.
-pub(super) fn socket_error(c: &mut Context<'_>, socket: RootId, error: RootId) -> Result<(), RootedError> {
+pub(super) fn socket_error(
+    c: &mut Context<'_>,
+    socket: RootId,
+    error: RootId,
+) -> Result<(), RootedError> {
     let request = get(c, socket, "_httpMessage")?;
     if c.truthy_rooted(request)? {
         let carrier = outgoing::socket(c, request)?;
@@ -285,7 +289,11 @@ pub(super) fn socket_drain(c: &mut Context<'_>, socket: RootId) -> Result<(), Ro
 }
 
 /// `socketOnData`: the socket's bytes go to the response parser, and its outcome is acted on.
-pub(super) fn socket_data(c: &mut Context<'_>, socket: RootId, data: RootId) -> Result<(), RootedError> {
+pub(super) fn socket_data(
+    c: &mut Context<'_>,
+    socket: RootId,
+    data: RootId,
+) -> Result<(), RootedError> {
     let request = get(c, socket, "_httpMessage")?;
     let parser = get(c, socket, "parser")?;
     if is_nullish(c, parser) {

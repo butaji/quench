@@ -190,7 +190,7 @@ fn rsa_oaep_operation(
     data: &[u8],
     decrypt: bool,
 ) -> Result<Vec<u8>, RootedError> {
-    use crate::modules::crypto_asymmetric_operations::{RsaOperation, RsaOptions, rsa};
+    use crate::modules::crypto_asymmetric_operations::{rsa, RsaOperation, RsaOptions};
     let label = optional_bytes_member(c, normalized, "RsaOaepParams", "label")?;
     let hash = algorithm.hash.unwrap_or(Hash::Sha1);
     let digest = crate::modules::crypto_digest::Digest::fetch(hash.openssl())

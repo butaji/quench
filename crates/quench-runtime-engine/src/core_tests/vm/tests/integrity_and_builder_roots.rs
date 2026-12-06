@@ -125,7 +125,7 @@ fn assert_integrity_outcome(
                 let atom = vm.intern_atom("marker");
                 assert_eq!(
                     error.thrown_value(),
-                    vm.own_property(vm.core.realm.globals, atom)
+                    vm.own_property(vm.realm.globals, atom)
                 );
             }
         }
@@ -149,13 +149,13 @@ fn check_integrity_phase(
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let atom = vm.intern_atom("factory");
-    let factory = vm.own_property(vm.core.realm.globals, atom).unwrap();
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
     let object = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
-    let weak = vm.core.heap.weak_handle(object);
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let weak = vm.heap.weak_handle(object);
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let outcome = if test {
         vm.object_is_integrity_level(program, &[object], freeze)
     } else {
@@ -163,15 +163,15 @@ fn check_integrity_phase(
     };
     assert_integrity_outcome(&mut vm, outcome, object, phase, test, freeze);
     assert_eq!(
-        vm.core.heap.root_count_for_test(),
+        vm.heap.root_count_for_test(),
         roots,
         "test={test} freeze={freeze} phase={phase}"
     );
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    assert_eq!(vm.active_call_roots.len(), calls);
     if let Some(weak) = weak {
         vm.collect_now(program);
         assert!(
-            vm.core.heap.weak_value(weak).is_none(),
+            vm.heap.weak_value(weak).is_none(),
             "test={test} freeze={freeze} phase={phase}"
         );
     }
@@ -224,18 +224,18 @@ fn check_from_entries_phase(program: &quench_runtime::ResidualProgram, phase: &s
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let atom = vm.intern_atom("source");
-    let source = vm.own_property(vm.core.realm.globals, atom).unwrap();
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let source = vm.own_property(vm.realm.globals, atom).unwrap();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let result = vm.object_from_entries(program, source);
     assert_eq!(result.is_err(), phase != "success", "{phase}");
-    assert_eq!(vm.core.heap.root_count_for_test(), roots);
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
     match result {
         Ok(result) => {
-            let weak = vm.core.heap.weak_handle(result).unwrap();
+            let weak = vm.heap.weak_handle(result).unwrap();
             vm.collect_now(program);
-            assert!(vm.core.heap.weak_value(weak).is_none());
+            assert!(vm.heap.weak_value(weak).is_none());
         }
         Err(error) if phase != "entry" => {
             let error = error.thrown_value().unwrap();
@@ -300,18 +300,18 @@ fn check_group_by_phase(
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
     let (source, callback) = group_by_source_and_callback(&mut vm);
-    let roots = vm.core.heap.root_count_for_test();
-    let calls = vm.call_stack.active_call_roots.len();
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
     let result = vm.group_by(program, &[source, callback], kind);
     let fails =
         phase != "success" && !(phase == "key" && matches!(kind, super::super::GroupByKind::Map));
     assert_eq!(result.is_err(), fails, "{phase}");
-    assert_eq!(vm.core.heap.root_count_for_test(), roots);
-    assert_eq!(vm.call_stack.active_call_roots.len(), calls);
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
     if let Ok(result) = result {
-        let weak = vm.core.heap.weak_handle(result).unwrap();
+        let weak = vm.heap.weak_handle(result).unwrap();
         vm.collect_now(program);
-        assert!(vm.core.heap.weak_value(weak).is_none());
+        assert!(vm.heap.weak_value(weak).is_none());
     } else if let Err(error) = result {
         let error = error.thrown_value().unwrap();
         let kind_atom = vm.intern_atom("kind");
@@ -349,10 +349,8 @@ fn group_by_roots_release_after_iterator_and_callback_completion() {
 
 fn group_by_source_and_callback(vm: &mut Vm) -> (Value, Value) {
     let source_atom = vm.intern_atom("source");
-    let source = vm.own_property(vm.core.realm.globals, source_atom).unwrap();
+    let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
     let callback_atom = vm.intern_atom("callback");
-    let callback = vm
-        .own_property(vm.core.realm.globals, callback_atom)
-        .unwrap();
+    let callback = vm.own_property(vm.realm.globals, callback_atom).unwrap();
     (source, callback)
 }

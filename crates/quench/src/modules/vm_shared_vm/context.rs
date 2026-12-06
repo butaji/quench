@@ -5,7 +5,7 @@ use super::args::{
 };
 use super::*;
 use crate::modules::contextify_shared_vm as contextify;
-use crate::modules::js::{Context, arg, get, node_state};
+use crate::modules::js::{arg, get, node_state, Context};
 use crate::modules::util_shared_vm::{
     argument_type_error, argument_value_error, validate_boolean, validate_string,
 };

@@ -49,7 +49,7 @@ pub(super) fn plain_local_operand(cx: *mut LaneContext, slot: u16) -> Option<Val
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    if let Some(activation) = vm.lanes.lane_stack.top_frame() {
+    if let Some(activation) = vm.lane_stack.top_frame() {
         activation.script().filter(|script| script.environment)?;
         let body = code.function_get(activation.function() as usize)?;
         if !body.plain_local(code, usize::from(slot)) {
@@ -61,7 +61,7 @@ pub(super) fn plain_local_operand(cx: *mut LaneContext, slot: u16) -> Option<Val
     }
     // SAFETY: its frame is the running one.
     let frame = unsafe { (*cx).frame() };
-    let frame = vm.call_stack.frames.get(frame)?;
+    let frame = vm.frames.get(frame)?;
     let slot = usize::from(slot);
     code.functions
         .get(frame.function as usize)?
@@ -127,14 +127,14 @@ pub(super) unsafe fn clone_environment_of(
 /// `cx` is the running lane's context.
 unsafe fn clone_frame_environment_of(cx: *mut LaneContext, vm: &mut Vm, plan: u32) -> bool {
     // A frame's own clone; an activation's environment is its window's, so none is cloned here.
-    if vm.lanes.lane_stack.has_frames() {
+    if vm.lane_stack.has_frames() {
         return false;
     }
     let frame = unsafe { (*cx).frame() };
-    if vm.call_stack.frames[frame].captured {
+    if vm.frames[frame].captured {
         // SAFETY: the context's program outlives the lane run.
         let code = unsafe { &*(*cx).code };
-        let body = code.function(vm.call_stack.frames[frame].function as usize);
+        let body = code.function(vm.frames[frame].function as usize);
         let Some(clone) = body.environment_clones.get(plan as usize) else {
             return false;
         };
@@ -185,7 +185,7 @@ unsafe fn iteration_copy(
     source: Value,
     plan: u32,
 ) -> Option<Value> {
-    let function = vm.lanes.lane_stack.top_frame()?.function();
+    let function = vm.lane_stack.top_frame()?.function();
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let body = code.function(function as usize);
@@ -374,10 +374,10 @@ pub(super) fn unwound_in_place<T>(
 #[cold]
 #[inline(never)]
 fn defer_beside_record(cx: *mut LaneContext, vm: &mut Vm, pc: usize) {
-    vm.lanes.lane_deferred = Some(DeferredLaneCall {
+    vm.lane_deferred = Some(DeferredLaneCall {
         cx: cx.cast(),
         call_pc: pc,
-        frames: vm.call_stack.frames.len(),
+        frames: vm.frames.len(),
     });
 }
 
@@ -404,7 +404,7 @@ pub(super) fn raised_in_place(
         defer_beside_record(cx, vm, pc);
         vm.materialize_deferred_lane();
     }
-    vm.lanes.lane_completion.raise(error);
+    vm.lane_completion.raise(error);
     if unwinds {
         handler_edges::unwind_raised(cx, ip)
     } else {
@@ -426,25 +426,25 @@ pub(super) fn made_in_place<T>(
     // running function's view.
     let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
     // A Wasm activation the operation runs beside is at `pc` while it runs (`extend_wasm_roots`).
-    vm.lanes.lane_stack.note_wasm_pc(pc);
-    let beside = vm.lanes.lane_stack.has_frames();
+    vm.lane_stack.note_wasm_pc(pc);
+    let beside = vm.lane_stack.has_frames();
     if beside {
         defer_beside_record(cx, vm, pc);
     } else {
         let frame = unsafe { (*cx).frame() };
-        vm.call_stack.frames[frame].pc = pc;
-        vm.call_stack.frames[frame].pc_is_resume = false;
+        vm.frames[frame].pc = pc;
+        vm.frames[frame].pc_is_resume = false;
     }
-    let generation_key = (vm.program_state.cache_epochs.gc, vm.core.realm.globals);
+    let generation_key = (vm.cache_epochs.gc, vm.realm.globals);
     let result = operation(vm, code);
     // The operation may allocate, which can make a collection due.
     note_allocation(vm);
-    if (vm.program_state.cache_epochs.gc, vm.core.realm.globals) != generation_key {
+    if (vm.cache_epochs.gc, vm.realm.globals) != generation_key {
         after_nested_collection_in_lane(cx);
     }
     let made = if !beside {
         InPlaceMade::Frame
-    } else if vm.lanes.lane_deferred.take().is_some() {
+    } else if vm.lane_deferred.take().is_some() {
         InPlaceMade::Beside
     } else {
         InPlaceMade::Materialized
@@ -461,9 +461,8 @@ pub(super) fn made_in_place<T>(
 #[inline(never)]
 pub(super) fn after_nested_collection_in_lane(cx: *mut LaneContext) {
     let vm = unsafe { vm(cx) };
-    vm.lanes
-        .lane_stack
-        .enter_generation((vm.program_state.cache_epochs.gc, vm.core.realm.globals));
+    vm.lane_stack
+        .enter_generation((vm.cache_epochs.gc, vm.realm.globals));
     // SAFETY: `cx` is the running context, of this Host.
     unsafe { retire_lane_binding(cx.cast()) };
 }

@@ -13,8 +13,8 @@ impl Vm {
         p: &ResidualProgram,
         instance: &crate::WasmInstance,
     ) -> Result<Value, JsError> {
-        let exports = self.core.heap.alloc_object(Self::empty_object(Value::NULL));
-        let exports_root = self.core.heap.root(exports);
+        let exports = self.heap.alloc_object(Self::empty_object(Value::NULL));
+        let exports_root = self.heap.root(exports);
         let outcome = (|| {
             for export in instance.module.exports().to_vec() {
                 let value = match export.kind {
@@ -27,28 +27,17 @@ impl Vm {
                     ExternalKind::Global => self.wasm_global_binding(instance, export.index)?,
                     ExternalKind::Tag => self.wasm_tag(instance, export.index)?,
                 };
-                let exports = self
-                    .core
-                    .heap
-                    .root_value(exports_root)
-                    .expect("rooted exports");
-                let key = self
-                    .core
-                    .heap
-                    .alloc_string(JsString::from_str(&export.name));
+                let exports = self.heap.root_value(exports_root).expect("rooted exports");
+                let key = self.heap.alloc_string(JsString::from_str(&export.name));
                 let key = self.to_property_key(p, key)?;
                 let record =
                     super::super::object_descriptors::PropertyDescriptorRecord::data(value);
                 self.define_own_property_record(p, exports, key, record)?;
             }
-            let exports = self
-                .core
-                .heap
-                .root_value(exports_root)
-                .expect("rooted exports");
+            let exports = self.heap.root_value(exports_root).expect("rooted exports");
             self.set_integrity_level(p, exports, true)
         })();
-        self.core.heap.release_root(exports_root);
+        self.heap.release_root(exports_root);
         outcome
     }
 
@@ -89,11 +78,11 @@ impl Vm {
         smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>,
         Option<WasmType>,
     )> {
-        let call = match self.lanes.lane_stack.callees.wasm_export {
+        let call = match self.lane_stack.callees.wasm_export {
             Some(call) if call.callee == callee => call,
             _ => {
                 let call = self.resolve_wasm_export_call(callee)?;
-                self.lanes.lane_stack.callees.wasm_export = Some(call);
+                self.lane_stack.callees.wasm_export = Some(call);
                 call
             }
         };
@@ -134,14 +123,11 @@ impl Vm {
             kind: FunctionKind::User(program, index),
             env,
             ..
-        } = self.core.heap.function(closure)?
+        } = self.heap.function(closure)?
         else {
             return None;
         };
-        let signatures = self
-            .program_state
-            .programs
-            .wasm_signatures_shared(program)?;
+        let signatures = self.programs.wasm_signatures_shared(program)?;
         let signature = signatures.defined_signature(index)?;
         let result = match signature.results.as_slice() {
             [] => None,
@@ -172,7 +158,7 @@ impl Vm {
 
     /// The Wasm closure behind an exported-function wrapper.
     pub(super) fn wasm_exported_closure(&self, value: Value) -> Option<Value> {
-        match self.core.heap.function(value)? {
+        match self.heap.function(value)? {
             FunctionRecord {
                 kind: FunctionKind::Native(Native::WasmExportedFunction),
                 env,
@@ -184,9 +170,8 @@ impl Vm {
 
     /// Drops wrappers the last collection reclaimed.
     pub(in crate::vm) fn prune_wasm_exported_functions(&mut self) {
-        let heap = &self.core.heap;
-        self.object_tables
-            .wasm_exported_functions
+        let heap = &self.heap;
+        self.wasm_exported_functions
             .retain(|_, handle| heap.weak_value(*handle).is_some());
     }
 
@@ -203,7 +188,7 @@ impl Vm {
             kind: FunctionKind::User(program, index),
             env: environment,
             ..
-        }) = self.core.heap.function(function)
+        }) = self.heap.function(function)
         else {
             return self.call_wasm_host_export(p, function, args);
         };
@@ -271,12 +256,12 @@ impl Vm {
         let previous = self.replace_active_program(program);
         let result = match self.run_compiled(program, environment, index, encoded) {
             Some(result) => result,
-            None => match self.program_state.programs.get(program) {
+            None => match self.programs.get(program) {
                 Some(residual) => {
                     // The interpreted call pushes a frame, which observes the frame stack: a
                     // lane's deferred activations become frames first, from their caller's
                     // program, as a call of guest code makes them (`runs_beside_activations`).
-                    if self.lanes.lane_deferred.is_some() {
+                    if self.lane_deferred.is_some() {
                         self.set_active_program(previous);
                         self.materialize_deferred_lane();
                         self.replace_active_program(program);

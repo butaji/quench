@@ -20,15 +20,15 @@ pub(crate) fn activate_gathering_in_lane(
     let vm = unsafe { vm(cx) };
     // SAFETY: `ip` is a record of the running view.
     let returns = unsafe { (*ip).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if (returns && !returning_call_admitted(cx)) || vm.call_stack.with_scope_entered {
+    if (returns && !returning_call_admitted(cx)) || vm.with_scope_entered {
         return Err(exit(ip));
     }
     let view = target.forms & TARGET_REST_VIEW != 0;
     let room = usize::from(target.room) + if view { usize::from(argc) } else { 0 };
     if !quench_runtime::staged::call_keeping::concrete_admits_keeping(
-        vm.lanes.lane_stack.activation_count(),
-        vm.lanes.lane_stack.activation_limit.get(),
-        vm.lanes.lane_stack.values.room(),
+        vm.lane_stack.activation_count(),
+        vm.lane_stack.activation_limit.get(),
+        vm.lane_stack.values.room(),
         room,
     ) {
         return Err(script_call_frame_in_lane(ip, room));
@@ -97,7 +97,7 @@ fn keep_rest_view_values(
             passed.expose_provenance() as u64,
             argc,
         );
-        vm.lanes.lane_stack.values.set_top(
+        vm.lane_stack.values.set_top(
             callee_registers
                 .0
                 .add(count + usize::from(argc) + lane_values::CONTEXT),

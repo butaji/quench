@@ -7,7 +7,7 @@ use super::lookup::validate_order;
 use super::resolver::resolver_set_servers;
 use super::tables::{DEFAULT_RESOLVER_METHODS, ERROR_CODES};
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{Context, Outcome, arg, call_method, get, put};
+use crate::modules::js::{arg, call_method, get, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 pub(crate) fn get_default_result_order(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {

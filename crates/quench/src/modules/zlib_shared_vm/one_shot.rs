@@ -1,6 +1,6 @@
 //! One-shot forms: the buffer functions and their `*Sync` variants, the `create*` factories and `crc32`.
 
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_undefined, put};
+use crate::modules::js::{arg, call_method, get, is_undefined, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{number, put_number};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
@@ -8,7 +8,7 @@ use super::buffers::{buffer_over, concat, create_buffer_too_large, empty_buffer}
 use super::processing::process_chunk_sync;
 use super::tables::THIRD_ARGUMENT_INDEX;
 use super::validation::{brand, invalid_type, is_function, out_of_range, require_function};
-use super::{Internal, internal};
+use super::{internal, Internal};
 
 /// `zlibBufferSync(engine, buffer)`.
 pub(super) fn buffer_sync(c: &mut Context<'_>, engine: RootId, buffer: RootId) -> Outcome {

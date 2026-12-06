@@ -13,15 +13,15 @@ impl Vm {
             return Ok(());
         };
         for atom in root.global_lexical_atoms().iter().copied() {
-            if self.core.realm.global_lexical_declarations.contains(&atom) {
+            if self.realm.global_lexical_declarations.contains(&atom) {
                 return self
                     .syntax_error_result(program, "global lexical declaration already exists")
                     .map(|_| ());
             }
             let key = PropertyKey::string(atom);
-            if self.own_property(self.core.realm.globals, atom).is_some()
+            if self.own_property(self.realm.globals, atom).is_some()
                 && self
-                    .property_attributes(self.core.realm.globals, key)
+                    .property_attributes(self.realm.globals, key)
                     .is_some_and(|attributes| !attributes.configurable)
             {
                 return self
@@ -47,12 +47,12 @@ impl Vm {
             .global_lexical_atoms()
             .iter()
             .fold(false, |declared, &atom| {
-                self.core.realm.global_lexical_declarations.insert(atom) | declared
+                self.realm.global_lexical_declarations.insert(atom) | declared
             });
         if declared {
             self.note_global_lexical_names();
         }
-        self.core.realm.immutable_global_lexical_bindings.extend(
+        self.realm.immutable_global_lexical_bindings.extend(
             root.global_immutable_atoms()
                 .iter()
                 .copied()
@@ -79,7 +79,7 @@ impl Vm {
         if root
             .global_var_atoms()
             .iter()
-            .any(|atom| self.core.realm.global_lexical_declarations.contains(atom))
+            .any(|atom| self.realm.global_lexical_declarations.contains(atom))
         {
             return self
                 .syntax_error_result(
@@ -99,14 +99,14 @@ impl Vm {
         key: PropertyKey,
     ) -> Result<(), JsError> {
         if self
-            .object_data(self.core.realm.globals)
+            .object_data(self.realm.globals)
             .is_some_and(|object| !object.is_extensible())
         {
             return Err(self.type_error(program, "cannot declare global function".into()));
         }
-        self.set_property(self.core.realm.globals, atom, Value::UNDEFINED)?;
+        self.set_property(self.realm.globals, atom, Value::UNDEFINED)?;
         self.set_property_attributes(
-            self.core.realm.globals,
+            self.realm.globals,
             key,
             PropertyAttributes {
                 writable: true,
@@ -130,13 +130,13 @@ impl Vm {
         };
         for atom in root.global_function_atoms().iter().copied() {
             let key = PropertyKey::string(atom);
-            let Some(attributes) = self.property_attributes(self.core.realm.globals, key) else {
+            let Some(attributes) = self.property_attributes(self.realm.globals, key) else {
                 self.create_global_function(program, atom, key)?;
                 continue;
             };
             if attributes.configurable {
                 self.set_property_attributes(
-                    self.core.realm.globals,
+                    self.realm.globals,
                     key,
                     PropertyAttributes {
                         writable: true,
@@ -160,17 +160,17 @@ impl Vm {
             return Ok(());
         };
         for atom in root.global_var_atoms().iter().copied() {
-            if self.own_property(self.core.realm.globals, atom).is_some() {
+            if self.own_property(self.realm.globals, atom).is_some() {
                 continue;
             }
             if self
-                .object_data(self.core.realm.globals)
+                .object_data(self.realm.globals)
                 .is_some_and(|object| !object.is_extensible())
             {
                 return Err(self.type_error(program, "cannot declare global var".into()));
             }
             self.set_property_with_attributes(
-                self.core.realm.globals,
+                self.realm.globals,
                 atom,
                 Value::UNDEFINED,
                 PropertyAttributes {

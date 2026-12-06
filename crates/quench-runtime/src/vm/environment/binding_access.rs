@@ -14,13 +14,12 @@ impl Vm {
             function,
             slots,
             scope,
-        }) = self.core.heap.environment(env)
+        }) = self.heap.environment(env)
         {
             let program = &scope.program();
             if *function != u32::MAX
                 && let Some(environment_program) = program.and_then(|program| {
-                    self.program_state
-                        .programs
+                    self.programs
                         .get(super::super::program_store::ProgramId::from_raw(program))
                 })
                 && let Some(slot) = self.own_binding_slot(&environment_program, *function, atom)
@@ -72,10 +71,8 @@ impl Vm {
         atom: Atom,
         static_owner: Option<Value>,
     ) -> Option<bool> {
-        while let Some(crate::heap::EnvironmentRecord { parent, .. }) =
-            self.core.heap.environment(env)
-        {
-            let dynamic_bindings = self.core.heap.environment_bindings(env)?;
+        while let Some(crate::heap::EnvironmentRecord { parent, .. }) = self.heap.environment(env) {
+            let dynamic_bindings = self.heap.environment_bindings(env)?;
             if static_owner == Some(env) {
                 return Some(false);
             }
@@ -84,7 +81,7 @@ impl Vm {
                 .iter()
                 .rposition(|(candidate, _)| *candidate == atom)
             {
-                if let Some(dynamic_bindings) = self.core.heap.environment_bindings_mut(env) {
+                if let Some(dynamic_bindings) = self.heap.environment_bindings_mut(env) {
                     dynamic_bindings.remove(index);
                 }
                 return Some(true);
@@ -102,15 +99,14 @@ impl Vm {
     pub fn plain_projected_root_binding(&self, env: Value, slot: u16) -> Option<Value> {
         let crate::heap::EnvironmentRecord {
             function, scope, ..
-        } = self.core.heap.environment(env)?;
-        let owner_id = scope.program().map_or(
-            self.program_state.active_program,
-            super::super::ProgramId::from_raw,
-        );
-        let owner = self.program_state.programs.residual(owner_id)?;
+        } = self.heap.environment(env)?;
+        let owner_id = scope
+            .program()
+            .map_or(self.active_program, super::super::ProgramId::from_raw);
+        let owner = self.programs.residual(owner_id)?;
         if let Some(atom) = self.root_global_var_atom(owner, owner_id, *function, usize::from(slot))
         {
-            return self.plain_named_get(self.core.realm.globals, atom);
+            return self.plain_named_get(self.realm.globals, atom);
         }
         self.root_global_lexical_value(owner, *function, usize::from(slot))
             .filter(|value| !value.is_deleted())
@@ -132,24 +128,18 @@ impl Vm {
     ) -> bool {
         let Some(crate::heap::EnvironmentRecord {
             function, scope, ..
-        }) = self.core.heap.environment(env)
+        }) = self.heap.environment(env)
         else {
             return false;
         };
-        debug_assert_eq!(program, self.program_state.active_program);
+        debug_assert_eq!(program, self.active_program);
         if !environment_admits_direct_store(p, program, *function, scope, slot)
-            && !root_binding_store(
-                &self.program_state.programs,
-                program,
-                *function,
-                scope,
-                slot,
-            )
+            && !root_binding_store(&self.programs, program, *function, scope, slot)
         {
             return false;
         }
         let slot = usize::from(slot);
-        match self.core.heap.environment_slot_mut(env, slot) {
+        match self.heap.environment_slot_mut(env, slot) {
             Some(binding) if !binding.is_deleted() => {
                 *binding = value;
                 true
@@ -176,18 +166,12 @@ impl Vm {
             scope,
             slots,
             ..
-        }) = self.core.heap.environment_mut(env)
+        }) = self.heap.environment_mut(env)
         else {
             return false;
         };
         if !environment_admits_direct_store(p, program, *function, scope, slot)
-            && !root_binding_store(
-                &self.program_state.programs,
-                program,
-                *function,
-                scope,
-                slot,
-            )
+            && !root_binding_store(&self.programs, program, *function, scope, slot)
         {
             return false;
         }
@@ -210,7 +194,7 @@ impl Vm {
     ) -> bool {
         let Some(crate::heap::EnvironmentRecord {
             function, scope, ..
-        }) = self.core.heap.environment(env)
+        }) = self.heap.environment(env)
         else {
             return false;
         };

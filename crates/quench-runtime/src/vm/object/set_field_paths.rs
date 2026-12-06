@@ -77,7 +77,7 @@ impl Vm {
             self.set_property(object, atom, value)?;
             return Ok(());
         }
-        if !self.core.specialized || !p.specialized {
+        if !self.specialized || !p.specialized {
             return self.set_property_with_program(p, object, atom, value);
         }
         self.set_field_store_cached(object, atom, value, site)
@@ -132,7 +132,7 @@ impl Vm {
         if shape != u32::MAX && self.try_cached_field_store(object, atom, shape, value, site) {
             return Ok(());
         }
-        self.core.profile.field_cache(false);
+        self.profile.field_cache(false);
         self.set_property(object, atom, value)?;
         let added = existing.is_none();
         self.fill_field_store_cache(
@@ -197,7 +197,7 @@ impl Vm {
     ) {
         if added
             && data_shape != shape
-            && slot == self.shape_state.shapes[shape as usize].storage_len()
+            && slot == self.shapes[shape as usize].storage_len()
             && !self.shape_is_dictionary(shape)
             && let Some(prototype_guard) = add_prototype_guard
         {
@@ -237,20 +237,17 @@ impl Vm {
         // `apply_cached_field_add` makes.
         let Some(record_id) = object
             .direct_object_index()
-            .filter(|&id| self.core.heap.object_record_by_id(id).exact_shape() == shape)
+            .filter(|&id| self.heap.object_record_by_id(id).exact_shape() == shape)
         else {
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return true;
         };
-        debug_assert_eq!(
-            slot as usize,
-            self.shape_state.shapes[shape as usize].storage_len()
-        );
+        debug_assert_eq!(slot as usize, self.shapes[shape as usize].storage_len());
         self.add_by_transition(object, record_id, transition, value);
         if self.method_caches_may_name(atom) {
             self.invalidate_method_caches_for_prototype_add(object, atom);
         }
-        self.core.profile.field_cache_hit(0, 0);
+        self.profile.field_cache_hit(0, 0);
         true
     }
 
@@ -265,14 +262,14 @@ impl Vm {
     ) -> Option<(usize, &FieldAddCache)> {
         // SAFETY: compiler-produced sites index exactly-sized cache vectors; every non-sentinel
         // index was installed together with its set.
-        let set = unsafe { self.field_state.field_add_indices.get_unchecked(site) };
+        let set = unsafe { self.field_add_indices.get_unchecked(site) };
         if set == NO_FIELD_ADD_SET {
             return None;
         }
         let set = set as usize;
         Some((
             set,
-            unsafe { self.field_state.field_add_sets.get_unchecked(set) }.find(shape, atom)?,
+            unsafe { self.field_add_sets.get_unchecked(set) }.find(shape, atom)?,
         ))
     }
 
@@ -287,15 +284,14 @@ impl Vm {
         link: ProtoLink,
     ) -> Option<(usize, &FieldAddCache)> {
         // SAFETY: as `field_add_entry`'s.
-        let set = unsafe { self.field_state.field_add_indices.get_unchecked(site) };
+        let set = unsafe { self.field_add_indices.get_unchecked(site) };
         if set == NO_FIELD_ADD_SET {
             return None;
         }
         let set = set as usize;
         Some((
             set,
-            unsafe { self.field_state.field_add_sets.get_unchecked(set) }
-                .find_for(shape, atom, link)?,
+            unsafe { self.field_add_sets.get_unchecked(set) }.find_for(shape, atom, link)?,
         ))
     }
 
@@ -310,16 +306,12 @@ impl Vm {
         slot: u16,
         value: Value,
     ) {
-        debug_assert_eq!(
-            slot as usize,
-            self.shape_state.shapes[shape as usize].storage_len()
-        );
-        self.core
-            .heap
+        debug_assert_eq!(slot as usize, self.shapes[shape as usize].storage_len());
+        self.heap
             .record_property_add_at(object, usize::from(slot), value, target_shape);
         if self.method_caches_may_name(atom) {
             self.invalidate_method_caches_for_prototype_add(object, atom);
         }
-        self.core.profile.field_cache_hit(0, 0);
+        self.profile.field_cache_hit(0, 0);
     }
 }

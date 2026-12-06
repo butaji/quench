@@ -1,7 +1,7 @@
 //! The instructions a lookbehind body runs (the spec's `direction` of -1), each the forward
 //! instruction's meaning read backward over the same `Machine`, and backreferences, read
 //! either way. The interpreter and a native compiler run these functions, as the parent's.
-use super::{At, Cursor, Machine, Next, Step, set_capture, start_register};
+use super::{set_capture, start_register, At, Cursor, Machine, Next, Step};
 
 /// `unit` read backward: one unit before the position that passes `test`, which the position
 /// moves onto.

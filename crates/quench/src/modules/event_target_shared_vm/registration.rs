@@ -1,8 +1,8 @@
 //! `addEventListener` and `removeEventListener`, and the removal an AbortSignal performs when
 //! a listener registered with `options.signal` aborts.
 use super::registry::{
-    ListenerOptions, add_listener, emit_warning, listener_options, listener_registers,
-    remove_listener, warning,
+    add_listener, emit_warning, listener_options, listener_registers, remove_listener, warning,
+    ListenerOptions,
 };
 use super::target::target_table;
 use super::*;

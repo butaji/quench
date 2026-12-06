@@ -84,7 +84,7 @@ impl Vm {
         current_memory: Value,
         memory_length: usize,
     ) -> bool {
-        let (view_buffer, view_offset) = match self.core.heap.get(view) {
+        let (view_buffer, view_offset) = match self.heap.get(view) {
             Some(Cell::TypedArray { buffer, object, .. })
                 if object.native.kind() == crate::heap::TypedArrayKind::Uint8 =>
             {
@@ -96,7 +96,7 @@ impl Vm {
             return false;
         }
 
-        let (memory_bytes, memory_buffer) = match self.core.heap.get(current_memory) {
+        let (memory_bytes, memory_buffer) = match self.heap.get(current_memory) {
             Some(Cell::WasmMemory { bytes, buffer, .. }) => (bytes, *buffer),
             _ => return false,
         };
@@ -104,7 +104,7 @@ impl Vm {
             return false;
         }
 
-        let buffer_bytes = match self.core.heap.get(view_buffer) {
+        let buffer_bytes = match self.heap.get(view_buffer) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 shared: false,
@@ -125,14 +125,14 @@ impl Vm {
         view: Value,
         copy_within_atom: crate::bytecode::Atom,
     ) -> bool {
-        let Some(Cell::TypedArray { buffer, object, .. }) = self.core.heap.get(view) else {
+        let Some(Cell::TypedArray { buffer, object, .. }) = self.heap.get(view) else {
             return false;
         };
         if object.native.kind() != crate::heap::TypedArrayKind::Uint8
             || self.typed_array_out_of_bounds(view)
             || self.array_buffer_detached(*buffer)
             || matches!(
-                self.core.heap.get(*buffer),
+                self.heap.get(*buffer),
                 Some(Cell::ArrayBuffer {
                     immutable: true,
                     ..
@@ -144,7 +144,7 @@ impl Vm {
         self.data_property_without_getter(view, copy_within_atom)
             .is_some_and(|method| {
                 matches!(
-                    self.core.heap.function(method),
+                    self.heap.function(method),
                     Some(FunctionRecord {
                         kind: FunctionKind::Native(Native::Uint8ArrayCopyWithin),
                         ..

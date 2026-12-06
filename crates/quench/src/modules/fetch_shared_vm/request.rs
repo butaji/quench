@@ -5,10 +5,10 @@ mod init;
 
 use super::body::{self, Consume};
 use super::headers::{self, Guard};
-use super::{Slot, private_slot, required, type_error};
+use super::{private_slot, required, type_error, Slot};
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{Context, Outcome, arg, get, is_nullish, put};
-use crate::modules::webstreams_shared_vm::{ClassMember, custom_inspect, install, literal, record};
+use crate::modules::js::{arg, get, is_nullish, put, Context, Outcome};
+use crate::modules::webstreams_shared_vm::{custom_inspect, install, literal, record, ClassMember};
 use quench_runtime::{RootId, RootedError};
 
 members!(

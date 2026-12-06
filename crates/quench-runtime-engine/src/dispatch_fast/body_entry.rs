@@ -51,7 +51,7 @@ pub(super) fn activate_in_lane(
 fn plain_activation_refused(cx: *mut LaneContext, vm: &Vm, ip: Ip) -> bool {
     // SAFETY: `ip` is a record of the running view.
     let returns = unsafe { (*ip).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    (returns && !returning_call_admitted(cx)) || vm.call_stack.with_scope_entered
+    (returns && !returning_call_admitted(cx)) || vm.with_scope_entered
 }
 
 /// Whether a call of `target` passed `argc` values keeps the values past its parameters: those stay observable
@@ -95,9 +95,9 @@ fn activate_keeping_form_in_lane(
 /// a due collection (`LaneStack::activation_limit`).
 #[inline(always)]
 pub(super) fn activation_room_in_lane(vm: &Vm, target: &ScriptCallTarget) -> bool {
-    vm.lanes.lane_stack.admits_activations(1)
+    vm.lane_stack.admits_activations(1)
         && quench_runtime::staged::call::concrete_fits(
-            vm.lanes.lane_stack.values.room() as u64,
+            vm.lane_stack.values.room() as u64,
             u64::from(target.room),
         )
 }
@@ -129,7 +129,7 @@ pub(super) fn tier_prologue_resumed(
         .and_then(quench_runtime::vm::program_store::derived_lane_view);
     // A body warming between attempts has nothing to enter: the entry is counted and its first record runs.
     if let Some(own) = own
-        && vm.program_state.programs.js_jit_lane_methods_enabled()
+        && vm.programs.js_jit_lane_methods_enabled()
         && own.counted_between_attempts(false)
     {
         return Resumed::At(r, base, Carried::script_in(cx, view));
@@ -315,7 +315,7 @@ pub(super) fn tier_enter_in_lane(
     parameters: &[Value],
 ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
     let vm = unsafe { vm(cx) };
-    if vm.program_state.programs.js_jit_lane_methods_enabled()
+    if vm.programs.js_jit_lane_methods_enabled()
         && let Some(own) = own
     {
         if !specialize_in_lane(cx, own, function, false, parameters, None) {

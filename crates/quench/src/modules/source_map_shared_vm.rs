@@ -2,8 +2,8 @@
 //! `--enable-source-maps`, `process.setSourceMapsEnabled` and `module.setSourceMapsSupport`
 //! set, the cache of the source maps loaded modules name, and `module.SourceMap`.
 use super::util_shared_vm::validate_boolean;
-use crate::host::shared_vm::{MarkedOperation, commonjs, marked_operation};
-use crate::modules::js::{Context, arg, define, functions, get, is_undefined, methods, node_state};
+use crate::host::shared_vm::{commonjs, marked_operation, MarkedOperation};
+use crate::modules::js::{arg, define, functions, get, is_undefined, methods, node_state, Context};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 use std::cell::Cell;
 

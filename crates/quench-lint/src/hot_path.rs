@@ -144,8 +144,14 @@ mod tests {
 
     #[test]
     fn cold_functions_are_off_the_hot_path() {
-        let cold: syn::ItemFn = syn::parse_quote!(#[cold] fn fail() {});
-        let warm: syn::ItemFn = syn::parse_quote!(#[inline] fn run() {});
+        let cold: syn::ItemFn = syn::parse_quote!(
+            #[cold]
+            fn fail() {}
+        );
+        let warm: syn::ItemFn = syn::parse_quote!(
+            #[inline]
+            fn run() {}
+        );
         assert!(is_cold(&cold.attrs));
         assert!(!is_cold(&warm.attrs));
     }

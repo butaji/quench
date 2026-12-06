@@ -4,14 +4,12 @@ use super::*;
 
 impl Vm {
     pub(crate) fn embedding_push_native_stack_frame(&mut self, name: &str) {
-        self.call_stack
-            .native_stack_frames
-            .push((self.call_stack.frames.len(), name.to_owned()));
+        self.native_stack_frames
+            .push((self.frames.len(), name.to_owned()));
     }
 
     pub(crate) fn embedding_pop_native_stack_frame(&mut self) {
-        self.call_stack
-            .native_stack_frames
+        self.native_stack_frames
             .pop()
             .expect("balanced native stack scope");
     }
@@ -27,12 +25,7 @@ impl Vm {
             .rev()
             .filter_map(|frame| {
                 let (record, module) = self.source_call_site_record(frame, false)?;
-                let script_id = u64::from(
-                    self.program_state
-                        .programs
-                        .source_identity(frame.program)
-                        .raw(),
-                );
+                let script_id = u64::from(self.programs.source_identity(frame.program).raw());
                 Some((script_id + 1, record, module))
             })
             .take(limit)
@@ -50,7 +43,7 @@ impl Vm {
         mut record: CallSiteRecord,
         module: bool,
     ) -> crate::SourceStackFrame {
-        Self::map_call_site_source(&mut *self.core.host, &mut record, module);
+        Self::map_call_site_source(&mut *self.host, &mut record, module);
         let name = self
             .call_site_name(&record)
             .map_or_else(Vec::new, |name| name.units().to_vec());
@@ -79,14 +72,14 @@ impl Vm {
 
     pub(crate) fn embedding_caller_source_expression(&mut self) -> Option<String> {
         self.materialize_deferred_lane();
-        let (program, line, column) = self.call_stack.frames.iter().rev().find_map(|frame| {
+        let (program, line, column) = self.frames.iter().rev().find_map(|frame| {
             let (record, _) = self.source_call_site_record(frame, false)?;
             let CallSiteLocation::Source { line, column, .. } = record.location else {
                 return None;
             };
             Some((frame.program, line, column))
         })?;
-        let program = self.program_state.programs.get(program)?;
+        let program = self.programs.get(program)?;
         super::super::call_printer::source_expression(&program, line, column)
     }
 
@@ -134,25 +127,23 @@ impl Vm {
 
     /// The position of the innermost frame with a source location, `None` when no frame has one.
     fn innermost_source_position(&mut self) -> Option<crate::ErrorSourcePosition> {
-        let Some((mut record, module, source_line)) =
-            self.call_stack.frames.iter().rev().find_map(|frame| {
-                let (record, module) = self.source_call_site_record(frame, false)?;
-                let CallSiteLocation::Source { line, .. } = &record.location else {
-                    return None;
-                };
-                let source_line = self
-                    .programs
-                    .get(frame.program)?
-                    .source
-                    .as_ref()
-                    .and_then(|source| source.source_line(*line))
-                    .map(str::to_owned);
-                Some((record, module, source_line))
-            })
-        else {
+        let Some((mut record, module, source_line)) = self.frames.iter().rev().find_map(|frame| {
+            let (record, module) = self.source_call_site_record(frame, false)?;
+            let CallSiteLocation::Source { line, .. } = &record.location else {
+                return None;
+            };
+            let source_line = self
+                .programs
+                .get(frame.program)?
+                .source
+                .as_ref()
+                .and_then(|source| source.source_line(*line))
+                .map(str::to_owned);
+            Some((record, module, source_line))
+        }) else {
             return None;
         };
-        Self::map_call_site_source(&mut *self.core.host, &mut record, module);
+        Self::map_call_site_source(&mut *self.host, &mut record, module);
         let CallSiteLocation::Source {
             file_name,
             line,
@@ -170,16 +161,10 @@ impl Vm {
     }
 
     pub(crate) fn embedding_call_stack_source_names(&self) -> Vec<String> {
-        self.call_stack
-            .frames
+        self.frames
             .iter()
             .rev()
-            .filter_map(|frame| {
-                self.program_state
-                    .programs
-                    .source_name(frame.program)
-                    .map(str::to_owned)
-            })
+            .filter_map(|frame| self.programs.source_name(frame.program).map(str::to_owned))
             .collect()
     }
 

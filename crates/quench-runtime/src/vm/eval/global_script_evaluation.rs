@@ -120,16 +120,15 @@ impl Vm {
             .programs
             .get(program_id)
             .ok_or_else(|| JsError::validation("global Script program is unavailable".into()))?;
-        let eval_script_context =
-            std::mem::replace(&mut self.program_state.eval_script_context, true);
+        let eval_script_context = std::mem::replace(&mut self.eval_script_context, true);
         let active_program = self.replace_active_program(program_id);
         let result = (|| {
             self.instantiate_global_declarations(&residual)?;
             let root = self.closure(&residual, 0, Value::NULL)?;
-            self.call_root(&residual, root, self.core.realm.globals)
+            self.call_root(&residual, root, self.realm.globals)
         })();
         self.set_active_program(active_program);
-        self.program_state.eval_script_context = eval_script_context;
+        self.eval_script_context = eval_script_context;
         result
     }
 
@@ -139,7 +138,7 @@ impl Vm {
         source: &str,
         strict: bool,
     ) -> Result<Value, JsError> {
-        let source_name = format!("<Eval:{}>", self.program_state.programs.len());
+        let source_name = format!("<Eval:{}>", self.programs.len());
         self.eval_global_script_named(p, source, strict, &source_name)
     }
 
@@ -195,9 +194,8 @@ impl Vm {
         cache_source: Option<&eval_source::EvalSource>,
     ) -> Option<ProgramId> {
         match &facts.key {
-            Some(key) => self.program_state.programs.cached_direct_eval(key),
-            None => cache_source
-                .and_then(|source| self.program_state.programs.cached_global_eval(source)),
+            Some(key) => self.programs.cached_direct_eval(key),
+            None => cache_source.and_then(|source| self.programs.cached_global_eval(source)),
         }
     }
 
@@ -219,9 +217,7 @@ impl Vm {
                 self.type_error(p, "dynamic program store is full".into())
             ));
         };
-        self.program_state
-            .programs
-            .cache_strict_direct_eval_code(key, program_id);
+        self.programs.cache_strict_direct_eval_code(key, program_id);
         Some(self.run_global_eval_instance(p, program_id, None, Some(caller)))
     }
 
@@ -280,14 +276,10 @@ impl Vm {
             return Err(self.type_error(p, "dynamic program store is full".into()));
         };
         if let Some(key) = direct_key {
-            self.program_state
-                .programs
-                .cache_direct_eval(key, program_id);
+            self.programs.cache_direct_eval(key, program_id);
         }
         if let Some(key) = strict_code_key {
-            self.program_state
-                .programs
-                .cache_strict_direct_eval_code(key, program_id);
+            self.programs.cache_strict_direct_eval_code(key, program_id);
         }
         self.run_global_eval_instance(p, program_id, cache_source, caller)
     }
@@ -305,20 +297,17 @@ impl Vm {
             Some(caller) => caller,
             None => self.eval_caller_identity(p)?,
         };
-        self.program_state.programs.set_origin(
+        self.programs.set_origin(
             program_id,
             super::super::program_store::CompilationOrigin::Eval {
                 caller: Some(caller.origin),
             },
         );
         // Eval code belongs to its caller's Script or Module (PerformEval).
-        self.program_state
-            .programs
+        self.programs
             .set_script_or_module(program_id, caller.script_or_module);
         if let Some(source) = cache_source {
-            self.program_state
-                .programs
-                .cache_global_eval(source, program_id);
+            self.programs.cache_global_eval(source, program_id);
         }
         self.run_global_eval_program(p, program_id)
     }
@@ -326,10 +315,7 @@ impl Vm {
     pub(super) fn running_global_code(&self) -> bool {
         self.eval_caller().is_some_and(|caller| {
             caller.function() == super::super::ROOT_FUNCTION_ID
-                && self
-                    .program_state
-                    .programs
-                    .declares_global_variables(caller.program())
+                && self.programs.declares_global_variables(caller.program())
         })
     }
 
@@ -366,7 +352,7 @@ impl Vm {
         p: &ResidualProgram,
         message: &str,
     ) -> Result<Value, JsError> {
-        let text = self.core.heap.alloc_string(message.into());
+        let text = self.heap.alloc_string(message.into());
         let error = self.construct_error_native(p, Native::SyntaxError, &[text])?;
         Err(JsError::thrown(error, format!("SyntaxError: {message}")))
     }
@@ -377,16 +363,16 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) -> Result<(), JsError> {
-        let value_root = self.core.heap.root(value);
-        let key = self.core.heap.alloc_string(self.atom_value(atom));
-        let value = self.core.heap.root_value(value_root).unwrap();
+        let value_root = self.heap.root(value);
+        let key = self.heap.alloc_string(self.atom_value(atom));
+        let value = self.heap.root_value(value_root).unwrap();
         let result = self.define_property_or_throw(
             p,
-            self.core.realm.globals,
+            self.realm.globals,
             key,
             PropertyDescriptorRecord::data(value),
         );
-        self.core.heap.release_root(value_root);
+        self.heap.release_root(value_root);
         result
     }
 }

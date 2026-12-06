@@ -56,9 +56,9 @@ impl Vm {
         handler: crate::heap::RootId,
     ) -> Result<bool, JsError> {
         let atom = self.trap_atom(ProxyTrap::PreventExtensions);
-        let trap = self.get_property(p, self.core.heap.root_value(handler).unwrap(), atom)?;
+        let trap = self.get_property(p, self.heap.root_value(handler).unwrap(), atom)?;
         if trap.is_null() || trap.is_undefined() {
-            return self.prevent_extensions(p, self.core.heap.root_value(target).unwrap());
+            return self.prevent_extensions(p, self.heap.root_value(target).unwrap());
         }
         if !self.is_function(trap) {
             return Err(self.type_error(p, "proxy preventExtensions trap is not callable".into()));
@@ -66,14 +66,13 @@ impl Vm {
         let result = self.call_value(
             p,
             trap,
-            self.core.heap.root_value(handler).unwrap(),
-            &[self.core.heap.root_value(target).unwrap()],
+            self.heap.root_value(handler).unwrap(),
+            &[self.heap.root_value(target).unwrap()],
         )?;
         if !self.truthy(result) {
             return Ok(false);
         }
-        let extensible =
-            self.object_is_extensible(p, &[self.core.heap.root_value(target).unwrap()])?;
+        let extensible = self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         if self.truthy(extensible) {
             return Err(self.type_error(
                 p,
@@ -89,13 +88,13 @@ impl Vm {
         object: Value,
         freeze: bool,
     ) -> Result<Value, JsError> {
-        let object = self.core.heap.root(object);
+        let object = self.heap.root(object);
         let mut keys = Vec::new();
         let outcome = self.set_integrity_rooted(p, object, freeze, &mut keys);
         for root in keys {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
-        self.core.heap.release_root(object);
+        self.heap.release_root(object);
         outcome
     }
 
@@ -108,18 +107,18 @@ impl Vm {
         freeze: bool,
         keys: &mut Vec<crate::heap::RootId>,
     ) -> Result<Value, JsError> {
-        let target = self.core.heap.root_value(object).unwrap();
+        let target = self.heap.root_value(object).unwrap();
         self.object_prevent_extensions(p, &[target])?;
-        let target = self.core.heap.root_value(object).unwrap();
+        let target = self.heap.root_value(object).unwrap();
         *keys = self
             .object_own_key_values(p, target)?
             .into_iter()
-            .map(|key| self.core.heap.root(key))
+            .map(|key| self.heap.root(key))
             .collect();
         for &key in keys.iter() {
             self.seal_integrity_key(p, object, key, freeze)?;
         }
-        Ok(self.core.heap.root_value(object).unwrap())
+        Ok(self.heap.root_value(object).unwrap())
     }
 
     /// Defines the own property `key` of the rooted `object` non-configurable, and for a freeze
@@ -132,8 +131,8 @@ impl Vm {
         freeze: bool,
     ) -> Result<(), JsError> {
         let is_data = if freeze {
-            let target = self.core.heap.root_value(object).unwrap();
-            let property = self.core.heap.root_value(key).unwrap();
+            let target = self.heap.root_value(object).unwrap();
+            let property = self.heap.root_value(key).unwrap();
             let current = self.object_get_own_property_descriptor(p, &[target, property])?;
             if current.is_undefined() {
                 return Ok(());
@@ -150,8 +149,8 @@ impl Vm {
             getter: None,
             setter: None,
         };
-        let target = self.core.heap.root_value(object).unwrap();
-        let property = self.core.heap.root_value(key).unwrap();
+        let target = self.heap.root_value(object).unwrap();
+        let property = self.heap.root_value(key).unwrap();
         self.define_property_or_throw(p, target, property, record)?;
         Ok(())
     }
@@ -162,13 +161,13 @@ impl Vm {
         object: Value,
         freeze: bool,
     ) -> Result<Value, JsError> {
-        let object = self.core.heap.root(object);
+        let object = self.heap.root(object);
         let mut keys = Vec::new();
         let outcome = self.test_integrity_rooted(p, object, freeze, &mut keys);
         for root in keys {
-            self.core.heap.release_root(root);
+            self.heap.release_root(root);
         }
-        self.core.heap.release_root(object);
+        self.heap.release_root(object);
         outcome
     }
 
@@ -182,16 +181,16 @@ impl Vm {
         freeze: bool,
         keys: &mut Vec<crate::heap::RootId>,
     ) -> Result<Value, JsError> {
-        let target = self.core.heap.root_value(object).unwrap();
+        let target = self.heap.root_value(object).unwrap();
         let extensible = self.object_is_extensible(p, &[target])?;
         if self.truthy(extensible) {
             return Ok(Value::FALSE);
         }
-        let target = self.core.heap.root_value(object).unwrap();
+        let target = self.heap.root_value(object).unwrap();
         *keys = self
             .object_own_key_values(p, target)?
             .into_iter()
-            .map(|key| self.core.heap.root(key))
+            .map(|key| self.heap.root(key))
             .collect();
         for &key in keys.iter() {
             if self.key_breaks_integrity_level(p, object, key, freeze)? {
@@ -210,8 +209,8 @@ impl Vm {
         key: crate::heap::RootId,
         freeze: bool,
     ) -> Result<bool, JsError> {
-        let target = self.core.heap.root_value(object).unwrap();
-        let property = self.core.heap.root_value(key).unwrap();
+        let target = self.heap.root_value(object).unwrap();
+        let property = self.heap.root_value(key).unwrap();
         let current = self.object_get_own_property_descriptor(p, &[target, property])?;
         if current.is_undefined() {
             return Ok(false);

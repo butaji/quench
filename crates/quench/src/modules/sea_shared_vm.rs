@@ -1,6 +1,6 @@
 //! `node:sea` (lib/sea.js) for an executable that is never a single-executable application:
 //! `isSea()` is false and every asset accessor fails as Node's does outside one.
-use crate::modules::js::{Context, arg};
+use crate::modules::js::{arg, Context};
 use quench_runtime::{RootId, RootedError};
 
 const NOT_IN_SEA: &str = crate::modules::codes::NOT_IN_SINGLE_EXECUTABLE_APPLICATION;

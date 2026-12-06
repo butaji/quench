@@ -32,7 +32,13 @@ use std::{
 };
 
 use crate::suite_budgets::DEBT_WRITE;
-use crate::{build::NODE, config::Config, process, step::Verdict, tiers::{DEFAULT, INTERPRETER}};
+use crate::{
+    build::NODE,
+    config::Config,
+    process,
+    step::Verdict,
+    tiers::{DEFAULT, INTERPRETER},
+};
 use probes::*;
 use scripts::*;
 

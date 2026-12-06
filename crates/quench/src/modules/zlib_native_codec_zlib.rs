@@ -3,7 +3,7 @@
 use super::{Failure, Step};
 use crate::modules::zlib_constants::Mode;
 use std::{
-    ffi::{CStr, c_int, c_uint},
+    ffi::{c_int, c_uint, CStr},
     ptr,
 };
 

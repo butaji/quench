@@ -1,6 +1,6 @@
 //! Construction of the zlib classes: the mode dispatch, binding handles, parameter arrays and the Brotli and Zstd engines.
 
-use crate::modules::js::{Context, Outcome, arg, call_method, captures, get, is_nullish, put};
+use crate::modules::js::{arg, call_method, captures, get, is_nullish, put, Context, Outcome};
 use crate::modules::stream_shared_vm::put_number;
 use crate::modules::zlib_constants::{self as constants, Mode};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
@@ -13,7 +13,7 @@ use super::tables::{
     ZSTD_COMPRESS_PARAMETERS, ZSTD_DECOMPRESS_PARAMETERS,
 };
 use super::validation::{brand, internal_assertion, invalid_type, range_error, thrown};
-use super::{Internal, internal};
+use super::{internal, Internal};
 
 pub(super) fn mode_of(value: f64) -> Option<Mode> {
     PUBLIC_CLASSES

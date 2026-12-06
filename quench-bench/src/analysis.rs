@@ -6,8 +6,8 @@ use std::{
 };
 
 use crate::jetstream::SubScores;
-use crate::sub_scores::{PeerKind, classify};
-use crate::{NON_RELEASE_WARNING, now_ns, sha256};
+use crate::sub_scores::{classify, PeerKind};
+use crate::{now_ns, sha256, NON_RELEASE_WARNING};
 
 pub(crate) const MIN_QUALIFYING_ROUNDS: usize = 11;
 const MIN_DIAGNOSTIC_SCREEN_ROUNDS: usize = 3;

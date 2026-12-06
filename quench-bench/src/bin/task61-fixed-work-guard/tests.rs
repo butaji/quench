@@ -1,8 +1,8 @@
 //! Guard policy and fixture decision tests.
 
 use super::{
-    ChangeKind, Checkpoint, Pair, bootstrap_interval, decide_fixture, fixture_needs_top_up,
-    same_corpus_checkout, suite_fixture_names, suite_fixture_names_from_inputs,
+    bootstrap_interval, decide_fixture, fixture_needs_top_up, same_corpus_checkout,
+    suite_fixture_names, suite_fixture_names_from_inputs, ChangeKind, Checkpoint, Pair,
 };
 
 fn state(change_kind: ChangeKind) -> Checkpoint {

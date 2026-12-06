@@ -1,7 +1,7 @@
 //! execFile output collection and its single terminal callback transition.
 use crate::modules::js::call_method;
 
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_BUFFER: f64 = (1024 * 1024) as f64;

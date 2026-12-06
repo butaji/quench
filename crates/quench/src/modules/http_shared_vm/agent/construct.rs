@@ -1,9 +1,9 @@
 //! `new Agent(options)`: the agent's own copy of its options, the pool limits they default to,
 //! and the validation of `scheduling` and `maxTotalSockets`.
 
-use super::{DEFAULT_PORT, Member, SCHEDULINGS};
-use crate::modules::http_shared_vm::{Class, ErrorClass, class, function, inspect, throw_coded};
-use crate::modules::js::{Context, Outcome, get, is_undefined, put};
+use super::{Member, DEFAULT_PORT, SCHEDULINGS};
+use crate::modules::http_shared_vm::{class, function, inspect, throw_coded, Class, ErrorClass};
+use crate::modules::js::{get, is_undefined, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{on, put_bool, put_number};
 use quench_runtime::{RootId, RootedError};
 

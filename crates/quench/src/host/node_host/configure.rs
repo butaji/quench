@@ -10,12 +10,12 @@ impl NodeHost {
     pub fn with_native_programs(
         mut self,
         resolver: impl FnMut(
-            &str,
-            &[&str],
-        ) -> Result<
-            Option<quench_runtime::NativeJsProgram>,
-            quench_runtime::NativeSourceError,
-        > + 'static,
+                &str,
+                &[&str],
+            ) -> Result<
+                Option<quench_runtime::NativeJsProgram>,
+                quench_runtime::NativeSourceError,
+            > + 'static,
     ) -> Self {
         self.native_program_resolver = Some(Box::new(resolver));
         self

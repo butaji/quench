@@ -1,6 +1,6 @@
 //! `node:punycode` in Rust: Punycode.js (RFC 3492 Bootstring), which lib/punycode.js is.
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, node_state};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{node_state, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// Punycode.js's `version`.

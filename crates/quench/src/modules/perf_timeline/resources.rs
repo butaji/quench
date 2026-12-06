@@ -82,16 +82,8 @@ pub(crate) fn resource_to_json(c: &mut Context<'_>, receiver: RootId, _: &[RootI
 /// `markResourceTiming(timingInfo, requestedUrl, initiatorType, global, cacheMode,
 /// bodyInfo, responseStatus, deliveryType = '')`: a resource entry, enqueued and buffered.
 pub(in crate::modules) fn mark_resource_timing(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
-    let [
-        timing,
-        url,
-        initiator,
-        _global,
-        cache_mode,
-        _body,
-        status,
-        delivery,
-    ] = std::array::from_fn(|index| arg(c, args, index));
+    let [timing, url, initiator, _global, cache_mode, _body, status, delivery] =
+        std::array::from_fn(|index| arg(c, args, index));
     let delivery = if is_undefined(c, delivery) {
         c.string_rooted("")
     } else {

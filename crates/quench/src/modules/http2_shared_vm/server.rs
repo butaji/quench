@@ -6,9 +6,9 @@
 mod options;
 pub(super) use options::{initialize_options, tls_options, validate_session_options};
 
-use super::{Class, Slot, class, closure, get_slot, put_slot};
+use super::{class, closure, get_slot, put_slot, Class, Slot};
 use crate::modules::host_members::{captured, constructor, current, members};
-use crate::modules::js::{Context, Outcome, call_method, get, is_undefined, put};
+use crate::modules::js::{call_method, get, is_undefined, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{
     emit, on, once, put_number, remove_listener, truthy_member,
 };

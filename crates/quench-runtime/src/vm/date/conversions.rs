@@ -32,7 +32,7 @@ impl Vm {
                 "Date.prototype[Symbol.toPrimitive] requires an object".into(),
             ));
         }
-        let hint = match args.first().and_then(|value| self.core.heap.string(*value)) {
+        let hint = match args.first().and_then(|value| self.heap.string(*value)) {
             Some(hint) if hint.host_string() == "string" || hint.host_string() == "default" => {
                 "string"
             }
@@ -46,7 +46,7 @@ impl Vm {
         if let Some(Cell::Date {
             milliseconds: stored,
             ..
-        }) = self.core.heap.get_mut(receiver)
+        }) = self.heap.get_mut(receiver)
         {
             *stored = milliseconds;
         }

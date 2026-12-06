@@ -83,7 +83,7 @@ fn shared_osr_widens_an_int32_field_that_holds_a_double() {
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.program_state.programs.enable_js_jit_diagnostics();
+        compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
 
         assert_eq!(
@@ -151,7 +151,7 @@ fn shared_osr_wrapping_left_shift_preserves_negative_zero_products() {
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         vm.set_memory_policy(policy);
         vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        vm.program_state.programs.enable_js_jit_diagnostics();
+        vm.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["200"], "{policy:?}");
         if crate::compiled::loop_tier_compiles(policy) {
